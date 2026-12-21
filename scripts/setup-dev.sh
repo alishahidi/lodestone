@@ -3,25 +3,45 @@
 # Run it yourself: bash scripts/setup-dev.sh
 set -euo pipefail
 
-echo "==> 1/4 System packages (needs sudo): Tauri 2 build deps + clippy + rustfmt"
+RUST_VER=1.97
+RUST_BIN="/usr/lib/rust-${RUST_VER}/bin"
+
+echo "==> 1/5 System packages (needs sudo): Tauri 2 build deps + Rust ${RUST_VER} (rustc, cargo, clippy, rustfmt)"
 sudo apt install -y \
   build-essential curl wget file pkg-config \
   libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev \
   libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev \
-  rust-clippy rustfmt \
+  "rustc-${RUST_VER}" "cargo-${RUST_VER}" "rust-${RUST_VER}-clippy" "rustfmt-${RUST_VER}" \
   rpm   # only needed to build the .rpm installer in phase 13
 
-echo "==> 2/4 pnpm (via npm, no sudo; uses your nvm Node)"
-npm install -g pnpm@latest
-pnpm --version
+echo "==> 2/5 Put Rust ${RUST_VER} first on PATH (appends one line to ~/.bashrc and ~/.profile)"
+PATH_LINE="export PATH=\"${RUST_BIN}:\$PATH\"  # Rust ${RUST_VER} for Lodestone"
+for rc in "$HOME/.bashrc" "$HOME/.profile"; do
+  if [ -f "$rc" ] && grep -qF "$RUST_BIN" "$rc"; then
+    echo "already in $rc"
+  else
+    echo "$PATH_LINE" >> "$rc"
+    echo "added to $rc"
+  fi
+done
+export PATH="${RUST_BIN}:$PATH"
 
-echo "==> 3/4 Verify toolchain"
+echo "==> 3/5 pnpm (via npm, no sudo; uses your nvm Node)"
+if command -v pnpm >/dev/null 2>&1; then
+  echo "pnpm already installed: $(pnpm --version)"
+else
+  npm install -g pnpm@latest
+  pnpm --version
+fi
+
+echo "==> 4/5 Verify toolchain"
 cargo --version
+rustc --version
 cargo clippy --version
 cargo fmt --version
 pkg-config --modversion webkit2gtk-4.1
 
-echo "==> 4/4 Check crates.io reachability"
+echo "==> 5/5 Check crates.io reachability"
 if curl -s -m 20 -o /dev/null https://index.crates.io/config.json; then
   echo "crates.io OK"
 else
@@ -35,4 +55,4 @@ else
   echo '        registry = "sparse+https://<your-mirror>/index/"'
   exit 1
 fi
-echo "All good."
+echo "All good. Open a new terminal (or run: source ~/.bashrc) so Rust ${RUST_VER} is used."

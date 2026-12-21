@@ -1,0 +1,87 @@
+//! The error every command returns: `{ code, message, details? }`.
+//!
+//! `message` is written for people and shown as-is in the UI; `details`
+//! carries technical context for the "Show details" disclosure.
+
+use lodestone_store::StoreError;
+use serde::Serialize;
+
+/// Error returned by every Tauri command.
+#[derive(Debug, Clone, Serialize, specta::Type, thiserror::Error)]
+#[error("{message}")]
+pub struct AppError {
+    /// Stable machine-readable code, e.g. `not_found`.
+    pub code: String,
+    /// Readable message for the UI.
+    pub message: String,
+    /// Optional technical details.
+    pub details: Option<String>,
+}
+
+impl AppError {
+    /// Builds an error.
+    pub fn new(code: &str, message: impl Into<String>) -> Self {
+        Self {
+            code: code.to_owned(),
+            message: message.into(),
+            details: None,
+        }
+    }
+
+    /// Adds technical details.
+    pub fn with_details(mut self, details: impl Into<String>) -> Self {
+        self.details = Some(details.into());
+        self
+    }
+
+    /// `claude` could not be found.
+    pub fn claude_missing() -> Self {
+        Self::new(
+            "claude_missing",
+            "Claude Code isn't installed or couldn't be found. Open Setup to fix it.",
+        )
+    }
+}
+
+impl From<StoreError> for AppError {
+    fn from(e: StoreError) -> Self {
+        match &e {
+            StoreError::NotFound { entity, .. } => {
+                AppError::new("not_found", format!("That {entity} no longer exists."))
+                    .with_details(e.to_string())
+            }
+            StoreError::Invalid(msg) => AppError::new("invalid", msg.clone()),
+            StoreError::Transition(t) => AppError::new(
+                "invalid_transition",
+                format!("This {} can't move from {} to {}.", t.entity, t.from, t.to),
+            ),
+            _ => AppError::new("storage", "Lodestone couldn't read or write its database.")
+                .with_details(e.to_string()),
+        }
+    }
+}
+
+impl From<lodestone_runner::RunnerError> for AppError {
+    fn from(e: lodestone_runner::RunnerError) -> Self {
+        AppError::new("run_failed", "The Claude Code session could not start.")
+            .with_details(e.to_string())
+    }
+}
+
+/// Result alias for commands.
+pub type AppResult<T> = Result<T, AppError>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn store_errors_become_readable() {
+        let e: AppError = StoreError::not_found("task", "01X").into();
+        assert_eq!(e.code, "not_found");
+        assert_eq!(e.message, "That task no longer exists.");
+        let json = serde_json::to_value(&e).unwrap();
+        assert_eq!(json["code"], "not_found");
+        assert!(json["details"].as_str().unwrap().contains("01X"));
+    }
+}

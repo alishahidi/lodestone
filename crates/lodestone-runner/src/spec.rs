@@ -1,0 +1,190 @@
+//! What to run: [`RunSpec`] and the `claude` argument list built from it.
+
+use std::ffi::OsString;
+use std::path::PathBuf;
+
+use lodestone_domain::PermissionMode;
+
+/// Default number of identical tool errors that ends a run.
+pub const DEFAULT_LOOP_THRESHOLD: u32 = 3;
+
+/// Everything needed to start one headless Claude Code session.
+///
+/// The prompt is written to the process's stdin (not argv), so long context
+/// packets never hit command-line length limits.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RunSpec {
+    /// Working directory (the project root or a worktree).
+    pub cwd: PathBuf,
+    /// The user prompt.
+    pub prompt: String,
+    /// `--model`.
+    pub model: Option<String>,
+    /// `--max-turns`.
+    pub max_turns: Option<u32>,
+    /// `--append-system-prompt`.
+    pub append_system_prompt: Option<String>,
+    /// `--allowedTools`.
+    pub allowed_tools: Vec<String>,
+    /// `--disallowedTools`.
+    pub disallowed_tools: Vec<String>,
+    /// `--permission-mode`.
+    pub permission_mode: Option<PermissionMode>,
+    /// `--mcp-config` file.
+    pub mcp_config: Option<PathBuf>,
+    /// `--strict-mcp-config`: ignore MCP servers configured elsewhere.
+    pub strict_mcp_config: bool,
+    /// `--setting-sources` (empty means Claude Code's default).
+    pub setting_sources: Vec<String>,
+    /// `--json-schema` for structured output.
+    pub json_schema: Option<String>,
+    /// Keep the session on disk (off: `--no-session-persistence`).
+    pub persist_session: bool,
+    /// Extra environment variables for the process.
+    pub env: Vec<(String, String)>,
+    /// File that receives the raw stream (one JSON object per line).
+    pub log_path: Option<PathBuf>,
+    /// Identical tool errors that end the run; `None` disables the check.
+    pub loop_threshold: Option<u32>,
+}
+
+impl RunSpec {
+    /// A spec with the given directory and prompt and safe defaults:
+    /// read-only plan mode, loop detection on, no session persistence.
+    pub fn new(cwd: impl Into<PathBuf>, prompt: impl Into<String>) -> Self {
+        Self {
+            cwd: cwd.into(),
+            prompt: prompt.into(),
+            model: None,
+            max_turns: None,
+            append_system_prompt: None,
+            allowed_tools: Vec::new(),
+            disallowed_tools: Vec::new(),
+            permission_mode: Some(PermissionMode::Plan),
+            mcp_config: None,
+            strict_mcp_config: true,
+            setting_sources: vec!["project".into(), "local".into()],
+            json_schema: None,
+            persist_session: false,
+            env: Vec::new(),
+            log_path: None,
+            loop_threshold: Some(DEFAULT_LOOP_THRESHOLD),
+        }
+    }
+
+    /// The `claude` arguments for this spec (without the program name).
+    pub fn to_args(&self) -> Vec<OsString> {
+        let mut a: Vec<OsString> = vec![
+            "-p".into(),
+            "--output-format".into(),
+            "stream-json".into(),
+            // Required by Claude Code for stream-json in print mode.
+            "--verbose".into(),
+            // Headless: anything that would prompt is denied, never hangs.
+            "--permission-prompts".into(),
+            "none".into(),
+        ];
+        if let Some(m) = &self.model {
+            a.push("--model".into());
+            a.push(m.into());
+        }
+        if let Some(n) = self.max_turns {
+            a.push("--max-turns".into());
+            a.push(n.to_string().into());
+        }
+        if let Some(s) = &self.append_system_prompt {
+            a.push("--append-system-prompt".into());
+            a.push(s.into());
+        }
+        if !self.allowed_tools.is_empty() {
+            a.push("--allowedTools".into());
+            a.push(self.allowed_tools.join(",").into());
+        }
+        if !self.disallowed_tools.is_empty() {
+            a.push("--disallowedTools".into());
+            a.push(self.disallowed_tools.join(",").into());
+        }
+        if let Some(mode) = self.permission_mode {
+            a.push("--permission-mode".into());
+            a.push(mode.as_str().into());
+        }
+        if let Some(p) = &self.mcp_config {
+            a.push("--mcp-config".into());
+            a.push(p.into());
+        }
+        if self.strict_mcp_config {
+            a.push("--strict-mcp-config".into());
+        }
+        if !self.setting_sources.is_empty() {
+            a.push("--setting-sources".into());
+            a.push(self.setting_sources.join(",").into());
+        }
+        if let Some(s) = &self.json_schema {
+            a.push("--json-schema".into());
+            a.push(s.into());
+        }
+        if !self.persist_session {
+            a.push("--no-session-persistence".into());
+        }
+        a
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn strs(args: &[OsString]) -> Vec<String> {
+        args.iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect()
+    }
+
+    #[test]
+    fn defaults_are_headless_and_read_only() {
+        let args = strs(&RunSpec::new("/p", "hi").to_args());
+        assert_eq!(
+            &args[..4],
+            ["-p", "--output-format", "stream-json", "--verbose"]
+        );
+        assert!(args.windows(2).any(|w| w == ["--permission-mode", "plan"]));
+        assert!(args
+            .windows(2)
+            .any(|w| w == ["--permission-prompts", "none"]));
+        assert!(args
+            .windows(2)
+            .any(|w| w == ["--setting-sources", "project,local"]));
+        assert!(args.contains(&"--strict-mcp-config".to_owned()));
+        assert!(args.contains(&"--no-session-persistence".to_owned()));
+        // The prompt travels on stdin, never argv.
+        assert!(!args.contains(&"hi".to_owned()));
+    }
+
+    #[test]
+    fn all_options_render() {
+        let mut s = RunSpec::new("/p", "x");
+        s.model = Some("sonnet".into());
+        s.max_turns = Some(30);
+        s.append_system_prompt = Some("rules".into());
+        s.allowed_tools = vec!["Read".into(), "Edit".into()];
+        s.disallowed_tools = vec!["WebFetch".into()];
+        s.permission_mode = Some(PermissionMode::AcceptEdits);
+        s.mcp_config = Some(PathBuf::from("/p/.lodestone/runs/r.mcp.json"));
+        s.json_schema = Some("{}".into());
+        s.persist_session = true;
+        let args = strs(&s.to_args());
+        for pair in [
+            ["--model", "sonnet"],
+            ["--max-turns", "30"],
+            ["--append-system-prompt", "rules"],
+            ["--allowedTools", "Read,Edit"],
+            ["--disallowedTools", "WebFetch"],
+            ["--permission-mode", "acceptEdits"],
+            ["--mcp-config", "/p/.lodestone/runs/r.mcp.json"],
+            ["--json-schema", "{}"],
+        ] {
+            assert!(args.windows(2).any(|w| w == pair), "missing {pair:?}");
+        }
+        assert!(!args.contains(&"--no-session-persistence".to_owned()));
+    }
+}

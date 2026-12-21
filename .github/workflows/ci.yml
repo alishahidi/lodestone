@@ -67,3 +67,7 @@ jobs:
 
       - name: cargo test
         run: cargo test --workspace
+
+      - name: TypeScript bindings are up to date
+        if: runner.os == 'Linux'
+        run: git diff --exit-code app/ui/src/bindings.ts

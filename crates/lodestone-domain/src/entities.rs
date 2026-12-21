@@ -19,6 +19,7 @@ pub type Timestamp = i64;
 
 /// A group of projects with shared defaults and budget.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Workspace {
     /// Entity id.
     pub id: Id,
@@ -36,6 +37,7 @@ pub struct Workspace {
 
 /// A codebase on disk managed by Lodestone.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Project {
     /// Entity id.
     pub id: Id,
@@ -59,6 +61,7 @@ pub struct Project {
 
 /// Metadata for a document file. The file on disk is the source of truth.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Document {
     /// Entity id.
     pub id: Id,
@@ -80,6 +83,7 @@ pub struct Document {
 
 /// A group of tasks with one goal.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Milestone {
     /// Entity id.
     pub id: Id,
@@ -101,6 +105,7 @@ pub struct Milestone {
 
 /// One unit of work for one fresh Claude Code session.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Task {
     /// Entity id.
     pub id: Id,
@@ -150,6 +155,7 @@ pub struct Task {
 
 /// Token counters for a run.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Usage {
     /// Uncached input tokens.
     pub input_tokens: i64,
@@ -183,6 +189,7 @@ impl Usage {
 
 /// One Claude Code session.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Run {
     /// Entity id.
     pub id: Id,
@@ -216,6 +223,7 @@ pub struct Run {
 
 /// A token (and optionally USD) limit at one scope.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Budget {
     /// Entity id.
     pub id: Id,
@@ -241,6 +249,7 @@ pub struct Budget {
 
 /// A recorded design or implementation decision.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Decision {
     /// Entity id.
     pub id: Id,
@@ -262,6 +271,7 @@ pub struct Decision {
 
 /// A skill folder (`SKILL.md` + files) available to install.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Skill {
     /// Entity id.
     pub id: Id,
@@ -289,6 +299,7 @@ pub struct Skill {
 
 /// A skill installed into a project.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct ProjectSkill {
     /// Entity id.
     pub id: Id,
@@ -308,6 +319,7 @@ pub struct ProjectSkill {
 
 /// An append-only activity record.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Event {
     /// Entity id.
     pub id: Id,

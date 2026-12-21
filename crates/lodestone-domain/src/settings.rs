@@ -15,6 +15,7 @@ pub const MODEL_LADDER: &[&str] = &["haiku", "sonnet", "opus"];
 
 /// Commands the verifier runs. `None` means "skip this check".
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(default)]
 pub struct VerifyCommands {
     /// Build command, e.g. `cargo build`.
@@ -27,6 +28,7 @@ pub struct VerifyCommands {
 
 /// Per-project settings.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(default)]
 pub struct ProjectSettings {
     /// Model alias or id per run kind.

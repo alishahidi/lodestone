@@ -11,5 +11,11 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 
+specta = { workspace = true, optional = true }
+
+[features]
+## Derives `specta::Type` for TypeScript bindings.
+specta = ["dep:specta"]
+
 [lints]
 workspace = true

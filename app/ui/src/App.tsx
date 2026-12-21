@@ -1,11 +1,10 @@
-/** Root component. Phase 1 placeholder: proves the shell boots. */
+import { DebugScreen } from "./screens/DebugScreen";
+
+/** Root component. Until phase 4 lands the real layout, it shows the debug screen. */
 export function App() {
   return (
-    <main className="flex h-screen items-center justify-center bg-neutral-950 text-neutral-100">
-      <div className="text-center">
-        <h1 className="text-2xl font-semibold">Lodestone</h1>
-        <p className="mt-2 text-sm text-neutral-400">Mission control for Claude Code.</p>
-      </div>
+    <main className="min-h-screen bg-neutral-950 text-neutral-100">
+      <DebugScreen />
     </main>
   );
 }
