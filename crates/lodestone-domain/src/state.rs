@@ -1,0 +1,203 @@
+//! State machines for tasks and projects.
+//!
+//! Every status change goes through [`TaskStatus::transition`] or
+//! [`ProjectStatus::transition`], so an invalid move is an error, not a
+//! silent corruption.
+
+use crate::enums::{ProjectStatus, TaskStatus};
+
+/// A status change that the state machine does not allow.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("cannot move {entity} from {from} to {to}")]
+pub struct TransitionError {
+    /// `task` or `project`.
+    pub entity: &'static str,
+    /// Current status.
+    pub from: String,
+    /// Requested status.
+    pub to: String,
+}
+
+impl TaskStatus {
+    /// Statuses reachable from `self`.
+    pub fn next_statuses(self) -> &'static [TaskStatus] {
+        use TaskStatus::*;
+        match self {
+            Todo => &[Ready, Blocked, Skipped, Done],
+            Ready => &[InProgress, Todo, Blocked, Skipped, Done],
+            // Back to Ready: cancelled, interrupted or stopped by a budget.
+            InProgress => &[Verifying, Failed, NeedsHuman, Ready],
+            Verifying => &[Done, Failed, NeedsHuman, Ready],
+            Failed => &[Ready, NeedsHuman, Skipped, Todo, Done],
+            Blocked => &[Todo, Ready, Skipped],
+            NeedsHuman => &[Ready, Todo, Skipped, Done],
+            Skipped => &[Todo],
+            // Revert of the task commit.
+            Done => &[Todo],
+        }
+    }
+
+    /// Whether moving from `self` to `to` is allowed. Staying put is allowed.
+    pub fn can_transition_to(self, to: TaskStatus) -> bool {
+        self == to || self.next_statuses().contains(&to)
+    }
+
+    /// Returns `to` if the move is allowed.
+    pub fn transition(self, to: TaskStatus) -> Result<TaskStatus, TransitionError> {
+        if self.can_transition_to(to) {
+            Ok(to)
+        } else {
+            Err(TransitionError {
+                entity: "task",
+                from: self.to_string(),
+                to: to.to_string(),
+            })
+        }
+    }
+
+    /// True when no more work will happen without a person (`done`, `skipped`).
+    pub fn is_terminal(self) -> bool {
+        matches!(self, TaskStatus::Done | TaskStatus::Skipped)
+    }
+
+    /// True when a run is attached (`in_progress`, `verifying`).
+    pub fn is_active(self) -> bool {
+        matches!(self, TaskStatus::InProgress | TaskStatus::Verifying)
+    }
+
+    /// True when dependents may start: `done`, or `skipped` by the user.
+    pub fn satisfies_dependency(self) -> bool {
+        self.is_terminal()
+    }
+
+    /// True while the task's fields may be edited from the UI.
+    pub fn is_editable(self) -> bool {
+        matches!(
+            self,
+            TaskStatus::Todo
+                | TaskStatus::Ready
+                | TaskStatus::Blocked
+                | TaskStatus::Failed
+                | TaskStatus::NeedsHuman
+        )
+    }
+}
+
+impl ProjectStatus {
+    /// Statuses reachable from `self`.
+    pub fn next_statuses(self) -> &'static [ProjectStatus] {
+        use ProjectStatus::*;
+        match self {
+            // Draft → Running covers a small job that skips planning.
+            Draft => &[Planning, Running, Archived],
+            Planning => &[AwaitingApproval, Draft, Running],
+            AwaitingApproval => &[Running, Planning, Draft, Archived],
+            Running => &[Paused, Completed, Planning],
+            Paused => &[Running, Planning, Completed, Archived],
+            Completed => &[Planning, Running, Archived],
+            Archived => &[Draft],
+        }
+    }
+
+    /// Whether moving from `self` to `to` is allowed. Staying put is allowed.
+    pub fn can_transition_to(self, to: ProjectStatus) -> bool {
+        self == to || self.next_statuses().contains(&to)
+    }
+
+    /// Returns `to` if the move is allowed.
+    pub fn transition(self, to: ProjectStatus) -> Result<ProjectStatus, TransitionError> {
+        if self.can_transition_to(to) {
+            Ok(to)
+        } else {
+            Err(TransitionError {
+                entity: "project",
+                from: self.to_string(),
+                to: to.to_string(),
+            })
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn happy_path_is_allowed() {
+        use TaskStatus::*;
+        let path = [Todo, Ready, InProgress, Verifying, Done];
+        for pair in path.windows(2) {
+            assert!(pair[0].can_transition_to(pair[1]), "{:?}", pair);
+        }
+    }
+
+    #[test]
+    fn retry_path_is_allowed() {
+        use TaskStatus::*;
+        assert!(Verifying.can_transition_to(Failed));
+        assert!(Failed.can_transition_to(Ready));
+        assert!(Failed.can_transition_to(NeedsHuman));
+    }
+
+    #[test]
+    fn cannot_skip_execution() {
+        assert!(!TaskStatus::Todo.can_transition_to(TaskStatus::InProgress));
+        assert!(!TaskStatus::Done.can_transition_to(TaskStatus::Ready));
+        let err = TaskStatus::Skipped
+            .transition(TaskStatus::Done)
+            .unwrap_err();
+        assert_eq!(err.to_string(), "cannot move task from skipped to done");
+    }
+
+    #[test]
+    fn every_status_can_stay_put() {
+        for s in TaskStatus::ALL {
+            assert!(s.can_transition_to(*s));
+        }
+        for s in ProjectStatus::ALL {
+            assert!(s.can_transition_to(*s));
+        }
+    }
+
+    #[test]
+    fn every_task_status_is_reachable() {
+        for target in TaskStatus::ALL {
+            if *target == TaskStatus::Todo {
+                continue;
+            }
+            assert!(
+                TaskStatus::ALL
+                    .iter()
+                    .any(|s| s != target && s.next_statuses().contains(target)),
+                "{target} unreachable"
+            );
+        }
+    }
+
+    #[test]
+    fn project_flow() {
+        use ProjectStatus::*;
+        for pair in [
+            Draft,
+            Planning,
+            AwaitingApproval,
+            Running,
+            Paused,
+            Running,
+            Completed,
+        ]
+        .windows(2)
+        {
+            assert!(pair[0].can_transition_to(pair[1]), "{:?}", pair);
+        }
+        assert!(!Draft.can_transition_to(Completed));
+        assert!(!Archived.can_transition_to(Running));
+    }
+
+    #[test]
+    fn dependency_satisfaction() {
+        assert!(TaskStatus::Done.satisfies_dependency());
+        assert!(TaskStatus::Skipped.satisfies_dependency());
+        assert!(!TaskStatus::NeedsHuman.satisfies_dependency());
+    }
+}

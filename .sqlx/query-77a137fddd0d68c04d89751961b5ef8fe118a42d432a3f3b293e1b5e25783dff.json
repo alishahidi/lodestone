@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM budgets WHERE scope = ? AND COALESCE(scope_id, '') = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "77a137fddd0d68c04d89751961b5ef8fe118a42d432a3f3b293e1b5e25783dff"
+}

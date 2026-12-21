@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM skills WHERE source = ? AND source_ref = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "a5c66b153abb5ea7003ec462b1e952f7133d9c4505479c4bc7bbee9eb8539b15"
+}

@@ -1,0 +1,32 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT version, content, created_at FROM document_versions\n             WHERE document_id = ? ORDER BY version DESC",
+  "describe": {
+    "columns": [
+      {
+        "name": "version",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "content",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "created_at",
+        "ordinal": 2,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "96899a89f9006449a6558c979c7ccfac5681cb629cf92d149da68cbe8cb8d96a"
+}

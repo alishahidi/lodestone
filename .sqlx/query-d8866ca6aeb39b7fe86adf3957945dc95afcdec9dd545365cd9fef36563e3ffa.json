@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO workspaces (id, name, description, default_settings, created_at, updated_at)\n             VALUES (?, ?, ?, '{}', ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "d8866ca6aeb39b7fe86adf3957945dc95afcdec9dd545365cd9fef36563e3ffa"
+}

@@ -1,0 +1,661 @@
+//! Task repository, including dependencies and status transitions.
+
+use std::collections::HashMap;
+
+use lodestone_domain::{Task, TaskSize, TaskStatus};
+use serde_json::json;
+use sqlx::SqliteConnection;
+
+use crate::events::{event_kinds, insert_event, NewEvent};
+use crate::rows::{from_json, parse, to_json};
+use crate::{new_id, now_ms, Store, StoreError, StoreResult};
+
+/// Input for a new task.
+#[derive(Debug, Clone, Default)]
+pub struct NewTask {
+    /// Id to use; generated when `None`. Lets the planner wire dependencies
+    /// before inserting.
+    pub id: Option<String>,
+    /// Owning project.
+    pub project_id: String,
+    /// Owning milestone.
+    pub milestone_id: Option<String>,
+    /// Title.
+    pub title: String,
+    /// Description.
+    pub description: String,
+    /// Tags.
+    pub tags: Vec<String>,
+    /// Size (defaults to `s`).
+    pub size: Option<TaskSize>,
+    /// Editable globs.
+    pub scope_paths: Vec<String>,
+    /// Files to read.
+    pub context_files: Vec<String>,
+    /// Acceptance criteria.
+    pub acceptance_criteria: Vec<String>,
+    /// Dependency ids.
+    pub depends_on: Vec<String>,
+    /// Model override.
+    pub model: Option<String>,
+    /// Token estimate.
+    pub token_estimate: i64,
+    /// Token budget (0 = use the estimate).
+    pub token_budget: i64,
+    /// Order within the milestone.
+    pub order: i64,
+}
+
+/// Editable task fields. `None` leaves a field unchanged.
+#[derive(Debug, Clone, Default, serde::Deserialize, serde::Serialize)]
+pub struct TaskPatch {
+    /// New title.
+    pub title: Option<String>,
+    /// New description.
+    pub description: Option<String>,
+    /// New milestone (`Some(None)` clears it).
+    pub milestone_id: Option<Option<String>>,
+    /// New tags.
+    pub tags: Option<Vec<String>>,
+    /// New size.
+    pub size: Option<TaskSize>,
+    /// New scope globs.
+    pub scope_paths: Option<Vec<String>>,
+    /// New context files.
+    pub context_files: Option<Vec<String>>,
+    /// New acceptance criteria.
+    pub acceptance_criteria: Option<Vec<String>>,
+    /// New dependencies.
+    pub depends_on: Option<Vec<String>>,
+    /// New model override (`Some(None)` clears it).
+    pub model: Option<Option<String>>,
+    /// New estimate.
+    pub token_estimate: Option<i64>,
+    /// New budget.
+    pub token_budget: Option<i64>,
+    /// New order.
+    pub order: Option<i64>,
+}
+
+struct TaskRow {
+    id: String,
+    project_id: String,
+    milestone_id: Option<String>,
+    title: String,
+    description: String,
+    tags: String,
+    size: String,
+    scope_paths: String,
+    context_files: String,
+    acceptance_criteria: String,
+    model: Option<String>,
+    token_estimate: i64,
+    token_budget: i64,
+    status: String,
+    attempts: i64,
+    summary: Option<String>,
+    order: i64,
+    commit_sha: Option<String>,
+    status_reason: Option<String>,
+    created_at: i64,
+    updated_at: i64,
+}
+
+impl TaskRow {
+    fn into_task(self, depends_on: Vec<String>) -> StoreResult<Task> {
+        Ok(Task {
+            id: self.id,
+            project_id: self.project_id,
+            milestone_id: self.milestone_id,
+            title: self.title,
+            description: self.description,
+            tags: from_json("tasks.tags", &self.tags)?,
+            size: parse(&self.size)?,
+            scope_paths: from_json("tasks.scope_paths", &self.scope_paths)?,
+            context_files: from_json("tasks.context_files", &self.context_files)?,
+            acceptance_criteria: from_json("tasks.acceptance_criteria", &self.acceptance_criteria)?,
+            depends_on,
+            model: self.model,
+            token_estimate: self.token_estimate,
+            token_budget: self.token_budget,
+            status: parse(&self.status)?,
+            attempts: self.attempts,
+            summary: self.summary,
+            order: self.order,
+            commit_sha: self.commit_sha,
+            status_reason: self.status_reason,
+            created_at: self.created_at,
+            updated_at: self.updated_at,
+        })
+    }
+}
+
+async fn replace_dependencies(
+    conn: &mut SqliteConnection,
+    task_id: &str,
+    deps: &[String],
+) -> StoreResult<()> {
+    sqlx::query!("DELETE FROM task_dependencies WHERE task_id = ?", task_id)
+        .execute(&mut *conn)
+        .await?;
+    for dep in deps {
+        if dep == task_id {
+            return Err(StoreError::Invalid(
+                "A task cannot depend on itself.".into(),
+            ));
+        }
+        sqlx::query!(
+            "INSERT OR IGNORE INTO task_dependencies (task_id, depends_on_id) VALUES (?, ?)",
+            task_id,
+            dep
+        )
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(())
+}
+
+async fn insert_task(conn: &mut SqliteConnection, t: &NewTask) -> StoreResult<String> {
+    let id = t.id.clone().unwrap_or_else(new_id);
+    let now = now_ms();
+    let tags = to_json("tasks.tags", &t.tags)?;
+    let scope = to_json("tasks.scope_paths", &t.scope_paths)?;
+    let ctx = to_json("tasks.context_files", &t.context_files)?;
+    let ac = to_json("tasks.acceptance_criteria", &t.acceptance_criteria)?;
+    let size = t.size.unwrap_or(TaskSize::S).as_str();
+    let status = TaskStatus::Todo.as_str();
+    sqlx::query!(
+        r#"INSERT INTO tasks (id, project_id, milestone_id, title, description, tags, size, scope_paths,
+            context_files, acceptance_criteria, model, token_estimate, token_budget, status, attempts,
+            "order", created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)"#,
+        id,
+        t.project_id,
+        t.milestone_id,
+        t.title,
+        t.description,
+        tags,
+        size,
+        scope,
+        ctx,
+        ac,
+        t.model,
+        t.token_estimate,
+        t.token_budget,
+        status,
+        t.order,
+        now,
+        now
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(id)
+}
+
+impl Store {
+    /// Creates one task (and its dependency links).
+    pub async fn create_task(&self, input: &NewTask) -> StoreResult<Task> {
+        if input.title.trim().is_empty() {
+            return Err(StoreError::Invalid("Task title cannot be empty.".into()));
+        }
+        let mut tx = self.pool.begin().await?;
+        let id = insert_task(&mut tx, input).await?;
+        replace_dependencies(&mut tx, &id, &input.depends_on).await?;
+        tx.commit().await?;
+        self.get_task(&id).await
+    }
+
+    /// Creates many tasks atomically. Dependencies may point at tasks in the
+    /// same batch (give them explicit ids), so links are added after all rows.
+    pub async fn create_tasks(&self, inputs: &[NewTask]) -> StoreResult<Vec<String>> {
+        let mut tx = self.pool.begin().await?;
+        let mut ids = Vec::with_capacity(inputs.len());
+        for t in inputs {
+            ids.push(insert_task(&mut tx, t).await?);
+        }
+        for (t, id) in inputs.iter().zip(&ids) {
+            replace_dependencies(&mut tx, id, &t.depends_on).await?;
+        }
+        tx.commit().await?;
+        Ok(ids)
+    }
+
+    /// Loads one task.
+    pub async fn get_task(&self, id: &str) -> StoreResult<Task> {
+        let row = sqlx::query_as!(
+            TaskRow,
+            r#"SELECT id, project_id, milestone_id, title, description, tags, size, scope_paths,
+                context_files, acceptance_criteria, model, token_estimate, token_budget, status,
+                attempts, summary, "order", commit_sha, status_reason, created_at, updated_at
+               FROM tasks WHERE id = ?"#,
+            id
+        )
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or_else(|| StoreError::not_found("task", id))?;
+        let deps = sqlx::query_scalar!(
+            "SELECT depends_on_id FROM task_dependencies WHERE task_id = ? ORDER BY depends_on_id",
+            id
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        row.into_task(deps)
+    }
+
+    /// All tasks of a project, ordered by milestone order, then task order.
+    pub async fn list_tasks(&self, project_id: &str) -> StoreResult<Vec<Task>> {
+        let rows = sqlx::query_as!(
+            TaskRow,
+            r#"SELECT t.id, t.project_id, t.milestone_id, t.title, t.description, t.tags, t.size,
+                t.scope_paths, t.context_files, t.acceptance_criteria, t.model, t.token_estimate,
+                t.token_budget, t.status, t.attempts, t.summary, t."order", t.commit_sha,
+                t.status_reason, t.created_at, t.updated_at
+               FROM tasks t LEFT JOIN milestones m ON m.id = t.milestone_id
+               WHERE t.project_id = ?
+               ORDER BY COALESCE(m."order", 9223372036854775807), t."order", t.id"#,
+            project_id
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        let links = sqlx::query!(
+            "SELECT d.task_id, d.depends_on_id FROM task_dependencies d
+             JOIN tasks t ON t.id = d.task_id WHERE t.project_id = ?
+             ORDER BY d.depends_on_id",
+            project_id
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        let mut deps: HashMap<String, Vec<String>> = HashMap::new();
+        for l in links {
+            deps.entry(l.task_id).or_default().push(l.depends_on_id);
+        }
+        rows.into_iter()
+            .map(|r| {
+                let d = deps.remove(&r.id).unwrap_or_default();
+                r.into_task(d)
+            })
+            .collect()
+    }
+
+    /// Edits task fields. Only allowed while the task is editable
+    /// (not running, not done).
+    pub async fn update_task(&self, id: &str, patch: &TaskPatch) -> StoreResult<Task> {
+        let current = self.get_task(id).await?;
+        if !current.status.is_editable() {
+            return Err(StoreError::Invalid(format!(
+                "Task can't be edited while it is {}.",
+                current.status
+            )));
+        }
+        let title = patch.title.clone().unwrap_or(current.title);
+        if title.trim().is_empty() {
+            return Err(StoreError::Invalid("Task title cannot be empty.".into()));
+        }
+        let description = patch.description.clone().unwrap_or(current.description);
+        let milestone_id = patch.milestone_id.clone().unwrap_or(current.milestone_id);
+        let tags = to_json("tasks.tags", patch.tags.as_ref().unwrap_or(&current.tags))?;
+        let size = patch.size.unwrap_or(current.size).as_str();
+        let scope = to_json(
+            "tasks.scope_paths",
+            patch.scope_paths.as_ref().unwrap_or(&current.scope_paths),
+        )?;
+        let ctx = to_json(
+            "tasks.context_files",
+            patch
+                .context_files
+                .as_ref()
+                .unwrap_or(&current.context_files),
+        )?;
+        let ac = to_json(
+            "tasks.acceptance_criteria",
+            patch
+                .acceptance_criteria
+                .as_ref()
+                .unwrap_or(&current.acceptance_criteria),
+        )?;
+        let model = patch.model.clone().unwrap_or(current.model);
+        let estimate = patch.token_estimate.unwrap_or(current.token_estimate);
+        let budget = patch.token_budget.unwrap_or(current.token_budget);
+        let order = patch.order.unwrap_or(current.order);
+        let now = now_ms();
+
+        let mut tx = self.pool.begin().await?;
+        sqlx::query!(
+            r#"UPDATE tasks SET title = ?, description = ?, milestone_id = ?, tags = ?, size = ?,
+                scope_paths = ?, context_files = ?, acceptance_criteria = ?, model = ?,
+                token_estimate = ?, token_budget = ?, "order" = ?, updated_at = ?
+               WHERE id = ?"#,
+            title,
+            description,
+            milestone_id,
+            tags,
+            size,
+            scope,
+            ctx,
+            ac,
+            model,
+            estimate,
+            budget,
+            order,
+            now,
+            id
+        )
+        .execute(&mut *tx)
+        .await?;
+        if let Some(deps) = &patch.depends_on {
+            replace_dependencies(&mut tx, id, deps).await?;
+        }
+        let fields = serde_json::to_value(patch).unwrap_or_default();
+        insert_event(
+            &mut tx,
+            &NewEvent::new(
+                event_kinds::TASK_EDITED,
+                Some(&current.project_id),
+                Some(id),
+                json!({ "fields": fields }),
+            ),
+        )
+        .await?;
+        tx.commit().await?;
+        self.get_task(id).await
+    }
+
+    /// Moves a task to `to`, enforcing the state machine, and records an
+    /// event. `reason` is stored on the task (cleared when `None`).
+    pub async fn set_task_status(
+        &self,
+        id: &str,
+        to: TaskStatus,
+        reason: Option<&str>,
+    ) -> StoreResult<Task> {
+        let mut tx = self.pool.begin().await?;
+        let row = sqlx::query!("SELECT status, project_id FROM tasks WHERE id = ?", id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or_else(|| StoreError::not_found("task", id))?;
+        let from: TaskStatus = parse(&row.status)?;
+        from.transition(to)?;
+        let now = now_ms();
+        let to_str = to.as_str();
+        sqlx::query!(
+            "UPDATE tasks SET status = ?, status_reason = ?, updated_at = ? WHERE id = ?",
+            to_str,
+            reason,
+            now,
+            id
+        )
+        .execute(&mut *tx)
+        .await?;
+        if from != to {
+            insert_event(
+                &mut tx,
+                &NewEvent::new(
+                    event_kinds::TASK_STATUS,
+                    Some(&row.project_id),
+                    Some(id),
+                    json!({ "from": from, "to": to, "reason": reason }),
+                ),
+            )
+            .await?;
+        }
+        tx.commit().await?;
+        self.get_task(id).await
+    }
+
+    /// Increments the attempt counter and returns the new value.
+    pub async fn increment_task_attempts(&self, id: &str) -> StoreResult<i64> {
+        let now = now_ms();
+        let attempts = sqlx::query_scalar!(
+            "UPDATE tasks SET attempts = attempts + 1, updated_at = ? WHERE id = ? RETURNING attempts",
+            now,
+            id
+        )
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or_else(|| StoreError::not_found("task", id))?;
+        Ok(attempts)
+    }
+
+    /// Resets the attempt counter (manual retry from the UI).
+    pub async fn reset_task_attempts(&self, id: &str) -> StoreResult<()> {
+        let now = now_ms();
+        sqlx::query!(
+            "UPDATE tasks SET attempts = 0, updated_at = ? WHERE id = ?",
+            now,
+            id
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Records the summary and commit of a finished task.
+    pub async fn set_task_result(
+        &self,
+        id: &str,
+        summary: Option<&str>,
+        commit_sha: Option<&str>,
+    ) -> StoreResult<()> {
+        let now = now_ms();
+        let done = sqlx::query!(
+            "UPDATE tasks SET summary = ?, commit_sha = ?, updated_at = ? WHERE id = ?",
+            summary,
+            commit_sha,
+            now,
+            id
+        )
+        .execute(&self.pool)
+        .await?;
+        if done.rows_affected() == 0 {
+            return Err(StoreError::not_found("task", id));
+        }
+        Ok(())
+    }
+
+    /// Reorders `todo`/`ready` tasks: `ids` in the new order get `order` 0, 1, 2, …
+    pub async fn reorder_tasks(&self, ids: &[String]) -> StoreResult<()> {
+        let mut tx = self.pool.begin().await?;
+        let now = now_ms();
+        for (i, id) in ids.iter().enumerate() {
+            let order = i64::try_from(i).unwrap_or(i64::MAX);
+            sqlx::query!(
+                r#"UPDATE tasks SET "order" = ?, updated_at = ? WHERE id = ?"#,
+                order,
+                now,
+                id
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Deletes a task. Tasks that depend on it lose that dependency.
+    pub async fn delete_task(&self, id: &str) -> StoreResult<()> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query!(
+            "DELETE FROM budgets WHERE scope = 'task' AND scope_id = ?",
+            id
+        )
+        .execute(&mut *tx)
+        .await?;
+        let done = sqlx::query!("DELETE FROM tasks WHERE id = ?", id)
+            .execute(&mut *tx)
+            .await?;
+        if done.rows_affected() == 0 {
+            return Err(StoreError::not_found("task", id));
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::projects::tests::seed_project;
+    use crate::test_util::temp_store;
+
+    fn new_task(project_id: &str, id: &str, deps: &[&str]) -> NewTask {
+        NewTask {
+            id: Some(id.into()),
+            project_id: project_id.into(),
+            title: format!("Task {id}"),
+            tags: vec!["db".into()],
+            scope_paths: vec!["src/**".into()],
+            acceptance_criteria: vec!["it works".into()],
+            depends_on: deps.iter().map(|d| (*d).to_owned()).collect(),
+            token_estimate: 5000,
+            ..Default::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn batch_create_with_forward_dependencies() {
+        let (store, _dir) = temp_store().await;
+        let p = seed_project(&store).await;
+        // b is inserted before a, yet depends on it.
+        let ids = store
+            .create_tasks(&[new_task(&p.id, "b", &["a"]), new_task(&p.id, "a", &[])])
+            .await
+            .unwrap();
+        assert_eq!(ids, ["b", "a"]);
+        let b = store.get_task("b").await.unwrap();
+        assert_eq!(b.depends_on, ["a"]);
+        assert_eq!(b.tags, ["db"]);
+        assert_eq!(b.status, TaskStatus::Todo);
+        let all = store.list_tasks(&p.id).await.unwrap();
+        assert_eq!(all.len(), 2);
+        assert_eq!(all.iter().find(|t| t.id == "b").unwrap().depends_on, ["a"]);
+    }
+
+    #[tokio::test]
+    async fn unknown_dependency_is_rejected() {
+        let (store, _dir) = temp_store().await;
+        let p = seed_project(&store).await;
+        let err = store
+            .create_task(&new_task(&p.id, "x", &["ghost"]))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, StoreError::Sqlx(_)), "{err:?}");
+    }
+
+    #[tokio::test]
+    async fn status_transitions_and_events() {
+        let (store, _dir) = temp_store().await;
+        let p = seed_project(&store).await;
+        store.create_task(&new_task(&p.id, "a", &[])).await.unwrap();
+        store
+            .set_task_status("a", TaskStatus::Ready, None)
+            .await
+            .unwrap();
+        store
+            .set_task_status("a", TaskStatus::InProgress, None)
+            .await
+            .unwrap();
+        let err = store
+            .set_task_status("a", TaskStatus::Todo, None)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, StoreError::Transition(_)));
+        let t = store
+            .set_task_status("a", TaskStatus::NeedsHuman, Some("out of attempts"))
+            .await
+            .unwrap();
+        assert_eq!(t.status_reason.as_deref(), Some("out of attempts"));
+        let events = store.list_task_events("a").await.unwrap();
+        assert_eq!(events.len(), 3);
+        assert_eq!(events[2].payload["to"], "needs_human");
+    }
+
+    #[tokio::test]
+    async fn edit_only_when_editable() {
+        let (store, _dir) = temp_store().await;
+        let p = seed_project(&store).await;
+        store.create_task(&new_task(&p.id, "a", &[])).await.unwrap();
+        store.create_task(&new_task(&p.id, "b", &[])).await.unwrap();
+        let t = store
+            .update_task(
+                "b",
+                &TaskPatch {
+                    title: Some("Renamed".into()),
+                    depends_on: Some(vec!["a".into()]),
+                    size: Some(TaskSize::L),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(t.title, "Renamed");
+        assert_eq!(t.depends_on, ["a"]);
+        assert_eq!(t.size, TaskSize::L);
+
+        store
+            .set_task_status("b", TaskStatus::Ready, None)
+            .await
+            .unwrap();
+        store
+            .set_task_status("b", TaskStatus::InProgress, None)
+            .await
+            .unwrap();
+        assert!(matches!(
+            store.update_task("b", &TaskPatch::default()).await,
+            Err(StoreError::Invalid(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn self_dependency_rejected() {
+        let (store, _dir) = temp_store().await;
+        let p = seed_project(&store).await;
+        store.create_task(&new_task(&p.id, "a", &[])).await.unwrap();
+        let err = store
+            .update_task(
+                "a",
+                &TaskPatch {
+                    depends_on: Some(vec!["a".into()]),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(err, StoreError::Invalid(_)));
+    }
+
+    #[tokio::test]
+    async fn attempts_result_reorder_delete() {
+        let (store, _dir) = temp_store().await;
+        let p = seed_project(&store).await;
+        store.create_task(&new_task(&p.id, "a", &[])).await.unwrap();
+        store
+            .create_task(&new_task(&p.id, "b", &["a"]))
+            .await
+            .unwrap();
+        assert_eq!(store.increment_task_attempts("a").await.unwrap(), 1);
+        assert_eq!(store.increment_task_attempts("a").await.unwrap(), 2);
+        store.reset_task_attempts("a").await.unwrap();
+        store
+            .set_task_result("a", Some("did it"), Some("abc123"))
+            .await
+            .unwrap();
+        let a = store.get_task("a").await.unwrap();
+        assert_eq!((a.attempts, a.summary.as_deref()), (0, Some("did it")));
+
+        store
+            .reorder_tasks(&["b".into(), "a".into()])
+            .await
+            .unwrap();
+        let order: Vec<_> = store
+            .list_tasks(&p.id)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|t| t.id)
+            .collect();
+        assert_eq!(order, ["b", "a"]);
+
+        store.delete_task("a").await.unwrap();
+        assert!(store.get_task("b").await.unwrap().depends_on.is_empty());
+    }
+}

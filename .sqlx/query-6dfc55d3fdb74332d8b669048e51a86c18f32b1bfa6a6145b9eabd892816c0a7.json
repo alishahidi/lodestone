@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE milestones SET title = ?, goal = ?, updated_at = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "6dfc55d3fdb74332d8b669048e51a86c18f32b1bfa6a6145b9eabd892816c0a7"
+}

@@ -1,1 +1,17 @@
 //! Pure domain types, statuses and state machines for Lodestone. No IO, no async.
+//!
+//! All business rules that do not need IO live here so they can be unit
+//! tested in isolation: status transitions, task readiness and settings
+//! defaults. Later phases add plan validation, budget thresholds and scope
+//! matching.
+
+pub mod entities;
+pub mod enums;
+pub mod readiness;
+pub mod settings;
+pub mod state;
+
+pub use entities::*;
+pub use enums::*;
+pub use settings::{ProjectSettings, VerifyCommands, MODEL_LADDER};
+pub use state::TransitionError;

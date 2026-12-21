@@ -1,0 +1,354 @@
+//! Project repository.
+
+use lodestone_domain::{Project, ProjectSettings, ProjectStatus};
+use serde_json::json;
+
+use crate::events::{event_kinds, insert_event, NewEvent};
+use crate::rows::{from_json, parse, to_json};
+use crate::{new_id, now_ms, Store, StoreError, StoreResult};
+
+/// Input for a new project.
+#[derive(Debug, Clone)]
+pub struct NewProject {
+    /// Owning workspace.
+    pub workspace_id: String,
+    /// Display name.
+    pub name: String,
+    /// Absolute folder on disk.
+    pub root_path: String,
+    /// Optional stack hint.
+    pub stack_hint: String,
+    /// Initial settings.
+    pub settings: ProjectSettings,
+}
+
+struct ProjectRow {
+    id: String,
+    workspace_id: String,
+    name: String,
+    root_path: String,
+    stack_hint: String,
+    status: String,
+    settings: String,
+    created_at: i64,
+    updated_at: i64,
+}
+
+impl TryFrom<ProjectRow> for Project {
+    type Error = StoreError;
+
+    fn try_from(r: ProjectRow) -> StoreResult<Self> {
+        Ok(Project {
+            id: r.id,
+            workspace_id: r.workspace_id,
+            name: r.name,
+            root_path: r.root_path,
+            stack_hint: r.stack_hint,
+            status: parse(&r.status)?,
+            settings: from_json("projects.settings", &r.settings)?,
+            created_at: r.created_at,
+            updated_at: r.updated_at,
+        })
+    }
+}
+
+impl Store {
+    /// Creates a project in `draft` status.
+    pub async fn create_project(&self, input: &NewProject) -> StoreResult<Project> {
+        let name = input.name.trim();
+        if name.is_empty() {
+            return Err(StoreError::Invalid("Project name cannot be empty.".into()));
+        }
+        if input.root_path.trim().is_empty() {
+            return Err(StoreError::Invalid(
+                "Choose a folder for the project.".into(),
+            ));
+        }
+        self.get_workspace(&input.workspace_id).await?;
+        let id = new_id();
+        let now = now_ms();
+        let settings = to_json("projects.settings", &input.settings)?;
+        let status = ProjectStatus::Draft.as_str();
+        let mut tx = self.pool.begin().await?;
+        sqlx::query!(
+            "INSERT INTO projects (id, workspace_id, name, root_path, stack_hint, status, settings, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            id,
+            input.workspace_id,
+            name,
+            input.root_path,
+            input.stack_hint,
+            status,
+            settings,
+            now,
+            now
+        )
+        .execute(&mut *tx)
+        .await?;
+        insert_event(
+            &mut tx,
+            &NewEvent::new(
+                event_kinds::PROJECT_CHANGED,
+                Some(&id),
+                None,
+                json!({ "action": "created", "name": name }),
+            ),
+        )
+        .await?;
+        tx.commit().await?;
+        self.get_project(&id).await
+    }
+
+    /// Loads one project.
+    pub async fn get_project(&self, id: &str) -> StoreResult<Project> {
+        let row = sqlx::query_as!(
+            ProjectRow,
+            "SELECT id, workspace_id, name, root_path, stack_hint, status, settings, created_at, updated_at
+             FROM projects WHERE id = ?",
+            id
+        )
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or_else(|| StoreError::not_found("project", id))?;
+        row.try_into()
+    }
+
+    /// Projects in a workspace, most recently updated first.
+    pub async fn list_projects(&self, workspace_id: &str) -> StoreResult<Vec<Project>> {
+        let rows = sqlx::query_as!(
+            ProjectRow,
+            "SELECT id, workspace_id, name, root_path, stack_hint, status, settings, created_at, updated_at
+             FROM projects WHERE workspace_id = ? ORDER BY updated_at DESC, id",
+            workspace_id
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter().map(Project::try_from).collect()
+    }
+
+    /// Projects in a given status across all workspaces.
+    pub async fn list_projects_by_status(
+        &self,
+        status: ProjectStatus,
+    ) -> StoreResult<Vec<Project>> {
+        let status = status.as_str();
+        let rows = sqlx::query_as!(
+            ProjectRow,
+            "SELECT id, workspace_id, name, root_path, stack_hint, status, settings, created_at, updated_at
+             FROM projects WHERE status = ? ORDER BY updated_at DESC, id",
+            status
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter().map(Project::try_from).collect()
+    }
+
+    /// Updates name and stack hint.
+    pub async fn update_project_info(
+        &self,
+        id: &str,
+        name: &str,
+        stack_hint: &str,
+    ) -> StoreResult<Project> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(StoreError::Invalid("Project name cannot be empty.".into()));
+        }
+        let now = now_ms();
+        let done = sqlx::query!(
+            "UPDATE projects SET name = ?, stack_hint = ?, updated_at = ? WHERE id = ?",
+            name,
+            stack_hint,
+            now,
+            id
+        )
+        .execute(&self.pool)
+        .await?;
+        if done.rows_affected() == 0 {
+            return Err(StoreError::not_found("project", id));
+        }
+        self.get_project(id).await
+    }
+
+    /// Replaces a project's settings.
+    pub async fn update_project_settings(
+        &self,
+        id: &str,
+        settings: &ProjectSettings,
+    ) -> StoreResult<Project> {
+        let raw = to_json("projects.settings", settings)?;
+        let now = now_ms();
+        let done = sqlx::query!(
+            "UPDATE projects SET settings = ?, updated_at = ? WHERE id = ?",
+            raw,
+            now,
+            id
+        )
+        .execute(&self.pool)
+        .await?;
+        if done.rows_affected() == 0 {
+            return Err(StoreError::not_found("project", id));
+        }
+        self.get_project(id).await
+    }
+
+    /// Moves a project to `to`, enforcing the state machine, and records an event.
+    pub async fn set_project_status(
+        &self,
+        id: &str,
+        to: ProjectStatus,
+        reason: Option<&str>,
+    ) -> StoreResult<Project> {
+        let mut tx = self.pool.begin().await?;
+        let current = sqlx::query_scalar!("SELECT status FROM projects WHERE id = ?", id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or_else(|| StoreError::not_found("project", id))?;
+        let from: ProjectStatus = parse(&current)?;
+        from.transition(to)?;
+        if from != to {
+            let now = now_ms();
+            let to_str = to.as_str();
+            sqlx::query!(
+                "UPDATE projects SET status = ?, updated_at = ? WHERE id = ?",
+                to_str,
+                now,
+                id
+            )
+            .execute(&mut *tx)
+            .await?;
+            insert_event(
+                &mut tx,
+                &NewEvent::new(
+                    event_kinds::PROJECT_STATUS,
+                    Some(id),
+                    None,
+                    json!({ "from": from, "to": to, "reason": reason }),
+                ),
+            )
+            .await?;
+        }
+        tx.commit().await?;
+        self.get_project(id).await
+    }
+
+    /// Deletes a project's records (not its files).
+    pub async fn delete_project(&self, id: &str) -> StoreResult<()> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query!(
+            "DELETE FROM budgets WHERE (scope = 'project' AND scope_id = ?)
+                OR (scope = 'task' AND scope_id IN (SELECT id FROM tasks WHERE project_id = ?))",
+            id,
+            id
+        )
+        .execute(&mut *tx)
+        .await?;
+        let done = sqlx::query!("DELETE FROM projects WHERE id = ?", id)
+            .execute(&mut *tx)
+            .await?;
+        if done.rows_affected() == 0 {
+            return Err(StoreError::not_found("project", id));
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::test_util::temp_store;
+
+    /// Creates a workspace + project for tests.
+    pub(crate) async fn seed_project(store: &Store) -> Project {
+        let ws = store.create_workspace("W", "").await.unwrap();
+        store
+            .create_project(&NewProject {
+                workspace_id: ws.id,
+                name: "Gym".into(),
+                root_path: "/tmp/gym".into(),
+                stack_hint: "Rust".into(),
+                settings: ProjectSettings::default(),
+            })
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn create_and_update() {
+        let (store, _dir) = temp_store().await;
+        let p = seed_project(&store).await;
+        assert_eq!(p.status, ProjectStatus::Draft);
+        assert_eq!(p.settings, ProjectSettings::default());
+
+        let mut settings = p.settings.clone();
+        settings.concurrency = 2;
+        let p2 = store
+            .update_project_settings(&p.id, &settings)
+            .await
+            .unwrap();
+        assert_eq!(p2.settings.concurrency, 2);
+
+        let p3 = store
+            .update_project_info(&p.id, "Gym 2", "TS")
+            .await
+            .unwrap();
+        assert_eq!(p3.name, "Gym 2");
+        assert_eq!(store.list_projects(&p.workspace_id).await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn status_follows_state_machine() {
+        let (store, _dir) = temp_store().await;
+        let p = seed_project(&store).await;
+        let p = store
+            .set_project_status(&p.id, ProjectStatus::Planning, None)
+            .await
+            .unwrap();
+        assert_eq!(p.status, ProjectStatus::Planning);
+        let err = store
+            .set_project_status(&p.id, ProjectStatus::Completed, None)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, StoreError::Transition(_)));
+        let events = store.list_project_events(&p.id, 10).await.unwrap();
+        assert_eq!(events[0].kind, event_kinds::PROJECT_STATUS);
+        assert_eq!(
+            store
+                .list_projects_by_status(ProjectStatus::Planning)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn workspace_must_exist() {
+        let (store, _dir) = temp_store().await;
+        let err = store
+            .create_project(&NewProject {
+                workspace_id: "nope".into(),
+                name: "x".into(),
+                root_path: "/x".into(),
+                stack_hint: String::new(),
+                settings: ProjectSettings::default(),
+            })
+            .await
+            .unwrap_err();
+        assert!(matches!(err, StoreError::NotFound { .. }));
+    }
+
+    #[tokio::test]
+    async fn delete_cascades() {
+        let (store, _dir) = temp_store().await;
+        let p = seed_project(&store).await;
+        store.delete_project(&p.id).await.unwrap();
+        assert!(store.get_project(&p.id).await.is_err());
+        assert!(store
+            .list_project_events(&p.id, 10)
+            .await
+            .unwrap()
+            .is_empty());
+    }
+}

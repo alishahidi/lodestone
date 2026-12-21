@@ -1,0 +1,420 @@
+//! Run repository and usage aggregation.
+
+use lodestone_domain::{Run, RunExitStatus, RunKind, Usage};
+use serde_json::json;
+
+use crate::events::{event_kinds, insert_event, NewEvent};
+use crate::rows::parse;
+use crate::{new_id, now_ms, Store, StoreError, StoreResult};
+
+/// Input for a new run.
+#[derive(Debug, Clone)]
+pub struct NewRun {
+    /// Owning project.
+    pub project_id: String,
+    /// Task, for task runs.
+    pub task_id: Option<String>,
+    /// Kind of run.
+    pub kind: RunKind,
+    /// Model requested.
+    pub model: String,
+    /// Raw stream log path.
+    pub log_path: Option<String>,
+}
+
+struct RunRow {
+    id: String,
+    project_id: String,
+    task_id: Option<String>,
+    kind: String,
+    model: String,
+    session_id: Option<String>,
+    started_at: i64,
+    ended_at: Option<i64>,
+    exit_status: String,
+    input_tokens: i64,
+    output_tokens: i64,
+    cache_read_tokens: i64,
+    cache_write_tokens: i64,
+    cost_usd: f64,
+    log_path: Option<String>,
+    error: Option<String>,
+    created_at: i64,
+    updated_at: i64,
+}
+
+impl TryFrom<RunRow> for Run {
+    type Error = StoreError;
+
+    fn try_from(r: RunRow) -> StoreResult<Self> {
+        Ok(Run {
+            id: r.id,
+            project_id: r.project_id,
+            task_id: r.task_id,
+            kind: parse(&r.kind)?,
+            model: r.model,
+            session_id: r.session_id,
+            started_at: r.started_at,
+            ended_at: r.ended_at,
+            exit_status: parse(&r.exit_status)?,
+            usage: Usage {
+                input_tokens: r.input_tokens,
+                output_tokens: r.output_tokens,
+                cache_read_tokens: r.cache_read_tokens,
+                cache_write_tokens: r.cache_write_tokens,
+                cost_usd: r.cost_usd,
+            },
+            log_path: r.log_path,
+            error: r.error,
+            created_at: r.created_at,
+            updated_at: r.updated_at,
+        })
+    }
+}
+
+struct UsageRow {
+    input_tokens: i64,
+    output_tokens: i64,
+    cache_read_tokens: i64,
+    cache_write_tokens: i64,
+    cost_usd: f64,
+}
+
+impl From<UsageRow> for Usage {
+    fn from(r: UsageRow) -> Self {
+        Usage {
+            input_tokens: r.input_tokens,
+            output_tokens: r.output_tokens,
+            cache_read_tokens: r.cache_read_tokens,
+            cache_write_tokens: r.cache_write_tokens,
+            cost_usd: r.cost_usd,
+        }
+    }
+}
+
+impl Store {
+    /// Creates a run in `running` state and records `run.started`.
+    pub async fn create_run(&self, input: &NewRun) -> StoreResult<Run> {
+        let id = new_id();
+        let now = now_ms();
+        let kind = input.kind.as_str();
+        let status = RunExitStatus::Running.as_str();
+        let mut tx = self.pool.begin().await?;
+        sqlx::query!(
+            "INSERT INTO runs (id, project_id, task_id, kind, model, started_at, exit_status, log_path, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            id,
+            input.project_id,
+            input.task_id,
+            kind,
+            input.model,
+            now,
+            status,
+            input.log_path,
+            now,
+            now
+        )
+        .execute(&mut *tx)
+        .await?;
+        insert_event(
+            &mut tx,
+            &NewEvent::new(
+                event_kinds::RUN_STARTED,
+                Some(&input.project_id),
+                input.task_id.as_deref(),
+                json!({ "run_id": id, "kind": input.kind, "model": input.model }),
+            ),
+        )
+        .await?;
+        tx.commit().await?;
+        self.get_run(&id).await
+    }
+
+    /// Loads one run.
+    pub async fn get_run(&self, id: &str) -> StoreResult<Run> {
+        let row = sqlx::query_as!(
+            RunRow,
+            "SELECT id, project_id, task_id, kind, model, session_id, started_at, ended_at, exit_status,
+                input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd,
+                log_path, error, created_at, updated_at
+             FROM runs WHERE id = ?",
+            id
+        )
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or_else(|| StoreError::not_found("run", id))?;
+        row.try_into()
+    }
+
+    /// Runs of a project, newest first.
+    pub async fn list_runs(&self, project_id: &str, limit: i64) -> StoreResult<Vec<Run>> {
+        let rows = sqlx::query_as!(
+            RunRow,
+            "SELECT id, project_id, task_id, kind, model, session_id, started_at, ended_at, exit_status,
+                input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd,
+                log_path, error, created_at, updated_at
+             FROM runs WHERE project_id = ? ORDER BY started_at DESC, id DESC LIMIT ?",
+            project_id,
+            limit
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter().map(Run::try_from).collect()
+    }
+
+    /// Runs of a task, newest first.
+    pub async fn list_task_runs(&self, task_id: &str) -> StoreResult<Vec<Run>> {
+        let rows = sqlx::query_as!(
+            RunRow,
+            "SELECT id, project_id, task_id, kind, model, session_id, started_at, ended_at, exit_status,
+                input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd,
+                log_path, error, created_at, updated_at
+             FROM runs WHERE task_id = ? ORDER BY started_at DESC, id DESC",
+            task_id
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter().map(Run::try_from).collect()
+    }
+
+    /// Records the Claude Code session id once the stream reports it.
+    pub async fn set_run_session(&self, id: &str, session_id: &str) -> StoreResult<()> {
+        let now = now_ms();
+        sqlx::query!(
+            "UPDATE runs SET session_id = ?, updated_at = ? WHERE id = ?",
+            session_id,
+            now,
+            id
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Overwrites a run's usage counters with the latest totals.
+    pub async fn set_run_usage(&self, id: &str, usage: &Usage) -> StoreResult<()> {
+        let now = now_ms();
+        sqlx::query!(
+            "UPDATE runs SET input_tokens = ?, output_tokens = ?, cache_read_tokens = ?,
+                cache_write_tokens = ?, cost_usd = ?, updated_at = ? WHERE id = ?",
+            usage.input_tokens,
+            usage.output_tokens,
+            usage.cache_read_tokens,
+            usage.cache_write_tokens,
+            usage.cost_usd,
+            now,
+            id
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Marks a run finished and records `run.ended`.
+    pub async fn finish_run(
+        &self,
+        id: &str,
+        status: RunExitStatus,
+        error: Option<&str>,
+    ) -> StoreResult<Run> {
+        let run = self.get_run(id).await?;
+        let now = now_ms();
+        let s = status.as_str();
+        let mut tx = self.pool.begin().await?;
+        sqlx::query!(
+            "UPDATE runs SET exit_status = ?, error = ?, ended_at = ?, updated_at = ? WHERE id = ?",
+            s,
+            error,
+            now,
+            now,
+            id
+        )
+        .execute(&mut *tx)
+        .await?;
+        insert_event(
+            &mut tx,
+            &NewEvent::new(
+                event_kinds::RUN_ENDED,
+                Some(&run.project_id),
+                run.task_id.as_deref(),
+                json!({ "run_id": id, "exit_status": status, "error": error }),
+            ),
+        )
+        .await?;
+        tx.commit().await?;
+        self.get_run(id).await
+    }
+
+    /// Crash recovery: marks every run still `running` as `interrupted` and
+    /// returns them so the caller can reset their tasks.
+    pub async fn mark_interrupted_runs(&self) -> StoreResult<Vec<Run>> {
+        let rows = sqlx::query_as!(
+            RunRow,
+            "SELECT id, project_id, task_id, kind, model, session_id, started_at, ended_at, exit_status,
+                input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd,
+                log_path, error, created_at, updated_at
+             FROM runs WHERE exit_status = 'running'"
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            let id = row.id.clone();
+            out.push(
+                self.finish_run(
+                    &id,
+                    RunExitStatus::Interrupted,
+                    Some("Lodestone stopped while this run was active."),
+                )
+                .await?,
+            );
+        }
+        Ok(out)
+    }
+
+    /// Total usage of a project.
+    pub async fn usage_for_project(&self, project_id: &str) -> StoreResult<Usage> {
+        let row = sqlx::query_as!(
+            UsageRow,
+            r#"SELECT COALESCE(SUM(input_tokens), 0) AS "input_tokens!: i64",
+                COALESCE(SUM(output_tokens), 0) AS "output_tokens!: i64",
+                COALESCE(SUM(cache_read_tokens), 0) AS "cache_read_tokens!: i64",
+                COALESCE(SUM(cache_write_tokens), 0) AS "cache_write_tokens!: i64",
+                COALESCE(SUM(cost_usd), 0.0) AS "cost_usd!: f64"
+               FROM runs WHERE project_id = ?"#,
+            project_id
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(row.into())
+    }
+
+    /// Total usage of a task (all its runs).
+    pub async fn usage_for_task(&self, task_id: &str) -> StoreResult<Usage> {
+        let row = sqlx::query_as!(
+            UsageRow,
+            r#"SELECT COALESCE(SUM(input_tokens), 0) AS "input_tokens!: i64",
+                COALESCE(SUM(output_tokens), 0) AS "output_tokens!: i64",
+                COALESCE(SUM(cache_read_tokens), 0) AS "cache_read_tokens!: i64",
+                COALESCE(SUM(cache_write_tokens), 0) AS "cache_write_tokens!: i64",
+                COALESCE(SUM(cost_usd), 0.0) AS "cost_usd!: f64"
+               FROM runs WHERE task_id = ?"#,
+            task_id
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(row.into())
+    }
+
+    /// Total usage of every project in a workspace.
+    pub async fn usage_for_workspace(&self, workspace_id: &str) -> StoreResult<Usage> {
+        let row = sqlx::query_as!(
+            UsageRow,
+            r#"SELECT COALESCE(SUM(r.input_tokens), 0) AS "input_tokens!: i64",
+                COALESCE(SUM(r.output_tokens), 0) AS "output_tokens!: i64",
+                COALESCE(SUM(r.cache_read_tokens), 0) AS "cache_read_tokens!: i64",
+                COALESCE(SUM(r.cache_write_tokens), 0) AS "cache_write_tokens!: i64",
+                COALESCE(SUM(r.cost_usd), 0.0) AS "cost_usd!: f64"
+               FROM runs r JOIN projects p ON p.id = r.project_id WHERE p.workspace_id = ?"#,
+            workspace_id
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(row.into())
+    }
+
+    /// Total usage of runs started at or after `since_ms` (daily budget).
+    pub async fn usage_since(&self, since_ms: i64) -> StoreResult<Usage> {
+        let row = sqlx::query_as!(
+            UsageRow,
+            r#"SELECT COALESCE(SUM(input_tokens), 0) AS "input_tokens!: i64",
+                COALESCE(SUM(output_tokens), 0) AS "output_tokens!: i64",
+                COALESCE(SUM(cache_read_tokens), 0) AS "cache_read_tokens!: i64",
+                COALESCE(SUM(cache_write_tokens), 0) AS "cache_write_tokens!: i64",
+                COALESCE(SUM(cost_usd), 0.0) AS "cost_usd!: f64"
+               FROM runs WHERE started_at >= ?"#,
+            since_ms
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(row.into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::projects::tests::seed_project;
+    use crate::test_util::temp_store;
+
+    #[tokio::test]
+    async fn lifecycle_and_usage() {
+        let (store, _dir) = temp_store().await;
+        let p = seed_project(&store).await;
+        let run = store
+            .create_run(&NewRun {
+                project_id: p.id.clone(),
+                task_id: None,
+                kind: RunKind::Route,
+                model: "haiku".into(),
+                log_path: None,
+            })
+            .await
+            .unwrap();
+        assert_eq!(run.exit_status, RunExitStatus::Running);
+
+        store.set_run_session(&run.id, "sess-1").await.unwrap();
+        let usage = Usage {
+            input_tokens: 10,
+            output_tokens: 20,
+            cache_read_tokens: 100,
+            cache_write_tokens: 5,
+            cost_usd: 0.25,
+        };
+        store.set_run_usage(&run.id, &usage).await.unwrap();
+        let done = store
+            .finish_run(&run.id, RunExitStatus::Success, None)
+            .await
+            .unwrap();
+        assert_eq!(done.session_id.as_deref(), Some("sess-1"));
+        assert_eq!(done.usage, usage);
+        assert!(done.ended_at.is_some());
+
+        assert_eq!(store.usage_for_project(&p.id).await.unwrap(), usage);
+        assert_eq!(
+            store.usage_for_workspace(&p.workspace_id).await.unwrap(),
+            usage
+        );
+        assert_eq!(store.usage_since(0).await.unwrap(), usage);
+        assert_eq!(store.usage_since(i64::MAX).await.unwrap(), Usage::default());
+        assert_eq!(
+            store.usage_for_task("none").await.unwrap(),
+            Usage::default()
+        );
+        assert_eq!(store.list_runs(&p.id, 10).await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn crash_recovery_marks_running_runs() {
+        let (store, _dir) = temp_store().await;
+        let p = seed_project(&store).await;
+        let input = NewRun {
+            project_id: p.id.clone(),
+            task_id: None,
+            kind: RunKind::Execute,
+            model: "sonnet".into(),
+            log_path: None,
+        };
+        let a = store.create_run(&input).await.unwrap();
+        let b = store.create_run(&input).await.unwrap();
+        store
+            .finish_run(&b.id, RunExitStatus::Success, None)
+            .await
+            .unwrap();
+        let interrupted = store.mark_interrupted_runs().await.unwrap();
+        assert_eq!(interrupted.len(), 1);
+        assert_eq!(interrupted[0].id, a.id);
+        assert_eq!(interrupted[0].exit_status, RunExitStatus::Interrupted);
+        assert!(store.mark_interrupted_runs().await.unwrap().is_empty());
+    }
+}

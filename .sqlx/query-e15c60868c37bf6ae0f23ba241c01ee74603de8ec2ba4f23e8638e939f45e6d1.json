@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO projects (id, workspace_id, name, root_path, stack_hint, status, settings, created_at, updated_at)\n             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 9
+    },
+    "nullable": []
+  },
+  "hash": "e15c60868c37bf6ae0f23ba241c01ee74603de8ec2ba4f23e8638e939f45e6d1"
+}

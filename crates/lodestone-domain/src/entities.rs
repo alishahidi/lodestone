@@ -1,0 +1,360 @@
+//! Domain entities (section 3 of the spec).
+//!
+//! Ids are ULID strings and timestamps are Unix milliseconds. Both are
+//! generated outside the domain (the store), so this module stays pure.
+
+use serde::{Deserialize, Serialize};
+
+use crate::enums::{
+    BudgetScope, DecisionAuthor, DocumentKind, MilestoneStatus, ProjectStatus, RunExitStatus,
+    RunKind, SkillSource, TaskSize, TaskStatus,
+};
+use crate::settings::ProjectSettings;
+
+/// A ULID string identifying an entity.
+pub type Id = String;
+
+/// Unix time in milliseconds.
+pub type Timestamp = i64;
+
+/// A group of projects with shared defaults and budget.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Workspace {
+    /// Entity id.
+    pub id: Id,
+    /// Display name.
+    pub name: String,
+    /// Free-text description.
+    pub description: String,
+    /// Defaults applied to new projects (JSON object).
+    pub default_settings: serde_json::Value,
+    /// Creation time.
+    pub created_at: Timestamp,
+    /// Last update time.
+    pub updated_at: Timestamp,
+}
+
+/// A codebase on disk managed by Lodestone.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Project {
+    /// Entity id.
+    pub id: Id,
+    /// Owning workspace.
+    pub workspace_id: Id,
+    /// Display name.
+    pub name: String,
+    /// Absolute folder on disk.
+    pub root_path: String,
+    /// Optional hint about the stack ("Rust + React").
+    pub stack_hint: String,
+    /// Lifecycle status.
+    pub status: ProjectStatus,
+    /// Settings (models, budgets, permissions, retries).
+    pub settings: ProjectSettings,
+    /// Creation time.
+    pub created_at: Timestamp,
+    /// Last update time.
+    pub updated_at: Timestamp,
+}
+
+/// Metadata for a document file. The file on disk is the source of truth.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Document {
+    /// Entity id.
+    pub id: Id,
+    /// Owning project.
+    pub project_id: Id,
+    /// What the document is.
+    pub kind: DocumentKind,
+    /// Path relative to the project root.
+    pub path: String,
+    /// Increments on every saved edit.
+    pub version: i64,
+    /// Approved by the user.
+    pub approved: bool,
+    /// Creation time.
+    pub created_at: Timestamp,
+    /// Last update time.
+    pub updated_at: Timestamp,
+}
+
+/// A group of tasks with one goal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Milestone {
+    /// Entity id.
+    pub id: Id,
+    /// Owning project.
+    pub project_id: Id,
+    /// Short title.
+    pub title: String,
+    /// What finishing the milestone achieves.
+    pub goal: String,
+    /// Position among the project's milestones.
+    pub order: i64,
+    /// Status.
+    pub status: MilestoneStatus,
+    /// Creation time.
+    pub created_at: Timestamp,
+    /// Last update time.
+    pub updated_at: Timestamp,
+}
+
+/// One unit of work for one fresh Claude Code session.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Task {
+    /// Entity id.
+    pub id: Id,
+    /// Owning project.
+    pub project_id: Id,
+    /// Owning milestone, if any.
+    pub milestone_id: Option<Id>,
+    /// Short title (also the commit message).
+    pub title: String,
+    /// What to build.
+    pub description: String,
+    /// Tags such as `ui`, `auth`, `db`, `research`.
+    pub tags: Vec<String>,
+    /// Relative size.
+    pub size: TaskSize,
+    /// Globs the task may edit.
+    pub scope_paths: Vec<String>,
+    /// Files the task should read first.
+    pub context_files: Vec<String>,
+    /// Checks that decide whether the task is done.
+    pub acceptance_criteria: Vec<String>,
+    /// Ids of tasks that must be `done` first.
+    pub depends_on: Vec<Id>,
+    /// Model override for execute runs.
+    pub model: Option<String>,
+    /// Planner's token estimate.
+    pub token_estimate: i64,
+    /// Token budget for the task (0 means "use the estimate").
+    pub token_budget: i64,
+    /// Status.
+    pub status: TaskStatus,
+    /// Execute attempts so far.
+    pub attempts: i64,
+    /// At most 5 lines written after the task finishes.
+    pub summary: Option<String>,
+    /// Position within the milestone.
+    pub order: i64,
+    /// Commit created for the task, once done.
+    pub commit_sha: Option<String>,
+    /// Why the task needs a person, when `needs_human` or `failed`.
+    pub status_reason: Option<String>,
+    /// Creation time.
+    pub created_at: Timestamp,
+    /// Last update time.
+    pub updated_at: Timestamp,
+}
+
+/// Token counters for a run.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct Usage {
+    /// Uncached input tokens.
+    pub input_tokens: i64,
+    /// Output tokens.
+    pub output_tokens: i64,
+    /// Tokens read from the prompt cache.
+    pub cache_read_tokens: i64,
+    /// Tokens written to the prompt cache.
+    pub cache_write_tokens: i64,
+    /// Cost in USD, when the stream reports it.
+    pub cost_usd: f64,
+}
+
+impl Usage {
+    /// Adds another usage record to this one.
+    pub fn add(&mut self, other: &Usage) {
+        self.input_tokens += other.input_tokens;
+        self.output_tokens += other.output_tokens;
+        self.cache_read_tokens += other.cache_read_tokens;
+        self.cache_write_tokens += other.cache_write_tokens;
+        self.cost_usd += other.cost_usd;
+    }
+
+    /// Tokens counted against budgets: input + output + cache writes, plus
+    /// cache reads scaled by `cache_read_weight`.
+    pub fn weighted_tokens(&self, cache_read_weight: f64) -> i64 {
+        let reads = (self.cache_read_tokens as f64 * cache_read_weight).round() as i64;
+        self.input_tokens + self.output_tokens + self.cache_write_tokens + reads
+    }
+}
+
+/// One Claude Code session.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Run {
+    /// Entity id.
+    pub id: Id,
+    /// Owning project.
+    pub project_id: Id,
+    /// Task, for task runs; `None` for planning runs.
+    pub task_id: Option<Id>,
+    /// What the run was for.
+    pub kind: RunKind,
+    /// Model alias or id requested.
+    pub model: String,
+    /// Claude Code session id, once known.
+    pub session_id: Option<String>,
+    /// Start time.
+    pub started_at: Timestamp,
+    /// End time, once finished.
+    pub ended_at: Option<Timestamp>,
+    /// How it ended.
+    pub exit_status: RunExitStatus,
+    /// Token usage.
+    pub usage: Usage,
+    /// Raw stream-json log file.
+    pub log_path: Option<String>,
+    /// Error message, if it failed.
+    pub error: Option<String>,
+    /// Creation time.
+    pub created_at: Timestamp,
+    /// Last update time.
+    pub updated_at: Timestamp,
+}
+
+/// A token (and optionally USD) limit at one scope.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Budget {
+    /// Entity id.
+    pub id: Id,
+    /// Level the budget applies at.
+    pub scope: BudgetScope,
+    /// Workspace, project or task id; `None` for daily.
+    pub scope_id: Option<Id>,
+    /// Token limit.
+    pub limit_tokens: i64,
+    /// Optional USD limit.
+    pub limit_usd: Option<f64>,
+    /// Warn and downgrade from this percentage.
+    pub warn_pct: u8,
+    /// Pause after the current run from this percentage.
+    pub pause_pct: u8,
+    /// Cancel the current run at this percentage.
+    pub stop_pct: u8,
+    /// Creation time.
+    pub created_at: Timestamp,
+    /// Last update time.
+    pub updated_at: Timestamp,
+}
+
+/// A recorded design or implementation decision.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Decision {
+    /// Entity id.
+    pub id: Id,
+    /// Owning project.
+    pub project_id: Id,
+    /// Task it was made in, if any.
+    pub task_id: Option<Id>,
+    /// Short title.
+    pub title: String,
+    /// Why.
+    pub rationale: String,
+    /// Who recorded it.
+    pub created_by: DecisionAuthor,
+    /// Creation time.
+    pub created_at: Timestamp,
+    /// Last update time.
+    pub updated_at: Timestamp,
+}
+
+/// A skill folder (`SKILL.md` + files) available to install.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Skill {
+    /// Entity id.
+    pub id: Id,
+    /// Skill name from the frontmatter.
+    pub name: String,
+    /// Description from the frontmatter.
+    pub description: String,
+    /// Tags used for matching.
+    pub tags: Vec<String>,
+    /// Where it comes from.
+    pub source: SkillSource,
+    /// Folder path or git URL of the source.
+    pub source_ref: String,
+    /// Local folder holding the skill.
+    pub local_path: String,
+    /// Version string (git sha or frontmatter version).
+    pub version: String,
+    /// Whether auto-install may use it.
+    pub enabled: bool,
+    /// Creation time.
+    pub created_at: Timestamp,
+    /// Last update time.
+    pub updated_at: Timestamp,
+}
+
+/// A skill installed into a project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectSkill {
+    /// Entity id.
+    pub id: Id,
+    /// Project.
+    pub project_id: Id,
+    /// Skill.
+    pub skill_id: Id,
+    /// Install time.
+    pub installed_at: Timestamp,
+    /// Why it was installed ("tag ui on task X").
+    pub reason: String,
+    /// Creation time.
+    pub created_at: Timestamp,
+    /// Last update time.
+    pub updated_at: Timestamp,
+}
+
+/// An append-only activity record.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Event {
+    /// Entity id.
+    pub id: Id,
+    /// Project, if any.
+    pub project_id: Option<Id>,
+    /// Task, if any.
+    pub task_id: Option<Id>,
+    /// Event kind, e.g. `task.status_changed`.
+    pub kind: String,
+    /// Kind-specific data.
+    pub payload: serde_json::Value,
+    /// Creation time.
+    pub created_at: Timestamp,
+    /// Same as `created_at` (events never change).
+    pub updated_at: Timestamp,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn weighted_tokens_scales_cache_reads() {
+        let u = Usage {
+            input_tokens: 100,
+            output_tokens: 50,
+            cache_read_tokens: 1000,
+            cache_write_tokens: 10,
+            cost_usd: 0.0,
+        };
+        assert_eq!(u.weighted_tokens(0.1), 260);
+        assert_eq!(u.weighted_tokens(0.0), 160);
+        assert_eq!(u.weighted_tokens(1.0), 1160);
+    }
+
+    #[test]
+    fn usage_add_sums_fields() {
+        let mut a = Usage {
+            input_tokens: 1,
+            output_tokens: 2,
+            cache_read_tokens: 3,
+            cache_write_tokens: 4,
+            cost_usd: 0.5,
+        };
+        a.add(&a.clone());
+        assert_eq!(a.input_tokens, 2);
+        assert_eq!(a.cache_write_tokens, 8);
+        assert!((a.cost_usd - 1.0).abs() < f64::EPSILON);
+    }
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO documents (id, project_id, kind, path, version, approved, created_at, updated_at)\n                     VALUES (?, ?, ?, ?, 1, 0, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "eb5bd0ec89a21f5aada61a208a046e543eeecc961c9d5d4aa7735dabe46033c9"
+}

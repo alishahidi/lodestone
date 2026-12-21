@@ -1,0 +1,44 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT COALESCE(SUM(input_tokens), 0) AS \"input_tokens!: i64\",\n                COALESCE(SUM(output_tokens), 0) AS \"output_tokens!: i64\",\n                COALESCE(SUM(cache_read_tokens), 0) AS \"cache_read_tokens!: i64\",\n                COALESCE(SUM(cache_write_tokens), 0) AS \"cache_write_tokens!: i64\",\n                COALESCE(SUM(cost_usd), 0.0) AS \"cost_usd!: f64\"\n               FROM runs WHERE started_at >= ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "input_tokens!: i64",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "output_tokens!: i64",
+        "ordinal": 1,
+        "type_info": "Integer"
+      },
+      {
+        "name": "cache_read_tokens!: i64",
+        "ordinal": 2,
+        "type_info": "Integer"
+      },
+      {
+        "name": "cache_write_tokens!: i64",
+        "ordinal": 3,
+        "type_info": "Integer"
+      },
+      {
+        "name": "cost_usd!: f64",
+        "ordinal": 4,
+        "type_info": "Float"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "3af88d84d85382078edbefe3b641875c6dc99be3ebdb0d7d9e667feccdd06096"
+}

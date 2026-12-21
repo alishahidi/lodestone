@@ -1,0 +1,223 @@
+//! Milestone repository.
+
+use lodestone_domain::{Milestone, MilestoneStatus};
+
+use crate::rows::parse;
+use crate::{new_id, now_ms, Store, StoreError, StoreResult};
+
+/// Input for a new milestone.
+#[derive(Debug, Clone, Default)]
+pub struct NewMilestone {
+    /// Id to use; generated when `None`.
+    pub id: Option<String>,
+    /// Owning project.
+    pub project_id: String,
+    /// Title.
+    pub title: String,
+    /// Goal.
+    pub goal: String,
+    /// Position.
+    pub order: i64,
+}
+
+struct MilestoneRow {
+    id: String,
+    project_id: String,
+    title: String,
+    goal: String,
+    order: i64,
+    status: String,
+    created_at: i64,
+    updated_at: i64,
+}
+
+impl TryFrom<MilestoneRow> for Milestone {
+    type Error = StoreError;
+
+    fn try_from(r: MilestoneRow) -> StoreResult<Self> {
+        Ok(Milestone {
+            id: r.id,
+            project_id: r.project_id,
+            title: r.title,
+            goal: r.goal,
+            order: r.order,
+            status: parse(&r.status)?,
+            created_at: r.created_at,
+            updated_at: r.updated_at,
+        })
+    }
+}
+
+impl Store {
+    /// Creates a milestone.
+    pub async fn create_milestone(&self, input: &NewMilestone) -> StoreResult<Milestone> {
+        let id = input.id.clone().unwrap_or_else(new_id);
+        let now = now_ms();
+        let status = MilestoneStatus::Todo.as_str();
+        sqlx::query!(
+            r#"INSERT INTO milestones (id, project_id, title, goal, "order", status, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)"#,
+            id,
+            input.project_id,
+            input.title,
+            input.goal,
+            input.order,
+            status,
+            now,
+            now
+        )
+        .execute(&self.pool)
+        .await?;
+        self.get_milestone(&id).await
+    }
+
+    /// Loads one milestone.
+    pub async fn get_milestone(&self, id: &str) -> StoreResult<Milestone> {
+        let row = sqlx::query_as!(
+            MilestoneRow,
+            r#"SELECT id, project_id, title, goal, "order", status, created_at, updated_at
+               FROM milestones WHERE id = ?"#,
+            id
+        )
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or_else(|| StoreError::not_found("milestone", id))?;
+        row.try_into()
+    }
+
+    /// Milestones of a project in order.
+    pub async fn list_milestones(&self, project_id: &str) -> StoreResult<Vec<Milestone>> {
+        let rows = sqlx::query_as!(
+            MilestoneRow,
+            r#"SELECT id, project_id, title, goal, "order", status, created_at, updated_at
+               FROM milestones WHERE project_id = ? ORDER BY "order", id"#,
+            project_id
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter().map(Milestone::try_from).collect()
+    }
+
+    /// Edits title and goal.
+    pub async fn update_milestone(
+        &self,
+        id: &str,
+        title: &str,
+        goal: &str,
+    ) -> StoreResult<Milestone> {
+        let now = now_ms();
+        let done = sqlx::query!(
+            "UPDATE milestones SET title = ?, goal = ?, updated_at = ? WHERE id = ?",
+            title,
+            goal,
+            now,
+            id
+        )
+        .execute(&self.pool)
+        .await?;
+        if done.rows_affected() == 0 {
+            return Err(StoreError::not_found("milestone", id));
+        }
+        self.get_milestone(id).await
+    }
+
+    /// Sets a milestone's status.
+    pub async fn set_milestone_status(&self, id: &str, status: MilestoneStatus) -> StoreResult<()> {
+        let now = now_ms();
+        let s = status.as_str();
+        sqlx::query!(
+            "UPDATE milestones SET status = ?, updated_at = ? WHERE id = ?",
+            s,
+            now,
+            id
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Deletes every milestone and task of a project (re-planning).
+    pub async fn clear_plan(&self, project_id: &str) -> StoreResult<()> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query!(
+            "DELETE FROM budgets WHERE scope = 'task' AND scope_id IN (SELECT id FROM tasks WHERE project_id = ?)",
+            project_id
+        )
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query!("DELETE FROM tasks WHERE project_id = ?", project_id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query!("DELETE FROM milestones WHERE project_id = ?", project_id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::projects::tests::seed_project;
+    use crate::test_util::temp_store;
+    use crate::NewTask;
+
+    #[tokio::test]
+    async fn crud_and_clear() {
+        let (store, _dir) = temp_store().await;
+        let p = seed_project(&store).await;
+        let m2 = store
+            .create_milestone(&NewMilestone {
+                project_id: p.id.clone(),
+                title: "Later".into(),
+                order: 2,
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        store
+            .create_milestone(&NewMilestone {
+                project_id: p.id.clone(),
+                title: "First".into(),
+                order: 1,
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let titles: Vec<_> = store
+            .list_milestones(&p.id)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|m| m.title)
+            .collect();
+        assert_eq!(titles, ["First", "Later"]);
+
+        store
+            .set_milestone_status(&m2.id, MilestoneStatus::Done)
+            .await
+            .unwrap();
+        let m = store
+            .update_milestone(&m2.id, "Last", "ship")
+            .await
+            .unwrap();
+        assert_eq!(
+            (m.title.as_str(), m.status),
+            ("Last", MilestoneStatus::Done)
+        );
+
+        store
+            .create_task(&NewTask {
+                project_id: p.id.clone(),
+                milestone_id: Some(m2.id.clone()),
+                title: "t".into(),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        store.clear_plan(&p.id).await.unwrap();
+        assert!(store.list_milestones(&p.id).await.unwrap().is_empty());
+        assert!(store.list_tasks(&p.id).await.unwrap().is_empty());
+    }
+}

@@ -1,1 +1,115 @@
 //! SQLite persistence for Lodestone: migrations, repositories and the append-only event log.
+//!
+//! [`Store`] wraps a connection pool. Repository methods are grouped by
+//! entity in submodules (`impl Store` blocks). All queries are checked at
+//! compile time by `sqlx` (offline data lives in `.sqlx/`).
+
+mod backup;
+mod budgets;
+mod decisions;
+mod documents;
+mod error;
+mod events;
+mod milestones;
+mod projects;
+mod rows;
+mod runs;
+mod settings;
+mod skills;
+mod tasks;
+mod workspaces;
+
+use std::path::Path;
+use std::time::Duration;
+
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
+use sqlx::SqlitePool;
+
+pub use backup::{backup_daily, BACKUPS_KEPT};
+pub use documents::{DocumentVersion, NewDocument};
+pub use error::{StoreError, StoreResult};
+pub use events::{event_kinds, NewEvent};
+pub use milestones::NewMilestone;
+pub use projects::NewProject;
+pub use runs::NewRun;
+pub use skills::NewSkill;
+pub use tasks::{NewTask, TaskPatch};
+
+/// Database file name inside the app data directory.
+pub const DB_FILE_NAME: &str = "lodestone.db";
+
+/// Handle to the Lodestone database. Cheap to clone.
+#[derive(Debug, Clone)]
+pub struct Store {
+    pool: SqlitePool,
+}
+
+impl Store {
+    /// Opens (creating if needed) the database at `path`, enables WAL and
+    /// foreign keys, and applies pending migrations.
+    pub async fn open(path: &Path) -> StoreResult<Self> {
+        let options = SqliteConnectOptions::new()
+            .filename(path)
+            .create_if_missing(true)
+            .journal_mode(SqliteJournalMode::Wal)
+            .synchronous(SqliteSynchronous::Normal)
+            .foreign_keys(true)
+            .busy_timeout(Duration::from_secs(5));
+        let pool = SqlitePoolOptions::new()
+            .max_connections(8)
+            .connect_with(options)
+            .await?;
+        sqlx::migrate!("../../migrations").run(&pool).await?;
+        Ok(Self { pool })
+    }
+
+    /// Opens an existing database read-only, without migrating. Used by the
+    /// hook and MCP binaries, which must never change the schema.
+    pub async fn open_read_only(path: &Path) -> StoreResult<Self> {
+        let options = SqliteConnectOptions::new()
+            .filename(path)
+            .read_only(true)
+            .foreign_keys(true)
+            .busy_timeout(Duration::from_secs(2));
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(options)
+            .await?;
+        Ok(Self { pool })
+    }
+
+    /// The underlying pool, for advanced callers and tests.
+    pub fn pool(&self) -> &SqlitePool {
+        &self.pool
+    }
+
+    /// Closes every connection.
+    pub async fn close(&self) {
+        self.pool.close().await;
+    }
+}
+
+/// Generates a new ULID string.
+pub fn new_id() -> String {
+    ulid::Ulid::generate().to_string()
+}
+
+/// Current time in Unix milliseconds.
+pub fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or(0)
+}
+
+#[cfg(test)]
+pub(crate) mod test_util {
+    use super::*;
+
+    /// A store backed by a temp file; keep the `TempDir` alive.
+    pub(crate) async fn temp_store() -> (Store, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join(DB_FILE_NAME)).await.unwrap();
+        (store, dir)
+    }
+}

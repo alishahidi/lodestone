@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT d.task_id, d.depends_on_id FROM task_dependencies d\n             JOIN tasks t ON t.id = d.task_id WHERE t.project_id = ?\n             ORDER BY d.depends_on_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "task_id",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "depends_on_id",
+        "ordinal": 1,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "37d677d4e3ea52613e7cb288e0fa86153b5936d7efa1e98c96cf3cbf13164771"
+}

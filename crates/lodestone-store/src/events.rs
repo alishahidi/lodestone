@@ -1,0 +1,172 @@
+//! Append-only activity log.
+
+use lodestone_domain::Event;
+use sqlx::SqliteConnection;
+
+use crate::rows::{from_json, to_json};
+use crate::{new_id, now_ms, Store, StoreResult};
+
+/// Well-known event kinds. Other kinds are allowed; these are the ones the
+/// app writes itself.
+pub mod event_kinds {
+    /// A workspace was created, renamed or deleted.
+    pub const WORKSPACE_CHANGED: &str = "workspace.changed";
+    /// A project was created or its fields changed.
+    pub const PROJECT_CHANGED: &str = "project.changed";
+    /// A project's status changed. Payload: `{from, to, reason?}`.
+    pub const PROJECT_STATUS: &str = "project.status_changed";
+    /// A task's status changed. Payload: `{from, to, reason?}`.
+    pub const TASK_STATUS: &str = "task.status_changed";
+    /// A task's fields were edited.
+    pub const TASK_EDITED: &str = "task.edited";
+    /// A run started. Payload: `{run_id, kind, model}`.
+    pub const RUN_STARTED: &str = "run.started";
+    /// A run ended. Payload: `{run_id, exit_status, error?}`.
+    pub const RUN_ENDED: &str = "run.ended";
+    /// A document was saved. Payload: `{document_id, version}`.
+    pub const DOCUMENT_SAVED: &str = "document.saved";
+    /// A decision was recorded.
+    pub const DECISION_LOGGED: &str = "decision.logged";
+    /// A skill was installed into the project.
+    pub const SKILL_INSTALLED: &str = "skill.installed";
+    /// A budget crossed a threshold.
+    pub const BUDGET_THRESHOLD: &str = "budget.threshold";
+    /// A note added by Claude via MCP.
+    pub const NOTE_ADDED: &str = "note.added";
+}
+
+/// Input for a new event.
+#[derive(Debug, Clone, Default)]
+pub struct NewEvent {
+    /// Project, if any.
+    pub project_id: Option<String>,
+    /// Task, if any.
+    pub task_id: Option<String>,
+    /// Kind (see [`event_kinds`]).
+    pub kind: String,
+    /// Kind-specific data.
+    pub payload: serde_json::Value,
+}
+
+impl NewEvent {
+    /// Builds an event for a project (and optionally a task).
+    pub fn new(
+        kind: &str,
+        project_id: Option<&str>,
+        task_id: Option<&str>,
+        payload: serde_json::Value,
+    ) -> Self {
+        Self {
+            project_id: project_id.map(str::to_owned),
+            task_id: task_id.map(str::to_owned),
+            kind: kind.to_owned(),
+            payload,
+        }
+    }
+}
+
+struct EventRow {
+    id: String,
+    project_id: Option<String>,
+    task_id: Option<String>,
+    kind: String,
+    payload: String,
+    created_at: i64,
+}
+
+impl TryFrom<EventRow> for Event {
+    type Error = crate::StoreError;
+
+    fn try_from(r: EventRow) -> StoreResult<Self> {
+        Ok(Event {
+            id: r.id,
+            project_id: r.project_id,
+            task_id: r.task_id,
+            kind: r.kind,
+            payload: from_json("events.payload", &r.payload)?,
+            created_at: r.created_at,
+            updated_at: r.created_at,
+        })
+    }
+}
+
+/// Inserts an event on an existing connection or transaction.
+pub(crate) async fn insert_event(conn: &mut SqliteConnection, ev: &NewEvent) -> StoreResult<Event> {
+    let id = new_id();
+    let now = now_ms();
+    let payload = to_json("events.payload", &ev.payload)?;
+    sqlx::query!(
+        "INSERT INTO events (id, project_id, task_id, kind, payload, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
+        id,
+        ev.project_id,
+        ev.task_id,
+        ev.kind,
+        payload,
+        now,
+        now
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(Event {
+        id,
+        project_id: ev.project_id.clone(),
+        task_id: ev.task_id.clone(),
+        kind: ev.kind.clone(),
+        payload: ev.payload.clone(),
+        created_at: now,
+        updated_at: now,
+    })
+}
+
+impl Store {
+    /// Appends an event.
+    pub async fn append_event(&self, ev: &NewEvent) -> StoreResult<Event> {
+        let mut conn = self.pool.acquire().await?;
+        insert_event(&mut conn, ev).await
+    }
+
+    /// Latest events for a project, newest first.
+    pub async fn list_project_events(
+        &self,
+        project_id: &str,
+        limit: i64,
+    ) -> StoreResult<Vec<Event>> {
+        let rows = sqlx::query_as!(
+            EventRow,
+            "SELECT id, project_id, task_id, kind, payload, created_at
+             FROM events WHERE project_id = ? ORDER BY created_at DESC, id DESC LIMIT ?",
+            project_id,
+            limit
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter().map(Event::try_from).collect()
+    }
+
+    /// Latest events across all projects, newest first.
+    pub async fn list_recent_events(&self, limit: i64) -> StoreResult<Vec<Event>> {
+        let rows = sqlx::query_as!(
+            EventRow,
+            "SELECT id, project_id, task_id, kind, payload, created_at
+             FROM events ORDER BY created_at DESC, id DESC LIMIT ?",
+            limit
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter().map(Event::try_from).collect()
+    }
+
+    /// Events for one task, oldest first.
+    pub async fn list_task_events(&self, task_id: &str) -> StoreResult<Vec<Event>> {
+        let rows = sqlx::query_as!(
+            EventRow,
+            "SELECT id, project_id, task_id, kind, payload, created_at
+             FROM events WHERE task_id = ? ORDER BY created_at ASC, id ASC",
+            task_id
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter().map(Event::try_from).collect()
+    }
+}

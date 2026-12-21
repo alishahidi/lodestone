@@ -21,3 +21,23 @@ Workspace lints: `missing_docs = warn` and `clippy::unwrap_used = warn` (both er
 
 ## D5. Process killing without `unsafe`
 Unix: `Command::process_group(0)` plus `kill -TERM/-KILL -<pgid>` through the `kill` binary. Windows: `taskkill /T /F /PID`. This avoids FFI and keeps `unsafe_code = forbid`.
+
+## D6. sqlx 0.8 instead of 0.9
+sqlx 0.9 requires rustc 1.94; the Ubuntu toolchain here is 1.93. sqlx 0.8.6 has the same compile-time-checked macros. Revisit when the toolchain moves past 1.94.
+
+## D7. Offline query data without sqlx-cli
+`scripts/sqlx-prepare.sh` builds a scratch database from `migrations/` (with python3's sqlite3) and compiles the store with `SQLX_OFFLINE_DIR=.sqlx`. The macros then write the same files `cargo sqlx prepare` would. CI sets `SQLX_OFFLINE=true`. Run the script after changing any query or migration.
+
+## D8. Storage conventions
+- Timestamps are Unix milliseconds (`INTEGER`), so the UI gets plain numbers and sorting is trivial.
+- List fields (`tags`, `scope_paths`, `context_files`, `acceptance_criteria`) are JSON arrays in TEXT columns. `depends_on` is a real join table (`task_dependencies`) with foreign keys, so a dependency on a missing task fails at insert time.
+- Document history is kept in `document_versions` (full content per version) for the Plan tab's version history.
+- Extra task columns beyond the spec: `commit_sha` (needed for revert and diff) and `status_reason` (the readable explanation shown for `needs_human`/`failed`).
+- Extra skill column: `enabled` (the Skills screen has enable/disable).
+- `app_settings` key/value table for app-level settings.
+
+## D9. Domain rules chosen where the spec was silent
+- A `skipped` dependency counts as satisfied; otherwise skipping a task would stall everything after it.
+- Usage counted against budgets = input + output + cache writes + cache reads × weight (default 0.1). Cache writes are input tokens billed at a premium, so they count in full.
+- Default execute settings pass `--setting-sources project,local` (see D1); editable per project.
+- Workspace and project deletes remove database records only. Files on disk are never touched.
