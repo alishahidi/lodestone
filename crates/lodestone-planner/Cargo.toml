@@ -1,0 +1,12 @@
+[package]
+name = "lodestone-planner"
+description = "Router and planning pipeline: turns a prompt into docs, milestones and tasks."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

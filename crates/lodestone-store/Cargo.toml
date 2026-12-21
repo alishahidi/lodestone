@@ -1,0 +1,12 @@
+[package]
+name = "lodestone-store"
+description = "SQLite persistence for Lodestone: migrations, repositories and the append-only event log."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

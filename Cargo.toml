@@ -1,0 +1,57 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/lodestone-domain",
+    "crates/lodestone-store",
+    "crates/lodestone-runner",
+    "crates/lodestone-context",
+    "crates/lodestone-budget",
+    "crates/lodestone-planner",
+    "crates/lodestone-orchestrator",
+    "crates/lodestone-skills",
+    "crates/lodestone-guard",
+    "crates/lodestone-mcp",
+    "crates/lodestone-git",
+    "bins/lodestone-hook",
+    "bins/lodestone-mcp-server",
+    "app/src-tauri",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+rust-version = "1.85"
+
+[workspace.dependencies]
+lodestone-domain = { path = "crates/lodestone-domain" }
+lodestone-store = { path = "crates/lodestone-store" }
+lodestone-runner = { path = "crates/lodestone-runner" }
+lodestone-context = { path = "crates/lodestone-context" }
+lodestone-budget = { path = "crates/lodestone-budget" }
+lodestone-planner = { path = "crates/lodestone-planner" }
+lodestone-orchestrator = { path = "crates/lodestone-orchestrator" }
+lodestone-skills = { path = "crates/lodestone-skills" }
+lodestone-guard = { path = "crates/lodestone-guard" }
+lodestone-mcp = { path = "crates/lodestone-mcp" }
+lodestone-git = { path = "crates/lodestone-git" }
+
+anyhow = "1"
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+
+[workspace.lints.rust]
+missing_docs = "warn"
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

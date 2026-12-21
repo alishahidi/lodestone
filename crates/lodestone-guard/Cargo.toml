@@ -1,0 +1,12 @@
+[package]
+name = "lodestone-guard"
+description = "Focus guard: scope checks, bash denylist, drift detection and hook logic."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

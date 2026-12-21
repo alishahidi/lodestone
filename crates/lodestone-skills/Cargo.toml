@@ -1,0 +1,12 @@
+[package]
+name = "lodestone-skills"
+description = "Skill library: sources, tag matching and installation into projects."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

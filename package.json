@@ -1,0 +1,17 @@
+{
+  "name": "lodestone",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.30.1",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "pnpm --filter @lodestone/ui dev",
+    "build": "pnpm --filter @lodestone/ui build",
+    "lint": "pnpm --filter @lodestone/ui lint",
+    "typecheck": "pnpm --filter @lodestone/ui typecheck",
+    "test": "pnpm --filter @lodestone/ui test"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1"
+  }
+}

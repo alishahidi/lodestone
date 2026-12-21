@@ -1,0 +1,12 @@
+[package]
+name = "lodestone-runner"
+description = "Spawns the Claude Code CLI headless, parses its stream-json output and tracks usage."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

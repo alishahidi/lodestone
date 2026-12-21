@@ -1,0 +1,12 @@
+[package]
+name = "lodestone-git"
+description = "Thin wrapper around the git binary."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

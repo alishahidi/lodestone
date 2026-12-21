@@ -1,0 +1,4 @@
+packages:
+  - app/ui
+minimumReleaseAgeExclude:
+  - vite@8.4.5

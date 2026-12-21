@@ -1,0 +1,12 @@
+[package]
+name = "lodestone-budget"
+description = "Budget accounting, threshold evaluation and the model downgrade policy."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true
