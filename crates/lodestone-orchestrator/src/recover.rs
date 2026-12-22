@@ -9,7 +9,7 @@ use lodestone_domain::{readiness, Project, ProjectStatus, Task, TaskStatus};
 use lodestone_git::Vcs;
 use lodestone_store::{Store, StoreError};
 
-use crate::run::worktrees_of;
+use crate::run::{waits_for_review, worktrees_of};
 use crate::schedule::CLOSED;
 
 /// Marks interrupted runs, makes their tasks ready again, or done when their commit is on the
@@ -50,7 +50,7 @@ async fn recover_project(
         store.set_project_status(&project.id, to, reason).await?;
     }
     // A person may want to look at what is in these.
-    let waits = |t: &&Task| t.status == TaskStatus::NeedsHuman;
+    let waits = |t: &&Task| t.status == TaskStatus::NeedsHuman || waits_for_review(t);
     let keep: Vec<&str> = tasks.iter().filter(waits).map(|t| t.id.as_str()).collect();
     remove_worktrees(vcs, data_dir, project, &keep).await;
     Ok(())

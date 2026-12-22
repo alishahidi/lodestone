@@ -1,6 +1,6 @@
 //! Live usage tracking and the loop detector.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use lodestone_domain::Usage;
 
@@ -16,6 +16,8 @@ use crate::stream::{MessageUsage, ResultEvent};
 pub struct UsageTracker {
     per_message: HashMap<String, MessageUsage>,
     final_usage: Option<Usage>,
+    /// The model of each message.
+    models: HashMap<String, String>,
 }
 
 impl UsageTracker {
@@ -26,6 +28,27 @@ impl UsageTracker {
         }
         let prev = self.per_message.insert(message_id.to_owned(), usage);
         prev != Some(usage)
+    }
+
+    /// Records which model wrote a message. Claude Code's own messages have a name such as
+    /// `<synthetic>`, and no model.
+    pub fn record_model(&mut self, message_id: &str, model: &str) {
+        if !model.starts_with('<') {
+            self.models.insert(message_id.to_owned(), model.to_owned());
+        }
+    }
+
+    /// The model that answered. With several, the one that read and wrote the most.
+    pub fn model(&self) -> Option<&str> {
+        let mut tokens: BTreeMap<&str, i64> = BTreeMap::new();
+        for (id, model) in &self.models {
+            let used = self.per_message.get(id).copied().unwrap_or_default();
+            *tokens.entry(model).or_default() += used.input_tokens
+                + used.output_tokens
+                + used.cache_read_tokens
+                + used.cache_write_tokens;
+        }
+        tokens.into_iter().max_by_key(|(_, n)| *n).map(|(m, _)| m)
     }
 
     /// Applies the final result's usage and cost. A result without usage keeps the live totals.
@@ -129,6 +152,22 @@ pub fn normalize_error(content: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_model_is_the_one_that_did_the_most() {
+        let mut t = UsageTracker::default();
+        assert_eq!(t.model(), None);
+        for (id, model, tokens) in [
+            ("a", "claude-haiku-5-5", 10),
+            ("b", "claude-sonnet-5-5", 8),
+            ("c", "claude-sonnet-5-5", 8),
+            ("d", "<synthetic>", 90),
+        ] {
+            t.record_model(id, model);
+            t.record_message(id, mu(tokens, 0));
+        }
+        assert_eq!(t.model(), Some("claude-sonnet-5-5"));
+    }
 
     fn mu(i: i64, o: i64) -> MessageUsage {
         MessageUsage {

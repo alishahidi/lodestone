@@ -605,6 +605,8 @@ export type PermissionMode =
 
 /**  Whether a plan fits in the limits. */
 export type PlanCheck = {
+	/**  What the project's open tasks still need. The warnings count it. */
+	planned: number,
 	/**  The limits that apply to the project. */
 	limits: LimitRow[],
 	/**  Those that the plan would come too close to. */
@@ -756,6 +758,8 @@ export type Project = {
 
 /**  What a project used, and the limits that apply to it. */
 export type ProjectBudget = {
+	/**  What its open tasks still need, by their estimates. */
+	planned: number,
 	/**  The day, the workspace, the project, and its unfinished task that used the most. */
 	limits: LimitRow[],
 	/**  The last days by model. */
@@ -959,6 +963,8 @@ export type RunOutcome = {
 	exit_status: RunExitStatus,
 	/**  Claude Code session id. */
 	session_id?: string | null,
+	/**  The model that answered. It is not always the one that was asked for. */
+	model?: string | null,
 	/**  Claude's final text. */
 	result_text?: string | null,
 	/**  The answer in the form of the JSON Schema, when the run was given one. */

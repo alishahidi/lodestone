@@ -168,3 +168,14 @@ async fn a_limit_that_is_raised_lets_the_run_go_on() {
     asked.unwrap();
     assert_eq!(runner.specs().len(), 2);
 }
+
+#[tokio::test]
+async fn what_is_recorded_is_the_model_that_answered() {
+    let setup = Setup::used(0).await;
+    // `opus` is asked for, and every message is from claude-sonnet-5-5.
+    let long = FakeScript::from_text(LONG_RUN);
+    let _ = setup.ask(&FakeRunner::new([long, answers()])).await;
+    let runs = setup.store.list_runs(&setup.project.id, 9).await.unwrap();
+    let models: Vec<_> = runs.iter().map(|r| r.model.as_str()).collect();
+    assert!(models.contains(&"claude-sonnet-5-5"), "{models:?}");
+}

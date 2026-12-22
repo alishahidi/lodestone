@@ -288,8 +288,12 @@ async fn real_claude_hello() {
 
 #[tokio::test]
 async fn a_run_that_was_done_at_the_limit_keeps_its_success() {
-    let runner = FakeRunner::new([fixture("budget.jsonl")]);
-    let handle = runner.start(RunSpec::new(".", "x")).unwrap();
+    let mut script = fixture("budget.jsonl").with_delay(std::time::Duration::from_millis(5));
+    // The process is still there when the limit is noticed.
+    script.lines.extend(vec![String::new(); 40]);
+    let handle = FakeRunner::new([script])
+        .start(RunSpec::new(".", "x"))
+        .unwrap();
     let canceller = handle.canceller.clone();
     let out = handle
         .wait_with(|e| {

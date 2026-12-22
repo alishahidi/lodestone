@@ -1,6 +1,6 @@
 //! A run of Claude Code that is recorded in the database, with its usage and how it goes.
 
-use lodestone_budget::{standing, Blocked, Period, Standing};
+use lodestone_budget::{family, standing, Blocked, Period, Standing};
 use lodestone_domain::{Run, RunExitStatus, Usage};
 use lodestone_runner::{
     Activity, AgentRunner, CancelReason, Canceller, RunOutcome, RunSpec, RunnerEvent,
@@ -63,7 +63,8 @@ async fn ask_budget(
     Ok(())
 }
 
-/// Runs Claude Code and records the run, when the budget allows it. At a limit it is stopped. One that does not succeed is finished here and is an error.
+/// Runs Claude Code and records the run, when the budget allows it. At a limit it is
+/// stopped. One that does not succeed is finished here and is an error.
 /// A successful one is left open: the caller decides whether its result can be used, and finishes it.
 pub async fn run_recorded<R: AgentRunner>(
     runner: &R,
@@ -136,6 +137,10 @@ pub async fn run_recorded<R: AgentRunner>(
 
     if let Some(session_id) = &outcome.session_id {
         store.set_run_session(&run.id, session_id).await?;
+    }
+    let answered = outcome.model.as_deref();
+    if let Some(model) = answered.filter(|m| family(m) != family(&new_run.model)) {
+        store.set_run_model(&run.id, model).await?;
     }
     store.set_run_usage(&run.id, &outcome.usage).await?;
     if outcome.exit_status == RunExitStatus::Success {

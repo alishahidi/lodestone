@@ -192,7 +192,7 @@ describe("words", () => {
 
   it("W1 does not say over the budget at 90 percent", async () => {
     const { limits, rules } = aProjectBudget(50, "open");
-    mocks.budgetCheck.mockResolvedValue({ limits, rules, warnings: [{ scope: "project", percent: 90, tasks: 1 }] });
+    mocks.budgetCheck.mockResolvedValue({ planned: 0, limits, rules, warnings: [{ scope: "project", percent: 90, tasks: 1 }] });
     show(<PlanBudget project={aProject("p1", "w1", "billing-api")} roadmap={roadmap} />);
     const list = await screen.findByRole("list", { name: "Budget warnings" });
     expect(list).toHaveTextContent("to 90% of its 100k");
@@ -201,7 +201,7 @@ describe("words", () => {
 
   it("W2 does not promise tokens that cannot be used (94% used, runs pause at 90%)", async () => {
     const { limits, rules } = aProjectBudget(94, "pause");
-    mocks.budgetCheck.mockResolvedValue({ limits, rules, warnings: [] });
+    mocks.budgetCheck.mockResolvedValue({ planned: 0, limits, rules, warnings: [] });
     show(<PlanBudget project={aProject("p1", "w1", "billing-api")} roadmap={roadmap} />);
     expect((await screen.findByText("Left in this project")).parentElement).not.toHaveTextContent("6k");
   });

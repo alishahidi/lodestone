@@ -1147,22 +1147,23 @@ function projectBudget(db: Db, projectId: string): ProjectBudget {
     ],
     by_model: chartOf(["sonnet", "opus", "haiku"], [0.52, 0.34, 0.14], expensive.length > 0 ? 0.37 : 0),
     expensive,
+    planned: own.filter((t) => t.status !== "done" && t.status !== "skipped").reduce((sum, t) => sum + t.token_estimate, 0),
     rules: db.rules,
   };
 }
 
 /** The same rule as the backend: a plan is too much from where runs pause. */
 function budgetCheck(db: Db, projectId: string, estimates: number[]): PlanCheck {
-  const { limits, rules } = projectBudget(db, projectId);
+  const { limits, rules, planned } = projectBudget(db, projectId);
   const total = estimates.reduce((a, b) => a + b, 0);
   const warnings = limits.flatMap(({ scope, used, limit }) => {
     if (!limit || total === 0) return [];
     const share = (tokens: number) => Math.floor((tokens * 100) / limit.limit);
     const large = estimates.filter((e) => share(e) >= rules.pause_pct!).length;
-    const percent = scope === "task" ? share(Math.max(...estimates)) : share(used + total);
+    const percent = scope === "task" ? share(Math.max(...estimates)) : share(used + planned + total);
     return percent >= rules.pause_pct! ? [{ scope, percent, tasks: scope === "task" ? large : estimates.length }] : [];
   });
-  return { limits, warnings, rules };
+  return { limits, warnings, rules, planned };
 }
 
 function setLimit(db: Db, scope: BudgetScope, scopeId: string | null, tokens: number | null): null {

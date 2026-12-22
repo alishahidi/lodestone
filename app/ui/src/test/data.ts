@@ -122,6 +122,7 @@ export function aProjectBudget(percent: number, level: Level): ProjectBudget {
   const limit = { scope: "project" as const, used: percent * 1000, limit: 100_000, percent, level };
   return {
     limits: [daily, workspace, { ...project, name: null, used: limit.used, limit }, { scope: "task", scope_id: "p1", used: 0 }],
+    planned: 0,
     by_model: aBudget().by_model,
     expensive: [
       { id: "t1", key: "BIL-1", title: "Task 1", tokens: 90_000, over_estimate: true },

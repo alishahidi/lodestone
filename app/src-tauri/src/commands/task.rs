@@ -26,7 +26,7 @@ use crate::events::{TaskProgressEvent, WorkChangedEvent};
 use crate::state::AppState;
 
 /// A little longer than a task needs to be stopped the hard way.
-const STOP_LIMIT: Duration = CANCEL_GRACE.saturating_add(Duration::from_secs(3));
+pub(super) const STOP_LIMIT: Duration = CANCEL_GRACE.saturating_add(Duration::from_secs(3));
 
 /// Most bytes of a patch that are shown.
 const MAX_PATCH: usize = 400_000;

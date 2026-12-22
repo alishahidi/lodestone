@@ -136,7 +136,7 @@ describe("The written plan", () => {
     mocks.planGet.mockResolvedValue(planned);
     mocks.planDocuments.mockResolvedValue(files(prd()));
     const { limits, rules } = aProjectBudget(50, "open");
-    mocks.budgetCheck.mockResolvedValue({ limits, rules, warnings: [] });
+    mocks.budgetCheck.mockResolvedValue({ planned: 0, limits, rules, warnings: [] });
   });
 
   it("says before the approval that the plan is too much, and still lets the user approve it", async () => {
@@ -147,7 +147,7 @@ describe("The written plan", () => {
     ];
     // The limit for one task is not shown as something that is left.
     const withTask = limits.map((l) => (l.scope === "task" ? { ...l, limit: { ...l, limit: 260_000, percent: 0, level: "open" } } : l));
-    mocks.budgetCheck.mockResolvedValue({ limits: withTask, rules, warnings });
+    mocks.budgetCheck.mockResolvedValue({ planned: 0, limits: withTask, rules, warnings });
     show();
     const list = await screen.findByRole("list", { name: "Budget warnings" });
     expect(mocks.budgetCheck).toHaveBeenCalledWith("p1", [250_000, 250_000]);
@@ -156,8 +156,19 @@ describe("The written plan", () => {
     expect(list).toHaveTextContent("1 task would come too close to the limit of 260k for one task");
     expect(screen.getByText("Left in this project").parentElement).toHaveTextContent("40k");
     expect(screen.getByRole("button", { name: "Approve and start" })).toBeInTheDocument();
+    expect(screen.queryByText("Planned already")).toBeNull();
     await userEvent.click(within(list).getAllByRole("button", { name: "Raise the limit" })[0]!);
     expect(screen.getByRole("dialog", { name: "Limit: This project" })).toBeInTheDocument();
+  });
+
+  it("counts what is planned already, and says so", async () => {
+    const { limits, rules } = aProjectBudget(50, "open");
+    const warnings = [{ scope: "project", percent: 130, tasks: 2 }];
+    mocks.budgetCheck.mockResolvedValue({ planned: 30_000, limits, rules, warnings });
+    show();
+    const list = await screen.findByRole("list", { name: "Budget warnings" });
+    expect(list).toHaveTextContent("What is planned already and this plan would take billing-api to 130%");
+    expect(screen.getByText("Planned already").parentElement).toHaveTextContent("about 30k");
   });
 
   it("writes the documents, shows them, and goes on with the roadmap", async () => {

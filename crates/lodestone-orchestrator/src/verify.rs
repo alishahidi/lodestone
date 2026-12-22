@@ -118,6 +118,21 @@ pub struct Work<'a> {
     pub patch: &'a str,
 }
 
+/// Why there is no complete report.
+#[derive(Debug)]
+pub struct Unverified {
+    /// What the other checks said, when only the review is missing.
+    pub report: Option<Report>,
+    /// What went wrong. It says nothing about the work.
+    pub why: PlanningError,
+}
+
+impl From<PlanningError> for Unverified {
+    fn from(why: PlanningError) -> Self {
+        Self { report: None, why }
+    }
+}
+
 /// Checks the work. The review costs tokens, so it runs only when nothing else failed. An error
 /// means that the review could not be made, which says nothing about the work.
 pub async fn verify<R: AgentRunner>(
@@ -127,7 +142,7 @@ pub async fn verify<R: AgentRunner>(
     limit: Duration,
     stop: &Stop,
     on_event: impl FnMut(PlanningEvent) + Send,
-) -> Result<Report, PlanningError> {
+) -> Result<Report, Unverified> {
     let scope = check_scope(&work.task.scope_paths, work.changes)
         .unwrap_or_else(|e| Check::new(CheckKind::Scope, CheckStatus::Unavailable, e.to_string()));
     let mut checks = vec![scope];
@@ -153,7 +168,20 @@ pub async fn verify<R: AgentRunner>(
             &shortened(work.patch),
             on_event,
         )
-        .await?;
+        .await;
+    let answer = match answer {
+        Ok(answer) => answer,
+        Err(why) => {
+            checks.push(Check::new(
+                CheckKind::Review,
+                CheckStatus::Skipped,
+                "was not made",
+            ));
+            let criteria = Vec::new();
+            let report = Some(Report { checks, criteria });
+            return Err(Unverified { report, why });
+        }
+    };
     checks.push(judged(&answer));
     Ok(Report {
         checks,

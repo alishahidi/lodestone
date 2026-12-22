@@ -47,6 +47,7 @@ async fn verified(
         |_| {},
     )
     .await
+    .map_err(|e| e.why)
 }
 
 fn statuses(report: &Report) -> Vec<(CheckKind, CheckStatus)> {

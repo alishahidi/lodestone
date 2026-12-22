@@ -128,3 +128,16 @@ pub fn review(met: bool, reason: &str) -> FakeScript {
     let answer = json!({"criteria": [{"number": 1, "met": met, "reason": reason}]});
     ends_with(json!({"subtype": "success", "is_error": false, "structured_output": answer}))
 }
+
+/// Writes an executable script. `cp` writes the final file: one that is still open for writing in
+/// a program another test starts cannot be run ("Text file busy").
+#[cfg(unix)]
+pub fn write_program(path: &Path, text: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let draft = path.with_extension("draft");
+    std::fs::write(&draft, text).expect("the test can be set up");
+    let copied = Command::new("cp").arg(&draft).arg(path).status();
+    assert!(copied.expect("the test can be set up").success());
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
+        .expect("the test can be set up");
+}

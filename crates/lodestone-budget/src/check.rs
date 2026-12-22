@@ -18,9 +18,16 @@ pub struct PlanWarning {
     pub tasks: i64,
 }
 
-/// Compares what the tasks of a plan are expected to use with the limits. A plan is too much from
+/// Compares what the tasks of a plan are expected to use with the limits. `planned` is what the
+/// project's open tasks still need: they run too. What other projects plan is not counted, because
+/// nobody knows when they go on. A plan is too much from
 /// where runs pause: the rest of its tasks would not start.
-pub fn check_plan(limits: &[LimitRow], estimates: &[i64], rules: &BudgetRules) -> Vec<PlanWarning> {
+pub fn check_plan(
+    limits: &[LimitRow],
+    planned: i64,
+    estimates: &[i64],
+    rules: &BudgetRules,
+) -> Vec<PlanWarning> {
     let is_near = |percent: i64| percent >= i64::from(rules.pause_pct);
     let total = estimates.iter().fold(0_i64, |a, b| a.saturating_add(*b));
     let count = |n: usize| i64::try_from(n).unwrap_or(i64::MAX);
@@ -32,7 +39,10 @@ pub fn check_plan(limits: &[LimitRow], estimates: &[i64], rules: &BudgetRules) -
             let largest = estimates.iter().max().copied().unwrap_or(0);
             (percent(largest, limit), count(large.count()))
         } else {
-            let after = percent(row.used.saturating_add(total), limit);
+            let after = percent(
+                row.used.saturating_add(planned).saturating_add(total),
+                limit,
+            );
             (after, count(estimates.len()))
         };
         (total > 0 && is_near(after)).then_some(PlanWarning {
@@ -61,7 +71,7 @@ mod tests {
     }
 
     fn check(rows: &[LimitRow], estimates: &[i64]) -> Vec<(BudgetScope, i64, i64)> {
-        let found = check_plan(rows, estimates, &BudgetRules::default());
+        let found = check_plan(rows, 0, estimates, &BudgetRules::default());
         found
             .iter()
             .map(|w| (w.scope, w.percent, w.tasks))
@@ -98,6 +108,19 @@ mod tests {
         assert_eq!(check(&rows, &[90]), found);
         // Without a plan there is nothing to say about it.
         assert_eq!(check(&rows, &[]), []);
+    }
+
+    #[test]
+    fn open_tasks_count_for_the_limits_that_all_tasks_share() {
+        let rows = [
+            row(BudgetScope::Project, 100, Some(1_000)),
+            row(BudgetScope::Task, 0, Some(1_000)),
+        ];
+        let found = check_plan(&rows, 600, &[200], &BudgetRules::default());
+        let found: Vec<_> = found.iter().map(|w| (w.scope, w.percent)).collect();
+        assert_eq!(found, [(BudgetScope::Project, 90)]);
+        // Without a new plan there is nothing to approve.
+        assert_eq!(check_plan(&rows, 950, &[], &BudgetRules::default()), []);
     }
 
     #[test]

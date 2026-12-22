@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use lodestone_budget::{standing, Blocked, Period};
 use lodestone_context::packet::{packet, Piece};
 use lodestone_context::secrets::is_secret;
 use lodestone_domain::packet::Packet;
@@ -25,7 +26,7 @@ use tokio::sync::Mutex;
 use crate::commands::{environment, COMMAND_LIMIT};
 use crate::context::{dependencies, documents, Asking, Mapper};
 use crate::stop::Stop;
-use crate::verify::{verify, Before, Work};
+use crate::verify::{verify, Before, Unverified, Work};
 
 /// Most characters of a summary that are kept.
 const MAX_SUMMARY: usize = 1_000;
@@ -115,6 +116,32 @@ pub struct TaskLoop<R, V> {
     asking: Arc<Asking>,
 }
 
+/// How the reason begins of a task whose work is there and waits only for its review. While a task
+/// is ready with it, the next try goes on with the review.
+const NOT_REVIEWED: &str = "The work is there, but it was not reviewed";
+
+/// True for a task whose work is in its folder and only has to be checked and reviewed.
+pub(crate) fn waits_for_review(task: &Task) -> bool {
+    let reason = task.status_reason.as_deref();
+    matches!(task.status, TaskStatus::Ready | TaskStatus::NeedsHuman)
+        && reason.is_some_and(|r| r.starts_with(NOT_REVIEWED))
+}
+
+fn not_reviewed(why: &impl std::fmt::Display) -> String {
+    format!(
+        "{NOT_REVIEWED}: {why} Then choose \"Try again\": only the checks and the review are made \
+         again. Or look at the change yourself, then choose \"Mark done\"."
+    )
+}
+
+/// Work of an earlier try that was not reviewed.
+struct Kept {
+    tree: Worktree,
+    /// The session that did it.
+    run: Run,
+    summary: String,
+}
+
 /// A task in its worktree, and what every attempt needs.
 struct Job<'a> {
     project: &'a Project,
@@ -183,20 +210,114 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         if project.trusted_at.is_none() {
             return Err(TaskError::NotTrusted);
         }
+        let kept = self.kept(&project, &task).await?;
         let task = self.start(task).await?;
-        let ended = match self.prepare(&project, task, stop, &mut on_event).await {
-            Ok((job, tree)) => self.attempts(job, tree, &mut on_event).await,
-            Err(e) => Err(e),
-        };
+        if let Err(why) = self.budget(&task, kept.is_some()).await? {
+            // Only this task used too much. The others can go on.
+            let reason = match &kept {
+                Some(_) => not_reviewed(&why),
+                None => why.to_string(),
+            };
+            let to = TaskStatus::NeedsHuman;
+            return Ok(self.set(task_id, to, Some(&reason)).await?);
+        }
+        let waited = kept.is_some();
+        let ended = self
+            .work_on(&project, task, kept, stop, &mut on_event)
+            .await;
         if let Err(e) = &ended {
             let status = self.store().get_task(task_id).await?.status;
             if status.is_active() {
-                self.store().set_task_result(task_id, None, None).await?;
-                let reason = e.to_string();
+                let mut reason = e.to_string();
+                // Nobody touched the work before its first check ended.
+                if waited && self.store().get_task(task_id).await?.attempts == 0 {
+                    reason = format!("{NOT_REVIEWED}. {reason}");
+                } else {
+                    self.store().set_task_result(task_id, None, None).await?;
+                }
                 self.set(task_id, TaskStatus::Ready, Some(&reason)).await?;
             }
         }
         ended
+    }
+
+    async fn work_on(
+        &self,
+        project: &Project,
+        task: Task,
+        kept: Option<Kept>,
+        stop: &Stop,
+        on_event: &mut (impl FnMut(TaskEvent) + Send),
+    ) -> Result<Task, TaskError> {
+        let clean = worktree_of(self.planner.data_dir(), project, &task).with_extension("before");
+        let base = kept.as_ref().map(|k| k.tree.base.clone());
+        let prepared = self
+            .prepare(project, task, base, stop, &mut *on_event)
+            .await;
+        let Some(kept) = kept else {
+            let (job, tree) = prepared?;
+            return self.attempts(job, tree, None, on_event).await;
+        };
+        let root = Path::new(&project.root_path);
+        let changing = self.repository.lock().await;
+        if let Err(e) = self.vcs.remove_worktree(root, &clean).await {
+            tracing::warn!(error = %e, "a worktree was not removed");
+        }
+        drop(changing);
+        let (mut job, _) = prepared?;
+        let remotes = self.vcs.push_addresses(root).await?;
+        job.before.env = environment(&kept.tree.path, &remotes);
+        let (tree, done) = (kept.tree, (kept.run, kept.summary));
+        self.attempts(job, tree, Some(done), on_event).await
+    }
+
+    /// The work of an earlier try, when only its review is missing.
+    async fn kept(&self, project: &Project, task: &Task) -> Result<Option<Kept>, TaskError> {
+        if !waits_for_review(task) {
+            return Ok(None);
+        }
+        let folder = worktree_of(self.planner.data_dir(), project, task);
+        let root = Path::new(&project.root_path);
+        let Some(tree) = self.vcs.open_worktree(root, &folder).await? else {
+            return Ok(None);
+        };
+        let runs = self.store().list_task_runs(&task.id).await?;
+        let run = runs.into_iter().find(|r| r.kind == RunKind::Execute);
+        let summary = task.summary.clone().unwrap_or_default();
+        Ok(run.map(|run| Kept { tree, run, summary }))
+    }
+
+    /// Asks the task's own limit before anything is made or run for it. Work that is there may be
+    /// reviewed until the limit itself. The other limits are asked before each run.
+    async fn budget(&self, task: &Task, review: bool) -> Result<Result<(), Blocked>, StoreError> {
+        let id = Some(task.id.as_str());
+        let standing = standing(self.store(), &task.project_id, id, Period::now()).await?;
+        let asked = if review {
+            standing.may_go_on()
+        } else {
+            standing.may_start()
+        };
+        Ok(asked.or_else(|why| match why.scope {
+            BudgetScope::Task => Err(why),
+            _ => Ok(()),
+        }))
+    }
+
+    /// What was wrong with the attempt before, when the work was interrupted between two.
+    async fn earlier_problems(&self, task: &Task) -> Result<Option<String>, StoreError> {
+        if task.attempts == 0 {
+            return Ok(None);
+        }
+        let runs = self.store().list_task_runs(&task.id).await?;
+        let mut done = runs.iter().filter(|r| r.kind == RunKind::Execute);
+        let problems = done.find_map(|run| match (&run.report, run.exit_status) {
+            (Some(report), _) => Some(report.problems()),
+            (None, RunExitStatus::MaxTurns | RunExitStatus::LoopDetected) => {
+                Some(stopped_early(run.error.as_deref().unwrap_or_default()))
+            }
+            _ => None,
+        });
+        Ok(problems.filter(|p| !p.is_empty()))
     }
 
     async fn set(
@@ -237,11 +358,13 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         Ok(self.set(&task.id, TaskStatus::InProgress, None).await?)
     }
 
-    /// Everything before the first attempt. What is wrong here is no fault of the task.
+    /// Everything before the first attempt. What is wrong here is no fault of the task. With a
+    /// `base`, the task's own folder has work in it, so a clean one beside it is looked at.
     async fn prepare<'a>(
         &self,
         project: &'a Project,
         task: Task,
+        base: Option<String>,
         stop: &'a Stop,
         on_event: &mut (impl FnMut(TaskEvent) + Send),
     ) -> Result<(Job<'a>, Worktree), TaskError> {
@@ -256,9 +379,13 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
 
         let branch = branch_of(self.store(), &task).await?;
         let root = Path::new(&project.root_path);
-        let folder = worktree_of(self.planner.data_dir(), project, &task);
+        let mut folder = worktree_of(self.planner.data_dir(), project, &task);
+        if base.is_some() {
+            folder.set_extension("before");
+        }
         let changing = self.repository.lock().await;
         let tip = self.vcs.open_branch(root, &branch).await?;
+        let tip = base.unwrap_or(tip);
         let tree = self.vcs.add_worktree(root, &folder, &tip).await?;
         let remotes = self.vcs.push_addresses(root).await?;
         drop(changing);
@@ -338,14 +465,21 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         &self,
         mut job: Job<'_>,
         mut tree: Worktree,
+        mut done: Option<(Run, String)>,
         on_event: &mut (impl FnMut(TaskEvent) + Send),
     ) -> Result<Task, TaskError> {
         let id = job.task.id.clone();
         let root = Path::new(&job.project.root_path);
         let max = i64::from(job.project.settings.max_attempts);
-        let mut told = packet(job.prompt.clone(), &job.pieces);
+        let mut told = match self.earlier_problems(&job.task).await? {
+            Some(problems) => again(&job, &tree, &problems, job.task.attempts),
+            None => packet(job.prompt.clone(), &job.pieces),
+        };
         loop {
-            let attempt = self.attempt(&job, &mut tree, told, &mut *on_event).await?;
+            let done = done.take();
+            let attempt = self
+                .attempt(&job, &mut tree, told, done, &mut *on_event)
+                .await?;
             let used = self.store().increment_task_attempts(&id).await?;
             if !matches!(attempt, Attempt::Done { .. }) {
                 self.store().set_task_result(&id, None, None).await?;
@@ -382,28 +516,28 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             }
             self.set(&id, TaskStatus::Ready, Some(&reason)).await?;
             job.task = self.set(&id, TaskStatus::InProgress, Some(&reason)).await?;
-            let problems = Piece::problems(&problems, used);
-            let prompt = job.retry.fill(&[
-                ("prompt", &job.prompt),
-                ("base", &tree.base),
-                ("problems", &problems.text),
-            ]);
-            told = packet(prompt, &[job.pieces.as_slice(), &[problems]].concat());
+            told = again(&job, &tree, &problems, used);
         }
     }
 
-    /// One session of Claude Code, and the check of what it did.
+    /// One session of Claude Code, and the check of what it did. With `done`, only the check.
     async fn attempt(
         &self,
         job: &Job<'_>,
         tree: &mut Worktree,
         told: Packet,
+        done: Option<(Run, String)>,
         on_event: &mut (impl FnMut(TaskEvent) + Send),
     ) -> Result<Attempt, TaskError> {
         job.stop.check()?;
         let number = job.task.attempts + 1;
-        on_event(TaskEvent::Step(TaskStep::Working, number));
-        let worked = self.work(job, tree, told, &mut *on_event).await;
+        let worked = match done {
+            Some(done) => Ok(done),
+            None => {
+                on_event(TaskEvent::Step(TaskStep::Working, number));
+                self.work(job, tree, told, &mut *on_event).await
+            }
+        };
         let (run, summary) = match worked {
             Ok(done) => done,
             // The session itself went wrong, and a new one may do better.
@@ -412,7 +546,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
                 message,
             }) => {
                 return Ok(Attempt::Refused {
-                    problems: format!("The attempt was stopped before its end: {message}"),
+                    problems: stopped_early(&message),
                     reason: message,
                 })
             }
@@ -501,7 +635,15 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
                 &mut pass_on,
             )
             .await;
-            let mut report = match verified {
+            if let Err(Unverified {
+                report: Some(report),
+                ..
+            }) = &verified
+            {
+                // A person who judges the work alone wants to know what the build and the tests said.
+                self.store().set_run_report(&run.id, report).await?;
+            }
+            let mut report = match verified.map_err(|e| e.why) {
                 // The work may be right. A person can judge it, and it is still in its folder.
                 Err(PlanningError::Rejected(why)) => {
                     return Ok(Attempt::Stuck(format!(
@@ -510,10 +652,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
                 }
                 Err(PlanningError::Budget(why)) => {
                     return Ok(Attempt::Waiting {
-                        reason: format!(
-                        "The work is there, but it was not reviewed: {why} Or look at the change \
-                             yourself, then choose \"Mark done\"."
-                    ),
+                        reason: not_reviewed(&why),
                         summary,
                     })
                 }
@@ -553,6 +692,21 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             "The plan's branch changed each time the work was checked.".into(),
         ))
     }
+}
+
+/// What the next attempt is told, with what was wrong with the last one.
+fn again(job: &Job<'_>, tree: &Worktree, problems: &str, attempt: i64) -> Packet {
+    let problems = Piece::problems(problems, attempt);
+    let prompt = job.retry.fill(&[
+        ("prompt", &job.prompt),
+        ("base", &tree.base),
+        ("problems", &problems.text),
+    ]);
+    packet(prompt, &[job.pieces.as_slice(), &[problems]].concat())
+}
+
+fn stopped_early(message: &str) -> String {
+    format!("The attempt was stopped before its end: {message}")
 }
 
 /// Where the folders of a project's tasks are, each named by the id of its task.

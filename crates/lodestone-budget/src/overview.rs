@@ -1,7 +1,7 @@
 //! What the Budget screens show.
 
 use chrono::{DateTime, Local};
-use lodestone_domain::{BudgetRules, BudgetScope, Project};
+use lodestone_domain::{BudgetRules, BudgetScope, Project, Task};
 use lodestone_store::{Store, StoreResult};
 use serde::Serialize;
 
@@ -85,6 +85,8 @@ pub struct TaskUse {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct ProjectBudget {
+    /// What its open tasks still need, by their estimates.
+    pub planned: i64,
     /// The day, the workspace, the project, and its unfinished task that used the most.
     pub limits: Vec<LimitRow>,
     /// The last days by model.
@@ -259,6 +261,13 @@ pub async fn project_budget(
     for (id, tokens) in by_task {
         spent.extend(tasks.iter().find(|t| t.id == id).map(|t| (t, tokens)));
     }
+    let left = |task: &Task| {
+        let used = spent.iter().find(|(t, _)| t.id == task.id);
+        let used = used.map_or(0, |(_, tokens)| *tokens);
+        task.token_estimate.saturating_sub(used).max(0)
+    };
+    let open = tasks.iter().filter(|t| !t.status.is_terminal());
+    let planned = open.map(left).fold(0_i64, i64::saturating_add);
     let largest = spent.iter().find(|(t, _)| !t.status.is_terminal());
     let (key, largest) = largest.map_or((None, 0), |(t, n)| (Some(t.key.clone()), *n));
     let id = Some(project_id);
@@ -270,6 +279,7 @@ pub async fn project_budget(
         over_estimate: is_over_estimate(*tokens, task.token_estimate),
     });
     Ok(ProjectBudget {
+        planned,
         limits: vec![
             limits.row(BudgetScope::Daily, None, None, used.today),
             limits.row(

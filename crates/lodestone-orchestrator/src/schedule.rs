@@ -17,7 +17,7 @@ use lodestone_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify};
 use tokio::task::JoinSet;
 
-use crate::run::{TaskError, TaskEvent, TaskLoop, TaskStep};
+use crate::run::{waits_for_review, TaskError, TaskEvent, TaskLoop, TaskStep};
 use crate::stop::Stop;
 
 /// How often a wait looks whether the work has ended.
@@ -197,7 +197,12 @@ impl Scheduler {
         }
         self.store.reset_task_attempts(task_id).await?;
         self.store.set_task_feedback(task_id, feedback).await?;
-        let said = feedback.map(|words| format!("You said: {words}"));
+        // Work that only waits for its review goes on there. With new words it is done again.
+        let waits = task
+            .status_reason
+            .clone()
+            .filter(|_| waits_for_review(&task));
+        let said = feedback.map(|words| format!("You said: {words}")).or(waits);
         Ok(self
             .store
             .set_task_status(task_id, Ready, said.as_deref())
@@ -361,6 +366,10 @@ impl Scheduler {
             self.store
                 .set_task_status(task_id, to, Some(&reason))
                 .await?;
+            return Ok(());
+        }
+        if let TaskError::Run(PlanningError::Budget(_)) = trouble {
+            // The budget is asked again before the next task. The limit may be another one now.
             return Ok(());
         }
         // The next task would meet the same: no sign-in, no connection, no working git.

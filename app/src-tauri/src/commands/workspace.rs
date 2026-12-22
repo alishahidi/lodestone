@@ -3,7 +3,7 @@
 use lodestone_domain::Workspace;
 use tauri::State;
 
-use crate::commands::plan::cancel_planning;
+use crate::commands::plan::end_planning;
 use crate::commands::task::end_work;
 use crate::error::AppResult;
 use crate::state::AppState;
@@ -50,10 +50,8 @@ pub async fn workspace_delete(state: State<'_, AppState>, id: String) -> AppResu
     let projects = state.store.list_projects(&id).await?;
     for project in &projects {
         end_work(&state, &project.id).await?;
+        end_planning(&state, &project.id).await?;
     }
     state.store.delete_workspace(&id).await?;
-    for project in projects {
-        cancel_planning(&state, &project.id);
-    }
     Ok(())
 }

@@ -228,6 +228,20 @@ impl Store {
         Ok(())
     }
 
+    /// Records another model than the one that was asked for, when it is the one that answered.
+    pub async fn set_run_model(&self, id: &str, model: &str) -> StoreResult<()> {
+        let now = now_ms();
+        sqlx::query!(
+            "UPDATE runs SET model = ?, updated_at = ? WHERE id = ?",
+            model,
+            now,
+            id
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
     /// Keeps what the verifier found about a run's work.
     pub async fn set_run_report(&self, id: &str, report: &Report) -> StoreResult<()> {
         let json = to_json("runs.report", report)?;

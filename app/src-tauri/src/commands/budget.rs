@@ -38,6 +38,8 @@ pub async fn budget_project(
 /// Whether a plan fits in the limits.
 #[derive(Debug, Clone, serde::Serialize, specta::Type)]
 pub struct PlanCheck {
+    /// What the project's open tasks still need. The warnings count it.
+    pub planned: i64,
     /// The limits that apply to the project.
     pub limits: Vec<LimitRow>,
     /// Those that the plan would come too close to.
@@ -55,8 +57,9 @@ pub async fn budget_check(
 ) -> AppResult<PlanCheck> {
     let budget = lodestone_budget::project_budget(&state.store, &project_id, &Local::now()).await?;
     Ok(PlanCheck {
-        warnings: check_plan(&budget.limits, &estimates, &budget.rules),
+        warnings: check_plan(&budget.limits, budget.planned, &estimates, &budget.rules),
         limits: budget.limits,
+        planned: budget.planned,
         rules: budget.rules,
     })
 }

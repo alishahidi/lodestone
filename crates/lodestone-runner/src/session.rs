@@ -50,6 +50,8 @@ pub struct RunOutcome {
     pub exit_status: RunExitStatus,
     /// Claude Code session id.
     pub session_id: Option<String>,
+    /// The model that answered. It is not always the one that was asked for.
+    pub model: Option<String>,
     /// Claude's final text.
     pub result_text: Option<String>,
     /// The answer in the form of the JSON Schema, when the run was given one.
@@ -151,6 +153,7 @@ impl RunHandle {
         RunOutcome {
             exit_status: RunExitStatus::Failed,
             session_id: None,
+            model: None,
             result_text: None,
             structured_output: None,
             usage: Usage::default(),
@@ -360,8 +363,13 @@ async fn handle_line(
                 }
             }
             StreamEvent::MessageUsage {
-                message_id, usage, ..
+                message_id,
+                usage,
+                model,
             } => {
+                if let Some(model) = model {
+                    st.tracker.record_model(message_id, model);
+                }
                 if st.tracker.record_message(message_id, *usage) {
                     let _ = tx
                         .send(RunnerEvent::Usage {
@@ -399,6 +407,7 @@ fn build_outcome(
     stderr_tail: String,
 ) -> RunOutcome {
     let usage = st.tracker.total();
+    let model = st.tracker.model().map(str::to_owned);
     let result_text = st.result.as_ref().and_then(|r| r.result.clone());
     let structured_output = st.result.as_ref().and_then(|r| r.structured_output.clone());
     let num_turns = st.result.as_ref().and_then(|r| r.num_turns);
@@ -440,6 +449,7 @@ fn build_outcome(
     RunOutcome {
         exit_status,
         session_id: st.session_id,
+        model,
         result_text,
         structured_output,
         usage,

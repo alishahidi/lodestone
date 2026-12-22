@@ -7,7 +7,7 @@ use lodestone_store::NewProject;
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
-use crate::commands::plan::cancel_planning;
+use crate::commands::plan::end_planning;
 use crate::commands::task::end_work;
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
@@ -167,8 +167,8 @@ pub async fn project_update_settings(
 #[tauri::command]
 pub async fn project_delete(state: State<'_, AppState>, id: String) -> AppResult<()> {
     end_work(&state, &id).await?;
+    end_planning(&state, &id).await?;
     state.store.delete_project(&id).await?;
-    cancel_planning(&state, &id);
     Ok(())
 }
 

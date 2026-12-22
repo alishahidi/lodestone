@@ -6,13 +6,14 @@ mod common;
 
 use std::time::Duration;
 
-use common::{ends_with, review, works, write, Setup, LIMIT};
+use common::{ends_with, review, works, write, write_program, Setup, LIMIT};
+use lodestone_domain::verify::{CheckKind, CheckStatus};
 use lodestone_domain::{
     BudgetRules, BudgetScope, Project, ProjectStatus, RunExitStatus, Task, TaskStatus,
 };
 use lodestone_git::Git;
 use lodestone_orchestrator::run::{TaskError, TaskLoop};
-use lodestone_orchestrator::schedule::Scheduler;
+use lodestone_orchestrator::schedule::{Scheduler, WorkEvent};
 use lodestone_runner::fake::{FakeRunner, FakeScript};
 use lodestone_runner::RunSpec;
 use lodestone_store::NewTask;
@@ -22,6 +23,8 @@ use serde_json::json;
 const LONG_RUN: &str = include_str!("../../lodestone-runner/tests/fixtures/budget.jsonl");
 
 struct Work {
+    /// How many tasks there are. Two that are made in the same moment have no order without it.
+    tasks: std::sync::atomic::AtomicI64,
     setup: Setup,
     scheduler: Scheduler,
 }
@@ -32,6 +35,7 @@ impl Work {
         let trust = setup.store.trust_project(&setup.project.id).await;
         trust.expect("the test can be set up");
         Self {
+            tasks: Default::default(),
             scheduler: Scheduler::new(setup.store.clone()),
             setup,
         }
@@ -44,6 +48,9 @@ impl Work {
             title: format!("Change {folder}"),
             scope_paths: vec![format!("{folder}/**")],
             acceptance_criteria: vec!["The folder has a file".into()],
+            order: self
+                .tasks
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             ..Default::default()
         };
         self.setup
@@ -256,4 +263,199 @@ async fn a_sign_in_that_is_missing_is_not_a_question_of_budget() {
     let result = json!({"subtype": "success", "is_error": true, "result": "Not signed in"});
     let project = work.run(&FakeRunner::new([ends_with(result)])).await;
     assert_eq!(project.status_reason.as_deref(), Some("Not signed in"));
+}
+
+/// Sessions that work, without the reviews.
+fn sessions(runner: &FakeRunner) -> Vec<RunSpec> {
+    let mut specs = runner.specs();
+    specs.retain(|s| s.json_schema.is_none());
+    specs
+}
+
+#[tokio::test]
+async fn work_that_was_not_reviewed_is_reviewed_when_it_is_tried_again() {
+    let work = Work::new().await;
+    let task = work.task("a").await;
+    work.limit(BudgetScope::Daily, 15).await;
+    let runner = FakeRunner::answering(does);
+    work.run(&runner).await;
+    let refused = work.now(&task).await;
+    assert_eq!(refused.status, TaskStatus::NeedsHuman);
+    let reason = refused.status_reason.unwrap();
+    assert!(reason.contains("\"Try again\""), "{reason}");
+
+    // Lodestone is closed in between, and the limit is not raised enough at first.
+    work.scheduler.retry(&task.id, "").await.unwrap();
+    let (store, folder) = (&work.setup.store, work.setup.dir.path());
+    lodestone_orchestrator::recover::recover(store, &Git, folder)
+        .await
+        .unwrap();
+    work.limit(BudgetScope::Daily, 1_000).await;
+    let project = work.run(&runner).await;
+    assert_eq!(project.status, ProjectStatus::Completed);
+    let done = work.now(&task).await;
+    assert_eq!(done.status, TaskStatus::Done);
+    assert_eq!(done.summary.as_deref(), Some("Added the rate."));
+    assert_eq!(
+        sessions(&runner).len(),
+        1,
+        "work that is paid for is done again"
+    );
+    let shown = common::git(
+        std::path::Path::new(&project.root_path),
+        &["show", "--stat", done.commit_sha.as_deref().unwrap()],
+    );
+    assert!(shown.contains("a/a.txt"), "{shown}");
+}
+
+#[tokio::test]
+async fn work_that_was_not_reviewed_starts_from_nothing_when_the_person_says_something() {
+    let work = Work::new().await;
+    let task = work.task("a").await;
+    work.limit(BudgetScope::Daily, 15).await;
+    let runner = FakeRunner::answering(does);
+    work.run(&runner).await;
+    work.scheduler
+        .retry(&task.id, "Use another name.")
+        .await
+        .unwrap();
+    work.limit(BudgetScope::Daily, 1_000).await;
+    work.run(&runner).await;
+    assert_eq!(work.now(&task).await.status, TaskStatus::Done);
+    let sessions = sessions(&runner);
+    assert_eq!(sessions.len(), 2);
+    assert!(sessions[1].prompt.contains("Use another name."));
+}
+
+#[tokio::test]
+async fn an_attempt_after_a_budget_pause_still_knows_what_was_wrong() {
+    let work = Work::new().await;
+    work.task("a").await;
+    // One attempt and its review are 30 tokens.
+    work.limit(BudgetScope::Daily, 33).await;
+    let runner = FakeRunner::answering(|spec| {
+        if spec.json_schema.is_some() {
+            review(false, "The rate is missing in the footer.")
+        } else {
+            does(spec)
+        }
+    });
+    work.run(&runner).await;
+    work.limit(BudgetScope::Daily, 1_000).await;
+    work.run(&runner).await;
+    let second = &sessions(&runner)[1];
+    assert!(second.prompt.contains("The rate is missing in the footer."));
+}
+
+#[tokio::test]
+async fn the_checks_of_work_without_a_review_are_kept() {
+    let work = Work::new().await;
+    let task = work.task("a").await;
+    work.limit(BudgetScope::Daily, 15).await;
+    work.run(&FakeRunner::answering(does)).await;
+    let runs = work.setup.store.list_task_runs(&task.id).await.unwrap();
+    let report = runs[0].report.as_ref().unwrap();
+    let status = |kind| {
+        report
+            .checks
+            .iter()
+            .find(|c| c.kind == kind)
+            .unwrap()
+            .status
+    };
+    assert_eq!(status(CheckKind::Test), CheckStatus::Passed);
+    assert_eq!(status(CheckKind::Review), CheckStatus::Skipped);
+}
+
+#[tokio::test]
+async fn a_limit_raised_while_a_session_ends_lets_the_project_go_on() {
+    let work = Work::new().await;
+    work.task("a").await;
+    work.limit(BudgetScope::Daily, 100).await;
+    // It reports 500 tokens, and needs a second to end when it is asked to.
+    let program = work.setup.dir.path().join("claude");
+    let text = r#"#!/bin/sh
+cat > /dev/null
+trap 'sleep 1; exit 143' TERM
+echo '{"type":"assistant","message":{"id":"m1","model":"claude-sonnet-5-5","content":[],"usage":{"input_tokens":500,"output_tokens":0}}}'
+while :; do sleep 0.1; done
+"#;
+    write_program(&program, text);
+    let runner = lodestone_runner::ClaudeRunner::new(program);
+    let store = &work.setup.store;
+    let tasks = || {
+        let folder = work.setup.dir.path();
+        let planner = lodestone_planner::run::Planner::new(runner.clone(), store.clone(), folder);
+        TaskLoop::new(planner, Git).with_limit(LIMIT)
+    };
+    let id = &work.setup.project.id;
+    work.scheduler.start(tasks(), id, |_| {}).await.unwrap();
+    while store.used_since(0).await.unwrap() < 500 {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    // The person raises the limit, and presses "Resume".
+    work.limit(BudgetScope::Daily, 1_000_000).await;
+    let resumed = work.scheduler.start(tasks(), id, |_| {}).await.unwrap();
+    assert_eq!(resumed.status, ProjectStatus::Running);
+    tokio::time::sleep(Duration::from_millis(2_500)).await;
+    let project = store.get_project(id).await.unwrap();
+    work.scheduler.stop(id).await.unwrap();
+    work.scheduler.wait(id, Duration::from_secs(20)).await;
+    assert_eq!(
+        project.status,
+        ProjectStatus::Running,
+        "{:?}",
+        project.status_reason
+    );
+}
+
+#[tokio::test]
+async fn a_task_that_is_over_its_limit_is_refused_before_its_project_is_built() {
+    let work = Work::new().await;
+    let task = work.task("a").await;
+    let count = work.setup.dir.path().join("count");
+    let mut settings = work.setup.project.settings.clone();
+    settings.verify.test = Some(format!("echo x >> '{}'", count.display()));
+    let store = &work.setup.store;
+    let id = &work.setup.project.id;
+    store.update_project_settings(id, &settings).await.unwrap();
+    work.limit(BudgetScope::Task, 15).await;
+    work.run(&FakeRunner::answering(does)).await;
+    let runs = || std::fs::read_to_string(&count).unwrap().lines().count();
+    let before = runs();
+    // Tried again without another limit: nothing can start.
+    work.scheduler.retry(&task.id, "Again.").await.unwrap();
+    let runner = FakeRunner::answering(does);
+    work.run(&runner).await;
+    assert_eq!(runner.specs().len(), 0);
+    assert_eq!(runs(), before, "the project's tests ran for nothing");
+    let task = work.now(&task).await;
+    assert_eq!(task.status, TaskStatus::NeedsHuman);
+    assert!(task
+        .status_reason
+        .unwrap()
+        .contains("the budget for one task"));
+}
+
+#[tokio::test]
+async fn at_a_limit_the_next_task_is_not_even_prepared() {
+    let work = Work::new().await;
+    work.task("a").await;
+    let second = work.task("b").await;
+    work.limit(BudgetScope::Daily, 33).await;
+    let steps = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let heard = steps.clone();
+    let tasks = TaskLoop::new(work.setup.planner(&FakeRunner::answering(does)), Git);
+    let id = &work.setup.project.id;
+    let on_event = move |event| {
+        if let WorkEvent::Progress { task_id, .. } = event {
+            heard.lock().expect("the test can be set up").push(task_id);
+        }
+    };
+    let tasks = tasks.with_limit(LIMIT);
+    work.scheduler.start(tasks, id, on_event).await.unwrap();
+    assert!(work.scheduler.wait(id, Duration::from_secs(30)).await);
+    let steps = steps.lock().unwrap();
+    assert!(!steps.is_empty() && !steps.contains(&second.id));
 }

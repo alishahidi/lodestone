@@ -155,3 +155,48 @@ async fn projects_with_the_same_name_can_be_told_apart() {
     expected.sort();
     assert_eq!(names, expected);
 }
+
+#[tokio::test]
+async fn an_earlier_day_and_an_earlier_month_do_not_count() {
+    use chrono::{Datelike, Days, Months};
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(&dir.path().join(DB_FILE_NAME)).await.unwrap();
+    let ws = store.create_workspace("Acme", "").await.unwrap().id;
+    let api = project(&store, &ws, "billing-api").await;
+    let now = Local::now();
+    task(&store, &api, "Now", 100).await;
+    let at = |when| {
+        let (store, ws) = (&store, &ws);
+        async move {
+            let budget = workspace_budget(store, ws, &when).await.unwrap();
+            let used = budget.limits.iter().map(|l| l.used).collect::<Vec<_>>();
+            (budget.today, used[0], used[1], used[2])
+        }
+    };
+    assert_eq!(at(now).await, (110, 110, 110, 110));
+    let tomorrow = now + Days::new(1);
+    let month = if tomorrow.month() == now.month() {
+        110
+    } else {
+        0
+    };
+    assert_eq!(at(tomorrow).await, (0, 0, month, month));
+    assert_eq!(at(now + Months::new(1)).await, (0, 0, 0, 0));
+}
+
+#[tokio::test]
+async fn what_is_planned_already_is_the_rest_of_the_open_tasks() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(&dir.path().join(DB_FILE_NAME)).await.unwrap();
+    let ws = store.create_workspace("Acme", "").await.unwrap().id;
+    let api = project(&store, &ws, "billing-api").await;
+    // Each is estimated at 100 tokens. Reads from the cache count for a tenth.
+    task(&store, &api, "Not begun", 0).await;
+    task(&store, &api, "Partly done", 50).await;
+    task(&store, &api, "Over its estimate", 500).await;
+    let (left_out, _) = task(&store, &api, "Left out", 0).await;
+    let skipped = store.set_task_status(&left_out, TaskStatus::Skipped, None);
+    skipped.await.unwrap();
+    let budget = project_budget(&store, &api.id, &Local::now()).await;
+    assert_eq!(budget.unwrap().planned, 100 + 45);
+}

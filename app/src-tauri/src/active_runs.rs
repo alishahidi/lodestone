@@ -68,6 +68,24 @@ impl ActiveRuns {
         found
     }
 
+    /// Waits until the run with this id has ended, at most `limit`. False when it still runs then.
+    pub async fn wait(&self, id: &str, limit: Duration) -> bool {
+        self.wait_until(limit, |runs| !runs.contains_key(id)).await
+    }
+
+    async fn wait_until(
+        &self,
+        limit: Duration,
+        is_so: impl Fn(&HashMap<String, ActiveRun>) -> bool,
+    ) -> bool {
+        let wait = async {
+            while !is_so(&self.lock().runs) {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        tokio::time::timeout(limit, wait).await.is_ok()
+    }
+
     /// Cancels every run, refuses new ones, and waits until all have ended, at most `limit`.
     /// Returns false when some were still running then.
     pub async fn shut_down(&self, limit: Duration) -> bool {
@@ -76,12 +94,7 @@ impl ActiveRuns {
             inner.closing = true;
             inner.runs.values_mut().for_each(ActiveRun::cancel);
         }
-        let all_ended = async {
-            while !self.lock().runs.is_empty() {
-                tokio::time::sleep(Duration::from_millis(20)).await;
-            }
-        };
-        tokio::time::timeout(limit, all_ended).await.is_ok()
+        self.wait_until(limit, HashMap::is_empty).await
     }
 }
 

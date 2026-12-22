@@ -437,7 +437,7 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
   as 89 % and does not pause.
 - **Cache reads count with the project's weight** (D9). The view `spent` is the one place in SQL that does this.
 - **A run counts for the day it started,** by the user's clock. One that goes on after midnight still counts for the day
-  before. That is one session at most.
+  before. That can be several sessions, when tasks run side by side, and none of them counts for the new day.
 - **What a deleted project used stays** in `deleted_usage`, without its name: the tokens are spent all the same, and a limit
   must not grow by deleting.
 - The small test run on the Debug screen is not counted: it belongs to no project.
@@ -453,6 +453,16 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
   message. One that was done at that moment keeps its result.
 - **A limit of the day, the workspace or the project pauses the project;** the stopped task is ready again. A task's own
   limit is only about that task: it needs a person, and the others go on.
-- **Work that is there but cannot be reviewed waits for "Mark done",** and is not thrown away.
+- **Work that is there but cannot be reviewed waits for the person** and is not thrown away. "Try again" goes on with the
+  checks and the review, in the same folder, and pays for no second session. With words from the person it starts from
+  nothing, because they want something else. "Mark done" takes it as it is.
+- **An attempt after a pause knows what was wrong with the one before:** the report of that run is in the database.
+- **A task's own limit is asked before its folder is made,** so a project is not built for nothing.
+- **When a session ends at a limit, the budget is asked again** before the project is paused. The user may have raised the
+  limit in the seconds in which the session ended.
 - **Nothing goes on by itself on the next day.** The user presses "Resume": going on costs tokens (as in D34). While the
   limit is reached, "Resume" is refused with the reason.
+- **A run is recorded with the model that answered,** when that is another one than was asked for. With several, the one with
+  the most tokens.
+- **The check before approval counts the project's open tasks too** (their estimate, less what they used). What other
+  projects plan is not counted: nobody knows when they go on.

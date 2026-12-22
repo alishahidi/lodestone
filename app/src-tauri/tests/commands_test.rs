@@ -1527,3 +1527,52 @@ async fn real_claude_is_stopped_by_a_budget() {
         std::fs::write(Path::new(&folder).join("budget.json"), seen.to_string()).unwrap();
     }
 }
+
+#[tokio::test]
+async fn a_plan_check_knows_the_work_that_is_planned_already() {
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let p = t.add(&ws, "", &t.folder("billing-api")).await.unwrap();
+    let id = Some(p.id.clone());
+    let set = budget::budget_set_limit(t.state(), BudgetScope::Project, id, Some(1_000));
+    set.await.unwrap();
+    // An approved plan that is not done yet needs 800 of them.
+    let new = NewTask {
+        project_id: p.id.clone(),
+        title: "Add a rate".into(),
+        token_estimate: 800,
+        ..Default::default()
+    };
+    t.state().store.create_task(&new).await.unwrap();
+    let check = budget::budget_check(t.state(), p.id.clone(), vec![500]);
+    let check = check.await.unwrap();
+    assert_eq!(check.planned, 800);
+    assert_eq!((check.warnings.len(), check.warnings[0].percent), (1, 130));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn what_a_planning_run_used_counts_although_its_project_is_deleted() {
+    let t = TestApp::new().await;
+    let p = a_project(&t).await;
+    // It says only when it is stopped what it used.
+    let usage = r#"{"type":"assistant","message":{"id":"m1","model":"claude-sonnet-5-5","content":[],"usage":{"input_tokens":4000,"output_tokens":0}}}"#;
+    let script =
+        format!("trap 'echo '\"'\"'{usage}'\"'\"'; exit 143' TERM\nwhile :; do sleep 0.1; done");
+    let script = script.replace("'\"'\"'", "'\\''");
+    use_claude(&t, &script).await;
+    let state = t.state();
+    let (started, mut on_start) = tokio::sync::mpsc::unbounded_channel();
+    let sizing = plan::size_request(&state, &p.id, "Add a dark theme", |_| {
+        started.send(()).expect("the test can be set up");
+    });
+    let delete = async {
+        on_start.recv().await.expect("the test can be set up");
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        project::project_delete(t.state(), p.id.clone())
+            .await
+            .unwrap();
+    };
+    let _ = tokio::join!(sizing, delete);
+    assert_eq!(state.store.used_since(0).await.unwrap(), 4_000);
+}

@@ -11,6 +11,8 @@ use crate::error::{AppError, AppResult};
 use crate::events::PlanProgressEvent;
 use crate::state::AppState;
 
+use super::task::STOP_LIMIT;
+
 /// The id of a project's planning in [`crate::active_runs::ActiveRuns`]: one at a time per project.
 fn planning_id(project_id: &str) -> String {
     format!("plan-{project_id}")
@@ -41,6 +43,17 @@ pub(crate) fn cancel_planning(state: &AppState, project_id: &str) {
     if state.runs.cancel(&planning_id(project_id)) {
         tracing::info!(project_id, "planning cancelled");
     }
+}
+
+/// Stops a project's planning run and waits until it has ended: what it used until then is recorded
+/// with its project, so that must still be there.
+pub(super) async fn end_planning(state: &AppState, project_id: &str) -> AppResult<()> {
+    cancel_planning(state, project_id);
+    if !state.runs.wait(&planning_id(project_id), STOP_LIMIT).await {
+        let why = "The planning of this project does not stop. Try again in a moment.";
+        return Err(AppError::new("busy", why));
+    }
+    Ok(())
 }
 
 /// The request a project is planning, once it is sized.
