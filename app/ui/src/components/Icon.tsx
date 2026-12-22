@@ -4,6 +4,8 @@ import { cn } from "@/lib/cn";
 
 /** The design's icon set: one name per meaning, drawn by lucide at 16 px. */
 export const icons = {
+  collapse: L.PanelLeftClose,
+  expand: L.PanelLeftOpen,
   home: L.House,
   folder: L.Folder,
   activity: L.Activity,

@@ -78,6 +78,7 @@
     min-height: 640px;
     position: relative;
     overflow: hidden;
+    transition: grid-template-columns 0.62s cubic-bezier(0.65, 0, 0.35, 1);
   }
   .main {
     display: flex;
@@ -140,6 +141,48 @@
     color: var(--fg3);
     font-weight: 400;
     font-size: 12px;
+  }
+  /* The sidebar as a strip of icons: names are cut off, not removed, so screen readers still read them. */
+  .app:has(.side.mini) {
+    grid-template-columns: 48px minmax(0, 1fr);
+  }
+  .side {
+    overflow: hidden;
+  }
+  .side .nav {
+    white-space: nowrap;
+    overflow: hidden;
+    flex: none;
+  }
+  .side .fade {
+    transition: opacity 0.2s ease;
+  }
+  .side.mini .fade {
+    opacity: 0;
+  }
+  .side .st.o {
+    width: 16px;
+    justify-content: center;
+  }
+  .side.mini .wsname {
+    display: none;
+  }
+  .side.mini .wsnav {
+    padding: 0 7px;
+  }
+  .logobtn {
+    display: flex;
+    align-items: center;
+    height: 32px;
+    flex: none;
+    padding: 0 6px;
+    margin: 0 0 8px;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    cursor: pointer;
+    overflow: hidden;
+    text-align: left;
   }
   .topbar {
     height: 48px;
@@ -1063,7 +1106,7 @@
   }
 
   @media (max-width: 1100px) {
-    .app {
+    .app:not(:has(.side.mini)) {
       grid-template-columns: 200px minmax(0, 1fr);
     }
     .hide-sm {
@@ -1077,18 +1120,6 @@
     }
   }
   @media (max-width: 760px) {
-    .app {
-      grid-template-columns: 48px minmax(0, 1fr);
-    }
-    .app .side .nav {
-      font-size: 0;
-      gap: 0;
-      padding: 0 8px;
-    }
-    .app .side .nav .n,
-    .app .side .wide {
-      display: none;
-    }
     .app .cols {
       grid-template-columns: minmax(0, 1fr) !important;
     }

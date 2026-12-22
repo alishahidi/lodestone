@@ -7,6 +7,7 @@ The look and behaviour of every version-1 screen, made in Claude Design from
 | --- | --- |
 | `screens/*.png` | Each screen and state at 1280×820. File names are the prototype's routes |
 | `prototype/` | The clickable prototype: React, Tailwind 4 and example data |
+| `logo/` | The magnet and the word as SVG, for dark and light, and the opening animation as GIFs |
 | `claude-design-prompt.md` | The brief the design was made from |
 
 ## The look in short
@@ -30,6 +31,17 @@ The look and behaviour of every version-1 screen, made in Claude Design from
   | skipped | slashed ring |
   | paused | two bars |
 - Runs are drawn as a "tape": one tick per tool call.
+
+## The logo
+
+- The magnet with the blue stone is the icon everywhere. Where there is room it opens into the word "lodestone", and
+  the magnet becomes its "n".
+- In the app: `<Logo extended={open} />` in `src/components/Logo.tsx`. It opens in 760 ms, can turn back half way, and
+  switches at once when the user has turned motion off.
+- The sidebar uses it: a click on the logo, or on Collapse at the bottom, switches between the full sidebar and a
+  48 px strip of icons. The app remembers the choice.
+- App icons come from `app/src-tauri/icons/lodestone.svg`: run `pnpm tauri icon app/src-tauri/icons/lodestone.svg`,
+  then delete the `android` and `ios` folders it makes.
 
 ## Using the prototype
 

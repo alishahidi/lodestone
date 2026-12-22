@@ -48,10 +48,17 @@ for (const { suffix, theme, width, height } of looks) {
     await page.getByRole("table").getByRole("link", { name: "Acme Platform" }).click();
     await expect(page.getByRole("table", { name: "Projects" })).toBeVisible();
     await shot(page, "Main");
+    const nav = page.getByRole("navigation", { name: "Main" });
+    await nav.getByRole("button", { name: "Collapse", exact: true }).click();
+    await page.waitForTimeout(900); // the logo closes in 760 ms
+    await shot(page, "HomeRail");
+    expect((await nav.boundingBox())?.width).toBe(48);
+    await nav.getByRole("button", { name: "Expand", exact: true }).click();
+    await page.waitForTimeout(900);
     await page.getByRole("button", { name: "Tiles" }).click();
     await shot(page, "HomeTiles");
 
-    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Projects/ }).click();
+    await nav.getByRole("link", { name: /^Projects/ }).click();
     await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
     await shot(page, "Projects");
     await page.getByRole("button", { name: "Add project" }).click();

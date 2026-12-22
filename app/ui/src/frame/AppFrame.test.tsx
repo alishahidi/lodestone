@@ -97,6 +97,24 @@ describe("AppFrame", () => {
     await waitFor(() => expect(readLastWorkspace()).toBe("w2"));
   });
 
+  it("collapses to a strip of icons, keeps every name, and remembers the choice", async () => {
+    const { unmount } = renderAt("/w/w1");
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    expect(nav).not.toHaveClass("mini");
+    await userEvent.click(within(nav).getByRole("button", { name: "Collapse" }));
+    expect(nav).toHaveClass("mini");
+    expect(within(nav).getByRole("button", { name: "Expand" })).toHaveAttribute("aria-expanded", "false");
+    expect(within(nav).getByRole("link", { name: "Home" })).toHaveAttribute("title", "Home");
+    expect(await within(nav).findByRole("link", { name: /billing-api/ })).toHaveTextContent("running");
+    unmount();
+
+    renderAt("/w/w1");
+    const reopened = screen.getByRole("navigation", { name: "Main" });
+    expect(reopened).toHaveClass("mini");
+    await userEvent.click(within(reopened).getByRole("button", { name: "Lodestone, expand sidebar" }));
+    expect(reopened).not.toHaveClass("mini");
+  });
+
   it("keeps unbuilt controls disabled", async () => {
     renderAt("/w/w1");
     expect(screen.getByRole("button", { name: /Search or run/ })).toBeDisabled();

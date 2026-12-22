@@ -1,10 +1,12 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { NavLink, useNavigate } from "react-router";
 import type { HealthReport, ProjectSummary } from "@/bindings";
 import { Icon, type IconName } from "@/components/Icon";
+import { Logo } from "@/components/Logo";
 import { Menu } from "@/components/Menu";
 import { StatusDot } from "@/components/Status";
 import { cn } from "@/lib/cn";
+import { readStored, writeStored } from "@/lib/storage";
 import { useHealth, useProjects, useWorkspaces } from "@/queries/hooks";
 
 /**
@@ -29,16 +31,16 @@ function NavItem({ to, end, title, children }: { to: string; end?: boolean; titl
   );
 }
 
-function Logo() {
-  return (
-    <div className="mb-2 flex h-8 min-w-0 items-center gap-2 px-2">
-      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" role="img" aria-label="Lodestone">
-        <path d="M4 16V9a6 6 0 0 1 12 0v7" stroke="var(--fg)" strokeWidth="4" />
-        <path d="M2 14h4v4H2zM14 14h4v4h-4z" fill="var(--acc)" />
-      </svg>
-      <b className="wide">Lodestone</b>
-    </div>
-  );
+const COLLAPSED_KEY = "lodestone.sidebarCollapsed";
+
+/** Whether the sidebar is a thin strip of icons. The app remembers the choice. */
+function useCollapsed(): [boolean, () => void] {
+  const [collapsed, setCollapsed] = useState(() => readStored(COLLAPSED_KEY) === "1");
+  const toggle = () => {
+    writeStored(COLLAPSED_KEY, collapsed ? "0" : "1");
+    setCollapsed(!collapsed);
+  };
+  return [collapsed, toggle];
 }
 
 /** Opens another workspace, or the list of all of them. */
@@ -62,10 +64,11 @@ function WorkspaceSwitcher({ workspaceId }: { workspaceId: string | null }) {
       trigger={
         <button
           type="button"
-          className="nav mb-2 border border-line text-fg"
+          className="nav wsnav mb-2 border border-line text-fg"
+          title="Switch workspace"
           aria-label={`Workspace: ${current?.name ?? "none"}. Switch workspace`}
         >
-          <span className="block min-w-0 flex-1 truncate">{current?.name ?? "Choose a workspace"}</span>
+          <span className="wsname block min-w-0 flex-1 truncate">{current?.name ?? "Choose a workspace"}</span>
           <Icon name="chevrons-up-down" />
         </button>
       }
@@ -77,7 +80,7 @@ function WorkspaceSwitcher({ workspaceId }: { workspaceId: string | null }) {
 function Sections({ workspaceId }: { workspaceId: string }) {
   const projects = useProjects(workspaceId).data;
   return sections.map((s) => (
-    <NavItem key={s.label} to={s.path(workspaceId)} end>
+    <NavItem key={s.label} to={s.path(workspaceId)} end title={s.label}>
       <Icon name={s.icon} />
       {s.label}
       {s.count && projects && <span className="n">{s.count(projects)}</span>}
@@ -91,8 +94,8 @@ function ProjectList({ workspaceId }: { workspaceId: string }) {
   if (!projects.data?.length) return <div className="flex-1" />;
   return (
     <>
-      <div className="wide px-2 pt-4 pb-1 text-xs text-fg3">Projects</div>
-      <div className="scroll wide flex-1">
+      <div className="fade px-2 pt-4 pb-1 text-xs whitespace-nowrap text-fg3">Projects</div>
+      <div className="scroll flex-1 overflow-x-hidden">
         {projects.data.map(({ project: p }) => (
           <NavItem key={p.id} to={`/p/${p.id}`} title={`${p.name}, ${p.status.replace("_", " ")}`}>
             <StatusDot status={p.status} />
@@ -129,22 +132,36 @@ function HealthLine() {
 
 /** The left column: workspace switcher, sections, projects, settings and health. */
 export function Sidebar({ workspaceId }: { workspaceId: string | null }) {
+  const [collapsed, toggle] = useCollapsed();
+  const action = collapsed ? "Expand" : "Collapse";
   return (
-    <nav className="side" aria-label="Main">
-      <Logo />
+    <nav className={cn("side", collapsed && "mini")} aria-label="Main">
+      <button
+        type="button"
+        className="logobtn"
+        onClick={toggle}
+        aria-label={`Lodestone, ${action.toLowerCase()} sidebar`}
+        title={`${action} sidebar`}
+      >
+        <Logo extended={!collapsed} />
+      </button>
       <WorkspaceSwitcher workspaceId={workspaceId} />
       {workspaceId && <Sections workspaceId={workspaceId} />}
       {workspaceId ? <ProjectList workspaceId={workspaceId} /> : <div className="flex-1" />}
-      <div className="wide my-2 border-t border-line" />
-      <NavItem to="/settings">
+      <div className="my-2 border-t border-line" />
+      <NavItem to="/settings" title="Settings">
         <Icon name="settings" />
         Settings
       </NavItem>
-      <NavItem to="/setup">
+      <NavItem to="/setup" title="Setup">
         <Icon name="wrench" />
         Setup
       </NavItem>
       <HealthLine />
+      <button type="button" className="nav" onClick={toggle} aria-expanded={!collapsed} title={`${action} sidebar`}>
+        <Icon name={collapsed ? "expand" : "collapse"} />
+        {action}
+      </button>
     </nav>
   );
 }
