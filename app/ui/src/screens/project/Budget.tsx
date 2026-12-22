@@ -7,17 +7,18 @@ import { MarkdownLine } from "@/components/Markdown";
 import { Section, SectionEmpty } from "@/components/Section";
 import { StatusLabel } from "@/components/Status";
 import { UsageChart } from "@/components/UsageChart";
-import { formatTokens } from "@/lib/format";
+import { formatPercent, formatTokens } from "@/lib/format";
 import { taskPath } from "@/lib/tasks";
 import { useProjectBudget } from "@/queries/hooks";
+import { useEverywhere } from "../budget/everywhere";
 import { LimitDialog } from "../budget/LimitDialog";
 import { LimitList, type NamedLimit } from "../budget/Limits";
 
 /** What a limit is called where only one project is shown. */
-export function named(row: LimitRow, project: string): NamedLimit {
+export function named(row: LimitRow, project: string, everywhere: string): NamedLimit {
   switch (row.scope) {
     case "daily":
-      return { row, label: "Daily", about: "Everything on this computer in one day, in every workspace." };
+      return { row, label: `Daily${everywhere}`, about: "Everything on this computer in one day, in every workspace." };
     case "workspace":
       return { row, label: "Workspace", about: "All projects of the workspace in one calendar month." };
     case "project":
@@ -45,20 +46,17 @@ function effect(level: string, rules: BudgetRules): string {
   if (level === "stop") return "Runs are stopped, and nothing starts.";
   if (level === "pause") return "Nothing new starts. Runs that go on may finish.";
   const pause = `pause at ${rules.pause_pct}%`;
-  return rules.step_down ? `New runs use the next cheaper model. They ${pause}.` : `New runs ${pause}.`;
+  return rules.step_down ? `New runs use the next cheaper model, if there is one. They ${pause}.` : `New runs ${pause}.`;
 }
 
 /** Says that a limit is near, and offers to raise it. */
-function NearLimit({ limit, rules }: { limit: NamedLimit; rules: BudgetRules }) {
-  const [raising, setRaising] = useState(false);
-  const use = limit.row.limit;
+function NearLimit({ use, rules, onRaise }: { use: LimitRow["limit"]; rules: BudgetRules; onRaise: () => void }) {
   if (!use || use.level === "open") return null;
   return (
     <div className="band" role="status">
-      <StatusLabel status={use.level === "warn" ? "blocked" : "failed"}>{`${use.percent}% ${whose[use.scope]}`}</StatusLabel>
+      <StatusLabel status={use.level === "warn" ? "blocked" : "failed"}>{`${formatPercent(use.percent)} ${whose[use.scope]}`}</StatusLabel>
       <span className="min-w-0 flex-1">{effect(use.level, rules)}</span>
-      <Button onClick={() => setRaising(true)}>Raise the limit</Button>
-      {raising && <LimitDialog limit={limit} onClose={() => setRaising(false)} />}
+      <Button onClick={onRaise}>Raise the limit</Button>
     </div>
   );
 }
@@ -89,17 +87,20 @@ function Expensive({ tasks, projectId }: { tasks: TaskUse[]; projectId: string }
 
 function Content({ project, budget }: { project: Project; budget: ProjectBudget }) {
   const { limits, rules } = budget;
+  const everywhere = useEverywhere();
+  const [raising, setRaising] = useState<NamedLimit | null>(null);
   const first = strictest(limits);
   const rows = limits.map((row) => ({
-    ...named(row, project.name),
+    ...named(row, project.name, everywhere),
     note: row === first ? "Strictest, applies" : undefined,
   }));
   const near = rows.find((l) => l.row === first);
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      {near && <NearLimit limit={near} rules={rules} />}
+      {near && <NearLimit use={near.row.limit} rules={rules} onRaise={() => setRaising(near)} />}
+      {raising && <LimitDialog limit={raising} onClose={() => setRaising(null)} />}
       <UsageChart title={`${project.name} tokens per day`} chart={budget.by_model} />
-      <div className="cols grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      <div className="cols grid-cols-[minmax(0,2fr)_minmax(0,1fr)] max-[1000px]:grid-cols-1">
         <Section title="Limits that apply">
           <LimitList limits={rows} rules={rules} />
         </Section>

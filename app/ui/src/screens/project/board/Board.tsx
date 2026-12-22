@@ -46,12 +46,12 @@ function Cards({ tasks, over = [] }: { tasks: Task[]; over?: string[] }) {
 }
 
 /** What is finished, the latest first. */
-function DoneCards({ tasks }: { tasks: Task[] }) {
+function DoneCards({ tasks, over }: { tasks: Task[]; over: string[] }) {
   const [all, setAll] = useState(false);
   const latest = tasks.toSorted((a, b) => b.updated_at - a.updated_at);
   return (
     <>
-      <Cards tasks={all ? latest : latest.slice(0, SHOWN_DONE)} />
+      <Cards tasks={all ? latest : latest.slice(0, SHOWN_DONE)} over={over} />
       {tasks.length > SHOWN_DONE && (
         <Button variant="quiet" aria-expanded={all} onClick={() => setAll(!all)}>
           {all ? "Show fewer" : `Show all ${tasks.length}`}
@@ -135,7 +135,7 @@ function Columns({ board }: { board: BoardData }) {
             <Column key={status} status={status} title={title} count={tasks.length}>
               {tasks.length === 0 && quiet(empty)}
               {status === "todo" && <TodoCards board={board} tasks={tasks} />}
-              {status === "done" && <DoneCards tasks={tasks} />}
+              {status === "done" && <DoneCards tasks={tasks} over={board.over_estimate} />}
               {status !== "todo" && status !== "done" && <Cards tasks={tasks} over={board.over_estimate} />}
             </Column>
           );

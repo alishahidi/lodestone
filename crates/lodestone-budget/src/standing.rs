@@ -53,11 +53,19 @@ impl LimitUse {
     }
 }
 
-/// 950, 182k or 1.24M: as in the user interface.
+/// 950, 5.9k, 182k or 1.24M: as in the user interface, but never rounded up to what is not reached.
 fn short(tokens: i64) -> String {
     match tokens {
         ..1_000 => tokens.to_string(),
-        1_000..1_000_000 => format!("{}k", tokens / 1_000),
+        1_000..1_000_000 => {
+            let tenths = tokens / 100;
+            let part = if tenths % 10 == 0 {
+                String::new()
+            } else {
+                format!(".{}", tenths % 10)
+            };
+            format!("{}{part}k", tenths / 10)
+        }
         _ => {
             let hundredths = tokens / 10_000;
             format!("{}.{:02}M", hundredths / 100, hundredths % 100)
@@ -222,6 +230,9 @@ mod tests {
         assert_eq!(daily.reason(), expected);
         let task = LimitUse::new(BudgetScope::Task, 950, 400_000, &rules).reason();
         assert!(task.contains("950 of 400k"), "{task}");
+        // A real run had "119%, 5k of 5k tokens".
+        let past = LimitUse::new(BudgetScope::Project, 5_999, 5_000, &rules).reason();
+        assert!(past.contains("5.9k of 5k tokens"), "{past}");
     }
 
     #[tokio::test]

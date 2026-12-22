@@ -1068,7 +1068,7 @@ const daysBefore = [720, 860, 640, 120, 0, 930, 1020, 880, 1310, 760, 90, 40, 11
 function limitUse(db: Db, scope: BudgetScope, scopeId: string | null, used: number): LimitUse | null {
   const limit = db.limits.get(`${scope}:${scopeId ?? ""}`);
   if (limit === undefined) return null;
-  const percent = Math.floor((used / limit) * 100);
+  const percent = Math.floor((used * 100) / limit);
   const { warn_pct, pause_pct, stop_pct } = db.rules;
   const near = percent >= warn_pct ? "warn" : "open";
   return { scope, used, limit, percent, level: percent >= stop_pct ? "stop" : percent >= pause_pct ? "pause" : near };
@@ -1080,13 +1080,12 @@ function limitRow(db: Db, scope: BudgetScope, scope_id: string | null, name: str
 
 /** Days of tokens, split by share. */
 function chartOf(names: string[], shares: number[], scale: number): UsageChart {
-  if (scale === 0) return { series: [], days: [] };
   const today = new Date();
   return {
-    series: names.map((name) => ({ name, rest: name === "other" })),
+    series: scale === 0 ? [] : names.map((name, colour) => ({ name, colour, rest: name === "other" })),
     days: daysBefore.map((k, i) => ({
       at: new Date(today.getFullYear(), today.getMonth(), today.getDate() - (daysBefore.length - 1 - i)).getTime(),
-      tokens: shares.map((share) => Math.round(k * 1000 * share * scale)),
+      tokens: scale === 0 ? [] : shares.map((share) => Math.round(k * 1000 * share * scale)),
     })),
   };
 }
@@ -1158,7 +1157,7 @@ function budgetCheck(db: Db, projectId: string, estimates: number[]): PlanCheck 
   const total = estimates.reduce((a, b) => a + b, 0);
   const warnings = limits.flatMap(({ scope, used, limit }) => {
     if (!limit || total === 0) return [];
-    const share = (tokens: number) => Math.floor((tokens / limit.limit) * 100);
+    const share = (tokens: number) => Math.floor((tokens * 100) / limit.limit);
     const large = estimates.filter((e) => share(e) >= rules.pause_pct!).length;
     const percent = scope === "task" ? share(Math.max(...estimates)) : share(used + total);
     return percent >= rules.pause_pct! ? [{ scope, percent, tasks: scope === "task" ? large : estimates.length }] : [];
@@ -1175,6 +1174,7 @@ function setLimit(db: Db, scope: BudgetScope, scopeId: string | null, tokens: nu
 }
 
 function setRules(db: Db, rules: Required<BudgetRules>): null {
+  if (rules.warn_pct < 1 || rules.stop_pct > 100) throw err("invalid", "Use percentages from 1 to 100.");
   if (rules.warn_pct > rules.pause_pct || rules.pause_pct > rules.stop_pct) {
     throw err("invalid", "Warn comes first, then pause, then stop.");
   }

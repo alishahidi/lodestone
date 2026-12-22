@@ -1017,6 +1017,8 @@ outcome: RunOutcome };
 export type Series = {
 	/**  The model, the project, or "other". */
 	name: string,
+	/**  Its colour: 0 to 2. A model has the same one in every chart, whatever else was used. */
+	colour: number,
 	/**  Everything that has no part of its own. It is the last one. */
 	rest: boolean,
 };

@@ -1427,3 +1427,103 @@ async fn budgets_are_set_shown_and_checked_against_a_plan() {
     let day = budget::budget_today(t.state()).await.unwrap();
     assert_eq!((day.used, day.limit), (900, None));
 }
+
+/// Spends tokens: `cargo test -p lodestone-app --test commands_test -- --ignored --nocapture stopped_by_a_budget`.
+/// A session is stopped at a limit, the project goes on with a cheaper model, and is refused near
+/// another limit. With `LODESTONE_REAL_SEEN=folder`, what the Budget screens get is kept there.
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "runs the real Claude Code"]
+async fn real_claude_is_stopped_by_a_budget() {
+    let t = TestApp::new().await;
+    let (p, made) = a_task(&t).await;
+    let state = t.state();
+    let project = Some(p.id.clone());
+    let limit =
+        |tokens| budget::budget_set_limit(t.state(), BudgetScope::Project, project.clone(), tokens);
+    let work = async || {
+        task::start_work(&t.state(), &p.id, |_| {}).await.unwrap();
+        assert!(t.state().work.wait(&p.id, Duration::from_secs(600)).await);
+        let now = t.state().store.get_project(&p.id).await.unwrap();
+        println!("Project: {} {:?}", now.status, now.status_reason);
+        now
+    };
+    let say_runs = async || {
+        let runs = t.state().store.list_task_runs(&made.id).await.unwrap();
+        for run in runs.iter().rev() {
+            let u = &run.usage;
+            println!(
+                "- {} {} with {}: in {} out {} cache read {} write {}, ${:.3} {:?}",
+                run.kind,
+                run.exit_status,
+                run.model,
+                u.input_tokens,
+                u.output_tokens,
+                u.cache_read_tokens,
+                u.cache_write_tokens,
+                u.cost_usd,
+                run.error
+            );
+        }
+        runs
+    };
+    task::project_trust(t.state(), p.id.clone()).await.unwrap();
+
+    println!("\n===== A limit of 5,000 tokens for the project");
+    limit(Some(5_000)).await.unwrap();
+    let paused = work().await;
+    assert_eq!(paused.status, ProjectStatus::Paused);
+    let runs = say_runs().await;
+    assert_eq!(runs[0].exit_status, RunExitStatus::BudgetStopped);
+    let task_now = state.store.get_task(&made.id).await.unwrap();
+    assert_eq!(task_now.status, TaskStatus::Ready);
+
+    println!("\n===== Resume, while the limit is reached");
+    let refused = task::start_work(&state, &p.id, |_| {}).await.unwrap_err();
+    println!("{}: {}", refused.code, refused.message);
+    assert_eq!(refused.code, "budget");
+
+    println!("\n===== The limit is raised, and the warning begins at 1%");
+    limit(Some(500_000)).await.unwrap();
+    let rules = BudgetRules {
+        warn_pct: 1,
+        ..Default::default()
+    };
+    budget::budget_set_rules(t.state(), rules).await.unwrap();
+    let done = work().await;
+    let runs = say_runs().await;
+    let events = project::activity_list(t.state(), Some(p.id.clone()), 50).await;
+    for event in events.unwrap() {
+        if event.kind == "budget.threshold" {
+            println!("Activity: {}", event.payload);
+        }
+    }
+    assert_eq!(done.status, ProjectStatus::Completed);
+    assert!(runs[0].usage.output_tokens > 0);
+
+    println!("\n===== What the screens show, with a daily limit that is 92% used");
+    let used = budget::budget_today(t.state()).await.unwrap().used;
+    let daily = Some(used * 100 / 92);
+    let set = budget::budget_set_limit(t.state(), BudgetScope::Daily, None, daily);
+    set.await.unwrap();
+    let detail = task::task_detail(t.state(), made.id.clone()).await.unwrap();
+    println!(
+        "{} used {} of about {}, far over: {}",
+        detail.task.key, detail.tokens, detail.task.token_estimate, detail.over_estimate
+    );
+    let seen = serde_json::json!({
+        "budget_today": budget::budget_today(t.state()).await.unwrap(),
+        "budget_workspace": budget::budget_workspace(t.state(), p.workspace_id.clone()).await.unwrap(),
+        "budget_project": budget::budget_project(t.state(), p.id.clone()).await.unwrap(),
+        "project_get": state.store.get_project(&p.id).await.unwrap(),
+        "workspace_list": workspace::workspace_list(t.state()).await.unwrap(),
+        "project_list": project::project_list(t.state(), p.workspace_id.clone()).await.unwrap(),
+    });
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&seen["budget_project"]).unwrap()
+    );
+    if let Ok(folder) = std::env::var("LODESTONE_REAL_SEEN") {
+        std::fs::write(Path::new(&folder).join("budget.json"), seen.to_string()).unwrap();
+    }
+}

@@ -11,6 +11,7 @@ import { Segmented, type Segment } from "@/components/Segmented";
 import { StatusLabel } from "@/components/Status";
 import { percent, plural } from "@/lib/format";
 import { useProjects, useWorkNow, useWorkspace, useWorkspaceBudget } from "@/queries/hooks";
+import { useEverywhere } from "./budget/everywhere";
 import { LimitNumbers } from "./budget/Limits";
 import { NeedsYou, RecentCommits, RunningRow } from "./live/WorkRows";
 import { AddProjectDialog } from "./projects/AddProjectDialog";
@@ -50,6 +51,7 @@ function BudgetLine({ label, row, rules }: { label: string; row: LimitRow; rules
 /** What was used today and this month, against the limits. */
 function Usage({ workspaceId }: { workspaceId: string }) {
   const budget = useWorkspaceBudget(workspaceId);
+  const everywhere = useEverywhere();
   const month = new Date().toLocaleDateString("en", { month: "long" });
   const row = (scope: BudgetScope) => budget.data?.limits.find((l) => l.scope === scope);
   const [today, workspace] = [row("daily"), row("workspace")];
@@ -69,7 +71,7 @@ function Usage({ workspaceId }: { workspaceId: string }) {
       {budget.isPending && <LoadingState label="Loading the budget" rows={2} />}
       {rules && today && workspace && (
         <>
-          <BudgetLine label="Today" row={today} rules={rules} />
+          <BudgetLine label={`Today${everywhere}`} row={today} rules={rules} />
           <BudgetLine label={`Workspace, ${month}`} row={workspace} rules={rules} />
           <p className="text-xs text-fg3">
             {today.limit || workspace.limit

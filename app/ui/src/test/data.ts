@@ -98,7 +98,7 @@ export const missing: HealthReport = {
 /** The budget of workspace `w1`, without limits: 100,000 tokens today and nothing the day before. */
 export function aBudget(change: Partial<WorkspaceBudget> = {}): WorkspaceBudget {
   const day = (date: number, tokens: number[]) => ({ at: new Date(2026, 11, date).getTime(), tokens });
-  const series = ["sonnet", "haiku"].map((name) => ({ name, rest: false }));
+  const series = ["sonnet", "haiku"].map((name, i) => ({ name, colour: i * 2, rest: false }));
   return {
     today: 100_000,
     cost_today: 0.8,
@@ -110,7 +110,7 @@ export function aBudget(change: Partial<WorkspaceBudget> = {}): WorkspaceBudget 
       { scope: "project", scope_id: "p1", name: "billing-api", used: 200_000, limit: null },
     ],
     by_model: { series, days: [day(21, [0, 0]), day(22, [70_000, 30_000])] },
-    by_project: { series: [{ name: "billing-api", rest: false }], days: [day(21, [0]), day(22, [100_000])] },
+    by_project: { series: [{ name: "billing-api", colour: 0, rest: false }], days: [day(21, [0]), day(22, [100_000])] },
     rules: { warn_pct: 70, pause_pct: 90, stop_pct: 100, step_down: true },
     ...change,
   };

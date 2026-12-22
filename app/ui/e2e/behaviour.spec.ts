@@ -451,3 +451,49 @@ test("the focus is never lost after Hide, or after a drawer that another screen 
   await page.goBack();
   await expect(page.getByRole("heading", { name: "Acme Platform" })).toBeVisible();
 });
+
+// The review of phase 8 found the next ones.
+test("limits stay in their column in the smallest window", async ({ page }) => {
+  await open(page, "/w/ws0001/budget", { width: 960, height: 600 });
+  const rows = page.getByRole("region", { name: /^Limits/ }).getByRole("listitem");
+  await expect(rows.first()).toBeVisible();
+  for (const row of await rows.all()) expect(await row.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+});
+
+for (const route of ["/w/ws0001/budget", "/p/pr0004/budget"])
+  test(`${route} does not scroll sideways at 200% zoom`, async ({ page }) => {
+    await open(page, route, { width: 640, height: 410 });
+    await expect(page.getByRole("region", { name: /^Limits/ })).toBeVisible();
+    expect(await page.locator("#main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  });
+
+test("a second threshold can be typed while the first is saved", async ({ page }) => {
+  await open(page, "/w/ws0001/budget");
+  await page.getByLabel("Warn at").fill("60");
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("80", { delay: 120 });
+  await page.waitForTimeout(500);
+  await expect(page.getByLabel("Pause at")).toHaveValue("80");
+});
+
+test("the switch keeps the focus", async ({ page }) => {
+  await open(page, "/w/ws0001/budget");
+  const sw = page.getByRole("button", { name: /Step down/ });
+  await sw.focus();
+  await page.keyboard.press("Space");
+  await expect(sw).toHaveAttribute("aria-pressed", "false");
+  await expect(sw).toBeFocused({ timeout: 1000 });
+});
+
+test("one click turns the switch right after a threshold was typed", async ({ page }) => {
+  await open(page, "/w/ws0001/budget");
+  await page.getByLabel("Warn at").fill("60");
+  await page.getByRole("button", { name: /Step down/ }).click({ delay: 60 });
+  await expect(page.getByRole("button", { name: /Step down/ })).toHaveAttribute("aria-pressed", "false", { timeout: 2000 });
+});
+
+test("the gauge in the top bar says what it is", async ({ page }) => {
+  await open(page, "/w/ws0001/budget");
+  const link = page.getByRole("link").filter({ has: page.getByRole("meter", { name: "Daily budget used" }) });
+  await expect(link).toHaveAccessibleName(/budget/i);
+});

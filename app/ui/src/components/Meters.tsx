@@ -53,7 +53,9 @@ export function Gauge({ value, label, marks = {}, className }: GaugeProps) {
       aria-label={label}
       aria-valuenow={Math.round(value)}
       aria-valuemin={0}
-      aria-valuemax={100}
+      // A meter cannot be above its own maximum, and a limit can be passed.
+      aria-valuemax={Math.max(100, Math.round(value))}
+      aria-valuetext={`${Math.round(value)}% used`}
       className={cn("gauge", className)}
       style={style}
     >

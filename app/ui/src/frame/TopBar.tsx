@@ -4,7 +4,7 @@ import { Button, LinkButton } from "@/components/Button";
 import { Icon } from "@/components/Icon";
 import { Gauge } from "@/components/Meters";
 import { StatusLabel } from "@/components/Status";
-import { formatTokens } from "@/lib/format";
+import { formatPercent, formatTokens, formatUsed } from "@/lib/format";
 import { useBudgetToday, useProject, useWorkNow, useWorkspaces } from "@/queries/hooks";
 
 /** One step of the breadcrumb; the last one has no link. */
@@ -91,15 +91,20 @@ function RunningCount({ workspaceId }: { workspaceId: string }) {
 
 /** How much of the daily limit is used. It opens the workspace's budget. */
 function DailyBudget({ workspaceId }: { workspaceId: string | null }) {
-  const today = useBudgetToday().data;
+  const { data: today, isError } = useBudgetToday();
+  if (!today && !isError) return null;
   const limit = today?.limit;
+  // An empty gauge would say that nothing is used.
+  const word = limit ? formatPercent(limit.percent) : today ? "no budget" : "budget unknown";
   const title = limit
-    ? `${formatTokens(limit.used)} of ${formatTokens(limit.limit)} tokens today`
-    : today && `${formatTokens(today.used)} tokens today. No daily budget is set.`;
+    ? `${formatUsed(limit.used)} of ${formatTokens(limit.limit)} tokens today`
+    : today
+      ? `${formatTokens(today.used)} tokens today. No daily budget is set.`
+      : "The budget could not be read.";
   const content = (
     <>
-      <Gauge value={limit?.percent ?? 0} marks={today?.rules} label="Daily budget used" className="w-18" />
-      {limit ? <span>{limit.percent}%</span> : <span className="hide-sm">{today && "no budget"}</span>}
+      {limit && <Gauge value={limit.percent} marks={today.rules} label="Daily budget used" className="w-18" />}
+      <span>{word}</span>
     </>
   );
   if (!workspaceId) {
@@ -110,7 +115,12 @@ function DailyBudget({ workspaceId }: { workspaceId: string | null }) {
     );
   }
   return (
-    <LinkButton variant="quiet" to={`/w/${workspaceId}/budget`} title={title}>
+    <LinkButton
+      variant="quiet"
+      to={`/w/${workspaceId}/budget`}
+      title={title}
+      aria-label={limit ? `Daily budget, ${word} used` : word}
+    >
       {content}
     </LinkButton>
   );

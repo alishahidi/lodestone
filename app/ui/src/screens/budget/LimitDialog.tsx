@@ -13,7 +13,10 @@ function asTyped(tokens: number): string {
   return tokens % 1_000 === 0 ? `${tokens / 1_000}k` : String(tokens);
 }
 
-/** Sets, changes or removes one limit. Mount it only while it is open. */
+/**
+ * Sets, changes or removes one limit. Mount it only while it is open, with the limit as it was when the user opened it:
+ * budgets are read again all the time, and what is typed must not end up in another limit.
+ */
 export function LimitDialog({ limit: { row, label, about }, onClose }: { limit: NamedLimit; onClose: () => void }) {
   const [text, setText] = useState(row.limit ? asTyped(row.limit.limit) : "");
   const save = useSetLimit();
@@ -28,7 +31,7 @@ export function LimitDialog({ limit: { row, label, about }, onClose }: { limit: 
   }
 
   const example = `For example 2M or 400k. ${formatTokens(row.used)} ${row.used === 1 ? "is" : "are"} used so far.`;
-  const typed = tokens !== null && `${tokens.toLocaleString("en")} tokens. ${Math.floor((row.used / tokens) * 100)}% of that is used so far.`;
+  const typed = tokens !== null && `${tokens.toLocaleString("en")} tokens. ${Math.floor((row.used * 100) / tokens)}% of that is used so far.`;
   return (
     <Dialog
       open

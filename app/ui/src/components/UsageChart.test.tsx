@@ -42,6 +42,13 @@ describe("UsageChart", () => {
     expect(screen.getByText("0 tokens")).toBeInTheDocument();
   });
 
+  it("draws each part in its own colour, whatever else is there", () => {
+    const { container } = render(<UsageChart title="Tokens per day" chart={chart} />);
+    const styles = [...container.querySelectorAll(".daycol i")].map((i) => i.getAttribute("style"));
+    expect(styles[0]).toContain("var(--c1)");
+    expect(styles[1]).toContain("var(--c3)");
+  });
+
   it("is also a table, the latest day first", async () => {
     render(<UsageChart title="Tokens per day" chart={chart} />);
     await userEvent.click(screen.getByRole("button", { name: "Show table" }));

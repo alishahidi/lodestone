@@ -1,7 +1,7 @@
 //! What the Budget screens show.
 
 use chrono::{DateTime, Local};
-use lodestone_domain::{BudgetRules, BudgetScope};
+use lodestone_domain::{BudgetRules, BudgetScope, Project};
 use lodestone_store::{Store, StoreResult};
 use serde::Serialize;
 
@@ -162,6 +162,16 @@ async fn largest_task(
     Ok(open.map(|(key, tokens)| limits.row(scope, Some(project_id), Some(key), tokens)))
 }
 
+/// Names can repeat, only folders cannot. Then the prefix of the tasks says which one is meant.
+fn tell_apart(projects: &mut [Project]) {
+    let names: Vec<_> = projects.iter().map(|p| p.name.clone()).collect();
+    for project in projects {
+        if names.iter().filter(|n| **n == project.name).count() > 1 {
+            project.name = format!("{} ({})", project.name, project.key_prefix);
+        }
+    }
+}
+
 /// Reads what a workspace used, and its limits.
 pub async fn workspace_budget(
     store: &Store,
@@ -177,6 +187,7 @@ pub async fn workspace_budget(
     // By name: the store has the latest first, and rows and colours should not move with every run.
     let mut projects = store.list_projects(workspace_id).await?;
     projects.sort_by_cached_key(|p| (p.name.to_lowercase(), p.id.clone()));
+    tell_apart(&mut projects);
 
     let this_month = |project: Option<&str>| -> i64 {
         let of = |id: &Option<String>| project.is_none() || id.as_deref() == project;

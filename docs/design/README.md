@@ -81,7 +81,7 @@ Record any change from the design here, with its reason.
 - The workspace switcher is a menu of workspaces plus "All workspaces", instead of a link to the Workspaces screen.
 - The top bar has no running count until runs exist (phase 6) and no notification tray until phase 16. Search and
   Pause all are disabled, and the search button shows no shortcut until the palette exists. Today's gauge reads
-  "no budget" while no daily budget is set.
+  "no budget" while no daily budget is set, without an empty gauge.
 - Claude Code missing shows the offline band on every screen except Setup, not only on Home.
 - A dialog stays open while its change is being saved, and gives focus back to the button that opened it. It scrolls
   when the window is too short.
@@ -173,17 +173,19 @@ Screens of phase 8:
 - **Limits:** a button at the end of each row sets or changes the limit in a dialog, which the design does not show. Every
   project has a row, also one without a limit, so that a limit can be set. The daily limit says "everywhere" when there
   are more workspaces, because it is for the whole computer and the chart is for one workspace.
+- **Below 1000 px** the limits take the whole width, and below 760 px each gauge has its own line.
 - **Largest task** is the unfinished one that is closest to its limit.
 - **Cache reads** say how many tokens they count as. The design says that they are not counted, but a tenth of them is
   (the project's setting decides).
-- **The chart** has three colours. Other models, and projects after the first three, are "other" in grey. It is one stop for
+- **The chart** has three colours, and each model keeps its own. The days that are not looked at are a little paler, but less
+  than in the design (90% instead of 78%), so that they keep a contrast of 3:1 in the light theme. Other models, and projects after the first three, are "other" in grey. It is one stop for
   the Tab key, and the arrow keys go from day to day. The daily limit is not drawn when it is more than four times the
   highest day, because the bars would be flat.
 - **Settings** has no "Default daily budget": the daily limit is for the whole computer already, and is on the Budget screen.
 - **ProjectBudget:** the band says "the next cheaper model" and not one name, because the models of the runs differ. "Strictest,
   applies" stands under the limit's name, so the gauge fits at 1024 px. It leaves out the limit for one task, which stops
   only that task.
-- **PlanDocs:** each limit that the plan comes too close to has its own warning, from where runs would pause. The plan can
-  still be approved.
+- **PlanDocs:** each limit that the plan comes too close to has its own warning, "Close to" below 100% and "Over" from there.
+  What is "left" is counted until runs pause, not until the limit. The plan can still be approved.
 - **A task that used 150% of its estimate** says "far over its estimate" on the board, in its drawer, on Live and in the
   most expensive tasks. The drawer shows its tokens. The design has no such mark.

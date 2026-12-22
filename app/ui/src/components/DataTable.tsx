@@ -62,7 +62,9 @@ export function DataTable<T>({
                   {c.header}
                 </button>
               ) : (
-                c.header
+                <span className="block truncate" title={c.header}>
+                  {c.header}
+                </span>
               )}
             </th>
           ))}

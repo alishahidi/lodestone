@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { aBudget, aWorkspace } from "@/test/data";
@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   budgetWorkspace: vi.fn(),
   budgetSetLimit: vi.fn(),
   budgetSetRules: vi.fn(),
+  budgetToday: vi.fn(),
   workspaceList: vi.fn(),
 }));
 vi.mock("@/bindings", () => ({ commands: mocks, events: {} }));
@@ -20,6 +21,7 @@ describe("Budget", () => {
     vi.resetAllMocks();
     mocks.workspaceList.mockResolvedValue([aWorkspace("w1", "Acme"), aWorkspace("w2", "Side")]);
     mocks.budgetWorkspace.mockResolvedValue(aBudget());
+    mocks.budgetToday.mockResolvedValue({ used: 0, limit: null, rules: aBudget().rules });
     mocks.budgetSetLimit.mockResolvedValue(null);
     mocks.budgetSetRules.mockResolvedValue(null);
   });
@@ -82,13 +84,14 @@ describe("Budget", () => {
     await userEvent.clear(pause);
     await userEvent.type(pause, "97%{Enter}");
     const rules = { warn_pct: 95, pause_pct: 97, stop_pct: 100, step_down: true };
-    expect(mocks.budgetSetRules).toHaveBeenLastCalledWith(rules);
+    await waitFor(() => expect(mocks.budgetSetRules).toHaveBeenLastCalledWith(rules));
   });
 
   it("can keep the model near a limit", async () => {
     show();
     await userEvent.click(await screen.findByRole("button", { name: /Step down/ }));
-    expect(mocks.budgetSetRules).toHaveBeenCalledWith({ warn_pct: 70, pause_pct: 90, stop_pct: 100, step_down: false });
+    const rules = { warn_pct: 70, pause_pct: 90, stop_pct: 100, step_down: false };
+    await waitFor(() => expect(mocks.budgetSetRules).toHaveBeenCalledWith(rules));
   });
 
   it("says when it cannot be read", async () => {

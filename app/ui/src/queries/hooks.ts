@@ -133,6 +133,7 @@ export function useUpdateProject() {
       qc.invalidateQueries({ queryKey: qk.planApproved(p.id) });
       qc.invalidateQueries({ queryKey: qk.board(p.id) });
       qc.invalidateQueries({ queryKey: qk.workNow(p.workspace_id) });
+      qc.invalidateQueries({ queryKey: qk.budget });
     },
   });
 }
@@ -145,6 +146,7 @@ export function useDeleteProject() {
     onSuccess: (_r, v) => {
       usePlanning.getState().forget(v.id);
       qc.invalidateQueries({ queryKey: qk.workNow(v.workspaceId) });
+      qc.invalidateQueries({ queryKey: qk.budget });
       return qc.invalidateQueries({ queryKey: qk.projects(v.workspaceId) });
     },
   });
@@ -620,11 +622,16 @@ export function useSetLimit() {
   });
 }
 
-/** Changes what happens near a limit. */
-export function useSetBudgetRules() {
+/** Changes a part of what happens near a limit. Quick changes are saved one after the other. */
+export function useChangeBudgetRules() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (rules: BudgetRules) => commands.budgetSetRules(rules),
+    scope: { id: "budget-rules" },
+    // On top of what is saved now: the screen may not know the change before this one yet.
+    mutationFn: async (change: BudgetRules) => {
+      const { rules } = await commands.budgetToday();
+      return commands.budgetSetRules({ ...rules, ...change });
+    },
     onSuccess: () => qc.invalidateQueries({ queryKey: qk.budget }),
   });
 }

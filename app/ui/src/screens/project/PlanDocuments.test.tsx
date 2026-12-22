@@ -154,7 +154,7 @@ describe("The written plan", () => {
     expect(list).toHaveTextContent("Over the project budget");
     expect(list).toHaveTextContent("This plan would take billing-api to 117% of its 100k this month. Runs pause at 90%.");
     expect(list).toHaveTextContent("1 task would come too close to the limit of 260k for one task");
-    expect(screen.getByText("Left in this project").parentElement).toHaveTextContent("50k");
+    expect(screen.getByText("Left in this project").parentElement).toHaveTextContent("40k");
     expect(screen.getByRole("button", { name: "Approve and start" })).toBeInTheDocument();
     await userEvent.click(within(list).getAllByRole("button", { name: "Raise the limit" })[0]!);
     expect(screen.getByRole("dialog", { name: "Limit: This project" })).toBeInTheDocument();

@@ -1,10 +1,14 @@
 /** 1234 → "1.2k", 3_400_000 → "3.40M". Millions keep two decimals so columns line up. */
 export function formatTokens(n: number): string {
   const abs = Math.abs(n);
+  if (abs >= 999_995_000) return `${(n / 1_000_000_000).toFixed(2)}B`;
   if (abs >= 999_950) return `${(n / 1_000_000).toFixed(2)}M`;
   if (abs >= 1_000) return `${(n / 1_000).toFixed(1).replace(/\.0$/, "")}k`;
   return String(Math.round(n));
 }
+
+/** The highest limit, as in the backend. */
+const MAX_LIMIT = 1_000_000_000_000;
 
 /** What a person types for tokens: "2M", "400k", "1.5 M", "2,000,000". Null when it is not a number of tokens. */
 export function parseTokens(text: string): number | null {
@@ -12,7 +16,18 @@ export function parseTokens(text: string): number | null {
   if (!match?.[1]) return null;
   const unit = { "": 1, k: 1_000, m: 1_000_000 }[(match[2] ?? "").toLowerCase()] ?? 1;
   const tokens = Math.round(Number(match[1].replaceAll(",", "")) * unit);
-  return tokens > 0 ? tokens : null;
+  return tokens > 0 && tokens <= MAX_LIMIT ? tokens : null;
+}
+
+/** Tokens that were used, never rounded up to a limit that is not reached: 1,999,999 is "1.99M". */
+export function formatUsed(n: number): string {
+  const step = n >= 1_000_000_000 ? 10_000_000 : n >= 1_000_000 ? 10_000 : n >= 1_000 ? 100 : 1;
+  return formatTokens(Math.floor(n / step) * step);
+}
+
+/** "62%", as whole as the backend has it. */
+export function formatPercent(percent: number): string {
+  return percent > 999 ? ">999%" : `${percent}%`;
 }
 
 /** Tokens for table columns, always in millions so they line up: "0.88M". Zero stays "0". */

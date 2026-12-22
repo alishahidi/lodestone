@@ -1,16 +1,19 @@
 import { useState } from "react";
 import type { BudgetRules, LimitRow, PlanWarning, Project, Roadmap } from "@/bindings";
+import { ErrorState } from "@/components/Feedback";
 import { StatusLabel } from "@/components/Status";
-import { formatTokens, plural } from "@/lib/format";
+import { formatTokens, formatUsed, plural } from "@/lib/format";
 import { useBudgetCheck } from "@/queries/hooks";
+import { useEverywhere } from "../../budget/everywhere";
 import { LimitDialog } from "../../budget/LimitDialog";
+import type { NamedLimit } from "../../budget/Limits";
 import { named } from "../Budget";
 
-const titles: Record<LimitRow["scope"], string> = {
-  daily: "More than today's budget",
-  workspace: "Over the workspace budget",
-  project: "Over the project budget",
-  task: "Over the budget for one task",
+const whose: Record<LimitRow["scope"], string> = {
+  daily: "today's budget",
+  workspace: "the workspace budget",
+  project: "the project budget",
+  task: "the budget for one task",
 };
 
 /** What would happen with this plan. */
@@ -24,7 +27,7 @@ function sentence({ scope, percent, tasks }: PlanWarning, limit: string, name: s
     case "project":
       return `This plan would take ${name} to ${percent}% of its ${limit} this month. ${pauses}.`;
     case "task":
-      return `${plural(tasks, "task")} would come too close to the limit of ${limit} for one task, and then need you.`;
+      return `${plural(tasks, "task")} would come too close to the limit of ${limit} for one task, and may need you.`;
   }
 }
 
@@ -33,19 +36,18 @@ interface WarningProps {
   row: LimitRow;
   rules: BudgetRules;
   project: Project;
+  onRaise: () => void;
 }
 
-function Warning({ warning, row, rules, project }: WarningProps) {
-  const [raising, setRaising] = useState(false);
+function Warning({ warning, row, rules, project, onRaise }: WarningProps) {
   const limit = formatTokens(row.limit?.limit ?? 0);
   return (
     <li className="band flex-col items-start! gap-2!">
-      <StatusLabel status="blocked">{titles[warning.scope]}</StatusLabel>
+      <StatusLabel status="blocked">{`${warning.percent >= 100 ? "Over" : "Close to"} ${whose[warning.scope]}`}</StatusLabel>
       <span className="text-xs">{sentence(warning, limit, project.name, rules.pause_pct)}</span>
-      <button type="button" className="lk text-xs" onClick={() => setRaising(true)}>
+      <button type="button" className="lk text-xs" onClick={onRaise}>
         Raise the limit
       </button>
-      {raising && <LimitDialog limit={named(row, project.name)} onClose={() => setRaising(false)} />}
     </li>
   );
 }
@@ -56,34 +58,41 @@ const left: Partial<Record<LimitRow["scope"], string>> = {
   project: "Left in this project",
 };
 
-/** What is left of the limits, and which of them the plan would come too close to. The user can approve it anyway. */
+/** What is left until runs pause, and which limits the plan would come too close to. The user can approve it anyway. */
 export function PlanBudget({ project, roadmap }: { project: Project; roadmap: Roadmap }) {
   const estimates = roadmap.milestones.flatMap((m) => m.tasks.map((t) => t.token_estimate));
   const check = useBudgetCheck(project.id, estimates);
-  if (!check.data) return check.isError && <p role="alert">The budget could not be checked.</p>;
+  const everywhere = useEverywhere();
+  const [raising, setRaising] = useState<NamedLimit | null>(null);
+  if (!check.data) {
+    if (!check.isError) return <p className="pt-2 text-fg2">Checking the budget.</p>;
+    return <ErrorState title="The budget could not be checked" error={check.error} onRetry={() => check.refetch()} />;
+  }
   const { limits, warnings, rules } = check.data;
+  const shared = limits.filter((l) => l.limit && left[l.scope]);
+  const until = (row: LimitRow) => Math.max(0, Math.floor(((row.limit?.limit ?? 0) * (rules.pause_pct ?? 100)) / 100) - row.used);
   return (
     <>
       <dl>
-        {limits.map(
-          ({ scope, limit }) =>
-            limit &&
-            left[scope] && (
-              <div key={scope} className="li">
-                <dt className="flex-1">{left[scope]}</dt>
-                <dd>{formatTokens(Math.max(0, limit.limit - limit.used))}</dd>
-              </div>
-            ),
-        )}
+        {shared.map((row) => (
+          <div key={row.scope} className="li">
+            <dt className="flex-1">{left[row.scope]}</dt>
+            <dd>{formatUsed(until(row))}</dd>
+          </div>
+        ))}
       </dl>
+      {shared.length > 0 && <p className="pt-2 text-xs text-fg3">Left until runs pause, at {rules.pause_pct}% of a limit.</p>}
       {warnings.length > 0 && (
         <ul className="flex flex-col gap-2 pt-2" aria-label="Budget warnings">
           {warnings.map((warning) => {
             const row = limits.find((l) => l.scope === warning.scope);
-            return row && <Warning key={warning.scope} warning={warning} row={row} rules={rules} project={project} />;
+            if (!row) return null;
+            const raise = () => setRaising(named(row, project.name, everywhere));
+            return <Warning key={warning.scope} warning={warning} row={row} rules={rules} project={project} onRaise={raise} />;
           })}
         </ul>
       )}
+      {raising && <LimitDialog limit={raising} onClose={() => setRaising(null)} />}
     </>
   );
 }

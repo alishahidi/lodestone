@@ -7,7 +7,8 @@ import { Section } from "@/components/Section";
 import { Segmented, type Segment } from "@/components/Segmented";
 import { UsageChart } from "@/components/UsageChart";
 import { formatTokens, formatUsd } from "@/lib/format";
-import { useWorkspaceBudget, useWorkspaces } from "@/queries/hooks";
+import { useWorkspaceBudget } from "@/queries/hooks";
+import { useEverywhere } from "./everywhere";
 import { LimitList, type NamedLimit } from "./Limits";
 import { Thresholds } from "./Thresholds";
 
@@ -36,7 +37,7 @@ function named(row: LimitRow, everywhere: string): NamedLimit {
 function Content({ budget }: { budget: WorkspaceBudget }) {
   const [by, setBy] = useState<By>("model");
   // The daily limit is for the whole computer, and the bars are for this workspace.
-  const everywhere = (useWorkspaces().data?.length ?? 1) > 1 ? ", everywhere" : "";
+  const everywhere = useEverywhere();
   const daily = budget.limits.find((l) => l.scope === "daily")?.limit?.limit;
   const cost = budget.cost_today ? `, about ${formatUsd(budget.cost_today)}` : "";
   return (
@@ -49,7 +50,7 @@ function Content({ budget }: { budget: WorkspaceBudget }) {
         chart={by === "model" ? budget.by_model : budget.by_project}
         limit={daily ? { tokens: daily, label: `Daily budget ${formatTokens(daily)}${everywhere}` } : undefined}
       />
-      <div className="cols grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+      <div className="cols grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] max-[1000px]:grid-cols-1">
         <Section title="Limits" action={<span className="text-fg3">The strictest one wins</span>}>
           <LimitList limits={budget.limits.map((row) => named(row, everywhere))} rules={budget.rules} />
         </Section>

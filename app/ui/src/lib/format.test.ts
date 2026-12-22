@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseTokens, formatAge, formatDuration, formatEstimate, formatMillions, formatMoment, formatRelative, formatTokens, formatUsd, formatWhen, percent } from "./format";
+import { formatPercent, formatUsed, parseTokens, formatAge, formatDuration, formatEstimate, formatMillions, formatMoment, formatRelative, formatTokens, formatUsd, formatWhen, percent } from "./format";
 
 describe("format", () => {
   it("tokens", () => {
@@ -59,6 +59,13 @@ describe("parseTokens", () => {
   it("reads what people type", () => {
     const typed = ["2M", " 400k ", "1.5 m", "2,000,000", "950", "0.5k"];
     expect(typed.map(parseTokens)).toEqual([2_000_000, 400_000, 1_500_000, 2_000_000, 950, 500]);
+  });
+
+  it("never rounds what was used up to the limit", () => {
+    expect([1_999_999, 999_999, 5_999, 950, 2_000_000_000].map(formatUsed)).toEqual(["1.99M", "999.9k", "5.9k", "950", "2.00B"]);
+    expect([62, 999, 25_000].map(formatPercent)).toEqual(["62%", "999%", ">999%"]);
+    expect(parseTokens("9".repeat(400))).toBeNull();
+    expect(parseTokens("1000000M")).toBe(1e12);
   });
 
   it("refuses what could mean something else", () => {

@@ -27,6 +27,8 @@ pub struct UsageChart {
 pub struct Series {
     /// The model, the project, or "other".
     pub name: String,
+    /// Its colour: 0 to 2. A model has the same one in every chart, whatever else was used.
+    pub colour: u8,
     /// Everything that has no part of its own. It is the last one.
     pub rest: bool,
 }
@@ -64,6 +66,7 @@ fn split(
     let kept = |part: &usize| used[*part];
     let series = (0..=names.len()).filter(kept).map(|part| Series {
         name: names.get(part).copied().unwrap_or(OTHER).to_owned(),
+        colour: u8::try_from(part).unwrap_or(u8::MAX),
         rest: part == names.len(),
     });
     let day = |(at, day): (&i64, &Vec<i64>)| DayUse {
@@ -148,6 +151,9 @@ mod tests {
         assert_eq!(names(&chart), ["sonnet", "haiku"]);
         assert_eq!(tokens(&chart), [[3, 0], [0, 4], [0, 8]]);
         assert_eq!(chart.days[1].at, 200);
+        // Without opus, haiku still has its own colour.
+        let colours: Vec<u8> = chart.series.iter().map(|s| s.colour).collect();
+        assert_eq!(colours, [0, 2]);
     }
 
     #[test]

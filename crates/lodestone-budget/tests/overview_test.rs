@@ -9,7 +9,7 @@ async fn project(store: &Store, workspace_id: &str, name: &str) -> Project {
     let new = NewProject {
         workspace_id: workspace_id.into(),
         name: name.into(),
-        root_path: format!("/tmp/{name}"),
+        root_path: format!("/tmp/{workspace_id}/{name}/{}", lodestone_store::new_id()),
         stack_hint: String::new(),
         settings: ProjectSettings::default(),
     };
@@ -137,4 +137,21 @@ async fn a_workspace_shows_its_own_use_and_the_day_of_the_computer() {
     assert_eq!(day.limit.map(|l| l.percent), Some(51));
     let gone = workspace_budget(&store, "gone", &Local::now()).await;
     assert!(gone.is_err());
+}
+
+#[tokio::test]
+async fn projects_with_the_same_name_can_be_told_apart() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(&dir.path().join(DB_FILE_NAME)).await.unwrap();
+    let ws = store.create_workspace("Acme", "").await.unwrap().id;
+    let mut expected = Vec::new();
+    for _ in 0..2 {
+        let made = project(&store, &ws, "api").await;
+        expected.push(format!("api ({})", made.key_prefix));
+    }
+    let budget = workspace_budget(&store, &ws, &Local::now()).await.unwrap();
+    let mut names: Vec<_> = budget.limits.into_iter().filter_map(|l| l.name).collect();
+    names.sort();
+    expected.sort();
+    assert_eq!(names, expected);
 }

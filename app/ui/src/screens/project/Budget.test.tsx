@@ -32,7 +32,7 @@ describe("Project budget", () => {
     show();
     const band = await near();
     expect(band).toHaveTextContent("71% of the monthly project budget");
-    expect(band).toHaveTextContent("New runs use the next cheaper model. They pause at 90%.");
+    expect(band).toHaveTextContent("New runs use the next cheaper model, if there is one. They pause at 90%.");
     await userEvent.click(within(band).getByRole("button", { name: "Raise the limit" }));
     const input = screen.getByLabelText("Tokens");
     await userEvent.clear(input);

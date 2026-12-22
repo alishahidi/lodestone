@@ -1,5 +1,6 @@
 import { useState, type KeyboardEvent } from "react";
 import type { DayUse, Series, UsageChart as Chart } from "@/bindings";
+import { cn } from "@/lib/cn";
 import { formatTokens } from "@/lib/format";
 import { Button } from "./Button";
 import { DataTable, type Column } from "./DataTable";
@@ -32,17 +33,15 @@ export function shownLimit(limit: number | undefined, highest: number): number |
   return limit !== undefined && limit <= highest * 4 ? limit : undefined;
 }
 
-/** A colour belongs to a place in the list. Everything else together has none. */
-function colour(series: Series[], i: number): string {
-  return series[i]?.rest ? "var(--fg3)" : `var(--c${i + 1})`;
-}
+/** Everything else together has no colour of its own. */
+const colour = (series: Series | undefined) => (!series || series.rest ? "var(--fg3)" : `var(--c${series.colour + 1})`);
 
 function Legend({ series }: { series: Series[] }) {
   return (
     <ul className="flex min-w-0 flex-wrap items-center gap-x-4 text-xs">
       {series.map((s, i) => (
         <li key={i} className="flex min-w-0 items-center gap-2">
-          <i className="size-2.5 shrink-0 rounded-[2px]" style={{ background: colour(series, i) }} />
+          <i className="size-2.5 shrink-0 rounded-[2px]" style={{ background: colour(s) }} />
           <span className="max-w-40 truncate">{s.name}</span>
         </li>
       ))}
@@ -119,7 +118,7 @@ function Plot({ chart: { series, days }, limit }: PlotProps) {
                     <i
                       key={k}
                       className="block"
-                      style={{ height: Math.max(1, px(tokens)), background: colour(series, k), opacity: i === at ? 1 : 0.78 }}
+                      style={{ height: Math.max(1, px(tokens)), background: colour(series[k]), opacity: i === at ? 1 : 0.9 }}
                     />
                   ) : null,
                 )}
@@ -135,8 +134,8 @@ function Plot({ chart: { series, days }, limit }: PlotProps) {
         )}
       </div>
       <div className="flex" style={{ marginLeft: AXIS }} aria-hidden>
-        {days.map((d) => (
-          <span key={d.at} className="flex-1 pt-1 text-center text-xs text-fg3">
+        {days.map((d, i) => (
+          <span key={d.at} className={cn("flex-1 pt-1 text-center text-xs", i === at ? "font-bold" : "text-fg3")}>
             {new Date(d.at).getDate()}
           </span>
         ))}
