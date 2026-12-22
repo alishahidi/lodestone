@@ -139,6 +139,12 @@ Screens of phase 5:
   one with its commit, and one that needs a person with the reason and "Try again". "Watch live" and "Open roadmap" come
   with their screens. Ours: the same place says "Your tasks are saved", "Work is paused" with the reason, or "All tasks are
   done"; "Stop now" while a pause waits for a task; and "Tasks at once", until the project's settings have their screen.
+- **ProjectBoard:**
+  - "To do" is grouped by milestone when it holds more than one, and a task changes places only inside its own: one
+    milestone is done after the other, so any other order would not be followed.
+  - A running card has its step, the time and what Claude Code does now, instead of a bar with "4/6": nobody knows how
+    many steps a task has.
+  - With the keyboard, Alt and an arrow key move a task. Failed, Blocked and Skipped open into columns with "Hide".
 - **"Pause project"** in the header becomes "Resume project". "Pause all" comes later.
 - **Trust:** the design has no question about trust. Ours is a dialog before a project's first task.
 - **Overview:** "Attach" stays disabled: a request is text only so far. While a request is being planned, the line under

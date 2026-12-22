@@ -284,3 +284,41 @@ test("a small request runs at once until it is a commit", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "All tasks are done" })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText("Commit 4f1c2ab")).toBeVisible();
 });
+
+test("tasks change places with the mouse and with the keyboard, and keep the focus", async ({ page }) => {
+  await open(page, "/p/pr0004/board");
+  const list = page.getByRole("list", { name: "To do in Payment reminders" });
+  const keys = () => list.locator("b").allTextContents();
+  await expect.poll(keys).toEqual(["BIL-41", "BIL-43"]);
+  const first = await list.getByRole("listitem").first().boundingBox();
+  const second = await list.getByRole("listitem").last().boundingBox();
+  if (!first || !second) throw new Error("no tasks");
+
+  // Escape puts it back, and a drag that ends where it began changes nothing.
+  await page.mouse.move(first.x + 40, first.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(first.x + 40, second.y + second.height, { steps: 5 });
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  expect(await keys()).toEqual(["BIL-41", "BIL-43"]);
+
+  await page.mouse.move(first.x + 40, first.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(first.x + 40, second.y + second.height, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(keys).toEqual(["BIL-43", "BIL-41"]);
+
+  await list.getByRole("listitem").last().focus();
+  await page.keyboard.press("Alt+ArrowUp");
+  await expect.poll(keys).toEqual(["BIL-41", "BIL-43"]);
+  await expect(list.getByRole("listitem").first()).toBeFocused();
+  // Read again from the backend: the order was saved.
+  await page.getByRole("tab", { name: "Overview" }).click();
+  await page.getByRole("tab", { name: "Board" }).click();
+  await expect.poll(keys).toEqual(["BIL-41", "BIL-43"]);
+  await list.getByRole("listitem").first().focus();
+  await page.keyboard.press("Alt+ArrowDown");
+  await page.getByRole("tab", { name: "Overview" }).click();
+  await page.getByRole("tab", { name: "Board" }).click();
+  await expect.poll(keys).toEqual(["BIL-43", "BIL-41"]);
+});

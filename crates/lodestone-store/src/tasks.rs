@@ -1,6 +1,6 @@
 //! Task repository, including dependencies and status transitions.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use lodestone_domain::{Task, TaskSize, TaskStatus};
 use serde_json::json;
@@ -472,17 +472,45 @@ impl Store {
         Ok(())
     }
 
-    /// Reorders `todo`/`ready` tasks: `ids` in the new order get `order` 0, 1, 2, …
-    pub async fn reorder_tasks(&self, ids: &[String]) -> StoreResult<()> {
+    /// Puts tasks of one milestone in the order of `ids`. They share the places they have now, so
+    /// the milestone's other tasks stay where they are.
+    pub async fn reorder_tasks(&self, project_id: &str, ids: &[String]) -> StoreResult<()> {
         let mut tx = self.begin_write().await?;
+        let all = sqlx::query!(
+            r#"SELECT id, milestone_id, "order" FROM tasks WHERE project_id = ? ORDER BY "order", id"#,
+            project_id
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        let mut milestones = HashSet::new();
+        for id in ids {
+            let task = all.iter().find(|t| &t.id == id);
+            let task = task.ok_or_else(|| StoreError::not_found("task", id))?;
+            milestones.insert(task.milestone_id.as_deref());
+        }
+        let named: HashSet<&String> = ids.iter().collect();
+        if milestones.len() != 1 || named.len() != ids.len() {
+            return Err(StoreError::Invalid(
+                "Only tasks of the same milestone can change places.".into(),
+            ));
+        }
+        let mut moved = ids.iter();
         let now = now_ms();
-        for (i, id) in ids.iter().enumerate() {
-            let order = i64::try_from(i).unwrap_or(i64::MAX);
+        let own = all
+            .iter()
+            .filter(|t| milestones.contains(&t.milestone_id.as_deref()));
+        for (place, task) in (0_i64..).zip(own) {
+            let id = if named.contains(&task.id) {
+                moved.next().unwrap_or(&task.id)
+            } else {
+                &task.id
+            };
             sqlx::query!(
-                r#"UPDATE tasks SET "order" = ?, updated_at = ? WHERE id = ?"#,
-                order,
+                r#"UPDATE tasks SET "order" = ?, updated_at = ? WHERE id = ? AND "order" <> ?"#,
+                place,
                 now,
-                id
+                id,
+                place
             )
             .execute(&mut *tx)
             .await?;
@@ -701,7 +729,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn attempts_result_reorder_delete() {
+    async fn attempts_result_delete() {
         let (store, _dir) = temp_store().await;
         let p = seed_project(&store).await;
         store.create_task(&new_task(&p.id, "a", &[])).await.unwrap();
@@ -719,20 +747,64 @@ mod tests {
         let a = store.get_task("a").await.unwrap();
         assert_eq!((a.attempts, a.summary.as_deref()), (0, Some("did it")));
 
-        store
-            .reorder_tasks(&["b".into(), "a".into()])
-            .await
-            .unwrap();
-        let order: Vec<_> = store
-            .list_tasks(&p.id)
-            .await
-            .unwrap()
-            .into_iter()
-            .map(|t| t.id)
-            .collect();
-        assert_eq!(order, ["b", "a"]);
-
         store.delete_task("a").await.unwrap();
         assert!(store.get_task("b").await.unwrap().depends_on.is_empty());
+    }
+
+    #[tokio::test]
+    async fn tasks_change_places_only_among_themselves() {
+        let (store, _dir) = temp_store().await;
+        let p = seed_project(&store).await;
+        for title in ["one", "two"] {
+            let milestone = store
+                .create_milestone(&crate::NewMilestone {
+                    project_id: p.id.clone(),
+                    title: title.into(),
+                    order: i64::from(title == "two"),
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
+            for (order, name) in (0..).zip(["a", "b", "c", "d"]) {
+                let task = NewTask {
+                    milestone_id: Some(milestone.id.clone()),
+                    order,
+                    ..new_task(&p.id, &format!("{title}-{name}"), &[])
+                };
+                store.create_task(&task).await.unwrap();
+            }
+        }
+        let ids = |ids: &[&str]| ids.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>();
+        // `b` has started, so the board does not name it: it keeps its place.
+        store
+            .reorder_tasks(&p.id, &ids(&["one-d", "one-a", "one-c"]))
+            .await
+            .unwrap();
+        let now = store.list_tasks(&p.id).await.unwrap();
+        let now: Vec<_> = now.iter().map(|t| (t.id.as_str(), t.order)).collect();
+        assert_eq!(
+            now[..4],
+            [("one-d", 0), ("one-b", 1), ("one-a", 2), ("one-c", 3)]
+        );
+        assert_eq!(
+            now[4..].iter().map(|t| t.1).collect::<Vec<_>>(),
+            [0, 1, 2, 3]
+        );
+
+        for wrong in [
+            &["one-a", "two-a"][..],
+            &["one-a", "one-a"],
+            &["one-a", "ghost"],
+            &[],
+        ] {
+            let refused = store.reorder_tasks(&p.id, &ids(wrong)).await;
+            assert!(refused.is_err(), "{wrong:?}");
+        }
+        assert!(store
+            .reorder_tasks("other", &ids(&["one-a"]))
+            .await
+            .is_err());
+        let after = store.list_tasks(&p.id).await.unwrap();
+        assert_eq!(after[0].id, "one-d", "nothing moved");
     }
 }

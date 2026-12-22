@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE tasks SET \"order\" = ?, updated_at = ? WHERE id = ? AND \"order\" <> ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "c3869360e6f3f5c80dcc53437b5955b85b96c4fb4aec7ea26fcaa5f57b045714"
+}

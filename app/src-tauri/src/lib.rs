@@ -72,6 +72,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::task::project_pause,
             commands::task::project_stop,
             commands::task::task_retry,
+            commands::task::task_board,
+            commands::task::task_reorder,
             commands::settings::settings_get_app,
             commands::settings::settings_set_theme,
         ])

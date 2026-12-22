@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use lodestone_domain::{Project, Task};
+use lodestone_domain::{Milestone, Project, Task};
 use lodestone_git::Git;
 use lodestone_orchestrator::detect;
 use lodestone_orchestrator::recover::remove_worktrees;
@@ -142,4 +142,33 @@ pub async fn project_stop(state: State<'_, AppState>, project_id: String) -> App
 #[tauri::command]
 pub async fn task_retry(state: State<'_, AppState>, task_id: String) -> AppResult<Task> {
     Ok(state.work.retry(&task_id).await?)
+}
+
+/// Every task of a project, for its board.
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+pub struct Board {
+    /// The milestones of all its plans, in order.
+    pub milestones: Vec<Milestone>,
+    /// The tasks, by milestone and then by their place in it.
+    pub tasks: Vec<Task>,
+}
+
+/// The project's board as it is now.
+#[tauri::command]
+pub async fn task_board(state: State<'_, AppState>, project_id: String) -> AppResult<Board> {
+    state.store.get_project(&project_id).await?;
+    Ok(Board {
+        milestones: state.store.list_milestones(&project_id).await?,
+        tasks: state.store.list_tasks(&project_id).await?,
+    })
+}
+
+/// Puts tasks of one milestone in the order of `task_ids`. The first that is ready starts first.
+#[tauri::command]
+pub async fn task_reorder(
+    state: State<'_, AppState>,
+    project_id: String,
+    task_ids: Vec<String>,
+) -> AppResult<()> {
+    Ok(state.store.reorder_tasks(&project_id, &task_ids).await?)
 }

@@ -1,0 +1,56 @@
+import type { Task } from "@/bindings";
+import { MarkdownLine } from "@/components/Markdown";
+import { formatAge, plural } from "@/lib/format";
+import { isActive, needsPerson } from "@/lib/tasks";
+import { useTaskRuns } from "@/stores/tasks";
+import { Elapsed } from "../plan/Progress";
+
+/** "M, api, db". */
+const kind = (task: Task) => [task.size.toUpperCase(), ...task.tags].join(", ");
+
+const stepWord = { preparing: "preparing", working: "working", checking: "checking" };
+
+/** How the work on it goes. */
+function Working({ task }: { task: Task }) {
+  const run = useTaskRuns((s) => s.runs[task.id]);
+  return (
+    <span className="flex min-w-0 flex-col text-xs">
+      <span className="flex min-w-0 gap-2">
+        <span>attempt {run?.attempt ?? task.attempts + 1}</span>
+        {run && <span className="ml-auto text-fg2">{stepWord[run.step]}</span>}
+      </span>
+      <Elapsed run={run} className="truncate text-fg3" />
+    </span>
+  );
+}
+
+/** What became of it, in one line. */
+function Outcome({ task }: { task: Task }) {
+  if (task.status === "done") {
+    const parts = [task.commit_sha?.slice(0, 7), task.attempts > 0 && plural(task.attempts, "attempt")].filter(Boolean);
+    return parts.length > 0 && <span className="text-xs text-fg3">{parts.join(", ")}</span>;
+  }
+  if (!needsPerson(task)) return null;
+  const age = formatAge(task.updated_at);
+  return <span className="text-xs text-human">{age === "now" ? "Waiting for you" : `Waiting ${age}`}</span>;
+}
+
+/** A task on the board. */
+export function TaskCard({ task }: { task: Task }) {
+  const scope = task.scope_paths.join(", ");
+  return (
+    <div className="task">
+      <span className="flex min-w-0 items-center gap-2">
+        <b className="shrink-0">{task.key}</b>
+        <span className="ml-auto truncate text-xs text-fg3">{kind(task)}</span>
+      </span>
+      <span className="clamp [overflow-wrap:anywhere]"><MarkdownLine text={task.title} /></span>
+      {scope && (
+        <span className="block truncate text-xs text-fg3" title={scope}>
+          {scope}
+        </span>
+      )}
+      {isActive(task) ? <Working task={task} /> : <Outcome task={task} />}
+    </div>
+  );
+}

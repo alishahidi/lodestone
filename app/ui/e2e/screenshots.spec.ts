@@ -74,8 +74,27 @@ for (const { suffix, theme, width, height } of looks) {
     await page.getByRole("button", { name: "Edit project" }).click();
     await shot(page, "Project-edit");
     await page.keyboard.press("Escape");
-    await page.getByRole("tab", { name: "Board" }).click();
+    await page.getByRole("tab", { name: "Graph" }).click();
     await shot(page, "Project-not-built");
+  });
+
+  test(`board screens${suffix}`, async ({ page }) => {
+    await open(page, "/p/pr0004/board");
+    await expect(page.getByText("BIL-35")).toBeVisible();
+    await shot(page, "ProjectBoard");
+    const first = await page.getByRole("listitem").filter({ hasText: "BIL-35" }).boundingBox();
+    if (!first) throw new Error("no task");
+    await page.mouse.move(first.x + 40, first.y + 20);
+    await page.mouse.down();
+    await page.mouse.move(first.x + 50, first.y + first.height + 20, { steps: 5 });
+    await shot(page, "ProjectBoard-drag");
+    await page.mouse.up();
+    for (const rail of ["Failed", "Blocked", "Skipped"]) await page.getByRole("button", { name: new RegExp(`^${rail}`) }).click();
+    await page.getByRole("region", { name: "Skipped" }).scrollIntoViewIfNeeded();
+    await shot(page, "ProjectBoard-rails");
+    await open(page, "/p/pr0012/board");
+    await expect(page.getByText(/No tasks yet/)).toBeVisible();
+    await shot(page, "ProjectBoard-empty");
   });
 
   test(`plan screens${suffix}`, async ({ page }) => {

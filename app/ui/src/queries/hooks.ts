@@ -2,8 +2,8 @@ import { useMutation, useMutationState, useQueries, useQuery, useQueryClient, ty
 import { homeDir } from "@tauri-apps/api/path";
 import { useEffect } from "react";
 import { toast } from "sonner";
-import { commands, type CreateProjectInput, type DocumentKind, type JobSize, type PlanDraft, type Project, type ProjectSettings, type ProjectSummary, type Theme } from "@/bindings";
-import { isAppError } from "@/lib/errors";
+import { commands, type Board, type CreateProjectInput, type DocumentKind, type JobSize, type PlanDraft, type Project, type ProjectSettings, type ProjectSummary, type Theme } from "@/bindings";
+import { errorMessage, isAppError } from "@/lib/errors";
 import { editKey, listenForProgress, usePlanning } from "@/stores/planning";
 import { followWork } from "@/stores/tasks";
 import { qk } from "./keys";
@@ -131,6 +131,7 @@ export function useUpdateProject() {
       // These show task keys, which start with the prefix.
       qc.invalidateQueries({ queryKey: qk.activity(p.id) });
       qc.invalidateQueries({ queryKey: qk.planApproved(p.id) });
+      qc.invalidateQueries({ queryKey: qk.board(p.id) });
     },
   });
 }
@@ -275,6 +276,7 @@ export function useRunNow(projectId: string) {
         qc.removeQueries({ queryKey: qk.planApproved(projectId) });
         qc.invalidateQueries({ queryKey: qk.planDocuments(projectId) });
         qc.invalidateQueries({ queryKey: qk.project(projectId) });
+        qc.invalidateQueries({ queryKey: qk.board(projectId) });
       }
     },
     () => usePlanning.getState().showView(projectId, "approved"),
@@ -324,6 +326,7 @@ export function useApprovePlan(projectId: string) {
       // Those of the last plan must not show as the tasks of this one.
       qc.removeQueries({ queryKey: qk.planApproved(projectId) });
       usePlanning.getState().showView(projectId, "approved");
+      qc.invalidateQueries({ queryKey: qk.board(projectId) });
       qc.invalidateQueries({ queryKey: qk.activity(projectId) });
       qc.invalidateQueries({ queryKey: qk.allProjects });
       if (start) startWork.mutate(undefined);
@@ -335,6 +338,40 @@ export function useApprovePlan(projectId: string) {
 /** The milestones and tasks of the approved plan. */
 export function useApprovedPlan(projectId: string) {
   return useQuery({ queryKey: qk.planApproved(projectId), queryFn: () => commands.planApproved(projectId) });
+}
+
+/** Every task of the project, for its board. */
+export function useBoard(projectId: string) {
+  return useQuery({ queryKey: qk.board(projectId), queryFn: () => commands.taskBoard(projectId) });
+}
+
+/** Puts the named tasks in this order, in the places they have together. */
+function inOrder(board: Board, ids: string[]): Board {
+  const moved = ids.flatMap((id) => board.tasks.filter((t) => t.id === id));
+  return { ...board, tasks: board.tasks.map((t) => (ids.includes(t.id) ? (moved.shift() ?? t) : t)) };
+}
+
+/** Changes the order of tasks of one milestone. It shows at once, and goes back when it cannot be saved. */
+export function useReorderTasks(projectId: string) {
+  const qc = useQueryClient();
+  const mutationKey = qk.boardOrder(projectId);
+  return useMutation({
+    mutationKey,
+    scope: { id: mutationKey.join("-") },
+    mutationFn: (ids: string[]) => commands.taskReorder(projectId, ids),
+    onMutate: async (ids) => {
+      // What is read now still has the old order.
+      await qc.cancelQueries({ queryKey: qk.board(projectId) });
+      qc.setQueryData<Board>(qk.board(projectId), (board) => board && inOrder(board, ids));
+    },
+    onError: (error) => void toast.error(`The order was not saved. ${errorMessage(error)}`),
+    onSettled: () => {
+      // An order that is still waiting to be saved would be lost.
+      if (qc.isMutating({ mutationKey }) > 1) return;
+      qc.invalidateQueries({ queryKey: qk.board(projectId) });
+      qc.invalidateQueries({ queryKey: qk.planApproved(projectId) });
+    },
+  });
 }
 
 /** Every version of a document, newest first. */
@@ -443,6 +480,7 @@ export function useTrustProject(projectId: string) {
 function refreshWork(qc: QueryClient, projectId: string) {
   qc.invalidateQueries({ queryKey: qk.project(projectId) });
   qc.invalidateQueries({ queryKey: qk.planApproved(projectId) });
+  qc.invalidateQueries({ queryKey: qk.board(projectId) });
   qc.invalidateQueries({ queryKey: qk.activity(projectId) });
   qc.invalidateQueries({ queryKey: qk.allProjects });
 }

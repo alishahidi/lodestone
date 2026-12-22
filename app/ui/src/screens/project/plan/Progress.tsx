@@ -42,7 +42,13 @@ function activityText(activity: Activity): string {
 }
 
 /** "1 min 20 s, reading invoice.py". Not in a live region: it changes every second. */
-export function Elapsed({ run }: { run: { startedAt: number; activity?: Activity | null } | undefined }) {
+export function Elapsed({
+  run,
+  className = "pl-5 text-fg2 [overflow-wrap:anywhere]",
+}: {
+  run: { startedAt: number; activity?: Activity | null } | undefined;
+  className?: string;
+}) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -50,7 +56,7 @@ export function Elapsed({ run }: { run: { startedAt: number; activity?: Activity
   }, []);
   if (!run) return null;
   return (
-    <span className="pl-5 text-fg2 [overflow-wrap:anywhere]">
+    <span className={className}>
       {formatDuration(now - run.startedAt)}
       {run.activity && `, ${activityText(run.activity)}`}
     </span>

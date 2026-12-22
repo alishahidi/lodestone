@@ -96,6 +96,10 @@ export const commands = {
 	projectStop: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<Project>("project_stop", { projectId }, options),
 	/** Makes a task ready again that needed a person. Its project has to run for it to start. */
 	taskRetry: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<Task>("task_retry", { taskId }, options),
+	/** The project's board as it is now. */
+	taskBoard: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<Board>("task_board", { projectId }, options),
+	/** Puts tasks of one milestone in the order of `task_ids`. The first that is ready starts first. */
+	taskReorder: (projectId: string, taskIds: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("task_reorder", { projectId, taskIds }, options),
 	/** Reads the app settings. */
 	settingsGetApp: (options?: InvokeOptions) => __TAURI_INVOKE<AppSettings>("settings_get_app", undefined, options),
 	/** Saves the UI theme. */
@@ -227,6 +231,14 @@ export type AuthStatus = {
 	auth_method?: string | null,
 	/**  Plan type, when reported. */
 	subscription_type?: string | null,
+};
+
+/**  Every task of a project, for its board. */
+export type Board = {
+	/**  The milestones of all its plans, in order. */
+	milestones: Milestone[],
+	/**  The tasks, by milestone and then by their place in it. */
+	tasks: Task[],
 };
 
 /**  Input for creating a project. */

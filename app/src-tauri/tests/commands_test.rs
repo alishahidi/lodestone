@@ -851,6 +851,37 @@ async fn work_can_be_stopped_and_ends_before_its_project_is_deleted() {
     assert_eq!(left.lines().count(), 1, "{left}");
 }
 
+#[tokio::test]
+async fn the_board_has_every_task_and_keeps_their_new_order() {
+    let t = TestApp::new().await;
+    let p = a_project(&t).await;
+    let store = &t.state().store;
+    for title in ["Add rates", "Convert totals", "Show both"] {
+        let new = lodestone_store::NewTask {
+            project_id: p.id.clone(),
+            title: title.into(),
+            ..Default::default()
+        };
+        store.create_task(&new).await.unwrap();
+    }
+    let titles = |board: &task::Board| -> Vec<String> {
+        board.tasks.iter().map(|t| t.title.clone()).collect()
+    };
+    let board = task::task_board(t.state(), p.id.clone()).await.unwrap();
+    let mut ids: Vec<_> = board.tasks.iter().map(|t| t.id.clone()).collect();
+    ids.rotate_left(1);
+    task::task_reorder(t.state(), p.id.clone(), ids)
+        .await
+        .unwrap();
+    let board = task::task_board(t.state(), p.id.clone()).await.unwrap();
+    assert_eq!(titles(&board), ["Convert totals", "Show both", "Add rates"]);
+
+    let gone = task::task_reorder(t.state(), p.id.clone(), vec!["gone".into()]).await;
+    assert_eq!(gone.unwrap_err().code, "not_found");
+    let missing = task::task_board(t.state(), "gone".into()).await;
+    assert_eq!(missing.unwrap_err().code, "not_found");
+}
+
 /// One task that may change one file, as the answer for a small request.
 #[cfg(unix)]
 const ONE_TASK: &str = r#"{"token_estimate":1000,"milestones":[{"title":"Rates","goal":"A rate.","token_estimate":1000,"tasks":[{"id":"T1","title":"Add a rate","description":"Add it.","tags":[],"size":"xs","scope_paths":["invoice.py"],"context_files":[],"acceptance_criteria":["It is there."],"depends_on":[],"token_estimate":1000}]}]}"#;

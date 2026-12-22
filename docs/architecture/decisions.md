@@ -343,3 +343,10 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
   what nobody had shown, and a second attempt could not help.
 - **The reviewer stays strict.** Running commands that a criterion names was not chosen: they are text of a model, and the
   project's own commands are what the user has seen and trusts.
+
+## D36. The board (phase 6-7)
+- **The list that can be sorted is our own** (`SortableList`, about 150 lines), not the library of the prototype: one
+  vertical list needs little, and there is one dependency less. Alt and an arrow key move a row, without a mode that
+  must be entered and left.
+- **Tasks that change places share the places they have together.** So a task that started meanwhile, and is not on the
+  list any more, keeps its own.

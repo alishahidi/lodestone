@@ -11,11 +11,12 @@ import { Tabs } from "@/components/Tabs";
 import { errorMessage } from "@/lib/errors";
 import { shortPath } from "@/lib/path";
 import { useDeleteProject, useHomeDir, usePauseProject, useProject, useStartProject } from "@/queries/hooks";
+import { Board } from "./board/Board";
 import { EditProjectDialog } from "./EditProjectDialog";
 import { Overview } from "./Overview";
 import { Plan } from "./Plan";
 
-/** Tabs of the project screen, in order. All but Overview and Plan are placeholders until their phase. */
+/** Tabs of the project screen, in order. The others are placeholders until their phase. */
 const tabs = ["overview", "plan", "roadmap", "board", "graph", "budget", "library", "reports", "settings"];
 
 function tabLabel(tab: string): string {
@@ -99,6 +100,7 @@ function Header({ project: p }: { project: Project }) {
 function TabContent({ tab, project }: { tab: string; project: Project }) {
   if (tab === "overview") return <Overview key={project.id} project={project} />;
   if (tab === "plan") return <Plan key={project.id} project={project} />;
+  if (tab === "board") return <Board key={project.id} project={project} />;
   return <EmptyState text={`${tabLabel(tab)} is not built yet.`} />;
 }
 

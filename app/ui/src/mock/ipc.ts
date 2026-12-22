@@ -22,6 +22,7 @@ import type {
   Activity,
   AppSettings,
   ApprovedMilestone,
+  Board,
   CreateProjectInput,
   DebugRunResult,
   Event,
@@ -39,6 +40,7 @@ import type {
   Roadmap,
   RunnerEvent,
   Task,
+  TaskStatus,
   TaskStep,
   Theme,
   Usage,
@@ -94,6 +96,8 @@ interface Db {
   plans: Map<string, PlanDraft>;
   /** The tasks of each project's approved plan. */
   approved: Map<string, ApprovedMilestone[]>;
+  /** The tasks a project has from the start, from plans before the approved one. */
+  earlier: Map<string, Board>;
   /** Every version of each document, by project and kind. */
   documents: Map<string, PlanDocumentVersion[]>;
   /** Projects with a planning run, and the way to stop each. */
@@ -209,6 +213,7 @@ function seed(mode: string | null): Db {
     running: new Set(),
     plans: new Map(),
     approved: new Map(),
+    earlier: new Map(),
     documents: new Map(),
     planning: new Map(),
     working: new Map(),
@@ -240,6 +245,7 @@ function seed(mode: string | null): Db {
     project(sandbox, "invoice-import", `${code}/sandbox/invoice-import`, "Go", "archived", 5, 5, 0, null, 504),
   ];
   db.projects.push(...rows);
+  if (rows[0]) db.earlier.set(rows[0].project.id, earlierBoard(rows[0].project));
 
   // The same kinds and payloads as the store writes.
   const main = rows[0]?.project.id ?? "";
@@ -255,6 +261,95 @@ function seed(mode: string | null): Db {
     event(main, "project.changed", 72, { action: "created", name: "billing-api" }),
   );
   return db;
+}
+
+/** [number, title, tags, path, status, minutes since its last change, more] */
+type EarlierTask = [number, string, string[], string, TaskStatus, number, Partial<Task>?];
+
+const doneBefore = ["Sort invoices by due date", "Round totals once", "Name the ledger's columns", "Reject empty invoices"];
+
+/** The board of billing-api in the design. */
+function earlierBoard(project: Project): Board {
+  const t = now();
+  const rows: EarlierTask[] = [
+    [30, "Sort invoices by due date", ["api"], "src/**/invoice", "done", 60, { commit_sha: "7be20c4d11aa", attempts: 2 }],
+    [31, "Add ledger audit columns", ["db"], "src/**/ledger", "done", 24, { commit_sha: "e41f0a93bc52", attempts: 1, size: "m" }],
+    [32, "Add idempotency keys to POST /invoices", ["api", "db"], "src/**/idempotency", "in_progress", 9, { attempts: 1, size: "m" }],
+    [34, "Return the stored response on replay", ["api"], "src/**/idempotency", "ready", 24],
+    [35, "Expire old keys nightly", ["db"], "src/**/idempotency", "todo", 90],
+    [36, "Document retry behaviour", ["docs"], "docs/api", "todo", 90],
+    [41, "Reminder schedule per customer", ["api", "db"], "src/**/reminder", "todo", 90, { size: "m" }],
+    [43, "Opt out of reminders", ["api"], "src/**/reminder", "todo", 90],
+    [44, "Pick the reminder sender address", ["config"], "application.yaml", "needs_human", 26, {
+      attempts: 2,
+      status_reason: "Nothing was changed. Claude Code said: application.yaml names two senders, and the task does not say which one is right.",
+    }],
+    [45, "Send reminders through the new queue", ["api"], "src/[queue/**", "blocked", 200, { status_reason: "BIL-45 has a path that cannot be used." }],
+    [46, "Resend old reminders", ["api"], "src/**/reminder", "skipped", 300],
+  ];
+  const old = Array.from({ length: 29 }, (_, i): EarlierTask => {
+    const title = doneBefore[i % doneBefore.length] ?? "";
+    return [i + 1, title, ["api"], "src/**/invoice", "done", 3000 - i * 60, { commit_sha: `${1000 + i}c4d11aa9`, attempts: 1 }];
+  });
+  const [keys, reminders] = ["Idempotent writes", "Payment reminders"].map((title, order) => ({
+    id: id("mi"),
+    project_id: project.id,
+    title,
+    goal: "",
+    order,
+    branch: "lodestone/safer-invoices-4f9d",
+    status: "in_progress" as const,
+    created_at: t,
+    updated_at: t,
+  }));
+  const tasks = [...old, ...rows].map(([number, title, tags, path, status, minutes, more], order): Task => ({
+    id: `task-${number}`,
+    key: `${project.key_prefix}-${number}`,
+    project_id: project.id,
+    milestone_id: (number > 40 ? reminders : keys)?.id ?? null,
+    title,
+    description: `${title}. Leave the public API as it is.`,
+    tags,
+    size: "s",
+    scope_paths: [path],
+    context_files: [],
+    acceptance_criteria: ["The same key returns the first response", "A reused key with a new body returns 409", "Keys expire after 24 hours"],
+    depends_on: number === 34 || number === 35 ? ["task-31"] : [],
+    token_estimate: 60_000,
+    token_budget: 0,
+    status,
+    attempts: 0,
+    order,
+    created_at: t - 72 * HOUR,
+    updated_at: t - (minutes * HOUR) / 60,
+    ...more,
+  }));
+  return { milestones: [keys, reminders].filter((m) => m !== undefined), tasks };
+}
+
+/** Every milestone and task of a project, as the store lists them. The tasks are the kept ones, not copies. */
+function boardOf(db: Db, projectId: string): Board {
+  const { id: pid, key_prefix } = findProject(db, projectId).project;
+  const earlier = db.earlier.get(pid) ?? { milestones: [], tasks: [] };
+  const approved = db.approved.get(pid) ?? [];
+  const tasks = [...earlier.tasks, ...approved.flatMap((m) => m.tasks)];
+  tasks.forEach((t) => (t.key = `${key_prefix}-${t.key.split("-").at(-1)}`));
+  const milestones = [...earlier.milestones, ...approved.map((m) => m.milestone)];
+  const place = (t: Task) => milestones.findIndex((m) => m.id === t.milestone_id);
+  return { milestones, tasks: tasks.sort((a, b) => place(a) - place(b) || a.order - b.order) };
+}
+
+function reorderTasks(db: Db, projectId: string, ids: string[]): null {
+  const all = boardOf(db, projectId).tasks;
+  const moved = ids.map((one) => all.find((t) => t.id === one));
+  const milestone = moved[0]?.milestone_id;
+  if (moved.some((t) => !t)) throw err("not_found", "That task no longer exists.");
+  if (moved.length === 0 || moved.some((t) => t?.milestone_id !== milestone)) {
+    throw err("invalid", "Only tasks of the same milestone can change places.");
+  }
+  const own = all.filter((t) => t.milestone_id === milestone);
+  own.map((t) => (ids.includes(t.id) ? (moved.shift() ?? t) : t)).forEach((t, place) => (t.order = place));
+  return null;
 }
 
 function summary(row: ProjectRow): ProjectSummary {
@@ -888,6 +983,10 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "project_stop":
       db.working.get(String(a.projectId))?.();
       return pauseProject(db, String(a.projectId));
+    case "task_board":
+      return boardOf(db, String(a.projectId));
+    case "task_reorder":
+      return reorderTasks(db, String(a.projectId), a.taskIds as string[]);
     case "task_retry":
       return retryTask(db, String(a.taskId));
 
