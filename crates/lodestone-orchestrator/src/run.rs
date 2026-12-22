@@ -28,7 +28,7 @@ const MAX_DOCUMENT: usize = 12_000;
 /// Most characters of a summary that are kept.
 const MAX_SUMMARY: usize = 1_000;
 /// How often a commit may have to be checked again because the plan's branch moved on.
-const MAX_MOVES: u32 = 5;
+pub(crate) const MAX_MOVES: u32 = 5;
 
 /// What Claude Code must leave to Lodestone and the person. A guard against accidents, not a wall:
 /// the project's own programs can do anything, which is what the user's trust is for.
@@ -146,6 +146,12 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         self
     }
 
+    /// The same, with the lock that everybody holds who changes a repository.
+    pub(crate) fn sharing(mut self, repository: Arc<Mutex<()>>) -> Self {
+        self.repository = repository;
+        self
+    }
+
     fn store(&self) -> &Store {
         self.planner.store()
     }
@@ -233,12 +239,9 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         );
         templates.load(Template::Review)?;
 
-        let name = self.store().branch_for_task(&task).await?;
-        let branch = PlanBranch::new(&name).ok_or_else(|| {
-            TaskError::NotReady(format!("{name} is not a branch Lodestone may write to."))
-        })?;
+        let branch = branch_of(self.store(), &task).await?;
         let root = Path::new(&project.root_path);
-        let folder = self.folder(project, &task);
+        let folder = worktree_of(self.planner.data_dir(), project, &task);
         let changing = self.repository.lock().await;
         let tip = self.vcs.open_branch(root, &branch).await?;
         let tree = self.vcs.add_worktree(root, &folder, &tip).await?;
@@ -276,10 +279,6 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             stop,
         };
         Ok((job, tree))
-    }
-
-    fn folder(&self, project: &Project, task: &Task) -> PathBuf {
-        worktrees_of(self.planner.data_dir(), project).join(&task.key)
     }
 
     /// The rules, the architecture, and what the tasks it depends on did.
@@ -515,6 +514,19 @@ fn refused(report: &Report) -> Option<Attempt> {
     })
 }
 
+/// The folder a task is worked on in, when it has one.
+pub(crate) fn worktree_of(data_dir: &Path, project: &Project, task: &Task) -> PathBuf {
+    worktrees_of(data_dir, project).join(&task.key)
+}
+
+/// The branch the task's commit goes to.
+pub(crate) async fn branch_of(store: &Store, task: &Task) -> Result<PlanBranch, TaskError> {
+    let name = store.branch_for_task(task).await?;
+    PlanBranch::new(&name).ok_or_else(|| {
+        TaskError::NotReady(format!("{name} is not a branch Lodestone may write to."))
+    })
+}
+
 /// A task that cannot be done inside its paths ends this way: the prompt asks for it.
 fn nothing_done(said: &str) -> String {
     if said.is_empty() {
@@ -524,7 +536,7 @@ fn nothing_done(said: &str) -> String {
     }
 }
 
-fn message(task: &Task, summary: &str) -> String {
+pub(crate) fn message(task: &Task, summary: &str) -> String {
     let title = format!("[lodestone] {}", task.title);
     let parts = [title.as_str(), summary, &format!("Task: {}", task.key)];
     let parts: Vec<_> = parts.into_iter().filter(|p| !p.is_empty()).collect();

@@ -389,3 +389,63 @@ async fn a_worktree_whose_git_was_killed_can_still_be_removed() {
         "# half done"
     );
 }
+
+#[tokio::test]
+async fn looking_at_a_worktree_changes_nothing_in_it() {
+    let repo = Repo::new();
+    let tree = repo.worktree("BIL-1").await;
+    write(&tree.path, "invoice.py", "def total(xs):\n    return 0\n");
+    write(&tree.path, "src/new.py", "new\n");
+    // Nothing is in the index yet, as while somebody works.
+    let before = run(&tree.path, &["status", "--porcelain"]);
+    let patch = Git.peek(&tree).await.unwrap();
+    for part in ["-    return sum(xs)", "+    return 0", "+++ b/src/new.py"] {
+        assert!(patch.contains(part), "{patch}");
+    }
+    assert_eq!(run(&tree.path, &["status", "--porcelain"]), before);
+    let place = run(&tree.path, &["rev-parse", "--git-path", "index"]);
+    let folder = tree.path.join(place);
+    let files = std::fs::read_dir(folder.parent().unwrap()).unwrap();
+    let left = files.filter(|f| {
+        let name = f.as_ref().unwrap().file_name();
+        name.to_string_lossy().starts_with("index.")
+    });
+    assert_eq!(left.count(), 0, "the copy is gone");
+    // Two at once do not disturb each other.
+    let (a, b) = tokio::join!(Git.peek(&tree), Git.peek(&tree));
+    assert_eq!((a.unwrap(), b.unwrap()), (patch.clone(), patch));
+}
+
+#[tokio::test]
+async fn a_worktree_is_opened_again_with_the_place_it_began() {
+    let repo = Repo::new();
+    let place = repo.place("BIL-1");
+    let branch = branch();
+    let open = || Git.open_worktree(&repo.root, &place, &branch);
+    // The branch is there, but no worktree.
+    let tree = repo.worktree("BIL-2").await;
+    assert_eq!(open().await.unwrap(), None);
+    // A folder that is not a worktree is none.
+    std::fs::create_dir_all(&place).unwrap();
+    assert_eq!(open().await.unwrap(), None);
+    std::fs::remove_dir(&place).unwrap();
+
+    let made = Git.add_worktree(&repo.root, &place, &tree.base).await;
+    let made = made.unwrap();
+    write(&place, "a.txt", "a\n");
+    run(&place, &["add", "."]);
+    run(&place, &["commit", "--quiet", "-m", "By Claude Code"]);
+    assert_eq!(open().await.unwrap(), Some(made));
+    assert!(Git.peek(&tree).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_commit_is_shown_as_a_patch_also_the_first() {
+    let repo = Repo::new();
+    let first = repo.git(&["rev-parse", "main"]);
+    let patch = Git.show(&repo.root, &first).await.unwrap();
+    assert!(patch.starts_with("diff --git a/invoice.py"), "{patch}");
+    assert!(patch.contains("+def total(xs):"));
+    let missing = Git.show(&repo.root, &"0".repeat(40)).await;
+    assert!(missing.is_err());
+}

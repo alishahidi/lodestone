@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT t.id, k.task_key AS \"key!: String\", t.project_id, t.milestone_id, t.title,\n                t.description, t.tags, t.size,\n                t.scope_paths, t.context_files, t.acceptance_criteria, t.model, t.token_estimate,\n                t.token_budget, t.status, t.attempts, t.summary, t.\"order\", t.commit_sha,\n                t.status_reason, t.created_at, t.updated_at\n               FROM tasks t JOIN task_keys k ON k.task_id = t.id\n               LEFT JOIN milestones m ON m.id = t.milestone_id\n               WHERE t.project_id = ?\n               ORDER BY COALESCE(m.\"order\", 9223372036854775807), t.\"order\", t.id",
+  "query": "SELECT t.id, k.task_key AS \"key!: String\", t.project_id, t.milestone_id, t.title,\n                t.description, t.tags, t.size,\n                t.scope_paths, t.context_files, t.acceptance_criteria, t.model, t.token_estimate,\n                t.token_budget, t.status, t.attempts, t.summary, t.\"order\", t.commit_sha,\n                t.status_reason, t.feedback, t.created_at, t.updated_at\n               FROM tasks t JOIN task_keys k ON k.task_id = t.id\n               LEFT JOIN milestones m ON m.id = t.milestone_id\n               WHERE t.project_id = ?\n               ORDER BY COALESCE(m.\"order\", 9223372036854775807), t.\"order\", t.id",
   "describe": {
     "columns": [
       {
@@ -104,13 +104,18 @@
         "type_info": "Text"
       },
       {
-        "name": "created_at",
+        "name": "feedback",
         "ordinal": 20,
+        "type_info": "Text"
+      },
+      {
+        "name": "created_at",
+        "ordinal": 21,
         "type_info": "Integer"
       },
       {
         "name": "updated_at",
-        "ordinal": 21,
+        "ordinal": 22,
         "type_info": "Integer"
       }
     ],
@@ -138,9 +143,10 @@
       false,
       true,
       true,
+      true,
       false,
       false
     ]
   },
-  "hash": "3e371c74774f82e69463d0cbb0604bb3414143c4a55bd9009173e642d28e3bcb"
+  "hash": "48ef4f0895c28914947b50c26c08c1e99e4c297ae5f2d35ae9cc7ece5fa31a5c"
 }

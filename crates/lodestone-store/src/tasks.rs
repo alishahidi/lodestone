@@ -98,6 +98,7 @@ struct TaskRow {
     order: i64,
     commit_sha: Option<String>,
     status_reason: Option<String>,
+    feedback: Option<String>,
     created_at: i64,
     updated_at: i64,
 }
@@ -126,6 +127,7 @@ impl TaskRow {
             order: self.order,
             commit_sha: self.commit_sha,
             status_reason: self.status_reason,
+            feedback: self.feedback,
             created_at: self.created_at,
             updated_at: self.updated_at,
         })
@@ -243,8 +245,8 @@ impl Store {
             r#"SELECT t.id, k.task_key AS "key!: String", t.project_id, t.milestone_id, t.title,
                 t.description, t.tags, t.size, t.scope_paths, t.context_files,
                 t.acceptance_criteria, t.model, t.token_estimate, t.token_budget, t.status,
-                t.attempts, t.summary, t."order", t.commit_sha, t.status_reason, t.created_at,
-                t.updated_at
+                t.attempts, t.summary, t."order", t.commit_sha, t.status_reason, t.feedback,
+                t.created_at, t.updated_at
                FROM tasks t JOIN task_keys k ON k.task_id = t.id WHERE t.id = ?"#,
             id
         )
@@ -268,7 +270,7 @@ impl Store {
                 t.description, t.tags, t.size,
                 t.scope_paths, t.context_files, t.acceptance_criteria, t.model, t.token_estimate,
                 t.token_budget, t.status, t.attempts, t.summary, t."order", t.commit_sha,
-                t.status_reason, t.created_at, t.updated_at
+                t.status_reason, t.feedback, t.created_at, t.updated_at
                FROM tasks t JOIN task_keys k ON k.task_id = t.id
                LEFT JOIN milestones m ON m.id = t.milestone_id
                WHERE t.project_id = ?
@@ -441,6 +443,20 @@ impl Store {
         let now = now_ms();
         sqlx::query!(
             "UPDATE tasks SET attempts = 0, updated_at = ? WHERE id = ?",
+            now,
+            id
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Keeps what the person said about a task, or forgets it.
+    pub async fn set_task_feedback(&self, id: &str, feedback: Option<&str>) -> StoreResult<()> {
+        let now = now_ms();
+        sqlx::query!(
+            "UPDATE tasks SET feedback = ?, updated_at = ? WHERE id = ?",
+            feedback,
             now,
             id
         )

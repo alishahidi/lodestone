@@ -67,21 +67,24 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
 }
 
 /** A panel that slides over the right side of the screen, for detail views. */
-export function Drawer({ open, onOpenChange, title, description, children, footer, busy }: Props) {
+export function Drawer({ open, onOpenChange, title, description, children, footer, busy, above }: Props & { /** A line above the title. */ above?: ReactNode }) {
   const returnFocus = useReturnFocus();
   return (
     <D.Root open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
       <D.Portal container={container()}>
         <D.Overlay className={scrim} />
         <D.Content {...returnFocus} className="drawer fixed! z-50!">
-          <div className="flex items-center gap-2 px-6 pt-4">
-            <D.Title className="text-xl font-bold">{title}</D.Title>
+          <div className="flex min-w-0 items-center gap-2 px-6 pt-4">
+            {above ?? <D.Title className="text-xl font-bold">{title}</D.Title>}
             <D.Close asChild>
               <Button variant="quiet" iconOnly aria-label="Close" className="ml-auto">
                 <Icon name="x" />
               </Button>
             </D.Close>
           </div>
+          {above !== undefined && (
+            <D.Title className="px-6 pt-2 text-xl font-bold [overflow-wrap:anywhere]">{title}</D.Title>
+          )}
           <D.Description className="sr-only">{description ?? title}</D.Description>
           <div className="scroll flex-1 px-6 py-4">{children}</div>
           {footer && <div className="flex gap-2 border-t border-line px-6 py-2">{footer}</div>}

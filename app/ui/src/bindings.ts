@@ -94,8 +94,24 @@ export const commands = {
 	 * kept in git.
 	 */
 	projectStop: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<Project>("project_stop", { projectId }, options),
-	/** Makes a task ready again that needed a person. Its project has to run for it to start. */
-	taskRetry: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<Task>("task_retry", { taskId }, options),
+	/**
+	 * Makes a task ready again that needed a person. What they say about it goes into the next prompt.
+	 * Its project has to run for it to start.
+	 */
+	taskRetry: (taskId: string, feedback: string, options?: InvokeOptions) => __TAURI_INVOKE<Task>("task_retry", { taskId, feedback }, options),
+	/** Leaves a task out. What waits for it can start without it. */
+	taskSkip: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<Task>("task_skip", { taskId }, options),
+	/** Takes a task as done. What is in its folder becomes its commit. */
+	taskAccept: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<Task>("task_accept", { taskId }, options),
+	/** One task, for its drawer. */
+	taskDetail: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskDetail>("task_detail", { taskId }, options),
+	/** What a task changed: its commit, or what is in its folder now. `None` when it has neither. */
+	taskDiff: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskDiff | null>("task_diff", { taskId }, options),
+	/**
+	 * What a run has written since `from`, which is `next` of the page before. Without it, the end of
+	 * the log. A run without a log has an empty one.
+	 */
+	runLog: (runId: string, from: number | null, options?: InvokeOptions) => __TAURI_INVOKE<LogPage>("run_log", { runId, from }, options),
 	/** The project's board as it is now. */
 	taskBoard: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<Board>("task_board", { projectId }, options),
 	/** Puts tasks of one milestone in the order of `task_ids`. The first that is ready starts first. */
@@ -241,6 +257,44 @@ export type Board = {
 	tasks: Task[],
 };
 
+/**  One check and what came of it. */
+export type Check = {
+	/**  What was checked. */
+	kind: CheckKind,
+	/**  How it ended. */
+	status: CheckStatus,
+	/**  One line about it, for people. */
+	detail: string,
+	/**  What says why it failed: the end of a command's output, or one line for each problem. */
+	output?: string | null,
+};
+
+/**  What is checked. */
+export type CheckKind = 
+/**  The changed files are inside the task's scope. */
+"scope" | 
+/**  The project's dependencies can be installed. */
+"install" | 
+/**  The project builds. */
+"build" | 
+/**  Its tests pass. */
+"test" | 
+/**  Its linter finds nothing. */
+"lint" | 
+/**  The acceptance criteria are met. */
+"review";
+
+/**  How a check ended. */
+export type CheckStatus = 
+/**  It is right. */
+"passed" | 
+/**  It is wrong, and another attempt may correct it. */
+"failed" | 
+/**  It was not looked at, for the reason in the detail. */
+"skipped" | 
+/**  It cannot run on this computer. No attempt can change that. */
+"unavailable";
+
 /**  Input for creating a project. */
 export type CreateProjectInput = {
 	/**  Owning workspace. */
@@ -251,6 +305,16 @@ export type CreateProjectInput = {
 	root_path: string,
 	/**  Optional stack hint. */
 	stack_hint: string,
+};
+
+/**  Whether one criterion is met. */
+export type CriterionReview = {
+	/**  The criterion's number, from 1. */
+	number: number,
+	/**  True only when the changes show that it is met. */
+	met: boolean,
+	/**  One short sentence: where it is met, or what is missing. */
+	reason: string,
 };
 
 /**  Result of the debug hello run. */
@@ -322,6 +386,45 @@ export type JobSize =
 "medium" | 
 /**  Full planning pipeline; approval required. */
 "large";
+
+/**  What a line of the log is. */
+export type LogKind = 
+/**  Claude Code said something. */
+"said" | 
+/**  It used a tool. */
+"tool" | 
+/**  What the tool gave back. */
+"output" | 
+/**  The tool, a request or the run failed. */
+"error";
+
+/**  One line of the log. */
+export type LogLine = {
+	/**  When, as Claude Code wrote it (ISO 8601). `None` when it did not say. */
+	at?: string | null,
+	/**  What it is. */
+	kind: LogKind,
+	/**  The tool, for [`LogKind::Tool`]. */
+	tool?: string | null,
+	/**  Connects the use of a tool with what it gave back. */
+	call?: string | null,
+	/**  A subagent did it. */
+	nested: boolean,
+	/**  The text. */
+	text: string,
+};
+
+/**  A part of a log. */
+export type LogPage = {
+	/**  Its lines, oldest first. */
+	lines: LogLine[],
+	/**  Where the next page starts. */
+	next: number,
+	/**  The beginning of the log was left out. */
+	cut: boolean,
+	/**  There is more already. */
+	more: boolean,
+};
 
 /**  Token usage reported on one assistant message or on the final result. */
 export type MessageUsage = {
@@ -585,6 +688,14 @@ export type Question = {
 	default_option: string,
 };
 
+/**  Every check of one attempt, in the order they ran. */
+export type Report = {
+	/**  The checks. */
+	checks: Check[],
+	/**  What the reviewer said about each acceptance criterion. Empty when there was no review. */
+	criteria?: CriterionReview[],
+};
+
 /**  The final `result` event of a run. */
 export type ResultEvent = {
 	/**  `success`, `error_max_turns`, `error_during_execution`, ... */
@@ -613,6 +724,40 @@ export type Roadmap = {
 	token_estimate: number,
 	/**  Milestones in the order they are reached. */
 	milestones: PlannedMilestone[],
+};
+
+/**  One Claude Code session. */
+export type Run = {
+	/**  Entity id. */
+	id: string,
+	/**  Owning project. */
+	project_id: string,
+	/**  Task, for task runs; `None` for planning runs. */
+	task_id?: string | null,
+	/**  What the run was for. */
+	kind: RunKind,
+	/**  Model alias or id requested. */
+	model: string,
+	/**  Claude Code session id, once known. */
+	session_id?: string | null,
+	/**  Start time. */
+	started_at: number,
+	/**  End time, once finished. */
+	ended_at?: number | null,
+	/**  How it ended. */
+	exit_status: RunExitStatus,
+	/**  Token usage. */
+	usage: Usage,
+	/**  Raw stream-json log file. */
+	log_path?: string | null,
+	/**  Error message, if it failed. */
+	error?: string | null,
+	/**  What the verifier found about its work, for a run that did a task. */
+	report?: Report | null,
+	/**  Creation time. */
+	created_at: number,
+	/**  Last update time. */
+	updated_at: number,
 };
 
 /**  How a run ended. */
@@ -842,10 +987,32 @@ export type Task = {
 	commit_sha?: string | null,
 	/**  Why the task needs a person, when `needs_human` or `failed`. */
 	status_reason?: string | null,
+	/**  What the person said when they asked for another try. */
+	feedback?: string | null,
 	/**  Creation time. */
 	created_at: number,
 	/**  Last update time. */
 	updated_at: number,
+};
+
+/**  A task with everything that was done for it. */
+export type TaskDetail = {
+	/**  The task. */
+	task: Task,
+	/**  Its runs, oldest first. */
+	runs: Run[],
+	/**  The branch its commit goes to. */
+	branch: string,
+	/**  How often Lodestone tries it before a person is needed. */
+	max_attempts: number,
+};
+
+/**  The change of a task. */
+export type TaskDiff = {
+	/**  A patch, as git writes it. */
+	patch: string,
+	/**  The end is missing, because it is too long to show. */
+	cut: boolean,
 };
 
 /**  How the work on a task goes. Sent when a part of it begins and when what is done changes. */

@@ -1,9 +1,10 @@
 import { useRef } from "react";
+import { Link } from "react-router";
 import type { Task } from "@/bindings";
 import { Button } from "@/components/Button";
 import { MarkdownLine } from "@/components/Markdown";
 import { StatusLabel } from "@/components/Status";
-import { isActive, needsPerson } from "@/lib/tasks";
+import { isActive, needsPerson, taskPath } from "@/lib/tasks";
 import { useRetryTask } from "@/queries/hooks";
 import { useTaskRuns, type TaskRun } from "@/stores/tasks";
 import { Elapsed, useFocusAfterRun } from "./Progress";
@@ -49,13 +50,15 @@ export function TaskRow({ task }: { task: Task }) {
   return (
     <li ref={row} tabIndex={-1} className="li flex-col items-stretch!">
       <div className="flex min-w-0 items-center gap-2">
-        <b className="min-w-16 shrink-0">{task.key}</b>
+        <Link className="lk min-w-16 shrink-0 font-bold" to={taskPath(task)}>
+          {task.key}
+        </Link>
         <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
           <MarkdownLine text={task.title} />
         </span>
         {!working && <StatusLabel status={task.status} />}
         {stuck && (
-          <Button disabled={retry.isPending} onClick={() => retry.mutate(task.id)} aria-label={`Try again ${task.key}`}>
+          <Button disabled={retry.isPending} onClick={() => retry.mutate({ taskId: task.id })} aria-label={`Try again ${task.key}`}>
             Try again
           </Button>
         )}

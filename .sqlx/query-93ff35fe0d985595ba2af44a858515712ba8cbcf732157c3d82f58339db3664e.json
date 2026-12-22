@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT t.id, k.task_key AS \"key!: String\", t.project_id, t.milestone_id, t.title,\n                t.description, t.tags, t.size, t.scope_paths, t.context_files,\n                t.acceptance_criteria, t.model, t.token_estimate, t.token_budget, t.status,\n                t.attempts, t.summary, t.\"order\", t.commit_sha, t.status_reason, t.created_at,\n                t.updated_at\n               FROM tasks t JOIN task_keys k ON k.task_id = t.id WHERE t.id = ?",
+  "query": "SELECT t.id, k.task_key AS \"key!: String\", t.project_id, t.milestone_id, t.title,\n                t.description, t.tags, t.size, t.scope_paths, t.context_files,\n                t.acceptance_criteria, t.model, t.token_estimate, t.token_budget, t.status,\n                t.attempts, t.summary, t.\"order\", t.commit_sha, t.status_reason, t.feedback,\n                t.created_at, t.updated_at\n               FROM tasks t JOIN task_keys k ON k.task_id = t.id WHERE t.id = ?",
   "describe": {
     "columns": [
       {
@@ -104,13 +104,18 @@
         "type_info": "Text"
       },
       {
-        "name": "created_at",
+        "name": "feedback",
         "ordinal": 20,
+        "type_info": "Text"
+      },
+      {
+        "name": "created_at",
+        "ordinal": 21,
         "type_info": "Integer"
       },
       {
         "name": "updated_at",
-        "ordinal": 21,
+        "ordinal": 22,
         "type_info": "Integer"
       }
     ],
@@ -138,9 +143,10 @@
       false,
       true,
       true,
+      true,
       false,
       false
     ]
   },
-  "hash": "c4cd6a81302c49d4e2b8b22048b683e742c2bb8b15489a1951c74f0aaabc12d1"
+  "hash": "93ff35fe0d985595ba2af44a858515712ba8cbcf732157c3d82f58339db3664e"
 }

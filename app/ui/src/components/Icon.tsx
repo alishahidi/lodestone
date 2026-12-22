@@ -22,6 +22,7 @@ export const icons = {
   bell: L.Bell,
   pause: L.Pause,
   play: L.Play,
+  skip: L.SkipForward,
   plus: L.Plus,
   split: L.Split,
   sun: L.Sun,

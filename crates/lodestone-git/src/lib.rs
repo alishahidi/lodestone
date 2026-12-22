@@ -132,6 +132,25 @@ pub trait Vcs: Send + Sync {
         branch: &PlanBranch,
     ) -> impl Future<Output = Result<Merged, GitError>> + Send;
 
+    /// The worktree at `path`, when there is one, compared with where it left the plan's branch.
+    fn open_worktree(
+        &self,
+        root: &Path,
+        path: &Path,
+        branch: &PlanBranch,
+    ) -> impl Future<Output = Result<Option<Worktree>, GitError>> + Send;
+
+    /// Everything that is different in the worktree now, as a patch. Only looks: also while
+    /// somebody works in there.
+    fn peek(&self, tree: &Worktree) -> impl Future<Output = Result<String, GitError>> + Send;
+
+    /// What a commit changed, as a patch.
+    fn show(
+        &self,
+        root: &Path,
+        commit: &str,
+    ) -> impl Future<Output = Result<String, GitError>> + Send;
+
     /// Whether a commit is on one of the repository's branches. A commit nobody knows is on none.
     fn is_on_a_branch(
         &self,

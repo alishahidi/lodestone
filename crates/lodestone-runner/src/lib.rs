@@ -6,6 +6,7 @@
 mod activity;
 pub mod discovery;
 pub mod fake;
+mod log;
 mod process;
 mod session;
 mod shell;
@@ -15,6 +16,7 @@ mod tracking;
 mod watcher;
 
 pub use activity::Activity;
+pub use log::{read_log, LogKind, LogLine, LogPage};
 pub use process::{ClaudeRunner, CANCEL_GRACE};
 pub use session::{CancelReason, Canceller, RunHandle, RunOutcome, RunnerEvent};
 pub use shell::{run_shell, ShellOutcome};

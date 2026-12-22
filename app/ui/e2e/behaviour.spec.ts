@@ -289,6 +289,13 @@ test("tasks change places with the mouse and with the keyboard, and keep the foc
   await open(page, "/p/pr0004/board");
   const list = page.getByRole("list", { name: "To do in Payment reminders" });
   const keys = () => list.locator("b").allTextContents();
+  // A tab opens a moment after the click, so each one is waited for.
+  const leaveAndReturn = async () => {
+    for (const name of ["Overview", "Board"]) {
+      await page.getByRole("tab", { name }).click();
+      await expect(page.getByRole("tab", { name })).toHaveAttribute("aria-selected", "true");
+    }
+  };
   await expect.poll(keys).toEqual(["BIL-41", "BIL-43"]);
   const first = await list.getByRole("listitem").first().boundingBox();
   const second = await list.getByRole("listitem").last().boundingBox();
@@ -307,18 +314,46 @@ test("tasks change places with the mouse and with the keyboard, and keep the foc
   await page.mouse.move(first.x + 40, second.y + second.height, { steps: 5 });
   await page.mouse.up();
   await expect.poll(keys).toEqual(["BIL-43", "BIL-41"]);
+  // The end of a drag is no click.
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 
-  await list.getByRole("listitem").last().focus();
+  await list.getByRole("link").last().focus();
   await page.keyboard.press("Alt+ArrowUp");
   await expect.poll(keys).toEqual(["BIL-41", "BIL-43"]);
-  await expect(list.getByRole("listitem").first()).toBeFocused();
+  await expect(list.getByRole("link").first()).toBeFocused();
   // Read again from the backend: the order was saved.
-  await page.getByRole("tab", { name: "Overview" }).click();
-  await page.getByRole("tab", { name: "Board" }).click();
+  await leaveAndReturn();
   await expect.poll(keys).toEqual(["BIL-41", "BIL-43"]);
-  await list.getByRole("listitem").first().focus();
+  await list.getByRole("link").first().focus();
   await page.keyboard.press("Alt+ArrowDown");
-  await page.getByRole("tab", { name: "Overview" }).click();
-  await page.getByRole("tab", { name: "Board" }).click();
+  await leaveAndReturn();
   await expect.poll(keys).toEqual(["BIL-43", "BIL-41"]);
+});
+
+test("a task opens in a drawer with its log, change and checks, and the user decides about it", async ({ page }) => {
+  await open(page, "/p/pr0004/board");
+  await page.getByRole("link", { name: /BIL-32/ }).click();
+  const drawer = page.getByRole("dialog");
+  await expect(drawer.getByText("attempt 2 of 2")).toBeVisible();
+  // The log goes on by itself.
+  await expect(drawer.getByRole("log")).toContainText("One test fails");
+  for (const name of [/Retry with feedback/, /Skip/, /Mark done/]) await expect(drawer.getByRole("button", { name })).toBeDisabled();
+  await drawer.getByRole("tab", { name: "Diff" }).click();
+  await expect(drawer.getByRole("region", { name: "Diff of src/main/java/acme/IdempotencyStore.java" })).toBeVisible();
+  await drawer.getByRole("tab", { name: "Verifier" }).click();
+  await expect(drawer.getByText("Tests: failed")).toBeVisible();
+  await drawer.getByRole("tab", { name: "History" }).click();
+  await drawer.getByRole("button", { name: /Show the log/ }).last().click();
+  await expect(drawer.getByRole("tab", { name: "Live log" })).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Escape");
+  await expect(drawer).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /BIL-32/ })).toBeFocused();
+
+  await page.getByRole("link", { name: /BIL-44/ }).click();
+  await drawer.getByRole("button", { name: "Skip" }).click();
+  await page.getByRole("dialog", { name: "Skip BIL-44?" }).getByRole("button", { name: "Skip" }).click();
+  await expect(page.getByRole("dialog", { name: "Skip BIL-44?" })).toHaveCount(0);
+  await expect(drawer.getByText("skipped", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: /^Skipped/ })).toContainText("2");
 });

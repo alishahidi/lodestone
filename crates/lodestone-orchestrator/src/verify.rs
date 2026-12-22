@@ -111,7 +111,10 @@ pub async fn verify<R: AgentRunner>(
     if checks.iter().any(bad) {
         let why = "waits for the other checks";
         checks.push(Check::new(CheckKind::Review, CheckStatus::Skipped, why));
-        return Ok(Report { checks });
+        return Ok(Report {
+            checks,
+            criteria: Vec::new(),
+        });
     }
     let known: Vec<String> = checks.iter().map(line).collect();
     let answer = planner
@@ -125,7 +128,10 @@ pub async fn verify<R: AgentRunner>(
         )
         .await?;
     checks.push(judged(&answer));
-    Ok(Report { checks })
+    Ok(Report {
+        checks,
+        criteria: answer.criteria,
+    })
 }
 
 /// Runs the commands from before the task, and those the task added.

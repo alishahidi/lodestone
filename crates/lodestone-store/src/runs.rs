@@ -392,6 +392,7 @@ mod tests {
         assert_eq!(run.report, None);
         let report = Report {
             checks: vec![Check::new(CheckKind::Test, CheckStatus::Failed, "1 failed")],
+            criteria: vec![],
         };
         store.set_run_report(&run.id, &report).await.unwrap();
         assert_eq!(store.get_run(&run.id).await.unwrap().report, Some(report));

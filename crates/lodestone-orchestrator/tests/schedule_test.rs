@@ -241,12 +241,12 @@ async fn a_task_that_needs_a_person_holds_only_what_waits_for_it() {
     assert_eq!(work.statuses().await, [NeedsHuman, Todo, Done]);
 
     // Tried again by the person, it goes on with the rest.
-    let task = work.scheduler.retry(&stuck.id).await.unwrap();
+    let task = work.scheduler.retry(&stuck.id, "").await.unwrap();
     assert_eq!((task.status, task.attempts), (Ready, 0));
     work.start(&FakeRunner::answering(does)).await.unwrap();
     assert_eq!(work.ended().await.status, ProjectStatus::Completed);
     assert_eq!(work.statuses().await, [Done; 3]);
-    let again = work.scheduler.retry(&stuck.id).await.unwrap_err();
+    let again = work.scheduler.retry(&stuck.id, "").await.unwrap_err();
     assert!(again.to_string().contains("it is done"), "{again}");
 }
 

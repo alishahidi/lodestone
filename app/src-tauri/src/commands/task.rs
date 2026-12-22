@@ -3,15 +3,16 @@
 use std::path::Path;
 use std::time::Duration;
 
-use lodestone_domain::{Milestone, Project, Task};
+use lodestone_domain::{Milestone, Project, Run, Task};
 use lodestone_git::Git;
+use lodestone_orchestrator::decide::patch_of;
 use lodestone_orchestrator::detect;
 use lodestone_orchestrator::recover::remove_worktrees;
 use lodestone_orchestrator::run::TaskLoop;
 use lodestone_orchestrator::schedule::WorkEvent;
 use lodestone_planner::run::Planner;
 use lodestone_planner::templates::Template;
-use lodestone_runner::{ClaudeRunner, CANCEL_GRACE};
+use lodestone_runner::{read_log, ClaudeRunner, LogPage, CANCEL_GRACE};
 use serde::Serialize;
 use tauri::{AppHandle, State};
 use tauri_specta::Event;
@@ -22,6 +23,9 @@ use crate::state::AppState;
 
 /// A little longer than a task needs to be stopped the hard way.
 const STOP_LIMIT: Duration = CANCEL_GRACE.saturating_add(Duration::from_secs(3));
+
+/// Most bytes of a patch that are shown.
+const MAX_PATCH: usize = 400_000;
 
 /// Ends the work on a project that is about to be deleted, and removes the folders of its tasks.
 pub(super) async fn end_work(state: &AppState, project_id: &str) -> AppResult<()> {
@@ -138,10 +142,99 @@ pub async fn project_stop(state: State<'_, AppState>, project_id: String) -> App
     Ok(state.work.stop(&project_id).await?)
 }
 
-/// Makes a task ready again that needed a person. Its project has to run for it to start.
+/// Makes a task ready again that needed a person. What they say about it goes into the next prompt.
+/// Its project has to run for it to start.
 #[tauri::command]
-pub async fn task_retry(state: State<'_, AppState>, task_id: String) -> AppResult<Task> {
-    Ok(state.work.retry(&task_id).await?)
+pub async fn task_retry(
+    state: State<'_, AppState>,
+    task_id: String,
+    feedback: String,
+) -> AppResult<Task> {
+    Ok(state.work.retry(&task_id, &feedback).await?)
+}
+
+/// Leaves a task out. What waits for it can start without it.
+#[tauri::command]
+pub async fn task_skip(state: State<'_, AppState>, task_id: String) -> AppResult<Task> {
+    Ok(state.work.skip(&Git, state.data_dir(), &task_id).await?)
+}
+
+/// Takes a task as done. What is in its folder becomes its commit.
+#[tauri::command]
+pub async fn task_accept(state: State<'_, AppState>, task_id: String) -> AppResult<Task> {
+    Ok(state.work.accept(&Git, state.data_dir(), &task_id).await?)
+}
+
+/// A task with everything that was done for it.
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+pub struct TaskDetail {
+    /// The task.
+    pub task: Task,
+    /// Its runs, oldest first.
+    pub runs: Vec<Run>,
+    /// The branch its commit goes to.
+    pub branch: String,
+    /// How often Lodestone tries it before a person is needed.
+    pub max_attempts: u32,
+}
+
+/// One task, for its drawer.
+#[tauri::command]
+pub async fn task_detail(state: State<'_, AppState>, task_id: String) -> AppResult<TaskDetail> {
+    let task = state.store.get_task(&task_id).await?;
+    let project = state.store.get_project(&task.project_id).await?;
+    Ok(TaskDetail {
+        runs: state.store.list_task_runs(&task_id).await?,
+        branch: state.store.branch_for_task(&task).await?,
+        max_attempts: project.settings.max_attempts,
+        task,
+    })
+}
+
+/// The change of a task.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+pub struct TaskDiff {
+    /// A patch, as git writes it.
+    pub patch: String,
+    /// The end is missing, because it is too long to show.
+    pub cut: bool,
+}
+
+/// What a task changed: its commit, or what is in its folder now. `None` when it has neither.
+#[tauri::command]
+pub async fn task_diff(state: State<'_, AppState>, task_id: String) -> AppResult<Option<TaskDiff>> {
+    let task = state.store.get_task(&task_id).await?;
+    let patch = patch_of(&state.store, &Git, state.data_dir(), &task).await?;
+    Ok(patch.map(|patch| shorten(patch, MAX_PATCH)))
+}
+
+/// Cuts a long patch after a whole line.
+fn shorten(mut patch: String, most: usize) -> TaskDiff {
+    let cut = patch.len() > most;
+    if cut {
+        let end = patch.as_bytes()[..most].iter().rposition(|b| *b == b'\n');
+        patch.truncate(end.map_or(0, |at| at + 1));
+    }
+    TaskDiff { patch, cut }
+}
+
+/// What a run has written since `from`, which is `next` of the page before. Without it, the end of
+/// the log. A run without a log has an empty one.
+#[tauri::command]
+pub async fn run_log(
+    state: State<'_, AppState>,
+    run_id: String,
+    from: Option<i64>,
+) -> AppResult<LogPage> {
+    let run = state.store.get_run(&run_id).await?;
+    let from = from.and_then(|at| u64::try_from(at).ok());
+    let page = match &run.log_path {
+        Some(path) => read_log(Path::new(path), from).await,
+        None => Ok(LogPage::default()),
+    };
+    page.map_err(|e| {
+        AppError::new("log", "The log of this run cannot be read.").with_details(e.to_string())
+    })
 }
 
 /// Every task of a project, for its board.
@@ -171,4 +264,19 @@ pub async fn task_reorder(
     task_ids: Vec<String>,
 ) -> AppResult<()> {
     Ok(state.store.reorder_tasks(&project_id, &task_ids).await?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shorten;
+
+    #[test]
+    fn a_long_patch_ends_after_a_whole_line() {
+        let short = shorten("+é\n+b\n".into(), 100);
+        assert_eq!((short.patch.as_str(), short.cut), ("+é\n+b\n", false));
+        // The limit is inside the é.
+        let long = shorten("+a\n+é\n+b\n".into(), 5);
+        assert_eq!((long.patch.as_str(), long.cut), ("+a\n", true));
+        assert_eq!(shorten("é".repeat(9), 4).patch, "");
+    }
 }

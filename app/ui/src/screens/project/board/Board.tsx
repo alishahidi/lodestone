@@ -1,10 +1,12 @@
 import { useState, type ReactNode } from "react";
+import { useNavigate, useSearchParams } from "react-router";
 import type { Board as BoardData, Project, Task, TaskStatus } from "@/bindings";
 import { Button, LinkButton } from "@/components/Button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/Feedback";
 import { SortableList } from "@/components/SortableList";
 import { StatusDot, StatusLabel } from "@/components/Status";
 import { useBoard, useReorderTasks } from "@/queries/hooks";
+import { TaskDrawer } from "../task/TaskDrawer";
 import { TaskCard } from "./TaskCard";
 
 /** The columns, and what each says when it is empty. */
@@ -81,7 +83,7 @@ function TodoCards({ board, tasks }: { board: BoardData; tasks: Task[] }) {
           ids.splice(to, 0, ...ids.splice(from, 1));
           reorder.mutate(ids);
         }}
-        renderItem={(t) => <TaskCard task={t} />}
+        renderItem={(t, describedBy) => <TaskCard task={t} describedBy={describedBy} />}
       />
     </div>
   ));
@@ -162,6 +164,8 @@ function Columns({ board }: { board: BoardData }) {
 /** The project's tasks in columns, one for each status. It follows the work as it goes. */
 export function Board({ project }: { project: Project }) {
   const board = useBoard(project.id);
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
   if (board.isError) {
     return <ErrorState title="Could not load the board" error={board.error} onRetry={() => board.refetch()} />;
   }
@@ -178,5 +182,13 @@ export function Board({ project }: { project: Project }) {
       />
     );
   }
-  return <Columns board={board.data} />;
+  const open = board.data.tasks.find((t) => t.id === params.get("task"));
+  return (
+    <>
+      <Columns board={board.data} />
+      {open && (
+        <TaskDrawer key={open.id} task={open} all={board.data.tasks} onClose={() => navigate(`/p/${project.id}/board`)} />
+      )}
+    </>
+  );
 }

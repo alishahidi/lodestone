@@ -1,0 +1,179 @@
+//! What a person decides about a task: to leave it out, or that it is done as it is. And what they
+//! look at before that: the change it made.
+
+use std::path::Path;
+
+use lodestone_domain::{Project, Task, TaskStatus};
+use lodestone_git::{Merged, Vcs, Worktree};
+use lodestone_store::Store;
+
+use crate::run::{branch_of, message, worktree_of, TaskError, MAX_MOVES};
+use crate::schedule::{Desk, Scheduler};
+
+/// What the next tasks are told about a task without a summary of its own.
+const ACCEPTED: &str = "A person looked at this change and accepted it.";
+const DONE_BY_HAND: &str = "A person marked this as done. Lodestone changed nothing for it.";
+
+/// The change of a task as a patch: its commit, or what is in its folder now. `None` when it has
+/// neither.
+pub async fn patch_of(
+    store: &Store,
+    vcs: &impl Vcs,
+    data_dir: &Path,
+    task: &Task,
+) -> Result<Option<String>, TaskError> {
+    let project = store.get_project(&task.project_id).await?;
+    if task.status == TaskStatus::Done {
+        let Some(commit) = &task.commit_sha else {
+            return Ok(None);
+        };
+        return Ok(Some(vcs.show(Path::new(&project.root_path), commit).await?));
+    }
+    match work_in_folder(store, vcs, data_dir, &project, task).await? {
+        Some(tree) => Ok(Some(vcs.peek(&tree).await?)),
+        None => Ok(None),
+    }
+}
+
+/// The folder with the task's work. One that is ready again starts from nothing, so what is left
+/// of an earlier try does not count.
+async fn work_in_folder(
+    store: &Store,
+    vcs: &impl Vcs,
+    data_dir: &Path,
+    project: &Project,
+    task: &Task,
+) -> Result<Option<Worktree>, TaskError> {
+    use TaskStatus::{Failed, InProgress, NeedsHuman, Verifying};
+    if !matches!(task.status, InProgress | Verifying | Failed | NeedsHuman) {
+        return Ok(None);
+    }
+    let branch = branch_of(store, task).await?;
+    let folder = worktree_of(data_dir, project, task);
+    let root = Path::new(&project.root_path);
+    Ok(vcs.open_worktree(root, &folder, &branch).await?)
+}
+
+impl Scheduler {
+    /// Leaves a task out. What waits for it can start without it.
+    pub async fn skip(
+        &self,
+        vcs: &impl Vcs,
+        data_dir: &Path,
+        task_id: &str,
+    ) -> Result<Task, TaskError> {
+        let desk = self.desk.lock().await;
+        let (project, task) = self.undecided(&desk, task_id, TaskStatus::Skipped).await?;
+        let before = self.store.list_tasks(&project.id).await?;
+        let skipped = self
+            .store
+            .set_task_status(task_id, TaskStatus::Skipped, None);
+        let skipped = skipped.await?;
+        self.tidy(vcs, data_dir, &project, &task).await;
+        self.settle(&desk, &project.id, &before).await?;
+        Ok(skipped)
+    }
+
+    /// Takes a task as done, because a person says so. What is in its folder becomes its commit on
+    /// the plan's branch, although the verifier did not accept it.
+    pub async fn accept(
+        &self,
+        vcs: &impl Vcs,
+        data_dir: &Path,
+        task_id: &str,
+    ) -> Result<Task, TaskError> {
+        let desk = self.desk.lock().await;
+        let (project, task) = self.undecided(&desk, task_id, TaskStatus::Done).await?;
+        let before = self.store.list_tasks(&project.id).await?;
+        let tree = work_in_folder(&self.store, vcs, data_dir, &project, &task).await?;
+        let commit = match tree {
+            Some(tree) => self.keep(vcs, &project, &task, tree).await?,
+            None => None,
+        };
+        let summary = task.summary.as_deref().unwrap_or(match commit {
+            Some(_) => ACCEPTED,
+            None => DONE_BY_HAND,
+        });
+        self.store
+            .set_task_result(task_id, Some(summary), commit.as_deref())
+            .await?;
+        let why = "You marked it as done.";
+        let done = self
+            .store
+            .set_task_status(task_id, TaskStatus::Done, Some(why));
+        let done = done.await?;
+        self.tidy(vcs, data_dir, &project, &task).await;
+        self.settle(&desk, &project.id, &before).await?;
+        Ok(done)
+    }
+
+    /// The task, when nobody works on it and it can get this status.
+    async fn undecided(
+        &self,
+        desk: &Desk,
+        task_id: &str,
+        to: TaskStatus,
+    ) -> Result<(Project, Task), TaskError> {
+        let task = self.store.get_task(task_id).await?;
+        let refuse = |why: String| Err(TaskError::NotReady(format!("{} {why}", task.key)));
+        if desk.works_on(&task) {
+            return refuse("is being worked on. Stop it first.".into());
+        }
+        if task.status == to || !task.status.can_transition_to(to) {
+            return refuse(format!("cannot become {to}: it is {}.", task.status));
+        }
+        Ok((self.store.get_project(&task.project_id).await?, task))
+    }
+
+    /// Brings what is in the folder into the plan's branch, and gives the commit. `None` when
+    /// nothing is there.
+    async fn keep(
+        &self,
+        vcs: &impl Vcs,
+        project: &Project,
+        task: &Task,
+        mut tree: Worktree,
+    ) -> Result<Option<String>, TaskError> {
+        let root = Path::new(&project.root_path);
+        let branch = branch_of(&self.store, task).await?;
+        let _changing = self.repository.lock().await;
+        let changes = vcs.collect(&tree).await?;
+        if changes.is_empty() {
+            return Ok(None);
+        }
+        if let Some(inner) = changes.iter().find(|c| c.is_repository) {
+            let why = "is a repository of its own, so its files would be lost";
+            let why = format!("{} cannot be kept: {} {why}.", task.key, inner.path);
+            return Err(TaskError::NotReady(why));
+        }
+        let summary = task.summary.as_deref().unwrap_or(ACCEPTED);
+        vcs.commit(&tree, &message(task, summary)).await?;
+        for _ in 0..=MAX_MOVES {
+            match vcs.merge(root, &tree, &branch).await? {
+                Merged::Done(commit) => return Ok(Some(commit)),
+                Merged::Moved(moved) => tree = moved,
+                Merged::Conflict(files) => {
+                    let why = format!(
+                        "{} cannot be marked as done: another task changed the same lines of {}. \
+                         Try it again, so it starts from the newest state.",
+                        task.key,
+                        files.join(", ")
+                    );
+                    return Err(TaskError::NotReady(why));
+                }
+            }
+        }
+        let why = "The plan's branch keeps changing. Pause the project, then try this again.";
+        Err(TaskError::NotReady(why.into()))
+    }
+
+    /// Removes the task's folder. What was in it is kept in git.
+    async fn tidy(&self, vcs: &impl Vcs, data_dir: &Path, project: &Project, task: &Task) {
+        let _changing = self.repository.lock().await;
+        let folder = worktree_of(data_dir, project, task);
+        let root = Path::new(&project.root_path);
+        if let Err(e) = vcs.remove_worktree(root, &folder).await {
+            tracing::warn!(error = %e, "a worktree was not removed");
+        }
+    }
+}

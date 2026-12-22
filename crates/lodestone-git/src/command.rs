@@ -66,6 +66,11 @@ impl Output {
         text.lines().next().unwrap_or_default().to_owned()
     }
 
+    /// Everything it wrote. Bytes that are no text become a sign for that.
+    pub(crate) fn text(&self) -> String {
+        String::from_utf8_lossy(&self.stdout).into_owned()
+    }
+
     /// The parts between zero bytes. Paths can hold anything else.
     pub(crate) fn parts(&self) -> Vec<String> {
         let parts = self.stdout.split(|b| *b == 0).filter(|p| !p.is_empty());
@@ -98,6 +103,28 @@ pub(crate) async fn try_git<S: AsRef<OsStr>>(
     args: &[S],
     input: &str,
 ) -> Result<Output, GitError> {
+    run(folder, args, input, None).await
+}
+
+/// Like [`git`], with another file as the index, so that the folder's own stays as it is.
+pub(crate) async fn git_with_index<S: AsRef<OsStr>>(
+    folder: &Path,
+    args: &[S],
+    index: &Path,
+) -> Result<Output, GitError> {
+    let output = run(folder, args, "", Some(index)).await?;
+    if output.ok {
+        return Ok(output);
+    }
+    Err(failed(args, &output))
+}
+
+async fn run<S: AsRef<OsStr>>(
+    folder: &Path,
+    args: &[S],
+    input: &str,
+    index: Option<&Path>,
+) -> Result<Output, GitError> {
     let mut command = Command::new("git");
     for setting in SETTINGS {
         command.args(["-c", setting]);
@@ -116,6 +143,9 @@ pub(crate) async fn try_git<S: AsRef<OsStr>>(
     // Set when Lodestone is started from a git hook: they would point to another repository.
     for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX"] {
         command.env_remove(name);
+    }
+    if let Some(index) = index {
+        command.env("GIT_INDEX_FILE", index);
     }
     let mut child = command.spawn()?;
     if let Some(mut stdin) = child.stdin.take() {

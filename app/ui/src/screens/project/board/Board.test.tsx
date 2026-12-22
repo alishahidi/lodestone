@@ -72,7 +72,8 @@ describe("Project board", () => {
     mocks.taskBoard.mockResolvedValue(all);
     show();
     const rates = await screen.findByRole("list", { name: "To do in Rates" });
-    const second = within(rates).getAllByRole("listitem")[1]!;
+    const second = within(rates).getAllByRole("link")[1]!;
+    expect(second).toHaveAccessibleDescription(/press Alt and an arrow key/);
     // The backend answers with the new order from now on.
     mocks.taskBoard.mockResolvedValue({ ...all, tasks: [all.tasks[1], all.tasks[0], all.tasks[2], all.tasks[3]] });
     fireEvent.keyDown(second, { key: "ArrowUp", altKey: true });
@@ -81,8 +82,8 @@ describe("Project board", () => {
     expect(screen.getByText("BIL-2 is now 1 of 2.")).toBeInTheDocument();
     // The first of a milestone cannot go into the one before it.
     const reports = screen.getByRole("list", { name: "To do in Reports" });
-    fireEvent.keyDown(within(reports).getAllByRole("listitem")[0]!, { key: "ArrowUp", altKey: true });
-    fireEvent.keyDown(within(reports).getAllByRole("listitem")[0]!, { key: "ArrowDown" });
+    fireEvent.keyDown(within(reports).getAllByRole("link")[0]!, { key: "ArrowUp", altKey: true });
+    fireEvent.keyDown(within(reports).getAllByRole("link")[0]!, { key: "ArrowDown" });
     expect(mocks.taskReorder).toHaveBeenCalledOnce();
   });
 
@@ -91,7 +92,7 @@ describe("Project board", () => {
     mocks.taskReorder.mockRejectedValue({ code: "storage", message: "The disk is full.", details: null });
     show();
     const todo = await column("To do");
-    fireEvent.keyDown(within(todo).getAllByRole("listitem")[0]!, { key: "ArrowDown", altKey: true });
+    fireEvent.keyDown(within(todo).getAllByRole("link")[0]!, { key: "ArrowDown", altKey: true });
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("The order was not saved. The disk is full."));
     await waitFor(() => expect(keysIn(todo)).toEqual(["BIL-1", "BIL-2"]));
   });

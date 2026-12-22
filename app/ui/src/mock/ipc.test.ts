@@ -87,7 +87,9 @@ describe("mock IPC", () => {
     await commands.planSetSize(id, "small");
     await commands.projectTrust(id);
     await commands.projectPause(id);
-    await expect(commands.projectStart(id)).rejects.toMatchObject({ code: "invalid" });
+    // One without any task cannot be started.
+    await commands.projectTrust("pr0012");
+    await expect(commands.projectStart("pr0012")).rejects.toMatchObject({ code: "invalid" });
     const steps: string[] = [];
     const end = await events.taskProgress.listen((e) => steps.push(e.payload.step));
     expect(await commands.planRunNow(id)).toMatchObject({ size: "small" });

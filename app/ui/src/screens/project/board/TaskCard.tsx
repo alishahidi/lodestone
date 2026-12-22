@@ -1,7 +1,8 @@
+import { Link } from "react-router";
 import type { Task } from "@/bindings";
 import { MarkdownLine } from "@/components/Markdown";
 import { formatAge, plural } from "@/lib/format";
-import { isActive, needsPerson } from "@/lib/tasks";
+import { isActive, needsPerson, taskPath } from "@/lib/tasks";
 import { useTaskRuns } from "@/stores/tasks";
 import { Elapsed } from "../plan/Progress";
 
@@ -36,10 +37,10 @@ function Outcome({ task }: { task: Task }) {
 }
 
 /** A task on the board. */
-export function TaskCard({ task }: { task: Task }) {
+export function TaskCard({ task, describedBy }: { task: Task; describedBy?: string }) {
   const scope = task.scope_paths.join(", ");
   return (
-    <div className="task">
+    <Link className="task" to={taskPath(task)} aria-describedby={describedBy} aria-keyshortcuts={describedBy && "Alt+ArrowUp Alt+ArrowDown"}>
       <span className="flex min-w-0 items-center gap-2">
         <b className="shrink-0">{task.key}</b>
         <span className="ml-auto truncate text-xs text-fg3">{kind(task)}</span>
@@ -51,6 +52,6 @@ export function TaskCard({ task }: { task: Task }) {
         </span>
       )}
       {isActive(task) ? <Working task={task} /> : <Outcome task={task} />}
-    </div>
+    </Link>
   );
 }

@@ -1,0 +1,146 @@
+import { useState, type ReactNode } from "react";
+import type { Task, TaskDetail } from "@/bindings";
+import { Drawer } from "@/components/Dialog";
+import { ErrorState, LoadingState } from "@/components/Feedback";
+import { MarkdownLine } from "@/components/Markdown";
+import { StatusDot, StatusLabel } from "@/components/Status";
+import { Tabs } from "@/components/Tabs";
+import { isActive, needsPerson } from "@/lib/tasks";
+import { useTask } from "@/queries/hooks";
+import { useTaskRuns } from "@/stores/tasks";
+import { Changes } from "./Changes";
+import { Decide } from "./Decide";
+import { History } from "./History";
+import { RunLog } from "./RunLog";
+import { Verifier } from "./Verifier";
+import { lastWork } from "./runs";
+
+/** Each criterion, and what the reviewer said about it in the latest attempt. */
+function Criteria({ task, detail }: { task: Task; detail: TaskDetail | undefined }) {
+  // What was found about work that is thrown away says nothing about the next try.
+  const fresh = task.status === "ready" || task.status === "todo";
+  const reviews = fresh ? [] : (lastWork(detail?.runs ?? [])?.report?.criteria ?? []);
+  return (
+    <div className="min-w-0">
+      <h3 className="text-xs text-fg3">Acceptance criteria</h3>
+      <ul>
+        {task.acceptance_criteria.map((criterion, i) => {
+          const review = reviews.find((r) => r.number === i + 1);
+          return (
+            <li key={i} className="flex min-w-0 gap-2 py-0.5">
+              <StatusDot status={review ? (review.met ? "done" : "failed") : "todo"}>
+                {review ? (review.met ? "met" : "not met") : "not looked at yet"}
+              </StatusDot>
+              <span className="min-w-0 [overflow-wrap:anywhere]">
+                <MarkdownLine text={criterion} />
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+function Fact({ name, children }: { name: string; children: ReactNode }) {
+  return (
+    <>
+      <dt className="text-fg3">{name}</dt>
+      <dd className="min-w-0 [overflow-wrap:anywhere]">{children}</dd>
+    </>
+  );
+}
+
+function Facts({ task, all, detail }: { task: Task; all: Task[]; detail: TaskDetail | undefined }) {
+  const needs = all.filter((t) => task.depends_on.includes(t.id));
+  const blocks = all.filter((t) => t.depends_on.includes(task.id));
+  const word = (t: Task) => (t.status === "done" ? `${t.key}, done` : t.key);
+  return (
+    <dl className="grid grid-cols-[64px_minmax(0,1fr)] content-start gap-x-2 gap-y-1">
+      <Fact name="Scope">{task.scope_paths.join(", ") || "none"}</Fact>
+      <Fact name="Needs">{needs.map(word).join("; ") || "nothing"}</Fact>
+      <Fact name="Blocks">{blocks.map((t) => t.key).join(", ") || "nothing"}</Fact>
+      <Fact name="Branch">{detail?.branch ?? ""}</Fact>
+      <Fact name="Commit">
+        {task.commit_sha?.slice(0, 7) ?? (task.status === "done" ? "none, nothing was changed" : "after verification")}
+      </Fact>
+    </dl>
+  );
+}
+
+/** "M, attempt 2 of 3". */
+function Attempt({ task, detail }: { task: Task; detail: TaskDetail | undefined }) {
+  const run = useTaskRuns((s) => s.runs[task.id]);
+  const now = isActive(task) ? (run?.attempt ?? task.attempts + 1) : task.attempts;
+  const parts = [task.size.toUpperCase(), now > 0 && `attempt ${now}${detail ? ` of ${detail.max_attempts}` : ""}`];
+  return <span className="truncate text-xs text-fg2">{parts.filter(Boolean).join(", ")}</span>;
+}
+
+/** One task: what it is, how it goes, what it changed, and what the user can decide about it. */
+export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; onClose: () => void }) {
+  const detail = useTask(task.id);
+  const [tab, setTab] = useState("log");
+  /** The run whose log is shown. The newest one, until the user chooses. */
+  const [chosen, setChosen] = useState<string | null>(null);
+  const runs = detail.data?.runs ?? [];
+
+  function panel() {
+    if (detail.isError) {
+      return <ErrorState title="Could not load this task" error={detail.error} onRetry={() => detail.refetch()} />;
+    }
+    if (!detail.data) return <LoadingState label="Loading the task" rows={6} />;
+    if (tab === "log") return <RunLog task={task} run={runs.find((r) => r.id === chosen) ?? runs.at(-1)} />;
+    if (tab === "diff") return <Changes task={task} />;
+    if (tab === "verifier") return <Verifier task={task} runs={runs} />;
+    return (
+      <History
+        runs={runs}
+        onShowLog={(id) => {
+          setChosen(id);
+          setTab("log");
+        }}
+      />
+    );
+  }
+
+  const tabs = { log: "Live log", diff: "Diff", verifier: "Verifier", history: "History" };
+  return (
+    <Drawer
+      open
+      onOpenChange={(open) => !open && onClose()}
+      title={task.title.replaceAll("`", "")}
+      description={`Task ${task.key}`}
+      above={
+        <>
+          <b className="shrink-0">{task.key}</b>
+          <StatusLabel status={task.status} />
+          <Attempt task={task} detail={detail.data} />
+        </>
+      }
+      footer={task.status === "done" || task.status === "skipped" ? undefined : <Decide task={task} branch={detail.data?.branch} />}
+    >
+      <div className="flex min-w-0 flex-col gap-4">
+        {task.status_reason && (
+          <p className={needsPerson(task) ? "whitespace-pre-wrap text-human [overflow-wrap:anywhere]" : "whitespace-pre-wrap text-fg2 [overflow-wrap:anywhere]"}>
+            {task.status_reason}
+          </p>
+        )}
+        {task.description && (
+          <p className="whitespace-pre-wrap text-fg2 [overflow-wrap:anywhere]">
+            <MarkdownLine text={task.description} />
+          </p>
+        )}
+        <div className="grid gap-6 min-[900px]:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+          <Criteria task={task} detail={detail.data} />
+          <Facts task={task} all={all} detail={detail.data} />
+        </div>
+        <Tabs
+          label={task.key}
+          value={tab}
+          onValueChange={setTab}
+          items={Object.entries(tabs).map(([value, label]) => ({ value, label, content: value === tab && panel() }))}
+        />
+      </div>
+    </Drawer>
+  );
+}

@@ -212,7 +212,7 @@ describe("The tasks of an approved plan", () => {
     expect(await screen.findByText("BIL-1 needs you.")).toBeInTheDocument();
     expect(await screen.findByText("Tests: 1 failed")).toBeInTheDocument();
     await userEvent.click(await button("Try again BIL-1"));
-    expect(mocks.taskRetry).toHaveBeenCalledWith("t1");
+    expect(mocks.taskRetry).toHaveBeenCalledWith("t1", "");
     await waitFor(() => expect(mocks.projectStart).toHaveBeenCalledWith("p1"));
   });
 

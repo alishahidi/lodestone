@@ -1,0 +1,143 @@
+import { useState } from "react";
+import { toast } from "sonner";
+import type { Task } from "@/bindings";
+import { Button } from "@/components/Button";
+import { Dialog } from "@/components/Dialog";
+import { Field, Textarea } from "@/components/Field";
+import { Icon } from "@/components/Icon";
+import { errorMessage } from "@/lib/errors";
+import { filesOf } from "@/lib/patch";
+import { isActive, needsPerson } from "@/lib/tasks";
+import { useDecideTask, useRetryTask, useTaskDiff } from "@/queries/hooks";
+
+/** Most characters the backend takes. */
+const MAX_FEEDBACK = 4000;
+
+/** Says what should be different, and tries the task again. */
+function Retry({ task, onClose }: { task: Task; onClose: () => void }) {
+  const [words, setWords] = useState("");
+  const retry = useRetryTask(task.project_id);
+  return (
+    <Dialog
+      open
+      busy={retry.isPending}
+      onOpenChange={(open) => !open && onClose()}
+      title={`Try ${task.key} again`}
+      description="It starts from the newest state of the plan's branch. What this try changed is not used. The project goes on too."
+      footer={
+        <>
+          <Button variant="quiet" disabled={retry.isPending} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            disabled={retry.isPending}
+            onClick={() => retry.mutate({ taskId: task.id, feedback: words }, { onSuccess: onClose })}
+          >
+            Try again
+          </Button>
+        </>
+      }
+    >
+      <Field
+        label="What should be different?"
+        hint="Claude Code reads this with the task. You can leave it empty."
+        error={retry.error ? errorMessage(retry.error) : null}
+      >
+        {({ id, describedBy }) => (
+          <Textarea
+            id={id}
+            aria-describedby={describedBy}
+            rows={5}
+            maxLength={MAX_FEEDBACK}
+            value={words}
+            onChange={(e) => setWords(e.target.value)}
+          />
+        )}
+      </Field>
+    </Dialog>
+  );
+}
+
+/** What marking a task as done does with its change. */
+function DoneText({ task, branch }: { task: Task; branch: string | undefined }) {
+  const diff = useTaskDiff(task.id, false);
+  if (diff.isPending) return "Looking at what it changed.";
+  if (diff.isError) return `What it changed cannot be read. ${errorMessage(diff.error)}`;
+  const files = filesOf(diff.data?.patch ?? "").length;
+  if (files === 0) return "It has no change, so there is no commit. Use this when you did it yourself, or when it is not needed.";
+  const what = files === 1 ? "The file it changed becomes" : `The ${files} files it changed become`;
+  return `${what} a commit on ${branch ?? "the plan's branch"}, although Lodestone's checks did not accept it. Look at the diff first.`;
+}
+
+function Confirm({ task, as, branch, onClose }: { task: Task; as: "skipped" | "done"; branch: string | undefined; onClose: () => void }) {
+  const decide = useDecideTask(task.project_id);
+  const done = as === "done";
+  const skip = "The tasks that wait for it can start without it. What it changed so far is not used.";
+  return (
+    <Dialog
+      open
+      busy={decide.isPending}
+      onOpenChange={(open) => !open && onClose()}
+      title={done ? `Mark ${task.key} as done?` : `Skip ${task.key}?`}
+      description={done ? <DoneText task={task} branch={branch} /> : skip}
+      footer={
+        <>
+          <Button variant="quiet" disabled={decide.isPending} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            disabled={decide.isPending}
+            onClick={() =>
+              decide.mutate(
+                { taskId: task.id, as },
+                {
+                  onSuccess: () => {
+                    toast.success(done ? `${task.key} is done` : `${task.key} is skipped`);
+                    onClose();
+                  },
+                },
+              )
+            }
+          >
+            {done ? "Mark done" : "Skip"}
+          </Button>
+        </>
+      }
+    >
+      {decide.error && <p role="alert">{errorMessage(decide.error)}</p>}
+    </Dialog>
+  );
+}
+
+/** What the user can decide about a task that is not over. */
+export function Decide({ task, branch }: { task: Task; branch: string | undefined }) {
+  const [open, setOpen] = useState<"retry" | "skipped" | "done" | null>(null);
+  const close = () => setOpen(null);
+  const active = isActive(task);
+  const why = active ? "Lodestone works on it. Pause the project and stop it first." : undefined;
+  return (
+    <>
+      <Button
+        disabled={!needsPerson(task)}
+        title={why ?? (needsPerson(task) ? undefined : "It was not tried yet")}
+        onClick={() => setOpen("retry")}
+      >
+        <Icon name="retry" />
+        Retry with feedback
+      </Button>
+      <Button variant="quiet" disabled={active} title={why} onClick={() => setOpen("skipped")}>
+        <Icon name="skip" />
+        Skip
+      </Button>
+      {/* A blocked task has to be ready before it can be anything else. */}
+      <Button variant="quiet" disabled={active || task.status === "blocked"} title={why} onClick={() => setOpen("done")}>
+        <Icon name="check" />
+        Mark done
+      </Button>
+      {open === "retry" && <Retry task={task} onClose={close} />}
+      {(open === "skipped" || open === "done") && <Confirm task={task} as={open} branch={branch} onClose={close} />}
+    </>
+  );
+}

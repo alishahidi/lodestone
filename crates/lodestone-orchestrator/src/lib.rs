@@ -1,6 +1,7 @@
 //! Scheduler and task loop: runs, verifies, retries and commits tasks.
 
 pub mod commands;
+pub mod decide;
 pub mod detect;
 pub mod recover;
 pub mod run;

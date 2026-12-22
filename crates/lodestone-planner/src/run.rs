@@ -302,7 +302,14 @@ impl<R: AgentRunner> Planner<R> {
 
 /// What a task asks for, as text for a prompt.
 pub fn task_text(task: &Task) -> String {
-    format!("{}\n\n{}", task.title, task.description)
+    let text = format!("{}\n\n{}", task.title, task.description);
+    match &task.feedback {
+        None => text,
+        Some(words) => format!(
+            "{text}\n\nAn earlier attempt was not accepted, and its changes are gone. The person who \
+             looked at it says:\n\n{words}"
+        ),
+    }
 }
 
 /// Lines numbered from 1.

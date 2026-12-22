@@ -48,11 +48,14 @@ export function SortableList<T>({
   /** What a screen reader calls the row that moved. */
   getName: (item: T) => string;
   onMove: (from: number, to: number) => void;
-  renderItem: (item: T) => ReactNode;
+  /** One link or button for each row: it has the focus. Give it `describedBy`, which says how to move the row. */
+  renderItem: (item: T, describedBy: string) => ReactNode;
 }) {
   const hintId = useId();
   const list = useRef<HTMLUListElement>(null);
   const taken = useRef<Taken | null>(null);
+  /** The press that ends a drag is no click on the row. */
+  const dropped = useRef(false);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [said, setSaid] = useState("");
 
@@ -81,6 +84,7 @@ export function SortableList<T>({
       const { offsetTop, offsetHeight } = row as HTMLElement;
       return { top: offsetTop, height: offsetHeight };
     });
+    dropped.current = false;
     taken.current = { id, from, pointer: e.clientY - list.current.getBoundingClientRect().top, rows };
   };
 
@@ -92,6 +96,7 @@ export function SortableList<T>({
     const offset = e.clientY - list.current.getBoundingClientRect().top - start.pointer;
     if (!drag && Math.abs(offset) < SLOP) return;
     if (!drag) e.currentTarget.setPointerCapture(e.pointerId);
+    dropped.current = true;
     const middle = own.top + own.height / 2 + offset;
     const others = start.rows.filter((_, i) => i !== start.from);
     const to = others.filter((row) => row.top + row.height / 2 < middle).length;
@@ -118,9 +123,6 @@ export function SortableList<T>({
           return (
             <li
               key={id}
-              tabIndex={0}
-              aria-describedby={hintId}
-              aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
               title={hint}
               className={cn("min-w-0 cursor-grab select-none", drag?.id === id && "relative z-10 cursor-grabbing [&>*]:border-fg3")}
               // Rows slide aside only during a drag. After it they are in their new places at once.
@@ -130,8 +132,15 @@ export function SortableList<T>({
               onPointerUp={onPointerUp}
               onPointerCancel={cancel}
               onKeyDown={(e) => onKeyDown(e, i)}
+              onClickCapture={(e) => {
+                if (!dropped.current) return;
+                e.preventDefault();
+                e.stopPropagation();
+              }}
+              // The browser's own dragging of links would take over.
+              onDragStart={(e) => e.preventDefault()}
             >
-              {renderItem(item)}
+              {renderItem(item, hintId)}
             </li>
           );
         })}

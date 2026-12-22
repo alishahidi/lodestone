@@ -237,6 +237,20 @@ impl Vcs for NoMerge {
     async fn remove_worktree(&self, root: &Path, path: &Path) -> Result<(), GitError> {
         Git.remove_worktree(root, path).await
     }
+    async fn open_worktree(
+        &self,
+        root: &Path,
+        path: &Path,
+        branch: &PlanBranch,
+    ) -> Result<Option<Worktree>, GitError> {
+        Git.open_worktree(root, path, branch).await
+    }
+    async fn peek(&self, tree: &Worktree) -> Result<String, GitError> {
+        Git.peek(tree).await
+    }
+    async fn show(&self, root: &Path, commit: &str) -> Result<String, GitError> {
+        Git.show(root, commit).await
+    }
     async fn is_on_a_branch(&self, root: &Path, commit: &str) -> Result<bool, GitError> {
         Git.is_on_a_branch(root, commit).await
     }

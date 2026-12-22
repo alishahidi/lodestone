@@ -88,6 +88,9 @@ impl Check {
 pub struct Report {
     /// The checks.
     pub checks: Vec<Check>,
+    /// What the reviewer said about each acceptance criterion. Empty when there was no review.
+    #[serde(default)]
+    pub criteria: Vec<CriterionReview>,
 }
 
 impl Report {
@@ -140,6 +143,7 @@ pub struct ReviewAnswer {
 
 /// Whether one criterion is met.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct CriterionReview {
@@ -183,6 +187,7 @@ mod tests {
         let checks = checks.iter().map(|(k, s)| Check::new(*k, *s, "Why."));
         Report {
             checks: checks.collect(),
+            criteria: vec![],
         }
     }
 

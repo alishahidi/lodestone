@@ -1,8 +1,9 @@
 //! [`Vcs`] with the `git` program.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::command::{failed, git, try_git, GitError};
+use crate::command::{failed, git, git_with_index, try_git, GitError};
 use crate::{Change, ChangeKind, Merged, PlanBranch, Vcs, Worktree};
 
 /// The mode git gives a repository inside a repository.
@@ -27,6 +28,18 @@ const CLEAN: [&str; 6] = [
     "--exclude=node_modules",
     "--exclude=__pycache__",
 ];
+
+/// How every patch is written: whole, and without the person's own tools and colours.
+const PATCH: [&str; 5] = [
+    "--patch",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--no-color",
+    "--no-renames",
+];
+
+/// Gives each look at a worktree its own index file.
+static LOOKS: AtomicU64 = AtomicU64::new(0);
 
 /// The user's own `git`.
 #[derive(Debug, Clone, Copy, Default)]
@@ -96,17 +109,7 @@ impl Vcs for Git {
     }
 
     async fn diff(&self, tree: &Worktree) -> Result<String, GitError> {
-        let args = [
-            "diff",
-            "--cached",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--no-color",
-            "--no-renames",
-            &tree.base,
-        ];
-        let patch = git(&tree.path, &args).await?.stdout;
-        Ok(String::from_utf8_lossy(&patch).into_owned())
+        Ok(git(&tree.path, &cached(tree)).await?.text())
     }
 
     async fn commit(&self, tree: &Worktree, message: &str) -> Result<String, GitError> {
@@ -142,6 +145,50 @@ impl Vcs for Git {
         }
     }
 
+    async fn open_worktree(
+        &self,
+        root: &Path,
+        path: &Path,
+        branch: &PlanBranch,
+    ) -> Result<Option<Worktree>, GitError> {
+        let known = worktrees(root).await?;
+        if !path.exists() || !known.iter().any(|w| w.is_at(path)) {
+            return Ok(None);
+        }
+        // It has no commit yet while it is being made.
+        let args = ["merge-base", "HEAD", &branch.full_name()];
+        let base = try_git(path, &args, "").await?;
+        Ok(base.ok.then(|| Worktree {
+            path: path.to_owned(),
+            base: base.line(),
+        }))
+    }
+
+    async fn peek(&self, tree: &Worktree) -> Result<String, GitError> {
+        let place = git(&tree.path, &["rev-parse", "--git-path", "index"]).await?;
+        let index = tree.path.join(place.line());
+        let look = LOOKS.fetch_add(1, Ordering::Relaxed);
+        let copy = index.with_file_name(format!("index.look-{}-{look}", std::process::id()));
+        // A copy knows which files did not change, so git reads only the others.
+        std::fs::copy(&index, &copy)?;
+        let patch = async {
+            git_with_index(&tree.path, &ADD, &copy).await?;
+            git_with_index(&tree.path, &cached(tree), &copy).await
+        };
+        let patch = patch.await;
+        if let Err(e) = std::fs::remove_file(&copy) {
+            tracing::warn!(error = %e, "a copy of an index was not removed");
+        }
+        Ok(patch?.text())
+    }
+
+    async fn show(&self, root: &Path, commit: &str) -> Result<String, GitError> {
+        let mut args = vec!["diff-tree", "--root", "--no-commit-id"];
+        args.extend(PATCH);
+        args.push(commit);
+        Ok(git(root, &args).await?.text())
+    }
+
     async fn is_on_a_branch(&self, root: &Path, commit: &str) -> Result<bool, GitError> {
         if commit_at(root, commit).await?.is_none() {
             // Also when there is no repository any more, and then nobody can tell.
@@ -170,6 +217,14 @@ impl Vcs for Git {
         git(root, &["worktree", "remove", "--force", "--force", &known]).await?;
         Ok(())
     }
+}
+
+/// Compares the index with the base.
+fn cached(tree: &Worktree) -> Vec<&str> {
+    let mut args = vec!["diff", "--cached"];
+    args.extend(PATCH);
+    args.push(&tree.base);
+    args
 }
 
 /// Puts the worktree's commit on top of `tip`.

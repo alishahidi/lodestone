@@ -9,3 +9,6 @@ export const isOver = ({ status }: Task) => status === "done" || status === "ski
 /** It goes on only when the user tries it again. */
 export const needsPerson = ({ status }: Task) =>
   status === "needs_human" || status === "failed" || status === "blocked";
+
+/** Where a task is shown: its drawer, over the board. */
+export const taskPath = ({ id, project_id }: Pick<Task, "id" | "project_id">) => `/p/${project_id}/board?task=${id}`;

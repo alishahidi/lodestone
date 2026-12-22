@@ -97,6 +97,24 @@ for (const { suffix, theme, width, height } of looks) {
     await shot(page, "ProjectBoard-empty");
   });
 
+  test(`task drawer${suffix}`, async ({ page }) => {
+    await open(page, "/p/pr0004/board?task=task-32");
+    const drawer = page.getByRole("dialog");
+    await expect(drawer.getByRole("log")).toContainText("One test fails");
+    await shot(page, "Drawer");
+    for (const [tab, name] of [["Diff", "DrawerDiff"], ["Verifier", "DrawerVerifier"], ["History", "DrawerHistory"]] as const) {
+      await drawer.getByRole("tab", { name: tab }).click();
+      await shot(page, name);
+    }
+    await open(page, "/p/pr0004/board?task=task-44");
+    await page.getByRole("dialog").getByRole("button", { name: /Retry with feedback/ }).click();
+    await shot(page, "Drawer-retry");
+    await page.keyboard.press("Escape");
+    await page.getByRole("dialog").getByRole("button", { name: /Mark done/ }).click();
+    await expect(page.getByText(/there is no commit/)).toBeVisible();
+    await shot(page, "Drawer-done");
+  });
+
   test(`plan screens${suffix}`, async ({ page }) => {
     const box = page.getByRole("textbox", { name: /What do you want to build/ });
     await open(page, "/p/pr0004/plan");

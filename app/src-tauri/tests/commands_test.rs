@@ -795,6 +795,25 @@ esac"#,
     let folder = Path::new(&p.root_path);
     let text = git(folder, &["show", "lodestone/tasks:invoice.py"]);
     assert!(text.ends_with("# changed"));
+
+    // Its drawer: what ran, what was found, the log and the change.
+    let detail = task::task_detail(t.state(), made.id.clone()).await.unwrap();
+    assert_eq!(
+        (detail.branch.as_str(), detail.max_attempts),
+        ("lodestone/tasks", 2)
+    );
+    assert_eq!(detail.runs.len(), 2, "the work and the review");
+    let report = detail.runs.iter().find_map(|r| r.report.as_ref()).unwrap();
+    assert!(report.criteria.iter().all(|c| c.met) && report.criteria.len() == 4);
+    let diff = task::task_diff(t.state(), made.id.clone()).await.unwrap();
+    assert!(diff.unwrap().patch.contains("+# changed"));
+    let log = task::run_log(t.state(), detail.runs[0].id.clone(), None).await;
+    let log = log.unwrap();
+    let rest = task::run_log(t.state(), detail.runs[0].id.clone(), Some(log.next as i64)).await;
+    assert!(rest.unwrap().lines.is_empty());
+    let missing = task::run_log(t.state(), "none".into(), None).await;
+    assert_eq!(missing.unwrap_err().code, "not_found");
+
     let mut activities = Vec::new();
     while let Some(event) = heard.recv().await {
         if let WorkEvent::Progress { progress, .. } = event {

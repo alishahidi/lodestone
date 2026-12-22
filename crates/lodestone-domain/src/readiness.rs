@@ -193,6 +193,7 @@ pub(crate) mod tests {
             order,
             commit_sha: None,
             status_reason: None,
+            feedback: None,
             created_at: 0,
             updated_at: 0,
         }

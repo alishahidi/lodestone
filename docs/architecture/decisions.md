@@ -350,3 +350,15 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
   must be entered and left.
 - **Tasks that change places share the places they have together.** So a task that started meanwhile, and is not on the
   list any more, keeps its own.
+
+## D37. What a person looks at and decides (phase 6-8)
+- **The diff of a task that runs** is made with a copy of the index. So looking never changes what the verifier sees, and
+  never meets git's lock.
+- **The log is read from its file**, from the place the last page ended. No event for each line: a log that nobody looks at
+  costs nothing. A long one is read from half a megabyte before its end.
+- **The person's words are part of the task in the prompt**, not a new place in the template. So a project's own templates
+  get them too. They stay until the next "Try again".
+- **"Mark done" takes the work as it is in the folder**, also what the person changed there by hand. It goes the same way as
+  a checked commit: only to the plan's branch, and never over a conflict.
+- **Decisions and tasks share one lock for the repository.** Before, each start of a project had its own.
+- **A decision starts nothing in a paused project.** It only takes away "BIL-49 needs you" when that is not true any more.

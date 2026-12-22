@@ -28,6 +28,8 @@ import type {
   Event,
   HealthReport,
   JobSize,
+  LogKind,
+  LogPage,
   PlanDocument,
   PlanDocumentVersion,
   PlanDraft,
@@ -37,7 +39,10 @@ import type {
   ProjectStatus,
   ProjectSummary,
   Question,
+  Report,
   Roadmap,
+  Run,
+  RunKind,
   RunnerEvent,
   Task,
   TaskStatus,
@@ -787,11 +792,12 @@ function startProject(db: Db, projectId: string): Project {
   if (!project.trusted_at) {
     throw err("not_trusted", "Lodestone needs your trust in this project before it runs anything of it.");
   }
-  if (!(db.approved.get(projectId) ?? []).some((m) => m.tasks.some((t) => !isOver(t)))) {
+  if (boardOf(db, projectId).tasks.every(isOver)) {
     throw err("invalid", "This project has no task left to do.");
   }
   Object.assign(project, { status: "running", status_reason: null });
-  if (!db.working.has(projectId)) void workOn(db, projectId);
+  // What a project has from the start only shows screens: nobody works on it.
+  if (db.approved.has(projectId) && !db.working.has(projectId)) void workOn(db, projectId);
   return project;
 }
 
@@ -801,10 +807,144 @@ function pauseProject(db: Db, projectId: string): Project {
   return project;
 }
 
-function retryTask(db: Db, taskId: string): Task {
-  const task = [...db.approved.values()].flat().flatMap((m) => m.tasks).find((t) => t.id === taskId);
+function findTask(db: Db, taskId: unknown): Task {
+  const task = db.projects.flatMap(({ project }) => boardOf(db, project.id).tasks).find((t) => t.id === taskId);
   if (!task) throw err("not_found", "That task no longer exists.");
-  return Object.assign(task, { status: "ready", status_reason: null, attempts: 0 });
+  return task;
+}
+
+function retryTask(db: Db, taskId: string, feedback: string): Task {
+  const words = feedback.trim() || null;
+  const status_reason = words && `You said: ${words}`;
+  return Object.assign(findTask(db, taskId), { status: "ready", status_reason, feedback: words, attempts: 0, updated_at: now() });
+}
+
+/** What the user decides about a task: it is left out, or done as it is. */
+function decideTask(db: Db, taskId: unknown, status: "skipped" | "done"): Task {
+  const task = findTask(db, taskId);
+  if (task.status === "in_progress" || task.status === "verifying") {
+    throw err("invalid", `${task.key} is being worked on. Stop it first.`);
+  }
+  const commit_sha = status === "done" && patchOf(task) ? "93d0c1e27ab4" : null;
+  const status_reason = status === "done" ? "You marked it as done." : null;
+  Object.assign(task, { status, commit_sha, status_reason, updated_at: now() });
+  const row = findProject(db, task.project_id);
+  row.tasks_done += 1;
+  const { tasks } = boardOf(db, task.project_id);
+  const waits = (t: Task) => tasks.some((other) => t.depends_on.includes(other.id) && !isOver(other));
+  tasks.filter((t) => t.status === "todo" && t.depends_on.length > 0 && !waits(t)).forEach((t) => (t.status = "ready"));
+  if (row.project.status === "paused") row.project.status_reason = null;
+  return task;
+}
+
+const mockPatch = `diff --git a/src/main/java/acme/IdempotencyFilter.java b/src/main/java/acme/IdempotencyFilter.java
+index 3c1f2aa..91be04d 100644
+--- a/src/main/java/acme/IdempotencyFilter.java
++++ b/src/main/java/acme/IdempotencyFilter.java
+@@ -41,4 +41,11 @@ doFilterInternal(
+ String key = request.getHeader("Idempotency-Key");
++if (key != null) {
++  var stored = store.find(key, hash(request));
++  if (stored.isPresent()) {
++    stored.get().writeTo(response);
++    return;
++  }
++}
+ chain.doFilter(request, response);
+diff --git a/src/main/java/acme/IdempotencyStore.java b/src/main/java/acme/IdempotencyStore.java
+new file mode 100644
+--- /dev/null
++++ b/src/main/java/acme/IdempotencyStore.java
+@@ -0,0 +1 @@
++public record StoredResponse(int status, byte[] body) {}
+`;
+
+/** The change of a task that somebody worked on. */
+function patchOf(task: Task): string | null {
+  if (task.status_reason?.startsWith("Nothing was changed")) return "";
+  const worked = task.commit_sha || ["in_progress", "verifying", "needs_human", "failed"].includes(task.status);
+  return worked ? mockPatch : null;
+}
+
+function reportOf(task: Task, passed: boolean): Report {
+  const criteria = task.acceptance_criteria.map((_, i) => {
+    const met = passed || i < 2;
+    return { number: i + 1, met, reason: met ? "IdempotencyTest covers it." : "No test and no code for it." };
+  });
+  const met = criteria.filter((c) => c.met).length;
+  const output = "IdempotencyTest > replays the first response PASSED\nIdempotencyTest > expires after 24 hours FAILED";
+  return {
+    checks: [
+      { kind: "scope", status: "passed", detail: "2 files, all inside its paths" },
+      { kind: "build", status: "passed", detail: "./gradlew build, 21 s" },
+      passed
+        ? { kind: "test", status: "passed", detail: "./gradlew test, 34 s" }
+        : { kind: "test", status: "failed", detail: "./gradlew test ended with code 1 after 21.4 s.", output },
+      { kind: "review", status: passed ? "passed" : "failed", detail: `${met} of ${criteria.length} criteria met` },
+    ],
+    criteria,
+  };
+}
+
+/** The runs a task in this state has had: for each attempt the work, and the review of it. */
+function runsOf(task: Task): Run[] {
+  const active = task.status === "in_progress" || task.status === "verifying";
+  const count = task.attempts + (active ? 1 : 0);
+  return Array.from({ length: count }, (_, i): Run[] => {
+    const started_at = task.updated_at - (count - 1 - i) * 9 * 60_000;
+    const last = i === count - 1;
+    const run = (kind: RunKind, from: number, change: Partial<Run>): Run => ({
+      id: `${task.id}-${i + 1}-${kind}`,
+      project_id: task.project_id,
+      task_id: task.id,
+      kind,
+      model: "sonnet",
+      started_at: from,
+      ended_at: from + 4 * 60_000,
+      exit_status: "success",
+      usage: { input_tokens: 21_000, output_tokens: 9_400, cache_read_tokens: 510_000, cache_write_tokens: 61_000, cost_usd: null },
+      created_at: from,
+      updated_at: from,
+      ...change,
+    });
+    if (last && active) return [run("execute", started_at, { ended_at: null, exit_status: "running" })];
+    const report = reportOf(task, last && task.status === "done");
+    return [run("execute", started_at, { report }), run("verify", started_at + 5 * 60_000, { model: "haiku" })];
+  }).flat();
+}
+
+/** [kind, tool, text] */
+const mockLog: [LogKind, string | null, string][] = [
+  ["said", null, "The key table exists. Next I return the stored response when a key repeats."],
+  ["tool", "Read", "IdempotencyFilter.java"],
+  ["output", null, "package acme;"],
+  ["tool", "Edit", "IdempotencyFilter.java"],
+  ["tool", "Write", "IdempotencyStore.java"],
+  ["tool", "Bash", "./gradlew compileJava"],
+  ["output", null, "BUILD SUCCESSFUL in 6s"],
+  ["tool", "Bash", "./gradlew test --tests IdempotencyTest"],
+  ["error", null, "IdempotencyTest > expires after 24 hours FAILED"],
+  ["said", null, "One test fails: old keys are still found. I look at the time they are stored with."],
+  ["tool", "Grep", "created_at"],
+  ["tool", "Edit", "IdempotencyStore.java"],
+];
+
+/** What a run wrote since line `from`. One that runs says something new each time. */
+function logOf(db: Db, runId: string, from: number | null): LogPage {
+  const task = findTask(db, runId.split("-").slice(0, -2).join("-"));
+  const run = runsOf(task).find((r) => r.id === runId);
+  if (!run) throw err("not_found", "That run no longer exists.");
+  const review = run.kind === "verify";
+  const length = review ? 1 : run.exit_status === "running" ? Math.min(mockLog.length, (from ?? 8) + 1) : mockLog.length;
+  const lines = mockLog.slice(0, length).map(([kind, tool, text], i) => ({
+    at: new Date(run.started_at + i * 20_000).toISOString(),
+    kind,
+    tool,
+    call: String(kind === "tool" ? i : i - 1),
+    nested: false,
+    text: review ? "I compare the change with each criterion." : text,
+  }));
+  return { lines: lines.slice(from ?? 0), next: length, cut: false, more: false };
 }
 
 /** Drafts, approves and starts the one task of a small request. */
@@ -988,7 +1128,22 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "task_reorder":
       return reorderTasks(db, String(a.projectId), a.taskIds as string[]);
     case "task_retry":
-      return retryTask(db, String(a.taskId));
+      return retryTask(db, String(a.taskId), String(a.feedback ?? ""));
+    case "task_skip":
+      return decideTask(db, a.taskId, "skipped");
+    case "task_accept":
+      return decideTask(db, a.taskId, "done");
+    case "task_detail": {
+      const task = findTask(db, a.taskId);
+      const branch = boardOf(db, task.project_id).milestones.find((m) => m.id === task.milestone_id)?.branch;
+      return { task, runs: runsOf(task), branch: branch ?? "lodestone/tasks", max_attempts: 2 };
+    }
+    case "task_diff": {
+      const patch = patchOf(findTask(db, a.taskId));
+      return patch === null ? null : { patch, cut: false };
+    }
+    case "run_log":
+      return logOf(db, String(a.runId), a.from as number | null);
 
     case "activity_list": {
       const limit = Number(a.limit ?? 50);

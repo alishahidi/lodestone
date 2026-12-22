@@ -2,7 +2,7 @@ import { useMutation, useMutationState, useQueries, useQuery, useQueryClient, ty
 import { homeDir } from "@tauri-apps/api/path";
 import { useEffect } from "react";
 import { toast } from "sonner";
-import { commands, type Board, type CreateProjectInput, type DocumentKind, type JobSize, type PlanDraft, type Project, type ProjectSettings, type ProjectSummary, type Theme } from "@/bindings";
+import { commands, type Board, type CreateProjectInput, type LogPage, type DocumentKind, type JobSize, type PlanDraft, type Project, type ProjectSettings, type ProjectSummary, type Theme } from "@/bindings";
 import { errorMessage, isAppError } from "@/lib/errors";
 import { editKey, listenForProgress, usePlanning } from "@/stores/planning";
 import { followWork } from "@/stores/tasks";
@@ -481,6 +481,7 @@ function refreshWork(qc: QueryClient, projectId: string) {
   qc.invalidateQueries({ queryKey: qk.project(projectId) });
   qc.invalidateQueries({ queryKey: qk.planApproved(projectId) });
   qc.invalidateQueries({ queryKey: qk.board(projectId) });
+  qc.invalidateQueries({ queryKey: qk.tasks });
   qc.invalidateQueries({ queryKey: qk.activity(projectId) });
   qc.invalidateQueries({ queryKey: qk.allProjects });
 }
@@ -519,9 +520,57 @@ export function useStopProject(projectId: string) {
 
 /** Tries a task again that needed a person, and goes on with its project. */
 export function useRetryTask(projectId: string) {
-  return useWork(projectId, async (taskId: string) => {
-    await commands.taskRetry(taskId);
+  return useWork(projectId, async ({ taskId, feedback = "" }: { taskId: string; feedback?: string }) => {
+    await commands.taskRetry(taskId, feedback);
     return commands.projectStart(projectId);
+  });
+}
+
+/** Leaves a task out, or takes it as done. */
+export function useDecideTask(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ taskId, as }: { taskId: string; as: "skipped" | "done" }) =>
+      as === "done" ? commands.taskAccept(taskId) : commands.taskSkip(taskId),
+    onSettled: () => refreshWork(qc, projectId),
+  });
+}
+
+/** A task with its runs. */
+export function useTask(taskId: string) {
+  return useQuery({ queryKey: qk.task(taskId), queryFn: () => commands.taskDetail(taskId) });
+}
+
+/** What a task changed. While somebody works on it, it is read again and again. */
+export function useTaskDiff(taskId: string, live: boolean) {
+  return useQuery({
+    queryKey: qk.taskDiff(taskId),
+    queryFn: () => commands.taskDiff(taskId),
+    refetchInterval: live ? 3000 : false,
+  });
+}
+
+/** Lines of a log that are kept: enough to read back, and few enough for a long night. */
+const MAX_LOG = 5000;
+
+/** The log of a run. While it runs, only what is new is read each time. */
+export function useRunLog(taskId: string, runId: string, live: boolean) {
+  const qc = useQueryClient();
+  const queryKey = qk.runLog(taskId, runId);
+  return useQuery({
+    queryKey,
+    queryFn: async (): Promise<LogPage> => {
+      const before = qc.getQueryData<LogPage>(queryKey);
+      let page = await commands.runLog(runId, before?.next ?? null);
+      const lines = [...(before?.lines ?? []), ...page.lines];
+      const cut = (before?.cut ?? false) || page.cut;
+      while (page.more) {
+        page = await commands.runLog(runId, page.next);
+        lines.push(...page.lines);
+      }
+      return { ...page, lines: lines.slice(-MAX_LOG), cut: cut || lines.length > MAX_LOG };
+    },
+    refetchInterval: live ? 1000 : false,
   });
 }
 

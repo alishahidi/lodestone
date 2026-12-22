@@ -159,6 +159,8 @@ pub struct Task {
     pub commit_sha: Option<String>,
     /// Why the task needs a person, when `needs_human` or `failed`.
     pub status_reason: Option<String>,
+    /// What the person said when they asked for another try.
+    pub feedback: Option<String>,
     /// Creation time.
     pub created_at: Timestamp,
     /// Last update time.

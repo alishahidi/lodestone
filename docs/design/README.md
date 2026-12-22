@@ -145,6 +145,13 @@ Screens of phase 5:
   - A running card has its step, the time and what Claude Code does now, instead of a bar with "4/6": nobody knows how
     many steps a task has.
   - With the keyboard, Alt and an arrow key move a task. Failed, Blocked and Skipped open into columns with "Hide".
+- **Drawer:**
+  - It shows the task's description, and why it needs a person, above the criteria.
+  - A criterion is met, not met, or not looked at yet: nobody knows before the review.
+  - The log says which files were changed, without "+18 -4": Claude Code does not report that. It has no "4 of 6 done".
+  - "Retry with feedback" is there only for a task that needs a person. A task that runs must be stopped first.
+  - "Context packet" comes in phase 7, checkpoints in phase 10. "Edit", "Revert commit", and "Stage" and "Revert" for one
+    file are left out: a task is one commit, whole or not at all.
 - **"Pause project"** in the header becomes "Resume project". "Pause all" comes later.
 - **Trust:** the design has no question about trust. Ours is a dialog before a project's first task.
 - **Overview:** "Attach" stays disabled: a request is text only so far. While a request is being planned, the line under
