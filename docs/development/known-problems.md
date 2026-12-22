@@ -35,6 +35,7 @@ Surprises that cost time once. Add one when it happens; remove it when it is gon
   does: click the button in unit tests, and test Enter with Playwright.
 - Claude Code runs the hooks and the `apiKeyHelper` of a project's `.claude/settings.json` also with `-p` in plan mode,
   without asking for trust. `disableAllHooks` does not stop `apiKeyHelper`. Only `--setting-sources ""` stops both.
+- Claude Code in plan mode writes a file to `~/.claude/plans` in each run, outside the project (6-0).
 - TanStack Query: a callback given to `mutate()` is skipped when its component is gone or `mutate()` is called again.
   What must always happen belongs in `useMutation`; `mutateAsync()` reports every call.
 - `ulid` 3 uses `Ulid::generate()`.
