@@ -14,7 +14,7 @@ vi.mock("@/bindings", () => ({ commands: mocks, events: {} }));
 const milestone = (id: string, title: string, order: number): Milestone => ({
   id, title, order, project_id: "p1", goal: "", branch: "lodestone/x-7k2q", status: "todo", created_at: 0, updated_at: 0,
 });
-const board = (...tasks: Task[]) => ({ milestones: [milestone("m1", "Rates", 0), milestone("m2", "Reports", 1)], tasks });
+const board = (...tasks: Task[]) => ({ milestones: [milestone("m1", "Rates", 0), milestone("m2", "Reports", 1)], tasks, over_estimate: ["t2"] });
 const show = () => renderWithProviders(<Board project={aProject("p1", "w1", "billing-api")} />);
 const column = (name: string) => screen.findByRole("region", { name });
 const keysIn = (el: HTMLElement) => within(el).queryAllByText(/^BIL-\d+$/).map((k) => k.textContent);
@@ -42,6 +42,8 @@ describe("Project board", () => {
     expect(await column("Done")).toHaveTextContent("e41f0a9, 1 attempt");
     expect(await column("In progress")).toHaveTextContent("BIL-2");
     expect(await column("In progress")).toHaveTextContent("attempt 2");
+    expect(screen.getAllByText("Far over its estimate")).toHaveLength(1);
+    expect(await column("In progress")).toHaveTextContent("Far over its estimate");
     expect(await column("Needs human")).toHaveTextContent("Waiting 2 h");
     expect(keysIn(await column("Verifying"))).toEqual(["BIL-4"]);
     expect(keysIn(await column("Ready"))).toEqual(["BIL-5"]);
@@ -93,7 +95,7 @@ describe("Project board", () => {
   });
 
   it("says what to do when there is no task, and why it cannot load", async () => {
-    mocks.taskBoard.mockResolvedValue({ milestones: [], tasks: [] });
+    mocks.taskBoard.mockResolvedValue({ over_estimate: [], milestones: [], tasks: [] });
     const { unmount } = show();
     expect(await screen.findByRole("link", { name: "Describe a change" })).toHaveAttribute("href", "/p/p1");
     unmount();

@@ -1,8 +1,10 @@
 //! Commands for working on tasks, and for the trust in a project that this needs.
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::time::Duration;
 
+use lodestone_budget::is_over_estimate;
 use lodestone_domain::packet::Packet;
 use lodestone_domain::{Milestone, Project, Run, Task, TaskStatus};
 use lodestone_git::Git;
@@ -178,6 +180,10 @@ pub struct TaskDetail {
     pub branch: String,
     /// How often Lodestone tries it before a person is needed.
     pub max_attempts: u32,
+    /// Tokens of all its runs, as budgets count them.
+    pub tokens: i64,
+    /// Whether that is far more than planned.
+    pub over_estimate: bool,
 }
 
 /// One task, for its drawer.
@@ -187,8 +193,13 @@ pub async fn task_detail(state: State<'_, AppState>, task_id: String) -> AppResu
     let project = state.store.get_project(&task.project_id).await?;
     let mut runs = state.store.list_task_runs(&task_id).await?;
     runs.reverse();
+    let used = state.store.tokens_by_task(&project.id).await?;
+    let own = used.iter().find(|(id, _)| *id == task_id);
+    let tokens = own.map_or(0, |(_, tokens)| *tokens);
     Ok(TaskDetail {
         runs,
+        tokens,
+        over_estimate: is_over_estimate(tokens, task.token_estimate),
         branch: state.store.branch_for_task(&task).await?,
         max_attempts: project.settings.max_attempts,
         task,
@@ -256,6 +267,8 @@ pub struct WorkItem {
     pub project: String,
     /// Its newest run.
     pub run: Option<Run>,
+    /// Whether it used far more than planned.
+    pub over_estimate: bool,
 }
 
 /// What happens in a workspace.
@@ -311,9 +324,20 @@ pub async fn work_now(state: State<'_, AppState>, workspace_id: String) -> AppRe
 
 async fn with_runs(store: &Store, tasks: Vec<(String, Task)>) -> AppResult<Vec<WorkItem>> {
     let mut items = Vec::with_capacity(tasks.len());
+    let mut used: HashMap<String, HashMap<String, i64>> = HashMap::new();
     for (project, task) in tasks {
         let run = store.list_task_runs(&task.id).await?.into_iter().next();
-        items.push(WorkItem { task, project, run });
+        if !used.contains_key(&task.project_id) {
+            let by_task = store.tokens_by_task(&task.project_id).await?;
+            used.insert(task.project_id.clone(), by_task.into_iter().collect());
+        }
+        let own = used.get(&task.project_id).and_then(|u| u.get(&task.id));
+        items.push(WorkItem {
+            over_estimate: is_over_estimate(own.copied().unwrap_or(0), task.token_estimate),
+            task,
+            project,
+            run,
+        });
     }
     Ok(items)
 }
@@ -325,15 +349,26 @@ pub struct Board {
     pub milestones: Vec<Milestone>,
     /// The tasks, by milestone and then by their place in it.
     pub tasks: Vec<Task>,
+    /// The ids of those that used far more than planned.
+    pub over_estimate: Vec<String>,
 }
 
 /// The project's board as it is now.
 #[tauri::command]
 pub async fn task_board(state: State<'_, AppState>, project_id: String) -> AppResult<Board> {
     state.store.get_project(&project_id).await?;
+    let tasks = state.store.list_tasks(&project_id).await?;
+    let mut over_estimate = Vec::new();
+    for (id, tokens) in state.store.tokens_by_task(&project_id).await? {
+        let task = tasks.iter().find(|t| t.id == id);
+        if task.is_some_and(|t| is_over_estimate(tokens, t.token_estimate)) {
+            over_estimate.push(id);
+        }
+    }
     Ok(Board {
         milestones: state.store.list_milestones(&project_id).await?,
-        tasks: state.store.list_tasks(&project_id).await?,
+        tasks,
+        over_estimate,
     })
 }
 

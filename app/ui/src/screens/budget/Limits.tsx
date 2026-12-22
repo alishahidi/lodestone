@@ -23,7 +23,7 @@ export interface NamedLimit {
   label: string;
   /** What the dialog says about it. */
   about: string;
-  /** A few words after the percentage. */
+  /** A few words under its name. */
   note?: string;
 }
 
@@ -36,17 +36,19 @@ export function LimitList({ limits, rules }: { limits: NamedLimit[]; rules: Budg
       <ul>
         {limits.map(({ row, label, note }) => (
           <li key={label} className="li min-h-12 gap-4!">
-            <span className="w-44 shrink-0 truncate max-[1100px]:w-36" title={label}>
-              {label}
+            <span className="w-44 shrink-0 max-[1100px]:w-36">
+              <span className="block truncate" title={label}>
+                {label}
+              </span>
+              {note && <span className="block text-xs text-fg2">{note}</span>}
             </span>
-            <span className="min-w-0 flex-1">
+            <span className="min-w-10 flex-1">
               {row.limit && <Gauge value={row.limit.percent} marks={rules} label={`${label}, budget used`} />}
             </span>
             <LimitNumbers row={row} className="w-34 shrink-0 text-right" />
             <span className={cn("w-10 shrink-0 text-right", !row.limit && "text-fg3")}>
               {row.limit && `${row.limit.percent}%`}
             </span>
-            {note !== undefined && <span className="w-28 shrink-0 text-xs text-fg2">{note}</span>}
             <Button
               variant="quiet"
               iconOnly

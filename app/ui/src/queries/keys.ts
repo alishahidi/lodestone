@@ -26,6 +26,8 @@ export const qk = {
   budget: ["budget"] as const,
   budgetToday: ["budget", "today"] as const,
   budgetWorkspace: (workspaceId: string) => ["budget", "workspace", workspaceId] as const,
+  budgetProject: (projectId: string) => ["budget", "project", projectId] as const,
+  budgetCheck: (projectId: string, estimates: number[]) => ["budget", "check", projectId, estimates] as const,
   trust: (projectId: string) => ["trust", projectId] as const,
   work: (projectId: string) => ["work", projectId] as const,
   planVersions: (projectId: string, kind: string) => ["plan-documents", projectId, kind] as const,

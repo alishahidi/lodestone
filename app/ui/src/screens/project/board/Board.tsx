@@ -32,12 +32,13 @@ const [WIDE, NARROW, GAP] = [160, 40, 12];
 /** How many finished tasks show before the user asks for all. */
 const SHOWN_DONE = 5;
 
-function Cards({ tasks }: { tasks: Task[] }) {
+/** `over` has the ids of tasks that used far more than planned. */
+function Cards({ tasks, over = [] }: { tasks: Task[]; over?: string[] }) {
   return (
     <ul className="flex min-w-0 flex-col gap-2">
       {tasks.map((task) => (
         <li key={task.id} className="min-w-0">
-          <TaskCard task={task} />
+          <TaskCard task={task} overEstimate={over.includes(task.id)} />
         </li>
       ))}
     </ul>
@@ -135,7 +136,7 @@ function Columns({ board }: { board: BoardData }) {
               {tasks.length === 0 && quiet(empty)}
               {status === "todo" && <TodoCards board={board} tasks={tasks} />}
               {status === "done" && <DoneCards tasks={tasks} />}
-              {status !== "todo" && status !== "done" && <Cards tasks={tasks} />}
+              {status !== "todo" && status !== "done" && <Cards tasks={tasks} over={board.over_estimate} />}
             </Column>
           );
         })}
@@ -147,7 +148,7 @@ function Columns({ board }: { board: BoardData }) {
           return (
             <Column key={status} status={status} title={title} count={tasks.length}>
               {tasks.length === 0 && quiet(empty)}
-              <Cards tasks={tasks} />
+              <Cards tasks={tasks} over={board.over_estimate} />
               <Button variant="quiet" autoFocus onClick={() => {
                 setOpen(open.filter((s) => s !== status));
                 setClosed(status);

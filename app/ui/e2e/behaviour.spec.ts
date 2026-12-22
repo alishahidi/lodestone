@@ -25,6 +25,16 @@ test("the smallest window shows the whole frame", async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(0);
 });
 
+test("limits keep their gauges and stay in their column in a small window", async ({ page }) => {
+  for (const route of ["/p/pr0004/budget", "/w/ws0001/budget"]) {
+    await open(page, route, { width: 1024, height: 700 });
+    const rows = page.getByRole("region", { name: /^Limits/ }).getByRole("listitem");
+    await expect(rows.first()).toBeVisible();
+    for (const row of await rows.all()) expect(await row.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    expect((await rows.first().getByRole("meter").boundingBox())?.width).toBeGreaterThanOrEqual(40);
+  }
+});
+
 test("a dialog scrolls when the window is shorter than it", async ({ page }) => {
   await open(page, "/w/ws0001", { width: 640, height: 410 }); // 1280x820 at 200% zoom
   await page.getByRole("button", { name: "Add project" }).click();

@@ -1,4 +1,4 @@
-import type { HealthReport, Project, ProjectStatus, ProjectSummary, Run, Task, Workspace, WorkspaceBudget } from "@/bindings";
+import type { HealthReport, Level, LimitRow, Project, ProjectBudget, ProjectStatus, ProjectSummary, Run, Task, Workspace, WorkspaceBudget } from "@/bindings";
 
 /** A workspace with only the fields a test cares about. */
 export function aWorkspace(id: string, name: string): Workspace {
@@ -113,5 +113,20 @@ export function aBudget(change: Partial<WorkspaceBudget> = {}): WorkspaceBudget 
     by_project: { series: [{ name: "billing-api", rest: false }], days: [day(21, [0]), day(22, [100_000])] },
     rules: { warn_pct: 70, pause_pct: 90, stop_pct: 100, step_down: true },
     ...change,
+  };
+}
+
+/** The budget of project `p1`: only its own limit is set, and `percent` of it is used. */
+export function aProjectBudget(percent: number, level: Level): ProjectBudget {
+  const [daily, workspace, project] = aBudget().limits as [LimitRow, LimitRow, LimitRow];
+  const limit = { scope: "project" as const, used: percent * 1000, limit: 100_000, percent, level };
+  return {
+    limits: [daily, workspace, { ...project, name: null, used: limit.used, limit }, { scope: "task", scope_id: "p1", used: 0 }],
+    by_model: aBudget().by_model,
+    expensive: [
+      { id: "t1", key: "BIL-1", title: "Task 1", tokens: 90_000, over_estimate: true },
+      { id: "t2", key: "BIL-2", title: "Task 2", tokens: 10_000, over_estimate: false },
+    ],
+    rules: aBudget().rules,
   };
 }

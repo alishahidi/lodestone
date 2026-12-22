@@ -36,7 +36,7 @@ const show = (ui: ReactElement, route = "/", path = "/") =>
       <MemoryRouter initialEntries={[route]}><Routes><Route path={path} element={ui} /></Routes></MemoryRouter>
     </QueryClientProvider>,
   );
-const detail = (task: Task, ...runs: unknown[]) => ({ task, runs, branch: "lodestone/x", max_attempts: 2 });
+const detail = (task: Task, ...runs: unknown[]) => ({ task, runs, branch: "lodestone/x", max_attempts: 2, tokens: 0, over_estimate: false });
 const page = (text: string) => ({ lines: [{ kind: "said", nested: false, text }], next: 10, cut: false, more: false });
 
 beforeEach(() => {
@@ -81,7 +81,7 @@ it("a retry whose start failed can be tried again (the backend takes a task that
 
 it("what the user typed survives one failed refresh of the board", async () => {
   const task = aTask(1, { status: "needs_human" });
-  c.taskBoard!.mockResolvedValue({ milestones: [], tasks: [task] });
+  c.taskBoard!.mockResolvedValue({ over_estimate: [], milestones: [], tasks: [task] });
   c.taskDetail!.mockResolvedValue(detail(task));
   show(<Board project={aProject("p1", "w1", "b")} />, "/?task=t1");
   await userEvent.click(await screen.findByRole("button", { name: /Retry with feedback/ }));
@@ -150,7 +150,7 @@ it("a skipped task does not promise a commit", async () => {
 
 it("two quick moves, the first cannot be saved: the message is true", async () => {
   let saved = ["t1", "t2", "t3"];
-  const get = () => ({ milestones: [], tasks: saved.map((id) => aTask(Number(id[1]), { milestone_id: null })) });
+  const get = () => ({ over_estimate: [], milestones: [], tasks: saved.map((id) => aTask(Number(id[1]), { milestone_id: null })) });
   c.taskBoard!.mockImplementation(async () => get());
   let n = 0;
   c.taskReorder!.mockImplementation(async (_p: string, ids: string[]) => {
@@ -196,14 +196,14 @@ it("rows go back when the dragged one leaves the list", async () => {
 it("reads again what runs, the drawer and the board when the work changes", async () => {
   const task = aTask(1, { status: "ready" });
   c.workNow!.mockResolvedValue({ running: [], plans: [], needs_you: [], commits: [] });
-  c.taskBoard!.mockResolvedValue({ milestones: [], tasks: [task] });
+  c.taskBoard!.mockResolvedValue({ over_estimate: [], milestones: [], tasks: [task] });
   c.taskDetail!.mockResolvedValue(detail(task));
   const Follow = () => (useFollowWork(), <><LiveScreen /><Board project={aProject("p1", "w1", "b")} /></>);
   show(<Follow />, "/w/w1/live?task=t1", "/w/:ws/live");
   await screen.findByRole("dialog");
   await screen.findByText("Nothing runs");
   const working = aTask(1, { status: "in_progress" });
-  c.taskBoard!.mockResolvedValue({ milestones: [], tasks: [working] });
+  c.taskBoard!.mockResolvedValue({ over_estimate: [], milestones: [], tasks: [working] });
   c.taskDetail!.mockResolvedValue(detail(working, aRun("r1", { exit_status: "running", ended_at: null })));
   c.workNow!.mockResolvedValue({ running: [{ task: working, project: "b", run: null }], plans: [], needs_you: [], commits: [] });
   await act(async () => h.listeners.work!({ payload: { project_id: "p1" } }));
@@ -227,7 +227,7 @@ it("reads the tokens, the log and the change of a running task again by itself, 
 
 it("keeps a move that is still waiting to be saved", async () => {
   let saved = ["t1", "t2", "t3"];
-  c.taskBoard!.mockImplementation(async () => ({ milestones: [], tasks: saved.map((id) => aTask(Number(id[1]), { milestone_id: null })) }));
+  c.taskBoard!.mockImplementation(async () => ({ over_estimate: [], milestones: [], tasks: saved.map((id) => aTask(Number(id[1]), { milestone_id: null })) }));
   const waiting: (() => void)[] = [];
   c.taskReorder!.mockImplementation((_p: string, ids: string[]) => new Promise((done) => waiting.push(() => ((saved = ids), done(null)))));
   show(<Board project={aProject("p1", "w1", "b")} />);

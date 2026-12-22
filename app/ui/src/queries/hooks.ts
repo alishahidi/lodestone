@@ -592,6 +592,24 @@ export function useWorkspaceBudget(workspaceId: string) {
   });
 }
 
+/** What a project used, and the limits that apply to it. */
+export function useProjectBudget(projectId: string) {
+  return useQuery({
+    queryKey: qk.budgetProject(projectId),
+    queryFn: () => commands.budgetProject(projectId),
+    refetchInterval: BUDGET_REFRESH,
+  });
+}
+
+/** Whether a plan fits in the limits, from what each of its tasks is expected to use. */
+export function useBudgetCheck(projectId: string, estimates: number[]) {
+  return useQuery({
+    queryKey: qk.budgetCheck(projectId, estimates),
+    queryFn: () => commands.budgetCheck(projectId, estimates),
+    refetchInterval: BUDGET_REFRESH,
+  });
+}
+
 /** Sets a limit, or takes it away without tokens. */
 export function useSetLimit() {
   const qc = useQueryClient();

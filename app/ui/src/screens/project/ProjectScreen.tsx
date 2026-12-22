@@ -11,6 +11,7 @@ import { Tabs } from "@/components/Tabs";
 import { errorMessage } from "@/lib/errors";
 import { shortPath } from "@/lib/path";
 import { useDeleteProject, useHealth, useHomeDir, usePauseProject, useProject, useStartProject } from "@/queries/hooks";
+import { Budget } from "./Budget";
 import { Board } from "./board/Board";
 import { EditProjectDialog } from "./EditProjectDialog";
 import { Overview } from "./Overview";
@@ -103,6 +104,7 @@ function TabContent({ tab, project }: { tab: string; project: Project }) {
   if (tab === "overview") return <Overview key={project.id} project={project} />;
   if (tab === "plan") return <Plan key={project.id} project={project} />;
   if (tab === "board") return <Board key={project.id} project={project} />;
+  if (tab === "budget") return <Budget key={project.id} project={project} />;
   return <EmptyState text={`${tabLabel(tab)} is not built yet.`} />;
 }
 

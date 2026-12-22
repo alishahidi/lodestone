@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApprovedMilestone, PlanDocument, PlanDraft, Task, WrittenDocuments } from "@/bindings";
 import { usePlanning } from "@/stores/planning";
-import { aProject, aSummary, healthy, missing } from "@/test/data";
+import { aProject, aProjectBudget, aSummary, healthy, missing } from "@/test/data";
 import { renderWithProviders } from "@/test/render";
 import { ProjectScreen } from "./ProjectScreen";
 
@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   planSizeRequest: vi.fn(),
   planAnswer: vi.fn(),
   projectUpdate: vi.fn(),
+  budgetCheck: vi.fn(),
 }));
 const toast = vi.hoisted(() => ({ warning: vi.fn(), success: vi.fn(), error: vi.fn() }));
 vi.mock("sonner", () => ({ toast }));
@@ -134,6 +135,29 @@ describe("The written plan", () => {
     mocks.activityList.mockResolvedValue([]);
     mocks.planGet.mockResolvedValue(planned);
     mocks.planDocuments.mockResolvedValue(files(prd()));
+    const { limits, rules } = aProjectBudget(50, "open");
+    mocks.budgetCheck.mockResolvedValue({ limits, rules, warnings: [] });
+  });
+
+  it("says before the approval that the plan is too much, and still lets the user approve it", async () => {
+    const { limits, rules } = aProjectBudget(50, "open");
+    const warnings = [
+      { scope: "project", percent: 117, tasks: 2 },
+      { scope: "task", percent: 95, tasks: 1 },
+    ];
+    // The limit for one task is not shown as something that is left.
+    const withTask = limits.map((l) => (l.scope === "task" ? { ...l, limit: { ...l, limit: 260_000, percent: 0, level: "open" } } : l));
+    mocks.budgetCheck.mockResolvedValue({ limits: withTask, rules, warnings });
+    show();
+    const list = await screen.findByRole("list", { name: "Budget warnings" });
+    expect(mocks.budgetCheck).toHaveBeenCalledWith("p1", [250_000, 250_000]);
+    expect(list).toHaveTextContent("Over the project budget");
+    expect(list).toHaveTextContent("This plan would take billing-api to 117% of its 100k this month. Runs pause at 90%.");
+    expect(list).toHaveTextContent("1 task would come too close to the limit of 260k for one task");
+    expect(screen.getByText("Left in this project").parentElement).toHaveTextContent("50k");
+    expect(screen.getByRole("button", { name: "Approve and start" })).toBeInTheDocument();
+    await userEvent.click(within(list).getAllByRole("button", { name: "Raise the limit" })[0]!);
+    expect(screen.getByRole("dialog", { name: "Limit: This project" })).toBeInTheDocument();
   });
 
   it("writes the documents, shows them, and goes on with the roadmap", async () => {

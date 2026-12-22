@@ -36,8 +36,15 @@ function Outcome({ task }: { task: Task }) {
   return <span className="text-xs text-human">{age === "now" ? "Waiting for you" : `Waiting ${age}`}</span>;
 }
 
+interface Props {
+  task: Task;
+  /** It used far more than planned. */
+  overEstimate?: boolean;
+  describedBy?: string;
+}
+
 /** A task on the board. */
-export function TaskCard({ task, describedBy }: { task: Task; describedBy?: string }) {
+export function TaskCard({ task, overEstimate, describedBy }: Props) {
   const scope = task.scope_paths.join(", ");
   return (
     <Link className="task" to={taskPath(task)} aria-describedby={describedBy} aria-keyshortcuts={describedBy && "Alt+ArrowUp Alt+ArrowDown"}>
@@ -52,6 +59,7 @@ export function TaskCard({ task, describedBy }: { task: Task; describedBy?: stri
         </span>
       )}
       {isActive(task) ? <Working task={task} /> : <Outcome task={task} />}
+      {overEstimate && <span className="text-xs text-blocked">Far over its estimate</span>}
     </Link>
   );
 }

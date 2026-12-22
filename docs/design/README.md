@@ -126,7 +126,8 @@ Screens of phase 5:
   While the plan is written, its progress and "Cancel" are next to "Back". Once it is written, "Continue to the plan"
   leads to it.
 - **PlanDocs:**
-  - "Before you approve" shows the tasks and the estimate. Cost and budgets come with phase 8.
+  - "Before you approve" shows the tasks, the estimate and what is left of each limit that is set. It has no cost: nothing
+    says yet what a token of a plan will cost.
     It also shows the progress of the roadmap, and offers to write it again when a document changed.
   - Edit has "Save" and "Discard". An unsaved text stays while another tab is open, and the preview shows it.
   - A milestone in the roadmap opens to its tasks, with what each does and which files it may change, so the user sees
@@ -179,3 +180,10 @@ Screens of phase 8:
   the Tab key, and the arrow keys go from day to day. The daily limit is not drawn when it is more than four times the
   highest day, because the bars would be flat.
 - **Settings** has no "Default daily budget": the daily limit is for the whole computer already, and is on the Budget screen.
+- **ProjectBudget:** the band says "the next cheaper model" and not one name, because the models of the runs differ. "Strictest,
+  applies" stands under the limit's name, so the gauge fits at 1024 px. It leaves out the limit for one task, which stops
+  only that task.
+- **PlanDocs:** each limit that the plan comes too close to has its own warning, from where runs would pause. The plan can
+  still be approved.
+- **A task that used 150% of its estimate** says "far over its estimate" on the board, in its drawer, on Live and in the
+  most expensive tasks. The drawer shows its tokens. The design has no such mark.

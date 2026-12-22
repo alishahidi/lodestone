@@ -5,6 +5,7 @@ import { ErrorState, LoadingState } from "@/components/Feedback";
 import { MarkdownLine } from "@/components/Markdown";
 import { StatusDot, StatusLabel } from "@/components/Status";
 import { Tabs } from "@/components/Tabs";
+import { formatEstimate, formatTokens } from "@/lib/format";
 import { isActive, needsPerson } from "@/lib/tasks";
 import { useTask } from "@/queries/hooks";
 import { useTaskRuns } from "@/stores/tasks";
@@ -64,6 +65,11 @@ function Facts({ task, all, detail }: { task: Task; all: Task[]; detail: TaskDet
       <Fact name="Scope">{task.scope_paths.join(", ") || "none"}</Fact>
       <Fact name="Needs">{needs.map(word).join("; ") || "nothing"}</Fact>
       <Fact name="Blocks">{blocks.map((t) => t.key).join(", ") || "nothing"}</Fact>
+      <Fact name="Tokens">
+        {detail && formatTokens(detail.tokens)}
+        {task.token_estimate > 0 && ` of about ${formatEstimate(task.token_estimate)}`}
+        {detail?.over_estimate && <span className="text-blocked">, far over its estimate</span>}
+      </Fact>
       <Fact name="Branch">{detail?.branch ?? ""}</Fact>
       <Fact name="Commit">
         {task.commit_sha?.slice(0, 7) ?? noCommit[task.status] ?? "after verification"}

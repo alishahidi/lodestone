@@ -1,7 +1,9 @@
 //! `budget_*` commands: what was used, the limits, and what happens near them.
 
 use chrono::Local;
-use lodestone_budget::{TodayUse, WorkspaceBudget};
+use lodestone_budget::{
+    check_plan, LimitRow, PlanWarning, ProjectBudget, TodayUse, WorkspaceBudget,
+};
 use lodestone_domain::{BudgetRules, BudgetScope};
 use tauri::State;
 
@@ -22,6 +24,41 @@ pub async fn budget_workspace(
 ) -> AppResult<WorkspaceBudget> {
     let now = Local::now();
     Ok(lodestone_budget::workspace_budget(&state.store, &workspace_id, &now).await?)
+}
+
+/// What a project used, and the limits that apply to it.
+#[tauri::command]
+pub async fn budget_project(
+    state: State<'_, AppState>,
+    project_id: String,
+) -> AppResult<ProjectBudget> {
+    Ok(lodestone_budget::project_budget(&state.store, &project_id, &Local::now()).await?)
+}
+
+/// Whether a plan fits in the limits.
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+pub struct PlanCheck {
+    /// The limits that apply to the project.
+    pub limits: Vec<LimitRow>,
+    /// Those that the plan would come too close to.
+    pub warnings: Vec<PlanWarning>,
+    /// What happens near a limit.
+    pub rules: BudgetRules,
+}
+
+/// Compares what each task of a plan is expected to use with the project's limits.
+#[tauri::command]
+pub async fn budget_check(
+    state: State<'_, AppState>,
+    project_id: String,
+    estimates: Vec<i64>,
+) -> AppResult<PlanCheck> {
+    let budget = lodestone_budget::project_budget(&state.store, &project_id, &Local::now()).await?;
+    Ok(PlanCheck {
+        warnings: check_plan(&budget.limits, &estimates, &budget.rules),
+        limits: budget.limits,
+        rules: budget.rules,
+    })
 }
 
 /// Sets a limit in tokens, or takes it away without `tokens`.

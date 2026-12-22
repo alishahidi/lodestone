@@ -124,6 +124,10 @@ export const commands = {
 	budgetToday: (options?: InvokeOptions) => __TAURI_INVOKE<TodayUse>("budget_today", undefined, options),
 	/** What a workspace used, and its limits. */
 	budgetWorkspace: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<WorkspaceBudget>("budget_workspace", { workspaceId }, options),
+	/** What a project used, and the limits that apply to it. */
+	budgetProject: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectBudget>("budget_project", { projectId }, options),
+	/** Compares what each task of a plan is expected to use with the project's limits. */
+	budgetCheck: (projectId: string, estimates: number[], options?: InvokeOptions) => __TAURI_INVOKE<PlanCheck>("budget_check", { projectId, estimates }, options),
 	/** Sets a limit in tokens, or takes it away without `tokens`. */
 	budgetSetLimit: (scope: BudgetScope, scopeId: string | null, tokens: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("budget_set_limit", { scope, scopeId, tokens }, options),
 	/** Changes what happens near a limit. */
@@ -267,6 +271,8 @@ export type Board = {
 	milestones: Milestone[],
 	/**  The tasks, by milestone and then by their place in it. */
 	tasks: Task[],
+	/**  The ids of those that used far more than planned. */
+	over_estimate: string[],
 };
 
 /**  What happens near a limit, the same for every budget. Percentages of the limit. */
@@ -597,6 +603,16 @@ export type PermissionMode =
 /**  Bypass every permission check ("Full autonomy"). */
 "bypassPermissions";
 
+/**  Whether a plan fits in the limits. */
+export type PlanCheck = {
+	/**  The limits that apply to the project. */
+	limits: LimitRow[],
+	/**  Those that the plan would come too close to. */
+	warnings: PlanWarning[],
+	/**  What happens near a limit. */
+	rules: BudgetRules,
+};
+
 /**  One Markdown document of the plan. */
 export type PlanDocument = {
 	/**  Which one. */
@@ -659,6 +675,16 @@ export type PlanProgressEvent = {
 	attempt: number,
 	/**  What it is doing now. */
 	activity: Activity,
+};
+
+/**  A limit that a plan would come too close to, so that its work pauses before it is done. */
+export type PlanWarning = {
+	/**  Which limit. */
+	scope: BudgetScope,
+	/**  How much of it would be used after the plan, in whole percent. For a task, by the largest one. */
+	percent: number,
+	/**  How many tasks come too close to it. For a limit of all of them together, that is every task. */
+	tasks: number,
 };
 
 /**  A group of tasks with one goal. */
@@ -726,6 +752,18 @@ export type Project = {
 	created_at: number,
 	/**  Last update time. */
 	updated_at: number,
+};
+
+/**  What a project used, and the limits that apply to it. */
+export type ProjectBudget = {
+	/**  The day, the workspace, the project, and its unfinished task that used the most. */
+	limits: LimitRow[],
+	/**  The last days by model. */
+	by_model: UsageChart,
+	/**  The tasks that used the most. */
+	expensive: TaskUse[],
+	/**  What happens near a limit. */
+	rules: BudgetRules,
 };
 
 /**  Per-project settings. */
@@ -1128,6 +1166,10 @@ export type TaskDetail = {
 	branch: string,
 	/**  How often Lodestone tries it before a person is needed. */
 	max_attempts: number,
+	/**  Tokens of all its runs, as budgets count them. */
+	tokens: number,
+	/**  Whether that is far more than planned. */
+	over_estimate: boolean,
 };
 
 /**  The change of a task. */
@@ -1192,6 +1234,20 @@ export type TaskStep =
 "working" | 
 /**  The verifier checks the work. */
 "checking";
+
+/**  What a task used. */
+export type TaskUse = {
+	/**  The task. */
+	id: string,
+	/**  Its key, such as `BIL-32`. */
+	key: string,
+	/**  What it is about. */
+	title: string,
+	/**  Tokens of all its runs. */
+	tokens: number,
+	/**  Whether that is far more than planned. */
+	over_estimate: boolean,
+};
 
 /**  UI theme. */
 export type Theme = 
@@ -1288,6 +1344,8 @@ export type WorkItem = {
 	project: string,
 	/**  Its newest run. */
 	run?: Run | null,
+	/**  Whether it used far more than planned. */
+	over_estimate: boolean,
 };
 
 /**  What happens in a workspace. */

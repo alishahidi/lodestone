@@ -51,7 +51,7 @@ function Stream({ task, run }: { task: Task; run: Run }) {
 }
 
 /** One task that runs: what it is, what it used, and its log. */
-function Pane({ item: { task, project, run: newest } }: { item: WorkItem }) {
+function Pane({ item: { task, project, run: newest, over_estimate } }: { item: WorkItem }) {
   const progress = useTaskRuns((s) => s.runs[task.id]);
   const overview = newest?.kind === "summarize" && newest.exit_status === "running";
   // While a try is prepared, the newest run is one of the last try, or it looks at the files for this one.
@@ -80,6 +80,7 @@ function Pane({ item: { task, project, run: newest } }: { item: WorkItem }) {
           )}
           <span className="ml-auto truncate">{useStepText(task)}</span>
         </div>
+        {over_estimate && <span className="text-xs text-blocked">Far over its estimate</span>}
         <Elapsed run={progress} className="truncate text-xs text-fg3" />
       </div>
       {run ? <Stream key={run.id} task={task} run={run} /> : quiet("The project is checked as it is, before Claude Code starts.")}

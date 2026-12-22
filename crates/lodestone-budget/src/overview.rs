@@ -7,10 +7,13 @@ use serde::Serialize;
 
 use crate::chart::{by_model, by_project, UsageChart};
 use crate::period::Period;
+use crate::rules::is_over_estimate;
 use crate::standing::LimitUse;
 
 /// How many days the charts show.
 const DAYS: u64 = 14;
+/// How many tasks are listed as the most expensive ones.
+const EXPENSIVE: usize = 4;
 
 /// What was used today on this computer, against the daily limit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -58,6 +61,36 @@ pub struct WorkspaceBudget {
     pub by_model: UsageChart,
     /// The last days by project.
     pub by_project: UsageChart,
+    /// What happens near a limit.
+    pub rules: BudgetRules,
+}
+
+/// What a task used.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct TaskUse {
+    /// The task.
+    pub id: String,
+    /// Its key, such as `BIL-32`.
+    pub key: String,
+    /// What it is about.
+    pub title: String,
+    /// Tokens of all its runs.
+    pub tokens: i64,
+    /// Whether that is far more than planned.
+    pub over_estimate: bool,
+}
+
+/// What a project used, and the limits that apply to it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct ProjectBudget {
+    /// The day, the workspace, the project, and its unfinished task that used the most.
+    pub limits: Vec<LimitRow>,
+    /// The last days by model.
+    pub by_model: UsageChart,
+    /// The tasks that used the most.
+    pub expensive: Vec<TaskUse>,
     /// What happens near a limit.
     pub rules: BudgetRules,
 }
@@ -187,6 +220,58 @@ pub async fn workspace_budget(
         limits: rows,
         by_model: by_model(&runs, &days),
         by_project: by_project(&runs, &days, &names),
+        rules: limits.rules,
+    })
+}
+
+/// Reads what a project used, and the limits that apply to it.
+pub async fn project_budget(
+    store: &Store,
+    project_id: &str,
+    now: &DateTime<Local>,
+) -> StoreResult<ProjectBudget> {
+    let workspace_id = store.get_project(project_id).await?.workspace_id;
+    let limits = Limits::read(store).await?;
+    let period = Period::at(now);
+    let days = Period::days(now, DAYS);
+    let used = store
+        .used(project_id, None, period.day, period.month)
+        .await?;
+    let since = days.first().copied().unwrap_or(period.day);
+    let mut runs = store.spent_runs(&workspace_id, since).await?;
+    runs.retain(|r| r.project_id.as_deref() == Some(project_id));
+
+    let tasks = store.list_tasks(project_id).await?;
+    let by_task = store.tokens_by_task(project_id).await?;
+    // The one that used the most is the first.
+    let mut spent = Vec::new();
+    for (id, tokens) in by_task {
+        spent.extend(tasks.iter().find(|t| t.id == id).map(|t| (t, tokens)));
+    }
+    let largest = spent.iter().find(|(t, _)| !t.status.is_terminal());
+    let (key, largest) = largest.map_or((None, 0), |(t, n)| (Some(t.key.clone()), *n));
+    let id = Some(project_id);
+    let expensive = spent.iter().take(EXPENSIVE).map(|(task, tokens)| TaskUse {
+        id: task.id.clone(),
+        key: task.key.clone(),
+        title: task.title.clone(),
+        tokens: *tokens,
+        over_estimate: is_over_estimate(*tokens, task.token_estimate),
+    });
+    Ok(ProjectBudget {
+        limits: vec![
+            limits.row(BudgetScope::Daily, None, None, used.today),
+            limits.row(
+                BudgetScope::Workspace,
+                Some(&workspace_id),
+                None,
+                used.workspace,
+            ),
+            limits.row(BudgetScope::Project, id, None, used.project),
+            limits.row(BudgetScope::Task, id, key, largest),
+        ],
+        by_model: by_model(&runs, &days),
+        expensive: expensive.collect(),
         rules: limits.rules,
     })
 }

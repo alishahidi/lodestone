@@ -91,6 +91,9 @@ for (const { suffix, theme, width, height } of looks) {
     await page.getByRole("button", { name: "Change the limit: billing-api, monthly" }).click();
     await shot(page, "Budget-change");
     await page.keyboard.press("Escape");
+    await page.evaluate(() => (window.location.hash = "/p/pr0004/budget"));
+    await expect(page.getByRole("region", { name: "Most expensive tasks" })).toBeVisible();
+    await shot(page, "ProjectBudget");
     // Without limits, and without anything used.
     await page.evaluate(() => (window.location.hash = "/w/ws0002/budget"));
     await expect(page.getByText("Nothing was used in these days.")).toBeVisible();

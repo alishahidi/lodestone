@@ -83,6 +83,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::task::task_reorder,
             commands::budget::budget_today,
             commands::budget::budget_workspace,
+            commands::budget::budget_project,
+            commands::budget::budget_check,
             commands::budget::budget_set_limit,
             commands::budget::budget_set_rules,
             commands::settings::settings_get_app,

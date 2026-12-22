@@ -1,7 +1,7 @@
 //! What the Budget screens show, read from a real database.
 
 use chrono::Local;
-use lodestone_budget::{today, workspace_budget};
+use lodestone_budget::{project_budget, today, workspace_budget};
 use lodestone_domain::{BudgetScope, Project, ProjectSettings, RunKind, TaskStatus, Usage};
 use lodestone_store::{NewProject, NewRun, NewTask, Store, DB_FILE_NAME};
 
@@ -22,6 +22,7 @@ async fn task(store: &Store, project: &Project, title: &str, tokens: i64) -> (St
     let new = NewTask {
         project_id: project.id.clone(),
         title: title.into(),
+        token_estimate: 100,
         ..Default::default()
     };
     let task = store.create_task(&new).await;
@@ -105,6 +106,31 @@ async fn a_workspace_shows_its_own_use_and_the_day_of_the_computer() {
     assert_eq!(budget.by_model.days.len(), 14);
     assert_eq!(budget.by_model.days[13].tokens, [1_760]);
     assert_eq!(budget.by_project.days[13].tokens, [660, 1_100]);
+
+    let budget = project_budget(&store, &api.id, &Local::now())
+        .await
+        .unwrap();
+    let rows: Vec<_> = budget
+        .limits
+        .iter()
+        .map(|r| (r.scope, r.used, r.limit.as_ref().map(|l| l.percent)))
+        .collect();
+    let expected = [
+        (BudgetScope::Daily, 6_160, Some(51)),
+        (BudgetScope::Workspace, 1_760, None),
+        (BudgetScope::Project, 660, Some(66)),
+        (BudgetScope::Task, 110, Some(55)),
+    ];
+    assert_eq!(rows, expected);
+    assert_eq!(budget.limits[3].name.as_deref(), Some(small.as_str()));
+    assert_eq!(budget.by_model.days[13].tokens, [660]);
+    // The finished one used 550 tokens, and 100 were planned.
+    let expensive: Vec<_> = budget
+        .expensive
+        .iter()
+        .map(|t| (t.title.as_str(), t.tokens, t.over_estimate))
+        .collect();
+    assert_eq!(expensive, [("Done", 550, true), ("Small", 110, false)]);
 
     let day = today(&store, &Local::now()).await.unwrap();
     assert_eq!(day.used, 6_160);

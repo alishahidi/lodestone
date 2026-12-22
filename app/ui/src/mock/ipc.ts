@@ -37,11 +37,13 @@ import type {
   LogPage,
   Packet,
   PartKind,
+  PlanCheck,
   PlanDocument,
   PlanDocumentVersion,
   PlanDraft,
   PlannedTask,
   Project,
+  ProjectBudget,
   ProjectSettings,
   ProjectStatus,
   ProjectSummary,
@@ -363,28 +365,31 @@ function earlierBoard(project: Project, more = 0): Board {
     const number = 101 + i;
     return { ...last!, id: `task-${number}`, key: `${project.key_prefix}-${number}`, order: number, title: `Document endpoint ${i + 1}` };
   });
-  return { milestones: [keys, reminders].filter((m) => m !== undefined), tasks: [...tasks, ...extra] };
+  return { over_estimate: [], milestones: [keys, reminders].filter((m) => m !== undefined), tasks: [...tasks, ...extra] };
 }
 
 /** Another project of the design: only the task that runs. */
 function oneTaskBoard(project: Project, number: number, title: string, status: TaskStatus): Board {
   const { milestones, tasks } = earlierBoard(project);
   const task = tasks.find((t) => t.status === "in_progress");
-  if (!task) return { milestones, tasks: [] };
+  if (!task) return { milestones, tasks: [], over_estimate: [] };
   const own = { id: `task-${project.key_prefix}${number}`, key: `${project.key_prefix}-${number}`, attempts: 0, depends_on: [] };
-  return { milestones, tasks: [{ ...task, ...own, title, status, description: `${title}.` }] };
+  return { milestones, over_estimate: [], tasks: [{ ...task, ...own, title, status, description: `${title}.` }] };
 }
 
 /** Every milestone and task of a project, as the store lists them. The tasks are the kept ones, not copies. */
+/** One task of the design used three times its estimate. */
+const isOverEstimate = (task: Task) => task.key.endsWith("-32");
+
 function boardOf(db: Db, projectId: string): Board {
   const { id: pid, key_prefix } = findProject(db, projectId).project;
-  const earlier = db.earlier.get(pid) ?? { milestones: [], tasks: [] };
+  const earlier = db.earlier.get(pid) ?? { milestones: [], tasks: [], over_estimate: [] };
   const approved = db.approved.get(pid) ?? [];
   const tasks = [...earlier.tasks, ...approved.flatMap((m) => m.tasks)];
   tasks.forEach((t) => (t.key = `${key_prefix}-${t.key.split("-").at(-1)}`));
   const milestones = [...earlier.milestones, ...approved.map((m) => m.milestone)];
   const place = (t: Task) => milestones.findIndex((m) => m.id === t.milestone_id);
-  return { milestones, tasks: tasks.sort((a, b) => place(a) - place(b) || a.order - b.order) };
+  return { milestones, over_estimate: tasks.filter(isOverEstimate).map((t) => t.id), tasks: tasks.sort((a, b) => place(a) - place(b) || a.order - b.order) };
 }
 
 function reorderTasks(db: Db, projectId: string, ids: string[]): null {
@@ -1009,7 +1014,7 @@ const mockLog: [LogKind, string | null, string][] = [
 function workNow(db: Db, workspaceId: string): WorkNow {
   const items = db.projects
     .filter(({ project }) => project.workspace_id === workspaceId)
-    .flatMap(({ project }) => boardOf(db, project.id).tasks.map((task): WorkItem => ({ task, project: project.name, run: runsOf(task).at(-1) ?? null })));
+    .flatMap(({ project }) => boardOf(db, project.id).tasks.map((task): WorkItem => ({ task, project: project.name, run: runsOf(task).at(-1) ?? null, over_estimate: isOverEstimate(task) })));
   const having = (...statuses: TaskStatus[]) => items.filter(({ task }) => statuses.includes(task.status));
   const plans = db.projects.map(({ project }) => project).filter(({ id, workspace_id }) => {
     const draft = db.plans.get(id);
@@ -1124,6 +1129,43 @@ function workspaceBudget(db: Db, workspaceId: string): WorkspaceBudget {
   };
 }
 
+function projectBudget(db: Db, projectId: string): ProjectBudget {
+  const { project, ...row } = summary(findProject(db, projectId));
+  const month = workspaceBudget(db, project.workspace_id).limits.find((l) => l.scope === "workspace")?.used ?? 0;
+  const own = boardOf(db, projectId).tasks;
+  const uses: [number, number][] = [[21, 412_000], [17, 388_000], [31, 241_000], [32, 182_000]];
+  const expensive = uses.flatMap(([number, tokens]) => {
+    const task = own.length > 20 && own.find((t) => t.key.endsWith(`-${number}`));
+    return task ? [{ id: task.id, key: task.key, title: task.title, tokens, over_estimate: isOverEstimate(task) }] : [];
+  });
+  const largest = expensive.at(-1);
+  return {
+    limits: [
+      limitRow(db, "daily", null, null, usedToday(db)),
+      limitRow(db, "workspace", project.workspace_id, null, month),
+      limitRow(db, "project", project.id, null, row.weighted_tokens),
+      limitRow(db, "task", project.id, largest?.key ?? null, largest?.tokens ?? 0),
+    ],
+    by_model: chartOf(["sonnet", "opus", "haiku"], [0.52, 0.34, 0.14], expensive.length > 0 ? 0.37 : 0),
+    expensive,
+    rules: db.rules,
+  };
+}
+
+/** The same rule as the backend: a plan is too much from where runs pause. */
+function budgetCheck(db: Db, projectId: string, estimates: number[]): PlanCheck {
+  const { limits, rules } = projectBudget(db, projectId);
+  const total = estimates.reduce((a, b) => a + b, 0);
+  const warnings = limits.flatMap(({ scope, used, limit }) => {
+    if (!limit || total === 0) return [];
+    const share = (tokens: number) => Math.floor((tokens / limit.limit) * 100);
+    const large = estimates.filter((e) => share(e) >= rules.pause_pct!).length;
+    const percent = scope === "task" ? share(Math.max(...estimates)) : share(used + total);
+    return percent >= rules.pause_pct! ? [{ scope, percent, tasks: scope === "task" ? large : estimates.length }] : [];
+  });
+  return { limits, warnings, rules };
+}
+
 function setLimit(db: Db, scope: BudgetScope, scopeId: string | null, tokens: number | null): null {
   const key = `${scope}:${scopeId ?? ""}`;
   if (tokens === null) db.limits.delete(key);
@@ -1158,6 +1200,10 @@ function handle(db: Db, cmd: string, a: Args): unknown {
       return budgetToday(db);
     case "budget_workspace":
       return workspaceBudget(db, String(a.workspaceId));
+    case "budget_project":
+      return projectBudget(db, String(a.projectId));
+    case "budget_check":
+      return budgetCheck(db, String(a.projectId), a.estimates as number[]);
     case "budget_set_limit":
       return setLimit(db, a.scope as BudgetScope, a.scopeId as string | null, a.tokens as number | null);
     case "budget_set_rules":
@@ -1326,7 +1372,7 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "task_detail": {
       const task = findTask(db, a.taskId);
       const branch = boardOf(db, task.project_id).milestones.find((m) => m.id === task.milestone_id)?.branch;
-      return { task, runs: runsOf(task), branch: branch ?? "lodestone/tasks", max_attempts: 2 };
+      return { task, runs: runsOf(task), branch: branch ?? "lodestone/tasks", max_attempts: 2, tokens: isOverEstimate(task) ? 182_000 : 41_000, over_estimate: isOverEstimate(task) };
     }
     case "task_diff": {
       const patch = patchOf(findTask(db, a.taskId));

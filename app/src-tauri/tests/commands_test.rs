@@ -8,17 +8,17 @@ use std::path::Path;
 use std::time::Duration;
 
 use lodestone_app_lib::commands::{
-    approval, documents, health, plan, project, settings, task, workspace,
+    approval, budget, documents, health, plan, project, settings, task, workspace,
 };
 use lodestone_app_lib::error::AppError;
 use lodestone_app_lib::state::AppState;
 use lodestone_domain::{
-    DocumentKind, JobSize, Project, ProjectSettings, ProjectStatus, RunExitStatus, RunKind,
-    TaskStatus,
+    BudgetRules, BudgetScope, DocumentKind, JobSize, Project, ProjectSettings, ProjectStatus,
+    RunExitStatus, RunKind, TaskStatus, Usage,
 };
 use lodestone_orchestrator::schedule::WorkEvent;
 use lodestone_runner::Activity;
-use lodestone_store::Store;
+use lodestone_store::{NewRun, NewTask, Store};
 use tauri::test::{mock_app, MockRuntime};
 use tauri::{App, Manager, State};
 
@@ -1358,4 +1358,72 @@ async fn real_claude_gets_a_packet() {
         "Status: {:?}",
         git(folder, &["status", "--short", "--branch"])
     );
+}
+
+#[tokio::test]
+async fn budgets_are_set_shown_and_checked_against_a_plan() {
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let p = t.add(&ws, "", &t.folder("billing-api")).await.unwrap();
+    let set = |scope, id: Option<&str>, tokens| {
+        budget::budget_set_limit(t.state(), scope, id.map(Into::into), tokens)
+    };
+    let project = Some(p.id.as_str());
+    set(BudgetScope::Daily, None, Some(1_000)).await.unwrap();
+    set(BudgetScope::Project, project, Some(2_000))
+        .await
+        .unwrap();
+    let zero = set(BudgetScope::Project, project, Some(0)).await;
+    assert_eq!(zero.unwrap_err().code, "invalid");
+    let nowhere = set(BudgetScope::Workspace, Some("gone"), Some(5)).await;
+    assert_eq!(nowhere.unwrap_err().code, "not_found");
+
+    // A task that was planned with 100 tokens and used 900.
+    let new = NewTask {
+        project_id: p.id.clone(),
+        title: "Add a rate".into(),
+        token_estimate: 100,
+        ..Default::default()
+    };
+    let made = t.state().store.create_task(&new).await.unwrap();
+    let run = NewRun {
+        project_id: p.id.clone(),
+        task_id: Some(made.id.clone()),
+        kind: RunKind::Execute,
+        model: "sonnet".into(),
+        log_path: None,
+        packet: None,
+    };
+    let run = t.state().store.create_run(&run).await.unwrap();
+    let usage = Usage {
+        output_tokens: 900,
+        ..Default::default()
+    };
+    let store = &t.state().store;
+    store.set_run_usage(&run.id, &usage).await.unwrap();
+    let detail = task::task_detail(t.state(), made.id.clone()).await.unwrap();
+    assert_eq!((detail.tokens, detail.over_estimate), (900, true));
+    let board = task::task_board(t.state(), p.id.clone()).await.unwrap();
+    assert_eq!(board.over_estimate, std::slice::from_ref(&made.id));
+
+    let day = budget::budget_today(t.state()).await.unwrap();
+    assert_eq!(day.limit.map(|l| l.percent), Some(90));
+    let shown = budget::budget_project(t.state(), p.id.clone())
+        .await
+        .unwrap();
+    assert_eq!(shown.expensive[0].tokens, 900);
+    let check = budget::budget_check(t.state(), p.id.clone(), vec![100, 700]);
+    let warnings = check.await.unwrap().warnings;
+    let found: Vec<_> = warnings.iter().map(|w| (w.scope, w.percent)).collect();
+    assert_eq!(found, [(BudgetScope::Daily, 170)]);
+
+    let rules = BudgetRules {
+        warn_pct: 95,
+        ..Default::default()
+    };
+    let wrong = budget::budget_set_rules(t.state(), rules).await;
+    assert_eq!(wrong.unwrap_err().code, "invalid");
+    set(BudgetScope::Daily, None, None).await.unwrap();
+    let day = budget::budget_today(t.state()).await.unwrap();
+    assert_eq!((day.used, day.limit), (900, None));
 }

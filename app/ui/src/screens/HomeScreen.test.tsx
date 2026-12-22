@@ -108,7 +108,7 @@ describe("homeSummary", () => {
     const work = { running: [], plans: [web.project], needs_you: [], commits: [] };
     expect(homeSummary([billing, web], work)).toBe("1 project running, 1 awaiting approval");
     expect(homeSummary([], undefined)).toBe("Nothing running");
-    const finishing = { ...work, plans: [], running: [{ task: aTask(1), project: "web-app", run: null }] };
+    const finishing = { ...work, plans: [], running: [{ task: aTask(1), project: "web-app", run: null, over_estimate: false }] };
     expect(homeSummary([web], finishing)).toBe("1 task running");
   });
 });

@@ -9,6 +9,7 @@ import { formatEstimate } from "@/lib/format";
 import { useApprovePlan, useHealth, usePlanDocuments, usePlanningRun, useWriteRoadmap } from "@/queries/hooks";
 import { editKey, usePlanning } from "@/stores/planning";
 import { DocumentView, type DocumentMode } from "./DocumentView";
+import { PlanBudget } from "./PlanBudget";
 import { Progress, RunError, StepTitle, useFocusAfterRun, useProgressText } from "./Progress";
 import { RoadmapView } from "./RoadmapView";
 import { useTrustFirst } from "./useTrustFirst";
@@ -154,6 +155,7 @@ function BeforeApproval({ project, draft, plan, visible }: Omit<ApproveProps, "v
         {running && progress}
       </p>
       {roadmap && !running && <Totals roadmap={roadmap} />}
+      {roadmap && !running && <PlanBudget project={project} roadmap={roadmap} />}
       <div className="flex min-w-0 flex-col gap-2 pt-4">
         {running && <Progress projectId={projectId} step={run.step} />}
         <RunError projectId={projectId} />
