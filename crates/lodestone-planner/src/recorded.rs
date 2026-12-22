@@ -2,6 +2,7 @@
 
 use lodestone_budget::{family, standing, Blocked, Period, Standing};
 use lodestone_domain::{Run, RunExitStatus, Usage};
+use lodestone_runner::stream::StreamEvent;
 use lodestone_runner::{
     Activity, AgentRunner, CancelReason, Canceller, RunOutcome, RunSpec, RunnerEvent,
 };
@@ -21,6 +22,8 @@ pub enum PlanningEvent {
     },
     /// Claude Code does something else than before.
     Doing(Activity),
+    /// It said something, used a tool, or has the result of one.
+    Step(StreamEvent),
 }
 
 /// Where the project of a run, and its task, stand against their limits now.
@@ -124,6 +127,14 @@ pub async fn run_recorded<R: AgentRunner>(
                 }
                 _ => return,
             };
+            if matches!(
+                event,
+                StreamEvent::Text { .. }
+                    | StreamEvent::ToolUse { .. }
+                    | StreamEvent::ToolResult { .. }
+            ) {
+                on_event(PlanningEvent::Step(event.clone()));
+            }
             let now = Activity::after(event);
             if now.is_some() && now != last {
                 last.clone_from(&now);

@@ -80,6 +80,10 @@ export function describeActivity(e: Event): ActivityLine {
       const status = p.answer === "allowed" ? "done" : "blocked";
       return { status, subject: e.task_key ?? "Task", text: because(said ?? "asked you", text(p, "what")) };
     }
+    case "run.drifted": {
+      const what = p.stopped === true ? "was stopped, because it left its task" : "was told to go back to its task";
+      return { status: "blocked", subject: e.task_key ?? "Task", text: because(what, text(p, "why")) };
+    }
     case "note.added":
       return { status: "done", subject: e.task_key ?? "Note", text: because("left a note", text(p, "text")) };
     case "blocker.reported":

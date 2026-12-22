@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use common::{ends_with, git, review, works, write, Setup, LIMIT};
 use lodestone_domain::verify::{CheckKind, CheckStatus};
-use lodestone_domain::{RunExitStatus, RunKind, Task, TaskStatus};
+use lodestone_domain::{ProjectSettings, RunExitStatus, RunKind, Task, TaskStatus};
 use lodestone_git::Git;
 use lodestone_guard::{Rules, Unsure};
 use lodestone_orchestrator::guard::Programs;
@@ -215,6 +215,119 @@ async fn a_session_is_watched_with_the_rules_of_its_task() {
 
     let missing = Programs::in_folder(setup.dir.path()).unwrap_err();
     assert!(missing.contains("lodestone-hook"), "{missing}");
+}
+
+/// A session that uses `n` tools, none of which changes a file of the task, and then ends.
+fn wanders(n: usize) -> FakeScript {
+    let mut lines = Vec::new();
+    for i in 0..n {
+        let id = format!("t{i}");
+        let input = json!({"command": format!("ls games/{i}")});
+        let call = json!({"type": "tool_use", "id": id, "name": "Bash", "input": input});
+        lines.push(json!({"type": "assistant", "message": {"id": id, "content": [call]}}));
+        let result = json!({"type": "tool_result", "tool_use_id": id, "content": "x"});
+        lines.push(json!({"type": "user", "message": {"content": [result]}}));
+    }
+    let mut script = names_the_rate();
+    let lines = lines.iter().map(Value::to_string);
+    script.lines = lines.chain(script.lines).collect();
+    script.with_delay(Duration::from_millis(40))
+}
+
+/// Answers each run by what it is asked. The sessions come from `sessions`, in order.
+fn watched(sessions: Vec<FakeScript>, on_task: bool) -> FakeRunner {
+    let sessions = Mutex::new(sessions.into_iter());
+    FakeRunner::answering(move |spec| {
+        if spec.prompt.contains("still works on this task") {
+            let answer = json!({"on_task": on_task, "reason": "It looks at games."});
+            return ends_with(
+                json!({"subtype": "success", "is_error": false, "structured_output": answer}),
+            );
+        }
+        if spec.json_schema.is_some() {
+            return review(true, "Yes.");
+        }
+        let mut sessions = sessions.lock().expect("one at a time");
+        sessions
+            .next()
+            .expect("there is a session for each attempt")
+    })
+}
+
+async fn run_watched(setup: &Setup, runner: &FakeRunner, task: &Task) -> Task {
+    let settings = ProjectSettings {
+        drift_check_every: 3,
+        ..setup.project.settings.clone()
+    };
+    let id = &setup.project.id;
+    setup
+        .store
+        .update_project_settings(id, &settings)
+        .await
+        .expect("the test can be set up");
+    let all = TaskLoop::new(setup.planner(runner), Git).guarded(programs(setup));
+    let stop = Stop::default();
+    let ended = all.run(&task.id, &stop, |_| {});
+    let ended = tokio::time::timeout(Duration::from_secs(30), ended).await;
+    ended.expect("it ends").expect("the task is worked on")
+}
+
+#[tokio::test]
+async fn a_session_that_leaves_its_task_is_told_once_and_then_stopped() {
+    let setup = trusted().await;
+    let task = setup.task().await;
+    let heard = Arc::new(Mutex::new(String::new()));
+    let keep = Arc::clone(&heard);
+    let lost = wanders(30).on_start(move |spec| {
+        let log = spec.log_path.clone().unwrap();
+        let keep = Arc::clone(&keep);
+        // As the hook does: it takes the message away.
+        std::thread::spawn(move || {
+            for _ in 0..500 {
+                if let Ok(text) = std::fs::read_to_string(log.with_extension("advice.txt")) {
+                    *keep.lock().unwrap() = text;
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        });
+    });
+    let runner = watched(vec![lost, names_the_rate()], false);
+    let done = run_watched(&setup, &runner, &task).await;
+    assert_eq!(done.status, TaskStatus::Done);
+    assert_eq!(done.attempts, 2);
+    let said = heard.lock().unwrap().clone();
+    assert!(said.contains("It looks at games."), "{said}");
+
+    let runs = setup.store.list_task_runs(&task.id).await.unwrap();
+    let of = |kind| runs.iter().filter(move |r| r.kind == kind);
+    assert_eq!(of(RunKind::Watch).count(), 2);
+    let first = of(RunKind::Execute).next_back().unwrap();
+    assert_eq!(first.exit_status, RunExitStatus::Drifted);
+    // The next attempt knows why.
+    let next = runner
+        .specs()
+        .into_iter()
+        .rfind(|s| s.json_schema.is_none());
+    let next = next.unwrap().prompt;
+    assert!(next.contains("left its task. It looks at games."), "{next}");
+    let events = setup.store.list_task_events(&task.id).await.unwrap();
+    let drifted = events.iter().filter(|e| e.kind == event_kinds::RUN_DRIFTED);
+    let stopped: Vec<_> = drifted.map(|e| e.payload["stopped"].clone()).collect();
+    assert_eq!(stopped, [false, true]);
+}
+
+#[tokio::test]
+async fn a_session_that_only_reads_for_its_task_goes_on() {
+    let setup = trusted().await;
+    let task = setup.task().await;
+    let runner = watched(vec![wanders(10)], true);
+    let done = run_watched(&setup, &runner, &task).await;
+    assert_eq!((done.status, done.attempts), (TaskStatus::Done, 1));
+    // None is left open, also not one that was asked just before the end.
+    let runs = setup.store.list_task_runs(&task.id).await.unwrap();
+    assert!(runs.iter().any(|r| r.kind == RunKind::Watch));
+    assert!(runs.iter().all(|r| r.exit_status != RunExitStatus::Running));
 }
 
 #[tokio::test]

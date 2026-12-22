@@ -23,10 +23,11 @@ use lodestone_planner::templates::{LoadedTemplate, Template, TemplateError};
 use lodestone_runner::{AgentRunner, RunSpec};
 use lodestone_store::{event_kinds, NewRun, Store, StoreError};
 use serde::{Deserialize, Serialize};
-use tokio::sync::Mutex;
+use tokio::sync::{mpsc, watch, Mutex};
 
 use crate::commands::{environment, COMMAND_LIMIT};
 use crate::context::{dependencies, documents, Asking, Mapper};
+use crate::drift::Watch;
 use crate::guard::Programs;
 use crate::stop::Stop;
 use crate::verify::{verify, Before, Unverified, Work};
@@ -312,9 +313,10 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         let mut done = runs.iter().filter(|r| r.kind == RunKind::Execute);
         let problems = done.find_map(|run| match (&run.report, run.exit_status) {
             (Some(report), _) => Some(report.problems()),
-            (None, RunExitStatus::MaxTurns | RunExitStatus::LoopDetected) => {
-                Some(stopped_early(run.error.as_deref().unwrap_or_default()))
-            }
+            (
+                None,
+                RunExitStatus::MaxTurns | RunExitStatus::LoopDetected | RunExitStatus::Drifted,
+            ) => Some(stopped_early(run.error.as_deref().unwrap_or_default())),
             _ => None,
         });
         Ok(problems.filter(|p| !p.is_empty()))
@@ -376,6 +378,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         );
         templates.load(Template::Review)?;
         templates.load(Template::Purposes)?;
+        templates.load(Template::Watch)?;
 
         let branch = branch_of(self.store(), &task).await?;
         let root = Path::new(&project.root_path);
@@ -542,7 +545,8 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             Ok(done) => done,
             // The session itself went wrong, and a new one may do better.
             Err(TaskError::Run(PlanningError::Run {
-                status: RunExitStatus::MaxTurns | RunExitStatus::LoopDetected,
+                status:
+                    RunExitStatus::MaxTurns | RunExitStatus::LoopDetected | RunExitStatus::Drifted,
                 message,
             })) => {
                 return Ok(Attempt::Refused {
@@ -591,8 +595,6 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             }
             None => None,
         };
-        // Its files are there as long as the session runs.
-        let _watched = watched;
         spec.log_path = Some(log);
         let new_run = NewRun {
             project_id: job.project.id.clone(),
@@ -602,13 +604,46 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             log_path: spec.log_path.as_ref().map(|p| p.display().to_string()),
             packet: Some(told),
         };
+        let (session, canceller) = watch::channel(None);
+        let (end, ended) = watch::channel(false);
+        let (tell, heard) = mpsc::unbounded_channel();
         let mut pass_on = |event| {
             job.stop.follow(&event);
+            match event {
+                PlanningEvent::Step(step) => {
+                    // Nobody listens when the session is not watched.
+                    let _ = tell.send(step);
+                    return;
+                }
+                PlanningEvent::Started { ref canceller } => {
+                    session.send_replace(Some(canceller.clone()));
+                }
+                PlanningEvent::Doing(_) => {}
+            }
             on_event(TaskEvent::Run(event));
         };
         let runner = self.planner.runner();
-        let (run, outcome) =
-            run_recorded(runner, self.store(), new_run, spec, &mut pass_on).await?;
+        let worked = async {
+            let worked = run_recorded(runner, self.store(), new_run, spec, &mut pass_on).await;
+            end.send_replace(true);
+            worked
+        };
+        // Its files are there as long as the session runs.
+        let looks = async {
+            let watched = watched.as_ref()?;
+            let watch = Watch {
+                planner: &self.planner,
+                project: job.project,
+                task: &job.task,
+                folder: &tree.path,
+                advice: watched.advice(),
+                session: canceller,
+                ended,
+            };
+            watch.look(heard).await
+        };
+        let (worked, left) = tokio::join!(worked, looks);
+        let (run, outcome) = worked.map_err(|e| with_reason(e, left))?;
         self.store()
             .finish_run(&run.id, RunExitStatus::Success, None)
             .await?;
@@ -727,6 +762,23 @@ fn again(job: &Job<'_>, tree: &Worktree, problems: &str, attempt: i64) -> Packet
         ("problems", &problems.text),
     ]);
     packet(prompt, &[job.pieces.as_slice(), &[problems]].concat())
+}
+
+/// Says also what a session did that left its task.
+fn with_reason(error: PlanningError, left: Option<String>) -> PlanningError {
+    match (error, left) {
+        (
+            PlanningError::Run {
+                status: status @ RunExitStatus::Drifted,
+                message,
+            },
+            Some(why),
+        ) => PlanningError::Run {
+            status,
+            message: format!("{message} {why}"),
+        },
+        (error, _) => error,
+    }
 }
 
 fn stopped_early(message: &str) -> String {

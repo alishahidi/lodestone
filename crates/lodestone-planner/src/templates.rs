@@ -25,11 +25,13 @@ pub enum Template {
     Review,
     /// What files are for.
     Purposes,
+    /// Whether a session still works on its task.
+    Watch,
 }
 
 impl Template {
     /// Every template.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Size,
         Self::Questions,
         Self::Documents,
@@ -39,6 +41,7 @@ impl Template {
         Self::Retry,
         Self::Review,
         Self::Purposes,
+        Self::Watch,
     ];
 
     /// Its file name, also for the user's own version.
@@ -53,6 +56,7 @@ impl Template {
             Self::Retry => "retry.md",
             Self::Review => "review.md",
             Self::Purposes => "purposes.md",
+            Self::Watch => "watch.md",
         }
     }
 
@@ -77,6 +81,7 @@ impl Template {
             Self::Retry => &["prompt", "base", "problems"],
             Self::Review => &["task", "criteria", "checks", "change"],
             Self::Purposes => &["files"],
+            Self::Watch => &["task", "criteria", "scope", "steps"],
         }
     }
 
@@ -91,6 +96,7 @@ impl Template {
             Self::Retry => include_str!("../../../prompts/retry.md"),
             Self::Review => include_str!("../../../prompts/review.md"),
             Self::Purposes => include_str!("../../../prompts/purposes.md"),
+            Self::Watch => include_str!("../../../prompts/watch.md"),
         }
     }
 }

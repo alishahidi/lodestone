@@ -16,6 +16,7 @@ pub mod settings;
 pub mod state;
 pub mod tokens;
 pub mod verify;
+pub mod watch;
 
 pub use entities::*;
 pub use enums::*;

@@ -16,7 +16,7 @@ import { History } from "./History";
 import { PacketView } from "./PacketView";
 import { RunLog } from "./RunLog";
 import { Verifier } from "./Verifier";
-import { lastWork } from "./runs";
+import { lastShown, lastWork } from "./runs";
 
 /** Each criterion, and what the reviewer said about it in the latest attempt. */
 function Criteria({ task, detail }: { task: Task; detail: TaskDetail | undefined }) {
@@ -121,7 +121,7 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
       return <ErrorState title="Could not load this task" error={detail.error} onRetry={() => detail.refetch()} />;
     }
     if (!detail.data) return <LoadingState label="Loading the task" rows={6} />;
-    if (tab === "log") return <RunLog task={task} run={runs.find((r) => r.id === chosen) ?? runs.at(-1)} />;
+    if (tab === "log") return <RunLog task={task} run={runs.find((r) => r.id === chosen) ?? lastShown(runs)} />;
     if (tab === "packet") return <PacketView task={task} runs={runs} chosen={packetOf} />;
     if (tab === "diff") return <Changes task={task} />;
     if (tab === "verifier") return <Verifier task={task} runs={runs} />;

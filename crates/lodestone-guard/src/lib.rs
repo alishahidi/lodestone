@@ -48,6 +48,9 @@ pub struct Rules {
     pub denylist: Vec<String>,
     /// What happens with commands that are neither fine nor forbidden.
     pub unsure: Unsure,
+    /// Where a message to the session is left while it works.
+    #[serde(default)]
+    pub advice: Option<PathBuf>,
 }
 
 impl Rules {
@@ -65,6 +68,14 @@ impl Rules {
     }
 }
 
+/// Leaves a message for a session that works. It reads it after its next tool, once.
+pub fn advise(path: &Path, text: &str) -> std::io::Result<()> {
+    // The hook must never read half of it.
+    let draft = path.with_extension("draft");
+    std::fs::write(&draft, text)?;
+    std::fs::rename(draft, path)
+}
+
 /// The settings that make Claude Code ask `program` with the rules in `rules`. They are given to one
 /// session only (`--settings`), so nothing is written into the project.
 pub fn settings(program: &Path, rules: &Path) -> String {
@@ -76,11 +87,15 @@ pub fn settings(program: &Path, rules: &Path) -> String {
         // Without this, a change goes ahead when the program cannot answer.
         "onFailure": "block",
     }]);
+    // It only passes a message on, and the tool has done its work already.
+    let mut after = hook.clone();
+    after[0]["onFailure"] = json!("continue");
     json!({
         // A project that turns hooks off would turn these off too.
         "disableAllHooks": false,
         "hooks": {
             "PreToolUse": [{ "matcher": "Edit|MultiEdit|Write|NotebookEdit|Bash", "hooks": hook }],
+            "PostToolUse": [{ "hooks": after }],
             "Stop": [{ "hooks": hook }],
             "SubagentStop": [{ "hooks": hook }],
         },

@@ -37,6 +37,8 @@ pub mod event_kinds {
     pub const PERMISSION_ANSWERED: &str = "permission.answered";
     /// A session says that its task cannot be done. Payload: `{run_id, what}`.
     pub const BLOCKER_REPORTED: &str = "blocker.reported";
+    /// A session did not work on its task any more: it was told so, or stopped. Payload: `{why, stopped}`.
+    pub const RUN_DRIFTED: &str = "run.drifted";
     /// A session left a note. Payload: `{run_id, text}`.
     pub const NOTE_ADDED: &str = "note.added";
 }

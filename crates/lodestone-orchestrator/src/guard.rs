@@ -17,13 +17,25 @@ pub struct Programs {
 /// The files that one session is watched with. They go when it ends.
 #[derive(Debug)]
 pub(crate) struct Watched {
-    files: [PathBuf; 2],
+    files: [PathBuf; 3],
+}
+
+impl Watched {
+    /// Where the hook looks for a message to the session.
+    pub(crate) fn advice(&self) -> &Path {
+        &self.files[2]
+    }
 }
 
 impl Drop for Watched {
     fn drop(&mut self) {
         for file in &self.files {
-            if let Err(e) = std::fs::remove_file(file) {
+            let removed = std::fs::remove_file(file);
+            // There is seldom a message, and the hook takes it away.
+            if let Err(e) = removed.or_else(|e| match e.kind() {
+                std::io::ErrorKind::NotFound => Ok(()),
+                _ => Err(e),
+            }) {
                 tracing::warn!(error = %e, "a file of a session was not removed");
             }
         }
@@ -71,7 +83,12 @@ impl Programs {
         log: &Path,
         db: &Path,
     ) -> std::io::Result<Watched> {
+        let watched = Watched {
+            files: ["rules.json", "mcp.json", "advice.txt"].map(|end| log.with_extension(end)),
+        };
+        let [path, tools, advice] = &watched.files;
         let rules = Rules {
+            advice: Some(advice.clone()),
             folder: real(&spec.cwd),
             own: real(Path::new(&project.root_path)),
             scope: task.scope_paths.clone(),
@@ -82,10 +99,6 @@ impl Programs {
                 Unsure::Ask
             },
         };
-        let watched = Watched {
-            files: ["rules.json", "mcp.json"].map(|end| log.with_extension(end)),
-        };
-        let [path, tools] = &watched.files;
         rules.save(path)?;
         std::fs::write(tools, config(&self.server, db, &task.id, path))?;
         spec.settings = Some(settings(&self.hook, path));

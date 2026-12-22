@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use lodestone_budget::is_over_estimate;
 use lodestone_domain::packet::Packet;
-use lodestone_domain::{Answer, Milestone, Permission, Project, Run, Task, TaskStatus};
+use lodestone_domain::{Answer, Milestone, Permission, Project, Run, RunKind, Task, TaskStatus};
 use lodestone_git::Git;
 use lodestone_orchestrator::decide::patch_of;
 use lodestone_orchestrator::detect;
@@ -290,7 +290,7 @@ pub struct WorkItem {
     pub task: Task,
     /// The name of its project.
     pub project: String,
-    /// Its newest run.
+    /// Its newest run. One that only looks at a session does not count.
     pub run: Option<Run>,
     /// Whether it used far more than planned.
     pub over_estimate: bool,
@@ -356,7 +356,9 @@ async fn with_runs(store: &Store, tasks: Vec<(String, Task)>) -> AppResult<Vec<W
     let mut items = Vec::with_capacity(tasks.len());
     let mut used: HashMap<String, HashMap<String, i64>> = HashMap::new();
     for (project, task) in tasks {
-        let run = store.list_task_runs(&task.id).await?.into_iter().next();
+        let mut runs = store.list_task_runs(&task.id).await?.into_iter();
+        // A look at a session goes on beside it, and is not what the user wants to see.
+        let run = runs.find(|r| r.kind != RunKind::Watch);
         if !used.contains_key(&task.project_id) {
             let by_task = store.tokens_by_task(&task.project_id).await?;
             used.insert(task.project_id.clone(), by_task.into_iter().collect());

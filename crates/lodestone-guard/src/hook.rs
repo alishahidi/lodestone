@@ -30,6 +30,7 @@ pub fn answer(input: &str, rules: &Rules) -> Result<Option<Value>, String> {
         .map_err(|e| format!("Lodestone does not understand this call: {e}"))?;
     match input.hook_event_name.as_str() {
         "PreToolUse" => Ok(decision(before_tool(&input, rules)?, rules.unsure)),
+        "PostToolUse" => Ok(after_tool(rules)),
         "Stop" | "SubagentStop" if !input.stop_hook_active => before_end(rules),
         _ => Ok(None),
     }
@@ -45,6 +46,17 @@ fn before_tool(input: &Input, rules: &Rules) -> Result<Verdict, String> {
     let path = path.ok_or("The path of the file is missing.")?;
     let refused = refuse_change(Path::new(path), &input.cwd, rules);
     Ok(refused.map_or_else(Verdict::Refused, |()| Verdict::Fine))
+}
+
+/// Hands the session the message that was left for it. Whoever removes it first has it.
+fn after_tool(rules: &Rules) -> Option<Value> {
+    let path = rules.advice.as_ref()?;
+    let text = std::fs::read_to_string(path).ok()?;
+    std::fs::remove_file(path).ok()?;
+    Some(json!({ "hookSpecificOutput": {
+        "hookEventName": "PostToolUse",
+        "additionalContext": text,
+    }}))
 }
 
 fn decision(verdict: Verdict, unsure: Unsure) -> Option<Value> {
@@ -119,6 +131,21 @@ mod tests {
         let notebook = json!({ "notebook_path": "/data/T/a.ipynb" });
         let answer = ask("NotebookEdit", notebook, Unsure::Allow);
         assert_eq!(answer.as_deref(), Some("deny"));
+    }
+
+    #[test]
+    fn a_message_is_heard_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let rules = Rules {
+            advice: Some(dir.path().join("a.advice.txt")),
+            ..rules(Unsure::Ask)
+        };
+        let input = r#"{"hook_event_name": "PostToolUse", "cwd": "/data/T", "tool_name": "Read"}"#;
+        assert_eq!(answer(input, &rules), Ok(None));
+        crate::advise(rules.advice.as_ref().unwrap(), "Go back.").unwrap();
+        let said = answer(input, &rules).unwrap().unwrap();
+        assert_eq!(said["hookSpecificOutput"]["additionalContext"], "Go back.");
+        assert_eq!(answer(input, &rules), Ok(None));
     }
 
     #[test]

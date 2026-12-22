@@ -6,14 +6,15 @@ use lodestone_budget::Blocked;
 use lodestone_domain::plan::{DocumentsAnswer, QuestionsAnswer, Roadmap, SizeAnswer};
 use lodestone_domain::purposes::PurposesAnswer;
 use lodestone_domain::verify::ReviewAnswer;
+use lodestone_domain::watch::WatchAnswer;
 use lodestone_domain::{JobSize, Project, RunExitStatus, RunKind, Task};
 use lodestone_runner::{AgentRunner, RunOutcome, RunSpec, RunnerError};
 use lodestone_store::{new_id, NewRun, Store, StoreError};
 
 use crate::answer::{
     documents_schema, purposes_schema, questions_schema, read_documents, read_purposes,
-    read_questions, read_review, read_roadmap, read_size, review_schema, roadmap_schema,
-    size_schema, Rejected,
+    read_questions, read_review, read_roadmap, read_size, read_watch, review_schema,
+    roadmap_schema, size_schema, watch_schema, Rejected,
 };
 use crate::documents::DocumentError;
 use crate::recorded::run_recorded;
@@ -61,6 +62,13 @@ struct Job {
     max_turns: u32,
     schema: String,
     template: Template,
+}
+
+impl Job {
+    /// Whether the work goes on without its answer. All it may know is in its prompt.
+    fn is_only_help(&self) -> bool {
+        matches!(self.kind, RunKind::Summarize | RunKind::Watch)
+    }
 }
 
 /// Asks Claude Code to plan. Every run is recorded in the database with its usage and its log.
@@ -227,6 +235,35 @@ impl<R: AgentRunner> Planner<R> {
             .await
     }
 
+    /// Says whether a session still works on its task. `steps` is what it did last, as text. `on_event` as
+    /// in [`Planner::size`].
+    pub async fn still_on_task(
+        &self,
+        project: &Project,
+        task: &Task,
+        folder: &Path,
+        steps: &str,
+        on_event: impl FnMut(PlanningEvent) + Send,
+    ) -> Result<WatchAnswer, PlanningError> {
+        let job = Job {
+            task_id: Some(task.id.clone()),
+            folder: folder.to_owned(),
+            kind: RunKind::Watch,
+            max_turns: 5,
+            schema: watch_schema(),
+            template: Template::Watch,
+        };
+        let text = task_text(task);
+        let paths = task.scope_paths.iter().map(|p| format!("- {p}"));
+        let values = [
+            ("task", text.as_str()),
+            ("criteria", &numbered(&task.acceptance_criteria)),
+            ("scope", &paths.collect::<Vec<_>>().join("\n")),
+            ("steps", steps),
+        ];
+        self.ask(project, &job, &values, read_watch, on_event).await
+    }
+
     /// The prompts for a project: its own, the user's, or the built-in ones.
     pub fn templates(&self, project: &Project) -> Templates {
         let own = self.data_dir.join("prompts");
@@ -275,7 +312,7 @@ impl<R: AgentRunner> Planner<R> {
         let rejected = match result {
             Ok(value) => return Ok(value),
             // It is only a help, and the work goes on without it.
-            Err(rejected) if job.kind == RunKind::Summarize => return Err(rejected.into()),
+            Err(rejected) if job.is_only_help() => return Err(rejected.into()),
             Err(rejected) => rejected,
         };
         let again = correction(&correct, &prompt, &answer, &rejected);
@@ -321,7 +358,7 @@ impl<R: AgentRunner> Planner<R> {
     fn spec(&self, project: &Project, job: &Job, prompt: &str) -> RunSpec {
         // Read-only, as every new spec.
         let mut spec = RunSpec::new(&job.folder, prompt);
-        if job.kind == RunKind::Summarize {
+        if job.is_only_help() {
             // An empty name stands for no tools at all: what it may know is in the prompt.
             spec.tools = vec![String::new()];
         }

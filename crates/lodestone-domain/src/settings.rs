@@ -99,7 +99,7 @@ pub struct ProjectSettings {
     pub dev_server: Option<String>,
     /// Claude Code settings sources to load (`--setting-sources`). Empty means all.
     pub setting_sources: Vec<String>,
-    /// Tool calls between drift checks.
+    /// Tool calls between drift checks. Zero turns them off.
     pub drift_check_every: u32,
 }
 
@@ -112,6 +112,7 @@ impl Default for ProjectSettings {
             (RunKind::Verify, "haiku".to_owned()),
             (RunKind::Review, "opus".to_owned()),
             (RunKind::Summarize, "haiku".to_owned()),
+            (RunKind::Watch, "haiku".to_owned()),
             (RunKind::Research, "sonnet".to_owned()),
         ]);
         let max_turns = BTreeMap::from([

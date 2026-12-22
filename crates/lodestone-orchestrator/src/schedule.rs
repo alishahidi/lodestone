@@ -495,6 +495,7 @@ impl<R: AgentRunner, V: Vcs + 'static> Work<R, V> {
                     TaskEvent::Run(PlanningEvent::Doing(activity)) => {
                         progress.activity = Some(activity);
                     }
+                    TaskEvent::Run(PlanningEvent::Step(_)) => return,
                 }
                 tell(WorkEvent::Progress {
                     task_id: task_id.clone(),

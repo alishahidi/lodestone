@@ -277,6 +277,17 @@ describe("Task drawer", () => {
     expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
   });
 
+  it("keeps the log of the session while something looks at it", async () => {
+    const t = task({ status: "in_progress", status_reason: null });
+    mocks.taskDetail.mockResolvedValue(detail(t, run("r1", { exit_status: "running", ended_at: null }), run("w1", { kind: "watch" })));
+    mocks.runLog.mockResolvedValue(page("I add the rate."));
+    show(t);
+    await waitFor(() => expect(mocks.runLog).toHaveBeenCalledWith("r1", null));
+    expect(mocks.runLog).not.toHaveBeenCalledWith("w1", null);
+    await userEvent.click(screen.getByRole("tab", { name: "History" }));
+    expect(await screen.findByText(/Focus check/)).toBeInTheDocument();
+  });
+
   it("shows what its session asks, and answers it", async () => {
     const t = task({ status: "in_progress", status_reason: null });
     mocks.taskDetail.mockResolvedValue({ ...detail(t), asks: [anAsk({ tool: "WebFetch", what: "https://example.com" })] });

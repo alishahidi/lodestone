@@ -165,6 +165,8 @@ string_enum! {
         Review => "review",
         /// Says in one line what files of the project are for.
         Summarize => "summarize",
+        /// Says whether a session still works on its task.
+        Watch => "watch",
         /// Researches a library or topic before execution.
         Research => "research",
     }

@@ -12,6 +12,7 @@ What Lodestone asks Claude Code. A word in double braces is filled in by Lodesto
 | `retry.md` | The same task, after an attempt that was refused | `prompt`, `base`, `problems` |
 | `review.md` | Whether a change meets its acceptance criteria | `task`, `criteria`, `checks`, `change` |
 | `purposes.md` | What files are for, one line each | `files` |
+| `watch.md` | Whether a session still works on its task | `task`, `criteria`, `scope`, `steps` |
 | `correct.md` | A corrected answer, after a wrong one | `prompt`, `answer`, `problems` |
 
 ## Use your own

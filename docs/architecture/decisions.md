@@ -510,3 +510,14 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
 - **An answer counts once and for one command.** "Always allow" is left out: a list that grows without being looked at is
   what the guard is there to prevent. A question ends with its run, so nothing has to be cleaned up.
 - With `full_autonomy` nothing is asked. The computer's temporary folder is free to write to, so that is not asked either.
+
+## D47. A session that leaves its task (phase 9-4)
+- **After every 15 tools (`drift_check_every`, 0 turns it off) Lodestone looks at the last steps.** When one of them changed
+  a file of the task, that is work, and nothing is asked. So most sessions never pay for a check.
+- **Otherwise a small model says whether the steps are about the task.** It has no tools and sees only the task and the steps,
+  short and without secrets. It is a recorded run ("Focus check"), so it counts against the budget. When it cannot answer,
+  or the budget does not allow it, the session goes on: it is a help, not a gate.
+- **The first time the session is told, the second time in a row it is stopped.** The message goes through our hook after its next
+  tool, so nothing is interrupted. A stopped session is a refused attempt: the next one is told why.
+- **Reading and testing are not drift.** When the model is not sure, it says that all is well: stopping good work costs more
+  than a few wasted steps, and there is a limit of turns too.

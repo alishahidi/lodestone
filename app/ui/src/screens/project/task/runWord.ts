@@ -7,6 +7,7 @@ const words: Record<RunKind, string> = {
   verify: "Review",
   review: "Design review",
   summarize: "File overview",
+  watch: "Focus check",
   research: "Research",
 };
 

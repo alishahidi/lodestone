@@ -830,7 +830,7 @@ export type ProjectSettings = {
 	dev_server?: string | null,
 	/**  Claude Code settings sources to load (`--setting-sources`). Empty means all. */
 	setting_sources?: string[],
-	/**  Tool calls between drift checks. */
+	/**  Tool calls between drift checks. Zero turns them off. */
 	drift_check_every?: number,
 };
 
@@ -984,6 +984,8 @@ export type RunKind =
 "review" | 
 /**  Says in one line what files of the project are for. */
 "summarize" | 
+/**  Says whether a session still works on its task. */
+"watch" | 
 /**  Researches a library or topic before execution. */
 "research";
 
@@ -1382,7 +1384,7 @@ export type WorkItem = {
 	task: Task,
 	/**  The name of its project. */
 	project: string,
-	/**  Its newest run. */
+	/**  Its newest run. One that only looks at a session does not count. */
 	run?: Run | null,
 	/**  Whether it used far more than planned. */
 	over_estimate: boolean,

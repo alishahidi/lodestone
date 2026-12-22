@@ -475,7 +475,7 @@ fn cancel_message(reason: CancelReason) -> String {
         CancelReason::LoopDetected => {
             "Stopped: the same tool error repeated 3 times (loop_detected).".into()
         }
-        CancelReason::Drift => "Stopped: the run drifted off its task.".into(),
+        CancelReason::Drift => "Stopped: the session left its task.".into(),
     }
 }
 

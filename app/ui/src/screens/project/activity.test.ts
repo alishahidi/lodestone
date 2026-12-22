@@ -50,6 +50,12 @@ describe("describeActivity", () => {
       subject: "BIL-31",
       text: "you allowed: docker ps",
     });
+    expect(describeActivity(ev("run.drifted", { stopped: false, why: "It writes a game." }, "BIL-31")).text).toBe(
+      "was told to go back to its task: It writes a game.",
+    );
+    expect(describeActivity(ev("run.drifted", { stopped: true, why: "It writes a game." }, "BIL-31")).text).toBe(
+      "was stopped, because it left its task: It writes a game.",
+    );
     expect(describeActivity(ev("note.added", { text: "The lint was red before." })).text).toBe("left a note: The lint was red before.");
   });
 
