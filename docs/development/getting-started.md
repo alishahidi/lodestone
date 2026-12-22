@@ -1,0 +1,51 @@
+# Getting started
+
+## Needs
+
+- Rust 1.95 or newer (with rustfmt and clippy)
+- Node.js 22 or newer, pnpm 12
+- The Tauri system packages for your OS: https://tauri.app/start/prerequisites/
+- `git`
+- Claude Code, signed in, only for real runs. Tests use recorded runs.
+
+On Debian or Ubuntu, `scripts/setup-dev.sh` installs the system packages. Read it before running it.
+
+## Run
+
+```bash
+pnpm install
+pnpm tauri dev                               # the desktop app
+pnpm --filter @lodestone/ui dev:mock         # the UI in a browser, with an in-memory backend
+```
+
+The browser mock reads `?mock=empty` (no data) and `?mock=setup` (Claude Code missing) from the URL.
+
+## Check (all must pass before a commit)
+
+```bash
+cargo fmt --all
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace            # also regenerates app/ui/src/bindings.ts
+pnpm lint && pnpm typecheck && pnpm test && pnpm build
+```
+
+## Other commands
+
+```bash
+bash scripts/sqlx-prepare.sh                         # after any SQL or migration change
+cd app/ui && PLAYWRIGHT_BROWSERS_PATH=0 pnpm exec playwright install chromium   # once
+cd app/ui && SHOTS=1 pnpm exec playwright test screenshots   # every screen, both themes
+cargo test -p lodestone-runner --test fixtures_test -- --ignored real_claude_hello   # real claude, spends tokens
+```
+
+## Where things are
+
+| Path | Holds |
+| --- | --- |
+| `crates/` | The Rust core, one crate per concern: see [architecture](../architecture/overview.md) |
+| `bins/` | The hook and MCP server binaries |
+| `app/src-tauri` | The Tauri shell: commands and events |
+| `app/ui` | The React UI; `src/mock` is the browser backend, `e2e` the Playwright tests |
+| `migrations/` | SQLite migrations |
+| `prompts/`, `skills-builtin/` | Prompt templates and built-in skills |
+| `docs/` | Product, architecture, route, development and design |

@@ -60,3 +60,35 @@ specta rc.29 (needed by tauri-specta) requires rustc 1.95. The user chose to ins
 - Loop detection normalizes errors (lowercase, numbers → `#`, whitespace collapsed) per tool. Three identical errors cancel with `loop_detected`.
 - Sign-in is checked with `claude auth status` (JSON, no tokens spent). Only `loggedIn`, `authMethod` and `subscriptionType` are kept; email and org ids are dropped. The debug screen's hello run is the optional real test prompt.
 - The `real_claude_hello` test is `#[ignore]`d. Run it with `cargo test -p lodestone-runner --test fixtures_test -- --ignored real_claude_hello`.
+
+## D13. Fantasque Sans Mono instead of Inter + JetBrains Mono
+The spec names Inter for UI text and JetBrains Mono for code. The user asked for Fantasque Sans Mono everywhere, so both `--font-sans` and `--font-mono` point to it. The four TTFs (regular, italic, bold, bold italic; SIL OFL 1.1, licence alongside) are bundled in `app/ui/src/assets/fonts/fantasque/`, so the app looks the same on every OS and needs no network. Fantasque has no medium or semibold, so the UI uses regular and bold only (`font-bold`). The `@fontsource-variable/*` packages were removed.
+
+## D14. Visual language ("mission control")
+- Layered graphite: `bg` → `surface` (sidebar, cards) → `raised` (dialogs) → `surface-2` (hover, tracks). Cards use hairline borders (`line`, white at 7 % alpha) with a soft top highlight instead of solid grey borders.
+- One accent (iron blue), used for the active nav bar, focus rings, progress and primary buttons. A faint radial accent glow sits at the top of the main area.
+- Status always shows as a coloured dot plus a word, never colour alone. Live statuses (running, planning, in progress, verifying) pulse.
+- Small uppercase `.micro` labels with wide tracking for section titles and stat captions; tabular numbers for counts, tokens and cost.
+- Project progress is a segmented bar (one segment per task, capped at 24).
+- `faint` (#6b7380 dark) is for decoration only (icons and separators next to readable text). Every text colour meets WCAG AA on bg, surface and raised in both themes, and status colours also meet it on their own 10 % badge tint. Checked with a WCAG-luminance script.
+- Motion is 150 ms ease-out on hover and focus, plus a skeleton shimmer and dialog pop-in. All of it is disabled under `prefers-reduced-motion`.
+
+## D15. Mock IPC for the browser
+`app/ui/src/mock/ipc.ts` implements every command in memory with `mockIPC(..., { shouldMockEvents: true })`. `main.tsx` loads it through a dynamic import only when `VITE_LODESTONE_MOCK=1` (`pnpm --filter @lodestone/ui dev:mock`), so production bundles don't contain it (checked: the built JS has no mock strings). It seeds two workspaces and six projects across all statuses. `?mock=empty` starts with no data and `?mock=setup` simulates a missing `claude`. The mock answers with a 60 ms delay so loading states show, and returns the same structured `AppError` shapes as the backend. A unit test covers it so it doesn't drift from the bindings.
+
+## D16. Playwright with project-local browsers
+`@playwright/test` is a dev dependency of `app/ui`. Browsers are installed inside `node_modules` (`PLAYWRIGHT_BROWSERS_PATH=0 pnpm exec playwright install chromium`; the config sets the variable too), so nothing goes into the user's home. `playwright.config.ts` starts `dev:mock` itself. `e2e/screenshots.spec.ts` is a design-review helper, skipped unless `SHOTS=1`. It writes every screen at 1280×820 in both themes to `test-results/shots/`. The spec's smoke test (phase 12) goes in the same folder.
+
+## D17. Project structure and the version-1 design
+- Planning follows one layout: product (vision, later, open decisions), architecture (overview, decisions), route
+  (roadmap, status, tasks), development (rules, getting started, known problems) and design. `AGENTS.md` is the guide
+  for AI tools. The maintainer's private session notes live outside the repository, so the
+  open-source repository holds no personal or machine-specific notes.
+- The version-1 design came from Claude Design (22 December 2026) and replaces the "mission control" look of D14.
+  The design uses warm graphite with about 10:1 text contrast, glyph-plus-word statuses, and tables and hairlines
+  instead of cards. D14's rules on AA contrast, status words and reduced motion still hold.
+  - The prototype in `docs/design/prototype` is a reference only. Its screens are rebuilt as typed components on
+    real data.
+  - Each screen is built in the phase that builds its feature, so no screen shows a feature that does not work.
+- The roadmap grows from 13 to 18 phases. It adds live steering, the library, the inbox, links and project messages,
+  workspace change sets, and a separate open-source release phase.

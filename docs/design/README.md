@@ -1,0 +1,65 @@
+# Design
+
+The look and behaviour of every version-1 screen, made in Claude Design from
+[the brief](claude-design-prompt.md) in December 2026.
+
+| Path | Holds |
+| --- | --- |
+| `screens/*.png` | Each screen and state at 1280×820. File names are the prototype's routes |
+| `prototype/` | The clickable prototype: React, Tailwind 4 and example data |
+| `claude-design-prompt.md` | The brief the design was made from |
+
+## The look in short
+
+- Warm graphite (`#1e1d1c`) with soft off-white text (`#cac7bf`), about 10:1. Light theme on warm paper
+  (`#efebe3`). One muted steel-blue accent.
+- Fantasque Sans Mono everywhere, regular and bold only, with tabular numbers.
+- Structure from alignment, hairlines and tables, not cards. Radii 2–6 px.
+- Every status has its own glyph shape and word (`.st-*` in `components.css`); colour only reinforces them:
+
+  | Status | Glyph |
+  | --- | --- |
+  | todo | empty ring |
+  | ready | ring with a dot |
+  | in progress | half-filled ring |
+  | verifying | dashed ring with a tick |
+  | done | tick |
+  | failed | cross |
+  | blocked | square with a bar |
+  | needs human | diamond with "!" |
+  | skipped | slashed ring |
+  | paused | two bars |
+- Runs are drawn as a "tape": one tick per tool call.
+
+## Using the prototype
+
+- It is a **reference, not code to copy**. Its screens are class components with example data and `any` types.
+  Rebuild each one as typed function components on real data (see [rules](../development/rules.md)).
+- `styles/tokens.css`, `styles/components.css` and the small components in `src/components` can be ported almost
+  as they are.
+- To run it, copy the four Fantasque TTFs from `app/ui/src/assets/fonts/fantasque/` into `prototype/src/assets/fonts/`,
+  then `pnpm install && pnpm dev` (port 1420).
+- Open a screen with `#/<Name>`, e.g. `#/Live`, `#/InboxReview`, `#/HomeLight`. `src/App.tsx` lists all preset
+  views.
+
+## Which phase builds which screen
+
+| Screens | Phase |
+| --- | --- |
+| Main (Home), Projects, Workspaces, Overview, Setup (check tools), AppSettings, Debug | 4b |
+| Plan (questions, docs, started) | 5 |
+| ProjectBoard, Drawer, Live (read-only) | 6 |
+| Drawer context packet | 7 |
+| Budget, ProjectBudget | 8 |
+| Live steering (messages, checkpoints, permissions) | 10 |
+| Library and its tabs, ProjectLibrary, Setup import | 11 |
+| Inbox | 12 |
+| Links | 13 |
+| ChangeSet, Board (workspace) | 14 |
+| Roadmap, Graph, Reports, ProjectReports, palette, tray, ProjectSettings in full | 16 |
+
+## Differences from the prototype
+
+Record any change from the design here, with its reason.
+
+- The fonts are the full Fantasque TTFs, with italics, instead of the prototype's Latin subset.
