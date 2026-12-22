@@ -112,6 +112,8 @@ export const commands = {
 	 * the log. A run without a log has an empty one.
 	 */
 	runLog: (runId: string, from: number | null, options?: InvokeOptions) => __TAURI_INVOKE<LogPage>("run_log", { runId, from }, options),
+	/** What runs, waits for the user and was finished in the projects of a workspace. */
+	workNow: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<WorkNow>("work_now", { workspaceId }, options),
 	/** The project's board as it is now. */
 	taskBoard: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<Board>("task_board", { projectId }, options),
 	/** Puts tasks of one milestone in the order of `task_ids`. The first that is ready starts first. */
@@ -1137,6 +1139,26 @@ export type VerifyCommands = {
 export type WorkChangedEvent = {
 	/**  The project. */
 	project_id: string,
+};
+
+/**  A task with what one needs to know about it outside its project. */
+export type WorkItem = {
+	/**  The task. */
+	task: Task,
+	/**  The name of its project. */
+	project: string,
+	/**  Its newest run. */
+	run?: Run | null,
+};
+
+/**  What happens in a workspace. */
+export type WorkNow = {
+	/**  Tasks that are worked on or checked. */
+	running: WorkItem[],
+	/**  Tasks that go on only when a person decides, the one that waits longest first. */
+	needs_you: WorkItem[],
+	/**  The latest tasks that became a commit, the newest first. */
+	commits: WorkItem[],
 };
 
 /**  A group of projects with shared defaults and budget. */

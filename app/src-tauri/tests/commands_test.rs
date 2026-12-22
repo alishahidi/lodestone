@@ -13,7 +13,8 @@ use lodestone_app_lib::commands::{
 use lodestone_app_lib::error::AppError;
 use lodestone_app_lib::state::AppState;
 use lodestone_domain::{
-    DocumentKind, JobSize, Project, ProjectSettings, ProjectStatus, RunExitStatus, TaskStatus,
+    DocumentKind, JobSize, Project, ProjectSettings, ProjectStatus, RunExitStatus, RunKind,
+    TaskStatus,
 };
 use lodestone_orchestrator::schedule::WorkEvent;
 use lodestone_runner::Activity;
@@ -803,6 +804,8 @@ esac"#,
         ("lodestone/tasks", 2)
     );
     assert_eq!(detail.runs.len(), 2, "the work and the review");
+    let kinds: Vec<_> = detail.runs.iter().map(|r| r.kind).collect();
+    assert_eq!(kinds, [RunKind::Execute, RunKind::Verify], "oldest first");
     let report = detail.runs.iter().find_map(|r| r.report.as_ref()).unwrap();
     assert!(report.criteria.iter().all(|c| c.met) && report.criteria.len() == 4);
     let diff = task::task_diff(t.state(), made.id.clone()).await.unwrap();
@@ -813,6 +816,15 @@ esac"#,
     assert!(rest.unwrap().lines.is_empty());
     let missing = task::run_log(t.state(), "none".into(), None).await;
     assert_eq!(missing.unwrap_err().code, "not_found");
+
+    let now = task::work_now(t.state(), p.workspace_id.clone())
+        .await
+        .unwrap();
+    assert!(now.running.is_empty() && now.needs_you.is_empty());
+    assert_eq!(now.commits.len(), 1);
+    assert_eq!(now.commits[0].project, p.name);
+    let newest = now.commits[0].run.as_ref().unwrap();
+    assert_eq!(newest.kind, RunKind::Verify, "the newest run");
 
     let mut activities = Vec::new();
     while let Some(event) = heard.recv().await {

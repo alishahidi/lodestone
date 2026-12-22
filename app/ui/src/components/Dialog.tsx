@@ -66,8 +66,13 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
   );
 }
 
+interface DrawerProps extends Props {
+  /** A line above the title. */
+  above?: ReactNode;
+}
+
 /** A panel that slides over the right side of the screen, for detail views. */
-export function Drawer({ open, onOpenChange, title, description, children, footer, busy, above }: Props & { /** A line above the title. */ above?: ReactNode }) {
+export function Drawer({ open, onOpenChange, title, description, children, footer, busy, above }: DrawerProps) {
   const returnFocus = useReturnFocus();
   return (
     <D.Root open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>

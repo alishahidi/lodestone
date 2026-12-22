@@ -1,9 +1,10 @@
 import { Fragment } from "react";
 import { Link, useMatch } from "react-router";
-import { Button } from "@/components/Button";
+import { Button, LinkButton } from "@/components/Button";
 import { Icon } from "@/components/Icon";
 import { Gauge } from "@/components/Meters";
-import { useProject, useWorkspaces } from "@/queries/hooks";
+import { StatusLabel } from "@/components/Status";
+import { useProject, useWorkNow, useWorkspaces } from "@/queries/hooks";
 
 /** One step of the breadcrumb; the last one has no link. */
 export interface Crumb {
@@ -28,6 +29,7 @@ function useCrumbs(workspaceId: string | null): Crumb[] {
   const page = useMatch("/:page")?.params.page;
   const home = useMatch("/w/:ws");
   const projects = useMatch("/w/:ws/projects");
+  const live = useMatch("/w/:ws/live");
   const projectMatch = useMatch("/p/:id/:tab?");
   const projectId = projectMatch?.params.id ?? "";
   const project = useProject(projectId, { enabled: Boolean(projectId) });
@@ -40,6 +42,7 @@ function useCrumbs(workspaceId: string | null): Crumb[] {
   }
   if (home) return [ws, { label: "Home" }];
   if (projects) return [ws, { label: "Projects" }];
+  if (live) return [ws, { label: "Live" }];
   if (page && pages[page]) return workspace ? [ws, { label: pages[page] }] : [{ label: pages[page] }];
   return [ws];
 }
@@ -72,8 +75,19 @@ function Breadcrumb({ crumbs }: { crumbs: Crumb[] }) {
   );
 }
 
+/** How many tasks run in the workspace. Nothing when none does. */
+function RunningCount({ workspaceId }: { workspaceId: string }) {
+  const count = useWorkNow(workspaceId).data?.running.length ?? 0;
+  if (count === 0) return null;
+  return (
+    <LinkButton variant="quiet" to={`/w/${workspaceId}/live`}>
+      <StatusLabel status="running">{`${count} running`}</StatusLabel>
+    </LinkButton>
+  );
+}
+
 /**
- * The bar above every screen. Search, the running count, today's budget and the notification tray arrive with their
+ * The bar above every screen. Search, today's budget and the notification tray arrive with their
  * phases; until then search and Pause all are disabled and the gauge reads "no budget".
  */
 export function TopBar({ workspaceId }: { workspaceId: string | null }) {
@@ -85,6 +99,7 @@ export function TopBar({ workspaceId }: { workspaceId: string | null }) {
         <Icon name="search" />
         <span className="hide-sm">Search or run</span>
       </Button>
+      {workspaceId && <RunningCount workspaceId={workspaceId} />}
       <span className="flex h-8 items-center gap-2 px-3 text-fg2" title="No daily budget is set yet">
         <Gauge value={0} label="Daily budget used" className="w-18" />
         <span className="hide-sm">no budget</span>

@@ -1,7 +1,7 @@
 import { useState, type CSSProperties } from "react";
 import { Link, useParams } from "react-router";
 import type { ProjectSummary } from "@/bindings";
-import { Button } from "@/components/Button";
+import { Button, LinkButton } from "@/components/Button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/Feedback";
 import { Icon } from "@/components/Icon";
 import { ProgressBar } from "@/components/Meters";
@@ -10,7 +10,8 @@ import { Section, SectionEmpty } from "@/components/Section";
 import { Segmented, type Segment } from "@/components/Segmented";
 import { StatusLabel } from "@/components/Status";
 import { formatTokens, formatUsd, percent, plural } from "@/lib/format";
-import { useProjects, useWorkspace } from "@/queries/hooks";
+import { useProjects, useWorkNow, useWorkspace } from "@/queries/hooks";
+import { NeedsYou, RecentCommits, RunningRow } from "./live/WorkRows";
 import { AddProjectDialog } from "./projects/AddProjectDialog";
 import { ProjectsTable } from "./projects/ProjectsTable";
 
@@ -77,21 +78,38 @@ function ProjectTiles({ projects }: { projects: ProjectSummary[] }) {
   );
 }
 
-function HomeContent({ projects }: { projects: ProjectSummary[] }) {
+function HomeContent({ workspaceId, projects }: { workspaceId: string; projects: ProjectSummary[] }) {
   const [view, setView] = useState<View>("table");
+  const work = useWorkNow(workspaceId);
+  const running = work.data?.running ?? [];
   return (
     <>
-      <Section title="Running now">
-        <SectionEmpty>Tasks show up here while Claude Code works on them.</SectionEmpty>
+      <Section
+        title="Running now"
+        action={
+          running.length > 0 && (
+            <LinkButton variant="quiet" to={`/w/${workspaceId}/live`}>
+              Open Live
+            </LinkButton>
+          )
+        }
+      >
+        {/* The projects below stay, also when this cannot be read. */}
+        {work.isError && <ErrorState title="Could not load what runs" error={work.error} onRetry={() => work.refetch()} />}
+        {work.isPending && <LoadingState label="Loading what runs" rows={2} />}
+        {work.data && running.length === 0 && (
+          <SectionEmpty>Tasks show up here while Claude Code works on them.</SectionEmpty>
+        )}
+        <ul>
+          {running.map((item) => (
+            <RunningRow key={item.task.id} item={item} />
+          ))}
+        </ul>
       </Section>
       <div className="cols grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)]">
-        <Section title="Needs you">
-          <SectionEmpty>Questions, approvals and failed tasks will wait for you here.</SectionEmpty>
-        </Section>
+        <NeedsYou items={work.data?.needs_you} projects={projects} />
         <Usage projects={projects} />
-        <Section title="Recent commits">
-          <SectionEmpty>Commits from finished tasks will be listed here.</SectionEmpty>
-        </Section>
+        <RecentCommits items={work.data?.commits} />
       </div>
       <Section
         title="Projects"
@@ -141,7 +159,7 @@ export function HomeScreen() {
               Add project
             </Button>
           </PageHeader>
-          <HomeContent projects={projects.data} />
+          <HomeContent workspaceId={workspaceId} projects={projects.data} />
         </>
       )}
       {adding && <AddProjectDialog workspaceId={workspaceId} onClose={() => setAdding(false)} />}

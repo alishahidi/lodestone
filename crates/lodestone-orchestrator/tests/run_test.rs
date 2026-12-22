@@ -469,3 +469,30 @@ async fn a_project_that_is_no_repository_is_refused_with_the_reason() {
     assert_eq!(task.status, TaskStatus::Ready);
     assert_eq!(task.status_reason, Some(error.to_string()));
 }
+
+#[tokio::test]
+async fn the_usage_of_a_run_is_kept_while_it_goes_on() {
+    let setup = trusted().await;
+    let task = setup.task().await;
+    let block = json!({"type": "text", "text": "I begin."});
+    let usage = json!({"input_tokens": 700, "output_tokens": 20});
+    let message = json!({"id": "m1", "model": "sonnet", "content": [block], "usage": usage});
+    let line = json!({"type": "assistant", "message": message}).to_string();
+    // The second line comes much later than the first.
+    let slow = lodestone_runner::fake::FakeScript::from_text(&format!("{line}\n{line}"))
+        .with_delay(Duration::from_millis(400));
+    let runner = FakeRunner::new([slow]);
+    let seen = async {
+        for _ in 0..1_000 {
+            let runs = setup.store.list_task_runs(&task.id).await.unwrap();
+            let now = runs.first().map(|r| (r.exit_status, r.usage.input_tokens));
+            if let Some((RunExitStatus::Running, 700)) = now {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        false
+    };
+    let (_, seen) = tokio::join!(run(&setup, &runner, &task), seen);
+    assert!(seen, "it was kept before the end");
+}

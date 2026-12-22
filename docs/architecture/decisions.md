@@ -362,3 +362,8 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
   a checked commit: only to the plan's branch, and never over a conflict.
 - **Decisions and tasks share one lock for the repository.** Before, each start of a project had its own.
 - **A decision starts nothing in a paused project.** It only takes away "BIL-49 needs you" when that is not true any more.
+
+## D38. What runs, for a whole workspace (phase 6-9)
+- **One command, `work_now`, answers for Home, Live, the sidebar and the top bar.** It is read again when work changes, and
+  every 3 seconds while something runs, for the tokens.
+- **A run's usage is written while it goes on,** the newest totals only.

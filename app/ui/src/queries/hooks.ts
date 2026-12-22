@@ -132,6 +132,7 @@ export function useUpdateProject() {
       qc.invalidateQueries({ queryKey: qk.activity(p.id) });
       qc.invalidateQueries({ queryKey: qk.planApproved(p.id) });
       qc.invalidateQueries({ queryKey: qk.board(p.id) });
+      qc.invalidateQueries({ queryKey: qk.workNow(p.workspace_id) });
     },
   });
 }
@@ -143,6 +144,7 @@ export function useDeleteProject() {
     mutationFn: (v: { id: string; workspaceId: string }) => commands.projectDelete(v.id),
     onSuccess: (_r, v) => {
       usePlanning.getState().forget(v.id);
+      qc.invalidateQueries({ queryKey: qk.workNow(v.workspaceId) });
       return qc.invalidateQueries({ queryKey: qk.projects(v.workspaceId) });
     },
   });
@@ -482,6 +484,7 @@ function refreshWork(qc: QueryClient, projectId: string) {
   qc.invalidateQueries({ queryKey: qk.planApproved(projectId) });
   qc.invalidateQueries({ queryKey: qk.board(projectId) });
   qc.invalidateQueries({ queryKey: qk.tasks });
+  qc.invalidateQueries({ queryKey: qk.allWorkNow });
   qc.invalidateQueries({ queryKey: qk.activity(projectId) });
   qc.invalidateQueries({ queryKey: qk.allProjects });
 }
@@ -533,6 +536,16 @@ export function useDecideTask(projectId: string) {
     mutationFn: ({ taskId, as }: { taskId: string; as: "skipped" | "done" }) =>
       as === "done" ? commands.taskAccept(taskId) : commands.taskSkip(taskId),
     onSettled: () => refreshWork(qc, projectId),
+  });
+}
+
+/** What runs, waits for the user and was finished in a workspace. The tokens of what runs are read again and again. */
+export function useWorkNow(workspaceId: string) {
+  return useQuery({
+    queryKey: qk.workNow(workspaceId),
+    queryFn: () => commands.workNow(workspaceId),
+    enabled: workspaceId !== "",
+    refetchInterval: (query) => ((query.state.data?.running.length ?? 0) > 0 ? 3000 : false),
   });
 }
 

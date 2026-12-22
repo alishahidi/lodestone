@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Milestone, Task } from "@/bindings";
-import { aProject } from "@/test/data";
+import { aProject, aTask as task } from "@/test/data";
 import { renderWithProviders } from "@/test/render";
 import { Board } from "./Board";
 
@@ -13,11 +13,6 @@ vi.mock("@/bindings", () => ({ commands: mocks, events: {} }));
 
 const milestone = (id: string, title: string, order: number): Milestone => ({
   id, title, order, project_id: "p1", goal: "", branch: "lodestone/x-7k2q", status: "todo", created_at: 0, updated_at: 0,
-});
-const task = (n: number, change: Partial<Task> = {}): Task => ({
-  id: `t${n}`, key: `BIL-${n}`, project_id: "p1", milestone_id: "m1", title: `Task ${n}`, description: "", tags: [], size: "s",
-  scope_paths: ["src/**"], context_files: [], acceptance_criteria: [], depends_on: [], token_estimate: 0, token_budget: 0,
-  status: "todo", attempts: 0, order: n, created_at: 0, updated_at: Date.now(), ...change,
 });
 const board = (...tasks: Task[]) => ({ milestones: [milestone("m1", "Rates", 0), milestone("m2", "Reports", 1)], tasks });
 const show = () => renderWithProviders(<Board project={aProject("p1", "w1", "billing-api")} />);

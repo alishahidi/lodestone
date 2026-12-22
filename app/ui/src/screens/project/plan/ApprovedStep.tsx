@@ -1,5 +1,5 @@
 import type { PlanDraft, Project, Task } from "@/bindings";
-import { Button } from "@/components/Button";
+import { Button, LinkButton } from "@/components/Button";
 import { ErrorState, LoadingState } from "@/components/Feedback";
 import { Section } from "@/components/Section";
 import { Segmented } from "@/components/Segmented";
@@ -88,6 +88,7 @@ function Controls({ project, tasks }: { project: Project; tasks: Task[] }) {
           {paused ? "Resume" : "Start"}
         </Button>
       )}
+      {tasks.some(isActive) && <LinkButton to={`/w/${project.workspace_id}/live`}>Watch live</LinkButton>}
       {paused && tasks.some(isActive) && <StopNow projectId={project.id} />}
       <AtOnce project={project} />
       {dialog}

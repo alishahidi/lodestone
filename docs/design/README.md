@@ -94,7 +94,7 @@ Screens of phase 4b. A part whose feature is not built says so in one line, or i
 
 - **Home:**
   - The main button is "Add project" until workspace tasks exist (phase 14).
-  - The note counts projects, not tasks. "Running now", "Needs you" and "Recent commits" have no rows yet (phase 6).
+  - The note counts projects, not tasks.
   - Budget shows tokens and cost so far instead of gauges (phase 8).
 - **Projects and Home tables:** the Status column is wider, so "awaiting approval" fits at 1024 px. Folder and Stack
   are narrower.
@@ -152,6 +152,10 @@ Screens of phase 5:
   - "Retry with feedback" is there only for a task that needs a person. A task that runs must be stopped first.
   - "Context packet" comes in phase 7, checkpoints in phase 10. "Edit", "Revert commit", and "Stage" and "Revert" for one
     file are left out: a task is one commit, whole or not at all.
+- **Live** only shows (phase 6): no messages, pause, checkpoints or questions about commands before phase 10. A pane says
+  which attempt it is and what happens now, instead of "step 4 of 6". Its key opens the drawer.
+- **Home:** "Running now" has no tape, so that Home does not read the log of every run. "Needs you" has plans to approve
+  and tasks that got stuck.
 - **"Pause project"** in the header becomes "Resume project". "Pause all" comes later.
 - **Trust:** the design has no question about trust. Ours is a dialog before a project's first task.
 - **Overview:** "Attach" stays disabled: a request is text only so far. While a request is being planned, the line under

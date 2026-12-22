@@ -115,6 +115,20 @@ for (const { suffix, theme, width, height } of looks) {
     await shot(page, "Drawer-done");
   });
 
+  test(`live screens${suffix}`, async ({ page }) => {
+    await open(page, "/w/ws0001/live");
+    await expect(page.getByRole("log")).toHaveCount(3);
+    await shot(page, "Live");
+    await page.getByRole("button", { name: "List" }).click();
+    await shot(page, "Live-list");
+    await open(page, "/w/ws0001");
+    await expect(page.getByRole("link", { name: /BIL-32/ })).toBeVisible();
+    await shot(page, "Home-running");
+    await open(page, "/p/pr0004");
+    await expect(page.getByRole("link", { name: /BIL-32/ })).toBeVisible();
+    await shot(page, "Overview-running");
+  });
+
   test(`plan screens${suffix}`, async ({ page }) => {
     const box = page.getByRole("textbox", { name: /What do you want to build/ });
     await open(page, "/p/pr0004/plan");

@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { LogPage, Run, Task, TaskDetail } from "@/bindings";
+import { aRun as run, aTask } from "@/test/data";
 import { renderWithProviders } from "@/test/render";
 import { TaskDrawer } from "./TaskDrawer";
 
@@ -17,19 +18,13 @@ const mocks = vi.hoisted(() => ({
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/bindings", () => ({ commands: mocks, events: {} }));
 
-const usage = { input_tokens: 1000, output_tokens: 500, cache_read_tokens: 0, cache_write_tokens: 0, cost_usd: null };
-const task = (change: Partial<Task> = {}): Task => ({
-  id: "t1", key: "BIL-1", project_id: "p1", milestone_id: "m1", title: "Add `rate`", description: "Totals need a rate.",
-  tags: [], size: "m", scope_paths: ["src/**"], context_files: [], acceptance_criteria: ["It rounds", "It is `tested`"],
-  depends_on: ["t0"], token_estimate: 0, token_budget: 0, status: "needs_human", status_reason: "Tests: 1 failed", attempts: 2,
-  order: 1, created_at: 0, updated_at: 0, ...change,
-});
+const task = (change: Partial<Task> = {}): Task =>
+  aTask(1, {
+    title: "Add `rate`", description: "Totals need a rate.", size: "m", acceptance_criteria: ["It rounds", "It is `tested`"],
+    depends_on: ["t0"], status: "needs_human", status_reason: "Tests: 1 failed", attempts: 2, ...change,
+  });
 const other = (id: string, key: string, change: Partial<Task>) => task({ id, key, depends_on: [], ...change });
 const all = (t: Task) => [t, other("t0", "BIL-0", { status: "done" }), other("t2", "BIL-2", { depends_on: ["t1"], status: "todo" })];
-const run = (id: string, change: Partial<Run> = {}): Run => ({
-  id, project_id: "p1", task_id: "t1", kind: "execute", model: "sonnet", started_at: 0, ended_at: 60_000, exit_status: "success",
-  usage, created_at: 0, updated_at: 0, ...change,
-});
 const report = {
   checks: [
     { kind: "test" as const, status: "failed" as const, detail: "npm test ended with code 1", output: "1 failed" },

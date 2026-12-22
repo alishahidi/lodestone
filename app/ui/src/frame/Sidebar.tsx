@@ -1,26 +1,27 @@
 import { useState, type ReactNode } from "react";
 import { NavLink, useNavigate } from "react-router";
-import type { HealthReport, ProjectSummary } from "@/bindings";
+import type { HealthReport } from "@/bindings";
 import { Icon, type IconName } from "@/components/Icon";
 import { Logo } from "@/components/Logo";
 import { Menu } from "@/components/Menu";
 import { StatusDot } from "@/components/Status";
 import { cn } from "@/lib/cn";
 import { readStored, writeStored } from "@/lib/storage";
-import { useHealth, useProjects, useWorkspaces } from "@/queries/hooks";
+import { useHealth, useProjects, useWorkNow, useWorkspaces } from "@/queries/hooks";
 
 /**
  * The workspace's sections. Only the ones that are built are listed; each later phase adds its own
- * (Live and Board in 6, Budget in 8, Library in 11, Inbox in 12, Links in 13, Reports in 16).
+ * (Budget in 8, Library in 11, Inbox in 12, Links in 13, Reports in 16).
  */
 const sections: {
   label: string;
   icon: IconName;
   path: (ws: string) => string;
-  count?: (projects: ProjectSummary[]) => number;
+  count?: "projects" | "running";
 }[] = [
   { label: "Home", icon: "home", path: (ws) => `/w/${ws}` },
-  { label: "Projects", icon: "folder", path: (ws) => `/w/${ws}/projects`, count: (projects) => projects.length },
+  { label: "Projects", icon: "folder", path: (ws) => `/w/${ws}/projects`, count: "projects" },
+  { label: "Live", icon: "activity", path: (ws) => `/w/${ws}/live`, count: "running" },
 ];
 
 function NavItem({ to, end, title, children }: { to: string; end?: boolean; title?: string; children: ReactNode }) {
@@ -78,12 +79,18 @@ function WorkspaceSwitcher({ workspaceId }: { workspaceId: string | null }) {
 
 /** Links to the workspace's sections, with a count where it helps. */
 function Sections({ workspaceId }: { workspaceId: string }) {
-  const projects = useProjects(workspaceId).data;
+  const counts = {
+    projects: useProjects(workspaceId).data?.length,
+    // Nothing is nothing to look at.
+    running: useWorkNow(workspaceId).data?.running.length || undefined,
+  };
   return sections.map((s) => (
     <NavItem key={s.label} to={s.path(workspaceId)} end title={s.label}>
       <Icon name={s.icon} />
       {s.label}
-      {s.count && projects && <span className="n">{s.count(projects)}</span>}
+      {s.count && counts[s.count] !== undefined && (
+        <span className={cn("n", s.count === "running" && "text-run!")}>{counts[s.count]}</span>
+      )}
     </NavItem>
   ));
 }

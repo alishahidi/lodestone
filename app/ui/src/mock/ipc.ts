@@ -49,6 +49,8 @@ import type {
   TaskStep,
   Theme,
   Usage,
+  WorkItem,
+  WorkNow,
   Workspace,
   WrittenDocuments,
   WrittenPlan,
@@ -250,7 +252,10 @@ function seed(mode: string | null): Db {
     project(sandbox, "invoice-import", `${code}/sandbox/invoice-import`, "Go", "archived", 5, 5, 0, null, 504),
   ];
   db.projects.push(...rows);
-  if (rows[0]) db.earlier.set(rows[0].project.id, earlierBoard(rows[0].project));
+  const [billing, web, shared] = rows.map((r) => r.project);
+  if (billing) db.earlier.set(billing.id, earlierBoard(billing));
+  if (web) db.earlier.set(web.id, oneTaskBoard(web, 23, "Virtualise the invoice table", "verifying"));
+  if (shared) db.earlier.set(shared.id, oneTaskBoard(shared, 10, "Publish money helpers as an ES module", "in_progress"));
 
   // The same kinds and payloads as the store writes.
   const main = rows[0]?.project.id ?? "";
@@ -330,6 +335,15 @@ function earlierBoard(project: Project): Board {
     ...more,
   }));
   return { milestones: [keys, reminders].filter((m) => m !== undefined), tasks };
+}
+
+/** Another project of the design: only the task that runs. */
+function oneTaskBoard(project: Project, number: number, title: string, status: TaskStatus): Board {
+  const { milestones, tasks } = earlierBoard(project);
+  const task = tasks.find((t) => t.status === "in_progress");
+  if (!task) return { milestones, tasks: [] };
+  const own = { id: `task-${project.key_prefix}${number}`, key: `${project.key_prefix}-${number}`, attempts: 0, depends_on: [] };
+  return { milestones, tasks: [{ ...task, ...own, title, status, description: `${title}.` }] };
 }
 
 /** Every milestone and task of a project, as the store lists them. The tasks are the kept ones, not copies. */
@@ -929,6 +943,19 @@ const mockLog: [LogKind, string | null, string][] = [
   ["tool", "Edit", "IdempotencyStore.java"],
 ];
 
+/** What runs, waits and was finished in a workspace. */
+function workNow(db: Db, workspaceId: string): WorkNow {
+  const items = db.projects
+    .filter(({ project }) => project.workspace_id === workspaceId)
+    .flatMap(({ project }) => boardOf(db, project.id).tasks.map((task): WorkItem => ({ task, project: project.name, run: runsOf(task).at(-1) ?? null })));
+  const having = (...statuses: TaskStatus[]) => items.filter(({ task }) => statuses.includes(task.status));
+  return {
+    running: having("in_progress", "verifying"),
+    needs_you: having("needs_human", "failed", "blocked").sort((a, b) => a.task.updated_at - b.task.updated_at),
+    commits: having("done").filter(({ task }) => task.commit_sha).sort((a, b) => b.task.updated_at - a.task.updated_at).slice(0, 5),
+  };
+}
+
 /** What a run wrote since line `from`. One that runs says something new each time. */
 function logOf(db: Db, runId: string, from: number | null): LogPage {
   const task = findTask(db, runId.split("-").slice(0, -2).join("-"));
@@ -1123,6 +1150,10 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "project_stop":
       db.working.get(String(a.projectId))?.();
       return pauseProject(db, String(a.projectId));
+    case "work_now": {
+      findWorkspace(db, a.workspaceId);
+      return workNow(db, String(a.workspaceId));
+    }
     case "task_board":
       return boardOf(db, String(a.projectId));
     case "task_reorder":

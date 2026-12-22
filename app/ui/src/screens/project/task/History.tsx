@@ -2,6 +2,7 @@ import type { Run, RunExitStatus } from "@/bindings";
 import { Button } from "@/components/Button";
 import { StatusLabel, type Status } from "@/components/Status";
 import { formatDuration, formatTokens, formatWhen } from "@/lib/format";
+import { tokensOf } from "./runs";
 import { runWord } from "./runWord";
 
 const ends: Record<RunExitStatus, { status: Status; word: string }> = {
@@ -23,12 +24,11 @@ export function History({ runs, onShowLog }: { runs: Run[]; onShowLog: (runId: s
     <ul>
       {runs.toReversed().map((run) => {
         const end = ends[run.exit_status];
-        const { input_tokens, output_tokens, cache_write_tokens } = run.usage;
         const facts = [
           formatWhen(run.started_at),
           run.ended_at && formatDuration(run.ended_at - run.started_at),
           run.model,
-          `${formatTokens(input_tokens + output_tokens + cache_write_tokens)} tokens`,
+          `${formatTokens(tokensOf(run))} tokens`,
         ];
         return (
           <li key={run.id} className="li flex-wrap">

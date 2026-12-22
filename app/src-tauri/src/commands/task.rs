@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use lodestone_domain::{Milestone, Project, Run, Task};
+use lodestone_domain::{Milestone, Project, Run, Task, TaskStatus};
 use lodestone_git::Git;
 use lodestone_orchestrator::decide::patch_of;
 use lodestone_orchestrator::detect;
@@ -13,6 +13,7 @@ use lodestone_orchestrator::schedule::WorkEvent;
 use lodestone_planner::run::Planner;
 use lodestone_planner::templates::Template;
 use lodestone_runner::{read_log, ClaudeRunner, LogPage, CANCEL_GRACE};
+use lodestone_store::Store;
 use serde::Serialize;
 use tauri::{AppHandle, State};
 use tauri_specta::Event;
@@ -183,8 +184,10 @@ pub struct TaskDetail {
 pub async fn task_detail(state: State<'_, AppState>, task_id: String) -> AppResult<TaskDetail> {
     let task = state.store.get_task(&task_id).await?;
     let project = state.store.get_project(&task.project_id).await?;
+    let mut runs = state.store.list_task_runs(&task_id).await?;
+    runs.reverse();
     Ok(TaskDetail {
-        runs: state.store.list_task_runs(&task_id).await?,
+        runs,
         branch: state.store.branch_for_task(&task).await?,
         max_attempts: project.settings.max_attempts,
         task,
@@ -235,6 +238,71 @@ pub async fn run_log(
     page.map_err(|e| {
         AppError::new("log", "The log of this run cannot be read.").with_details(e.to_string())
     })
+}
+
+/// A task with what one needs to know about it outside its project.
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+pub struct WorkItem {
+    /// The task.
+    pub task: Task,
+    /// The name of its project.
+    pub project: String,
+    /// Its newest run.
+    pub run: Option<Run>,
+}
+
+/// What happens in a workspace.
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+pub struct WorkNow {
+    /// Tasks that are worked on or checked.
+    pub running: Vec<WorkItem>,
+    /// Tasks that go on only when a person decides, the one that waits longest first.
+    pub needs_you: Vec<WorkItem>,
+    /// The latest tasks that became a commit, the newest first.
+    pub commits: Vec<WorkItem>,
+}
+
+/// Most commits in [`WorkNow`].
+const RECENT: usize = 5;
+
+/// What runs, waits for the user and was finished in the projects of a workspace.
+#[tauri::command]
+pub async fn work_now(state: State<'_, AppState>, workspace_id: String) -> AppResult<WorkNow> {
+    use TaskStatus::{Blocked, Done, Failed, InProgress, NeedsHuman, Verifying};
+    let store = &state.store;
+    store.get_workspace(&workspace_id).await?;
+    let mut projects = store.list_projects(&workspace_id).await?;
+    // Always in the same places on the screen.
+    projects.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
+    let (mut running, mut needs_you, mut commits) = (Vec::new(), Vec::new(), Vec::new());
+    for project in projects {
+        for task in store.list_tasks(&project.id).await? {
+            let list = match task.status {
+                InProgress | Verifying => &mut running,
+                NeedsHuman | Failed | Blocked => &mut needs_you,
+                Done if task.commit_sha.is_some() => &mut commits,
+                _ => continue,
+            };
+            list.push((project.name.clone(), task));
+        }
+    }
+    needs_you.sort_by_key(|(_, task)| task.updated_at);
+    commits.sort_by_key(|(_, task)| std::cmp::Reverse(task.updated_at));
+    commits.truncate(RECENT);
+    Ok(WorkNow {
+        running: with_runs(store, running).await?,
+        needs_you: with_runs(store, needs_you).await?,
+        commits: with_runs(store, commits).await?,
+    })
+}
+
+async fn with_runs(store: &Store, tasks: Vec<(String, Task)>) -> AppResult<Vec<WorkItem>> {
+    let mut items = Vec::with_capacity(tasks.len());
+    for (project, task) in tasks {
+        let run = store.list_task_runs(&task.id).await?.into_iter().next();
+        items.push(WorkItem { task, project, run });
+    }
+    Ok(items)
 }
 
 /// Every task of a project, for its board.

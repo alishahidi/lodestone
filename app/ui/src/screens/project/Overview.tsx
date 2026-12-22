@@ -1,12 +1,14 @@
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import type { Project, ProjectSummary } from "@/bindings";
 import { Button } from "@/components/Button";
 import { ErrorState, LoadingState } from "@/components/Feedback";
 import { Icon } from "@/components/Icon";
 import { Section, SectionEmpty } from "@/components/Section";
-import { StatusDot } from "@/components/Status";
+import { MarkdownLine } from "@/components/Markdown";
+import { StatusDot, StatusLabel } from "@/components/Status";
 import { formatRelative, formatTokens, formatUsd, formatWhen } from "@/lib/format";
-import { useActivity, useHealth, usePlanDraft, usePlanningRun, useProjects, useSizeRequest } from "@/queries/hooks";
+import { useActivity, useHealth, usePlanDraft, usePlanningRun, useProjects, useSizeRequest, useWorkNow } from "@/queries/hooks";
+import { taskPath } from "@/lib/tasks";
 import { usePlanning } from "@/stores/planning";
 import { describeActivity } from "./activity";
 import { RequestBox } from "./RequestBox";
@@ -104,6 +106,26 @@ function ProjectStats({ project }: { project: Project }) {
   return summary ? <Stats summary={summary} /> : <LoadingState label="Loading numbers" rows={2} />;
 }
 
+/** The project's tasks that are worked on now. */
+function Running({ project }: { project: Project }) {
+  const running = useWorkNow(project.workspace_id).data?.running.filter((i) => i.task.project_id === project.id) ?? [];
+  if (running.length === 0) return <SectionEmpty>This project&apos;s running tasks show up here.</SectionEmpty>;
+  return (
+    <ul>
+      {running.map(({ task }) => (
+        <li key={task.id}>
+          <Link className="li rowbtn" to={taskPath(task)}>
+            <span className="min-w-0 flex-1 truncate">
+              <b>{task.key}</b> <MarkdownLine text={task.title} />
+            </span>
+            <StatusLabel status={task.status} />
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** A project's first tab: ask for work, see what happened, and the headline numbers. */
 export function Overview({ project }: { project: Project }) {
   return (
@@ -117,7 +139,7 @@ export function Overview({ project }: { project: Project }) {
       <div className="flex min-w-0 flex-col gap-6">
         <ProjectStats project={project} />
         <Section title="Running">
-          <SectionEmpty>This project&apos;s running tasks show up here.</SectionEmpty>
+          <Running project={project} />
         </Section>
         <Section title="Instructions in effect">
           <SectionEmpty>Rules, skills and hooks from your library will be listed here.</SectionEmpty>

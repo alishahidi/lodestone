@@ -1,8 +1,9 @@
 //! A run of Claude Code that is recorded in the database, with its usage and how it goes.
 
-use lodestone_domain::{Run, RunExitStatus};
+use lodestone_domain::{Run, RunExitStatus, Usage};
 use lodestone_runner::{Activity, AgentRunner, Canceller, RunOutcome, RunSpec, RunnerEvent};
 use lodestone_store::{NewRun, Store};
+use tokio::sync::watch;
 
 use crate::run::PlanningError;
 
@@ -42,11 +43,28 @@ pub async fn run_recorded<R: AgentRunner>(
     on_event(PlanningEvent::Started {
         canceller: handle.canceller.clone(),
     });
+    let (used, mut newest) = watch::channel(Usage::default());
+    // The usage is kept as it grows: people look at it, and a run that is killed has used it too.
+    let keep = async {
+        while newest.changed().await.is_ok() {
+            let usage = *newest.borrow_and_update();
+            if let Err(e) = store.set_run_usage(&run.id, &usage).await {
+                tracing::warn!(error = %e, "the usage of a run was not kept yet");
+            }
+        }
+    };
     let mut last = None;
-    let outcome = handle
-        .wait_with(|event| {
-            let RunnerEvent::Stream { event } = event else {
-                return;
+    let work = async {
+        // Ends with the run, and `keep` with it.
+        let used = used;
+        let heard = |event: &RunnerEvent| {
+            let event = match event {
+                RunnerEvent::Stream { event } => event,
+                RunnerEvent::Usage { usage } => {
+                    used.send_replace(*usage);
+                    return;
+                }
+                _ => return,
             };
             let now = Activity::after(event);
             if now.is_some() && now != last {
@@ -54,8 +72,10 @@ pub async fn run_recorded<R: AgentRunner>(
                 now.into_iter()
                     .for_each(|a| on_event(PlanningEvent::Doing(a)));
             }
-        })
-        .await;
+        };
+        handle.wait_with(heard).await
+    };
+    let (outcome, ()) = tokio::join!(work, keep);
 
     if let Some(session_id) = &outcome.session_id {
         store.set_run_session(&run.id, session_id).await?;

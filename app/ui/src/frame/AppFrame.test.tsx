@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   projectList: vi.fn(),
   projectGet: vi.fn(),
   healthCheck: vi.fn(),
+  workNow: vi.fn(),
 }));
 vi.mock("@/bindings", () => ({ commands: mocks }));
 
@@ -46,6 +47,7 @@ describe("AppFrame", () => {
     mocks.projectList.mockResolvedValue([aSummary(billing), aSummary(mobile)]);
     mocks.projectGet.mockResolvedValue(billing);
     mocks.healthCheck.mockResolvedValue(healthy);
+    mocks.workNow.mockResolvedValue({ running: [{}, {}], needs_you: [], commits: [] });
   });
 
   it("shows the workspace, its built sections and its projects with status words", async () => {
@@ -54,7 +56,9 @@ describe("AppFrame", () => {
     expect(await within(nav).findByText("Acme Platform")).toBeInTheDocument();
     expect(within(nav).getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
     expect(await within(nav).findByRole("link", { name: /^Projects\s*2$/ })).toHaveAttribute("href", "/w/w1/projects");
-    expect(within(nav).queryByRole("link", { name: "Live" })).toBeNull();
+    expect(await within(nav).findByRole("link", { name: /^Live\s*2$/ })).toHaveAttribute("href", "/w/w1/live");
+    expect(within(nav).queryByRole("link", { name: "Inbox" })).toBeNull();
+    expect(screen.getByRole("link", { name: "2 running" })).toHaveAttribute("href", "/w/w1/live");
 
     const billingLink = await within(nav).findByRole("link", { name: /billing-api/ });
     expect(billingLink).toHaveAttribute("href", "/p/p1");
