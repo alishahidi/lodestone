@@ -340,6 +340,12 @@ test("a task opens in a drawer with its log, change and checks, and the user dec
   // The log goes on by itself.
   await expect(drawer.getByRole("log")).toContainText("One test fails");
   for (const name of [/Retry with feedback/, /Skip/, /Mark done/]) await expect(drawer.getByRole("button", { name })).toBeDisabled();
+  await drawer.getByRole("tab", { name: "Context packet" }).click();
+  await expect(drawer.getByText("What was wrong before")).toBeVisible();
+  const text = drawer.getByLabel("The whole text");
+  await expect(text).toContainText("expires after 24 hours FAILED");
+  const sideways = await drawer.getByRole("tabpanel").evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(sideways, "long lines stay inside").toBeLessThanOrEqual(0);
   await drawer.getByRole("tab", { name: "Diff" }).click();
   await expect(drawer.getByRole("region", { name: "Diff of src/main/java/acme/IdempotencyStore.java" })).toBeVisible();
   await drawer.getByRole("tab", { name: "Verifier" }).click();

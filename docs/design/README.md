@@ -150,7 +150,11 @@ Screens of phase 5:
   - A criterion is met, not met, or not looked at yet: nobody knows before the review.
   - The log says which files were changed, without "+18 -4": Claude Code does not report that. It has no "4 of 6 done".
   - "Retry with feedback" is there only for a task that needs a person. A task that runs must be stopped first.
-  - "Context packet" comes in phase 7, checkpoints in phase 10. "Edit", "Revert commit", and "Stage" and "Revert" for one
+  - **Context packet:** the parts stand in the order in which they are sent, so rules and architecture are two rows of one
+    colour. "Messages from other projects" comes in phase 13. Ours: what was wrong before, Lodestone's own instructions, so
+    that the parts add up to the whole, and a line on what Claude Code adds itself. The packet of an earlier attempt opens
+    from History.
+  - Checkpoints come in phase 10. "Edit", "Revert commit", and "Stage" and "Revert" for one
     file are left out: a task is one commit, whole or not at all.
 - **Live** only shows (phase 6): no messages, pause, checkpoints or questions about commands before phase 10. A pane says
   which attempt it is and what happens now, instead of "step 4 of 6". Its key opens the drawer.

@@ -587,6 +587,11 @@ export function useTaskDiff(taskId: string, live: boolean) {
   });
 }
 
+/** What the session of a run was told. It never changes. */
+export function useRunPacket(taskId: string, runId: string) {
+  return useQuery({ queryKey: qk.runPacket(taskId, runId), queryFn: () => commands.runPacket(runId), staleTime: Infinity });
+}
+
 /** Lines of a log that are kept: enough to read back, and few enough for a long night. */
 const MAX_LOG = 5000;
 

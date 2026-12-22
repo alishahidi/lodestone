@@ -31,6 +31,8 @@ import type {
   JobSize,
   LogKind,
   LogPage,
+  Packet,
+  PartKind,
   PlanDocument,
   PlanDocumentVersion,
   PlanDraft,
@@ -947,6 +949,29 @@ function runsOf(task: Task): Run[] {
   }).flat();
 }
 
+/** What a run that did the work was told. */
+function packetOf(db: Db, runId: string): Packet | null {
+  if (!runId.endsWith("-execute")) return null;
+  const task = findTask(db, runId.split("-").slice(0, -2).join("-"));
+  const attempt = Number(runId.split("-").at(-2));
+  const before = boardOf(db, task.project_id).tasks.filter((t) => task.depends_on.includes(t.id));
+  const criteria = task.acceptance_criteria.map((c, i) => `${i + 1}. ${c}`).join("\n");
+  const texts: [PartKind, string, string][] = [
+    ["rules", "RULES.md", "# Rules\n\n- Java 21 and Spring Boot. Run `./gradlew build` before you finish.\n- Money is a number of cents, never a float.\n- Every endpoint has a test for its errors."],
+    ["architecture", "ARCHITECTURE.md", "# Architecture\n\nFilters come first, then controllers, then services. Only services talk to the database."],
+    ["task", "from the approved plan", `${task.title}\n\n${task.description}\n\n${criteria}\n\n${task.scope_paths.map((p) => `- ${p}`).join("\n")}`],
+    ["dependencies", before.map((t) => t.key).join(", "), before.map((t) => `${t.key}, ${t.title}:\nThe table is there, with an index on the key.`).join("\n\n")],
+    ["map", "3 of 214 files, the closest first", "- src/main/java/acme/IdempotencyFilter.java: Answers a repeated request with its first response.\n    public class IdempotencyFilter extends OncePerRequestFilter\n      protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)\n- src/main/java/acme/InvoiceController.java: The endpoints for invoices.\n    public class InvoiceController\n      public Invoice create(NewInvoice invoice)\n- README.md: billing-api\n211 more files are not listed."],
+  ];
+  if (attempt > 1) texts.push(["problems", `what was found in attempt ${attempt - 1}`, "Tests: ./gradlew test ended with code 1 after 21.4 s.\nIdempotencyTest > expires after 24 hours FAILED"]);
+  texts.push(["instructions", "how to work, and the commands that check it", "Make the smallest change that finishes the task. Afterwards these commands are run:\n\n- `./gradlew build`\n- `./gradlew test`"]);
+  const parts = texts.filter(([, , text]) => text !== "");
+  return {
+    prompt: parts.map(([, , text]) => text).join("\n\n"),
+    parts: parts.map(([kind, note, text]) => ({ kind, note, tokens: Math.ceil(text.length / 4) })),
+  };
+}
+
 /** [kind, tool, text] */
 const mockLog: [LogKind, string | null, string][] = [
   ["said", null, "The key table exists. Next I return the stored response when a key repeats."],
@@ -1200,6 +1225,9 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     }
     case "run_log":
       return logOf(db, String(a.runId), a.from as number | null);
+
+    case "run_packet":
+      return packetOf(db, String(a.runId));
 
     case "activity_list": {
       const limit = Number(a.limit ?? 50);

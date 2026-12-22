@@ -18,7 +18,7 @@ const ends: Record<RunExitStatus, { status: Status; word: string }> = {
 };
 
 /** Every session of Claude Code for the task, the newest first. */
-export function History({ runs, onShowLog }: { runs: Run[]; onShowLog: (runId: string) => void }) {
+export function History({ runs, onShowLog, onShowPacket }: { runs: Run[]; onShowLog: (runId: string) => void; onShowPacket: (runId: string) => void }) {
   if (runs.length === 0) return <p className="text-fg2">Nobody has worked on this task yet.</p>;
   return (
     <ul>
@@ -37,6 +37,11 @@ export function History({ runs, onShowLog }: { runs: Run[]; onShowLog: (runId: s
               <span className="text-xs text-fg2">{facts.filter(Boolean).join(", ")}</span>
               {run.error && <span className="text-fg2 [overflow-wrap:anywhere]">{run.error}</span>}
             </div>
+            {run.kind === "execute" && (
+              <Button variant="quiet" onClick={() => onShowPacket(run.id)} aria-label={`Show the context packet of ${formatWhen(run.started_at)}`}>
+                Show packet
+              </Button>
+            )}
             <Button variant="quiet" onClick={() => onShowLog(run.id)} aria-label={`Show the log of ${formatWhen(run.started_at)}`}>
               Show log
             </Button>

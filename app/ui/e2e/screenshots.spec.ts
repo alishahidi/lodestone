@@ -102,7 +102,7 @@ for (const { suffix, theme, width, height } of looks) {
     const drawer = page.getByRole("dialog");
     await expect(drawer.getByRole("log")).toContainText("One test fails");
     await shot(page, "Drawer");
-    for (const [tab, name] of [["Diff", "DrawerDiff"], ["Verifier", "DrawerVerifier"], ["History", "DrawerHistory"]] as const) {
+    for (const [tab, name] of [["Context packet", "DrawerPacket"], ["Diff", "DrawerDiff"], ["Verifier", "DrawerVerifier"], ["History", "DrawerHistory"]] as const) {
       await drawer.getByRole("tab", { name: tab }).click();
       await shot(page, name);
     }

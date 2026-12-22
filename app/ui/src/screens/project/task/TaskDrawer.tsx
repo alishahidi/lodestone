@@ -11,6 +11,7 @@ import { useTaskRuns } from "@/stores/tasks";
 import { Changes } from "./Changes";
 import { Decide } from "./Decide";
 import { History } from "./History";
+import { PacketView } from "./PacketView";
 import { RunLog } from "./RunLog";
 import { Verifier } from "./Verifier";
 import { lastWork } from "./runs";
@@ -85,6 +86,8 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
   const [tab, setTab] = useState("log");
   /** The run whose log is shown. The newest one, until the user chooses. */
   const [chosen, setChosen] = useState<string | null>(null);
+  /** The run whose packet is shown. The newest work, until the user chooses. */
+  const [packetOf, setPacketOf] = useState<string | null>(null);
   const runs = detail.data?.runs ?? [];
 
   function panel() {
@@ -93,6 +96,7 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
     }
     if (!detail.data) return <LoadingState label="Loading the task" rows={6} />;
     if (tab === "log") return <RunLog task={task} run={runs.find((r) => r.id === chosen) ?? runs.at(-1)} />;
+    if (tab === "packet") return <PacketView task={task} run={runs.find((r) => r.id === packetOf) ?? lastWork(runs)} />;
     if (tab === "diff") return <Changes task={task} />;
     if (tab === "verifier") return <Verifier task={task} runs={runs} />;
     return (
@@ -102,11 +106,15 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
           setChosen(id);
           setTab("log");
         }}
+        onShowPacket={(id) => {
+          setPacketOf(id);
+          setTab("packet");
+        }}
       />
     );
   }
 
-  const tabs = { log: "Live log", diff: "Diff", verifier: "Verifier", history: "History" };
+  const tabs = { log: "Live log", packet: "Context packet", diff: "Diff", verifier: "Verifier", history: "History" };
   return (
     <Drawer
       open

@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { LogPage, Run, Task, TaskDetail } from "@/bindings";
+import type { LogPage, Packet, Run, Task, TaskDetail } from "@/bindings";
 import { aRun as run, aTask } from "@/test/data";
 import { renderWithProviders } from "@/test/render";
 import { TaskDrawer } from "./TaskDrawer";
@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   taskDetail: vi.fn(),
   taskDiff: vi.fn(),
   runLog: vi.fn(),
+  runPacket: vi.fn(),
   taskRetry: vi.fn(),
   taskSkip: vi.fn(),
   taskAccept: vi.fn(),
@@ -112,6 +113,54 @@ describe("Task drawer", () => {
     const logs = screen.getAllByRole("button", { name: /Show the log/ });
     await userEvent.click(logs.at(-1)!);
     await waitFor(() => expect(mocks.runLog).toHaveBeenLastCalledWith("r1", null));
+  });
+
+  it("shows what the newest work was told, part by part, and an older one from the history", async () => {
+    const packet = (prompt: string): Packet => ({
+      prompt,
+      parts: [
+        { kind: "rules", tokens: 1500, note: "RULES.md, only its beginning: it has about 3000 tokens" },
+        { kind: "map", tokens: 900, note: "12 of 95 files, the closest first" },
+        { kind: "instructions", tokens: 200, note: "how to work" },
+      ],
+    });
+    const runs = [run("r0", { kind: "summarize" }), run("r1"), run("r2"), run("r3", { kind: "verify" })];
+    mocks.taskDetail.mockResolvedValue(detail(task(), ...runs));
+    mocks.runPacket.mockImplementation(async (id: string) => (id === "r2" ? packet("Add a rate") : null));
+    show(task());
+    await tab("Context packet");
+    expect(await screen.findByText("about 2.6k tokens")).toBeInTheDocument();
+    expect(mocks.runPacket).toHaveBeenLastCalledWith("r2");
+    const panel = screen.getByRole("tabpanel");
+    const parts = within(panel).getAllByRole("listitem").map((li) => li.textContent);
+    expect(parts).toEqual([
+      "RulesRULES.md, only its beginning: it has about 3000 tokens1.5k",
+      "Files to start from12 of 95 files, the closest first900",
+      "Lodestone's instructionshow to work200",
+    ]);
+    expect(screen.getByLabelText("The whole text")).toHaveTextContent("Add a rate");
+
+    await tab("History");
+    expect(await screen.findByText("File overview ended")).toBeInTheDocument();
+    // Only the work has a packet, not the review or the overview.
+    const older = screen.getAllByRole("button", { name: /Show the context packet/ });
+    expect(older).toHaveLength(2);
+    await userEvent.click(older.at(-1)!);
+    expect(await screen.findByText("What this run was told was not kept.")).toBeInTheDocument();
+    expect(mocks.runPacket).toHaveBeenLastCalledWith("r1");
+  });
+
+  it("says when there is no packet yet, and when it cannot be read", async () => {
+    mocks.taskDetail.mockResolvedValue(detail(task({ status: "ready" })));
+    const { unmount } = show(task({ status: "ready" }));
+    await tab("Context packet");
+    expect(await screen.findByText("It is put together when the work on this task starts.")).toBeInTheDocument();
+    unmount();
+    mocks.taskDetail.mockResolvedValue(detail(task(), run("r1")));
+    mocks.runPacket.mockRejectedValue({ code: "storage", message: "The database is locked.", details: null });
+    show(task());
+    await tab("Context packet");
+    expect(await screen.findByText("Could not read the context packet")).toBeInTheDocument();
   });
 
   it("tries it again with what the user says", async () => {
