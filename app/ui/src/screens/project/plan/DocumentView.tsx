@@ -10,7 +10,7 @@ import { diffLines } from "@/lib/diff";
 import { errorMessage, isAppError } from "@/lib/errors";
 import { formatRelative } from "@/lib/format";
 import { useDocumentVersions, useSaveDocument } from "@/queries/hooks";
-import { usePlanning } from "@/stores/planning";
+import { editKey, usePlanning } from "@/stores/planning";
 
 /** How a document is shown. */
 export type DocumentMode = "preview" | "edit" | "history";
@@ -20,13 +20,19 @@ interface Props {
   document: PlanDocument;
 }
 
+/** The text as a text box holds it: whatever a file uses, lines end with a single character. */
+const lines = (text: string) => text.replace(/\r\n?/g, "\n");
+
 /** The user's unsaved text of a document, if there is one. */
 function useEdit(projectId: string, document: PlanDocument) {
-  const key = `${projectId}/${document.kind}`;
+  const key = editKey(projectId, document.kind);
   const edit = usePlanning((s) => s.edits[key]);
   const setEdit = usePlanning((s) => s.setEdit);
-  return { key, edit, setEdit: (text: string | undefined, version = edit?.version ?? document.version) =>
-    setEdit(key, text === undefined ? undefined : { text, version }) };
+  return {
+    edit,
+    setEdit: (text: string | undefined) =>
+      setEdit(key, text === undefined ? undefined : { text, version: edit?.version ?? document.version }),
+  };
 }
 
 function Preview({ projectId, document }: Props) {
@@ -44,9 +50,10 @@ function Preview({ projectId, document }: Props) {
 }
 
 function Editor({ projectId, document }: Props) {
-  const { key, edit, setEdit } = useEdit(projectId, document);
+  const { edit, setEdit } = useEdit(projectId, document);
   const save = useSaveDocument(projectId);
-  const text = edit?.text ?? document.content ?? "";
+  const saved = lines(document.content ?? "");
+  const text = edit?.text ?? saved;
   const changedElsewhere = edit !== undefined && edit.version !== document.version;
   const failed = save.error && !(isAppError(save.error) && save.error.code === "changed");
   // Both buttons switch off once they are used. The box is always there.
@@ -57,16 +64,9 @@ function Editor({ projectId, document }: Props) {
   };
   const write = () => {
     box.current?.focus();
-    save.mutate(
-      { kind: document.kind, text, version: document.version },
-      {
-        onSuccess: (saved) => {
-          // What was typed while it was saved is still an edit, now of the new version.
-          const latest = usePlanning.getState().edits[key]?.text;
-          setEdit(latest === text ? undefined : latest, saved.version);
-        },
-      },
-    );
+    const windows = document.content?.includes("\r\n");
+    const content = windows ? text.replaceAll("\n", "\r\n") : text;
+    save.mutate({ kind: document.kind, content, version: document.version, edit: text });
   };
   return (
     <div className="flex min-w-0 flex-col gap-2">
@@ -76,7 +76,7 @@ function Editor({ projectId, document }: Props) {
         value={text}
         aria-label={document.name}
         onChange={(e) => {
-          const same = e.target.value === document.content && !changedElsewhere;
+          const same = e.target.value === saved && !changedElsewhere;
           setEdit(same ? undefined : e.target.value);
         }}
       />
@@ -113,10 +113,10 @@ function Versions({ projectId, document, versions }: Props & { versions: PlanDoc
   const [picked, pick] = useState<number | null>(null);
   const chosen = older.find((v) => v.version === picked) ?? older[0];
   if (!latest || !chosen) return <p className="text-fg2">There is only one version so far.</p>;
-  const lines = diffLines(chosen.content, latest.content);
+  const changes = diffLines(chosen.content, latest.content);
   const bringBack = () =>
     restore.mutate(
-      { kind: document.kind, text: chosen.content, version: document.version },
+      { kind: document.kind, content: chosen.content, version: document.version },
       {
         onSuccess: () => {
           pick(null);
@@ -149,8 +149,8 @@ function Versions({ projectId, document, versions }: Props & { versions: PlanDoc
           The version was not restored. {errorMessage(restore.error)}
         </p>
       )}
-      {lines.length > 0 ? (
-        <DiffView lines={lines} label={`Changes since version ${chosen.version}`} />
+      {changes.length > 0 ? (
+        <DiffView lines={changes} label={`Changes since version ${chosen.version}`} />
       ) : (
         <p className="text-fg2">The text is the same.</p>
       )}
@@ -160,10 +160,10 @@ function Versions({ projectId, document, versions }: Props & { versions: PlanDoc
 
 function History({ projectId, document }: Props) {
   const versions = useDocumentVersions(projectId, document.kind);
-  if (versions.isError) {
+  if (!versions.data) {
+    if (!versions.isError) return <LoadingState label="Loading the history" rows={4} />;
     return <ErrorState title="Could not load the history" error={versions.error} onRetry={() => versions.refetch()} />;
   }
-  if (!versions.data) return <LoadingState label="Loading the history" rows={4} />;
   return <Versions projectId={projectId} document={document} versions={versions.data} />;
 }
 

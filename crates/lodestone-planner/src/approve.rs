@@ -4,7 +4,7 @@ use lodestone_domain::{DocumentKind, PlanDraft, Project};
 use lodestone_store::{Store, StoreError};
 
 use crate::answer::{read_roadmap, Rejected};
-use crate::documents::{DocumentError, Documents, TEXTS};
+use crate::documents::{DocumentError, Documents};
 
 /// Why a plan was not approved. No task was created.
 #[derive(Debug, thiserror::Error)]
@@ -35,9 +35,7 @@ pub async fn approve(
 ) -> Result<PlanDraft, ApprovalError> {
     let documents = Documents::new(store, project);
     // Notes what was changed outside Lodestone, so that the store sees a document newer than the roadmap.
-    for kind in TEXTS {
-        documents.open(kind).await?;
-    }
+    documents.texts_for(draft).await?;
     let open = documents.open(DocumentKind::Roadmap).await?;
     let (version, json) = open
         .and_then(|open| Some((open.document.version, open.content?)))

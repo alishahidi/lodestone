@@ -22,8 +22,10 @@ const mocks = vi.hoisted(() => ({
   planApprove: vi.fn(),
   planApproved: vi.fn(),
   planSizeRequest: vi.fn(),
+  planAnswer: vi.fn(),
+  projectUpdate: vi.fn(),
 }));
-const toast = vi.hoisted(() => ({ warning: vi.fn(), success: vi.fn() }));
+const toast = vi.hoisted(() => ({ warning: vi.fn(), success: vi.fn(), error: vi.fn() }));
 vi.mock("sonner", () => ({ toast }));
 vi.mock("@/bindings", () => ({ commands: mocks, events: { planTry: { listen: () => Promise.resolve(() => {}) } } }));
 
@@ -148,7 +150,7 @@ describe("The written plan", () => {
     await userEvent.click(within(tabs).getByRole("tab", { name: "Roadmap" }));
     expect(screen.getByText("The roadmap is being written from the documents.")).toBeInTheDocument();
 
-    await act(async () => finish({ draft: planned, kept: [] }));
+    await act(async () => finish(planned));
     expect(await screen.findByText("Rates are known.")).toBeInTheDocument();
     expect(screen.getByText("Task number 2")).toBeInTheDocument();
     expect(screen.getAllByText("make test")).toHaveLength(2);
@@ -282,6 +284,10 @@ describe("The written plan", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("The roadmap has changed.");
     mocks.planApprove.mockResolvedValueOnce(approved);
     mocks.planApproved.mockResolvedValue(milestones);
+    // The new one has to be looked at first.
+    expect(await screen.findByText(/^The roadmap has changed\. Look/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve the plan" })).toBeDisabled();
+    await userEvent.click(within(screen.getByRole("tablist", { name: "The plan" })).getByRole("tab", { name: "Roadmap" }));
     await userEvent.click(screen.getByRole("button", { name: "Approve the plan" }));
     expect(mocks.planApprove).toHaveBeenLastCalledWith("p1", 5);
   });
@@ -289,7 +295,7 @@ describe("The written plan", () => {
   it("drafts the tasks of a medium request without questions or documents", async () => {
     const medium: PlanDraft = { ...sized, size: "medium", questions: null };
     mocks.planGet.mockResolvedValue(medium);
-    mocks.planWriteRoadmap.mockResolvedValueOnce({ draft: { ...medium, roadmap_at: 30 }, kept: [] });
+    mocks.planWriteRoadmap.mockResolvedValueOnce({ ...medium, roadmap_at: 30 });
     show();
     await userEvent.click(await screen.findByRole("button", { name: "Draft the tasks" }));
     expect(await screen.findByRole("heading", { name: "The tasks" })).toHaveFocus();
@@ -318,5 +324,166 @@ describe("The written plan", () => {
     await userEvent.type(await screen.findByRole("textbox", { name: /What do you want/ }), "Dark theme");
     await userEvent.click(screen.getByRole("button", { name: "Size this request" }));
     expect(await screen.findByRole("button", { name: "Continue to questions" })).toBeEnabled();
+  });
+
+  const focusWindow = () =>
+    act(async () => {
+      window.dispatchEvent(new Event("visibilitychange"));
+      await new Promise((r) => setTimeout(r, 50));
+    });
+
+  it("does not approve a roadmap that changed behind another tab", async () => {
+    show();
+    const tab = (name: string) => within(screen.getByRole("tablist", { name: "The plan" })).getByRole("tab", { name });
+    await screen.findByRole("button", { name: "Approve the plan" });
+    mocks.planDocuments.mockResolvedValue(files(prd(), { roadmap_version: 5 }));
+    await focusWindow();
+    expect(screen.getByRole("button", { name: "Approve the plan" })).toBeDisabled();
+    await userEvent.click(tab("Roadmap"));
+    await userEvent.click(tab("PRD.md"));
+    expect(screen.getByRole("button", { name: "Approve the plan" })).toBeEnabled();
+  });
+
+  it("shows what each task does and which files it may change", async () => {
+    const plan = files(prd());
+    Object.assign(plan.roadmap!.milestones[0]!.tasks[0]!, {
+      description: "Drops the old table first.",
+      scope_paths: ["src/db/**", "tests/db/**"],
+    });
+    mocks.planDocuments.mockResolvedValue(plan);
+    show();
+    await userEvent.click(within(await screen.findByRole("tablist", { name: "The plan" })).getByRole("tab", { name: "Roadmap" }));
+    expect(screen.getByText("Drops the old table first.")).toBeInTheDocument();
+    expect(screen.getByText("May change: src/db/**, tests/db/**")).toBeInTheDocument();
+  });
+
+  it("does not let an unsaved document stop a plan that has none", async () => {
+    usePlanning.setState({ edits: { "p1/prd": { text: "mine", version: 1 } } });
+    mocks.planGet.mockResolvedValue({ ...planned, size: "medium" });
+    show();
+    expect(await screen.findByRole("button", { name: "Approve the plan" })).toBeEnabled();
+  });
+
+  it("forgets a saved edit also when the editor was closed meanwhile", async () => {
+    let done!: (document: PlanDocument) => void;
+    mocks.planSaveDocument.mockReturnValueOnce(new Promise((resolve) => (done = resolve)));
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    await userEvent.type(await box(), "!");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(screen.getByRole("button", { name: "Preview" }));
+    const saved = prd({ version: 2, content: `${prd().content}!`, updated_at: 25 });
+    mocks.planDocuments.mockResolvedValue(files(saved));
+    await act(async () => done(saved));
+    await waitFor(() => expect(screen.queryByText(/not saved yet/)).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "Approve the plan" })).toBeEnabled();
+  });
+
+  it("keeps the line endings of a file, and knows when nothing changed", async () => {
+    mocks.planDocuments.mockResolvedValue(files(prd({ content: "# A\r\n\r\nb" })));
+    mocks.planSaveDocument.mockResolvedValue(prd({ version: 2 }));
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    await userEvent.type(await box(), "x{Backspace}");
+    expect(screen.getByRole("button", { name: "Approve the plan" })).toBeEnabled();
+    await userEvent.type(await box(), "x");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(mocks.planSaveDocument).toHaveBeenCalledWith("p1", "prd", "# A\r\n\r\nbx", 1);
+  });
+
+  it("keeps the plan and the editor when reading it again fails", async () => {
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    await userEvent.type(await box(), "!");
+    mocks.planDocuments.mockRejectedValue({ code: "file", message: "busy", details: null });
+    await focusWindow();
+    expect(mocks.planDocuments.mock.calls.length).toBeGreaterThan(1);
+    expect(screen.getByRole("textbox", { name: "PRD.md" })).toBeInTheDocument();
+  });
+
+  it("renames the approved tasks with the prefix of the project", async () => {
+    mocks.planGet.mockResolvedValue(approved);
+    mocks.planApproved.mockResolvedValue(milestones);
+    show();
+    await screen.findByText("BIL-49");
+    await userEvent.click(screen.getByRole("button", { name: "Edit project" }));
+    const prefix = await screen.findByLabelText("Task prefix");
+    await userEvent.clear(prefix);
+    await userEvent.type(prefix, "INV");
+    mocks.projectUpdate.mockResolvedValue({ ...aProject("p1", "w1", "billing-api", "draft"), key_prefix: "INV" });
+    mocks.planApproved.mockResolvedValue([{ ...milestones[0]!, tasks: [aTask("INV-49", "Read", "todo")] }]);
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("INV-49")).toBeInTheDocument();
+  });
+
+  it("never shows the tasks of the last plan as those of the new one", async () => {
+    const medium: PlanDraft = { ...sized, size: "medium", questions: null, roadmap_at: 30 };
+    mocks.planGet.mockResolvedValue(approved);
+    mocks.planApproved.mockResolvedValueOnce(milestones).mockReturnValue(new Promise(() => {}));
+    show();
+    await screen.findByText("BIL-49");
+    await userEvent.click(screen.getByRole("button", { name: "Plan another request" }));
+    mocks.planSizeRequest.mockResolvedValueOnce(medium);
+    await userEvent.type(await screen.findByRole("textbox", { name: /What do you want/ }), "Dark theme");
+    await userEvent.click(screen.getByRole("button", { name: "Size this request" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Continue to the tasks" }));
+    mocks.planApprove.mockResolvedValueOnce({ ...medium, approved_at: 99 });
+    await userEvent.click(await screen.findByRole("button", { name: "Approve the plan" }));
+    await screen.findByRole("heading", { name: "Your tasks are saved" });
+    expect(screen.queryByText("BIL-49")).not.toBeInTheDocument();
+  });
+
+  it("says which answer was lost, also when another one was given after it", async () => {
+    const two = (answer?: string): PlanDraft => ({
+      ...sized,
+      questions: [1, 2].map((n) => ({
+        answer: n === 2 ? answer : undefined,
+        asked: { question: `Q${n}?`, options: [`a${n}`, `b${n}`], default_option: `a${n}` },
+      })),
+    });
+    mocks.planGet.mockResolvedValue(two());
+    let fail!: (error: object) => void;
+    mocks.planAnswer.mockReturnValueOnce(new Promise((_, reject) => (fail = reject))).mockResolvedValueOnce(two("b2"));
+    show();
+    await userEvent.click(await screen.findByRole("radio", { name: "b1" }));
+    await userEvent.click(screen.getByRole("radio", { name: "b2" }));
+    mocks.planGet.mockResolvedValue(two("b2"));
+    await act(async () => fail({ code: "storage", message: "The disk is full.", details: null }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The answer to question 1 was not saved. The disk is full.");
+  });
+
+  it("still explains a run that failed while the user was elsewhere", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      mocks.planGet.mockResolvedValue(sized);
+      let fail!: (error: object) => void;
+      mocks.planWriteDocuments.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
+      show();
+      await user.click(await screen.findByRole("button", { name: /Write the plan/ }));
+      await user.click(screen.getByRole("tab", { name: "Overview" }));
+      await act(async () => fail({ code: "run_failed", message: "Reached the limit.", details: null }));
+      expect(toast.error).toHaveBeenCalledWith("billing-api: Could not write the documents. See its Plan tab.");
+      await act(async () => vi.advanceTimersByTimeAsync(6 * 60_000));
+      await user.click(screen.getByRole("tab", { name: "Plan" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("Reached the limit.");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("can stop a run it does not know, after the window was loaded again", async () => {
+    mocks.planGet.mockResolvedValue(sized);
+    const busy = { code: "busy", message: "This project is already being planned.", details: null };
+    mocks.planWriteDocuments.mockRejectedValue(busy);
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: /Write the plan/ }));
+    await userEvent.click(await screen.findByRole("button", { name: "Stop that run" }));
+    expect(mocks.planCancel).toHaveBeenCalledWith("p1");
+  });
+
+  it("says that a new request replaces the one being planned", async () => {
+    renderWithProviders(<ProjectScreen />, { route: "/p/p1", path: "/p/:id/:tab?" });
+    expect(await screen.findByText(/replaces the request you are planning/)).toBeInTheDocument();
   });
 });

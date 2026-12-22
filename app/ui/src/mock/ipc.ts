@@ -361,7 +361,7 @@ const questions: Question[] = [
 /** A planning run that takes a moment, with the same events and errors as the backend. */
 async function planningRun(db: Db, projectId: string): Promise<void> {
   findProject(db, projectId);
-  if (db.planning.has(projectId)) throw err("invalid", "This project is already being planned.");
+  if (db.planning.has(projectId)) throw err("busy", "This project is already being planned.");
   const cancelled = new Promise<never>((_, reject) => {
     db.planning.set(projectId, () => reject(err("cancelled", "The run was cancelled.")));
   });
@@ -490,7 +490,7 @@ function plannedRoadmap(size: JobSize): Roadmap {
       return {
         id: `T${count}`,
         title: name,
-        description: `${name}.`,
+        description: `${name}, with a migration that can be undone. Leave the public API as it is.`,
         tags: ["db"],
         size: "m",
         scope_paths: ["src/main/java/com/acme/billing/**"],
@@ -536,11 +536,11 @@ async function writeDocuments(db: Db, projectId: string): Promise<WrittenPlan> {
   return { draft: changePlan(db, projectId, { documents_at, roadmap_at: null }), kept: [] };
 }
 
-async function writeRoadmap(db: Db, projectId: string): Promise<WrittenPlan> {
+async function writeRoadmap(db: Db, projectId: string): Promise<PlanDraft> {
   findPlan(db, projectId);
   const roadmap_at = now();
   await planningRun(db, projectId);
-  return { draft: changePlan(db, projectId, { roadmap_at }), kept: [] };
+  return changePlan(db, projectId, { roadmap_at });
 }
 
 const textKinds = Object.keys(documentNames) as TextKind[];

@@ -14,9 +14,6 @@ use crate::answer::{
 use crate::documents::DocumentError;
 use crate::templates::{LoadedTemplate, Template, TemplateError, Templates};
 
-/// Where a project keeps its own prompts.
-const PROJECT_PROMPTS: &str = ".lodestone/prompts";
-
 /// Why planning gave no answer.
 #[derive(Debug, thiserror::Error)]
 pub enum PlanningError {
@@ -165,10 +162,8 @@ impl<R: AgentRunner> Planner<R> {
         read: impl Fn(&str) -> Result<T, Rejected> + Send + Sync,
         mut on_start: impl FnMut(&Run, Canceller) + Send,
     ) -> Result<T, PlanningError> {
-        let templates = Templates::new([
-            Path::new(&project.root_path).join(PROJECT_PROMPTS),
-            self.data_dir.join("prompts"),
-        ]);
+        let own = self.data_dir.join("prompts");
+        let templates = Templates::new(Path::new(&project.root_path), own);
         // Both are read first, so that a broken one is found before any tokens are spent.
         let first = templates.load(job.template)?;
         let correct = templates.load(Template::Correct)?;
@@ -241,8 +236,9 @@ impl<R: AgentRunner> Planner<R> {
         let mut spec = RunSpec::new(&project.root_path, prompt);
         spec.model = Some(project.settings.model_for(job.kind));
         spec.max_turns = Some(job.max_turns);
-        spec.setting_sources
-            .clone_from(&project.settings.setting_sources);
+        // An empty name stands for no settings at all. A project's settings can start programs
+        // (hooks, `apiKeyHelper`), also in plan mode, and it may be a stranger's repository.
+        spec.setting_sources = vec![String::new()];
         spec.json_schema = Some(job.schema.clone());
         let log_name = format!("{}.jsonl", new_id());
         spec.log_path = Some(self.data_dir.join("runs").join(log_name));

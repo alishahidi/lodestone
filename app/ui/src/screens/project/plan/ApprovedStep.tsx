@@ -28,10 +28,10 @@ function Milestone({ number, plan }: { number: number; plan: ApprovedMilestone }
 
 function Milestones({ projectId }: { projectId: string }) {
   const plan = useApprovedPlan(projectId);
-  if (plan.isError) {
+  if (!plan.data) {
+    if (!plan.isError) return <LoadingState label="Loading the tasks" rows={6} />;
     return <ErrorState title="Could not load the tasks" error={plan.error} onRetry={() => plan.refetch()} />;
   }
-  if (!plan.data) return <LoadingState label="Loading the tasks" rows={6} />;
   return plan.data.map((m, i) => <Milestone key={m.milestone.id} number={i + 1} plan={m} />);
 }
 

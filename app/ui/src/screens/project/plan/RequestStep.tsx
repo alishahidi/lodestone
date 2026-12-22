@@ -17,7 +17,7 @@ import {
 } from "@/queries/hooks";
 import { usePlanning } from "@/stores/planning";
 import { RequestBox } from "../RequestBox";
-import { Progress, RunError, useProgressText } from "./Progress";
+import { Progress, RunError, useFocusAfterRun, useProgressText } from "./Progress";
 
 const sizes: { size: JobSize; label: string; what: string }[] = [
   { size: "small", label: "Small", what: "One task, then you approve" },
@@ -153,11 +153,7 @@ export function RequestStep({ project, draft: last }: { project: Project; draft:
     box.current?.focus();
     sizeRequest.mutate(text);
   };
-  const wasRunning = useRef(running);
-  useEffect(() => {
-    if (wasRunning.current && !running && document.activeElement === document.body) box.current?.focus();
-    wasRunning.current = running;
-  }, [running]);
+  useFocusAfterRun(running, box);
 
   return (
     <div className="cols grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-10">

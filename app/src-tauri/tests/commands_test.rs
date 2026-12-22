@@ -370,7 +370,7 @@ where
         on_start.recv().await.expect("the test can be set up");
         // Only one at a time.
         let second = plan::size_request(&state, &p.id, "Another", |_| {}).await;
-        assert_eq!(second.expect_err("it was interrupted").code, "invalid");
+        assert_eq!(second.expect_err("it was interrupted").code, "busy");
         then().await.expect("the test can be set up");
     };
     let both = async { tokio::join!(sizing, interrupt).0 };
@@ -490,7 +490,7 @@ async fn the_plan_is_written_from_the_answers_and_the_documents() {
     assert_eq!(read.roadmap.unwrap().tasks().count(), 5);
     let first = &read.documents[0];
     assert_eq!((first.name.as_str(), first.version), ("RULES.md", 2));
-    assert!(first.updated_at <= written.draft.roadmap_at.unwrap());
+    assert!(first.updated_at <= written.roadmap_at.unwrap());
 
     let save = |kind, version| {
         let content = "# Rules\n- Mine.".to_owned();
@@ -511,6 +511,30 @@ async fn the_plan_is_written_from_the_answers_and_the_documents() {
     let read = documents::plan_documents(t.state(), p.id).await.unwrap();
     assert!(read.roadmap.is_none());
     assert!(read.roadmap_problems[0].contains("right form"));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn nothing_about_a_plan_changes_while_it_is_planned() {
+    let t = TestApp::new().await;
+    let p = a_project(&t).await;
+    claude_answering(&t, &[SMALL, TWO_QUESTIONS]).await;
+    plan::size_request(&t.state(), &p.id, "Many currencies", |_| {})
+        .await
+        .unwrap();
+    plan::ask_questions(&t.state(), &p.id, |_| {})
+        .await
+        .unwrap();
+    let answer = || plan::plan_answer(t.state(), p.id.clone(), 1, "Yes".into());
+
+    let running = t.state().runs.reserve(&format!("plan-{}", p.id));
+    assert!(running.is_some());
+    let resized = plan::plan_set_size(t.state(), p.id.clone(), JobSize::Large).await;
+    for refused in [answer().await, resized] {
+        assert!(refused.unwrap_err().message.contains("being planned"));
+    }
+    drop(running);
+    answer().await.unwrap();
 }
 
 /// A project whose plan is written at this size, with the example roadmap of 5 tasks.
@@ -692,10 +716,7 @@ async fn real_claude_plans_a_large_request() {
         .await
         .unwrap();
     println!("{}", serde_json::to_string(&read).unwrap());
-    println!(
-        "{}",
-        serde_json::to_string(&written.unwrap().draft).unwrap()
-    );
+    println!("{}", serde_json::to_string(&written.unwrap()).unwrap());
     assert_eq!(read.documents.len(), 3);
     let planned = read.roadmap.unwrap();
 

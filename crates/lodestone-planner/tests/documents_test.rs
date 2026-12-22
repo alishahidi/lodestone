@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use lodestone_domain::{DocumentKind, Project, ProjectSettings};
 use lodestone_planner::documents::{DocumentError, Documents};
+use lodestone_planner::files::FileError;
 use lodestone_store::{NewProject, Store, DB_FILE_NAME};
 
 const PRD: DocumentKind = DocumentKind::Prd;
@@ -163,14 +164,65 @@ async fn a_link_never_leads_out_of_the_project() {
 
     symlink(&outside, s.docs()).unwrap();
     let refused = s.documents().replace(PRD, "x", None).await;
-    assert!(matches!(refused, Err(DocumentError::NotPlain(_))));
+    assert!(matches!(
+        refused,
+        Err(DocumentError::File(FileError::NotPlain(_)))
+    ));
     fs::remove_file(s.docs()).unwrap();
     fs::create_dir(s.docs()).unwrap();
     symlink(outside.join("PRD.md"), s.docs().join("PRD.md")).unwrap();
     let refused = s.documents().open(PRD).await;
-    assert!(matches!(refused, Err(DocumentError::NotPlain(_))));
+    assert!(matches!(
+        refused,
+        Err(DocumentError::File(FileError::NotPlain(_)))
+    ));
     assert_eq!(
         fs::read_to_string(outside.join("PRD.md")).unwrap(),
         "secret"
     );
+}
+
+#[tokio::test]
+async fn a_text_that_could_not_be_read_again_is_not_saved() {
+    let s = Setup::new().await;
+    s.documents().save(PRD, "one", 0).await.unwrap();
+    let refused = s
+        .documents()
+        .save(PRD, &"x".repeat(1024 * 1024 + 1), 1)
+        .await;
+    assert!(refused
+        .unwrap_err()
+        .to_string()
+        .contains("larger than 1 MB"));
+    assert_eq!(s.history().await, ["one"]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn only_one_of_two_saves_at_the_same_time_wins() {
+    let s = Setup::new().await;
+    s.documents().save(PRD, "0", 0).await.unwrap();
+    for version in 1..=30 {
+        let (a, b) = (format!("a{version}"), format!("b{version}"));
+        let (first, second) = (s.documents(), s.documents());
+        let (a, b) = tokio::join!(first.save(PRD, &a, version), second.save(PRD, &b, version));
+        assert!(a.is_ok() != b.is_ok(), "{a:?} {b:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn reading_during_a_save_makes_no_versions() {
+    let s = Setup::new().await;
+    s.documents().save(PRD, "0", 0).await.unwrap();
+    let (store, project) = (s.store.clone(), s.project.clone());
+    let reader = tokio::spawn(async move {
+        loop {
+            Documents::new(&store, &project).open(PRD).await.unwrap();
+        }
+    });
+    for version in 1..=60 {
+        let text = version.to_string();
+        s.documents().save(PRD, &text, version).await.unwrap();
+    }
+    reader.abort();
+    assert_eq!(s.history().await.len(), 61);
 }

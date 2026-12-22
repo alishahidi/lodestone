@@ -59,7 +59,7 @@ export const commands = {
 	/** Writes `RULES.md`, `PRD.md` and `ARCHITECTURE.md` for the sized request. */
 	planWriteDocuments: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<WrittenPlan>("plan_write_documents", { projectId }, options),
 	/** Writes the roadmap from the documents as they are now. */
-	planWriteRoadmap: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<WrittenPlan>("plan_write_roadmap", { projectId }, options),
+	planWriteRoadmap: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<PlanDraft>("plan_write_roadmap", { projectId }, options),
 	/** Reads the plan's files. What was changed outside Lodestone gets a version in the history. */
 	planDocuments: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<WrittenDocuments>("plan_documents", { projectId }, options),
 	/**
@@ -866,7 +866,7 @@ export type WrittenDocuments = {
 	roadmap_problems: string[],
 };
 
-/**  A part of the plan that was just written. */
+/**  The documents that were just written. */
 export type WrittenPlan = {
 	/**  The request it belongs to, as it is now. */
 	draft: PlanDraft,

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE documents SET approved = 1\n             WHERE project_id = ? AND kind IN ('rules', 'prd', 'architecture', 'roadmap')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "847c8c6034207e7988a6a0c2ffb0883d4755495118ebaf87b4a3e86dcb0d8a15"
+}

@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import type { PlanDraft, Project } from "@/bindings";
 import { ErrorState, LoadingState } from "@/components/Feedback";
 import { usePlanDraft } from "@/queries/hooks";
@@ -20,10 +21,15 @@ function currentView(draft: PlanDraft | null, chosen: PlanView | undefined): Pla
 export function Plan({ project }: { project: Project }) {
   const draft = usePlanDraft(project.id);
   const chosen = usePlanning((s) => s.views[project.id]);
-  if (draft.isError) {
+  const setOpen = usePlanning((s) => s.setOpen);
+  useEffect(() => {
+    setOpen(project.id);
+    return () => setOpen(null);
+  }, [project.id, setOpen]);
+  if (draft.data === undefined) {
+    if (!draft.isError) return <LoadingState label="Loading the plan" rows={5} />;
     return <ErrorState title="Could not load the plan" error={draft.error} onRetry={() => draft.refetch()} />;
   }
-  if (draft.data === undefined) return <LoadingState label="Loading the plan" rows={5} />;
   const view = currentView(draft.data, chosen);
   if (draft.data && view === "questions") return <QuestionsStep draft={draft.data} />;
   if (draft.data && view === "documents") return <DocumentsStep draft={draft.data} />;

@@ -21,7 +21,19 @@ pub(super) fn reserve_planning(state: &AppState, project_id: &str) -> AppResult<
     state
         .runs
         .reserve(&planning_id(project_id))
-        .ok_or_else(|| AppError::new("invalid", "This project is already being planned."))
+        .ok_or_else(being_planned)
+}
+
+fn being_planned() -> AppError {
+    AppError::new("busy", "This project is already being planned.")
+}
+
+/// Refuses to change what a run is working from.
+fn require_idle(state: &AppState, project_id: &str) -> AppResult<()> {
+    if state.runs.is_active(&planning_id(project_id)) {
+        return Err(being_planned());
+    }
+    Ok(())
 }
 
 /// Stops a project's planning run, if there is one.
@@ -184,6 +196,7 @@ pub async fn plan_answer(
     index: u32,
     answer: String,
 ) -> AppResult<PlanDraft> {
+    require_idle(&state, &project_id)?;
     Ok(state
         .store
         .answer_plan_question(&project_id, index as usize, &answer)
@@ -197,6 +210,7 @@ pub async fn plan_set_size(
     project_id: String,
     size: JobSize,
 ) -> AppResult<PlanDraft> {
+    require_idle(&state, &project_id)?;
     Ok(state.store.set_plan_size(&project_id, size).await?)
 }
 

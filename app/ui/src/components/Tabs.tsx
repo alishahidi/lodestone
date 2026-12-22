@@ -27,7 +27,7 @@ export function Tabs({
   return (
     <T.Root defaultValue={value ? undefined : items[0]?.value} value={value} onValueChange={onValueChange}>
       <div className="flex flex-wrap items-center gap-x-4 border-b border-line">
-        <T.List aria-label={label} className="tabs min-w-0 border-b-0">
+        <T.List aria-label={label} className="tabs max-w-full border-b-0">
           {items.map((i) => (
             <T.Trigger
               key={i.value}

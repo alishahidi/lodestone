@@ -13,6 +13,9 @@ pub const MAX_REASONS: usize = 5;
 /// Most questions asked before planning.
 pub const MAX_QUESTIONS: usize = 5;
 
+/// Most characters in the title of a milestone or task. A task's title becomes its commit message.
+pub const MAX_TITLE: usize = 100;
+
 /// Something wrong with a plan. The text is for the user and for the model that corrects it.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PlanProblem {
@@ -105,6 +108,28 @@ pub enum PlanProblem {
     Cycle {
         /// The circle; the first id is repeated at the end.
         path: Vec<String>,
+    },
+    /// A title that does not fit on a line of the board or a commit.
+    #[error("{place} has a title that is not one line of at most {MAX_TITLE} characters.")]
+    Title {
+        /// Where.
+        place: String,
+    },
+    /// A path that no tool would read as it is meant.
+    #[error("Task {task} has the path \"{path}\"; a path has no spaces around it, no empty parts, and no \"!\" in front.")]
+    PathMalformed {
+        /// The task.
+        task: String,
+        /// The path.
+        path: String,
+    },
+    /// Git's own files, or Lodestone's.
+    #[error("Task {task} has the path \"{path}\"; .git and .lodestone are not for tasks.")]
+    PathReserved {
+        /// The task.
+        task: String,
+        /// The path.
+        path: String,
     },
     /// A path that does not stay inside the project.
     #[error("Task {task} has the path \"{path}\"; paths are relative to the project, with \"/\" and without \"..\".")]
@@ -251,7 +276,7 @@ pub fn check_roadmap(roadmap: &Roadmap, size: JobSize) -> Vec<PlanProblem> {
 
 fn check_milestone(problems: &mut Vec<PlanProblem>, number: usize, m: &PlannedMilestone) {
     let place = format!("Milestone {number}");
-    check_text(problems, &place, "title", &m.title);
+    check_title(problems, &place, &m.title);
     check_text(problems, &place, "goal", &m.goal);
     if m.tasks.is_empty() {
         problems.push(PlanProblem::Missing {
@@ -277,7 +302,7 @@ fn check_task(problems: &mut Vec<PlanProblem>, t: &PlannedTask) {
         check_text(problems, &place, "id", &t.id);
     }
     let place = format!("Task {}", t.id);
-    check_text(problems, &place, "title", &t.title);
+    check_title(problems, &place, &t.title);
     check_text(problems, &place, "description", &t.description);
     check_texts(
         problems,
@@ -294,21 +319,58 @@ fn check_task(problems: &mut Vec<PlanProblem>, t: &PlannedTask) {
         &t.scope_paths,
         ["scope", "text in one of its scope paths"],
     );
-    for path in t.scope_paths.iter().chain(&t.context_files) {
-        if leaves_project(path) {
-            problems.push(PlanProblem::PathOutside {
-                task: t.id.clone(),
-                path: path.clone(),
-            });
-        }
-    }
-    for path in t.scope_paths.iter().filter(|p| is_whole_project(p)) {
+    // An empty scope path is reported above.
+    let scope = t.scope_paths.iter().filter(|p| !p.trim().is_empty());
+    problems.extend(
+        scope
+            .chain(&t.context_files)
+            .filter_map(|path| path_problem(&t.id, path)),
+    );
+    for path in t
+        .scope_paths
+        .iter()
+        .filter(|p| path_problem(&t.id, p).is_none() && is_whole_project(p))
+    {
         problems.push(PlanProblem::ScopeTooWide {
             task: t.id.clone(),
             path: path.clone(),
         });
     }
     check_positive(problems, &place, t.token_estimate);
+}
+
+fn check_title(problems: &mut Vec<PlanProblem>, place: &str, title: &str) {
+    check_text(problems, place, "title", title);
+    if title.chars().count() > MAX_TITLE || title.contains(char::is_control) {
+        problems.push(PlanProblem::Title {
+            place: place.into(),
+        });
+    }
+}
+
+/// What is wrong with a path or glob, if anything.
+fn path_problem(task: &str, path: &str) -> Option<PlanProblem> {
+    let (task, path) = (task.to_owned(), path.to_owned());
+    if leaves_project(&path) {
+        return Some(PlanProblem::PathOutside { task, path });
+    }
+    let folder = path.strip_suffix('/').unwrap_or(&path);
+    let malformed = path.trim() != path
+        || path.starts_with('!')
+        || path.contains(char::is_control)
+        || folder.split('/').any(str::is_empty);
+    if malformed {
+        return Some(PlanProblem::PathMalformed { task, path });
+    }
+    // Some file systems do not tell capitals from small letters.
+    let reserved = |part: &str| {
+        [".git", ".lodestone"]
+            .iter()
+            .any(|r| part.eq_ignore_ascii_case(r))
+    };
+    path.split('/')
+        .any(reserved)
+        .then_some(PlanProblem::PathReserved { task, path })
 }
 
 /// True for an absolute path, a home folder, a Windows path, and any path that goes up.
@@ -319,13 +381,38 @@ fn leaves_project(path: &str) -> bool {
         || path.split('/').any(|part| part == "..")
 }
 
-/// True when a glob names no folder or file at all, such as `**/*` or `.`.
+/// True when a glob that is otherwise fine names no folder, file or ending, such as `**/*`, `.` or `{**,src}`.
 fn is_whole_project(glob: &str) -> bool {
-    !glob.trim().is_empty()
-        && !glob.starts_with('/')
-        && glob
-            .split('/')
-            .all(|part| part == "." || part.chars().all(|c| c == '*'))
+    let mut left = without_sets(glob);
+    // A group in braces names something only when each of its choices does. Inner groups first.
+    while let Some(start) = left.rfind('{') {
+        let Some(length) = left[start..].find('}') else {
+            break;
+        };
+        let group = &left[start + 1..start + length];
+        let name = if group.split(',').all(names_something) {
+            "x"
+        } else {
+            ""
+        };
+        left.replace_range(start..=start + length, name);
+    }
+    !names_something(&left)
+}
+
+fn names_something(glob: &str) -> bool {
+    glob.contains(char::is_alphanumeric)
+}
+
+/// The glob without its sets of characters, such as `[a-z]`.
+fn without_sets(glob: &str) -> String {
+    let mut inside = false;
+    glob.chars()
+        .filter(|c| {
+            inside = (inside || *c == '[') && *c != ']';
+            !inside && *c != ']'
+        })
+        .collect()
 }
 
 fn check_task_count(problems: &mut Vec<PlanProblem>, found: usize, size: JobSize) {
@@ -551,6 +638,58 @@ mod tests {
             task("T3", &["T1"]),
         ]);
         assert_eq!(problems(&good), [""; 0]);
+    }
+
+    #[test]
+    fn a_title_is_one_short_line() {
+        for title in [
+            "Fix\n\nSigned-off-by: x",
+            "Fix\r",
+            "Fix\u{1b}[2J",
+            &"a".repeat(101),
+        ] {
+            let found = after(|t| t.title = title.into());
+            assert!(found[0].contains("one line"), "{title:?}: {found:?}");
+        }
+        assert_eq!(after(|t| t.title = "ü".repeat(100)), [""; 0]);
+        let mut p = plan(vec![task("T1", &[])]);
+        p.milestones[0].title = "a\nb".into();
+        assert!(problems(&p)[0].starts_with("Milestone 1"));
+    }
+
+    #[test]
+    fn a_scope_names_something_and_stays_out_of_git() {
+        let scope = |path: &str| after(|t| t.scope_paths = vec![path.into()]);
+        for path in [
+            "**/*.*",
+            "*/**/?*",
+            "{**,x}",
+            "{src,{a,*}}",
+            "[!.]*/**",
+            " **",
+            "src/** ",
+            "!src/**",
+            ".git/**",
+            ".git/hooks/pre-commit",
+            "a/.GIT/x",
+            ".lodestone/**",
+            "/etc/**",
+            "a//b",
+        ] {
+            assert_eq!(scope(path).len(), 1, "{path}: {:?}", scope(path));
+        }
+        for path in [
+            "**/*.rs",
+            "src/**",
+            "{src,tests}/**",
+            "src/{a,*}/x.rs",
+            "Makefile",
+            ".gitignore",
+            "./src/a.rs",
+        ] {
+            assert_eq!(scope(path), [""; 0], "{path}");
+        }
+        assert_eq!(after(|t| t.context_files = vec![String::new()]).len(), 1);
     }
 
     #[test]

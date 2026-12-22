@@ -8,7 +8,7 @@ use lodestone_store::now_ms;
 use crate::documents::{file_name, DocumentError, Documents, TEXTS};
 use crate::run::{Planner, PlanningError};
 
-/// A part of the plan that was written.
+/// The documents that were written.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Written {
     /// The request it belongs to, as it is now.
@@ -25,7 +25,13 @@ impl<R: AgentRunner> Planner<R> {
         draft: &PlanDraft,
         on_start: impl FnMut(&Run, Canceller) + Send,
     ) -> Result<Written, PlanningError> {
-        let seen = self.read_texts(project).await?;
+        let documents = Documents::new(&self.store, project);
+        documents.prepare()?;
+        let mut seen = Vec::new();
+        for kind in TEXTS {
+            let open = documents.open(kind).await?;
+            seen.push((kind, open.and_then(|d| d.content)));
+        }
         let started = now_ms();
         let answers = answers_text(draft.questions.as_deref().unwrap_or_default());
         let answer = self
@@ -38,7 +44,6 @@ impl<R: AgentRunner> Planner<R> {
             )
             .await?;
 
-        let documents = Documents::new(&self.store, project);
         let mut kept = Vec::new();
         for (kind, before) in &seen {
             let text = text_of(&answer, *kind);
@@ -46,10 +51,7 @@ impl<R: AgentRunner> Planner<R> {
                 kept.push(file_name(*kind)?);
             }
         }
-        let draft = self
-            .store
-            .set_plan_documents_at(&project.id, started)
-            .await?;
+        let draft = self.store.set_plan_documents_at(draft, started).await?;
         Ok(Written { draft, kept })
     }
 
@@ -59,11 +61,10 @@ impl<R: AgentRunner> Planner<R> {
         project: &Project,
         draft: &PlanDraft,
         on_start: impl FnMut(&Run, Canceller) + Send,
-    ) -> Result<Written, PlanningError> {
+    ) -> Result<PlanDraft, PlanningError> {
         let documents = Documents::new(&self.store, project);
-        let before = documents.open(DocumentKind::Roadmap).await?;
-        let before = before.and_then(|d| d.content);
-        let texts = self.read_texts(project).await?;
+        documents.prepare()?;
+        let texts = documents.texts_for(draft).await?;
         // A document that changes from now on is not in this roadmap.
         let started = now_ms();
         let answers = answers_text(draft.questions.as_deref().unwrap_or_default());
@@ -72,32 +73,9 @@ impl<R: AgentRunner> Planner<R> {
             .roadmap(project, &draft.request, draft.size, &background, on_start)
             .await?;
 
-        let kind = DocumentKind::Roadmap;
         let text = format!("{:#}\n", serde_json::json!(roadmap));
-        let written = documents.replace(kind, &text, before.as_deref()).await?;
-        let draft = self
-            .store
-            .set_plan_roadmap_at(&project.id, started, draft.size)
-            .await?;
-        let kept = if written {
-            vec![]
-        } else {
-            vec![file_name(kind)?]
-        };
-        Ok(Written { draft, kept })
-    }
-
-    async fn read_texts(
-        &self,
-        project: &Project,
-    ) -> Result<Vec<(DocumentKind, Option<String>)>, DocumentError> {
-        let documents = Documents::new(&self.store, project);
-        let mut texts = Vec::new();
-        for kind in TEXTS {
-            let open = documents.open(kind).await?;
-            texts.push((kind, open.and_then(|d| d.content)));
-        }
-        Ok(texts)
+        documents.put_roadmap(&text).await?;
+        Ok(self.store.set_plan_roadmap_at(draft, started).await?)
     }
 }
 

@@ -33,6 +33,10 @@ Surprises that cost time once. Add one when it happens; remove it when it is gon
   test at that moment inherits the open file. Write scripts with `write_program` (`lodestone-runner/tests/common`).
 - user-event does not submit a form on Enter when its button is outside the form, as in our dialogs. A real browser
   does: click the button in unit tests, and test Enter with Playwright.
+- Claude Code runs the hooks and the `apiKeyHelper` of a project's `.claude/settings.json` also with `-p` in plan mode,
+  without asking for trust. `disableAllHooks` does not stop `apiKeyHelper`. Only `--setting-sources ""` stops both.
+- TanStack Query: a callback given to `mutate()` is skipped when its component is gone or `mutate()` is called again.
+  What must always happen belongs in `useMutation`; `mutateAsync()` reports every call.
 - `ulid` 3 uses `Ulid::generate()`.
 - TypeScript is pinned to `~6.0` because typescript-eslint 8 supports `<6.1`.
 - Do not run `pnpm tauri dev` behind a SOCKS wrapper : it breaks the localhost dev server.

@@ -154,52 +154,67 @@ impl Store {
         self.changed_plan(project_id, changed).await
     }
 
-    /// Notes that the documents are written for this request. An earlier roadmap no longer fits.
-    pub async fn set_plan_documents_at(&self, project_id: &str, at: i64) -> StoreResult<PlanDraft> {
+    /// Notes that the documents are written for `planned`, unless it changed since then. An earlier roadmap no longer fits.
+    pub async fn set_plan_documents_at(
+        &self,
+        planned: &PlanDraft,
+        at: i64,
+    ) -> StoreResult<PlanDraft> {
+        let questions = questions_json(planned.questions.as_deref())?;
         let now = now_ms();
         let done = sqlx::query!(
             "UPDATE plan_drafts SET documents_at = ?, roadmap_at = NULL, updated_at = ?
-             WHERE project_id = ? AND approved_at IS NULL",
+             WHERE project_id = ? AND approved_at IS NULL AND request = ? AND questions IS ?",
             at,
             now,
-            project_id
+            planned.project_id,
+            planned.request,
+            questions
         )
         .execute(&self.pool)
         .await?;
-        self.changed_plan(project_id, done.rows_affected()).await
+        self.changed_plan(&planned.project_id, done.rows_affected())
+            .await
     }
 
-    /// Notes that the roadmap is written for this request, planned at this size.
+    /// Notes that the roadmap is written for `planned` at its size, unless its request or answers
+    /// changed since then.
     pub async fn set_plan_roadmap_at(
         &self,
-        project_id: &str,
+        planned: &PlanDraft,
         at: i64,
-        size: JobSize,
     ) -> StoreResult<PlanDraft> {
-        let size = size.as_str();
+        let size = planned.size.as_str();
+        let questions = questions_json(planned.questions.as_deref())?;
         let now = now_ms();
         let done = sqlx::query!(
             "UPDATE plan_drafts SET roadmap_at = ?, roadmap_size = ?, updated_at = ?
-             WHERE project_id = ? AND approved_at IS NULL",
+             WHERE project_id = ? AND approved_at IS NULL AND request = ? AND questions IS ?",
             at,
             size,
             now,
-            project_id
+            planned.project_id,
+            planned.request,
+            questions
         )
         .execute(&self.pool)
         .await?;
-        self.changed_plan(project_id, done.rows_affected()).await
+        self.changed_plan(&planned.project_id, done.rows_affected())
+            .await
     }
 
     /// The plan after a change. An approved one takes no changes: its tasks exist already.
     async fn changed_plan(&self, project_id: &str, rows: u64) -> StoreResult<PlanDraft> {
         let draft = self.require_plan_draft(project_id).await?;
-        if rows == 0 {
-            return Err(StoreError::Invalid(
-                "This plan is approved and can no longer be changed.".into(),
-            ));
+        if rows > 0 {
+            return Ok(draft);
         }
-        Ok(draft)
+        let why = if draft.approved_at.is_some() {
+            "This plan is approved and can no longer be changed."
+        } else {
+            "The request or its answers changed during the run. Write this part of the plan again."
+        };
+        Err(StoreError::Invalid(why.into()))
     }
 
     pub(crate) async fn require_plan_draft(&self, project_id: &str) -> StoreResult<PlanDraft> {
@@ -207,6 +222,12 @@ impl Store {
             .await?
             .ok_or_else(|| StoreError::not_found("plan", project_id))
     }
+}
+
+fn questions_json(questions: Option<&[AskedQuestion]>) -> StoreResult<Option<String>> {
+    questions
+        .map(|q| to_json("plan_drafts.questions", q))
+        .transpose()
 }
 
 /// Other questions or answers make the written plan an old one. Gives the number of changed plans.
@@ -387,15 +408,14 @@ mod tests {
             .await
             .unwrap();
         let write = || async {
-            store.set_plan_documents_at(&p.id, 10).await.unwrap();
-            let draft = store
-                .set_plan_roadmap_at(&p.id, 20, JobSize::Large)
-                .await
-                .unwrap();
+            let draft = store.get_plan_draft(&p.id).await.unwrap().unwrap();
+            let draft = store.set_plan_documents_at(&draft, 10).await.unwrap();
+            let draft = store.set_plan_roadmap_at(&draft, 20).await.unwrap();
             assert_eq!((draft.documents_at, draft.roadmap_at), (Some(10), Some(20)));
         };
         write().await;
-        let draft = store.set_plan_documents_at(&p.id, 30).await.unwrap();
+        let draft = store.get_plan_draft(&p.id).await.unwrap().unwrap();
+        let draft = store.set_plan_documents_at(&draft, 30).await.unwrap();
         assert_eq!((draft.documents_at, draft.roadmap_at), (Some(30), None));
 
         write().await;
@@ -416,14 +436,11 @@ mod tests {
     async fn a_roadmap_counts_only_for_its_size() {
         let (store, _dir) = temp_store().await;
         let p = seed_project(&store).await;
-        store
+        let draft = store
             .save_plan_draft(&p.id, "Many currencies", &sized(JobSize::Medium))
             .await
             .unwrap();
-        store
-            .set_plan_roadmap_at(&p.id, 20, JobSize::Medium)
-            .await
-            .unwrap();
+        store.set_plan_roadmap_at(&draft, 20).await.unwrap();
         let draft = store.set_plan_size(&p.id, JobSize::Large).await.unwrap();
         assert_eq!(draft.roadmap_at, None);
         // The arrow keys pass by other sizes: going back must not cost a new run.

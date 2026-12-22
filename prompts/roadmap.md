@@ -16,10 +16,12 @@ What is already decided:
 Read the project first: its documentation, its layout, and the code the request touches. Plan with what is there, and
 follow what is decided. The session that does a task gets the project's rules and architecture as well.
 
+- A title is one line of at most 100 characters. A task's title becomes its commit message.
 - Each task is done by a fresh session that sees only that task. Its description says everything that session needs.
 - A task is one finished change that can be checked on its own. The project still works after every task.
 - Tasks that can run at the same time do not edit the same files. When they must, one depends on the other.
-- The scope names the folders or files the task may edit, tests included. It never covers the whole project.
+- The scope names the folders or files the task may edit, tests included. It never covers the whole project, `.git` or
+  `.lodestone`.
 - Acceptance criteria describe what can be seen or tested, not how the code looks.
 - Dependencies are ids of tasks in this plan, and never form a circle.
 - A task's estimate counts everything its session reads and writes. A session has used about 20,000 tokens before it

@@ -12,7 +12,7 @@ use super::plan::{announce, require_open_draft, Planning};
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 
-/// A part of the plan that was just written.
+/// The documents that were just written.
 #[derive(Debug, Clone, Serialize, specta::Type)]
 pub struct WrittenPlan {
     /// The request it belongs to, as it is now.
@@ -113,7 +113,7 @@ pub async fn plan_write_roadmap(
     app: AppHandle,
     state: State<'_, AppState>,
     project_id: String,
-) -> AppResult<WrittenPlan> {
+) -> AppResult<PlanDraft> {
     let on_try = announce(app, project_id.clone());
     write_roadmap(&state, &project_id, on_try).await
 }
@@ -123,14 +123,14 @@ pub async fn write_roadmap(
     state: &AppState,
     project_id: &str,
     on_try: impl FnMut(u32) + Send,
-) -> AppResult<WrittenPlan> {
+) -> AppResult<PlanDraft> {
     let planning = Planning::start(state, project_id).await?;
     let draft = require_open_draft(state, project_id).await?;
-    let written = planning
-        .planner
-        .write_roadmap(&planning.project, &draft, planning.on_start(on_try))
-        .await?;
-    Ok(written.into())
+    let on_start = planning.on_start(on_try);
+    let planner = &planning.planner;
+    Ok(planner
+        .write_roadmap(&planning.project, &draft, on_start)
+        .await?)
 }
 
 /// Reads the plan's files. What was changed outside Lodestone gets a version in the history.

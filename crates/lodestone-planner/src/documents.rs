@@ -5,11 +5,13 @@
 //! becomes a version of its own before anything else is written.
 
 use std::fs;
-use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
-use lodestone_domain::{Document, DocumentKind, Project};
+use lodestone_domain::{Document, DocumentKind, JobSize, PlanDraft, Project};
 use lodestone_store::{new_id, NewDocument, Store, StoreError};
+use tokio::sync::Mutex;
+
+use crate::files::{self, FileError};
 
 /// Folders below the project, from the outside in.
 const FOLDERS: [&str; 2] = [".lodestone", "docs"];
@@ -21,8 +23,9 @@ pub const TEXTS: [DocumentKind; 3] = [
     DocumentKind::Architecture,
 ];
 
-/// A larger file is not one of ours.
-const MAX_BYTES: u64 = 1024 * 1024;
+/// One reader or writer at a time. A file and its version in the database change together: without
+/// this, a reader could note an old text as the newest, and two saves could both be accepted.
+static ONE_AT_A_TIME: Mutex<()> = Mutex::const_new(());
 
 /// Why a document could not be read or written.
 #[derive(Debug, thiserror::Error)]
@@ -36,20 +39,18 @@ pub enum DocumentError {
     /// This kind has no file in the plan.
     #[error("The plan has no document of the kind {0}.")]
     NotInPlan(DocumentKind),
-    /// A link could lead out of the project.
-    #[error("{} is a link or not an ordinary file or folder. Lodestone does not follow it.", .0.display())]
-    NotPlain(PathBuf),
-    /// Too large to be a document.
-    #[error("{} is larger than 1 MB.", .0.display())]
-    TooLarge(PathBuf),
-    /// The file could not be read or written.
-    #[error("{} could not be read or written: {source}", .path.display())]
-    Io {
-        /// The file or folder.
-        path: PathBuf,
-        /// Underlying error.
-        source: io::Error,
+    /// A large plan is made from its documents, and one of them is gone.
+    #[error("{name} is missing. Bring it back, or write the documents again.")]
+    Missing {
+        /// File name.
+        name: &'static str,
     },
+    /// A large plan is made from its documents, and they belong to no or to another request.
+    #[error("The documents are not written for this request yet.")]
+    NotWritten,
+    /// The file could not be read or written.
+    #[error(transparent)]
+    File(#[from] FileError),
     /// The database failed.
     #[error(transparent)]
     Store(#[from] StoreError),
@@ -92,6 +93,50 @@ impl<'a> Documents<'a> {
 
     /// Reads a document. `None` when there never was one.
     pub async fn open(&self, kind: DocumentKind) -> Result<Option<OpenDocument>> {
+        let _guard = ONE_AT_A_TIME.lock().await;
+        self.open_now(kind).await
+    }
+
+    /// The texts that a plan of `draft` is made from, `None` for one that is not there. A large
+    /// plan needs all of them. The goal of an earlier request is left out.
+    pub(crate) async fn texts_for(
+        &self,
+        draft: &PlanDraft,
+    ) -> Result<Vec<(DocumentKind, Option<String>)>> {
+        let mut texts = Vec::new();
+        for kind in TEXTS {
+            let text = self.open(kind).await?.and_then(|d| d.content);
+            texts.push((kind, text));
+        }
+        if draft.size == JobSize::Large {
+            if draft.documents_at.is_none() {
+                return Err(DocumentError::NotWritten);
+            }
+            if let Some((kind, _)) = texts.iter().find(|(_, text)| text.is_none()) {
+                let name = file_name(*kind)?;
+                return Err(DocumentError::Missing { name });
+            }
+        }
+        if draft.documents_at.is_none() {
+            texts.retain(|(kind, _)| *kind != DocumentKind::Prd);
+        }
+        Ok(texts)
+    }
+
+    /// Makes the folder and tries to write there, before a run spends tokens on a text for it.
+    pub(crate) fn prepare(&self) -> Result<()> {
+        let Some(folder) = self.folder(true)? else {
+            return Ok(());
+        };
+        let probe = folder.join(format!(".{}", new_id()));
+        fs::write(&probe, "")
+            .and_then(|()| fs::remove_file(&probe))
+            .map_err(files::at(&folder))?;
+        Ok(())
+    }
+
+    /// [`Documents::open`] for a caller that holds the lock.
+    async fn open_now(&self, kind: DocumentKind) -> Result<Option<OpenDocument>> {
         if let Some(text) = self.read(kind)? {
             let document = self.record(kind, &text).await?;
             let content = Some(text);
@@ -108,7 +153,8 @@ impl<'a> Documents<'a> {
 
     /// Saves a person's text, if the document is still at the version they started from.
     pub async fn save(&self, kind: DocumentKind, text: &str, version: i64) -> Result<Document> {
-        let now = self.open(kind).await?;
+        let _guard = ONE_AT_A_TIME.lock().await;
+        let now = self.open_now(kind).await?;
         if now.map_or(0, |d| d.document.version) != version {
             let name = file_name(kind)?;
             return Err(DocumentError::Changed { name });
@@ -125,7 +171,8 @@ impl<'a> Documents<'a> {
         text: &str,
         seen: Option<&str>,
     ) -> Result<bool> {
-        let now = self.open(kind).await?.and_then(|d| d.content);
+        let _guard = ONE_AT_A_TIME.lock().await;
+        let now = self.open_now(kind).await?.and_then(|d| d.content);
         match now {
             Some(theirs) if Some(theirs.as_str()) != seen => {
                 self.record(kind, text).await?;
@@ -141,6 +188,17 @@ impl<'a> Documents<'a> {
         }
     }
 
+    /// Writes the roadmap Claude Code made. A text changed during the run is only in the history: it
+    /// was a plan for something else, and must never be taken for this one.
+    pub(crate) async fn put_roadmap(&self, text: &str) -> Result<()> {
+        let kind = DocumentKind::Roadmap;
+        let _guard = ONE_AT_A_TIME.lock().await;
+        self.open_now(kind).await?;
+        self.write(kind, text)?;
+        self.record(kind, text).await?;
+        Ok(())
+    }
+
     async fn record(&self, kind: DocumentKind, text: &str) -> Result<Document> {
         let input = NewDocument {
             project_id: self.project.id.clone(),
@@ -154,17 +212,7 @@ impl<'a> Documents<'a> {
         let Some(folder) = self.folder(false)? else {
             return Ok(None);
         };
-        let path = folder.join(file_name(kind)?);
-        let Some(meta) = look(&path)? else {
-            return Ok(None);
-        };
-        if !meta.is_file() {
-            return Err(DocumentError::NotPlain(path));
-        }
-        if meta.len() > MAX_BYTES {
-            return Err(DocumentError::TooLarge(path));
-        }
-        fs::read_to_string(&path).map(Some).map_err(at(&path))
+        Ok(files::read(&folder.join(file_name(kind)?))?)
     }
 
     /// Writes next to the file and then renames, so a crash never leaves half a document.
@@ -175,46 +223,22 @@ impl<'a> Documents<'a> {
         };
         let half = folder.join(format!(".{name}.{}", new_id()));
         let path = folder.join(name);
+        files::check_size(&path, text.len() as u64)?;
         let written = fs::write(&half, text).and_then(|()| fs::rename(&half, &path));
         written.map_err(|source| {
             // The error to report is the first one.
             let _ = fs::remove_file(&half);
-            DocumentError::Io { path, source }
+            files::at(&path)(source).into()
         })
     }
 
     /// The folder of the documents, made when `create`. `None` when it is not there.
     fn folder(&self, create: bool) -> Result<Option<PathBuf>> {
-        let mut path = PathBuf::from(&self.project.root_path);
-        for name in FOLDERS {
-            path.push(name);
-            match look(&path)? {
-                Some(meta) if meta.is_dir() => {}
-                Some(_) => return Err(DocumentError::NotPlain(path)),
-                None if create => fs::create_dir(&path).map_err(at(&path))?,
-                None => return Ok(None),
-            }
-        }
-        Ok(Some(path))
+        let root = Path::new(&self.project.root_path);
+        Ok(files::folder(root, &FOLDERS, create)?)
     }
 }
 
 fn relative_path(kind: DocumentKind) -> Result<String> {
     Ok(format!("{}/{}", FOLDERS.join("/"), file_name(kind)?))
-}
-
-/// What is at the path itself: a link is not followed.
-fn look(path: &Path) -> Result<Option<fs::Metadata>> {
-    match fs::symlink_metadata(path) {
-        Ok(meta) => Ok(Some(meta)),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(at(path)(e)),
-    }
-}
-
-fn at(path: &Path) -> impl FnOnce(io::Error) -> DocumentError + '_ {
-    move |source| DocumentError::Io {
-        path: path.to_owned(),
-        source,
-    }
 }

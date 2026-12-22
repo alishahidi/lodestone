@@ -1,10 +1,10 @@
-import { useEffect, useRef } from "react";
+import { useRef, useState } from "react";
 import type { AskedQuestion, PlanDraft } from "@/bindings";
 import { Button } from "@/components/Button";
 import { errorMessage } from "@/lib/errors";
 import { useAnswerQuestion, useHealth, usePlanningRun, useWritePlan } from "@/queries/hooks";
 import { usePlanning } from "@/stores/planning";
-import { Progress, RunError, StepTitle, useProgressText } from "./Progress";
+import { Progress, RunError, StepTitle, useFocusAfterRun, useProgressText } from "./Progress";
 
 const numbers = ["No", "One", "Two", "Three", "Four", "Five"];
 
@@ -64,11 +64,15 @@ export function QuestionsStep({ draft }: { draft: PlanDraft }) {
   // A new answer makes the written plan an old one.
   const written = Boolean(draft.documents_at) && !save.isPending;
 
-  // The button that had the focus is gone once the plan is being written.
   const back = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (running && document.activeElement === document.body) back.current?.focus();
-  }, [running]);
+  useFocusAfterRun(running, back);
+
+  // By question: a second answer must not hide that the first one was lost.
+  const [lost, setLost] = useState<Record<number, unknown>>({});
+  const answer = (index: number, text: string) => {
+    const note = (error: unknown) => setLost((all) => ({ ...all, [index]: error }));
+    save.mutateAsync({ index, answer: text }).then(() => note(undefined), note);
+  };
 
   return (
     <div className="flex max-w-[880px] min-w-0 flex-col gap-6">
@@ -88,14 +92,17 @@ export function QuestionsStep({ draft }: { draft: PlanDraft }) {
             number={index + 1}
             question={question}
             disabled={running}
-            onAnswer={(answer) => save.mutate({ index, answer })}
+            onAnswer={(text) => answer(index, text)}
           />
         ))}
       </div>
-      {save.error && (
-        <p role="alert" className="text-failed">
-          The answer was not saved. {errorMessage(save.error)}
-        </p>
+      {Object.entries(lost).map(
+        ([index, error]) =>
+          Boolean(error) && (
+            <p key={index} role="alert" className="text-failed">
+              The answer to question {Number(index) + 1} was not saved. {errorMessage(error)}
+            </p>
+          ),
       )}
       <RunError projectId={projectId} />
       <div className="flex min-w-0 flex-wrap items-center gap-4">

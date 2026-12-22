@@ -1,10 +1,10 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { Button } from "@/components/Button";
 import { ErrorState } from "@/components/Feedback";
 import { StatusLabel } from "@/components/Status";
 import { cn } from "@/lib/cn";
 import { isAppError } from "@/lib/errors";
-import { useCancelPlanning, usePlanningRun, type PlanningStep } from "@/queries/hooks";
+import { planningFailures, useCancelPlanning, usePlanningRun, type PlanningStep } from "@/queries/hooks";
 import { usePlanning } from "@/stores/planning";
 
 const doing: Record<PlanningStep, string> = {
@@ -36,18 +36,36 @@ export function Progress({ projectId, step }: { projectId: string; step: Plannin
   );
 }
 
-const failures: Record<PlanningStep, string> = {
-  size: "Could not size this request",
-  questions: "Could not find the questions",
-  documents: "Could not write the documents",
-  roadmap: "Could not write the roadmap",
-};
+/** Moves the focus to an element that stays, when the button that had it goes as a run starts or ends. */
+export function useFocusAfterRun(running: boolean, stays: RefObject<HTMLElement | null>) {
+  const before = useRef(running);
+  useEffect(() => {
+    if (before.current !== running && document.activeElement === document.body) stays.current?.focus();
+    before.current = running;
+  }, [running, stays]);
+}
+
+/** A run that this window does not know, because it was loaded again: it can only be stopped. */
+function UnknownRun({ projectId }: { projectId: string }) {
+  const cancel = useCancelPlanning(projectId);
+  if (cancel.isSuccess) return <p>It was stopped. Try again.</p>;
+  return (
+    <Button className="self-start" disabled={cancel.isPending} onClick={() => cancel.mutate()}>
+      Stop that run
+    </Button>
+  );
+}
 
 /** Why the project's latest planning run failed. Nothing when it did not, or when the user stopped it. */
 export function RunError({ projectId }: { projectId: string }) {
   const run = usePlanningRun(projectId);
   if (run?.status !== "error" || (isAppError(run.error) && run.error.code === "cancelled")) return null;
-  return <ErrorState title={failures[run.step]} error={run.error} />;
+  return (
+    <>
+      <ErrorState title={planningFailures[run.step]} error={run.error} />
+      {isAppError(run.error) && run.error.code === "busy" && <UnknownRun projectId={projectId} />}
+    </>
+  );
 }
 
 /** A title that takes the focus when the button that led to it is gone. */

@@ -124,12 +124,15 @@ Screens of phase 5:
   While the plan is written, its progress and "Cancel" are next to "Back". Once it is written, "Continue to the plan"
   leads to it.
 - **PlanDocs:**
-  - "Before you approve" shows the tasks and the estimate. Cost and budgets come with phase 8. It also shows the progress of the roadmap, and offers to write it again when a document changed.
+  - "Before you approve" shows the tasks and the estimate. Cost and budgets come with phase 8.
+    It also shows the progress of the roadmap, and offers to write it again when a document changed.
   - Edit has "Save" and "Discard". An unsaved text stays while another tab is open, and the preview shows it.
-  - A milestone in the roadmap opens to its tasks, so the user sees what they approve. It shows ids such as `T1`: keys
-    such as `BIL-49` exist only after approval.
+  - A milestone in the roadmap opens to its tasks, with what each does and which files it may change, so the user sees
+    what they approve. When the file changes behind another tab, it must be looked at again before "Approve the plan".
+    It shows ids such as `T1`: keys such as `BIL-49` exist only after approval.
   - A small or medium plan has no documents: its milestones and tasks are shown open, under "The tasks".
   - The button says "Approve the plan". It is off while a document has unsaved changes.
 - **Plan started:** says "Your tasks are saved" and lists every milestone. "Work has started", "Watch live" and "Open
   roadmap" come with their screens. "Read the documents" and "Plan another request" are ours.
-- **Overview:** "Attach" stays disabled: a request is text only so far.
+- **Overview:** "Attach" stays disabled: a request is text only so far. While a request is being planned, the line under
+  the box says that a new one replaces it.

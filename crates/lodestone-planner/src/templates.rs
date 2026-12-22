@@ -1,7 +1,8 @@
 //! Prompt templates: the built-in ones from `prompts/`, and the user's own versions of them.
 
-use std::io::ErrorKind;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+use crate::files::{self, FileError};
 
 /// What a planning run can be asked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,13 +65,8 @@ impl Template {
 #[derive(Debug, thiserror::Error)]
 pub enum TemplateError {
     /// The file is there but cannot be read.
-    #[error("The prompt {} cannot be read: {source}", .path.display())]
-    Unreadable {
-        /// The file.
-        path: PathBuf,
-        /// Underlying error.
-        source: std::io::Error,
-    },
+    #[error(transparent)]
+    File(#[from] FileError),
     /// A placeholder is not in the text, so the run would not know its task.
     #[error("The prompt {} does not contain {{{{{name}}}}}.", .path.display())]
     Missing {
@@ -89,29 +85,36 @@ pub enum TemplateError {
     },
 }
 
-/// Finds templates: a user's own version first, then the built-in one.
+/// Where a project keeps its own prompts.
+const PROJECT_PROMPTS: [&str; 2] = [".lodestone", "prompts"];
+
+/// Finds templates: the project's own version first, then the user's, then the built-in one.
 #[derive(Debug, Clone)]
 pub struct Templates {
-    folders: Vec<PathBuf>,
+    project: PathBuf,
+    user: PathBuf,
 }
 
 impl Templates {
-    /// Looks for the user's versions in `folders`; the first one found wins.
-    pub fn new(folders: impl IntoIterator<Item = PathBuf>) -> Self {
+    /// Looks in the project at `project`, and in the user's own folder `user`.
+    pub fn new(project: &Path, user: PathBuf) -> Self {
         Self {
-            folders: folders.into_iter().collect(),
+            project: project.to_owned(),
+            user,
         }
     }
 
     /// Reads a template and checks its placeholders.
     pub fn load(&self, template: Template) -> Result<LoadedTemplate, TemplateError> {
-        for folder in &self.folders {
+        if let Some(folder) = files::folder(&self.project, &PROJECT_PROMPTS, false)? {
             let path = folder.join(template.file_name());
-            match std::fs::read_to_string(&path) {
-                Ok(text) => return checked(template, path, text),
-                Err(e) if e.kind() == ErrorKind::NotFound => {}
-                Err(source) => return Err(TemplateError::Unreadable { path, source }),
+            if let Some(text) = files::read(&path)? {
+                return checked(template, path, text);
             }
+        }
+        let path = self.user.join(template.file_name());
+        if let Some(text) = files::read_own(&path)? {
+            return checked(template, path, text);
         }
         Ok(LoadedTemplate {
             text: template.built_in().to_owned(),

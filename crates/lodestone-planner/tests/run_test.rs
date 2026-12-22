@@ -96,6 +96,8 @@ async fn a_right_answer_needs_one_run() {
     assert_eq!(specs.len(), 1);
     assert_eq!(specs[0].cwd, Path::new(&setup.project.root_path));
     assert_eq!(specs[0].permission_mode, Some(PermissionMode::Plan));
+    // A project's settings can start programs, also in plan mode: none are loaded.
+    assert_eq!(specs[0].setting_sources, [""]);
     assert_eq!(specs[0].model.as_deref(), Some("haiku"));
     assert!(specs[0]
         .json_schema

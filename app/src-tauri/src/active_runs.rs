@@ -54,6 +54,11 @@ impl ActiveRuns {
         })
     }
 
+    /// True while the id is reserved.
+    pub fn is_active(&self, id: &str) -> bool {
+        self.lock().runs.contains_key(id)
+    }
+
     /// Cancels the run with this id, also when it is only about to start. False when there is none.
     pub fn cancel(&self, id: &str) -> bool {
         let mut inner = self.lock();

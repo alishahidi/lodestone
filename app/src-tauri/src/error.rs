@@ -6,6 +6,7 @@
 use lodestone_domain::RunExitStatus;
 use lodestone_planner::approve::ApprovalError;
 use lodestone_planner::documents::DocumentError;
+use lodestone_planner::files::FileError;
 use lodestone_planner::run::PlanningError;
 use lodestone_store::StoreError;
 use serde::Serialize;
@@ -98,7 +99,7 @@ impl From<DocumentError> for AppError {
         match e {
             DocumentError::Changed { .. } => AppError::new("changed", e.to_string()),
             DocumentError::Store(e) => e.into(),
-            DocumentError::Io { .. } => {
+            DocumentError::File(FileError::Io { .. }) => {
                 AppError::new("file", "Lodestone couldn't read or write a document.")
                     .with_details(e.to_string())
             }

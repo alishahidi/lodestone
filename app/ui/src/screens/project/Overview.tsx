@@ -6,7 +6,7 @@ import { Icon } from "@/components/Icon";
 import { Section, SectionEmpty } from "@/components/Section";
 import { StatusDot } from "@/components/Status";
 import { formatRelative, formatTokens, formatUsd, formatWhen } from "@/lib/format";
-import { useActivity, useHealth, usePlanningRun, useProjects, useSizeRequest } from "@/queries/hooks";
+import { useActivity, useHealth, usePlanDraft, usePlanningRun, useProjects, useSizeRequest } from "@/queries/hooks";
 import { usePlanning } from "@/stores/planning";
 import { describeActivity } from "./activity";
 import { RequestBox } from "./RequestBox";
@@ -19,6 +19,8 @@ function Composer({ projectId }: { projectId: string }) {
   const running = usePlanningRun(projectId)?.status === "pending";
   const text = usePlanning((s) => s.texts[projectId] ?? "");
   const setText = usePlanning((s) => s.setText);
+  const draft = usePlanDraft(projectId).data;
+  const planning = draft && !draft.approved_at;
   const start = () => {
     sizeRequest.mutate(text);
     navigate(`/p/${projectId}/plan`, { state: { sizing: true } });
@@ -30,7 +32,8 @@ function Composer({ projectId }: { projectId: string }) {
         Attach
       </Button>
       <span className="min-w-0 flex-1 text-fg2">
-        {running ? "A request is being planned. See Plan." : "Lodestone first says how big it is. Nothing is changed."}
+        {running && "A request is being planned. See Plan."}
+        {!running && (planning ? "This replaces the request you are planning. Its documents stay." : "Lodestone first says how big it is. Nothing is changed.")}
       </span>
       <Button variant="primary" disabled={running || claudeMissing || !text.trim()} onClick={start}>
         Continue

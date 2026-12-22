@@ -10,6 +10,8 @@ function Task({ task }: { task: PlannedTask }) {
         <p>
           <MarkdownLine text={task.title} />
         </p>
+        {task.description && <p className="whitespace-pre-line text-fg2">{task.description}</p>}
+        {task.scope_paths.length > 0 && <p className="text-fg2">May change: {task.scope_paths.join(", ")}</p>}
         {task.depends_on.length > 0 && <p className="text-fg2">After {task.depends_on.join(", ")}</p>}
         <p className="text-fg2">Done when:</p>
         <ul>

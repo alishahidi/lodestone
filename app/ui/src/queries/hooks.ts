@@ -1,8 +1,9 @@
 import { useMutation, useMutationState, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { homeDir } from "@tauri-apps/api/path";
 import { toast } from "sonner";
-import { commands, type CreateProjectInput, type DocumentKind, type JobSize, type PlanDraft, type ProjectSummary, type Theme } from "@/bindings";
-import { listenForTries, usePlanning } from "@/stores/planning";
+import { commands, type CreateProjectInput, type DocumentKind, type JobSize, type PlanDraft, type Project, type ProjectSummary, type Theme } from "@/bindings";
+import { isAppError } from "@/lib/errors";
+import { editKey, listenForTries, usePlanning } from "@/stores/planning";
 import { qk } from "./keys";
 
 /** Requirements check (claude, sign-in, git). */
@@ -125,8 +126,9 @@ export function useUpdateProject() {
     onSuccess: (p) => {
       qc.setQueryData(qk.project(p.id), p);
       qc.invalidateQueries({ queryKey: qk.projects(p.workspace_id) });
-      // Activity shows task keys, which start with the prefix.
+      // These show task keys, which start with the prefix.
       qc.invalidateQueries({ queryKey: qk.activity(p.id) });
+      qc.invalidateQueries({ queryKey: qk.planApproved(p.id) });
     },
   });
 }
@@ -136,7 +138,10 @@ export function useDeleteProject() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (v: { id: string; workspaceId: string }) => commands.projectDelete(v.id),
-    onSuccess: (_r, v) => qc.invalidateQueries({ queryKey: qk.projects(v.workspaceId) }),
+    onSuccess: (_r, v) => {
+      usePlanning.getState().forget(v.id);
+      return qc.invalidateQueries({ queryKey: qk.projects(v.workspaceId) });
+    },
   });
 }
 
@@ -156,6 +161,14 @@ export function usePlanDraft(projectId: string) {
 /** What a planning run is for. */
 export type PlanningStep = "size" | "questions" | "documents" | "roadmap";
 
+/** What did not work, by step. */
+export const planningFailures: Record<PlanningStep, string> = {
+  size: "Could not size this request",
+  questions: "Could not find the questions",
+  documents: "Could not write the documents",
+  roadmap: "Could not write the roadmap",
+};
+
 /** A run of Claude Code for one step. It goes on when the user leaves the screen: see {@link usePlanningRun}. */
 function usePlanningStep<V>(
   projectId: string,
@@ -166,6 +179,8 @@ function usePlanningStep<V>(
   const qc = useQueryClient();
   return useMutation({
     mutationKey: qk.planningStep(projectId, step),
+    // Why a run failed must still be there when the user comes back much later.
+    gcTime: Infinity,
     mutationFn: async (input: V) => {
       await listenForTries();
       return run(input);
@@ -178,6 +193,12 @@ function usePlanningStep<V>(
     onSuccess: (draft) => {
       qc.setQueryData(qk.plan(projectId), draft);
       onDone?.(draft);
+    },
+    onError: (error) => {
+      const cancelled = isAppError(error) && error.code === "cancelled";
+      if (cancelled || usePlanning.getState().open === projectId) return;
+      const name = qc.getQueryData<Project>(qk.project(projectId))?.name ?? "A project";
+      toast.error(`${name}: ${planningFailures[step]}. See its Plan tab.`);
     },
     // Every try is a run with its usage, also one that failed.
     onSettled: () => {
@@ -221,8 +242,7 @@ export function useWriteRoadmap(projectId: string) {
     projectId,
     "roadmap",
     async () => {
-      const { draft, kept } = await commands.planWriteRoadmap(projectId);
-      noteKept(kept);
+      const draft = await commands.planWriteRoadmap(projectId);
       // Read before the run counts as done, so that no old roadmap shows as the new one.
       await qc.invalidateQueries({ queryKey: qk.planDocuments(projectId) });
       return draft;
@@ -268,8 +288,9 @@ export function useApprovePlan(projectId: string) {
     mutationFn: (roadmapVersion: number) => commands.planApprove(projectId, roadmapVersion),
     onSuccess: (draft) => {
       qc.setQueryData(qk.plan(projectId), draft);
+      // Those of the last plan must not show as the tasks of this one.
+      qc.removeQueries({ queryKey: qk.planApproved(projectId) });
       usePlanning.getState().showView(projectId, "approved");
-      qc.invalidateQueries({ queryKey: qk.planApproved(projectId) });
       qc.invalidateQueries({ queryKey: qk.activity(projectId) });
       qc.invalidateQueries({ queryKey: qk.allProjects });
     },
@@ -290,15 +311,31 @@ export function useDocumentVersions(projectId: string, kind: DocumentKind) {
   });
 }
 
-/** Saves a document that was read at `version`. When it has a newer one, that is loaded instead. */
+interface SaveDocument {
+  kind: DocumentKind;
+  content: string;
+  /** The version it was read at. */
+  version: number;
+  /** The unsaved edit that this saves, as it was typed. */
+  edit?: string;
+}
+
+/** Saves a document. When it has a newer version than the one that was read, that is loaded instead. */
 export function useSaveDocument(projectId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (v: { kind: DocumentKind; text: string; version: number }) =>
-      commands.planSaveDocument(projectId, v.kind, v.text, v.version),
-    onSettled: () => {
+    mutationFn: (v: SaveDocument) => commands.planSaveDocument(projectId, v.kind, v.content, v.version),
+    onSettled: async (saved, _error, v) => {
       qc.invalidateQueries({ queryKey: qk.activity(projectId) });
-      return qc.invalidateQueries({ queryKey: qk.planDocuments(projectId) });
+      await qc.invalidateQueries({ queryKey: qk.planDocuments(projectId) });
+      if (!saved || v.edit === undefined) return;
+      // Here and not in the editor, which may be closed by now. What was typed while it was saved is
+      // still an edit, now of the new version.
+      const { edits, setEdit } = usePlanning.getState();
+      const key = editKey(projectId, v.kind);
+      const latest = edits[key]?.text;
+      const typedOn = latest !== undefined && latest !== v.edit;
+      setEdit(key, typedOn ? { text: latest, version: saved.version } : undefined);
     },
   });
 }

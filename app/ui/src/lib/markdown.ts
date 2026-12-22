@@ -19,7 +19,14 @@ export interface Span {
   text: string;
 }
 
-const fence = /^\s*(```|~~~)/;
+/** The start of a block of code. After backticks, more of them on the line mean code in a sentence. */
+const fence = /^\s*(`{3,}(?!.*`)|~{3,})/;
+
+/** True for the line that ends the block: the same character, at least as often, and nothing else. */
+function closes(line: string, opening: string): boolean {
+  const mark = line.trim();
+  return mark.length >= opening.length && mark === opening.charAt(0).repeat(mark.length);
+}
 const heading = /^(#{1,6})\s+(.*?)\s*#*$/;
 const listItem = /^(\s*)(?:[-*+]|(\d+)[.)])\s+(.*)$/;
 const tableRule = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
@@ -48,8 +55,9 @@ export function parseMarkdown(source: string): Block[] {
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i]!;
     const last = open as Block | null;
-    if (fence.test(line)) {
-      const end = lines.findIndex((l, k) => k > i && fence.test(l));
+    const opening = fence.exec(line)?.[1];
+    if (opening) {
+      const end = lines.findIndex((l, k) => k > i && closes(l, opening));
       const stop = end < 0 ? lines.length : end;
       blocks.push({ kind: "code", text: lines.slice(i + 1, stop).join("\n") });
       open = null;

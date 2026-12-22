@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { PlanDraft, Roadmap, WrittenDocuments } from "@/bindings";
 import { Button } from "@/components/Button";
 import { ErrorState, LoadingState } from "@/components/Feedback";
@@ -7,9 +7,9 @@ import { Segmented } from "@/components/Segmented";
 import { Tabs } from "@/components/Tabs";
 import { formatEstimate } from "@/lib/format";
 import { useApprovePlan, useHealth, usePlanDocuments, usePlanningRun, useWriteRoadmap } from "@/queries/hooks";
-import { usePlanning } from "@/stores/planning";
+import { editKey, usePlanning } from "@/stores/planning";
 import { DocumentView, type DocumentMode } from "./DocumentView";
-import { Progress, RunError, StepTitle, useProgressText } from "./Progress";
+import { Progress, RunError, StepTitle, useFocusAfterRun, useProgressText } from "./Progress";
 import { RoadmapView } from "./RoadmapView";
 
 const modes: { value: DocumentMode; label: string }[] = [
@@ -52,16 +52,31 @@ function Row({ label, value }: { label: string; value: string }) {
   );
 }
 
-/** Files of the project with changes the user has not saved. */
-function useUnsaved(projectId: string, plan: WrittenDocuments): string[] {
+/** The plan's documents with changes the user has not saved. Only a large plan has documents. */
+function useUnsaved(draft: PlanDraft, plan: WrittenDocuments): string[] {
+  const projectId = draft.project_id;
   const edits = usePlanning((s) => s.edits);
-  return plan.documents.filter((d) => edits[`${projectId}/${d.kind}`]).map((d) => d.name);
+  if (draft.size !== "large") return [];
+  return plan.documents.filter((d) => edits[editKey(projectId, d.kind)]).map((d) => d.name);
+}
+
+interface ApproveProps {
+  draft: PlanDraft;
+  plan: WrittenDocuments;
+  /** The roadmap's version as it is now. */
+  version: number;
+  /** The roadmap is on the screen. */
+  visible: boolean;
 }
 
 /** The button that turns the plan into tasks, and why it cannot be used. */
-function Approve({ projectId, plan, version }: { projectId: string; plan: WrittenDocuments; version: number }) {
-  const approve = useApprovePlan(projectId);
-  const unsaved = useUnsaved(projectId, plan);
+function Approve({ draft, plan, version, visible }: ApproveProps) {
+  const approve = useApprovePlan(draft.project_id);
+  const unsaved = useUnsaved(draft, plan);
+  // Another program can change the file at any time. What was not looked at is not approved.
+  const [seen, setSeen] = useState(version);
+  if (visible && seen !== version) setSeen(version);
+  const unseen = seen !== version;
   return (
     <>
       {approve.error && !approve.isPending && <ErrorState title="The plan was not approved" error={approve.error} />}
@@ -70,9 +85,10 @@ function Approve({ projectId, plan, version }: { projectId: string; plan: Writte
           {unsaved.join(" and ")} {unsaved.length === 1 ? "has" : "have"} changes that are not saved.
         </p>
       )}
+      {unseen && <p role="status">The roadmap has changed. Look at it again before you approve it.</p>}
       <Button
         variant="primary"
-        disabled={unsaved.length > 0 || approve.isPending || approve.isSuccess}
+        disabled={unseen || unsaved.length > 0 || approve.isPending || approve.isSuccess}
         onClick={() => approve.mutate(version)}
       >
         Approve the plan
@@ -106,7 +122,7 @@ function AlreadyApproved({ projectId }: { projectId: string }) {
 }
 
 /** What the plan comes to, and what is left to do before it can be approved. */
-function BeforeApproval({ draft, plan }: { draft: PlanDraft; plan: WrittenDocuments }) {
+function BeforeApproval({ draft, plan, visible }: Omit<ApproveProps, "version">) {
   const projectId = draft.project_id;
   const claudeMissing = useHealth().data?.claude.found === false;
   const writeRoadmap = useWriteRoadmap(projectId);
@@ -118,6 +134,8 @@ function BeforeApproval({ draft, plan }: { draft: PlanDraft; plan: WrittenDocume
   const old = plan.documents.some((d) => d.updated_at > (draft.roadmap_at ?? Infinity));
   const large = draft.size === "large";
   const hasQuestions = large && Boolean(draft.questions?.length);
+  const back = useRef<HTMLButtonElement>(null);
+  useFocusAfterRun(running, back);
   const write = large ? "Write the roadmap" : "Draft the tasks";
   return (
     <Section title="Before you approve">
@@ -135,9 +153,9 @@ function BeforeApproval({ draft, plan }: { draft: PlanDraft; plan: WrittenDocume
           </Button>
         )}
         {!running && roadmap && !old && plan.roadmap_version != null && (
-          <Approve projectId={projectId} plan={plan} version={plan.roadmap_version} />
+          <Approve key={draft.roadmap_at} draft={draft} plan={plan} version={plan.roadmap_version} visible={visible} />
         )}
-        <Button variant="quiet" onClick={() => showView(projectId, hasQuestions ? "questions" : "request")}>
+        <Button ref={back} variant="quiet" onClick={() => showView(projectId, hasQuestions ? "questions" : "request")}>
           {hasQuestions ? "Back to questions" : "Back to the request"}
         </Button>
       </div>
@@ -145,15 +163,21 @@ function BeforeApproval({ draft, plan }: { draft: PlanDraft; plan: WrittenDocume
   );
 }
 
-function PlanTabs({ draft, plan }: { draft: PlanDraft; plan: WrittenDocuments }) {
-  const [tab, setTab] = useState("prd");
+interface PlanTabsProps {
+  draft: PlanDraft;
+  plan: WrittenDocuments;
+  tab: string;
+  onTab: (tab: string) => void;
+}
+
+function PlanTabs({ draft, plan, tab, onTab }: PlanTabsProps) {
   const [mode, setMode] = useState<DocumentMode>("preview");
   return (
     <Tabs
       label="The plan"
       value={tab}
       onValueChange={(next) => {
-        setTab(next);
+        onTab(next);
         setMode("preview");
       }}
       action={tab !== "roadmap" && <Segmented label="Show" options={modes} value={mode} onChange={setMode} />}
@@ -172,17 +196,19 @@ function PlanTabs({ draft, plan }: { draft: PlanDraft; plan: WrittenDocuments })
 /** The written plan: the documents of a large one to read and change, and its milestones and tasks. */
 export function DocumentsStep({ draft }: { draft: PlanDraft }) {
   const plan = usePlanDocuments(draft.project_id);
-  if (plan.isError) {
+  const [tab, setTab] = useState("prd");
+  // When only reading it again failed, the plan and an open editor stay.
+  if (!plan.data) {
+    if (!plan.isError) return <LoadingState label="Loading the documents" rows={6} />;
     return <ErrorState title="Could not load the documents" error={plan.error} onRetry={() => plan.refetch()} />;
   }
-  if (!plan.data) return <LoadingState label="Loading the documents" rows={6} />;
   return (
     <div className="cols grid-cols-[minmax(0,1fr)_280px] gap-10">
       <div className="min-w-0">
         {draft.size === "large" ? (
           <>
             <StepTitle className="sr-only">The plan</StepTitle>
-            <PlanTabs draft={draft} plan={plan.data} />
+            <PlanTabs draft={draft} plan={plan.data} tab={tab} onTab={setTab} />
           </>
         ) : (
           <div className="flex min-w-0 flex-col gap-4">
@@ -194,7 +220,7 @@ export function DocumentsStep({ draft }: { draft: PlanDraft }) {
       {draft.approved_at ? (
         <AlreadyApproved projectId={draft.project_id} />
       ) : (
-        <BeforeApproval draft={draft} plan={plan.data} />
+        <BeforeApproval draft={draft} plan={plan.data} visible={draft.size !== "large" || tab === "roadmap"} />
       )}
     </div>
   );

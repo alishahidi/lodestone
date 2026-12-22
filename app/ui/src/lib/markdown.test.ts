@@ -51,6 +51,16 @@ describe("parseMarkdown", () => {
   });
 });
 
+describe("a block of code", () => {
+  it("ends only at a line of its own kind", () => {
+    const parts = (...lines: string[]) => parseMarkdown(lines.join("\n")).map((b) => b.kind);
+    expect(parts("```npm test```", "", "## After")).toEqual(["paragraph", "heading"]);
+    expect(parts("```", "~~~", "# inside", "```", "## After")).toEqual(["code", "heading"]);
+    expect(parts("````md", "```js", "x", "```", "````", "## After")).toEqual(["code", "heading"]);
+    expect(parts("~~~", "x", "~~~~", "## After")).toEqual(["code", "heading"]);
+  });
+});
+
 describe("parseInline", () => {
   it("reads code, bold, italic and links", () => {
     expect(parseInline("Use `a_b_c` and **never** _floats_, see [docs](https://acme.test).")).toEqual([

@@ -256,7 +256,7 @@ describe("Plan tab", () => {
     await userEvent.click(screen.getByRole("radio", { name: "Yes" }));
     mocks.planGet.mockResolvedValue(asked("On payment", null));
     await act(async () => first(asked("On payment", null)));
-    expect(await screen.findByRole("alert")).toHaveTextContent("The answer was not saved. Disk full.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("The answer to question 2 was not saved. Disk full.");
     await waitFor(() => expect(screen.getByRole("radio", { name: "Yes" })).not.toBeChecked());
     expect(screen.getByRole("radio", { name: "On payment" })).toBeChecked();
   });

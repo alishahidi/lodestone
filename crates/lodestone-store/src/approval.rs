@@ -27,7 +27,8 @@ impl Store {
         let now = now_ms();
         let milestones = insert_plan(&mut tx, project_id, roadmap, now).await?;
         sqlx::query!(
-            "UPDATE documents SET approved = 1 WHERE project_id = ?",
+            "UPDATE documents SET approved = 1
+             WHERE project_id = ? AND kind IN ('rules', 'prd', 'architecture', 'roadmap')",
             project_id
         )
         .execute(&mut *tx)
@@ -247,16 +248,11 @@ mod tests {
                 large: 3,
             },
         };
-        store
-            .save_plan_draft(&p.id, request, &answer)
-            .await
-            .unwrap();
+        let draft = store.save_plan_draft(&p.id, request, &answer).await;
+        let draft = draft.unwrap();
         save(store, p, DocumentKind::Prd, request).await;
-        store.set_plan_documents_at(&p.id, now_ms()).await.unwrap();
-        store
-            .set_plan_roadmap_at(&p.id, now_ms(), JobSize::Large)
-            .await
-            .unwrap();
+        store.set_plan_documents_at(&draft, now_ms()).await.unwrap();
+        store.set_plan_roadmap_at(&draft, now_ms()).await.unwrap();
         save(store, p, DocumentKind::Roadmap, request).await
     }
 
@@ -394,8 +390,8 @@ mod tests {
         for change in [
             store.set_plan_size(id, JobSize::Small).await,
             store.save_plan_questions(id, &[]).await,
-            store.set_plan_documents_at(id, 1).await,
-            store.set_plan_roadmap_at(id, 1, JobSize::Large).await,
+            store.set_plan_documents_at(&approved, 1).await,
+            store.set_plan_roadmap_at(&approved, 1).await,
         ] {
             assert!(refused(change).contains("approved"));
         }

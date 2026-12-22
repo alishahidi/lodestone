@@ -223,3 +223,22 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
 - A roadmap counts only for the size it was written for (`roadmap_size`). Going back to that size brings it back, so
   passing by another size costs nothing.
 - Tasks start as `todo`, and the project keeps its status: nothing runs before phase 6. The scheduler decides both.
+
+## D28. What the review of phase 5 changed (phase 5-8)
+- **Planning loads none of a project's Claude Code settings** (`--setting-sources ""`). Hooks and `apiKeyHelper` in
+  `.claude/settings.json` start programs, also in plan mode, so sizing a request in a stranger's repository ran its
+  commands. `CLAUDE.md` is still read, as a file. The price: a project's own `deny` rules do not count while planning.
+  From phase 6 a project needs the user's trust before anything of it runs.
+- **Files in `.lodestone` are read with care** (`lodestone_planner::files`): no links, no devices, at most 1 MB. This
+  now holds for a project's prompts too. A user's own prompts may be links.
+- **One reader or writer of documents at a time,** so that a file and its version in the database change together.
+- **A run counts only for what it was given.** When the request or an answer changed during it, its result is not taken
+  as the plan. While a project is being planned, answers and size cannot be changed (code `busy`).
+- **The roadmap is always the new one.** A `roadmap.json` changed during the run goes to the history, unlike a Markdown
+  document, where the user's text stays (D26): an old roadmap must never be approved as the new plan.
+- **A large plan needs its three documents,** for the roadmap and for approval. The `PRD.md` of an earlier request is
+  not given to a small or medium one.
+- **Titles and scopes are checked for what phase 6 does with them:** a title is one line of at most 100 characters; a
+  path names something, is well formed, and never touches `.git` or `.lodestone`.
+- **What is typed is kept on this computer** (`lodestone.planning` in the window's storage), so that closing the app
+  loses nothing.

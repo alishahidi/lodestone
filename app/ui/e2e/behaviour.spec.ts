@@ -167,7 +167,14 @@ test("the keyboard alone sizes a request, and focus is never lost", async ({ pag
   await expect(page.getByText("Version 2")).toBeVisible();
   await expect(page.getByRole("textbox", { name: "PRD.md" })).toBeFocused();
 
-  // The roadmap follows the edit. Then the plan becomes tasks, numbered on from the last one.
+  // The roadmap follows the edit. Its button goes, and so does "Cancel": the focus stays in the panel.
+  const back = page.getByRole("button", { name: "Back to questions" });
+  await page.getByRole("button", { name: "Write the roadmap again" }).press("Enter");
+  await expect(back).toBeFocused();
+  await page.getByRole("button", { name: "Cancel" }).press("Enter");
+  await expect(page.getByRole("button", { name: "Write the roadmap again" })).toBeVisible();
+  await expect(back).toBeFocused();
+  // Then the plan becomes tasks, numbered on from the last one.
   await page.getByRole("button", { name: "Write the roadmap again" }).press("Enter");
   await page.getByRole("button", { name: "Approve the plan" }).press("Enter");
   await expect(page.getByRole("heading", { name: "Your tasks are saved" })).toBeFocused();
@@ -203,4 +210,35 @@ test("nothing slides when the user turned motion off", async ({ page }) => {
     return side?.getBoundingClientRect().width;
   });
   expect(width).toBe(48);
+});
+
+test("the focus stays when questions are asked and a plan is stopped", async ({ page }) => {
+  await open(page, "/p/pr0004/plan");
+  const request = page.getByRole("textbox", { name: /What do you want to build/ });
+  await request.fill("Bill in many currencies");
+  await page.getByRole("button", { name: "Size this request" }).click();
+  await page.getByRole("button", { name: "Continue to questions" }).press("Enter");
+  await expect(request).toBeFocused();
+  await page.getByRole("button", { name: /Write the plan/ }).press("Enter");
+  await page.getByRole("button", { name: "Cancel" }).press("Enter");
+  await expect(page.getByRole("button", { name: /Write the plan/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Back", exact: true })).toBeFocused();
+});
+
+test("what is typed is still there after the window is loaded again", async ({ page }) => {
+  await open(page, "/p/pr0004/plan");
+  const request = page.getByRole("textbox", { name: /What do you want to build/ });
+  await request.fill("Bill in many currencies");
+  await page.reload();
+  await expect(request).toHaveValue("Bill in many currencies");
+});
+
+test("at twice the text size nothing makes the page scroll sideways", async ({ page }) => {
+  await open(page, "/p/pr0004/plan", { width: 640, height: 410 });
+  await expect(page.getByRole("tab", { name: "Settings" })).toBeAttached();
+  await page.getByRole("textbox", { name: /What do you want to build/ }).fill("Bill in many currencies");
+  await page.getByRole("button", { name: "Size this request" }).click();
+  await expect(page.getByRole("radio", { name: /Large/ })).toBeVisible();
+  const wider = await page.locator("#main").evaluate((main) => main.scrollWidth - main.clientWidth);
+  expect(wider).toBe(0);
 });
