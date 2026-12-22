@@ -3,6 +3,7 @@
 //! [`AgentRunner`] is the seam the orchestrator depends on: [`ClaudeRunner`]
 //! runs the real CLI, [`fake::FakeRunner`] replays recorded fixtures.
 
+mod activity;
 pub mod discovery;
 pub mod fake;
 mod process;
@@ -11,6 +12,7 @@ mod spec;
 pub mod stream;
 mod tracking;
 
+pub use activity::Activity;
 pub use process::{ClaudeRunner, CANCEL_GRACE};
 pub use session::{CancelReason, Canceller, RunHandle, RunOutcome, RunnerEvent};
 pub use spec::{RunSpec, DEFAULT_LOOP_THRESHOLD};

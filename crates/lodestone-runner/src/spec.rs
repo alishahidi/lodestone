@@ -8,6 +8,10 @@ use lodestone_domain::PermissionMode;
 /// Default number of identical tool errors that ends a run.
 pub const DEFAULT_LOOP_THRESHOLD: u32 = 3;
 
+/// The tools of a session that changes nothing and starts no program. Plan mode does not promise
+/// that: it allows some commands, and writes a file to `~/.claude/plans`.
+const READ_TOOLS: [&str; 3] = ["Read", "Glob", "Grep"];
+
 /// Everything needed to start one headless Claude Code session.
 ///
 /// The prompt is written to the process's stdin (not argv), so long context
@@ -24,6 +28,8 @@ pub struct RunSpec {
     pub max_turns: Option<u32>,
     /// `--append-system-prompt`.
     pub append_system_prompt: Option<String>,
+    /// `--tools`: the only built-in tools there are in the session. Empty means all of them.
+    pub tools: Vec<String>,
     /// `--allowedTools`.
     pub allowed_tools: Vec<String>,
     /// `--disallowedTools`.
@@ -50,7 +56,7 @@ pub struct RunSpec {
 
 impl RunSpec {
     /// A spec with the given directory and prompt and safe defaults:
-    /// read-only plan mode, loop detection on, no session persistence.
+    /// only the tools that read, loop detection on, no session persistence.
     pub fn new(cwd: impl Into<PathBuf>, prompt: impl Into<String>) -> Self {
         Self {
             cwd: cwd.into(),
@@ -58,9 +64,10 @@ impl RunSpec {
             model: None,
             max_turns: None,
             append_system_prompt: None,
+            tools: READ_TOOLS.map(Into::into).into(),
             allowed_tools: Vec::new(),
             disallowed_tools: Vec::new(),
-            permission_mode: Some(PermissionMode::Plan),
+            permission_mode: Some(PermissionMode::DontAsk),
             mcp_config: None,
             strict_mcp_config: true,
             setting_sources: vec!["project".into(), "local".into()],
@@ -95,6 +102,10 @@ impl RunSpec {
         if let Some(s) = &self.append_system_prompt {
             a.push("--append-system-prompt".into());
             a.push(s.into());
+        }
+        if !self.tools.is_empty() {
+            a.push("--tools".into());
+            a.push(self.tools.join(",").into());
         }
         if !self.allowed_tools.is_empty() {
             a.push("--allowedTools".into());
@@ -147,7 +158,10 @@ mod tests {
             &args[..4],
             ["-p", "--output-format", "stream-json", "--verbose"]
         );
-        assert!(args.windows(2).any(|w| w == ["--permission-mode", "plan"]));
+        assert!(args
+            .windows(2)
+            .any(|w| w == ["--permission-mode", "dontAsk"]));
+        assert!(args.windows(2).any(|w| w == ["--tools", "Read,Glob,Grep"]));
         assert!(args
             .windows(2)
             .any(|w| w == ["--permission-prompts", "none"]));

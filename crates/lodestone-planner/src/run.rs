@@ -1,10 +1,12 @@
-//! Planning runs: ask Claude Code in plan mode, check the answer, and ask once more when it is wrong.
+//! Planning runs: ask Claude Code without letting it change anything, check the answer, and ask once more when it is wrong.
 
 use std::path::{Path, PathBuf};
 
 use lodestone_domain::plan::{DocumentsAnswer, QuestionsAnswer, Roadmap, SizeAnswer};
 use lodestone_domain::{JobSize, Project, Run, RunExitStatus, RunKind};
-use lodestone_runner::{AgentRunner, Canceller, RunOutcome, RunSpec, RunnerError};
+use lodestone_runner::{
+    Activity, AgentRunner, Canceller, RunOutcome, RunSpec, RunnerError, RunnerEvent,
+};
 use lodestone_store::{new_id, NewRun, Store, StoreError};
 
 use crate::answer::{
@@ -42,6 +44,18 @@ pub enum PlanningError {
     Store(#[from] StoreError),
 }
 
+/// What happens while Claude Code plans.
+#[derive(Debug, Clone)]
+pub enum PlanningEvent {
+    /// A run started. There is a second one when the first answer is refused.
+    Started {
+        /// The way to stop it.
+        canceller: Canceller,
+    },
+    /// Claude Code does something else than before.
+    Doing(Activity),
+}
+
 /// What one kind of planning run needs.
 struct Job {
     kind: RunKind,
@@ -68,12 +82,12 @@ impl<R: AgentRunner> Planner<R> {
         }
     }
 
-    /// Sizes a request. `on_start` is called for each run, with the way to cancel it.
+    /// Sizes a request. `on_event` hears about each run and what it does.
     pub async fn size(
         &self,
         project: &Project,
         request: &str,
-        on_start: impl FnMut(&Run, Canceller) + Send,
+        on_event: impl FnMut(PlanningEvent) + Send,
     ) -> Result<SizeAnswer, PlanningError> {
         let job = Job {
             kind: RunKind::Route,
@@ -82,15 +96,15 @@ impl<R: AgentRunner> Planner<R> {
             template: Template::Size,
         };
         let values = [("request", request)];
-        self.ask(project, &job, &values, read_size, on_start).await
+        self.ask(project, &job, &values, read_size, on_event).await
     }
 
-    /// Asks what must be known before planning. `on_start` as in [`Planner::size`].
+    /// Asks what must be known before planning. `on_event` as in [`Planner::size`].
     pub async fn questions(
         &self,
         project: &Project,
         request: &str,
-        on_start: impl FnMut(&Run, Canceller) + Send,
+        on_event: impl FnMut(PlanningEvent) + Send,
     ) -> Result<QuestionsAnswer, PlanningError> {
         let job = Job {
             kind: RunKind::Plan,
@@ -99,19 +113,19 @@ impl<R: AgentRunner> Planner<R> {
             template: Template::Questions,
         };
         let values = [("request", request)];
-        self.ask(project, &job, &values, read_questions, on_start)
+        self.ask(project, &job, &values, read_questions, on_event)
             .await
     }
 
     /// Writes the documents that guide the work. `answers` and `documents` are what was asked and
-    /// what exists already, as text. `on_start` as in [`Planner::size`].
+    /// what exists already, as text. `on_event` as in [`Planner::size`].
     pub async fn documents(
         &self,
         project: &Project,
         request: &str,
         answers: &str,
         documents: &str,
-        on_start: impl FnMut(&Run, Canceller) + Send,
+        on_event: impl FnMut(PlanningEvent) + Send,
     ) -> Result<DocumentsAnswer, PlanningError> {
         let job = Job {
             kind: RunKind::Plan,
@@ -124,19 +138,19 @@ impl<R: AgentRunner> Planner<R> {
             ("answers", answers),
             ("documents", documents),
         ];
-        self.ask(project, &job, &values, read_documents, on_start)
+        self.ask(project, &job, &values, read_documents, on_event)
             .await
     }
 
     /// Plans milestones and tasks for a request of this size. `background` is what is decided
-    /// already, as text. `on_start` as in [`Planner::size`].
+    /// already, as text. `on_event` as in [`Planner::size`].
     pub async fn roadmap(
         &self,
         project: &Project,
         request: &str,
         size: JobSize,
         background: &str,
-        on_start: impl FnMut(&Run, Canceller) + Send,
+        on_event: impl FnMut(PlanningEvent) + Send,
     ) -> Result<Roadmap, PlanningError> {
         let job = Job {
             kind: RunKind::Plan,
@@ -150,7 +164,7 @@ impl<R: AgentRunner> Planner<R> {
             ("background", background),
         ];
         let read = |json: &str| read_roadmap(json, size);
-        self.ask(project, &job, &values, read, on_start).await
+        self.ask(project, &job, &values, read, on_event).await
     }
 
     /// Runs the job, and once more with every reason when its answer is refused.
@@ -160,7 +174,7 @@ impl<R: AgentRunner> Planner<R> {
         job: &Job,
         values: &[(&str, &str)],
         read: impl Fn(&str) -> Result<T, Rejected> + Send + Sync,
-        mut on_start: impl FnMut(&Run, Canceller) + Send,
+        mut on_event: impl FnMut(PlanningEvent) + Send,
     ) -> Result<T, PlanningError> {
         let own = self.data_dir.join("prompts");
         let templates = Templates::new(Path::new(&project.root_path), own);
@@ -170,7 +184,7 @@ impl<R: AgentRunner> Planner<R> {
 
         let prompt = first.fill(values);
         let (answer, result) = self
-            .try_once(project, job, &prompt, &read, &mut on_start)
+            .try_once(project, job, &prompt, &read, &mut on_event)
             .await?;
         let rejected = match result {
             Ok(value) => return Ok(value),
@@ -178,7 +192,7 @@ impl<R: AgentRunner> Planner<R> {
         };
         let again = correction(&correct, &prompt, &answer, &rejected);
         let (_, result) = self
-            .try_once(project, job, &again, &read, &mut on_start)
+            .try_once(project, job, &again, &read, &mut on_event)
             .await?;
         Ok(result?)
     }
@@ -190,7 +204,7 @@ impl<R: AgentRunner> Planner<R> {
         job: &Job,
         prompt: &str,
         read: &(impl Fn(&str) -> Result<T, Rejected> + Send + Sync),
-        on_start: &mut (impl FnMut(&Run, Canceller) + Send),
+        on_event: &mut (impl FnMut(PlanningEvent) + Send),
     ) -> Result<(String, Result<T, Rejected>), PlanningError> {
         let spec = self.spec(project, job, prompt);
         let run = self.record_start(project, job, &spec).await?;
@@ -204,8 +218,23 @@ impl<R: AgentRunner> Planner<R> {
                 return Err(e.into());
             }
         };
-        on_start(&run, handle.canceller.clone());
-        let outcome = handle.wait().await;
+        on_event(PlanningEvent::Started {
+            canceller: handle.canceller.clone(),
+        });
+        let mut last = None;
+        let outcome = handle
+            .wait_with(|event| {
+                let RunnerEvent::Stream { event } = event else {
+                    return;
+                };
+                let now = Activity::after(event);
+                if now.is_some() && now != last {
+                    last.clone_from(&now);
+                    now.into_iter()
+                        .for_each(|a| on_event(PlanningEvent::Doing(a)));
+                }
+            })
+            .await;
 
         self.record_usage(&run, &outcome).await?;
         if outcome.exit_status != RunExitStatus::Success {
@@ -232,12 +261,12 @@ impl<R: AgentRunner> Planner<R> {
     }
 
     fn spec(&self, project: &Project, job: &Job, prompt: &str) -> RunSpec {
-        // Read-only: a new spec is in plan mode.
+        // Read-only, as every new spec.
         let mut spec = RunSpec::new(&project.root_path, prompt);
         spec.model = Some(project.settings.model_for(job.kind));
         spec.max_turns = Some(job.max_turns);
         // An empty name stands for no settings at all. A project's settings can start programs
-        // (hooks, `apiKeyHelper`), also in plan mode, and it may be a stranger's repository.
+        // (hooks, `apiKeyHelper`), whatever the tools are, and it may be a stranger's repository.
         spec.setting_sources = vec![String::new()];
         spec.json_schema = Some(job.schema.clone());
         let log_name = format!("{}.jsonl", new_id());

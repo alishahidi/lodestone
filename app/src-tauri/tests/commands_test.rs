@@ -12,6 +12,7 @@ use lodestone_app_lib::commands::{
 use lodestone_app_lib::error::AppError;
 use lodestone_app_lib::state::AppState;
 use lodestone_domain::{DocumentKind, JobSize, Project, ProjectSettings, RunExitStatus};
+use lodestone_runner::Activity;
 use lodestone_store::Store;
 use tauri::test::{mock_app, MockRuntime};
 use tauri::{App, Manager, State};
@@ -322,13 +323,38 @@ async fn each_try_is_announced_and_two_wrong_answers_are_explained() {
     let p = a_project(&t).await;
     claude_answering(&t, &[WRONG, WRONG]).await;
     let mut tries = Vec::new();
-    let err = plan::size_request(&t.state(), &p.id, "Add a dark theme", |n| tries.push(n))
-        .await
-        .unwrap_err();
+    let err = plan::size_request(&t.state(), &p.id, "Add a dark theme", |p| {
+        tries.push(p.attempt)
+    })
+    .await
+    .unwrap_err();
+    tries.dedup();
     assert_eq!(tries, [1, 2]);
     assert_eq!(err.code, "bad_answer");
     assert!(err.details.unwrap().contains("reason"));
     assert_eq!(plan::plan_get(t.state(), p.id).await.unwrap(), None);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_lost_connection_is_passed_on_while_claude_code_tries_again() {
+    let t = TestApp::new().await;
+    let p = a_project(&t).await;
+    let lost = r#"{"type":"system","subtype":"api_retry","attempt":3,"max_retries":10,"error_status":null}"#;
+    use_claude(&t, &format!("cat > /dev/null; echo '{lost}'")).await;
+    let mut heard = Vec::new();
+    let sizing = plan::size_request(&t.state(), &p.id, "Add a dark theme", |p| heard.push(p)).await;
+    assert_eq!(sizing.unwrap_err().code, "run_failed");
+    let progress = |activity| plan::Progress {
+        attempt: 1,
+        activity,
+    };
+    let retrying = Activity::Retrying {
+        attempt: 3,
+        max: 10,
+        status: None,
+    };
+    assert_eq!(heard, [Activity::Thinking, retrying].map(progress));
 }
 
 #[cfg(unix)]
@@ -420,9 +446,10 @@ async fn questions_are_asked_about_the_sized_request_and_answers_are_kept() {
         .unwrap();
 
     let mut tries = Vec::new();
-    let draft = plan::ask_questions(&t.state(), &p.id, |n| tries.push(n))
+    let draft = plan::ask_questions(&t.state(), &p.id, |p| tries.push(p.attempt))
         .await
         .unwrap();
+    tries.dedup();
     assert_eq!(tries, [1]);
     assert_eq!(draft.questions.unwrap().len(), 2);
     let prompt = std::fs::read_to_string(t.dir.path().join("prompt2")).unwrap();
@@ -687,7 +714,7 @@ async fn real_claude_plans_a_large_request() {
     let request =
         "Customers want to be billed in their own currency. Support multi-currency invoicing \
                    across the API, reports and PDFs.";
-    let draft = plan::size_request(&t.state(), &p.id, request, |n| println!("Try {n}"))
+    let draft = plan::size_request(&t.state(), &p.id, request, |p| println!("{p:?}"))
         .await
         .unwrap();
     println!("Sized as {}", draft.size);
@@ -695,7 +722,7 @@ async fn real_claude_plans_a_large_request() {
     plan::plan_set_size(t.state(), p.id.clone(), JobSize::Large)
         .await
         .unwrap();
-    let draft = plan::ask_questions(&t.state(), &p.id, |n| println!("Try {n}"))
+    let draft = plan::ask_questions(&t.state(), &p.id, |p| println!("{p:?}"))
         .await
         .unwrap();
     let questions = draft.questions.unwrap();
@@ -705,10 +732,10 @@ async fn real_claude_plans_a_large_request() {
             .await
             .unwrap();
     }
-    documents::write_documents(&t.state(), &p.id, |n| println!("Try {n}"))
+    documents::write_documents(&t.state(), &p.id, |p| println!("{p:?}"))
         .await
         .unwrap();
-    let written = documents::write_roadmap(&t.state(), &p.id, |n| println!("Try {n}")).await;
+    let written = documents::write_roadmap(&t.state(), &p.id, |p| println!("{p:?}")).await;
     for run in t.state().store.list_runs(&p.id, 10).await.unwrap() {
         println!("Run: {}, {:?}, {:?}", run.exit_status, run.usage, run.error);
     }

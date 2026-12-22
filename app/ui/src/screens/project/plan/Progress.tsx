@@ -1,9 +1,11 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import type { Activity } from "@/bindings";
 import { Button } from "@/components/Button";
 import { ErrorState } from "@/components/Feedback";
 import { StatusLabel } from "@/components/Status";
 import { cn } from "@/lib/cn";
 import { isAppError } from "@/lib/errors";
+import { formatDuration } from "@/lib/format";
 import { planningFailures, useCancelPlanning, usePlanningRun, type PlanningStep } from "@/queries/hooks";
 import { usePlanning } from "@/stores/planning";
 
@@ -14,10 +16,53 @@ const doing: Record<PlanningStep, string> = {
   roadmap: "Writing the roadmap",
 };
 
+const retryReason = ({ status }: { status?: number | null }) =>
+  status == null ? "The connection was lost" : `Anthropic could not answer (error ${status})`;
+
+/** What Claude Code is doing at this moment, to follow the time. */
+function activityText(activity: Activity): string {
+  switch (activity.kind) {
+    case "thinking":
+      return "thinking";
+    case "reading":
+      return `reading ${activity.file}`;
+    case "searching":
+      return `looking for ${activity.pattern}`;
+    case "editing":
+      return `changing ${activity.file}`;
+    case "running":
+      return `running ${activity.command}`;
+    case "using":
+      return `using ${activity.tool}`;
+    case "answering":
+      return "handing in the answer";
+    case "retrying":
+      return `try ${activity.attempt} of ${activity.max}`;
+  }
+}
+
+/** "1 min 20 s, reading invoice.py". Not in a live region: it changes every second. */
+function Elapsed({ projectId }: { projectId: string }) {
+  const run = usePlanning((s) => s.runs[projectId]);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  if (!run) return null;
+  return (
+    <span className="pl-5 text-fg2 [overflow-wrap:anywhere]">
+      {formatDuration(now - run.startedAt)}, {activityText(run.activity)}
+    </span>
+  );
+}
+
 /** What Claude Code is doing for the plan, in words. */
 export function useProgressText(projectId: string, step: PlanningStep): string {
-  const attempt = usePlanning((s) => s.attempts[projectId] ?? 1);
-  return attempt > 1 ? "The first answer could not be used. Asking once more" : doing[step];
+  const run = usePlanning((s) => s.runs[projectId]);
+  // Said without the number of the try: a screen reader would read out every one.
+  if (run?.activity.kind === "retrying") return `${retryReason(run.activity)}. Trying again`;
+  return (run?.attempt ?? 1) > 1 ? "The first answer could not be used. Asking once more" : doing[step];
 }
 
 /** What Claude Code is doing, and the way to stop it. Mounted only during a run, so "Stopping" is forgotten after it. */
@@ -26,9 +71,12 @@ export function Progress({ projectId, step }: { projectId: string; step: Plannin
   const stopping = cancel.isPending || cancel.isSuccess;
   return (
     <>
-      <StatusLabel status="in_progress" className="whitespace-normal">
-        {useProgressText(projectId, step)}
-      </StatusLabel>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <StatusLabel status="in_progress" className="whitespace-normal">
+          {useProgressText(projectId, step)}
+        </StatusLabel>
+        <Elapsed projectId={projectId} />
+      </div>
       <Button className="ml-auto" disabled={stopping} onClick={() => cancel.mutate()}>
         {stopping ? "Stopping" : "Cancel"}
       </Button>

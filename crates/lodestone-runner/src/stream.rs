@@ -109,6 +109,17 @@ pub enum StreamEvent {
         /// Usage of that message.
         usage: MessageUsage,
     },
+    /// The model is thinking. Its thoughts are not passed on.
+    Thinking,
+    /// A request to Anthropic failed and is sent again after a pause.
+    Retry {
+        /// Which try this is, from 1.
+        attempt: u32,
+        /// How many there are before the run fails.
+        max: u32,
+        /// The HTTP status of the failure. `None` when there was no connection.
+        status: Option<u16>,
+    },
     /// The run finished.
     Result(ResultEvent),
     /// Anything else: hook events, rate limit notices, new event types.
@@ -152,6 +163,12 @@ pub fn parse_line(line: &str) -> Result<Vec<StreamEvent>, ParseLineError> {
                 })
                 .unwrap_or_default(),
         }],
+        ("system", Some("thinking_tokens")) => vec![StreamEvent::Thinking],
+        ("system", Some("api_retry")) => vec![StreamEvent::Retry {
+            attempt: number(&v, "attempt").unwrap_or(1),
+            max: number(&v, "max_retries").unwrap_or(1),
+            status: number(&v, "error_status"),
+        }],
         ("assistant", _) => parse_assistant(&v),
         ("user", _) => parse_user(&v),
         ("result", _) => vec![StreamEvent::Result(parse_result(&v))],
@@ -166,6 +183,10 @@ pub fn parse_line(line: &str) -> Result<Vec<StreamEvent>, ParseLineError> {
 
 fn str_field(v: &Value, key: &str) -> Option<String> {
     v.get(key).and_then(Value::as_str).map(str::to_owned)
+}
+
+fn number<T: TryFrom<u64>>(v: &Value, key: &str) -> Option<T> {
+    v.get(key).and_then(Value::as_u64)?.try_into().ok()
 }
 
 fn parse_assistant(v: &Value) -> Vec<StreamEvent> {
@@ -262,10 +283,7 @@ fn parse_result(v: &Value) -> ResultEvent {
                     .collect()
             })
             .unwrap_or_default(),
-        num_turns: v
-            .get("num_turns")
-            .and_then(Value::as_u64)
-            .and_then(|n| u32::try_from(n).ok()),
+        num_turns: number(v, "num_turns"),
         session_id: str_field(v, "session_id"),
         usage: v
             .get("usage")

@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { PlanDraft } from "@/bindings";
+import type { Activity, PlanDraft } from "@/bindings";
 import { usePlanning } from "@/stores/planning";
 import { aProject, aSummary, healthy, missing } from "@/test/data";
 import { renderWithProviders } from "@/test/render";
@@ -19,11 +19,11 @@ const mocks = vi.hoisted(() => ({
   planAskQuestions: vi.fn(),
   planAnswer: vi.fn(),
 }));
-type TryListener = (e: { payload: { project_id: string; attempt: number } }) => void;
+type TryListener = (e: { payload: { project_id: string; attempt: number; activity: Activity } }) => void;
 const tries = vi.hoisted(() => ({ listeners: [] as TryListener[] }));
 vi.mock("@/bindings", () => ({
   commands: mocks,
-  events: { planTry: { listen: (l: TryListener) => Promise.resolve(tries.listeners.push(l)) } },
+  events: { planProgress: { listen: (l: TryListener) => Promise.resolve(tries.listeners.push(l)) } },
 }));
 
 const billing = aProject("p1", "w1", "billing-api", "draft");
@@ -66,7 +66,7 @@ function pendingSizing() {
 describe("Plan tab", () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    usePlanning.setState({ texts: {}, attempts: {}, views: {} });
+    usePlanning.setState({ texts: {}, runs: {}, views: {} });
     mocks.healthCheck.mockResolvedValue(healthy);
     mocks.projectGet.mockResolvedValue(billing);
     mocks.projectList.mockResolvedValue([aSummary(billing)]);
@@ -134,11 +134,41 @@ describe("Plan tab", () => {
     await userEvent.type(await request(), "Dark theme");
     await userEvent.click(screen.getByRole("button", { name: "Size this request" }));
     const announce = (project_id: string, attempt: number) =>
-      act(() => tries.listeners.forEach((l) => l({ payload: { project_id, attempt } })));
+      act(() => tries.listeners.forEach((l) => l({ payload: { project_id, attempt, activity: { kind: "thinking" } } })));
     announce("p2", 2);
     expect(screen.getByRole("status")).toHaveTextContent("Reading the project");
     announce("p1", 2);
     expect(screen.getByRole("status")).toHaveTextContent("The first answer could not be used. Asking once more");
+  });
+
+  it("shows how long a run has been going and what it does, also when the connection is lost", async () => {
+    pendingSizing();
+    show();
+    await userEvent.type(await request(), "Dark theme");
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await userEvent.click(screen.getByRole("button", { name: "Size this request" }));
+      const doing = (activity: Activity) =>
+        act(() => tries.listeners.forEach((l) => l({ payload: { project_id: "p1", attempt: 1, activity } })));
+      doing({ kind: "reading", file: "invoice.py" });
+      act(() => vi.advanceTimersByTime(80_500));
+      expect(screen.getByText("1 min 20 s, reading invoice.py")).toBeInTheDocument();
+
+      doing({ kind: "retrying", attempt: 2, max: 10, status: null });
+      expect(screen.getByRole("status")).toHaveTextContent(/^The connection was lost. Trying again$/);
+      expect(screen.getByText("1 min 20 s, try 2 of 10")).toBeInTheDocument();
+      doing({ kind: "retrying", attempt: 3, max: 10, status: 529 });
+      expect(screen.getByRole("status")).toHaveTextContent("Anthropic could not answer (error 529)");
+      doing({ kind: "thinking" });
+      expect(screen.getByRole("status")).toHaveTextContent("Reading the project to size this");
+
+      // Another tab does not start the clock again.
+      await userEvent.click(screen.getByRole("tab", { name: "Board" }));
+      await userEvent.click(screen.getByRole("tab", { name: "Plan" }));
+      expect(await screen.findByText(/^1 min 2\d s, thinking$/)).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("cancels without calling it an error", async () => {

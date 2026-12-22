@@ -3,7 +3,7 @@ import { homeDir } from "@tauri-apps/api/path";
 import { toast } from "sonner";
 import { commands, type CreateProjectInput, type DocumentKind, type JobSize, type PlanDraft, type Project, type ProjectSummary, type Theme } from "@/bindings";
 import { isAppError } from "@/lib/errors";
-import { editKey, listenForTries, usePlanning } from "@/stores/planning";
+import { editKey, listenForProgress, usePlanning } from "@/stores/planning";
 import { qk } from "./keys";
 
 /** Requirements check (claude, sign-in, git). */
@@ -182,11 +182,11 @@ function usePlanningStep<V>(
     // Why a run failed must still be there when the user comes back much later.
     gcTime: Infinity,
     mutationFn: async (input: V) => {
-      await listenForTries();
+      await listenForProgress();
       return run(input);
     },
     onMutate: () => {
-      usePlanning.getState().setAttempt(projectId, 1);
+      usePlanning.getState().startRun(projectId);
       // Another request is sized where it is written, not next to the plan of the last one.
       if (step === "size") usePlanning.getState().showView(projectId, "request");
     },

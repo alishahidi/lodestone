@@ -38,13 +38,13 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     let planner = Planner::new(ClaudeRunner::new(claude), store.clone(), data.path());
     let answer = match step.as_str() {
-        "size" => json(planner.size(&project, request, |_, _| {}).await),
-        "questions" => json(planner.questions(&project, request, |_, _| {}).await),
+        "size" => json(planner.size(&project, request, |_| {}).await),
+        "questions" => json(planner.questions(&project, request, |_| {}).await),
         size => {
             let size: JobSize = size.parse()?;
             json(
                 planner
-                    .roadmap(&project, request, size, "Nothing yet.", |_, _| {})
+                    .roadmap(&project, request, size, "Nothing yet.", |_| {})
                     .await,
             )
         }

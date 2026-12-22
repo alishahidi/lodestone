@@ -46,7 +46,7 @@ export const commands = {
 	activityList: (projectId: string | null, limit: number, options?: InvokeOptions) => __TAURI_INVOKE<Event[]>("activity_list", { projectId, limit }, options),
 	/** The request a project is planning, once it is sized. */
 	planGet: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<PlanDraft | null>("plan_get", { projectId }, options),
-	/** Asks Claude Code how big a request is and keeps the answer. Each try is sent as `plan:try`. */
+	/** Asks Claude Code how big a request is and keeps the answer. How it goes is sent as `plan:progress`. */
 	planSizeRequest: (projectId: string, request: string, options?: InvokeOptions) => __TAURI_INVOKE<PlanDraft>("plan_size_request", { projectId, request }, options),
 	/** Changes the size to plan for. */
 	planSetSize: (projectId: string, size: JobSize, options?: InvokeOptions) => __TAURI_INVOKE<PlanDraft>("plan_set_size", { projectId, size }, options),
@@ -84,7 +84,7 @@ export const commands = {
 
 /** Events */
 export const events = {
-	planTry: makeEvent<PlanTryEvent, PlanTryEvent>("plan:try"),
+	planProgress: makeEvent<PlanProgressEvent, PlanProgressEvent>("plan:progress"),
 	runOutput: makeEvent<RunOutputEvent, RunOutputEvent>("run:output"),
 	runUsage: makeEvent<RunUsageEvent, RunUsageEvent>("run:usage"),
 };
@@ -126,6 +126,41 @@ export const tauriEvents = {
 };
 
 /* Types */
+/**  What Claude Code is doing now. */
+export type Activity = 
+/**  Working on its next step. */
+{ kind: "thinking" } | 
+/**  Reading a file. */
+{ kind: "reading"; 
+/**  The file's name, without its folder. */
+file: string } | 
+/**  Looking for files or text. */
+{ kind: "searching"; 
+/**  The pattern. */
+pattern: string } | 
+/**  Changing a file. */
+{ kind: "editing"; 
+/**  The file's name, without its folder. */
+file: string } | 
+/**  Running a command. */
+{ kind: "running"; 
+/**  The start of its first line. */
+command: string } | 
+/**  Using another tool. */
+{ kind: "using"; 
+/**  The tool. */
+tool: string } | 
+/**  Handing in its answer. */
+{ kind: "answering" } | 
+/**  Waiting to ask Anthropic again, after a request that failed. */
+{ kind: "retrying"; 
+/**  Which try this is, from 1. */
+attempt: number; 
+/**  How many there are before it gives up. */
+max: number; 
+/**  The HTTP status of the failure. `None` when there was no connection. */
+status?: number | null };
+
 /**  Error returned by every Tauri command. */
 export type AppError = {
 	/**  Stable machine-readable code, e.g. `not_found`. */
@@ -299,6 +334,8 @@ export type MilestoneStatus =
 export type PermissionMode = 
 /**  Read-only planning. */
 "plan" | 
+/**  Whatever is not allowed already is refused. */
+"dontAsk" | 
 /**  Edits are accepted; other tools follow the allowlist. */
 "acceptEdits" | 
 /**  Bypass every permission check ("Full autonomy"). */
@@ -358,12 +395,14 @@ export type PlanDraft = {
 	updated_at: number,
 };
 
-/**  Claude Code is asked for a step of the planning: the first time, or again after a wrong answer. */
-export type PlanTryEvent = {
+/**  What Claude Code does for a step of the planning. Sent when a run starts and when that changes. */
+export type PlanProgressEvent = {
 	/**  The project being planned. */
 	project_id: string,
-	/**  1, or 2 when it is asked again. */
+	/**  1, or 2 when Claude Code is asked again after a wrong answer. */
 	attempt: number,
+	/**  What it is doing now. */
+	activity: Activity,
 };
 
 /**  A group of tasks with one goal. */
@@ -665,13 +704,13 @@ session_id?: string | null;
 /**  Model that will answer. */
 model?: string | null; 
 /**  Tools available in the session. */
-tools: string[] }) & { content?: never; id?: never; input?: never; is_error?: never; kind?: never; message_id?: never; name?: never; parent_tool_use_id?: never; text?: never; tool_use_id?: never; usage?: never } | 
+tools: string[] }) & { attempt?: never; content?: never; id?: never; input?: never; is_error?: never; kind?: never; max?: never; message_id?: never; name?: never; parent_tool_use_id?: never; status?: never; text?: never; tool_use_id?: never; usage?: never } | 
 /**  Assistant text. */
 ({ type: "text"; 
 /**  Message id (several events can share it). */
 message_id?: string | null; 
 /**  The text. */
-text: string }) & { content?: never; id?: never; input?: never; is_error?: never; kind?: never; model?: never; name?: never; parent_tool_use_id?: never; session_id?: never; tool_use_id?: never; tools?: never; usage?: never } | 
+text: string }) & { attempt?: never; content?: never; id?: never; input?: never; is_error?: never; kind?: never; max?: never; model?: never; name?: never; parent_tool_use_id?: never; session_id?: never; status?: never; tool_use_id?: never; tools?: never; usage?: never } | 
 /**  The assistant called a tool. */
 ({ type: "tool_use"; 
 /**  Message id. */
@@ -683,7 +722,7 @@ name: string;
 /**  Tool input. */
 input: Value; 
 /**  Set when the call came from a subagent. */
-parent_tool_use_id?: string | null }) & { content?: never; is_error?: never; kind?: never; model?: never; session_id?: never; text?: never; tool_use_id?: never; tools?: never; usage?: never } | 
+parent_tool_use_id?: string | null }) & { attempt?: never; content?: never; is_error?: never; kind?: never; max?: never; model?: never; session_id?: never; status?: never; text?: never; tool_use_id?: never; tools?: never; usage?: never } | 
 /**  A tool returned. */
 ({ type: "tool_result"; 
 /**  Tool call id. */
@@ -691,7 +730,7 @@ tool_use_id: string;
 /**  True when the tool reported an error. */
 is_error: boolean; 
 /**  Result text (joined when the result has several parts). */
-content: string }) & { id?: never; input?: never; kind?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; session_id?: never; text?: never; tools?: never; usage?: never } | 
+content: string }) & { attempt?: never; id?: never; input?: never; kind?: never; max?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; session_id?: never; status?: never; text?: never; tools?: never; usage?: never } | 
 /**  Usage reported on an assistant message (latest value for that message). */
 ({ type: "message_usage"; 
 /**  Message id. */
@@ -699,7 +738,17 @@ message_id: string;
 /**  Model that produced the message. */
 model?: string | null; 
 /**  Usage of that message. */
-usage: MessageUsage }) & { content?: never; id?: never; input?: never; is_error?: never; kind?: never; name?: never; parent_tool_use_id?: never; session_id?: never; text?: never; tool_use_id?: never; tools?: never } | 
+usage: MessageUsage }) & { attempt?: never; content?: never; id?: never; input?: never; is_error?: never; kind?: never; max?: never; name?: never; parent_tool_use_id?: never; session_id?: never; status?: never; text?: never; tool_use_id?: never; tools?: never } | 
+/**  The model is thinking. Its thoughts are not passed on. */
+({ type: "thinking" }) & { attempt?: never; content?: never; id?: never; input?: never; is_error?: never; kind?: never; max?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; session_id?: never; status?: never; text?: never; tool_use_id?: never; tools?: never; usage?: never } | 
+/**  A request to Anthropic failed and is sent again after a pause. */
+({ type: "retry"; 
+/**  Which try this is, from 1. */
+attempt: number; 
+/**  How many there are before the run fails. */
+max: number; 
+/**  The HTTP status of the failure. `None` when there was no connection. */
+status?: number | null }) & { content?: never; id?: never; input?: never; is_error?: never; kind?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; session_id?: never; text?: never; tool_use_id?: never; tools?: never; usage?: never } | 
 /**  The run finished. */
 {
 	type: "result",
@@ -707,7 +756,7 @@ usage: MessageUsage }) & { content?: never; id?: never; input?: never; is_error?
 /**  Anything else: hook events, rate limit notices, new event types. */
 ({ type: "other"; 
 /**  The `type` (and `subtype`, if any) of the raw event. */
-kind: string }) & { content?: never; id?: never; input?: never; is_error?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; session_id?: never; text?: never; tool_use_id?: never; tools?: never; usage?: never };
+kind: string }) & { attempt?: never; content?: never; id?: never; input?: never; is_error?: never; max?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; session_id?: never; status?: never; text?: never; tool_use_id?: never; tools?: never; usage?: never };
 
 /**  One unit of work for one fresh Claude Code session. */
 export type Task = {

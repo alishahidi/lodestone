@@ -249,6 +249,8 @@ string_enum! {
     pub enum PermissionMode {
         /// Read-only planning.
         Plan => "plan",
+        /// Whatever is not allowed already is refused.
+        DontAsk => "dontAsk",
         /// Edits are accepted; other tools follow the allowlist.
         AcceptEdits => "acceptEdits",
         /// Bypass every permission check ("Full autonomy").

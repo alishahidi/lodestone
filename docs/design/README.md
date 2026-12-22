@@ -120,6 +120,8 @@ Screens of phase 5:
   - "Draft the task" for a small request, and "One task, then you approve": nothing can run before phase 6.
   - After an approved plan it is empty again, for the next request, with a way back.
   - When nothing is unclear, "Write the plan" is here, because there is no screen of questions.
+- **Every wait for Claude Code** has a second line that the design does not show: how long it takes and what it does now
+  ("1 min 20 s, reading invoice.py"). When the connection is lost, the first line says so.
 - **PlanQuestions:** the default answer is marked "(default)", so the user knows what an open question gets.
   While the plan is written, its progress and "Cancel" are next to "Back". Once it is written, "Continue to the plan"
   leads to it.

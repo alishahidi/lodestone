@@ -1,6 +1,5 @@
 //! Debug screen: a tiny real Claude Code run, streamed to the UI.
 
-use lodestone_domain::PermissionMode;
 use lodestone_runner::{AgentRunner, ClaudeRunner, RunOutcome, RunSpec};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
@@ -56,7 +55,6 @@ pub async fn debug_hello_run(
     let mut spec = RunSpec::new(&cwd, HELLO_PROMPT);
     spec.model = Some("haiku".into());
     spec.max_turns = Some(1);
-    spec.permission_mode = Some(PermissionMode::Plan);
     spec.log_path = Some(log_path.clone());
 
     tracing::info!(run_id, "debug hello run started");

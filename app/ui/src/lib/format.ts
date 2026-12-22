@@ -61,6 +61,15 @@ export function formatWhen(ms: number, now: number = Date.now()): string {
   return `${d.getDate()} ${d.toLocaleDateString("en", { month: "short" })}`;
 }
 
+/** How long something has been going: "45 s", "1 min 20 s", "1 h 5 min". */
+export function formatDuration(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  if (s < 60) return `${s} s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m} min ${s % 60} s`;
+  return `${Math.floor(m / 60)} h ${m % 60} min`;
+}
+
 /** "14:41:07". */
 export function formatClock(ms: number): string {
   return new Date(ms).toTimeString().slice(0, 8);

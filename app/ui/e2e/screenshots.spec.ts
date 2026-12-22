@@ -99,6 +99,18 @@ for (const { suffix, theme, width, height } of looks) {
     await page.getByRole("button", { name: "Size this request" }).click();
     await expect(page.getByRole("status").filter({ hasText: "Asking once more" })).toBeAttached();
     await shot(page, "Plan-asked-again");
+    for (const [mock, name] of [
+      ["wait", "Plan-waiting"],
+      ["lost", "Plan-connection-lost"],
+    ] as const) {
+      await open(page, "/p/pr0004/plan", mock);
+      await box.fill(request);
+      await page.clock.install();
+      await page.getByRole("button", { name: "Size this request" }).click();
+      await page.clock.fastForward("01:20");
+      await expect(page.getByText(/^1 min 2\d s, /)).toBeVisible();
+      await shot(page, name);
+    }
     await open(page, "/p/pr0004/plan", "error");
     await box.fill(request);
     await page.getByRole("button", { name: "Size this request" }).click();

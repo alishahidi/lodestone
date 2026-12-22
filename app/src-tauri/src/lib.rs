@@ -69,7 +69,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         .events(collect_events![
             events::RunOutputEvent,
             events::RunUsageEvent,
-            events::PlanTryEvent
+            events::PlanProgressEvent
         ])
         // Every i64 we send (token counts, millisecond timestamps) is far below 2^53.
         .dangerously_cast_bigints_to_number()

@@ -3,9 +3,9 @@
 use std::path::Path;
 
 use lodestone_domain::{JobSize, PermissionMode, Project, ProjectSettings, RunExitStatus, RunKind};
-use lodestone_planner::run::{Planner, PlanningError};
+use lodestone_planner::run::{Planner, PlanningError, PlanningEvent};
 use lodestone_runner::fake::{FakeRunner, FakeScript};
-use lodestone_runner::CancelReason;
+use lodestone_runner::{Activity, CancelReason};
 use lodestone_store::{NewProject, Store, DB_FILE_NAME};
 use serde_json::{json, Value};
 
@@ -87,7 +87,7 @@ async fn a_right_answer_needs_one_run() {
     let runner = FakeRunner::new([answers(&size(&["One button."]))]);
     let answer = setup
         .planner(&runner)
-        .size(&setup.project, "Add a dark theme", |_, _| {})
+        .size(&setup.project, "Add a dark theme", |_| {})
         .await
         .unwrap();
     assert_eq!(answer.size, JobSize::Small);
@@ -95,7 +95,9 @@ async fn a_right_answer_needs_one_run() {
     let specs = runner.specs();
     assert_eq!(specs.len(), 1);
     assert_eq!(specs[0].cwd, Path::new(&setup.project.root_path));
-    assert_eq!(specs[0].permission_mode, Some(PermissionMode::Plan));
+    // Not plan mode: that one writes a file to `~/.claude/plans` in each run.
+    assert_eq!(specs[0].permission_mode, Some(PermissionMode::DontAsk));
+    assert_eq!(specs[0].tools, ["Read", "Glob", "Grep"]);
     // A project's settings can start programs, also in plan mode: none are loaded.
     assert_eq!(specs[0].setting_sources, [""]);
     assert_eq!(specs[0].model.as_deref(), Some("haiku"));
@@ -121,7 +123,7 @@ async fn a_wrong_answer_is_asked_again_with_every_reason() {
     let broken: Value = serde_json::from_str(BROKEN_PLAN).unwrap();
     let good: Value = serde_json::from_str(GOOD_PLAN).unwrap();
     let runner = FakeRunner::new([answers(&broken), answers(&good)]);
-    let mut started = Vec::new();
+    let mut started = 0;
     let plan = setup
         .planner(&runner)
         .roadmap(
@@ -129,12 +131,16 @@ async fn a_wrong_answer_is_asked_again_with_every_reason() {
             "Invoices in many currencies",
             JobSize::Large,
             "Rates are fixed on issue.",
-            |run, _| started.push(run.id.clone()),
+            |event| {
+                if matches!(event, PlanningEvent::Started { .. }) {
+                    started += 1;
+                }
+            },
         )
         .await
         .unwrap();
     assert_eq!(plan.tasks().count(), 5);
-    assert_eq!(started.len(), 2);
+    assert_eq!(started, 2);
 
     let second = &runner.specs()[1];
     for part in [
@@ -171,7 +177,7 @@ async fn it_is_asked_again_only_once() {
     ]);
     let error = setup
         .planner(&runner)
-        .size(&setup.project, "Add a dark theme", |_, _| {})
+        .size(&setup.project, "Add a dark theme", |_| {})
         .await
         .unwrap_err();
     // The reasons are those of the last answer.
@@ -193,7 +199,7 @@ async fn an_answer_given_only_as_text_is_read_too() {
     ]);
     let answer = setup
         .planner(&runner)
-        .questions(&setup.project, "Add a dark theme", |_, _| {})
+        .questions(&setup.project, "Add a dark theme", |_| {})
         .await
         .unwrap();
     assert!(answer.questions.is_empty());
@@ -209,7 +215,7 @@ async fn a_run_that_fails_is_not_asked_again() {
     ]);
     let error = setup
         .planner(&runner)
-        .size(&setup.project, "Add a dark theme", |_, _| {})
+        .size(&setup.project, "Add a dark theme", |_| {})
         .await
         .unwrap_err();
     assert!(error.to_string().contains("Not signed in"), "{error}");
@@ -226,8 +232,10 @@ async fn a_cancelled_run_is_not_asked_again() {
     let runner = FakeRunner::new([answers(&size(&[])), answers(&size(&["Never used."]))]);
     let error = setup
         .planner(&runner)
-        .size(&setup.project, "Add a dark theme", |_, canceller| {
-            canceller.cancel(CancelReason::User);
+        .size(&setup.project, "Add a dark theme", |event| {
+            if let PlanningEvent::Started { canceller } = event {
+                canceller.cancel(CancelReason::User);
+            }
         })
         .await
         .unwrap_err();
@@ -242,7 +250,7 @@ async fn a_run_that_cannot_start_is_not_left_running() {
     let setup = Setup::new().await;
     let error = setup
         .planner(&FakeRunner::default())
-        .size(&setup.project, "Add a dark theme", |_, _| {})
+        .size(&setup.project, "Add a dark theme", |_| {})
         .await
         .unwrap_err();
     assert!(matches!(error, PlanningError::Start(_)));
@@ -257,7 +265,7 @@ async fn a_project_can_use_its_own_prompt() {
     std::fs::write(prompts.join("size.md"), "Acme style: {{request}}").unwrap();
     let runner = FakeRunner::new([answers(&size(&["One button."]))]);
     let planner = setup.planner(&runner);
-    let ask = || planner.size(&setup.project, "Add a dark theme", |_, _| {});
+    let ask = || planner.size(&setup.project, "Add a dark theme", |_| {});
     ask().await.unwrap();
     assert_eq!(runner.specs()[0].prompt, "Acme style: Add a dark theme");
 
@@ -265,4 +273,37 @@ async fn a_project_can_use_its_own_prompt() {
     std::fs::write(prompts.join("correct.md"), "Try again.").unwrap();
     assert!(matches!(ask().await, Err(PlanningError::Template(_))));
     assert_eq!(runner.specs().len(), 1);
+}
+
+#[tokio::test]
+async fn whoever_waits_hears_what_claude_code_does() {
+    let setup = Setup::new().await;
+    let read = json!({"type": "assistant", "message": {"id": "m", "content": [
+        {"type": "tool_use", "id": "t", "name": "Read", "input": {"file_path": "/p/invoice.py"}}]}});
+    let lost = json!({"type": "system", "subtype": "api_retry", "attempt": 1, "max_retries": 10,
+        "error_status": null});
+    let mut script = answers(&size(&["One button."]));
+    // The same twice is news once.
+    script
+        .lines
+        .splice(0..0, [&read, &read, &lost].map(Value::to_string));
+    let mut heard = Vec::new();
+    setup
+        .planner(&FakeRunner::new([script]))
+        .size(&setup.project, "Add a dark theme", |event| {
+            if let PlanningEvent::Doing(activity) = event {
+                heard.push(activity);
+            }
+        })
+        .await
+        .unwrap();
+    let reading = Activity::Reading {
+        file: "invoice.py".into(),
+    };
+    let retrying = Activity::Retrying {
+        attempt: 1,
+        max: 10,
+        status: None,
+    };
+    assert_eq!(heard, [reading, retrying]);
 }

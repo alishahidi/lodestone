@@ -27,7 +27,7 @@ const mocks = vi.hoisted(() => ({
 }));
 const toast = vi.hoisted(() => ({ warning: vi.fn(), success: vi.fn(), error: vi.fn() }));
 vi.mock("sonner", () => ({ toast }));
-vi.mock("@/bindings", () => ({ commands: mocks, events: { planTry: { listen: () => Promise.resolve(() => {}) } } }));
+vi.mock("@/bindings", () => ({ commands: mocks, events: { planProgress: { listen: () => Promise.resolve(() => {}) } } }));
 
 const sized: PlanDraft = {
   project_id: "p1",
@@ -124,7 +124,7 @@ const box = () => screen.findByRole("textbox", { name: "PRD.md" });
 describe("The written plan", () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    usePlanning.setState({ texts: {}, attempts: {}, views: {}, edits: {} });
+    usePlanning.setState({ texts: {}, runs: {}, views: {}, edits: {} });
     const project = aProject("p1", "w1", "billing-api", "draft");
     mocks.healthCheck.mockResolvedValue(healthy);
     mocks.projectGet.mockResolvedValue(project);

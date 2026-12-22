@@ -242,3 +242,12 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
   path names something, is well formed, and never touches `.git` or `.lodestone`.
 - **What is typed is kept on this computer** (`lodestone.planning` in the window's storage), so that closing the app
   loses nothing.
+
+## D29. Read-only runs, and what one is doing (phase 6-0)
+- **Planning no longer uses plan mode.** It allows some shell commands and writes a file to `~/.claude/plans`. A new
+  `RunSpec` now has only the tools `Read`, `Glob` and `Grep`, and refuses everything else (`dontAsk`). So a run that only
+  reads cannot start a program at all. The price: it cannot look at the git history.
+- `Activity` in the runner says in a few words what Claude Code does now: a file name, a pattern, the start of a command.
+  The planner passes on each change, and the window gets it as `plan:progress`.
+- The time is counted in the window, from the click. A screen reader hears that the connection was lost, but not each
+  second or each new try.

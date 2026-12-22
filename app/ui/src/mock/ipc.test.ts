@@ -54,7 +54,7 @@ describe("mock IPC", () => {
 
   it("sizes a request, keeps it, and announces the try", async () => {
     const tries: number[] = [];
-    await events.planTry.listen(({ payload }) => tries.push(payload.attempt));
+    await events.planProgress.listen(({ payload }) => tries.push(payload.attempt));
     const id = (await commands.projectList("ws0001"))[0]?.project.id ?? "";
     expect(await commands.planGet(id)).toBeNull();
     await expect(commands.planSizeRequest(id, "  ")).rejects.toMatchObject({ code: "invalid" });
@@ -84,7 +84,7 @@ describe("mock IPC", () => {
   it("stops sizing when asked", async () => {
     const id = (await commands.projectList("ws0001"))[0]?.project.id ?? "";
     const sizing = commands.planSizeRequest(id, "Dark theme").catch((e: unknown) => e);
-    await events.planTry.once(() => void commands.planCancel(id));
+    await events.planProgress.once(() => void commands.planCancel(id));
     expect(await sizing).toMatchObject({ code: "cancelled" });
     expect(await commands.planGet(id)).toBeNull();
   });

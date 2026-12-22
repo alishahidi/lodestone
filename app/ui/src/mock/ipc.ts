@@ -10,11 +10,14 @@
  * - `?mock=setup`     Claude Code missing (Setup screen shows fix steps)
  * - `?mock=error`     reading projects and planning runs fail
  * - `?mock=retry`     the first answer of a planning run is wrong, so Claude Code is asked again
+ * - `?mock=wait`      a planning run goes on until it is cancelled
+ * - `?mock=lost`      the same, without a connection
  * - `?mock=clear`     nothing is unclear, so a request has no questions
  */
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { events } from "@/bindings";
 import type {
+  Activity,
   AppSettings,
   ApprovedMilestone,
   CreateProjectInput,
@@ -93,6 +96,8 @@ interface Db {
   planning: Map<string, () => void>;
   /** How often Claude Code is asked in each planning run. */
   tries: number;
+  /** What a planning run does until it is cancelled, when it never ends. */
+  stuck: Activity | undefined;
   /** Whether requests leave questions open. */
   unclear: boolean;
   /** Makes reading projects fail, to show error states. */
@@ -197,6 +202,7 @@ function seed(mode: string | null): Db {
     documents: new Map(),
     planning: new Map(),
     tries: mode === "retry" ? 2 : 1,
+    stuck: stuckAt[mode ?? ""],
     unclear: mode !== "clear",
     broken: mode === "error",
   };
@@ -358,6 +364,11 @@ const questions: Question[] = [
   ["Who can change a rate by hand?", "Nobody", "Admins only"],
 ].map(([question = "", ...options]) => ({ question, options, default_option: options[0] ?? "" }));
 
+const stuckAt: Record<string, Activity | undefined> = {
+  wait: { kind: "reading", file: "InvoiceService.java" },
+  lost: { kind: "retrying", attempt: 2, max: 10, status: null },
+};
+
 /** A planning run that takes a moment, with the same events and errors as the backend. */
 async function planningRun(db: Db, projectId: string): Promise<void> {
   findProject(db, projectId);
@@ -367,8 +378,9 @@ async function planningRun(db: Db, projectId: string): Promise<void> {
   });
   try {
     for (let attempt = 1; attempt <= db.tries; attempt += 1) {
-      await events.planTry.emit({ project_id: projectId, attempt });
-      await Promise.race([cancelled, new Promise((resolve) => setTimeout(resolve, 1200))]);
+      const activity = db.stuck ?? { kind: "reading", file: "Invoice.java" };
+      await events.planProgress.emit({ project_id: projectId, attempt, activity });
+      await Promise.race([cancelled, new Promise((resolve) => !db.stuck && setTimeout(resolve, 1200))]);
     }
   } finally {
     db.planning.delete(projectId);

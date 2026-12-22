@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use lodestone_domain::Usage;
-use lodestone_runner::RunnerEvent;
+use lodestone_runner::{Activity, RunnerEvent};
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 use tauri_specta::Event;
@@ -32,14 +32,16 @@ pub struct RunUsageEvent {
     pub usage: Usage,
 }
 
-/// Claude Code is asked for a step of the planning: the first time, or again after a wrong answer.
+/// What Claude Code does for a step of the planning. Sent when a run starts and when that changes.
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type, Event)]
-#[tauri_specta(event_name = "plan:try")]
-pub struct PlanTryEvent {
+#[tauri_specta(event_name = "plan:progress")]
+pub struct PlanProgressEvent {
     /// The project being planned.
     pub project_id: String,
-    /// 1, or 2 when it is asked again.
+    /// 1, or 2 when Claude Code is asked again after a wrong answer.
     pub attempt: u32,
+    /// What it is doing now.
+    pub activity: Activity,
 }
 
 /// Forwards runner events to the UI in batches, at most one batch of output

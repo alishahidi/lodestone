@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatAge, formatEstimate, formatMillions, formatRelative, formatTokens, formatUsd, formatWhen, percent } from "./format";
+import { formatAge, formatDuration, formatEstimate, formatMillions, formatRelative, formatTokens, formatUsd, formatWhen, percent } from "./format";
 
 describe("format", () => {
   it("tokens", () => {
@@ -25,6 +25,9 @@ describe("format", () => {
   it("usd", () => {
     expect(formatUsd(12.4)).toBe("$12.40");
     expect(formatUsd(0.0312)).toBe("$0.0312");
+  });
+  it("duration", () => {
+    expect([-5, 45_900, 80_000, 3_900_000].map(formatDuration)).toEqual(["0 s", "45 s", "1 min 20 s", "1 h 5 min"]);
   });
   it("relative", () => {
     const now = 1_000_000_000;

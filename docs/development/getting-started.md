@@ -19,7 +19,8 @@ pnpm --filter @lodestone/ui dev:mock         # the UI in a browser, with an in-m
 ```
 
 The browser mock reads `?mock=empty` (no data), `?mock=setup` (Claude Code missing), `?mock=error` (reading projects
-and planning runs fail), `?mock=retry` (Claude Code is asked again) and `?mock=clear` (a request leaves no questions)
+and planning runs fail), `?mock=retry` (Claude Code is asked again), `?mock=wait` (a planning run goes on
+until it is cancelled), `?mock=lost` (the same, without a connection) and `?mock=clear` (a request leaves no questions)
 from the URL.
 
 ## Check (all must pass before a commit)

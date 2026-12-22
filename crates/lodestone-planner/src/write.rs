@@ -1,12 +1,12 @@
 //! Writes the plan of a sized request: its documents, then its roadmap.
 
 use lodestone_domain::plan::DocumentsAnswer;
-use lodestone_domain::{AskedQuestion, DocumentKind, PlanDraft, Project, Run};
-use lodestone_runner::{AgentRunner, Canceller};
+use lodestone_domain::{AskedQuestion, DocumentKind, PlanDraft, Project};
+use lodestone_runner::AgentRunner;
 use lodestone_store::now_ms;
 
 use crate::documents::{file_name, DocumentError, Documents, TEXTS};
-use crate::run::{Planner, PlanningError};
+use crate::run::{Planner, PlanningError, PlanningEvent};
 
 /// The documents that were written.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,12 +18,12 @@ pub struct Written {
 }
 
 impl<R: AgentRunner> Planner<R> {
-    /// Writes `RULES.md`, `PRD.md` and `ARCHITECTURE.md`. `on_start` as in [`Planner::size`].
+    /// Writes `RULES.md`, `PRD.md` and `ARCHITECTURE.md`. `on_event` as in [`Planner::size`].
     pub async fn write_documents(
         &self,
         project: &Project,
         draft: &PlanDraft,
-        on_start: impl FnMut(&Run, Canceller) + Send,
+        on_event: impl FnMut(PlanningEvent) + Send,
     ) -> Result<Written, PlanningError> {
         let documents = Documents::new(&self.store, project);
         documents.prepare()?;
@@ -40,7 +40,7 @@ impl<R: AgentRunner> Planner<R> {
                 &draft.request,
                 &answers,
                 &documents_text(&seen)?,
-                on_start,
+                on_event,
             )
             .await?;
 
@@ -55,12 +55,12 @@ impl<R: AgentRunner> Planner<R> {
         Ok(Written { draft, kept })
     }
 
-    /// Writes `roadmap.json` from the documents as they are now. `on_start` as in [`Planner::size`].
+    /// Writes `roadmap.json` from the documents as they are now. `on_event` as in [`Planner::size`].
     pub async fn write_roadmap(
         &self,
         project: &Project,
         draft: &PlanDraft,
-        on_start: impl FnMut(&Run, Canceller) + Send,
+        on_event: impl FnMut(PlanningEvent) + Send,
     ) -> Result<PlanDraft, PlanningError> {
         let documents = Documents::new(&self.store, project);
         documents.prepare()?;
@@ -70,7 +70,7 @@ impl<R: AgentRunner> Planner<R> {
         let answers = answers_text(draft.questions.as_deref().unwrap_or_default());
         let background = format!("{answers}\n\n{}", documents_text(&texts)?);
         let roadmap = self
-            .roadmap(project, &draft.request, draft.size, &background, on_start)
+            .roadmap(project, &draft.request, draft.size, &background, on_event)
             .await?;
 
         let text = format!("{:#}\n", serde_json::json!(roadmap));

@@ -1,14 +1,14 @@
 //! `plan_*` commands: the request a project is planning, its size, and the questions about it.
 
-use lodestone_domain::{JobSize, PlanDraft, Project, Run};
-use lodestone_planner::run::Planner;
-use lodestone_runner::{Canceller, ClaudeRunner};
+use lodestone_domain::{JobSize, PlanDraft, Project};
+use lodestone_planner::run::{Planner, PlanningEvent};
+use lodestone_runner::{Activity, ClaudeRunner};
 use tauri::{AppHandle, State};
 use tauri_specta::Event;
 
 use crate::active_runs::RunTicket;
 use crate::error::{AppError, AppResult};
-use crate::events::PlanTryEvent;
+use crate::events::PlanProgressEvent;
 use crate::state::AppState;
 
 /// The id of a project's planning in [`crate::active_runs::ActiveRuns`]: one at a time per project.
@@ -53,15 +53,25 @@ pub async fn plan_get(
     Ok(state.store.get_plan_draft(&project_id).await?)
 }
 
-/// Tells the window about each try, as `plan:try`.
-pub(super) fn announce(app: AppHandle, project_id: String) -> impl FnMut(u32) + Send {
-    move |attempt| {
-        let event = PlanTryEvent {
+/// How far a step of the planning is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Progress {
+    /// 1, or 2 when Claude Code is asked again.
+    pub attempt: u32,
+    /// What it is doing now.
+    pub activity: Activity,
+}
+
+/// Tells the window how a step goes on, as `plan:progress`.
+pub(super) fn announce(app: AppHandle, project_id: String) -> impl FnMut(Progress) + Send {
+    move |Progress { attempt, activity }| {
+        let event = PlanProgressEvent {
             project_id: project_id.clone(),
             attempt,
+            activity,
         };
         if let Err(e) = event.emit(&app) {
-            tracing::warn!(error = %e, "failed to emit plan:try");
+            tracing::warn!(error = %e, "failed to emit plan:progress");
         }
     }
 }
@@ -89,21 +99,27 @@ impl Planning {
         })
     }
 
-    /// What a planner calls when a run starts: makes it possible to cancel it, and counts the tries.
-    pub(super) fn on_start<'a>(
+    /// What a planner calls during a run: makes it possible to cancel it, and passes on how it goes.
+    pub(super) fn on_event<'a>(
         &'a self,
-        mut on_try: impl FnMut(u32) + Send + 'a,
-    ) -> impl FnMut(&Run, Canceller) + Send + 'a {
+        mut on_progress: impl FnMut(Progress) + Send + 'a,
+    ) -> impl FnMut(PlanningEvent) + Send + 'a {
         let mut attempt = 0;
-        move |_, canceller| {
-            self.ticket.started(canceller);
-            attempt += 1;
-            on_try(attempt);
+        move |event| {
+            let activity = match event {
+                PlanningEvent::Started { canceller } => {
+                    self.ticket.started(canceller);
+                    attempt += 1;
+                    Activity::Thinking
+                }
+                PlanningEvent::Doing(activity) => activity,
+            };
+            on_progress(Progress { attempt, activity });
         }
     }
 }
 
-/// Asks Claude Code how big a request is and keeps the answer. Each try is sent as `plan:try`.
+/// Asks Claude Code how big a request is and keeps the answer. How it goes is sent as `plan:progress`.
 #[tauri::command]
 pub async fn plan_size_request(
     app: AppHandle,
@@ -111,16 +127,16 @@ pub async fn plan_size_request(
     project_id: String,
     request: String,
 ) -> AppResult<PlanDraft> {
-    let on_try = announce(app, project_id.clone());
-    size_request(&state, &project_id, &request, on_try).await
+    let on_progress = announce(app, project_id.clone());
+    size_request(&state, &project_id, &request, on_progress).await
 }
 
-/// [`plan_size_request`] without the window. `on_try` gets 1, and 2 when Claude Code is asked again.
+/// [`plan_size_request`] without the window. `on_progress` hears how it goes.
 pub async fn size_request(
     state: &AppState,
     project_id: &str,
     request: &str,
-    on_try: impl FnMut(u32) + Send,
+    on_progress: impl FnMut(Progress) + Send,
 ) -> AppResult<PlanDraft> {
     let request = request.trim();
     if request.is_empty() {
@@ -132,7 +148,7 @@ pub async fn size_request(
     let planning = Planning::start(state, project_id).await?;
     let answer = planning
         .planner
-        .size(&planning.project, request, planning.on_start(on_try))
+        .size(&planning.project, request, planning.on_event(on_progress))
         .await?;
     Ok(state
         .store
@@ -147,22 +163,22 @@ pub async fn plan_ask_questions(
     state: State<'_, AppState>,
     project_id: String,
 ) -> AppResult<PlanDraft> {
-    let on_try = announce(app, project_id.clone());
-    ask_questions(&state, &project_id, on_try).await
+    let on_progress = announce(app, project_id.clone());
+    ask_questions(&state, &project_id, on_progress).await
 }
 
-/// [`plan_ask_questions`] without the window. `on_try` as in [`size_request`].
+/// [`plan_ask_questions`] without the window. `on_progress` as in [`size_request`].
 pub async fn ask_questions(
     state: &AppState,
     project_id: &str,
-    on_try: impl FnMut(u32) + Send,
+    on_progress: impl FnMut(Progress) + Send,
 ) -> AppResult<PlanDraft> {
     let planning = Planning::start(state, project_id).await?;
     let draft = require_open_draft(state, project_id).await?;
-    let on_start = planning.on_start(on_try);
+    let on_event = planning.on_event(on_progress);
     let answer = planning
         .planner
-        .questions(&planning.project, &draft.request, on_start)
+        .questions(&planning.project, &draft.request, on_event)
         .await?;
     Ok(state
         .store

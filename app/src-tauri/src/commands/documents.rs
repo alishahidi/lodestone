@@ -8,7 +8,7 @@ use lodestone_planner::write::Written;
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
-use super::plan::{announce, require_open_draft, Planning};
+use super::plan::{announce, require_open_draft, Planning, Progress};
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 
@@ -88,21 +88,21 @@ pub async fn plan_write_documents(
     state: State<'_, AppState>,
     project_id: String,
 ) -> AppResult<WrittenPlan> {
-    let on_try = announce(app, project_id.clone());
-    write_documents(&state, &project_id, on_try).await
+    let on_progress = announce(app, project_id.clone());
+    write_documents(&state, &project_id, on_progress).await
 }
 
-/// [`plan_write_documents`] without the window. `on_try` as in [`super::plan::size_request`].
+/// [`plan_write_documents`] without the window. `on_progress` as in [`super::plan::size_request`].
 pub async fn write_documents(
     state: &AppState,
     project_id: &str,
-    on_try: impl FnMut(u32) + Send,
+    on_progress: impl FnMut(Progress) + Send,
 ) -> AppResult<WrittenPlan> {
     let planning = Planning::start(state, project_id).await?;
     let draft = require_open_draft(state, project_id).await?;
     let written = planning
         .planner
-        .write_documents(&planning.project, &draft, planning.on_start(on_try))
+        .write_documents(&planning.project, &draft, planning.on_event(on_progress))
         .await?;
     Ok(written.into())
 }
@@ -114,22 +114,22 @@ pub async fn plan_write_roadmap(
     state: State<'_, AppState>,
     project_id: String,
 ) -> AppResult<PlanDraft> {
-    let on_try = announce(app, project_id.clone());
-    write_roadmap(&state, &project_id, on_try).await
+    let on_progress = announce(app, project_id.clone());
+    write_roadmap(&state, &project_id, on_progress).await
 }
 
-/// [`plan_write_roadmap`] without the window. `on_try` as in [`super::plan::size_request`].
+/// [`plan_write_roadmap`] without the window. `on_progress` as in [`super::plan::size_request`].
 pub async fn write_roadmap(
     state: &AppState,
     project_id: &str,
-    on_try: impl FnMut(u32) + Send,
+    on_progress: impl FnMut(Progress) + Send,
 ) -> AppResult<PlanDraft> {
     let planning = Planning::start(state, project_id).await?;
     let draft = require_open_draft(state, project_id).await?;
-    let on_start = planning.on_start(on_try);
+    let on_event = planning.on_event(on_progress);
     let planner = &planning.planner;
     Ok(planner
-        .write_roadmap(&planning.project, &draft, on_start)
+        .write_roadmap(&planning.project, &draft, on_event)
         .await?)
 }
 

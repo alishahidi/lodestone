@@ -72,7 +72,7 @@ impl Setup {
         let draft = self.sized(request, JobSize::Large).await;
         let runner = FakeRunner::new([answers(&documents(request))]);
         let planner = self.planner(&runner);
-        let written = planner.write_documents(&self.project, &draft, |_, _| {});
+        let written = planner.write_documents(&self.project, &draft, |_| {});
         written.await.expect("the test can be set up").draft
     }
 
@@ -118,13 +118,11 @@ async fn an_answer_changed_during_the_run_is_not_forgotten() {
     let slow = answers(&documents("Invoices")).with_delay(Duration::from_millis(300));
     let runner = FakeRunner::new([slow]);
     let planner = s.planner(&runner);
-    let (written, answered) = tokio::join!(
-        planner.write_documents(&s.project, &draft, |_, _| {}),
-        async {
+    let (written, answered) =
+        tokio::join!(planner.write_documents(&s.project, &draft, |_| {}), async {
             tokio::time::sleep(Duration::from_millis(100)).await;
             s.store.answer_plan_question(&s.project.id, 0, "USD").await
-        }
-    );
+        });
     answered.unwrap();
     let refused = written.unwrap_err().to_string();
     assert!(refused.contains("changed during the run"), "{refused}");
@@ -140,7 +138,7 @@ async fn a_new_request_is_not_planned_with_the_goal_of_the_last_one() {
     let runner = FakeRunner::new([answers(&plan()), answers(&plan())]);
     // The example has too many tasks for a small request; only the prompt matters here.
     let planner = s.planner(&runner);
-    let refused = planner.write_roadmap(&s.project, &draft, |_, _| {}).await;
+    let refused = planner.write_roadmap(&s.project, &draft, |_| {}).await;
     refused.unwrap_err();
     let prompt = &runner.specs()[0].prompt;
     assert!(prompt.contains("Use cents.") && prompt.contains("One service."));
@@ -153,13 +151,13 @@ async fn a_large_plan_needs_its_documents() {
     let draft = s.sized("Invoices", JobSize::Large).await;
     let runner = FakeRunner::new([answers(&plan())]);
     let planner = s.planner(&runner);
-    let refused = planner.write_roadmap(&s.project, &draft, |_, _| {}).await;
+    let refused = planner.write_roadmap(&s.project, &draft, |_| {}).await;
     let refused = refused.unwrap_err().to_string();
     assert!(refused.contains("not written"), "{refused}");
     assert!(runner.specs().is_empty(), "tokens were spent");
 
     let draft = s.documented("Invoices").await;
-    let written = planner.write_roadmap(&s.project, &draft, |_, _| {}).await;
+    let written = planner.write_roadmap(&s.project, &draft, |_| {}).await;
     let version = s.roadmap_version().await;
     fs::remove_file(s.docs().join("PRD.md")).unwrap();
     let refused = approve(&s.store, &s.project, &written.unwrap(), version).await;
@@ -177,15 +175,12 @@ async fn an_old_roadmap_touched_during_the_run_is_not_the_new_plan() {
     let slow = answers(&new).with_delay(Duration::from_millis(300));
     let runner = FakeRunner::new([answers(&plan()), slow]);
     let planner = s.planner(&runner);
-    let first = planner.write_roadmap(&s.project, &draft, |_, _| {}).await;
-    let (second, ()) = tokio::join!(
-        planner.write_roadmap(&s.project, &draft, |_, _| {}),
-        async {
-            tokio::time::sleep(Duration::from_millis(100)).await;
-            // A formatter: the same plan with other spaces.
-            fs::write(s.docs().join("roadmap.json"), plan().to_string()).unwrap();
-        }
-    );
+    let first = planner.write_roadmap(&s.project, &draft, |_| {}).await;
+    let (second, ()) = tokio::join!(planner.write_roadmap(&s.project, &draft, |_| {}), async {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        // A formatter: the same plan with other spaces.
+        fs::write(s.docs().join("roadmap.json"), plan().to_string()).unwrap();
+    });
     first.unwrap();
     let version = s.roadmap_version().await;
     // The first, the formatter's, and the new one: nothing is lost.
@@ -208,7 +203,7 @@ async fn only_the_plans_own_documents_are_approved() {
     let draft = s.documented("Invoices").await;
     let runner = FakeRunner::new([answers(&plan())]);
     let planner = s.planner(&runner);
-    let written = planner.write_roadmap(&s.project, &draft, |_, _| {}).await;
+    let written = planner.write_roadmap(&s.project, &draft, |_| {}).await;
     let version = s.roadmap_version().await;
     let approved = approve(&s.store, &s.project, &written.unwrap(), version).await;
     approved.unwrap();
@@ -229,7 +224,7 @@ async fn a_folder_that_cannot_be_written_is_found_before_the_run() {
     mode(0o555);
     let runner = FakeRunner::new([answers(&documents("Invoices"))]);
     let planner = s.planner(&runner);
-    let refused = planner.write_documents(&s.project, &draft, |_, _| {}).await;
+    let refused = planner.write_documents(&s.project, &draft, |_| {}).await;
     mode(0o755);
     assert!(refused.is_err());
     assert!(runner.specs().is_empty(), "tokens were spent");
