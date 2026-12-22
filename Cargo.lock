@@ -1963,6 +1963,7 @@ version = "0.1.0"
 name = "lodestone-domain"
 version = "0.1.0"
 dependencies = [
+ "schemars",
  "serde",
  "serde_json",
  "specta",
@@ -1996,6 +1997,13 @@ version = "0.1.0"
 [[package]]
 name = "lodestone-planner"
 version = "0.1.0"
+dependencies = [
+ "lodestone-domain",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "lodestone-runner"

@@ -1,0 +1,127 @@
+{
+  "token_estimate": 580000,
+  "milestones": [
+    {
+      "title": "Invoices know their currency",
+      "goal": "Every invoice stores its currency and the rate of the day it was issued.",
+      "token_estimate": 370000,
+      "tasks": [
+        {
+          "id": "T1",
+          "title": "Add a currency to customers and invoices",
+          "description": "Add a currency column (ISO 4217, three letters) to customers and invoices. Existing rows become EUR. A new invoice takes the currency of its customer.",
+          "tags": [
+            "db"
+          ],
+          "size": "m",
+          "scope_paths": [
+            "migrations/**",
+            "src/invoice/**",
+            "src/customer/**"
+          ],
+          "context_files": [
+            "src/invoice/model.rs"
+          ],
+          "acceptance_criteria": [
+            "The migration sets EUR on every existing invoice.",
+            "A new invoice has the currency of its customer."
+          ],
+          "depends_on": [],
+          "token_estimate": 150000
+        },
+        {
+          "id": "T2",
+          "title": "Read the daily exchange rates",
+          "description": "Add a rates module that reads the daily rate file and keeps one row per day and currency pair. A missing day is an error that names the day.",
+          "tags": [
+            "db"
+          ],
+          "size": "m",
+          "scope_paths": [
+            "migrations/**",
+            "src/rates/**"
+          ],
+          "context_files": [
+            "docs/rates-file.md"
+          ],
+          "acceptance_criteria": [
+            "Reading the same file twice adds no second row.",
+            "Asking for a day without rates gives an error that names the day."
+          ],
+          "depends_on": [],
+          "token_estimate": 120000
+        },
+        {
+          "id": "T3",
+          "title": "Fix the rate when an invoice is issued",
+          "description": "When an invoice is issued, store the rate and its date on the invoice. Later rate changes must not change it.",
+          "tags": [],
+          "size": "s",
+          "scope_paths": [
+            "src/invoice/**"
+          ],
+          "context_files": [
+            "src/rates/mod.rs"
+          ],
+          "acceptance_criteria": [
+            "An issued invoice keeps its rate after a new rate file is read."
+          ],
+          "depends_on": [
+            "T1",
+            "T2"
+          ],
+          "token_estimate": 100000
+        }
+      ]
+    },
+    {
+      "title": "Customers see their currency",
+      "goal": "Invoices and reports show amounts in the right currency.",
+      "token_estimate": 210000,
+      "tasks": [
+        {
+          "id": "T4",
+          "title": "Show the currency on the invoice PDF",
+          "description": "Print the currency code next to every amount on the PDF, and the rate and its date under the total.",
+          "tags": [
+            "ui"
+          ],
+          "size": "s",
+          "scope_paths": [
+            "src/pdf/**"
+          ],
+          "context_files": [
+            "src/invoice/model.rs"
+          ],
+          "acceptance_criteria": [
+            "The PDF of a USD invoice shows USD next to every amount."
+          ],
+          "depends_on": [
+            "T3"
+          ],
+          "token_estimate": 90000
+        },
+        {
+          "id": "T5",
+          "title": "Add totals per currency to the monthly report",
+          "description": "Group the totals of the monthly report by currency. Never add amounts of different currencies.",
+          "tags": [],
+          "size": "s",
+          "scope_paths": [
+            "src/report/**"
+          ],
+          "context_files": [
+            "src/invoice/model.rs"
+          ],
+          "acceptance_criteria": [
+            "A month with EUR and USD invoices shows two totals."
+          ],
+          "depends_on": [
+            "T3"
+          ],
+          "token_estimate": 120000
+        }
+      ]
+    }
+  ]
+}

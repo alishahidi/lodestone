@@ -39,6 +39,7 @@ The browser tests need Chromium, installed once inside `node_modules` (see below
 bash scripts/sqlx-prepare.sh                         # after any SQL or migration change
 cd app/ui && PLAYWRIGHT_BROWSERS_PATH=0 pnpm exec playwright install chromium   # once
 cd app/ui && SHOTS=1 pnpm exec playwright test screenshots   # every screen, both themes, two sizes
+cargo run -p lodestone-planner --example check_plan crates/lodestone-planner/examples/plans/broken.json   # check a plan
 cargo test -p lodestone-runner --test fixtures_test -- --ignored real_claude_hello   # real claude, spends tokens
 ```
 

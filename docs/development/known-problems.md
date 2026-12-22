@@ -13,6 +13,8 @@ Surprises that cost time once. Add one when it happens; remove it when it is gon
 - Some failures are a `result` with `subtype: "success"` and `is_error: true`, with the reason only in `result`.
 - One assistant message spans several stream lines that repeat its usage: count usage once per message id. Live
   counts run low; the final `result` event is authoritative and has the cost.
+- `--json-schema` (checked with 2.1.355): the answer is in `structured_output` of the `result` event, and as text in
+  `result`. It takes a second turn, so `--max-turns 1` is too low.
 - The model that answers is not always the alias passed: count usage by the model names in the stream.
 
 ## Toolchain

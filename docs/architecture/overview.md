@@ -5,7 +5,7 @@ Lodestone is a Tauri 2 desktop app. A Rust core (Cargo workspace) drives the loc
 ## Crates (dependencies point downward only)
 
 ```
-lodestone-domain        pure types, state machines (no IO, no async)
+lodestone-domain        pure types, state machines, plan checks (no IO, no async)
    ↑
 lodestone-store         SQLite (sqlx), migrations, repositories, event log
    ↑

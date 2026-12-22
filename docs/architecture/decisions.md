@@ -143,3 +143,19 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
   their activity. Nothing outside the database may use a key as an id.
 - Projects from before this get their prefix when the database is opened, right after the migration: the rule is in
   Rust (`lodestone_domain::keys`), not in SQL.
+
+## D22. The plan format (phase 5-2)
+- **One source.** The JSON Schemas are made from the Rust types in `lodestone_domain::plan` with `schemars`, behind the
+  domain feature `schema`. The doc comments on the types are the descriptions the model reads. `schemars` stays on 0.8:
+  Tauri already brings it in, so nothing new is downloaded.
+- **The schema fixes the shape, the checks hold the rules.** Limits such as "1 to 5 reasons" are in the descriptions and
+  in `plan::check`, not in the schema. References and formats such as `int64` are left out, because strict validators
+  can refuse them.
+- **Every problem at once.** A check returns the whole list, because a wrong answer is asked again only once.
+- Tasks in a plan have their own ids (`T1`). They become real tasks with keys (D21) only when the plan is approved.
+- The number of tasks must fit the size: small 1, medium 3 to 8, large at least 1.
+- A milestone's estimate is exactly the sum of its tasks, and the plan's the sum of its milestones. A wrong sum often
+  means a forgotten task.
+- The size answer has an estimate for each size, as the design shows, and a bigger size never costs less.
+- A scope that covers the whole project (`**`) is refused: it would switch off the scope check. Paths are relative, use
+  `/` and never go up. Whether a glob is well formed is checked in phase 6, with the matcher that uses it.

@@ -1,0 +1,93 @@
+//! What a planning run must answer: the JSON Schema it is given, and how its answer is read.
+//!
+//! The schema fixes the shape only. The rules it cannot express, or that not every version of
+//! Claude Code may enforce, are in [`lodestone_domain::plan::check`] and in the descriptions the
+//! model reads.
+
+use lodestone_domain::plan::check::{check_questions, check_roadmap, check_size, PlanProblem};
+use lodestone_domain::plan::{QuestionsAnswer, Roadmap, SizeAnswer};
+use lodestone_domain::JobSize;
+use schemars::gen::SchemaSettings;
+use schemars::schema::SchemaObject;
+use schemars::visit::{visit_schema_object, Visitor};
+use schemars::JsonSchema;
+use serde::de::DeserializeOwned;
+
+/// An answer that cannot be used, with every reason that was found.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("The plan has problems:\n- {}", .reasons.join("\n- "))]
+pub struct Rejected {
+    /// Readable reasons, for the user and for the model that corrects the answer.
+    pub reasons: Vec<String>,
+}
+
+/// JSON Schema of [`SizeAnswer`].
+pub fn size_schema() -> String {
+    schema_of::<SizeAnswer>()
+}
+
+/// JSON Schema of [`QuestionsAnswer`].
+pub fn questions_schema() -> String {
+    schema_of::<QuestionsAnswer>()
+}
+
+/// JSON Schema of [`Roadmap`].
+pub fn roadmap_schema() -> String {
+    schema_of::<Roadmap>()
+}
+
+/// Reads and checks how a request was sized.
+pub fn read_size(json: &str) -> Result<SizeAnswer, Rejected> {
+    read(json, check_size)
+}
+
+/// Reads and checks the questions asked before planning.
+pub fn read_questions(json: &str) -> Result<QuestionsAnswer, Rejected> {
+    read(json, check_questions)
+}
+
+/// Reads and checks a roadmap for a request of the given size.
+pub fn read_roadmap(json: &str, size: JobSize) -> Result<Roadmap, Rejected> {
+    read(json, |roadmap| check_roadmap(roadmap, size))
+}
+
+/// Claude Code gets the schema as one argument, so it has no references and no meta fields.
+fn schema_of<T: JsonSchema>() -> String {
+    let settings = SchemaSettings::draft07().with(|s| {
+        s.inline_subschemas = true;
+        s.meta_schema = None;
+    });
+    let schema = settings
+        .with_visitor(NoFormats)
+        .into_generator()
+        .into_root_schema_for::<T>();
+    serde_json::json!(schema).to_string()
+}
+
+/// Removes formats such as `int64`: they are not standard, and a strict validator refuses them.
+#[derive(Debug, Clone)]
+struct NoFormats;
+
+impl Visitor for NoFormats {
+    fn visit_schema_object(&mut self, schema: &mut SchemaObject) {
+        schema.format = None;
+        visit_schema_object(self, schema);
+    }
+}
+
+fn read<T: DeserializeOwned>(
+    json: &str,
+    check: impl FnOnce(&T) -> Vec<PlanProblem>,
+) -> Result<T, Rejected> {
+    let answer = serde_json::from_str(json).map_err(|e| Rejected {
+        reasons: vec![format!("The answer does not have the right form: {e}.")],
+    })?;
+    let problems = check(&answer);
+    if problems.is_empty() {
+        Ok(answer)
+    } else {
+        Err(Rejected {
+            reasons: problems.iter().map(ToString::to_string).collect(),
+        })
+    }
+}
