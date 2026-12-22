@@ -185,3 +185,11 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
 - Each try is sent to the window as `plan:try`, so the screen can say that Claude Code is asked again.
 - The prompts tell the model that a session has used about 20,000 tokens before it reads a file, and that a reason has
   at most 12 words. This is not checked: a longer reason is still a right answer.
+
+## D25. Questions before planning (phase 5-5)
+- **Questions and answers are kept with the request,** as one JSON value in `plan_drafts`. Sizing another request, or
+  sizing again, forgets them. Another size keeps them, because the request is the same.
+- `NULL` means not asked yet; an empty list means nothing is unclear.
+- **An answer is one of the options.** It is saved at the click. What is not answered stays unanswered in the database
+  and gets the default only when the plan is written, so the screen can say what the user really chose.
+- Asking is a run of its own, started by the user, and not a part of sizing: a small or medium request needs none.

@@ -1,7 +1,9 @@
 //! The request each project is planning.
 
-use lodestone_domain::plan::SizeAnswer;
-use lodestone_domain::{JobSize, PlanDraft};
+use lodestone_domain::plan::{Question, SizeAnswer};
+use lodestone_domain::{AskedQuestion, JobSize, PlanDraft};
+
+use sqlx::SqliteConnection;
 
 use crate::rows::{from_json, parse, to_json};
 use crate::{now_ms, Store, StoreError, StoreResult};
@@ -11,6 +13,7 @@ struct PlanDraftRow {
     request: String,
     answer: String,
     size: String,
+    questions: Option<String>,
     created_at: i64,
     updated_at: i64,
 }
@@ -24,6 +27,10 @@ impl TryFrom<PlanDraftRow> for PlanDraft {
             request: r.request,
             answer: from_json("plan_drafts.answer", &r.answer)?,
             size: parse(&r.size)?,
+            questions: r
+                .questions
+                .map(|raw| from_json("plan_drafts.questions", &raw))
+                .transpose()?,
             created_at: r.created_at,
             updated_at: r.updated_at,
         })
@@ -35,7 +42,7 @@ impl Store {
     pub async fn get_plan_draft(&self, project_id: &str) -> StoreResult<Option<PlanDraft>> {
         sqlx::query_as!(
             PlanDraftRow,
-            "SELECT project_id, request, answer, size, created_at, updated_at
+            "SELECT project_id, request, answer, size, questions, created_at, updated_at
              FROM plan_drafts WHERE project_id = ?",
             project_id
         )
@@ -59,7 +66,7 @@ impl Store {
             "INSERT INTO plan_drafts (project_id, request, answer, size, created_at, updated_at)
              VALUES (?, ?, ?, ?, ?, ?)
              ON CONFLICT (project_id) DO UPDATE SET request = excluded.request, answer = excluded.answer,
-                size = excluded.size, created_at = excluded.created_at, updated_at = excluded.updated_at",
+                size = excluded.size, questions = NULL, created_at = excluded.created_at, updated_at = excluded.updated_at",
             project_id,
             request,
             raw,
@@ -87,6 +94,55 @@ impl Store {
         self.require_plan_draft(project_id).await
     }
 
+    /// Keeps the questions about the request, none of them answered yet.
+    pub async fn save_plan_questions(
+        &self,
+        project_id: &str,
+        questions: &[Question],
+    ) -> StoreResult<PlanDraft> {
+        let asked: Vec<_> = questions
+            .iter()
+            .map(|q| AskedQuestion {
+                asked: q.clone(),
+                answer: None,
+            })
+            .collect();
+        let mut tx = self.begin_write().await?;
+        write_questions(&mut tx, project_id, &asked).await?;
+        tx.commit().await?;
+        self.require_plan_draft(project_id).await
+    }
+
+    /// Keeps the user's answer to a question, counted from 0. It must be one of its options.
+    pub async fn answer_plan_question(
+        &self,
+        project_id: &str,
+        index: usize,
+        answer: &str,
+    ) -> StoreResult<PlanDraft> {
+        // Read inside the transaction, so that two quick answers do not undo each other.
+        let mut tx = self.begin_write().await?;
+        let raw = sqlx::query_scalar!(
+            "SELECT questions FROM plan_drafts WHERE project_id = ?",
+            project_id
+        )
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| StoreError::not_found("plan", project_id))?;
+        let mut questions: Vec<AskedQuestion> = raw
+            .map(|raw| from_json("plan_drafts.questions", &raw))
+            .transpose()?
+            .unwrap_or_default();
+        let question = questions
+            .get_mut(index)
+            .filter(|q| q.asked.options.iter().any(|o| o == answer))
+            .ok_or_else(|| StoreError::Invalid("That answer is not one of the options.".into()))?;
+        question.answer = Some(answer.to_owned());
+        write_questions(&mut tx, project_id, &questions).await?;
+        tx.commit().await?;
+        self.require_plan_draft(project_id).await
+    }
+
     async fn require_plan_draft(&self, project_id: &str) -> StoreResult<PlanDraft> {
         self.get_plan_draft(project_id)
             .await?
@@ -94,9 +150,27 @@ impl Store {
     }
 }
 
+async fn write_questions(
+    conn: &mut SqliteConnection,
+    project_id: &str,
+    questions: &[AskedQuestion],
+) -> StoreResult<()> {
+    let raw = to_json("plan_drafts.questions", questions)?;
+    let now = now_ms();
+    sqlx::query!(
+        "UPDATE plan_drafts SET questions = ?, updated_at = ? WHERE project_id = ?",
+        raw,
+        now,
+        project_id
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
-    use lodestone_domain::plan::{SizeAnswer, SizeEstimates};
+    use lodestone_domain::plan::{Question, SizeAnswer, SizeEstimates};
     use lodestone_domain::JobSize;
 
     use crate::projects::tests::seed_project;
@@ -170,5 +244,71 @@ mod tests {
             .unwrap();
         store.delete_project(&p.id).await.unwrap();
         assert_eq!(store.get_plan_draft(&p.id).await.unwrap(), None);
+    }
+
+    fn question(text: &str) -> Question {
+        Question {
+            question: text.into(),
+            options: vec!["On issue".into(), "On payment".into()],
+            default_option: "On issue".into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn questions_are_kept_with_their_answers() {
+        let (store, _dir) = temp_store().await;
+        let p = seed_project(&store).await;
+        let draft = store
+            .save_plan_draft(&p.id, "Many currencies", &sized(JobSize::Large))
+            .await
+            .unwrap();
+        assert_eq!(draft.questions, None);
+        assert!(matches!(
+            store.answer_plan_question(&p.id, 0, "On issue").await,
+            Err(StoreError::Invalid(_))
+        ));
+
+        let asked = [
+            question("When is the rate fixed?"),
+            question("And the tax?"),
+        ];
+        store.save_plan_questions(&p.id, &asked).await.unwrap();
+        let draft = store
+            .answer_plan_question(&p.id, 1, "On payment")
+            .await
+            .unwrap();
+        let questions = draft.questions.unwrap();
+        assert_eq!(questions[0].answer, None);
+        assert_eq!(questions[1].answer.as_deref(), Some("On payment"));
+        // What is not answered gets the default.
+        let used: Vec<_> = questions.iter().map(|q| q.answer_or_default()).collect();
+        assert_eq!(used, ["On issue", "On payment"]);
+
+        for (index, answer) in [(1, "Never"), (2, "On issue")] {
+            let refused = store.answer_plan_question(&p.id, index, answer).await;
+            assert!(matches!(refused, Err(StoreError::Invalid(_))));
+        }
+    }
+
+    #[tokio::test]
+    async fn another_size_keeps_the_questions_and_another_request_does_not() {
+        let (store, _dir) = temp_store().await;
+        let p = seed_project(&store).await;
+        let large = sized(JobSize::Large);
+        store
+            .save_plan_draft(&p.id, "Many currencies", &large)
+            .await
+            .unwrap();
+        // An empty list is an answer too: nothing is unclear.
+        let draft = store.save_plan_questions(&p.id, &[]).await.unwrap();
+        assert_eq!(draft.questions, Some(vec![]));
+        let draft = store.set_plan_size(&p.id, JobSize::Small).await.unwrap();
+        assert_eq!(draft.questions, Some(vec![]));
+
+        let draft = store
+            .save_plan_draft(&p.id, "Invoices as PDF", &large)
+            .await
+            .unwrap();
+        assert_eq!(draft.questions, None);
     }
 }

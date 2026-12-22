@@ -8,8 +8,9 @@
  * URL switches (read once at start):
  * - `?mock=empty`     no workspaces or projects
  * - `?mock=setup`     Claude Code missing (Setup screen shows fix steps)
- * - `?mock=error`     reading projects and sizing a request fail
- * - `?mock=retry`     the first answer to a sizing is wrong, so Claude Code is asked again
+ * - `?mock=error`     reading projects and planning runs fail
+ * - `?mock=retry`     the first answer of a planning run is wrong, so Claude Code is asked again
+ * - `?mock=clear`     nothing is unclear, so a request has no questions
  */
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { events } from "@/bindings";
@@ -25,6 +26,7 @@ import type {
   ProjectSettings,
   ProjectStatus,
   ProjectSummary,
+  Question,
   RunnerEvent,
   Theme,
   Usage,
@@ -76,10 +78,12 @@ interface Db {
   running: Set<string>;
   /** The sized request of each project. */
   plans: Map<string, PlanDraft>;
-  /** Projects being sized, with the way to stop each. */
-  sizing: Map<string, () => void>;
-  /** How often Claude Code is asked to size a request. */
+  /** Projects with a planning run, and the way to stop each. */
+  planning: Map<string, () => void>;
+  /** How often Claude Code is asked in each planning run. */
   tries: number;
+  /** Whether requests leave questions open. */
+  unclear: boolean;
   /** Makes reading projects fail, to show error states. */
   broken: boolean;
 }
@@ -178,8 +182,9 @@ function seed(mode: string | null): Db {
     foundHealth,
     running: new Set(),
     plans: new Map(),
-    sizing: new Map(),
+    planning: new Map(),
     tries: mode === "retry" ? 2 : 1,
+    unclear: mode !== "clear",
     broken: mode === "error",
   };
   if (mode === "empty") return db;
@@ -332,14 +337,20 @@ const sizeAnswer: PlanDraft["answer"] = {
   token_estimates: { small: 60_000, medium: 600_000, large: 3_100_000 },
 };
 
-/** Sizes any request the same way, with the same events as the backend. */
-async function sizeRequest(db: Db, projectId: string, typed: unknown): Promise<PlanDraft> {
-  const request = String(typed ?? "").trim();
-  if (!request) throw err("invalid", "Write what you want to build or change first.");
+const questions: Question[] = [
+  ["Which currencies should the first version support?", "EUR, USD and GBP", "Any ISO 4217 code"],
+  ["Where do exchange rates come from?", "A daily rate file", "A rates provider API", "Entered by hand"],
+  ["When is the rate fixed?", "When the invoice is issued", "When it is paid"],
+  ["Should existing invoices be converted?", "No, keep them in EUR", "Yes, backfill them"],
+  ["Who can change a rate by hand?", "Nobody", "Admins only"],
+].map(([question = "", ...options]) => ({ question, options, default_option: options[0] ?? "" }));
+
+/** A planning run that takes a moment, with the same events and errors as the backend. */
+async function planningRun(db: Db, projectId: string): Promise<void> {
   findProject(db, projectId);
-  if (db.sizing.has(projectId)) throw err("invalid", "This project is already being planned.");
+  if (db.planning.has(projectId)) throw err("invalid", "This project is already being planned.");
   const cancelled = new Promise<never>((_, reject) => {
-    db.sizing.set(projectId, () => reject(err("cancelled", "The run was cancelled.")));
+    db.planning.set(projectId, () => reject(err("cancelled", "The run was cancelled.")));
   });
   try {
     for (let attempt = 1; attempt <= db.tries; attempt += 1) {
@@ -347,21 +358,44 @@ async function sizeRequest(db: Db, projectId: string, typed: unknown): Promise<P
       await Promise.race([cancelled, new Promise((resolve) => setTimeout(resolve, 1200))]);
     }
   } finally {
-    db.sizing.delete(projectId);
+    db.planning.delete(projectId);
   }
   if (db.broken) throw err("run_failed", "Claude Code is not signed in.");
+}
+
+/** Sizes any request the same way. */
+async function sizeRequest(db: Db, projectId: string, typed: unknown): Promise<PlanDraft> {
+  const request = String(typed ?? "").trim();
+  if (!request) throw err("invalid", "Write what you want to build or change first.");
+  await planningRun(db, projectId);
   const t = now();
   const draft = { project_id: projectId, request, answer: sizeAnswer, size: sizeAnswer.size, created_at: t, updated_at: t };
   db.plans.set(projectId, draft);
   return draft;
 }
 
-function setPlanSize(db: Db, projectId: string, size: JobSize): PlanDraft {
+function findPlan(db: Db, projectId: string): PlanDraft {
   const draft = db.plans.get(projectId);
-  if (!draft) throw err("not_found", "That plan no longer exists.");
-  const changed = { ...draft, size, updated_at: now() };
+  if (!draft) throw err("not_found", "This project has no sized request.");
+  return draft;
+}
+
+function changePlan(db: Db, projectId: string, change: Partial<PlanDraft>): PlanDraft {
+  const changed = { ...findPlan(db, projectId), ...change, updated_at: now() };
   db.plans.set(projectId, changed);
   return changed;
+}
+
+async function askQuestions(db: Db, projectId: string): Promise<PlanDraft> {
+  findPlan(db, projectId);
+  await planningRun(db, projectId);
+  return changePlan(db, projectId, { questions: db.unclear ? questions.map((asked) => ({ asked, answer: null })) : [] });
+}
+
+function answerQuestion(db: Db, projectId: string, index: number, answer: string): PlanDraft {
+  const asked = findPlan(db, projectId).questions ?? [];
+  if (!asked[index]?.asked.options.includes(answer)) throw err("invalid", "That answer is not one of the options.");
+  return changePlan(db, projectId, { questions: asked.map((q, i) => (i === index ? { ...q, answer } : q)) });
 }
 
 function handle(db: Db, cmd: string, a: Args): unknown {
@@ -479,9 +513,13 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "plan_size_request":
       return sizeRequest(db, String(a.projectId), a.request);
     case "plan_set_size":
-      return setPlanSize(db, String(a.projectId), a.size as JobSize);
+      return changePlan(db, String(a.projectId), { size: a.size as JobSize });
+    case "plan_ask_questions":
+      return askQuestions(db, String(a.projectId));
+    case "plan_answer":
+      return answerQuestion(db, String(a.projectId), Number(a.index), String(a.answer));
     case "plan_cancel":
-      db.sizing.get(String(a.projectId))?.();
+      db.planning.get(String(a.projectId))?.();
       return null;
 
     case "activity_list": {

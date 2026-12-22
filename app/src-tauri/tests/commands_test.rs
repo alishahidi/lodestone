@@ -402,10 +402,45 @@ async fn deleting_a_project_or_its_workspace_stops_its_sizing() {
     interrupt_sizing(&t, &p, || workspace::workspace_delete(t.state(), ws)).await;
 }
 
+#[cfg(unix)]
+const TWO_QUESTIONS: &str = r#"{"questions":[{"question":"When is the rate fixed?","options":["On issue","On payment"],"default_option":"On issue"},{"question":"Convert old invoices?","options":["No","Yes"],"default_option":"No"}]}"#;
+
+#[cfg(unix)]
+#[tokio::test]
+async fn questions_are_asked_about_the_sized_request_and_answers_are_kept() {
+    let t = TestApp::new().await;
+    let p = a_project(&t).await;
+    claude_answering(&t, &[SMALL, TWO_QUESTIONS]).await;
+    let unsized_request = plan::ask_questions(&t.state(), &p.id, |_| {}).await;
+    assert_eq!(unsized_request.unwrap_err().code, "not_found");
+    plan::size_request(&t.state(), &p.id, "Many currencies", |_| {})
+        .await
+        .unwrap();
+
+    let mut tries = Vec::new();
+    let draft = plan::ask_questions(&t.state(), &p.id, |n| tries.push(n))
+        .await
+        .unwrap();
+    assert_eq!(tries, [1]);
+    assert_eq!(draft.questions.unwrap().len(), 2);
+    let prompt = std::fs::read_to_string(t.dir.path().join("prompt2")).unwrap();
+    assert!(prompt.contains("Many currencies"), "{prompt}");
+
+    plan::plan_answer(t.state(), p.id.clone(), 1, "Yes".into())
+        .await
+        .unwrap();
+    let kept = plan::plan_get(t.state(), p.id.clone()).await.unwrap();
+    let answers: Vec<_> = kept.unwrap().questions.unwrap();
+    assert_eq!(answers[0].answer, None);
+    assert_eq!(answers[1].answer.as_deref(), Some("Yes"));
+    let refused = plan::plan_answer(t.state(), p.id, 0, "Maybe".into()).await;
+    assert_eq!(refused.unwrap_err().code, "invalid");
+}
+
 /// Spends tokens: `cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude`.
 #[tokio::test]
 #[ignore = "runs the real Claude Code"]
-async fn real_claude_sizes_a_request() {
+async fn real_claude_sizes_a_request_and_asks_questions() {
     let t = TestApp::new().await;
     let ws = t.workspace("Acme").await;
     let folder = t.folder("billing-api");
@@ -438,6 +473,10 @@ async fn real_claude_sizes_a_request() {
         "Customers want to be billed in their own currency. Support multi-currency invoicing \
                    across the API, reports and PDFs.";
     let draft = plan::size_request(&t.state(), &p.id, request, |n| println!("Try {n}"))
+        .await
+        .unwrap();
+    assert_eq!(draft.size, JobSize::Large);
+    let draft = plan::ask_questions(&t.state(), &p.id, |n| println!("Try {n}"))
         .await
         .unwrap();
     for run in t.state().store.list_runs(&p.id, 10).await.unwrap() {

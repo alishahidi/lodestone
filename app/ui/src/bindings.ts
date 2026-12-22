@@ -50,6 +50,10 @@ export const commands = {
 	planSizeRequest: (projectId: string, request: string, options?: InvokeOptions) => __TAURI_INVOKE<PlanDraft>("plan_size_request", { projectId, request }, options),
 	/** Changes the size to plan for. */
 	planSetSize: (projectId: string, size: JobSize, options?: InvokeOptions) => __TAURI_INVOKE<PlanDraft>("plan_set_size", { projectId, size }, options),
+	/** Asks what must be known before the sized request can be planned, and keeps the questions. */
+	planAskQuestions: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<PlanDraft>("plan_ask_questions", { projectId }, options),
+	/** Keeps the user's answer to a question, counted from 0. */
+	planAnswer: (projectId: string, index: number, answer: string, options?: InvokeOptions) => __TAURI_INVOKE<PlanDraft>("plan_answer", { projectId, index, answer }, options),
 	/** Stops the planning run of a project. Does nothing when there is none. */
 	planCancel: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("plan_cancel", { projectId }, options),
 	/** Reads the app settings. */
@@ -120,6 +124,14 @@ export type AppSettings = {
 	data_dir: string,
 	/**  The `claude` path override, if set. */
 	claude_path?: string | null,
+};
+
+/**  A question about the request, and what the user chose. */
+export type AskedQuestion = {
+	/**  The question with its options. */
+	asked: Question,
+	/**  One of the options, once the user chose it. */
+	answer?: string | null,
 };
 
 /**  Sign-in status reported by `claude auth status`. */
@@ -230,13 +242,15 @@ export type PlanDraft = {
 	answer: SizeAnswer,
 	/**  The size to plan for: the answer's, or the user's own choice. */
 	size: JobSize,
+	/**  What must be known before planning. `None` until it is asked; empty when nothing is unclear. */
+	questions?: AskedQuestion[] | null,
 	/**  When it was sized. */
 	created_at: number,
 	/**  Last update time. */
 	updated_at: number,
 };
 
-/**  Claude Code is asked to size a request: the first time, or again after a wrong answer. */
+/**  Claude Code is asked for a step of the planning: the first time, or again after a wrong answer. */
 export type PlanTryEvent = {
 	/**  The project being planned. */
 	project_id: string,
@@ -333,6 +347,16 @@ export type ProjectSummary = {
 	weighted_tokens: number,
 	/**  Time of the latest activity. */
 	last_activity?: number | null,
+};
+
+/**  One question with ready-made answers. */
+export type Question = {
+	/**  The question, in plain words. */
+	question: string,
+	/**  2 to 4 different answers to choose from. */
+	options: string[],
+	/**  The answer used when the user does not choose. Exactly one of `options`. */
+	default_option: string,
 };
 
 /**  The final `result` event of a run. */

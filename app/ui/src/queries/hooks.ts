@@ -1,6 +1,6 @@
 import { useMutation, useMutationState, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { homeDir } from "@tauri-apps/api/path";
-import { commands, type CreateProjectInput, type JobSize, type ProjectSummary, type Theme } from "@/bindings";
+import { commands, type CreateProjectInput, type JobSize, type PlanDraft, type ProjectSummary, type Theme } from "@/bindings";
 import { listenForTries, usePlanning } from "@/stores/planning";
 import { qk } from "./keys";
 
@@ -152,19 +152,27 @@ export function usePlanDraft(projectId: string) {
   return useQuery({ queryKey: qk.plan(projectId), queryFn: () => commands.planGet(projectId) });
 }
 
-/** Asks Claude Code how big a request is. It goes on when the user leaves the screen: see {@link useSizing}. */
-export function useSizeRequest(projectId: string) {
+/** What a planning run is for. */
+export type PlanningStep = "size" | "questions";
+
+/** A run of Claude Code for one step. It goes on when the user leaves the screen: see {@link usePlanningRun}. */
+function usePlanningStep<V>(
+  projectId: string,
+  step: PlanningStep,
+  run: (input: V) => Promise<PlanDraft>,
+  onDone: (draft: PlanDraft) => void,
+) {
   const qc = useQueryClient();
   return useMutation({
-    mutationKey: qk.sizing(projectId),
-    mutationFn: async (request: string) => {
+    mutationKey: qk.planningStep(projectId, step),
+    mutationFn: async (input: V) => {
       await listenForTries();
-      return commands.planSizeRequest(projectId, request);
+      return run(input);
     },
     onMutate: () => usePlanning.getState().setAttempt(projectId, 1),
     onSuccess: (draft) => {
       qc.setQueryData(qk.plan(projectId), draft);
-      usePlanning.getState().clearText(projectId);
+      onDone(draft);
     },
     // Every try is a run with its usage, also one that failed.
     onSettled: () => {
@@ -174,12 +182,59 @@ export function useSizeRequest(projectId: string) {
   });
 }
 
-/** The project's latest sizing, whichever screen started it. */
-export function useSizing(projectId: string) {
+/** Asks Claude Code how big a request is. */
+export function useSizeRequest(projectId: string) {
+  return usePlanningStep(
+    projectId,
+    "size",
+    (request: string) => commands.planSizeRequest(projectId, request),
+    () => {
+      usePlanning.getState().clearText(projectId);
+      usePlanning.getState().showView(projectId, "request");
+    },
+  );
+}
+
+/** Asks Claude Code what must be known before planning, then shows the questions, if there are any. */
+export function useAskQuestions(projectId: string) {
+  return usePlanningStep(
+    projectId,
+    "questions",
+    () => commands.planAskQuestions(projectId),
+    () => usePlanning.getState().showView(projectId, "questions"),
+  );
+}
+
+/** The project's latest planning run, whichever screen started it. */
+export function usePlanningRun(projectId: string) {
   return useMutationState({
-    filters: { mutationKey: qk.sizing(projectId) },
-    select: (m) => ({ status: m.state.status, error: m.state.error as unknown }),
+    filters: { mutationKey: qk.planning(projectId) },
+    select: (m) => ({
+      step: m.options.mutationKey?.[2] as PlanningStep,
+      status: m.state.status,
+      error: m.state.error as unknown,
+    }),
   }).at(-1);
+}
+
+/** Keeps an answer. It shows at once, and goes back when it cannot be saved. */
+export function useAnswerQuestion(projectId: string) {
+  const qc = useQueryClient();
+  const mutationKey = qk.planAnswers(projectId);
+  return useMutation({
+    mutationKey,
+    scope: { id: mutationKey.join("-") },
+    mutationFn: (v: { index: number; answer: string }) => commands.planAnswer(projectId, v.index, v.answer),
+    onMutate: ({ index, answer }) =>
+      qc.setQueryData<PlanDraft>(qk.plan(projectId), (draft) =>
+        draft && { ...draft, questions: draft.questions?.map((q, i) => (i === index ? { ...q, answer } : q)) },
+      ),
+    onSuccess: (draft) => {
+      // An older reply does not know the answers that are still waiting to be saved.
+      if (qc.isMutating({ mutationKey }) === 1) qc.setQueryData(qk.plan(projectId), draft);
+    },
+    onError: () => qc.invalidateQueries({ queryKey: qk.plan(projectId) }),
+  });
 }
 
 /** Changes the size to plan for. Quick changes are saved one after the other. */

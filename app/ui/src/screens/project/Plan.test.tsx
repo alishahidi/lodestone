@@ -16,6 +16,8 @@ const mocks = vi.hoisted(() => ({
   planSizeRequest: vi.fn(),
   planSetSize: vi.fn(),
   planCancel: vi.fn(),
+  planAskQuestions: vi.fn(),
+  planAnswer: vi.fn(),
 }));
 type TryListener = (e: { payload: { project_id: string; attempt: number } }) => void;
 const tries = vi.hoisted(() => ({ listeners: [] as TryListener[] }));
@@ -38,6 +40,13 @@ const draft: PlanDraft = {
   created_at: 0,
   updated_at: 0,
 };
+const asked = (...answers: (string | null)[]): PlanDraft => ({
+  ...draft,
+  questions: [
+    { asked: { question: "When is the rate fixed?", options: ["On issue", "On payment"], default_option: "On issue" }, answer: answers[0] },
+    { asked: { question: "Convert old invoices?", options: ["No", "Yes"], default_option: "No" }, answer: answers[1] },
+  ],
+});
 const show = (tab = "plan") => renderWithProviders(<ProjectScreen />, { route: `/p/p1/${tab}`, path: "/p/:id/:tab?" });
 const request = () => screen.findByRole("textbox", { name: /What do you want to build/ });
 
@@ -57,7 +66,7 @@ function pendingSizing() {
 describe("Plan tab", () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    usePlanning.setState({ texts: {}, attempts: {} });
+    usePlanning.setState({ texts: {}, attempts: {}, views: {} });
     mocks.healthCheck.mockResolvedValue(healthy);
     mocks.projectGet.mockResolvedValue(billing);
     mocks.projectList.mockResolvedValue([aSummary(billing)]);
@@ -207,5 +216,70 @@ describe("Plan tab", () => {
     expect(await screen.findByRole("button", { name: "Continue" })).toBeDisabled();
     await run.resolve(draft);
     await waitFor(async () => expect(await request()).toHaveValue(""));
+  });
+
+  it("asks the questions, keeps the answers, and goes back and forth", async () => {
+    mocks.planGet.mockResolvedValue(draft);
+    let answer!: (d: PlanDraft) => void;
+    mocks.planAskQuestions.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "Continue to questions" }));
+    expect(mocks.planAskQuestions).toHaveBeenCalledWith("p1");
+    expect(screen.getByRole("status")).toHaveTextContent("Reading the project to find what is unclear");
+    expect(screen.getByRole("radio", { name: /Large/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+
+    await act(async () => answer(asked()));
+    expect(await screen.findByRole("heading", { name: "Two questions before planning" })).toHaveFocus();
+    expect(screen.getByRole("status")).toHaveTextContent("0 of 2 answered");
+    const second = screen.getByRole("group", { name: "2. Convert old invoices?" });
+    expect(within(second).getByRole("radio", { name: "No (default)" })).not.toBeChecked();
+    mocks.planAnswer.mockResolvedValueOnce(asked(null, "Yes"));
+    await userEvent.click(within(second).getByRole("radio", { name: "Yes" }));
+    expect(mocks.planAnswer).toHaveBeenCalledWith("p1", 1, "Yes");
+    expect(screen.getByRole("status")).toHaveTextContent("1 of 2 answered");
+
+    // Back, and forward again without another run.
+    await userEvent.click(screen.getByRole("button", { name: "Back" }));
+    await userEvent.click(screen.getByRole("button", { name: "Continue to questions" }));
+    expect(screen.getByRole("radio", { name: "Yes" })).toBeChecked();
+    expect(mocks.planAskQuestions).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows two quick answers at once, and takes back one that is not saved", async () => {
+    mocks.planGet.mockResolvedValue(asked());
+    let first!: (d: PlanDraft) => void;
+    mocks.planAnswer.mockReturnValueOnce(new Promise((resolve) => (first = resolve)));
+    mocks.planAnswer.mockRejectedValueOnce({ code: "storage", message: "Disk full.", details: null });
+    show();
+    await userEvent.click(await screen.findByRole("radio", { name: "On payment" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Yes" }));
+    mocks.planGet.mockResolvedValue(asked("On payment", null));
+    await act(async () => first(asked("On payment", null)));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The answer was not saved. Disk full.");
+    await waitFor(() => expect(screen.getByRole("radio", { name: "Yes" })).not.toBeChecked());
+    expect(screen.getByRole("radio", { name: "On payment" })).toBeChecked();
+  });
+
+  it("skips the questions when nothing is unclear", async () => {
+    mocks.planGet.mockResolvedValue(draft);
+    mocks.planAskQuestions.mockResolvedValueOnce({ ...draft, questions: [] });
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "Continue to questions" }));
+    expect(await screen.findByText(/Nothing is unclear/)).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /before planning/ })).not.toBeInTheDocument();
+  });
+
+  it("explains why there are no questions, and asks only for a large request", async () => {
+    mocks.planGet.mockResolvedValue(draft);
+    mocks.planAskQuestions.mockRejectedValueOnce({ code: "run_failed", message: "Not signed in", details: null });
+    mocks.planSetSize.mockResolvedValueOnce({ ...draft, size: "medium" });
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "Continue to questions" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Could not find the questions");
+    expect(alert).toHaveTextContent("Not signed in");
+    await userEvent.click(screen.getByRole("radio", { name: /Medium/ }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Continue to questions" })).not.toBeInTheDocument());
   });
 });

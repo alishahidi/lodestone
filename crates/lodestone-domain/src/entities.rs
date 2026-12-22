@@ -9,7 +9,7 @@ use crate::enums::{
     BudgetScope, DecisionAuthor, DocumentKind, JobSize, MilestoneStatus, ProjectStatus,
     RunExitStatus, RunKind, SkillSource, TaskSize, TaskStatus,
 };
-use crate::plan::SizeAnswer;
+use crate::plan::{Question, SizeAnswer};
 use crate::settings::ProjectSettings;
 
 /// A ULID string identifying an entity.
@@ -322,6 +322,23 @@ pub struct ProjectSkill {
     pub updated_at: Timestamp,
 }
 
+/// A question about the request, and what the user chose.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct AskedQuestion {
+    /// The question with its options.
+    pub asked: Question,
+    /// One of the options, once the user chose it.
+    pub answer: Option<String>,
+}
+
+impl AskedQuestion {
+    /// What the plan is made with: the user's choice, or else the default.
+    pub fn answer_or_default(&self) -> &str {
+        self.answer.as_deref().unwrap_or(&self.asked.default_option)
+    }
+}
+
 /// The request a project is planning, once it is sized.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
@@ -334,6 +351,8 @@ pub struct PlanDraft {
     pub answer: SizeAnswer,
     /// The size to plan for: the answer's, or the user's own choice.
     pub size: JobSize,
+    /// What must be known before planning. `None` until it is asked; empty when nothing is unclear.
+    pub questions: Option<Vec<AskedQuestion>>,
     /// When it was sized.
     pub created_at: Timestamp,
     /// Last update time.

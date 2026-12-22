@@ -32,7 +32,7 @@ pub struct RunUsageEvent {
     pub usage: Usage,
 }
 
-/// Claude Code is asked to size a request: the first time, or again after a wrong answer.
+/// Claude Code is asked for a step of the planning: the first time, or again after a wrong answer.
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type, Event)]
 #[tauri_specta(event_name = "plan:try")]
 pub struct PlanTryEvent {

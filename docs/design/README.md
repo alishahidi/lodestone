@@ -117,5 +117,6 @@ Screens of phase 5:
 - **Plan, the request and its size:**
   - Before a request is sized, a button and one line below the text do it; the design starts with a sized request.
     While it is sized, the same row shows what is going on and "Cancel". When the text changes, it offers "Size again".
-  - Instead of "Continue to questions" a line says that planning ends here so far. The button comes with step 5-5.
+  - Small and medium say in one line that planning ends here so far (step 5-7).
+- **PlanQuestions:** the default answer is marked "(default)", so the user knows what an open question gets.
 - **Overview:** "Attach" stays disabled: a request is text only so far.

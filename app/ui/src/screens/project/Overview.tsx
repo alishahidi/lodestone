@@ -6,7 +6,7 @@ import { Icon } from "@/components/Icon";
 import { Section, SectionEmpty } from "@/components/Section";
 import { StatusDot } from "@/components/Status";
 import { formatRelative, formatTokens, formatUsd, formatWhen } from "@/lib/format";
-import { useActivity, useHealth, useProjects, useSizeRequest, useSizing } from "@/queries/hooks";
+import { useActivity, useHealth, usePlanningRun, useProjects, useSizeRequest } from "@/queries/hooks";
 import { usePlanning } from "@/stores/planning";
 import { describeActivity } from "./activity";
 import { RequestBox } from "./RequestBox";
@@ -16,7 +16,7 @@ function Composer({ projectId }: { projectId: string }) {
   const navigate = useNavigate();
   const claudeMissing = useHealth().data?.claude.found === false;
   const sizeRequest = useSizeRequest(projectId);
-  const running = useSizing(projectId)?.status === "pending";
+  const running = usePlanningRun(projectId)?.status === "pending";
   const text = usePlanning((s) => s.texts[projectId] ?? "");
   const setText = usePlanning((s) => s.setText);
   const start = () => {
@@ -30,7 +30,7 @@ function Composer({ projectId }: { projectId: string }) {
         Attach
       </Button>
       <span className="min-w-0 flex-1 text-fg2">
-        {running ? "This request is being sized. See Plan." : "Lodestone first says how big it is. Nothing is changed."}
+        {running ? "A request is being planned. See Plan." : "Lodestone first says how big it is. Nothing is changed."}
       </span>
       <Button variant="primary" disabled={running || claudeMissing || !text.trim()} onClick={start}>
         Continue

@@ -136,6 +136,21 @@ test("the keyboard alone sizes a request, and focus is never lost", async ({ pag
   await page.keyboard.press("ArrowUp");
   await expect(page.getByRole("radio", { name: /Medium/ })).toBeChecked();
   await expect(page.getByRole("radio", { name: /Medium/ })).toBeFocused();
+
+  // On to the questions and back.
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("radio", { name: /Large/ })).toBeChecked();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: "Cancel" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Five questions before planning" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Space");
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("radio", { name: "Any ISO 4217 code" })).toBeChecked();
+  await expect(page.getByRole("status")).toHaveText("1 of 5 answered");
+  await page.getByRole("button", { name: "Back" }).press("Enter");
+  await expect(box).toBeFocused();
 });
 
 test("nothing slides when the user turned motion off", async ({ page }) => {

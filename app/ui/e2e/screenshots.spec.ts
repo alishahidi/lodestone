@@ -14,6 +14,9 @@ const looks = [
   { suffix: "-small-light", theme: "Light", width: 1024, height: 700 },
 ];
 
+const request =
+  "Customers want to be billed in their own currency. Support multi-currency invoicing across the API, reports and PDFs.";
+
 for (const { suffix, theme, width, height } of looks) {
   /** Opens a route with the theme set the way a user sets it. The mock starts fresh on every load. */
   const open = async (page: Page, route: string, mock = "") => {
@@ -76,8 +79,6 @@ for (const { suffix, theme, width, height } of looks) {
   });
 
   test(`plan screens${suffix}`, async ({ page }) => {
-    const request =
-      "Customers want to be billed in their own currency. Support multi-currency invoicing across the API, reports and PDFs.";
     const box = page.getByRole("textbox", { name: /What do you want to build/ });
     await open(page, "/p/pr0004/plan");
     await expect(box).toBeVisible();
@@ -103,6 +104,30 @@ for (const { suffix, theme, width, height } of looks) {
     await page.getByRole("button", { name: "Size this request" }).click();
     await expect(page.getByRole("alert")).toBeVisible();
     await shot(page, "Plan-error");
+  });
+
+  /** A project with a sized request. */
+  const sized = async (page: Page, mock = "") => {
+    await open(page, "/p/pr0004/plan", mock);
+    await page.getByRole("textbox", { name: /What do you want to build/ }).fill(request);
+    await page.getByRole("button", { name: "Size this request" }).click();
+  };
+
+  test(`question screens${suffix}`, async ({ page }) => {
+    await sized(page);
+    await page.getByRole("button", { name: "Continue to questions" }).click();
+    await expect(page.getByRole("button", { name: "Cancel" })).toBeVisible();
+    await shot(page, "Plan-asking");
+    await expect(page.getByRole("heading", { name: "Five questions before planning" })).toBeVisible();
+    await shot(page, "PlanQuestions");
+    await page.getByRole("radio", { name: "Any ISO 4217 code" }).click();
+    await page.getByRole("radio", { name: "Admins only" }).click();
+    await shot(page, "PlanQuestions-answered");
+
+    await sized(page, "clear");
+    await page.getByRole("button", { name: "Continue to questions" }).click();
+    await expect(page.getByText(/Nothing is unclear/)).toBeVisible();
+    await shot(page, "Plan-no-questions");
   });
 
   test(`app screens${suffix}`, async ({ page }) => {

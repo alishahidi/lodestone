@@ -1,11 +1,12 @@
-//! `plan_*` commands: the request a project is planning, and its size.
+//! `plan_*` commands: the request a project is planning, its size, and the questions about it.
 
-use lodestone_domain::{JobSize, PlanDraft};
+use lodestone_domain::{JobSize, PlanDraft, Project, Run};
 use lodestone_planner::run::Planner;
-use lodestone_runner::ClaudeRunner;
+use lodestone_runner::{Canceller, ClaudeRunner};
 use tauri::{AppHandle, State};
 use tauri_specta::Event;
 
+use crate::active_runs::RunTicket;
 use crate::error::{AppError, AppResult};
 use crate::events::PlanTryEvent;
 use crate::state::AppState;
@@ -32,6 +33,59 @@ pub async fn plan_get(
     Ok(state.store.get_plan_draft(&project_id).await?)
 }
 
+/// Tells the window about each try, as `plan:try`.
+fn announce(app: AppHandle, project_id: String) -> impl FnMut(u32) + Send {
+    move |attempt| {
+        let event = PlanTryEvent {
+            project_id: project_id.clone(),
+            attempt,
+        };
+        if let Err(e) = event.emit(&app) {
+            tracing::warn!(error = %e, "failed to emit plan:try");
+        }
+    }
+}
+
+/// A project that is being planned. No other planning of it can start until this is dropped.
+struct Planning {
+    project: Project,
+    planner: Planner<ClaudeRunner>,
+    ticket: RunTicket,
+}
+
+impl Planning {
+    async fn start(state: &AppState, project_id: &str) -> AppResult<Self> {
+        let project = state.store.get_project(project_id).await?;
+        let ticket = state
+            .runs
+            .reserve(&planning_id(project_id))
+            .ok_or_else(|| AppError::new("invalid", "This project is already being planned."))?;
+        let claude = state
+            .claude_path()
+            .await
+            .ok_or_else(AppError::claude_missing)?;
+        let runner = ClaudeRunner::new(claude);
+        Ok(Self {
+            project,
+            planner: Planner::new(runner, state.store.clone(), state.data_dir()),
+            ticket,
+        })
+    }
+
+    /// What a planner calls when a run starts: makes it possible to cancel it, and counts the tries.
+    fn on_start<'a>(
+        &'a self,
+        mut on_try: impl FnMut(u32) + Send + 'a,
+    ) -> impl FnMut(&Run, Canceller) + Send + 'a {
+        let mut attempt = 0;
+        move |_, canceller| {
+            self.ticket.started(canceller);
+            attempt += 1;
+            on_try(attempt);
+        }
+    }
+}
+
 /// Asks Claude Code how big a request is and keeps the answer. Each try is sent as `plan:try`.
 #[tauri::command]
 pub async fn plan_size_request(
@@ -40,16 +94,8 @@ pub async fn plan_size_request(
     project_id: String,
     request: String,
 ) -> AppResult<PlanDraft> {
-    let announce = |attempt| {
-        let event = PlanTryEvent {
-            project_id: project_id.clone(),
-            attempt,
-        };
-        if let Err(e) = event.emit(&app) {
-            tracing::warn!(error = %e, "failed to emit plan:try");
-        }
-    };
-    size_request(&state, &project_id, &request, announce).await
+    let on_try = announce(app, project_id.clone());
+    size_request(&state, &project_id, &request, on_try).await
 }
 
 /// [`plan_size_request`] without the window. `on_try` gets 1, and 2 when Claude Code is asked again.
@@ -57,7 +103,7 @@ pub async fn size_request(
     state: &AppState,
     project_id: &str,
     request: &str,
-    mut on_try: impl FnMut(u32) + Send,
+    on_try: impl FnMut(u32) + Send,
 ) -> AppResult<PlanDraft> {
     let request = request.trim();
     if request.is_empty() {
@@ -66,32 +112,63 @@ pub async fn size_request(
             "Write what you want to build or change first.",
         ));
     }
-    let project = state.store.get_project(project_id).await?;
-    let ticket = state
-        .runs
-        .reserve(&planning_id(project_id))
-        .ok_or_else(|| AppError::new("invalid", "This project is already being planned."))?;
-    let claude = state
-        .claude_path()
-        .await
-        .ok_or_else(AppError::claude_missing)?;
-
-    let planner = Planner::new(
-        ClaudeRunner::new(claude),
-        state.store.clone(),
-        state.data_dir(),
-    );
-    let mut attempt = 0;
-    let answer = planner
-        .size(&project, request, |_, canceller| {
-            ticket.started(canceller);
-            attempt += 1;
-            on_try(attempt);
-        })
+    let planning = Planning::start(state, project_id).await?;
+    let answer = planning
+        .planner
+        .size(&planning.project, request, planning.on_start(on_try))
         .await?;
     Ok(state
         .store
         .save_plan_draft(project_id, request, &answer)
+        .await?)
+}
+
+/// Asks what must be known before the sized request can be planned, and keeps the questions.
+#[tauri::command]
+pub async fn plan_ask_questions(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    project_id: String,
+) -> AppResult<PlanDraft> {
+    let on_try = announce(app, project_id.clone());
+    ask_questions(&state, &project_id, on_try).await
+}
+
+/// [`plan_ask_questions`] without the window. `on_try` as in [`size_request`].
+pub async fn ask_questions(
+    state: &AppState,
+    project_id: &str,
+    on_try: impl FnMut(u32) + Send,
+) -> AppResult<PlanDraft> {
+    let planning = Planning::start(state, project_id).await?;
+    let draft = require_draft(state, project_id).await?;
+    let on_start = planning.on_start(on_try);
+    let answer = planning
+        .planner
+        .questions(&planning.project, &draft.request, on_start)
+        .await?;
+    Ok(state
+        .store
+        .save_plan_questions(project_id, &answer.questions)
+        .await?)
+}
+
+async fn require_draft(state: &AppState, project_id: &str) -> AppResult<PlanDraft> {
+    let draft = state.store.get_plan_draft(project_id).await?;
+    draft.ok_or_else(|| AppError::new("not_found", "This project has no sized request."))
+}
+
+/// Keeps the user's answer to a question, counted from 0.
+#[tauri::command]
+pub async fn plan_answer(
+    state: State<'_, AppState>,
+    project_id: String,
+    index: u32,
+    answer: String,
+) -> AppResult<PlanDraft> {
+    Ok(state
+        .store
+        .answer_plan_question(&project_id, index as usize, &answer)
         .await?)
 }
 

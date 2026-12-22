@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT questions FROM plan_drafts WHERE project_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "questions",
+        "ordinal": 0,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "7696b102f597e578a18e7e20b26208444169a23b6a2120e13ed11b9b157930e7"
+}
