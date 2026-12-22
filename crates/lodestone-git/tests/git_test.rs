@@ -357,3 +357,35 @@ async fn what_the_checks_left_is_taken_away_and_the_work_stays() {
     assert!(!tree.path.join("report").exists());
     assert!(tree.path.join("node_modules/left-pad/index.js").exists());
 }
+
+#[tokio::test]
+async fn it_is_known_whether_a_commit_reached_a_branch() {
+    let repo = Repo::new();
+    let tree = repo.worktree("BIL-1").await;
+    write(&tree.path, "invoice.py", "# rates\n");
+    Git.collect(&tree).await.unwrap();
+    let commit = Git.commit(&tree, "Rates").await.unwrap();
+    assert!(!Git.is_on_a_branch(&repo.root, &commit).await.unwrap());
+    Git.merge(&repo.root, &tree, &branch()).await.unwrap();
+    assert!(Git.is_on_a_branch(&repo.root, &commit).await.unwrap());
+    let unknown = "0123456789012345678901234567890123456789";
+    assert!(!Git.is_on_a_branch(&repo.root, unknown).await.unwrap());
+    let nowhere = repo.dir.path().join("gone");
+    assert!(Git.is_on_a_branch(&nowhere, &commit).await.is_err());
+}
+
+#[tokio::test]
+async fn a_worktree_whose_git_was_killed_can_still_be_removed() {
+    let repo = Repo::new();
+    let tree = repo.worktree("BIL-1").await;
+    write(&tree.path, "invoice.py", "# half done\n");
+    let lock = run(&tree.path, &["rev-parse", "--git-path", "index.lock"]);
+    std::fs::write(tree.path.join(lock), "").unwrap();
+    Git.remove_worktree(&repo.root, &tree.path).await.unwrap();
+    assert!(!tree.path.exists());
+    let left = repo.git(&["for-each-ref", "--format=%(refname)", "refs/lodestone/left"]);
+    assert_eq!(
+        repo.git(&["show", &format!("{left}:invoice.py")]),
+        "# half done"
+    );
+}

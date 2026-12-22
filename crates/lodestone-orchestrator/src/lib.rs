@@ -2,6 +2,7 @@
 
 pub mod commands;
 pub mod detect;
+pub mod recover;
 pub mod run;
 pub mod schedule;
 pub mod scope;

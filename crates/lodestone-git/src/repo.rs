@@ -142,11 +142,28 @@ impl Vcs for Git {
         }
     }
 
+    async fn is_on_a_branch(&self, root: &Path, commit: &str) -> Result<bool, GitError> {
+        if commit_at(root, commit).await?.is_none() {
+            // Also when there is no repository any more, and then nobody can tell.
+            require_own_repository(root).await?;
+            return Ok(false);
+        }
+        let args = [
+            "for-each-ref",
+            "--count=1",
+            "--contains",
+            commit,
+            "refs/heads",
+        ];
+        Ok(!git(root, &args).await?.stdout.is_empty())
+    }
+
     async fn remove_worktree(&self, root: &Path, path: &Path) -> Result<(), GitError> {
         let Some(known) = worktrees(root).await?.into_iter().find(|w| w.is_at(path)) else {
             return Ok(());
         };
         if path.exists() {
+            unlock(path).await?;
             keep_what_is_left(root, path).await?;
         }
         let known = known.path.to_string_lossy();
@@ -179,6 +196,15 @@ async fn clean(path: &Path) -> Result<(), GitError> {
     git(path, &["reset", "--quiet", "--hard"]).await?;
     git(path, &["clean", "--quiet", "--force", "-d"]).await?;
     Ok(())
+}
+
+/// Takes away the lock that a killed git left. Nobody works in a worktree that is being removed.
+async fn unlock(path: &Path) -> Result<(), GitError> {
+    let lock = git(path, &["rev-parse", "--git-path", "index.lock"]).await?;
+    match std::fs::remove_file(path.join(lock.line())) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+        _ => Ok(()),
+    }
 }
 
 /// Gives the state of a worktree a name, when no branch has it. The name keeps it from being

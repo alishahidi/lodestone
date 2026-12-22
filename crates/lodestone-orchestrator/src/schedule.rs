@@ -22,6 +22,9 @@ use crate::stop::Stop;
 /// How often a wait looks whether the work has ended.
 const LOOK_AGAIN: Duration = Duration::from_millis(20);
 
+/// Why a project is paused that was worked on when Lodestone ended.
+pub(crate) const CLOSED: &str = "Lodestone was closed while it worked on this project.";
+
 /// How the work on a task goes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskProgress {
@@ -220,7 +223,7 @@ impl Scheduler {
     async fn look(&self, project_id: &str) -> Result<Option<Next>, StoreError> {
         let mut desk = self.desk.lock().await;
         if desk.closing {
-            self.pause_now(project_id, None).await?;
+            self.pause_now(project_id, Some(CLOSED)).await?;
         }
         let project = self.store.get_project(project_id).await?;
         let tasks = self.store.list_tasks(project_id).await?;

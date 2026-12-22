@@ -847,6 +847,8 @@ async fn work_can_be_stopped_and_ends_before_its_project_is_deleted() {
         .stderr(std::process::Stdio::null())
         .status();
     assert!(!alive.unwrap().success(), "Claude Code has ended");
+    let left = git(Path::new(&p.root_path), &["worktree", "list"]);
+    assert_eq!(left.lines().count(), 1, "{left}");
 }
 
 /// One task that may change one file, as the answer for a small request.

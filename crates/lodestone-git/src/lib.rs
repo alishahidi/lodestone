@@ -132,6 +132,13 @@ pub trait Vcs: Send + Sync {
         branch: &PlanBranch,
     ) -> impl Future<Output = Result<Merged, GitError>> + Send;
 
+    /// Whether a commit is on one of the repository's branches. A commit nobody knows is on none.
+    fn is_on_a_branch(
+        &self,
+        root: &Path,
+        commit: &str,
+    ) -> impl Future<Output = Result<bool, GitError>> + Send;
+
     /// Removes a worktree. What is not in a commit is kept as [`Vcs::add_worktree`] does.
     fn remove_worktree(
         &self,

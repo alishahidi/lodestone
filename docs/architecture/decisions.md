@@ -323,3 +323,16 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
 - **Pause lets running tasks finish;** their tokens are spent already. "Stop now" ends them.
 - Worktrees are made, merged and removed one at a time for each project: git locks its own files.
 - A small request runs without approval, but never without trust.
+
+## D34. Recovery (phase 6-5)
+- **A small shell watches each run.** It waits at a pipe that only Lodestone holds. However Lodestone ends, the system
+  closes the pipe, and the shell ends the run's process group. No `unsafe`, no daemon, and nothing to clean up at the next
+  start, when a process id could belong to something else already. A program that leaves its group on purpose is not
+  found. Windows would need a job object.
+- **The commit is noted before it goes to the branch.** So after a crash in between, git says whether the task is done:
+  its commit is on a branch, or it is not. When git cannot say, a person decides.
+- **Recovery runs before the window opens,** so nothing can start meanwhile. It starts nothing itself: the project is
+  paused, because going on costs tokens.
+- **An interrupted task starts again from nothing.** Half a change without the session that made it is hard to trust. The
+  files are kept under `refs/lodestone/left/`.
+- **One Lodestone for each data folder,** by a lock on a file: a second one would take the first one's work for left over.

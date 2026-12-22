@@ -12,6 +12,7 @@ mod shell;
 mod spec;
 pub mod stream;
 mod tracking;
+mod watcher;
 
 pub use activity::Activity;
 pub use process::{ClaudeRunner, CANCEL_GRACE};

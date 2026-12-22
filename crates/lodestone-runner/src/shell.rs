@@ -11,6 +11,7 @@ use tokio::process::Command;
 
 use crate::process::{isolate_process_group, kill_tree_now, signal_tree};
 use crate::session::TailBuffer;
+use crate::watcher::Watcher;
 
 /// How many of the last lines are kept: enough for the end of a test run.
 const MAX_LINES: usize = 120;
@@ -52,6 +53,7 @@ pub async fn run_shell(
     let started = Instant::now();
     let mut child = command.spawn()?;
     let mut group = Group(child.id());
+    let watcher = Watcher::of(child.id());
     let tail = Arc::new(Mutex::new(TailBuffer::new(MAX_LINES)));
     let mut readers = tokio::task::JoinSet::new();
     if let Some(stdout) = child.stdout.take() {
@@ -66,6 +68,9 @@ pub async fn run_shell(
     // Helpers it left behind would go on, and can keep the output open for ever.
     if let Some(pid) = group.0.take() {
         signal_tree(pid, true).await;
+    }
+    if let Some(watcher) = watcher {
+        watcher.release();
     }
     let all_read = async { while readers.join_next().await.is_some() {} };
     let _ = tokio::time::timeout(DRAIN, all_read).await;

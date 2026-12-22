@@ -188,8 +188,8 @@ async fn real_process_cancel_kills_group() {
         &script,
         &format!(
             "#!/bin/sh\ncat > /dev/null\n\
-             echo '{{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"real\"}}'\n\
-             sleep 300 &\necho $! > {pid}\nwait\n",
+             sleep 300 &\necho $! > {pid}\n\
+             echo '{{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"real\"}}'\nwait\n",
             pid = pidfile.display()
         ),
     );

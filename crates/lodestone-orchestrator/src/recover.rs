@@ -1,0 +1,112 @@
+//! Puts right what a killed or closed Lodestone left behind. Runs once, before anything starts.
+//!
+//! The programs of the last time are gone already: see `lodestone-runner`'s watcher. What is left
+//! are runs and tasks that look as if somebody worked on them, and their folders.
+
+use std::path::Path;
+
+use lodestone_domain::{readiness, Project, ProjectStatus, Task, TaskStatus};
+use lodestone_git::Vcs;
+use lodestone_store::{Store, StoreError};
+
+use crate::run::worktrees_of;
+use crate::schedule::CLOSED;
+
+/// Marks interrupted runs, makes their tasks ready again, or done when their commit is on the
+/// branch, and removes their folders; what was in those is kept in git. Projects that were worked
+/// on are paused: nothing is spent until the user resumes them.
+pub async fn recover(store: &Store, vcs: &impl Vcs, data_dir: &Path) -> Result<(), StoreError> {
+    let interrupted = store.mark_interrupted_runs().await?;
+    if !interrupted.is_empty() {
+        tracing::warn!(runs = interrupted.len(), "Lodestone was closed during runs");
+    }
+    for workspace in store.list_workspaces().await? {
+        for project in store.list_projects(&workspace.id).await? {
+            recover_project(store, vcs, data_dir, &project).await?;
+        }
+    }
+    Ok(())
+}
+
+async fn recover_project(
+    store: &Store,
+    vcs: &impl Vcs,
+    data_dir: &Path,
+    project: &Project,
+) -> Result<(), StoreError> {
+    for task in store.list_tasks(&project.id).await? {
+        // `failed` lasts only between two attempts.
+        if task.status.is_active() || task.status == TaskStatus::Failed {
+            recover_task(store, vcs, project, &task).await?;
+        }
+    }
+    let tasks = store.list_tasks(&project.id).await?;
+    if project.status == ProjectStatus::Running {
+        let (to, reason) = if readiness::all_finished(&tasks) {
+            (ProjectStatus::Completed, None)
+        } else {
+            (ProjectStatus::Paused, Some(CLOSED))
+        };
+        store.set_project_status(&project.id, to, reason).await?;
+    }
+    // A person may want to look at what is in these.
+    let waits = |t: &&Task| t.status == TaskStatus::NeedsHuman;
+    let keep: Vec<&str> = tasks.iter().filter(waits).map(|t| t.key.as_str()).collect();
+    remove_worktrees(vcs, data_dir, project, &keep).await;
+    Ok(())
+}
+
+async fn recover_task(
+    store: &Store,
+    vcs: &impl Vcs,
+    project: &Project,
+    task: &Task,
+) -> Result<(), StoreError> {
+    let commit = task.commit_sha.as_deref();
+    if let Some(commit) = commit.filter(|_| task.status == TaskStatus::Verifying) {
+        match vcs
+            .is_on_a_branch(Path::new(&project.root_path), commit)
+            .await
+        {
+            Ok(true) => {
+                store.increment_task_attempts(&task.id).await?;
+                let done = TaskStatus::Done;
+                store.set_task_status(&task.id, done, None).await?;
+                return Ok(());
+            }
+            Ok(false) => {}
+            Err(e) => {
+                let reason = format!(
+                    "Lodestone was closed while it finished this task, and could not look whether \
+                     its commit {commit} is on the plan's branch. {e}"
+                );
+                let to = TaskStatus::NeedsHuman;
+                store.set_task_status(&task.id, to, Some(&reason)).await?;
+                return Ok(());
+            }
+        }
+    }
+    store.set_task_result(&task.id, None, None).await?;
+    let reason = "Lodestone was closed while it worked on this task.";
+    let ready = TaskStatus::Ready;
+    store.set_task_status(&task.id, ready, Some(reason)).await?;
+    Ok(())
+}
+
+/// Removes the folders of a project's tasks, but not those named in `keep`. What was in them is
+/// kept in git. One that cannot be removed stays, and the log says why.
+pub async fn remove_worktrees(vcs: &impl Vcs, data_dir: &Path, project: &Project, keep: &[&str]) {
+    let Ok(folders) = std::fs::read_dir(worktrees_of(data_dir, project)) else {
+        return;
+    };
+    for folder in folders.flatten().map(|entry| entry.path()) {
+        let name = folder.file_name().unwrap_or_default().to_string_lossy();
+        if keep.contains(&name.as_ref()) {
+            continue;
+        }
+        let root = Path::new(&project.root_path);
+        if let Err(e) = vcs.remove_worktree(root, &folder).await {
+            tracing::warn!(folder = %folder.display(), error = %e, "a worktree was not removed");
+        }
+    }
+}

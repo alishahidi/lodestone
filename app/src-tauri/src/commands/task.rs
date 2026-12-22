@@ -6,6 +6,7 @@ use std::time::Duration;
 use lodestone_domain::{Project, Task};
 use lodestone_git::Git;
 use lodestone_orchestrator::detect;
+use lodestone_orchestrator::recover::remove_worktrees;
 use lodestone_orchestrator::run::TaskLoop;
 use lodestone_orchestrator::schedule::WorkEvent;
 use lodestone_planner::run::Planner;
@@ -22,13 +23,15 @@ use crate::state::AppState;
 /// A little longer than a task needs to be stopped the hard way.
 const STOP_LIMIT: Duration = CANCEL_GRACE.saturating_add(Duration::from_secs(3));
 
-/// Ends the work on a project that is about to be deleted.
+/// Ends the work on a project that is about to be deleted, and removes the folders of its tasks.
 pub(super) async fn end_work(state: &AppState, project_id: &str) -> AppResult<()> {
     state.work.stop(project_id).await?;
     if !state.work.wait(project_id, STOP_LIMIT).await {
         let why = "The work on this project does not stop. Try again in a moment.";
         return Err(AppError::new("busy", why));
     }
+    let project = state.store.get_project(project_id).await?;
+    remove_worktrees(&Git, state.data_dir(), &project, &[]).await;
     Ok(())
 }
 

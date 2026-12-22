@@ -363,7 +363,10 @@ async fn closing_the_app_stops_everything_and_starts_nothing() {
     work.start(&endless).await.unwrap();
     wait_for_runs(&endless, 1).await;
     assert!(work.scheduler.shut_down(Duration::from_secs(10)).await);
-    assert_eq!(work.project().await.status, ProjectStatus::Paused);
+    let project = work.project().await;
+    assert_eq!(project.status, ProjectStatus::Paused);
+    let reason = project.status_reason.unwrap();
+    assert!(reason.contains("was closed"), "{reason}");
     assert_eq!(work.statuses().await, [TaskStatus::Ready]);
     let refused = work.start(&FakeRunner::default()).await.unwrap_err();
     assert!(refused.to_string().contains("closing"), "{refused}");

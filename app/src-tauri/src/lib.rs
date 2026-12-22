@@ -8,10 +8,13 @@ pub mod events;
 mod logging;
 pub mod state;
 
+use std::fs::{File, TryLockError};
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
 
+use lodestone_git::Git;
+use lodestone_orchestrator::recover::recover;
 use lodestone_runner::CANCEL_GRACE;
 use lodestone_store::{backup_daily, Store, DB_FILE_NAME};
 use tauri::{AppHandle, Manager, RunEvent};
@@ -24,6 +27,8 @@ use crate::state::AppState;
 
 /// Folder for backups inside the app data directory.
 const BACKUPS_DIR: &str = "backups";
+/// The file in the app data directory that is locked while Lodestone is open.
+const LOCK_FILE: &str = "lodestone.lock";
 
 /// Where debug builds write the TypeScript bindings (relative to `src-tauri`).
 pub const BINDINGS_PATH: &str = "../ui/src/bindings.ts";
@@ -110,6 +115,22 @@ async fn open_store(data_dir: &Path) -> Result<Store, String> {
     Ok(store)
 }
 
+/// Makes this the only Lodestone that works in `data_dir`, for as long as the result lives. A
+/// second one would take the first one's work for left over, and clean it up.
+fn claim(data_dir: &Path) -> Result<Option<File>, String> {
+    std::fs::create_dir_all(data_dir).map_err(|e| e.to_string())?;
+    let lock = File::create(data_dir.join(LOCK_FILE)).map_err(|e| e.to_string())?;
+    match lock.try_lock() {
+        Ok(()) => Ok(Some(lock)),
+        Err(TryLockError::WouldBlock) => Err("Lodestone is already open.".to_owned()),
+        // Some network drives know no locks. That is no reason not to start.
+        Err(TryLockError::Error(e)) => {
+            tracing::warn!(error = %e, "cannot lock the data folder");
+            Ok(None)
+        }
+    }
+}
+
 /// What the user reads when the database cannot be opened.
 fn start_problem(data_dir: &Path, reason: &str) -> String {
     format!(
@@ -120,31 +141,51 @@ fn start_problem(data_dir: &Path, reason: &str) -> String {
     )
 }
 
-/// Opens the database, then the window. When the database cannot be opened, a message says why
-/// and the app closes after it.
+/// Says why Lodestone cannot start, and closes it after that.
+fn refuse(app: &tauri::App, text: String) {
+    tracing::error!(text, "cannot start");
+    let handle = app.handle().clone();
+    app.dialog()
+        .message(text)
+        .title("Lodestone can't start")
+        .kind(MessageDialogKind::Error)
+        .show(move |_| handle.exit(1));
+}
+
+/// Opens the database, puts right what the last time left behind, and opens the window. When
+/// that is not possible, a message says why.
 fn set_up(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let data_dir = app.path().app_data_dir()?;
     app.manage(LogGuard(Mutex::new(logging::init(&data_dir))));
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "Lodestone starting");
+    match claim(&data_dir) {
+        Ok(lock) => app.manage(Claimed(lock)),
+        Err(reason) => {
+            refuse(app, reason);
+            return Ok(());
+        }
+    };
     match tauri::async_runtime::block_on(open_store(&data_dir)) {
         Ok(store) => {
+            // Before the window, so that nothing starts meanwhile.
+            let recovery = recover(&store, &Git, &data_dir);
+            if let Err(e) = tauri::async_runtime::block_on(recovery) {
+                tracing::error!(error = %e, "could not put right what was left behind");
+            }
             app.manage(AppState::new(store, data_dir));
             for window in &app.config().app.windows {
                 tauri::WebviewWindowBuilder::from_config(app.handle(), window)?.build()?;
             }
         }
         Err(reason) => {
-            tracing::error!(reason, "cannot open the database");
-            let handle = app.handle().clone();
-            app.dialog()
-                .message(start_problem(&data_dir, &reason))
-                .title("Lodestone can't start")
-                .kind(MessageDialogKind::Error)
-                .show(move |_| handle.exit(1));
+            refuse(app, start_problem(&data_dir, &reason));
         }
     }
     Ok(())
 }
+
+/// Holds the lock of [`claim`] until the app ends.
+struct Claimed(#[allow(dead_code)] Option<File>);
 
 /// Keeps the log writer alive; dropped on exit so the last lines are written.
 struct LogGuard(Mutex<Option<WorkerGuard>>);
@@ -231,6 +272,16 @@ mod tests {
         let text = start_problem(dir.path(), &reason);
         assert!(text.contains("not a database"), "{text}");
         assert!(text.contains("backups"), "{text}");
+    }
+
+    #[test]
+    fn only_one_lodestone_works_in_a_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = claim(&dir.path().join("new")).unwrap();
+        let second = claim(&dir.path().join("new")).unwrap_err();
+        assert!(second.contains("already open"), "{second}");
+        drop(first);
+        claim(&dir.path().join("new")).unwrap();
     }
 
     /// Regenerates `app/ui/src/bindings.ts`. The file is committed; CI runs

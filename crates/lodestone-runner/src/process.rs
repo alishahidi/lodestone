@@ -12,6 +12,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use crate::session::{drive, Canceller, DriveOptions, RunHandle, TailBuffer, Terminator};
+use crate::watcher::Watcher;
 use crate::{AgentRunner, RunSpec, RunnerError};
 
 /// Seconds between SIGTERM and SIGKILL on cancel.
@@ -142,6 +143,7 @@ impl AgentRunner for ClaudeRunner {
             grace: self.grace,
         };
         let term = ProcessTerminator {
+            watcher: Watcher::of(child.id()),
             group: child.id(),
             child,
             tail,
@@ -160,6 +162,8 @@ struct ProcessTerminator {
     child: Child,
     /// The child's process group. Kept, because helpers can outlive the child.
     group: Option<u32>,
+    /// Ends the group when nobody drives the run any more.
+    watcher: Option<Watcher>,
     tail: Arc<Mutex<TailBuffer>>,
     stderr_reader: JoinHandle<()>,
 }
@@ -176,6 +180,9 @@ impl Terminator for ProcessTerminator {
             signal_tree(pid, true).await;
         }
         let _ = self.child.start_kill();
+        if let Some(watcher) = self.watcher.take() {
+            watcher.release();
+        }
     }
 
     async fn wait(&mut self) -> Option<i32> {

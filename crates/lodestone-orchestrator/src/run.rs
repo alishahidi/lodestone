@@ -171,6 +171,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         if let Err(e) = &ended {
             let status = self.store().get_task(task_id).await?.status;
             if status.is_active() {
+                self.store().set_task_result(task_id, None, None).await?;
                 let reason = e.to_string();
                 self.set(task_id, TaskStatus::Ready, Some(&reason)).await?;
             }
@@ -278,8 +279,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
     }
 
     fn folder(&self, project: &Project, task: &Task) -> PathBuf {
-        let all = self.planner.data_dir().join("worktrees");
-        all.join(&project.id).join(&task.key)
+        worktrees_of(self.planner.data_dir(), project).join(&task.key)
     }
 
     /// The rules, the architecture, and what the tasks it depends on did.
@@ -322,6 +322,9 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
                 .attempt(&job, &mut tree, prompt, &mut *on_event)
                 .await?;
             let used = self.store().increment_task_attempts(&id).await?;
+            if !matches!(attempt, Attempt::Done { .. }) {
+                self.store().set_task_result(&id, None, None).await?;
+            }
             let (reason, problems) = match attempt {
                 Attempt::Done { commit, summary } => {
                     self.store()
@@ -471,7 +474,11 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             }
             job.stop.check()?;
             let message = message(&job.task, &summary);
-            self.vcs.commit(tree, &message).await?;
+            let commit = self.vcs.commit(tree, &message).await?;
+            // Noted before it reaches the branch. So a killed Lodestone finds out how far it was.
+            self.store()
+                .set_task_result(&job.task.id, Some(&summary), Some(&commit))
+                .await?;
             let changing = self.repository.lock().await;
             let merged = self.vcs.merge(root, tree, &job.branch).await?;
             drop(changing);
@@ -490,6 +497,11 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             "The plan's branch changed each time the work was checked.".into(),
         ))
     }
+}
+
+/// Where the folders of a project's tasks are, each named like its task.
+pub(crate) fn worktrees_of(data_dir: &Path, project: &Project) -> PathBuf {
+    data_dir.join("worktrees").join(&project.id)
 }
 
 /// What the report means when it is not a pass.

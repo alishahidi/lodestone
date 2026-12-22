@@ -21,8 +21,8 @@ Surprises that cost time once. Add one when it happens; remove it when it is gon
 
 - `git worktree prune` also forgets the user's own worktrees when their drive is not there. Lodestone never calls it.
 - A repository inside the project is only a commit id for git: the files in it would be lost with the worktree.
-- A checked commit can be on the plan's branch while its task is not marked done, when Lodestone is killed in between.
-  Recovery (6-5) has to look at the branch.
+- A git that is killed leaves `index.lock` behind, and every later command there fails. Lodestone takes it away only in
+  its own worktrees, before it removes them.
 - `url.<x>.pushInsteadOf` does not change an address given as `pushurl`. Lodestone uses it only as a second guard.
 - A new worktree has only what is committed: no `node_modules` and no `.venv`. The verifier installs the first, and uses
   the Python of the person's own folder.
@@ -37,8 +37,7 @@ Surprises that cost time once. Add one when it happens; remove it when it is gon
   wrote in between; the busy timeout does not help. Every writing transaction in the store starts with
   `Store::begin_write`.
 - Tauri ends the process without dropping anything: work for the end belongs in `clean_up` (`RunEvent::Exit`).
-- If Lodestone itself is killed hard (`kill -9`, a crash), a run in progress is not stopped. Preventing that needs
-  `unsafe` or a helper process; phase 6 decides, together with recovery.
+- On Windows, a run goes on when Lodestone itself is killed hard. Elsewhere a watcher ends it (D34).
 - Linux: a test that writes a script and runs it can fail with "Text file busy", because a program started by another
   test at that moment inherits the open file. Write scripts with `write_program` (`lodestone-runner/tests/common`).
 - user-event does not submit a form on Enter when its button is outside the form, as in our dialogs. A real browser
