@@ -4,7 +4,7 @@
 //! again before each task starts, and changes only while [`Scheduler`] holds its lock. So a click
 //! on "Resume" can never fall between the last look and the end of the work.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -68,6 +68,8 @@ pub struct Scheduler {
 pub(crate) struct Desk {
     /// The projects that are worked on.
     projects: HashMap<Id, Session>,
+    /// The tasks whose sessions are ended because their files go back to a checkpoint.
+    going_back: HashSet<Id>,
     /// The app is closing: nothing starts any more.
     closing: bool,
 }
@@ -76,7 +78,27 @@ impl Desk {
     /// True while somebody works on the task, or is about to.
     pub(crate) fn works_on(&self, task: &Task) -> bool {
         let session = self.projects.get(&task.project_id);
-        task.status.is_active() || session.is_some_and(|s| s.tasks.contains_key(&task.id))
+        task.status.is_active()
+            || self.goes_back(&task.id)
+            || session.is_some_and(|s| s.tasks.contains_key(&task.id))
+    }
+
+    /// True while the session of a task is ended because its files go back to a checkpoint.
+    pub(crate) fn goes_back(&self, task_id: &str) -> bool {
+        self.going_back.contains(task_id)
+    }
+
+    /// Ends the work on a task for that. Nobody else decides about it until [`Desk::has_ended`].
+    pub(crate) fn end_to_go_back(&mut self, task_id: &str, why: &str) {
+        self.going_back.insert(task_id.to_owned());
+        if let Some(stop) = self.stop_of(task_id) {
+            stop.cancel(why.to_owned());
+        }
+    }
+
+    /// The work on the task has ended, or does not end.
+    pub(crate) fn has_ended(&mut self, task_id: &str) {
+        self.going_back.remove(task_id);
     }
 
     /// The way to reach the work on a task, while somebody works on it.
@@ -242,6 +264,7 @@ impl Scheduler {
             .set_task_feedback(task_id, words.as_deref())
             .await?;
         self.store.forget_messages(task_id).await?;
+        self.store.forget_return(task_id).await?;
         // Work that only waits for its review goes on there. With new words it is done again.
         let waits = task
             .status_reason
@@ -271,7 +294,7 @@ impl Scheduler {
             .await
     }
 
-    async fn wait_until(&self, limit: Duration, is_so: impl Fn(&Desk) -> bool) -> bool {
+    pub(crate) async fn wait_until(&self, limit: Duration, is_so: impl Fn(&Desk) -> bool) -> bool {
         let wait = async {
             while !is_so(&*self.desk.lock().await) {
                 tokio::time::sleep(LOOK_AGAIN).await;
@@ -361,7 +384,8 @@ impl Scheduler {
         let (mut tasks, milestones) = self.refresh(project_id).await?;
         let project = self.store.get_project(project_id).await?;
         if project.status == ProjectStatus::Running {
-            for task in tasks.iter_mut().filter(|t| goes_on_with_all(t)) {
+            let goes_on = |t: &&mut Task| goes_on_with_all(t) && !desk.goes_back(&t.id);
+            for task in tasks.iter_mut().filter(goes_on) {
                 *task = self.resume(task).await?;
             }
         }

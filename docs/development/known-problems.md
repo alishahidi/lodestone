@@ -43,6 +43,7 @@ Surprises that cost time once. Add one when it happens; remove it when it is gon
 
 - `git gc` does not look at the `refs/worktree/` names of other worktrees. What only they name is thrown away, unless the name has a
   reflog.
+- A copied index hides a change of the same size in the same second, unless the copy keeps the time of the original.
 
 ## Toolchain
 
@@ -84,3 +85,5 @@ Surprises that cost time once. Add one when it happens; remove it when it is gon
   `--store-dir ~/.local/share/pnpm/store`.
 - `/tmp` can have a quota that a Rust `target` folder fills ("Disk quota exceeded"). Set `CARGO_TARGET_DIR` to another disk there. After it
   moved, the tests of `lodestone-hook` need a new build: the path of the program is compiled in.
+- Claude Code does not notice after `--resume` that files changed on disk. An unknown line for `--resume-session-at` ends with exit code 1 and
+  names a new session that does not exist: never keep that name.

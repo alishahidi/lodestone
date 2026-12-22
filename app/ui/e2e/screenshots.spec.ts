@@ -195,6 +195,13 @@ for (const { suffix, theme, width, height } of looks) {
     await page.getByRole("dialog").getByRole("tab", { name: "History" }).click();
     await page.getByRole("heading", { name: /^Checkpoints/ }).scrollIntoViewIfNeeded();
     await shot(page, "DrawerHistory-checkpoints");
+    await page.getByRole("button", { name: /^Roll back to here: Start of attempt 2/ }).click();
+    await shot(page, "Drawer-go-back");
+    await open(page, "/w/ws0001/live");
+    await page.getByRole("button", { name: "Checkpoints of BIL-32" }).click();
+    await page.getByRole("button", { name: "Roll back files to here" }).click();
+    await expect(page.getByText("Its files are back at a checkpoint.")).toBeVisible();
+    await shot(page, "Live-went-back");
   });
 
   test(`a session asks${suffix}`, async ({ page }) => {

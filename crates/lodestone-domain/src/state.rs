@@ -29,9 +29,10 @@ impl TaskStatus {
             InProgress => &[Verifying, Failed, NeedsHuman, Ready, Paused],
             Paused => &[Ready, NeedsHuman, Skipped, Done],
             Verifying => &[Done, Failed, NeedsHuman, Ready],
-            Failed => &[Ready, NeedsHuman, Skipped, Todo, Done],
+            // Paused: its files went back to a checkpoint, and it can go on from there.
+            Failed => &[Ready, NeedsHuman, Skipped, Todo, Done, Paused],
             Blocked => &[Todo, Ready, Skipped],
-            NeedsHuman => &[Ready, Todo, Skipped, Done],
+            NeedsHuman => &[Ready, Todo, Skipped, Done, Paused],
             Skipped => &[Todo],
             // Revert of the task commit.
             Done => &[Todo],
@@ -158,6 +159,15 @@ mod tests {
             assert!(TaskStatus::Paused.can_transition_to(to));
         }
         assert!(!TaskStatus::Paused.can_transition_to(TaskStatus::InProgress));
+    }
+
+    #[test]
+    fn a_task_that_went_back_to_a_checkpoint_can_be_paused() {
+        use TaskStatus::*;
+        assert!(NeedsHuman.can_transition_to(Paused) && Failed.can_transition_to(Paused));
+        for never in [Todo, Ready, Verifying, Done, Skipped, Blocked] {
+            assert!(!never.can_transition_to(Paused), "{never}");
+        }
     }
 
     #[test]

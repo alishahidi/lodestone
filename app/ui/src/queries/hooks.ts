@@ -1,8 +1,8 @@
-import { useMutation, useMutationState, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useMutationState, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { homeDir } from "@tauri-apps/api/path";
 import { useEffect } from "react";
 import { toast } from "sonner";
-import { commands, type Board, type BudgetRules, type BudgetScope, type CreateProjectInput, type LogPage, type DocumentKind, type JobSize, type PlanDraft, type Project, type ProjectSettings, type ProjectSummary, type Task, type Theme } from "@/bindings";
+import { commands, type Board, type BudgetRules, type BudgetScope, type CreateProjectInput, type LogPage, type DocumentKind, type GoBack, type JobSize, type PlanDraft, type Project, type ProjectSettings, type ProjectSummary, type Task, type Theme } from "@/bindings";
 import { errorMessage, isAppError } from "@/lib/errors";
 import { isActive } from "@/lib/tasks";
 import { editKey, listenForProgress, usePlanning } from "@/stores/planning";
@@ -743,6 +743,53 @@ export function useCheckpoints(taskId: string, live: boolean) {
     refetchInterval: live ? 3000 : false,
   });
 }
+
+/** Where a task goes back to, and how it goes on from there. */
+interface GoBackTo {
+  checkpointId: string;
+  how: GoBack;
+  /** The edited description, for a retry. */
+  prompt?: string;
+}
+
+const wentBack: Record<GoBack, (key: string) => string> = {
+  files: (key) => `The files of ${key} went back. Resume it to go on.`,
+  fork: (key) => `A new attempt of ${key} starts`,
+  retry: (key) => `${key} starts again with your prompt`,
+};
+
+/** Puts the files of a task back to a checkpoint. A fork and a retry go on at once, so they start the project too. */
+export function useGoBack({ id, key, project_id }: Task) {
+  const qc = useQueryClient();
+  const mutationKey = qk.goBack(id);
+  const { mutate, error } = useMutation({
+    mutationKey,
+    mutationFn: ({ checkpointId, how, prompt }: GoBackTo) => commands.taskGoBack(id, checkpointId, how, prompt ?? null),
+    onSuccess: async (_task, { how }) => {
+      if (how !== "files") {
+        try {
+          await commands.projectStart(project_id);
+        } catch (error) {
+          // The files are back all the same, so it must not look as if nothing happened.
+          toast.error(`${key} is ready, but its project did not start`, { description: errorMessage(error) });
+          return;
+        }
+      }
+      toast.success(wentBack[how](key));
+    },
+    onSettled: () => refreshWork(qc, project_id),
+  });
+  return {
+    error,
+    /** Does nothing while another one is on its way, also one that another screen started. */
+    goBack: (to: GoBackTo, onSuccess: () => void) => {
+      if (qc.isMutating({ mutationKey }) === 0) mutate(to, { onSuccess });
+    },
+  };
+}
+
+/** Whether a task goes back to a checkpoint now. */
+export const useGoesBack = (taskId: string) => useIsMutating({ mutationKey: qk.goBack(taskId) }) > 0;
 
 /** What the session of a run was told. It never changes. */
 export function useRunPacket(taskId: string, runId: string) {

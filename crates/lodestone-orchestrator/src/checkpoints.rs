@@ -12,6 +12,7 @@ use lodestone_store::{now_ms, NewCheckpoint, Store, StoreError};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 
 use crate::decide::{open_folder, work_in_folder};
+use crate::goback::Resume;
 use crate::run::{waits_for_review, TaskError};
 use crate::steer::is_resumed;
 
@@ -30,8 +31,9 @@ pub async fn checkpoints_of(
     task: &Task,
 ) -> Result<Vec<Checkpoint>, TaskError> {
     let project = store.get_project(&task.project_id).await?;
-    let goes_on = task.status == TaskStatus::Ready && (is_resumed(task) || waits_for_review(task));
-    let tree = if goes_on {
+    let back = store.get_return(&task.id).await?.is_some();
+    let goes_on = back || is_resumed(task) || waits_for_review(task);
+    let tree = if goes_on && task.status == TaskStatus::Ready {
         open_folder(vcs, data_dir, &project, task).await?
     } else {
         work_in_folder(vcs, data_dir, &project, task).await?
@@ -157,14 +159,14 @@ pub(crate) struct Keeper<'a, V> {
 }
 
 impl<'a, V: Vcs> Keeper<'a, V> {
-    /// Takes the files as they are before a session begins. One that only goes on (`resumed`) gets a
-    /// checkpoint for that when somebody changed the files since the last one.
+    /// Takes the files as they are before a session begins. When the last one goes on, that gets a
+    /// checkpoint only when the files are not those of the newest one any more.
     pub(crate) async fn begin(
         store: &'a Store,
         vcs: &'a V,
         tree: &'a Worktree,
         task: &'a Task,
-        resumed: bool,
+        resume: Option<&Resume>,
     ) -> Self {
         let mut keeper = Self {
             store,
@@ -175,20 +177,25 @@ impl<'a, V: Vcs> Keeper<'a, V> {
             message: None,
             start: None,
         };
-        if let Err(e) = keeper.look_at_start(resumed).await {
+        if let Err(e) = keeper.look_at_start(resume).await {
             keeper.warn(&e);
         }
         keeper
     }
 
-    async fn look_at_start(&mut self, resumed: bool) -> Result<(), Missing> {
+    async fn look_at_start(&mut self, resume: Option<&Resume>) -> Result<(), Missing> {
         if let Some(newest) = self.store.list_checkpoints(&self.task.id).await?.pop() {
             self.last = Some(newest.commit_sha);
-            self.message = newest.message.filter(|_| resumed);
+            self.message = newest.message;
+        }
+        let copied = resume.and_then(|r| r.from.as_ref());
+        if resume.is_none() || copied.is_some() {
+            // The lines of a copy have the same names as before.
+            self.message = copied.map(|place| place.message.clone());
         }
         let at = now_ms();
         let taken = self.files().await?;
-        if !resumed || self.last.is_none() || !taken.files.is_empty() {
+        if resume.is_none() || copied.is_some() || self.last.is_none() || !taken.files.is_empty() {
             self.last = Some(taken.commit.clone());
             self.start = Some((taken, at));
         }

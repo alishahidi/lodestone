@@ -8,8 +8,8 @@ import { renderWithProviders } from "@/test/render";
 import { useTaskRuns } from "@/stores/tasks";
 import { LiveScreen } from "./LiveScreen";
 
-const mocks = vi.hoisted(() => ({ workNow: vi.fn(), runLog: vi.fn(), taskCheckpoints: vi.fn(), permissionAnswer: vi.fn(), taskMessage: vi.fn(), taskPause: vi.fn(), taskResume: vi.fn(), taskCancel: vi.fn(), projectStart: vi.fn() }));
-vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
+const mocks = vi.hoisted(() => ({ workNow: vi.fn(), runLog: vi.fn(), taskCheckpoints: vi.fn(), taskGoBack: vi.fn(), permissionAnswer: vi.fn(), taskMessage: vi.fn(), taskPause: vi.fn(), taskResume: vi.fn(), taskCancel: vi.fn(), projectStart: vi.fn() }));
+vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 vi.mock("@/bindings", () => ({ commands: mocks, events: {} }));
 
 const going = { exit_status: "running" as const, ended_at: null };
@@ -49,16 +49,121 @@ describe("Live", () => {
     expect(button).toHaveAttribute("aria-expanded", "true");
     expect(button).toHaveFocus();
     expect(within(pane).queryByRole("log")).toBeNull();
-    const list = within(pane).getByRole("region", { name: "Checkpoints of BIL-1" });
-    expect(within(list).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-      expect.stringMatching(/^Start of attempt 2.*09:05$/),
-      expect.stringMatching(/^Rate\.java and 2 more/),
-    ]);
+    const list = within(pane).getByRole("radiogroup", { name: "Checkpoints of BIL-1" });
+    const [start, newest] = within(list).getAllByRole("radio");
+    expect(start).toHaveAccessibleName(/^Start of attempt 2.*09:05$/);
+    expect(newest).toHaveAccessibleName(/^Rate\.java and 2 more/);
+    expect(newest).toBeChecked();
     expect(within(list).getByTitle(/src\/Money\.java/)).toBeInTheDocument();
     // The other pane keeps its log.
     expect(screen.getAllByRole("log")).toHaveLength(1);
     await userEvent.click(button);
     expect(await within(pane).findByRole("log")).toBeInTheDocument();
+  });
+
+  /** The pane of BIL-1 with its checkpoints open. */
+  const opened = async (change: Partial<Task> = {}) => {
+    now(item(1, "billing-api", { description: "Round the rate.", ...change }));
+    mocks.taskCheckpoints.mockResolvedValue(kept);
+    mocks.projectStart.mockResolvedValue(aProject("billing-api", "w1", "billing-api", "running"));
+    mocks.taskGoBack.mockResolvedValue(aTask(1));
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "Checkpoints of BIL-1" }));
+    return screen.findByRole("article", { name: "BIL-1 live" });
+  };
+  const locked = { code: "storage", message: "The database is locked.", details: null };
+
+  it("rolls the files back to the chosen checkpoint, and says what that means first", async () => {
+    const pane = await opened();
+    await userEvent.click(await within(pane).findByRole("radio", { name: /^Start of attempt 2/ }));
+    expect(pane).toHaveTextContent("The files of 3 Feb, 09:05, when attempt 2 began. What is there now is kept as a checkpoint too.");
+    const button = within(pane).getByRole("button", { name: "Roll back files to here" });
+    expect(button).toHaveAccessibleDescription(/Pauses it.*still knows everything.*Its session ends at once, not after its step/);
+    await userEvent.click(button);
+    expect(mocks.taskGoBack).toHaveBeenCalledExactlyOnceWith("t1", "c1", "files", null);
+    expect(await within(pane).findByRole("log")).toBeInTheDocument();
+    expect(mocks.projectStart).not.toHaveBeenCalled();
+    expect(toast.success).toHaveBeenCalledWith("The files of BIL-1 went back. Resume it to go on.");
+    expect(within(pane).getByRole("button", { name: "Checkpoints of BIL-1" })).toHaveFocus();
+  });
+
+  it("forks from the newest checkpoint, and starts the project", async () => {
+    const pane = await opened();
+    const fork = await within(pane).findByRole("button", { name: "Fork a new attempt from here" });
+    expect(fork).toHaveAccessibleDescription(/Does not know what came later/);
+    await userEvent.click(fork);
+    expect(mocks.taskGoBack).toHaveBeenCalledExactlyOnceWith("t1", "c2", "fork", null);
+    await waitFor(() => expect(mocks.projectStart).toHaveBeenCalledWith("billing-api"));
+    // The session had said nothing yet when it began.
+    await userEvent.click(within(pane).getByRole("button", { name: "Checkpoints of BIL-1" }));
+    await userEvent.click(await within(pane).findByRole("radio", { name: /^Start of attempt 2/ }));
+    expect(within(pane).getByRole("button", { name: /^Fork/ })).toHaveAccessibleDescription(/with a new session/);
+  });
+
+  it("keeps the edited prompt after an error and after a look at the log", async () => {
+    const pane = await opened();
+    const box = await within(pane).findByRole("textbox", { name: "Or try again from here with an edited prompt" });
+    expect(box).toHaveValue("Round the rate.");
+    const retry = within(pane).getByRole("button", { name: "Retry with this prompt" });
+    await userEvent.clear(box);
+    expect(retry).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(retry);
+    expect(mocks.taskGoBack).not.toHaveBeenCalled();
+    await userEvent.type(box, "Round it half up.");
+    mocks.taskGoBack.mockRejectedValueOnce(locked);
+    await userEvent.click(retry);
+    expect(await within(pane).findByRole("alert")).toHaveTextContent("The database is locked.");
+    expect(box).toHaveValue("Round it half up.");
+    expect(retry).toHaveFocus();
+    const toggle = within(pane).getByRole("button", { name: "Checkpoints of BIL-1" });
+    await userEvent.click(toggle);
+    await userEvent.click(toggle);
+    expect(within(pane).getByRole("textbox", { name: /edited prompt/ })).toHaveValue("Round it half up.");
+    await userEvent.click(within(pane).getByRole("button", { name: "Retry with this prompt" }));
+    expect(mocks.taskGoBack).toHaveBeenLastCalledWith("t1", "c2", "retry", "Round it half up.");
+  });
+
+  it("does one thing at a time", async () => {
+    const pane = await opened({ description: "" });
+    expect(await within(pane).findByRole("textbox", { name: /edited prompt/ })).toHaveValue("Task 1");
+    let end = () => {};
+    mocks.taskGoBack.mockReturnValue(new Promise<Task>((resolve) => (end = () => resolve(aTask(1)))));
+    const files = within(pane).getByRole("button", { name: "Roll back files to here" });
+    // The second comes before the screen knows of the first.
+    files.click();
+    within(pane).getByRole("button", { name: "Fork a new attempt from here" }).click();
+    await waitFor(() => expect(files).toHaveAttribute("aria-disabled", "true"));
+    await userEvent.click(within(pane).getByRole("button", { name: "Retry with this prompt" }));
+    expect(mocks.taskGoBack).toHaveBeenCalledOnce();
+    end();
+    expect(await within(pane).findByRole("log")).toBeInTheDocument();
+  });
+
+  it("says so when the files are back and the project does not start", async () => {
+    const pane = await opened();
+    mocks.projectStart.mockRejectedValue(new Error("Claude Code was not found."));
+    await userEvent.click(await within(pane).findByRole("button", { name: "Fork a new attempt from here" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("BIL-1 is ready, but its project did not start", { description: "Claude Code was not found." }));
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("does not change what is chosen when the session goes on", async () => {
+    const pane = await opened();
+    expect(await within(pane).findByRole("radio", { name: /^Rate/ })).toBeChecked();
+    mocks.taskCheckpoints.mockResolvedValue([...kept, aCheckpoint("c3", { files: ["src/Later.java"] })]);
+    expect(await within(pane).findByRole("radio", { name: /^Later/ }, { timeout: 5000 })).not.toBeChecked();
+    expect(within(pane).getByRole("radio", { name: /^Rate/ })).toBeChecked();
+  }, 10_000);
+
+  it("keeps a message that is half written while the checkpoints are open", async () => {
+    now(item(1, "billing-api"));
+    mocks.taskCheckpoints.mockResolvedValue(kept);
+    show();
+    await userEvent.type(await screen.findByRole("textbox", { name: "Message to BIL-1" }), "Also the");
+    await userEvent.click(screen.getByRole("button", { name: "Checkpoints of BIL-1" }));
+    expect(screen.queryByRole("textbox", { name: "Message to BIL-1" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Checkpoints of BIL-1" }));
+    expect(screen.getByRole("textbox", { name: "Message to BIL-1" })).toHaveValue("Also the");
   });
 
   it("does not mark the checkpoints of another run on the tape", async () => {

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
-use lodestone_git::{Git, GitError, Merged, PlanBranch, Snapshot, Vcs, Worktree};
+use lodestone_git::{ChangeKind, Git, GitError, Merged, PlanBranch, Snapshot, Vcs, Worktree};
 
 /// A repository with one commit, and a worktree of a task beside it.
 struct Task {
@@ -411,6 +411,189 @@ async fn files_that_come_and_go_meanwhile_do_not_stop_it() {
     busy.join().unwrap();
     let failed: Vec<&GitError> = kept.iter().filter_map(|k| k.as_ref().err()).collect();
     assert!(failed.is_empty(), "{failed:?}");
+}
+
+/// Every file of a worktree with its content, whether it can be run and whether it is a link.
+#[cfg(unix)]
+fn all_in(folder: &Path) -> Vec<(PathBuf, Vec<u8>, (bool, bool))> {
+    let files = everything_in(folder).into_iter();
+    let files = files.filter(|(path, _)| !path.ends_with(".git"));
+    // Git keeps only whether a file can be run.
+    let mode = |path: &Path| {
+        use std::os::unix::fs::PermissionsExt;
+        let about = path.symlink_metadata().expect("it can be read");
+        (about.permissions().mode() & 0o100 != 0, about.is_symlink())
+    };
+    files
+        .map(|(p, content)| (p.clone(), content, mode(&p)))
+        .collect()
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn going_back_and_forward_again_restores_every_byte() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let task = Task::with(|root| {
+        write(root, "invoice.py", "def total(xs):\n    return sum(xs)\n");
+        write(root, "old/deep/a.py", "a\n");
+        write(root, "notes", "a file\n");
+        write(root, ".gitignore", "*.log\n");
+    })
+    .await;
+    let path = &task.tree.path;
+    task.write("here before.log", "ignored\n");
+    task.write("invoice.py", "one\r\n");
+    task.write("src/a.py", "a\n");
+    task.write(".env", "PLACE=here\n");
+    let one = task.keep(None).await;
+    let first = all_in(path);
+
+    std::fs::remove_dir_all(path.join("old")).unwrap();
+    task.write("old", "now a file\n");
+    std::fs::remove_file(path.join("notes")).unwrap();
+    task.write("notes/a\nb.md", "now a folder\n");
+    std::fs::write(path.join("invoice.py"), [0, 159, 146, 150]).unwrap();
+    let executable = std::fs::Permissions::from_mode(0o755);
+    std::fs::set_permissions(path.join("src/a.py"), executable).unwrap();
+    symlink("src/a.py", path.join("link")).unwrap();
+    // This was kept before, so it is not lost when it is ignored now.
+    task.write(".gitignore", "*.log\n.env\n");
+    task.write(".env", "PLACE=there\n");
+    // This is ignored from its beginning, so no snapshot has it.
+    task.write(".gitignore", "*.log\n.env\n/build 1\n");
+    task.write("build 1/out", "built\n");
+    let two = task.keep(Some(&one)).await;
+    assert!(two.files.contains(&".env".to_owned()), "{two:?}");
+    let second = all_in(path);
+
+    for _ in 0..2 {
+        let back = Git
+            .go_to(&task.tree, &two.commit, &one.commit)
+            .await
+            .unwrap();
+        assert_eq!(back, task.tree);
+        assert_eq!(all_in(path), first);
+        let same = task.keep(Some(&one)).await;
+        assert_eq!(
+            same.commit, one.commit,
+            "the files are those of the snapshot"
+        );
+        Git.go_to(&task.tree, &one.commit, &two.commit)
+            .await
+            .unwrap();
+        assert_eq!(all_in(path), second);
+    }
+    // What is ignored is still not in the task's commit.
+    let changes = Git.collect(&task.tree).await.unwrap();
+    assert!(changes.iter().all(|c| c.path != ".env"), "{changes:?}");
+    assert!(changes.iter().any(|c| c.path == "link"));
+}
+
+#[tokio::test]
+async fn going_back_leaves_the_persons_folder_and_branches_alone() {
+    let task = Task::new().await;
+    write(&task.root, "invoice.py", "mine\n");
+    task.write("invoice.py", "one\n");
+    let one = task.keep(None).await;
+    // The session did what it must not do: a branch of its own, a commit, and it left a lock.
+    task.git(&["checkout", "--quiet", "-b", "feature"]);
+    task.git(&["add", "."]);
+    task.git(&["commit", "--quiet", "-m", "Mine"]);
+    task.write("invoice.py", "two\n");
+    let lock = task.git(&["rev-parse", "--git-path", "index.lock"]);
+    std::fs::write(&lock, "").unwrap();
+    let look = || {
+        let refs = run(&task.root, &["for-each-ref"]);
+        (everything_in(&task.root), refs)
+    };
+    let before = look();
+    Git.go_to(&task.tree, &one.commit, &one.commit)
+        .await
+        .unwrap();
+    assert_eq!(look(), before);
+    let text = std::fs::read_to_string(task.tree.path.join("invoice.py"));
+    assert_eq!(text.unwrap(), "one\n");
+    assert_eq!(task.git(&["rev-parse", "HEAD"]), task.tree.base);
+    Git.collect(&task.tree).await.unwrap();
+    let commit = Git.commit(&task.tree, "Change it").await.unwrap();
+    let parent = task.git(&["rev-parse", &format!("{commit}^")]);
+    assert_eq!(parent, task.tree.base);
+}
+
+#[tokio::test]
+async fn a_snapshot_comes_back_with_the_base_it_had() {
+    let mut task = Task::new().await;
+    let old = task.tree.clone();
+    task.write("invoice.py", "one\n");
+    let one = task.keep(None).await;
+    Git.collect(&task.tree).await.unwrap();
+    Git.commit(&task.tree, "Change it").await.unwrap();
+    let other = task.root.with_file_name("other");
+    let other = Git.add_worktree(&task.root, &other, &old.base).await;
+    let other = other.unwrap();
+    write(&other.path, "notes.md", "notes\n");
+    Git.collect(&other).await.unwrap();
+    Git.commit(&other, "Write notes").await.unwrap();
+    Git.merge(&task.root, &other, &branch()).await.unwrap();
+    let moved = Git.merge(&task.root, &task.tree, &branch()).await.unwrap();
+    let Merged::Moved(moved) = moved else {
+        panic!("it moved on: {moved:?}");
+    };
+    assert!(task.tree.path.join("notes.md").exists());
+    task.tree = moved;
+
+    let back = Git
+        .go_to(&task.tree, &one.commit, &one.commit)
+        .await
+        .unwrap();
+    assert_eq!(back, old);
+    assert!(!back.path.join("notes.md").exists());
+    let opened = Git.open_worktree(&task.root, &back.path).await.unwrap();
+    assert_eq!(opened, Some(old));
+    // Its commit still comes on top of the other one.
+    let changes = Git.collect(&back).await.unwrap();
+    let paths: Vec<_> = changes.iter().map(|c| c.path.as_str()).collect();
+    assert_eq!(
+        paths,
+        ["invoice.py"],
+        "not that it deletes the other's file"
+    );
+    Git.commit(&back, "Change it").await.unwrap();
+    let again = Git.merge(&task.root, &back, &branch()).await.unwrap();
+    assert!(matches!(again, Merged::Moved(_)), "{again:?}");
+}
+
+#[tokio::test]
+async fn what_is_not_kept_any_more_changes_nothing() {
+    let task = Task::new().await;
+    task.write("invoice.py", "one\n");
+    let gone = "1234567890123456789012345678901234567890";
+    assert!(Git.go_to(&task.tree, gone, gone).await.is_err());
+    let text = std::fs::read_to_string(task.tree.path.join("invoice.py"));
+    assert_eq!(text.unwrap(), "one\n");
+}
+
+#[tokio::test]
+async fn two_snapshots_are_compared_file_by_file() {
+    let task = Task::new().await;
+    task.write("a.py", "a\n");
+    let one = task.keep(None).await;
+    std::fs::remove_file(task.tree.path.join("a.py")).unwrap();
+    task.write("b.py", "b\n");
+    task.write("invoice.py", "two\n");
+    let two = task.keep(Some(&one)).await;
+    let changes = Git.compare(&task.tree, &one.commit, &two.commit).await;
+    let told: Vec<_> = changes
+        .unwrap()
+        .into_iter()
+        .map(|c| (c.path, c.kind))
+        .collect();
+    let expected = [
+        ("a.py".to_owned(), ChangeKind::Deleted),
+        ("b.py".to_owned(), ChangeKind::Added),
+        ("invoice.py".to_owned(), ChangeKind::Modified),
+    ];
+    assert_eq!(told, expected);
 }
 
 /// How long a snapshot takes in a large project. Run it with `--ignored --nocapture --release`.

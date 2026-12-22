@@ -599,3 +599,19 @@ The owner decided on 22 December 2026:
   session is always kept, also when it was cancelled in the middle of a tool.
 - **Each knows the line of the session it belongs to,** so a session can go on from exactly there (10-7).
 - What git ignores, installed packages and repositories inside the project are not in a checkpoint.
+
+## D54. Going back to a checkpoint (phase 10-7)
+Tried first with the real Claude Code 2.1.356, in temporary projects.
+- **A session does not notice that its files changed.** After `--resume` it edits from memory, and a `Write` brings undone work back. When
+  it is told which files are older than it remembers, it reads them again and goes on well (3 of 3 tries). So Lodestone names them.
+- **`--resume-session-at <uuid>` with `--fork-session` makes a copy that ends at a line.** The line is the `user` line with the result of the
+  tool, of the session itself and not of a subagent. The option is hidden in Claude Code's help and can go away: then a new session
+  starts on the same files. The same happens when Claude Code does not know the line or the session any more.
+- **Three ways.** "Roll back files" pauses the task, and its session goes on when the user says so. "Fork" starts a copy that does not know
+  what came later. "Retry" starts a new session, and the edited prompt becomes the task's description. The last two count attempts from 0.
+- **Nothing is lost.** A running session is ended at once, and the files as they are then become a checkpoint too. When git does not have
+  a checkpoint's files any more, nothing on disk changes.
+- **It is written down before a file changes,** so that Lodestone finishes it after it was closed in the middle. It counts as pending until
+  the next session uses its first tool. Until then an error or a restart keeps the folder.
+- Files that are ignored in one state and not in the other are kept and come back on the way forward.
+- A task that failed or needs a person can go back too. One that is done cannot: "Revert" does that.

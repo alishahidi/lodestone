@@ -127,6 +127,18 @@ string_enum! {
 }
 
 string_enum! {
+    /// How a task goes on after its files went back to a checkpoint.
+    pub enum GoBack {
+        /// Paused: the same session can go on, and is told that its files are older than it thinks.
+        Files => "files",
+        /// With a copy of the session that ends at the checkpoint.
+        Fork => "fork",
+        /// With a new session.
+        Retry => "retry",
+    }
+}
+
+string_enum! {
     /// Status of a task. See [`crate::task_state`] for the allowed transitions.
     pub enum TaskStatus {
         /// Waiting on dependencies or not yet considered.

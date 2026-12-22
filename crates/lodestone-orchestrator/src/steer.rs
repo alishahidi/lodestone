@@ -44,6 +44,13 @@ pub(crate) fn why_cancelled(task: &Task) -> Option<&str> {
     reason.strip_prefix(CANCELLED)?.strip_prefix(": ")
 }
 
+fn goes_back(task: &Task) -> TaskError {
+    TaskError::NotReady(format!(
+        "{} goes back to a checkpoint, and its session is ended for that.",
+        task.key
+    ))
+}
+
 impl Scheduler {
     /// Pauses every project that runs, and each task after its step. Gives how many projects.
     pub async fn pause_all(&self) -> Result<usize, StoreError> {
@@ -75,6 +82,9 @@ impl Scheduler {
         }
         let desk = self.desk.lock().await;
         let task = self.store.get_task(task_id).await?;
+        if desk.goes_back(task_id) {
+            return Err(goes_back(&task));
+        }
         let reason = cancelled(why);
         if let Some(stop) = desk.stop_of(task_id) {
             stop.cancel(reason);
@@ -120,6 +130,9 @@ impl Scheduler {
     pub async fn resume_task(&self, task_id: &str) -> Result<Task, TaskError> {
         let desk = self.desk.lock().await;
         let task = self.store.get_task(task_id).await?;
+        if desk.goes_back(task_id) {
+            return Err(goes_back(&task));
+        }
         if task.status != TaskStatus::Paused {
             let why = format!("{} is not paused: it is {}.", task.key, task.status);
             return Err(TaskError::NotReady(why));

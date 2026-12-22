@@ -20,8 +20,9 @@ use lodestone_planner::documents::DocumentError;
 use lodestone_planner::recorded::run_recorded;
 use lodestone_planner::run::{numbered, task_text, Planner, PlanningError, PlanningEvent};
 use lodestone_planner::templates::{LoadedTemplate, Template, TemplateError};
+use lodestone_runner::stream::StreamEvent;
 use lodestone_runner::{AgentRunner, Message, RunOutcome, RunSpec};
-use lodestone_store::{event_kinds, NewRun, Store, StoreError};
+use lodestone_store::{event_kinds, NewRun, Store, StoreError, TaskReturn};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, watch, Mutex};
 
@@ -29,6 +30,7 @@ use crate::checkpoints::Keeper;
 use crate::commands::{environment, COMMAND_LIMIT};
 use crate::context::{dependencies, documents, Asking, Mapper};
 use crate::drift::Watch;
+use crate::goback::{cannot_go_on_there, files_back, opening, Opening, Resume};
 use crate::guard::Programs;
 use crate::steer::{is_resumed, PAUSED_WITH_ALL, RESUMED};
 use crate::stop::Stop;
@@ -36,9 +38,6 @@ use crate::verify::{verify, Before, Unverified, Work};
 
 /// Most characters of a summary that are kept.
 const MAX_SUMMARY: usize = 1_000;
-/// What a session is told that goes on. Messages of the user come after it.
-const GO_ON: &str = "Go on with the task where you stopped, and finish it as you were told at the \
-    beginning. When the user says something more, that counts too. End with the summary of the whole task.";
 /// How often a session may have missed a message and goes on for it.
 const MAX_ROUNDS: u32 = 5;
 /// Most ignored files that a check names.
@@ -147,6 +146,8 @@ enum From {
     Nothing,
     /// With this session of Claude Code, which was paused.
     Session(String),
+    /// Where its files went back to.
+    Back(Box<TaskReturn>),
     /// With the check of what this run did, and its summary.
     Work(Box<Run>, String),
 }
@@ -240,7 +241,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             // Only this task used too much. The others can go on.
             let (to, reason) = match kept.map(|k| k.from) {
                 Some(From::Work(..)) => (TaskStatus::NeedsHuman, not_reviewed(&why)),
-                Some(From::Session(_)) => (TaskStatus::Paused, why.to_string()),
+                Some(From::Session(_) | From::Back(_)) => (TaskStatus::Paused, why.to_string()),
                 _ => (TaskStatus::NeedsHuman, why.to_string()),
             };
             return Ok(self.set(task_id, to, Some(&reason)).await?);
@@ -263,6 +264,8 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
                 // Nobody touched the work before its first check ended.
                 if waited && self.store().get_task(task_id).await?.attempts == 0 {
                     reason = format!("{NOT_REVIEWED}. {reason}");
+                } else if self.store().get_return(task_id).await?.is_some() {
+                    // No session began there yet, so one still can.
                 } else if resumed && self.paused_session(task_id).await?.is_some() {
                     // Its session did not go on yet, so it still can.
                     reason = format!("{RESUMED}. {reason}");
@@ -312,8 +315,24 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         Ok(paused.and_then(|r| r.session_id))
     }
 
-    /// The work of an earlier try that goes on: only its review is missing, or it was paused.
+    /// The work of an earlier try that goes on: only its review is missing, it was paused, or its files
+    /// went back to a checkpoint.
     async fn kept(&self, project: &Project, task: &Task) -> Result<Option<Kept>, TaskError> {
+        let ready = task.status == TaskStatus::Ready;
+        if let Some(back) = self.store().get_return(&task.id).await?.filter(|_| ready) {
+            let folder = worktree_of(self.planner.data_dir(), project, task);
+            let root = Path::new(&project.root_path);
+            let tree = self.vcs.open_worktree(root, &folder).await?;
+            let Some(mut tree) = tree else {
+                return Ok(None);
+            };
+            if !back.put_back {
+                tree = files_back(self.store(), &self.vcs, &tree, &back, &back.known_sha).await?;
+                self.store().files_are_back(&task.id).await?;
+            }
+            let from = From::Back(Box::new(back));
+            return Ok(Some(Kept { tree, from }));
+        }
         let session = if is_resumed(task) {
             self.paused_session(&task.id).await?
         } else {
@@ -591,13 +610,18 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         let number = job.task.attempts + 1;
         let worked = match from {
             From::Work(run, summary) => Ok((*run, summary)),
-            From::Nothing | From::Session(_) => {
-                on_event(TaskEvent::Step(TaskStep::Working, number));
-                let (told, resume) = match from {
-                    From::Session(session) => (packet(GO_ON.to_owned(), &[]), Some(session)),
-                    _ => (told, None),
-                };
-                self.work(job, tree, told, resume, &mut *on_event).await
+            From::Nothing => {
+                self.work(job, tree, Opening::new(told), &mut *on_event)
+                    .await
+            }
+            From::Session(session) => {
+                let opening = Opening::going_on(session);
+                self.work(job, tree, opening, &mut *on_event).await
+            }
+            From::Back(back) => {
+                let (store, vcs) = (self.store(), &self.vcs);
+                let opening = opening(store, vcs, tree, &back, &job.prompt, &job.pieces);
+                self.work(job, tree, opening.await?, &mut *on_event).await
             }
         };
         let (run, summary) = match worked {
@@ -645,53 +669,88 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         Ok(said.and_then(|e| e.payload["what"].as_str().map(str::to_owned)))
     }
 
-    /// Works on the task until its session is done and has read everything that the user said. With
-    /// `resume` an earlier session goes on.
+    /// Works on the task until its session is done and has read everything that the user said.
     async fn work(
         &self,
         job: &Job<'_>,
         tree: &Worktree,
-        mut told: Packet,
-        mut resume: Option<String>,
+        mut opening: Opening,
         on_event: &mut (impl FnMut(TaskEvent) + Send),
     ) -> Result<(Run, String), TaskError> {
+        on_event(TaskEvent::Step(TaskStep::Working, job.task.attempts + 1));
         job.stop.check_pause()?;
         for _ in 0..MAX_ROUNDS {
-            let session = self.session(job, tree, told.clone(), resume.take(), &mut *on_event);
-            let (run, outcome) = session.await?;
+            let session = self.session(job, tree, &opening, &mut *on_event).await;
+            let otherwise = opening.otherwise.take();
+            let (run, outcome) = match (session, otherwise) {
+                // When it had begun, this is something else.
+                (Err(e), Some(told))
+                    if cannot_go_on_there(&e) && self.waits_to_begin(job).await? =>
+                {
+                    tracing::warn!(task = job.task.key, error = %e, "a new session goes on instead");
+                    self.forget_beginning(&job.task.id).await?;
+                    opening = Opening::new(told);
+                    continue;
+                }
+                (session, _) => session?,
+            };
             let messages = self.store().list_messages(&job.task.id).await?;
             let missed = messages.iter().any(|m| m.heard_at.is_none());
-            resume = outcome.session_id.filter(|_| missed);
-            if resume.is_none() {
+            let Some(session) = outcome.session_id.filter(|_| missed) else {
                 let said = outcome.result_text.unwrap_or_default();
                 return Ok((run, start_of(said.trim(), MAX_SUMMARY)));
-            }
-            told = packet(GO_ON.to_owned(), &[]);
+            };
+            opening = Opening::going_on(session);
         }
         Err(TaskError::Broken)
     }
 
-    /// One session of Claude Code for the task. With `resume` an earlier one goes on.
+    /// True while no session has gone on yet from where the files of the task went back to.
+    async fn waits_to_begin(&self, job: &Job<'_>) -> Result<bool, StoreError> {
+        Ok(self.store().get_return(&job.task.id).await?.is_some())
+    }
+
+    /// Forgets how the newest session of a task began: it did not. Its run stays, with the reason.
+    async fn forget_beginning(&self, task_id: &str) -> Result<(), StoreError> {
+        let runs = self.store().list_task_runs(task_id).await?;
+        if let Some(run) = runs.iter().find(|r| r.kind == RunKind::Execute) {
+            self.store().forget_run_session(&run.id).await?;
+        }
+        Ok(())
+    }
+
+    /// Gives a session what it needs to go on with an earlier one.
+    async fn go_on_with(
+        &self,
+        spec: &mut RunSpec,
+        task_id: &str,
+        resume: &Resume,
+    ) -> Result<(), StoreError> {
+        let runs = self.store().list_task_runs(task_id).await?;
+        let own = runs
+            .iter()
+            .filter(|r| r.session_id.as_ref() == Some(&resume.session));
+        spec.cost_before = own.map(|r| r.usage.cost_usd).sum();
+        spec.resume = Some(resume.session.clone());
+        spec.resume_at = resume.from.as_ref().map(|place| place.message.clone());
+        spec.fork = resume.from.is_some();
+        Ok(())
+    }
+
+    /// One session of Claude Code for the task.
     async fn session(
         &self,
         job: &Job<'_>,
         tree: &Worktree,
-        told: Packet,
-        resume: Option<String>,
+        opening: &Opening,
         on_event: &mut (impl FnMut(TaskEvent) + Send),
     ) -> Result<(Run, RunOutcome), TaskError> {
-        let resumed = resume.is_some();
-        // A new session knows nothing yet, so it is told everything that was said.
+        let (told, resume) = (opening.told.clone(), opening.resume.as_ref());
         let mut messages = self.store().list_messages(&job.task.id).await?;
-        messages.retain(|m| resume.is_none() || m.heard_at.is_none());
+        messages.retain(|m| !resume.is_some_and(|r| r.knows(m)));
         let mut spec = work_spec(job.project, &job.task, &tree.path, told.prompt.clone());
-        if let Some(session) = resume {
-            let runs = self.store().list_task_runs(&job.task.id).await?;
-            let own = runs
-                .iter()
-                .filter(|r| r.session_id.as_ref() == Some(&session));
-            spec.cost_before = own.map(|r| r.usage.cost_usd).sum();
-            spec.resume = Some(session);
+        if let Some(resume) = resume {
+            self.go_on_with(&mut spec, &job.task.id, resume).await?;
         }
         spec.env = job.before.env.clone();
         let log = self.planner.new_log_path();
@@ -711,13 +770,15 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             log_path: spec.log_path.as_ref().map(|p| p.display().to_string()),
             packet: Some(told),
         };
-        let keeper = Keeper::begin(self.store(), &self.vcs, tree, &job.task, resumed).await;
+        let keeper = Keeper::begin(self.store(), &self.vcs, tree, &job.task, resume).await;
         let (mut listener, steps) = keeper.listen();
         let keep = keeper.keep(steps, new_run.log_path.clone().unwrap_or_default());
         let (session, canceller) = watch::channel(None);
         let (end, ended) = watch::channel(false);
         let (tell, heard) = mpsc::unbounded_channel();
         let (read, mut reads) = mpsc::unbounded_channel();
+        let begins = read.clone();
+        let mut begun = false;
         let pass_on = move |event| {
             if let PlanningEvent::Started {
                 steering: Some(steering),
@@ -733,11 +794,16 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             match event {
                 PlanningEvent::Heard(message) => {
                     // Its end is waited for as long as the run goes on.
-                    let _ = read.send(message);
+                    let _ = read.send(Noted::Heard(message));
                     return;
                 }
                 PlanningEvent::Step(step) => {
                     listener.hear(&step);
+                    // Words are no proof: a missing connection is told in some too.
+                    if !begun && matches!(step, StreamEvent::ToolUse { .. }) {
+                        begun = true;
+                        let _ = begins.send(Noted::Begun);
+                    }
                     // Nobody listens when the session is not watched.
                     let _ = tell.send(step);
                     return;
@@ -759,9 +825,13 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             worked
         };
         let note = async {
-            while let Some(message) = reads.recv().await {
-                if let Err(e) = self.store().message_heard(&message).await {
-                    tracing::warn!(error = %e, "it was not kept that a message was read");
+            while let Some(noted) = reads.recv().await {
+                let kept = match &noted {
+                    Noted::Heard(message) => self.store().message_heard(message).await,
+                    Noted::Begun => self.store().forget_return(&job.task.id).await,
+                };
+                if let Err(e) = kept {
+                    tracing::warn!(?noted, error = %e, "it was not kept what a session did");
                 }
             }
         };
@@ -784,6 +854,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         self.store()
             .finish_run(&run.id, RunExitStatus::Success, None)
             .await?;
+        self.store().forget_return(&job.task.id).await?;
         Ok((run, outcome))
     }
 
@@ -887,6 +958,15 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             "The plan's branch changed each time the work was checked.".into(),
         ))
     }
+}
+
+/// What is kept about a session while it goes on.
+#[derive(Debug)]
+enum Noted {
+    /// It has read this message of the user.
+    Heard(String),
+    /// It works, so the task has gone on.
+    Begun,
 }
 
 /// What the next attempt is told, with what was wrong with the last one.

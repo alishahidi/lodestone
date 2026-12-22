@@ -188,7 +188,8 @@ pub trait Vcs: Send + Sync {
 
     /// Keeps the files that are in the worktree now, also while somebody works in there. Only the
     /// worktree knows the commit, and it is forgotten with it. Ignored files, installed packages and
-    /// repositories inside are not in it.
+    /// repositories inside are not in it. But a file that was in `before` stays in it when it is
+    /// ignored later, so that nothing is lost on the way back.
     ///
     /// `before` is the snapshot to compare with; without it, or when git does not have it any more,
     /// that is the base. When nothing changed since, `before` itself is given, without files.
@@ -197,6 +198,25 @@ pub trait Vcs: Send + Sync {
         tree: &Worktree,
         before: Option<&str>,
     ) -> impl Future<Output = Result<Snapshot, GitError>> + Send;
+
+    /// Puts the files of the worktree back to one of its snapshots, and gives the worktree with the
+    /// base that this one was compared with. Nobody may work in there. What is ignored then stays as
+    /// it is. What was ignored only until now is taken away, and comes back on the way to the snapshot
+    /// `from`, which has the files as they are now. When it was interrupted, it can be done again.
+    fn go_to(
+        &self,
+        tree: &Worktree,
+        from: &str,
+        snapshot: &str,
+    ) -> impl Future<Output = Result<Worktree, GitError>> + Send;
+
+    /// How the files of the commit `to` differ from those of the commit `from`.
+    fn compare(
+        &self,
+        tree: &Worktree,
+        from: &str,
+        to: &str,
+    ) -> impl Future<Output = Result<Vec<Change>, GitError>> + Send;
 
     /// What a commit changed, as a patch.
     fn show(

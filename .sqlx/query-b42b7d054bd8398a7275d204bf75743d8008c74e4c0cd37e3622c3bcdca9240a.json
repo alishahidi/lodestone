@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT checkpoint_id, how, known_sha, put_back AS \"put_back: bool\"\n               FROM task_returns WHERE task_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "checkpoint_id",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "how",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "known_sha",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "put_back: bool",
+        "ordinal": 3,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "b42b7d054bd8398a7275d204bf75743d8008c74e4c0cd37e3622c3bcdca9240a"
+}

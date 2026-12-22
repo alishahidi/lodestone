@@ -134,9 +134,19 @@ pub(crate) async fn git_with<S: AsRef<OsStr>>(
     args: &[S],
     env: &[(&str, &OsStr)],
 ) -> Result<Output, GitError> {
+    git_told(folder, args, "", env).await
+}
+
+/// Like [`git_with`], for a command that reads `input`.
+pub(crate) async fn git_told<S: AsRef<OsStr>>(
+    folder: &Path,
+    args: &[S],
+    input: &str,
+    env: &[(&str, &OsStr)],
+) -> Result<Output, GitError> {
     let above = folder.parent().unwrap_or(folder).as_os_str();
     let env = [env, &[("GIT_CEILING_DIRECTORIES", above)]].concat();
-    let output = run(folder, args, "", &env).await?;
+    let output = run(folder, args, input, &env).await?;
     if output.ok {
         return Ok(output);
     }

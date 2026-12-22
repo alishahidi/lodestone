@@ -159,7 +159,9 @@ Screens of phase 5:
   - **Checkpoints** stand in the history, below the attempts. The heading says "in this attempt" only when they are all of one. "Edit", "Revert commit", and "Stage" and "Revert" for one
     file are left out: a task is one commit, whole or not at all.
 - **Live:** a checkpoint is named by the files that changed ("invoice.py and 2 more"), because nobody gives a step a title. The tape loses its
-  beginning when it is too long, not its newest end. In a pane under 300 px "Pause" shows only its icon. A message that the session has not read yet stands above the box as
+  beginning when it is too long, not its newest end. In a pane under 300 px "Pause" shows only its icon.
+  Going back has no confirmation: what is there is kept, and a line says that a running session ends at once. In the drawer the same
+  choice opens as a dialog. A message that the session has not read yet stands above the box as
   "Waits for the end of its step"; read, it is a "You" line in the log. While the work is checked nobody reads messages,
   and the box says so. The drawer has the same box below its log. "Pause" says "Pausing" until the step ends. A paused task
   keeps its pane in its place, stands in "In progress" on the board, and among what runs on Home. "Cancel" asks why in a dialog. A question about a command

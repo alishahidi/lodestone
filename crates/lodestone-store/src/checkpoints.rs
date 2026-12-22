@@ -120,14 +120,15 @@ impl Store {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::projects::tests::seed_project;
     use crate::test_util::temp_store;
     use crate::{NewRun, NewTask};
     use lodestone_domain::RunKind;
 
-    async fn seed(store: &Store) -> NewCheckpoint {
+    /// A task with a run, and what its first checkpoint would be.
+    pub(crate) async fn seed(store: &Store) -> NewCheckpoint {
         let project = seed_project(store).await;
         let new = NewTask {
             project_id: project.id.clone(),

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import type { Permission, Run, Task, WorkItem } from "@/bindings";
 import { Button } from "@/components/Button";
@@ -51,6 +51,17 @@ function Stream({ task, run, covered }: { task: Task; run: Run; covered: boolean
 export function Pane({ item: { task, project, run: newest, over_estimate, unread, pausing }, asks }: { item: WorkItem; asks: Permission[] }) {
   const [shows, setShows] = useState<"log" | "checkpoints">("log");
   const checkpoints = shows === "checkpoints";
+  /** The edited prompt of a retry. It stays while the user looks at the log. */
+  const [prompt, setPrompt] = useState<string | null>(null);
+  const pane = useRef<HTMLElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const own = pane.current;
+    // It goes away when the work on its task ends or begins anew, and must not take the keyboard with it.
+    return () => {
+      if (own?.contains(document.activeElement)) document.getElementById("main")?.focus();
+    };
+  }, []);
   const latest = useTaskRuns((s) => s.runs[task.id]);
   // How it went before the pause is over.
   const progress = task.status === "paused" ? undefined : latest;
@@ -58,7 +69,7 @@ export function Pane({ item: { task, project, run: newest, over_estimate, unread
   // While a try is prepared, the newest run is one of the last try, or it looks at the files for this one.
   const run = progress?.step === "preparing" && !overview ? null : newest;
   return (
-    <article className="pane flex min-h-0 min-w-0 flex-col overflow-x-hidden overflow-y-auto" tabIndex={-1} aria-label={`${task.key} live`}>
+    <article ref={pane} className="pane flex min-h-0 min-w-0 flex-col overflow-x-hidden overflow-y-auto" tabIndex={-1} aria-label={`${task.key} live`}>
       <div className="flex min-w-0 flex-col gap-1 p-3">
         <div className="flex min-w-0 items-center gap-2">
           <Link className="lk shrink-0 font-bold" to={taskPath(task)}>
@@ -83,10 +94,16 @@ export function Pane({ item: { task, project, run: newest, over_estimate, unread
         </div>
         {over_estimate && <span className="text-xs text-blocked">Far over its estimate</span>}
         <Elapsed run={progress} className="truncate text-xs text-fg3" />
+        {task.status === "paused" && task.status_reason && (
+          <span className="truncate text-xs text-fg3" title={task.status_reason}>
+            {task.status_reason}
+          </span>
+        )}
         <div className="@container -mx-2">
           <div className="flex min-w-0 items-center gap-2">
             <PauseTask task={task} pausing={pausing} />
             <Button
+              ref={toggle}
               variant="quiet"
               pressed={checkpoints}
               aria-pressed={undefined}
@@ -102,10 +119,24 @@ export function Pane({ item: { task, project, run: newest, over_estimate, unread
         </div>
       </div>
       {run && <Stream key={run.id} task={task} run={run} covered={checkpoints} />}
-      {checkpoints && <CheckpointsPanel task={task} />}
+      {checkpoints && (
+        <CheckpointsPanel
+          task={task}
+          prompt={prompt}
+          onPrompt={setPrompt}
+          onDone={() => {
+            setPrompt(null);
+            setShows("log");
+            toggle.current?.focus();
+          }}
+        />
+      )}
       {!run && !checkpoints && quiet("The project is checked as it is, before Claude Code starts.")}
       <Asks asks={asks} />
-      <Say task={task} unread={unread} />
+      {/* Hidden and not gone: a message that is half written stays. */}
+      <div hidden={checkpoints} className="shrink-0">
+        <Say task={task} unread={unread} />
+      </div>
     </article>
   );
 }

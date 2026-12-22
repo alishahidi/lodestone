@@ -3,8 +3,10 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-use crate::command::{failed, git, git_with, repository_around, try_git, try_git_here, GitError};
-use crate::snapshot::{snapshot, Look};
+use crate::command::{
+    failed, git, git_with, repository_around, try_git, try_git_here, GitError, Output,
+};
+use crate::snapshot::{compare, go_to, snapshot, Look};
 use crate::{
     Change, ChangeKind, CommittedFile, Merged, PlanBranch, PushAddress, Snapshot, Vcs, Worktree,
 };
@@ -13,11 +15,11 @@ use crate::{
 const REPOSITORY_MODE: &str = "160000";
 
 /// The commit that a worktree's changes are compared with. Each worktree has its own.
-const BASE: &str = "refs/worktree/lodestone-base";
+pub(crate) const BASE: &str = "refs/worktree/lodestone-base";
 
 /// The files as they were collected last. The index alone could change after that: a project's
 /// check can run `git add`.
-const COLLECTED: &str = "refs/worktree/lodestone-collected";
+pub(crate) const COLLECTED: &str = "refs/worktree/lodestone-collected";
 
 /// The new name of a `.git` that is in the way.
 const SET_ASIDE: &str = "git-of-this-folder";
@@ -33,7 +35,7 @@ const ADD: [&str; 5] = [
 ];
 
 /// Takes away new files, but not those that [`ADD`] leaves out or that are ignored.
-const CLEAN: [&str; 6] = [
+pub(crate) const CLEAN: [&str; 6] = [
     "clean",
     "--quiet",
     "--force",
@@ -112,10 +114,9 @@ impl Vcs for Git {
             "--ignore-submodules=none",
             &tree.base,
         ];
-        let parts = git(&tree.path, &args).await?.parts();
-        // Each change is `:old-mode new-mode old-id new-id status`, then its path.
-        let changes = parts.chunks_exact(2).map(|p| change(&p[0], &p[1]));
-        Ok(changes
+        let found = changes(&git(&tree.path, &args).await?);
+        Ok(found
+            .into_iter()
             .chain(inner.into_iter().map(|path| Change {
                 path,
                 kind: ChangeKind::Added,
@@ -218,6 +219,24 @@ impl Vcs for Git {
 
     async fn snapshot(&self, tree: &Worktree, before: Option<&str>) -> Result<Snapshot, GitError> {
         snapshot(tree, before).await
+    }
+
+    async fn go_to(
+        &self,
+        tree: &Worktree,
+        from: &str,
+        snapshot: &str,
+    ) -> Result<Worktree, GitError> {
+        go_to(tree, from, snapshot).await
+    }
+
+    async fn compare(
+        &self,
+        tree: &Worktree,
+        from: &str,
+        to: &str,
+    ) -> Result<Vec<Change>, GitError> {
+        compare(tree, from, to).await
     }
 
     async fn show(&self, root: &Path, commit: &str) -> Result<String, GitError> {
@@ -376,7 +395,7 @@ async fn link_again(root: &Path, path: &Path) -> Result<(), GitError> {
 }
 
 /// Takes away the lock that a killed git left. Nobody works in a worktree that is being removed.
-async fn unlock(path: &Path) -> Result<(), GitError> {
+pub(crate) async fn unlock(path: &Path) -> Result<(), GitError> {
     let lock = git(path, &["rev-parse", "--git-path", "index.lock"]).await?;
     match std::fs::remove_file(path.join(lock.line())) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
@@ -454,6 +473,14 @@ fn next_text(rest: &mut &[u8]) -> Option<String> {
     *rest = rest.get(size + 1..).unwrap_or_default();
     let text = String::from_utf8(content.to_vec()).ok()?;
     (!text.contains('\0')).then_some(text)
+}
+
+/// Reads what `git diff --raw -z` and `git diff-tree --raw -z` say.
+pub(crate) fn changes(output: &Output) -> Vec<Change> {
+    // Each change is `:old-mode new-mode old-id new-id status`, then its path.
+    let parts = output.parts();
+    let read = parts.chunks_exact(2).map(|p| change(&p[0], &p[1]));
+    read.collect()
 }
 
 fn change(raw: &str, path: &str) -> Change {

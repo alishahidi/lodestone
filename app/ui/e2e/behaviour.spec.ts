@@ -616,11 +616,12 @@ for (const width of [1024, 1280])
     const pane = page.getByRole("article", { name: "BIL-32 live" });
     const button = pane.getByRole("button", { name: "Checkpoints of BIL-32" });
     await button.press("Enter");
-    const list = pane.getByRole("region", { name: "Checkpoints of BIL-32" });
-    await expect(list.getByRole("listitem")).not.toHaveCount(0);
-    expect(await list.getByRole("listitem").count()).toBeGreaterThan(200);
-    await expect(list.getByRole("listitem").last()).toBeInViewport({ ratio: 1 });
-    await expect(list.getByRole("listitem").first()).not.toBeInViewport();
+    const list = pane.getByRole("radiogroup", { name: "Checkpoints of BIL-32" });
+    await expect(list.getByRole("radio")).not.toHaveCount(0);
+    expect(await list.getByRole("radio").count()).toBeGreaterThan(200);
+    await expect(list.getByRole("radio").last()).toBeInViewport({ ratio: 1 });
+    await expect(list.getByRole("radio").last()).toBeChecked();
+    await expect(list.getByRole("radio").first()).not.toBeInViewport();
     expect(await wider(page)).toBeLessThanOrEqual(0);
     expect(await list.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
     await page.keyboard.press("Enter");
@@ -645,4 +646,74 @@ test("the narrowest pane has room for its buttons and the end of its tape", asyn
   });
   const end = (await now.boundingBox())!;
   expect(end.x + end.width).toBeLessThanOrEqual(inside.x + inside.width);
+});
+
+test("the keyboard alone goes back to a checkpoint on Live, and the task goes on", async ({ page }) => {
+  await open(page, "/w/ws0001/live");
+  const pane = page.getByRole("article", { name: "BIL-32 live" });
+  const toggle = pane.getByRole("button", { name: "Checkpoints of BIL-32" });
+  await toggle.press("Enter");
+  const newest = pane.getByRole("radio").last();
+  await expect(newest).toBeChecked();
+  await newest.press("ArrowUp");
+  await expect(newest).not.toBeChecked();
+  await expect(pane.getByRole("radio", { checked: true })).toBeFocused();
+  await page.keyboard.press("Tab");
+  const back = pane.getByRole("button", { name: "Roll back files to here" });
+  await expect(back).toBeFocused();
+  await expect(back).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Enter");
+  await expect(toggle).toBeFocused();
+  await expect(pane.getByText("Its files are back at a checkpoint.")).toBeVisible();
+  await toggle.press("Enter");
+  await expect(pane.getByRole("radio", { name: /^Before you went back/ })).toBeChecked();
+  await toggle.press("Enter");
+  await pane.getByRole("button", { name: "Resume BIL-32" }).press("Enter");
+  await expect(pane.getByRole("button", { name: "Pause BIL-32" })).toBeVisible();
+});
+
+test("a fork takes the pane away for a moment, and not the keyboard", async ({ page }) => {
+  await open(page, "/w/ws0001/live", { width: 1024, height: 700 });
+  const pane = page.getByRole("article", { name: "BIL-32 live" });
+  await pane.getByRole("button", { name: "Checkpoints of BIL-32" }).press("Enter");
+  const fork = pane.getByRole("button", { name: "Fork a new attempt from here" });
+  await fork.press("Enter");
+  await expect(page.getByText("A new attempt of BIL-32 starts")).toBeVisible();
+  await expect(pane).toHaveCount(0);
+  expect(await page.evaluate(() => document.activeElement?.id)).toBe("main");
+  await expect(pane).toBeVisible({ timeout: 10_000 });
+});
+
+for (const [width, height] of [[1024, 700], [1280, 820], [640, 410]] as const)
+  test(`every way back can be reached in a window of ${width} x ${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto("/?mock=many#/w/ws0001/live");
+    const pane = page.getByRole("article", { name: "BIL-32 live" });
+    await pane.getByRole("button", { name: "Checkpoints of BIL-32" }).click();
+    for (const name of ["Roll back files to here", "Fork a new attempt from here", "Retry with this prompt"]) {
+      const button = pane.getByRole("button", { name });
+      await button.scrollIntoViewIfNeeded();
+      await expect(button).toBeInViewport({ ratio: 1 });
+      await button.click({ trial: true });
+    }
+    expect(await wider(page)).toBeLessThanOrEqual(0);
+  });
+
+test("the drawer goes back to a checkpoint, and keeps the focus", async ({ page }) => {
+  await open(page, "/p/pr0004/board?task=task-32", { width: 1024, height: 700 });
+  await page.getByRole("tab", { name: "History" }).click();
+  const first = page.getByRole("button", { name: /^Roll back to here: Start of attempt 2/ });
+  await first.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Go back in BIL-32" });
+  await expect(dialog).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(first).toBeFocused();
+  await first.press("Enter");
+  const box = dialog.getByRole("textbox");
+  await box.fill("Only the filter.");
+  await dialog.getByRole("button", { name: "Retry with this prompt" }).press("Enter");
+  await expect(dialog).toHaveCount(0);
+  const drawer = page.getByRole("dialog");
+  await expect(drawer.getByText("Only the filter.")).toBeVisible();
+  expect(await drawer.evaluate((el) => el.contains(document.activeElement))).toBe(true);
 });

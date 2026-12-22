@@ -262,6 +262,22 @@ impl Vcs for NoMerge {
     async fn snapshot(&self, tree: &Worktree, before: Option<&str>) -> Result<Snapshot, GitError> {
         Git.snapshot(tree, before).await
     }
+    async fn go_to(
+        &self,
+        tree: &Worktree,
+        from: &str,
+        snapshot: &str,
+    ) -> Result<Worktree, GitError> {
+        Git.go_to(tree, from, snapshot).await
+    }
+    async fn compare(
+        &self,
+        tree: &Worktree,
+        from: &str,
+        to: &str,
+    ) -> Result<Vec<Change>, GitError> {
+        Git.compare(tree, from, to).await
+    }
     async fn show(&self, root: &Path, commit: &str) -> Result<String, GitError> {
         Git.show(root, commit).await
     }

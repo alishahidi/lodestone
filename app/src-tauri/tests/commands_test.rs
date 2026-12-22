@@ -13,8 +13,8 @@ use lodestone_app_lib::commands::{
 use lodestone_app_lib::error::AppError;
 use lodestone_app_lib::state::AppState;
 use lodestone_domain::{
-    BudgetRules, BudgetScope, CheckpointKind, DocumentKind, JobSize, Project, ProjectSettings,
-    ProjectStatus, RunExitStatus, RunKind, TaskStatus, Usage,
+    BudgetRules, BudgetScope, Checkpoint, CheckpointKind, DocumentKind, GoBack, JobSize, Project,
+    ProjectSettings, ProjectStatus, RunExitStatus, RunKind, Task, TaskStatus, Usage,
 };
 use lodestone_orchestrator::schedule::WorkEvent;
 use lodestone_runner::Activity;
@@ -845,33 +845,8 @@ esac"#,
 #[tokio::test]
 async fn a_task_shows_its_checkpoints_as_long_as_its_folder_is_there() {
     let t = TestApp::new().await;
-    let (p, made) = a_task(&t).await;
-    use_claude(
-        &t,
-        r##"read -r prompt
-echo '{"type":"assistant","message":{"id":"m","content":[{"type":"tool_use","id":"toolu_1","name":"Edit","input":{}}]},"parent_tool_use_id":null}'
-echo '# changed' >> invoice.py
-echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"ok"}]},"parent_tool_use_id":null,"uuid":"line-1"}'
-exec sleep 60"##,
-    )
-    .await;
-    let mut settings = p.settings.clone();
-    settings.verify.test = Some(String::new());
-    project::project_update_settings(t.state(), p.id.clone(), settings)
-        .await
-        .unwrap();
-    task::project_trust(t.state(), p.id.clone()).await.unwrap();
+    let (p, made, seen) = after_an_edit(&t).await;
     let checkpoints = || task::task_checkpoints(t.state(), made.id.clone());
-    assert!(checkpoints().await.unwrap().is_empty());
-    task::start_work(&t.state(), &p.id, |_| {}).await.unwrap();
-    let mut seen = Vec::new();
-    for _ in 0..1000 {
-        seen = checkpoints().await.unwrap();
-        if seen.len() == 2 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
     let detail = task::task_detail(t.state(), made.id.clone()).await.unwrap();
     let kinds: Vec<_> = seen.iter().map(|c| c.kind).collect();
     assert_eq!(kinds, [CheckpointKind::Start, CheckpointKind::Edit]);
@@ -887,6 +862,67 @@ exec sleep 60"##,
     task::project_stop(t.state(), p.id.clone()).await.unwrap();
     assert!(t.state().work.wait(&p.id, Duration::from_secs(10)).await);
     assert!(checkpoints().await.unwrap().is_empty());
+}
+
+/// A task whose session changed a file and waits, with its checkpoints.
+#[cfg(unix)]
+async fn after_an_edit(t: &TestApp) -> (Project, Task, Vec<Checkpoint>) {
+    let (p, made) = a_task(t).await;
+    use_claude(
+        t,
+        r##"read -r prompt
+echo '{"type":"assistant","message":{"id":"m","content":[{"type":"tool_use","id":"toolu_1","name":"Edit","input":{}}]},"parent_tool_use_id":null}'
+echo '# changed' >> invoice.py
+echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"ok"}]},"parent_tool_use_id":null,"uuid":"line-1"}'
+exec sleep 60"##,
+    )
+    .await;
+    let mut settings = p.settings.clone();
+    settings.verify.test = Some(String::new());
+    project::project_update_settings(t.state(), p.id.clone(), settings)
+        .await
+        .expect("the test can be set up");
+    task::project_trust(t.state(), p.id.clone())
+        .await
+        .expect("the test can be set up");
+    let checkpoints = || task::task_checkpoints(t.state(), made.id.clone());
+    assert!(checkpoints()
+        .await
+        .expect("the test can be set up")
+        .is_empty());
+    task::start_work(&t.state(), &p.id, |_| {})
+        .await
+        .expect("the test can be set up");
+    let mut seen = Vec::new();
+    for _ in 0..1000 {
+        seen = checkpoints().await.expect("the test can be set up");
+        if seen.len() == 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    (p, made, seen)
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_task_goes_back_to_a_checkpoint() {
+    let t = TestApp::new().await;
+    let (_, made, seen) = after_an_edit(&t).await;
+    let go = |to: &str, how, prompt| {
+        task::task_go_back(t.state(), made.id.clone(), to.to_owned(), how, prompt)
+    };
+    let gone = go("none", GoBack::Files, None).await.unwrap_err();
+    assert_eq!(gone.message, "This checkpoint is not there any more.");
+    let back = go(&seen[0].id, GoBack::Files, None).await.unwrap();
+    assert_eq!(back.status, TaskStatus::Paused);
+    let words = Some("Totals in cents.".to_owned());
+    let back = go(&seen[0].id, GoBack::Retry, words).await.unwrap();
+    assert_eq!(back.description, "Totals in cents.");
+    let all = task::task_checkpoints(t.state(), made.id.clone()).await;
+    let kinds: Vec<_> = all.unwrap().iter().map(|c| c.kind).collect();
+    use CheckpointKind::{Before, Edit, Start};
+    assert_eq!(kinds, [Start, Edit, Before]);
 }
 
 #[cfg(unix)]

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO task_returns (task_id, checkpoint_id, how, known_sha, put_back)\n             VALUES (?, ?, ?, ?, ?)\n             ON CONFLICT (task_id) DO UPDATE SET checkpoint_id = excluded.checkpoint_id,\n                how = excluded.how, put_back = excluded.put_back",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "d5c506c24f2b05bc31f7bd4781b7c57cea3b19df90e057fc14c19c444521c91f"
+}

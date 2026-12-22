@@ -13,6 +13,8 @@ interface Props {
   footer?: ReactNode;
   /** A change is being saved: the dialog stays until it is done, so its result is not lost. */
   busy?: boolean;
+  /** The first control changes something, so the dialog itself gets the keyboard: a second Enter must do nothing. */
+  careful?: boolean;
 }
 
 const scrim = "fixed inset-0 z-40 bg-[color-mix(in_srgb,var(--sunk)_68%,transparent)]";
@@ -26,13 +28,16 @@ function container(): HTMLElement | null {
  * Gives focus back to whatever had it before the dialog opened. If that is gone, for example because it was deleted,
  * and nothing else took the focus, it goes to the start of the screen.
  */
-function useReturnFocus() {
+function useReturnFocus(careful = false) {
   const opener = useRef<HTMLElement | null>(null);
   return {
-    onOpenAutoFocus: () => {
+    onOpenAutoFocus: (e: Event) => {
       const now = document.activeElement;
       // On the page itself there is no focus, for example when the link that opened this went with its screen.
       if (now instanceof HTMLElement && now !== document.body) opener.current ??= now;
+      if (!careful || !(e.currentTarget instanceof HTMLElement)) return;
+      e.preventDefault();
+      e.currentTarget.focus();
     },
     onCloseAutoFocus: (e: Event) => {
       e.preventDefault();
@@ -48,8 +53,8 @@ function useReturnFocus() {
 }
 
 /** A modal dialog: focus is trapped inside and Esc closes it. */
-export function Dialog({ open, onOpenChange, title, description, children, footer, busy }: Props) {
-  const returnFocus = useReturnFocus();
+export function Dialog({ open, onOpenChange, title, description, children, footer, busy, careful }: Props) {
+  const returnFocus = useReturnFocus(careful);
   return (
     <D.Root open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
       <D.Portal container={container()}>

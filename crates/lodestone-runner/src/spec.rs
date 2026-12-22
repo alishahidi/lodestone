@@ -56,6 +56,11 @@ pub struct RunSpec {
     pub steerable: bool,
     /// `--resume`: go on with this session. `prompt` is what it is told then.
     pub resume: Option<String>,
+    /// `--resume-session-at`: goes on after this line of that session, as if nothing came later. The
+    /// name of a line is its `uuid`. Claude Code does not list this option in its help.
+    pub resume_at: Option<String>,
+    /// `--fork-session`: goes on with a copy of that session, which has a name of its own.
+    pub fork: bool,
     /// What that session has cost so far, in dollars. Claude Code counts it again.
     pub cost_before: f64,
     /// Extra environment variables for the process.
@@ -89,6 +94,8 @@ impl RunSpec {
             persist_session: false,
             steerable: false,
             resume: None,
+            resume_at: None,
+            fork: false,
             cost_before: 0.0,
             env: Vec::new(),
             log_path: None,
@@ -163,6 +170,13 @@ impl RunSpec {
         if let Some(session) = &self.resume {
             a.push("--resume".into());
             a.push(session.into());
+            if let Some(line) = &self.resume_at {
+                a.push("--resume-session-at".into());
+                a.push(line.into());
+            }
+            if self.fork {
+                a.push("--fork-session".into());
+            }
         }
         if !self.persist_session {
             a.push("--no-session-persistence".into());
@@ -202,6 +216,30 @@ mod tests {
         assert!(args.contains(&"--no-session-persistence".to_owned()));
         // The prompt travels on stdin, never argv.
         assert!(!args.contains(&"hi".to_owned()));
+    }
+
+    #[test]
+    fn a_session_goes_on_from_one_of_its_lines_as_a_copy() {
+        let mut s = RunSpec::new("/p", "x");
+        s.resume_at = Some("line".into());
+        s.fork = true;
+        let of_session = |args: &[String]| {
+            let from = args.iter().position(|a| a == "--resume")?;
+            Some(args[from..from + 5].to_vec())
+        };
+        let args = strs(&s.to_args());
+        assert_eq!(of_session(&args), None);
+        // Without a session there is nothing to copy.
+        assert!(!args.iter().any(|a| a == "--fork-session" || a == "line"));
+        s.resume = Some("6f1c".into());
+        let expected = [
+            "--resume",
+            "6f1c",
+            "--resume-session-at",
+            "line",
+            "--fork-session",
+        ];
+        assert_eq!(of_session(&strs(&s.to_args())).unwrap(), expected);
     }
 
     #[test]

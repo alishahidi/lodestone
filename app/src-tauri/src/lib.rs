@@ -84,6 +84,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::task::task_detail,
             commands::task::task_diff,
             commands::task::task_checkpoints,
+            commands::task::task_go_back,
             commands::task::run_log,
             commands::task::run_packet,
             commands::task::permission_answer,

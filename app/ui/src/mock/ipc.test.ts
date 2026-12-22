@@ -125,6 +125,21 @@ describe("mock IPC", () => {
     await expect(commands.taskCheckpoints("nope")).rejects.toMatchObject({ code: "not_found" });
   });
 
+  it("goes back to a checkpoint, and keeps what was there", async () => {
+    const [first] = await commands.taskCheckpoints("task-32");
+    const to = first?.id ?? "";
+    expect(await commands.taskGoBack("task-32", to, "files", null)).toMatchObject({ status: "paused", status_reason: "Its files are back at a checkpoint." });
+    const kept = await commands.taskCheckpoints("task-32");
+    expect(kept.at(-1)).toMatchObject({ kind: "before" });
+    expect(await commands.taskResume("task-32")).toMatchObject({ status: "in_progress" });
+    await expect(commands.taskGoBack("task-32", to, "retry", "  ")).rejects.toMatchObject({ code: "invalid" });
+    await expect(commands.taskGoBack("task-32", "nope", "files", null)).rejects.toMatchObject({ code: "not_found" });
+    const again = await commands.taskGoBack("task-32", to, "retry", "Only the filter.");
+    expect(again).toMatchObject({ status: "ready", attempts: 0, description: "Only the filter." });
+    await expect(commands.taskGoBack("task-32", to, "files", null)).rejects.toMatchObject({ code: "invalid" });
+    expect(await commands.taskCheckpoints("task-32")).toHaveLength(kept.length + 1);
+  });
+
   it("goes back to the automatic claude when the path is cleared", async () => {
     await commands.settingsSetClaudePath("/opt/tools/bin/claude");
     expect(await commands.healthCheck()).toMatchObject({

@@ -32,6 +32,7 @@ import type {
   CreateProjectInput,
   DebugRunResult,
   Event,
+  GoBack,
   HealthReport,
   JobSize,
   LimitRow,
@@ -144,6 +145,8 @@ interface Db {
   tries: number;
   /** What a planning run does until it is cancelled, when it never ends. */
   stuck: Activity | undefined;
+  /** The checkpoints of tasks that went back, and whether a new session adds others. */
+  kept: Map<string, { list: Checkpoint[]; grows: boolean }>;
   /** Whether a task has many checkpoints. */
   crowded: boolean;
   /** Whether requests leave questions open. */
@@ -262,6 +265,7 @@ function seed(mode: string | null): Db {
     refused: mode === "human",
     tries: mode === "retry" ? 2 : 1,
     stuck: stuckAt[mode ?? ""],
+    kept: new Map(),
     crowded: mode === "many",
     unclear: mode !== "clear",
     broken: mode === "error",
@@ -1046,8 +1050,11 @@ const longName = (i: number) => `src/main/java/acme/billing/IdempotentInvoiceCre
 
 /** What was kept of a task's files: at the start of each attempt, and after each step that changed some. */
 function checkpointsOf(db: Db, task: Task): Checkpoint[] {
-  if (!patchOf(task) || isOver(task)) return [];
-  return runsOf(task).filter((r) => r.kind === "execute").flatMap((run): Checkpoint[] => {
+  if (isOver(task)) return [];
+  const { list, grows } = db.kept.get(task.id) ?? { list: [], grows: true };
+  if (!patchOf(task) || !grows) return list;
+  const last = list.at(-1)?.created_at ?? 0;
+  const since = runsOf(task).filter((r) => r.kind === "execute").flatMap((run): Checkpoint[] => {
     const attempt = Number(run.id.split("-").at(-2));
     const kept = (step: number, change: Partial<Checkpoint>): Checkpoint => ({
       id: `${run.id}-${step}`,
@@ -1066,6 +1073,46 @@ function checkpointsOf(db: Db, task: Task): Checkpoint[] {
     const start = kept(-1, { kind: "start", call: null, message: null, created_at: run.started_at });
     return [start, kept(3, {}), kept(4, {}), ...many, kept(11, {})];
   });
+  return [...list, ...since.filter((c) => c.created_at > last && c.created_at <= now())];
+}
+
+/** Puts the files of a task back, after it kept what is there. The mock has no files, so only the task changes. */
+function goBack(db: Db, taskId: string, checkpointId: string, how: GoBack, prompt: string | null): Task {
+  const task = findTask(db, taskId);
+  if (!["in_progress", "verifying", "paused", "failed", "needs_human"].includes(task.status)) {
+    throw err("invalid", `${task.key} cannot go back: it is ${task.status}.`);
+  }
+  const list = checkpointsOf(db, task);
+  const to = list.find((c) => c.id === checkpointId);
+  if (!to) throw err("not_found", "That checkpoint no longer exists.");
+  const words = prompt?.trim() ?? "";
+  if (how === "retry" && (words.length < 1 || words.length > 4000)) throw err("invalid", "Write a prompt of 1 to 4000 characters.");
+  const before: Checkpoint = { ...(list.at(-1) ?? to), id: id("ck"), kind: "before", call: null, files: [], created_at: now() };
+  const again = how !== "files";
+  // The mock numbers the runs of a new session like those before.
+  const old = (c: Checkpoint) => (again ? { ...c, run_id: `${c.run_id}-old` } : c);
+  db.kept.set(task.id, { list: [...list, before].map(old), grows: again });
+  if (how === "retry") task.description = words;
+  if (again) Object.assign(task, { status: "ready", status_reason: null, attempts: 0 });
+  else Object.assign(task, { status: "paused", status_reason: "Its files are back at a checkpoint." });
+  task.updated_at = now();
+  db.working.get(task.project_id)?.();
+  if (again && !isReal(db, task)) seemToStart(db, task);
+  return task;
+}
+
+/** Whether somebody works on the project of a task. What a project has from the start only shows screens. */
+const isReal = (db: Db, task: Task) => (db.approved.get(task.project_id) ?? []).some((m) => m.tasks.includes(task));
+
+/** Nobody works on a sample, so it only looks as if it starts. */
+function seemToStart(db: Db, task: Task): void {
+  const { project } = findProject(db, task.project_id);
+  project.trusted_at ??= now();
+  setTimeout(() => {
+    if (task.status !== "ready") return;
+    Object.assign(task, { status: "in_progress", updated_at: now() });
+    void events.workChanged.emit({ project_id: project.id });
+  }, 1500);
 }
 
 /** What the session of a task waits to be allowed. */
@@ -1162,8 +1209,7 @@ function cancelTask(db: Db, taskId: string, reason: string): null {
 function resumeTask(db: Db, taskId: string): Task {
   const task = findTask(db, taskId);
   if (task.status !== "paused") throw err("invalid", `${task.key} is not paused: it is ${task.status}.`);
-  // Nobody works on what a project has from the start, so it only looks as if it goes on.
-  const real = (db.approved.get(task.project_id) ?? []).some((m) => m.tasks.includes(task));
+  const real = isReal(db, task);
   Object.assign(task, { status: real ? "ready" : "in_progress", status_reason: null, updated_at: now() });
   if (!real) setTimeout(() => hearAll(db, task), 1500);
   return task;
@@ -1572,6 +1618,8 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     }
     case "task_checkpoints":
       return checkpointsOf(db, findTask(db, a.taskId));
+    case "task_go_back":
+      return goBack(db, String(a.taskId), String(a.checkpointId), a.how as GoBack, a.prompt as string | null);
     case "run_log":
       return logOf(db, String(a.runId), a.from as number | null);
 

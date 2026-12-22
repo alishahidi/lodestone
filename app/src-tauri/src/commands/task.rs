@@ -7,7 +7,7 @@ use std::time::Duration;
 use lodestone_budget::is_over_estimate;
 use lodestone_domain::packet::Packet;
 use lodestone_domain::{
-    Answer, Checkpoint, Milestone, Permission, Project, ProjectStatus, Run, RunKind, Task,
+    Answer, Checkpoint, GoBack, Milestone, Permission, Project, ProjectStatus, Run, RunKind, Task,
     TaskMessage, TaskStatus,
 };
 use lodestone_git::Git;
@@ -330,6 +330,23 @@ pub async fn task_checkpoints(
 ) -> AppResult<Vec<Checkpoint>> {
     let task = state.store.get_task(&task_id).await?;
     Ok(checkpoints_of(&state.store, &Git, state.data_dir(), &task).await?)
+}
+
+/// Puts the files of a task back to one of its checkpoints, after its session was ended. How they are
+/// now is kept as a checkpoint too. `prompt` is the new description of the task for [`GoBack::Retry`].
+/// After a fork or a retry, its project has to run for it to start.
+#[tauri::command]
+pub async fn task_go_back(
+    state: State<'_, AppState>,
+    task_id: String,
+    checkpoint_id: String,
+    how: GoBack,
+    prompt: Option<String>,
+) -> AppResult<Task> {
+    let (work, dir) = (&state.work, state.data_dir());
+    let prompt = prompt.as_deref();
+    let task = work.go_back(&Git, dir, &task_id, &checkpoint_id, how, prompt);
+    Ok(task.await?)
 }
 
 /// What a run has written since `from`, which is `next` of the page before. Without it, the end of

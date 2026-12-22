@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   taskDiff: vi.fn(),
   runLog: vi.fn(),
   taskCheckpoints: vi.fn(),
+  taskGoBack: vi.fn(),
   runPacket: vi.fn(),
   taskRetry: vi.fn(),
   taskSkip: vi.fn(),
@@ -66,7 +67,7 @@ describe("Task drawer", () => {
     await tab("History");
     const kept = (await screen.findByRole("heading", { name: "Checkpoints in this attempt" })).parentElement!;
     expect(within(kept).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-      "3 Feb, 09:05Start of attempt 1", "3 Feb, 09:05Rate.java and 1 more",
+      "3 Feb, 09:05Start of attempt 1Roll back to here", "3 Feb, 09:05Rate.java and 1 moreRoll back to here",
     ]);
     unmount();
     // Of more than one attempt, "this" would be wrong.
@@ -80,6 +81,36 @@ describe("Task drawer", () => {
     await tab("History");
     await waitFor(() => expect(mocks.taskCheckpoints).toHaveBeenCalledOnce());
     expect(screen.queryByRole("heading", { name: /Checkpoints/ })).toBeNull();
+  });
+
+  it.each(["needs_human", "failed", "paused"] as const)("goes back to a checkpoint from the history of a task that is %s", async (status) => {
+    mocks.taskCheckpoints.mockResolvedValue([aCheckpoint("c1"), aCheckpoint("c2", { files: ["src/Money.java"] })]);
+    mocks.taskGoBack.mockResolvedValue(task({ status: "ready" }));
+    mocks.projectStart.mockResolvedValue({ id: "p1" });
+    show(task({ status }));
+    await tab("History");
+    (await button(/^Roll back to here: Money\.java/)).focus();
+    // Held down, or pressed twice: only the dialog opens.
+    await userEvent.keyboard("{Enter}{Enter}");
+    const dialog = await screen.findByRole("dialog", { name: "Go back in BIL-1" });
+    expect(dialog).toHaveFocus();
+    expect(mocks.taskGoBack).not.toHaveBeenCalled();
+    expect(dialog).toHaveTextContent("after a step changed src/Money.java.");
+    // Nobody works on it, so nothing ends.
+    expect(dialog).not.toHaveTextContent("ends at once");
+    await userEvent.type(within(dialog).getByRole("textbox"), " Half up.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Retry with this prompt" }));
+    expect(mocks.taskGoBack).toHaveBeenCalledExactlyOnceWith("t1", "c2", "retry", "Totals need a rate. Half up.");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Go back in BIL-1" })).toBeNull());
+    expect(mocks.projectStart).toHaveBeenCalledWith("p1");
+  });
+
+  it("only lists the checkpoints of a task that waits to go on", async () => {
+    mocks.taskCheckpoints.mockResolvedValue([aCheckpoint("c1")]);
+    show(task({ status: "ready" }));
+    await tab("History");
+    expect(await screen.findByText("Rate.java")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Roll back/ })).toBeNull();
   });
 
   it("tells what the task is, what it waits for, and which criteria are met", async () => {

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE runs SET session_id = NULL WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "bd48a9d87d8f56cab8d25b0a6afe227bb7f63c0fa9f7e4e1dcf94a5b3a88508b"
+}

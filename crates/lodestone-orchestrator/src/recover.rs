@@ -9,8 +9,9 @@ use lodestone_domain::{readiness, Project, ProjectStatus, Task, TaskStatus};
 use lodestone_git::Vcs;
 use lodestone_store::{Store, StoreError};
 
+use crate::goback::put_back;
 use crate::guard::WATCH_FILES;
-use crate::run::{waits_for_review, worktrees_of};
+use crate::run::{waits_for_review, worktree_of, worktrees_of};
 use crate::schedule::CLOSED;
 use crate::steer::is_resumed;
 
@@ -54,6 +55,9 @@ async fn recover_project(
     project: &Project,
 ) -> Result<(), StoreError> {
     for task in store.list_tasks(&project.id).await? {
+        finish_going_back(store, vcs, data_dir, project, &task).await?;
+    }
+    for task in store.list_tasks(&project.id).await? {
         // `failed` lasts only between two attempts.
         if task.status.is_active() || task.status == TaskStatus::Failed {
             recover_task(store, vcs, project, &task).await?;
@@ -74,8 +78,40 @@ async fn recover_project(
             || waits_for_review(t)
             || is_resumed(t)
     };
-    let keep: Vec<&str> = tasks.iter().filter(waits).map(|t| t.id.as_str()).collect();
+    let mut keep: Vec<&str> = tasks.iter().filter(waits).map(|t| t.id.as_str()).collect();
+    for task in tasks.iter().filter(|t| t.status == TaskStatus::Ready) {
+        // It goes on from a checkpoint.
+        if store.get_return(&task.id).await?.is_some() {
+            keep.push(&task.id);
+        }
+    }
     remove_worktrees(vcs, data_dir, project, &keep).await;
+    Ok(())
+}
+
+/// Puts the files of a task back to its checkpoint when Lodestone was closed in the middle of that.
+async fn finish_going_back(
+    store: &Store,
+    vcs: &impl Vcs,
+    data_dir: &Path,
+    project: &Project,
+    task: &Task,
+) -> Result<(), StoreError> {
+    let back = store.get_return(&task.id).await?;
+    let Some(back) = back.filter(|b| !b.put_back) else {
+        return Ok(());
+    };
+    let folder = worktree_of(data_dir, project, task);
+    let tree = vcs.open_worktree(Path::new(&project.root_path), &folder);
+    let done = match tree.await {
+        Ok(Some(tree)) => put_back(store, vcs, &tree, &back, &back.known_sha).await,
+        // It starts from nothing then.
+        Ok(None) => return Ok(()),
+        Err(e) => Err(e.into()),
+    };
+    if let Err(e) = done {
+        tracing::warn!(task = task.key, error = %e, "the files of a task were not all put back");
+    }
     Ok(())
 }
 

@@ -13,5 +13,8 @@ export const isOver = ({ status }: Task) => status === "done" || status === "ski
 export const needsPerson = ({ status }: Task) =>
   status === "needs_human" || status === "failed" || status === "blocked";
 
+/** Its files can go back to a checkpoint. */
+export const canGoBack = (task: Task) => hasSession(task) || task.status === "failed" || task.status === "needs_human";
+
 /** Where a task is shown: its drawer, over the board. */
 export const taskPath = ({ id, project_id }: Pick<Task, "id" | "project_id">) => `/p/${project_id}/board?task=${id}`;

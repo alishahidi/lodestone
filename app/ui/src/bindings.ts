@@ -130,6 +130,12 @@ export const commands = {
 	 */
 	taskCheckpoints: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<Checkpoint[]>("task_checkpoints", { taskId }, options),
 	/**
+	 * Puts the files of a task back to one of its checkpoints, after its session was ended. How they are
+	 * now is kept as a checkpoint too. `prompt` is the new description of the task for [`GoBack::Retry`].
+	 * After a fork or a retry, its project has to run for it to start.
+	 */
+	taskGoBack: (taskId: string, checkpointId: string, how: GoBack, prompt: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Task>("task_go_back", { taskId, checkpointId, how, prompt }, options),
+	/**
 	 * What a run has written since `from`, which is `next` of the page before. Without it, the end of
 	 * the log. A run without a log has an empty one.
 	 */
@@ -478,6 +484,15 @@ export type Event = {
 	/**  Same as `created_at` (events never change). */
 	updated_at: number,
 };
+
+/**  How a task goes on after its files went back to a checkpoint. */
+export type GoBack = 
+/**  Paused: the same session can go on, and is told that its files are older than it thinks. */
+"files" | 
+/**  With a copy of the session that ends at the checkpoint. */
+"fork" | 
+/**  With a new session. */
+"retry";
 
 /**  Result of the requirements check. */
 export type HealthReport = {

@@ -130,6 +130,12 @@ impl Scheduler {
         if desk.works_on(&task) {
             return refuse("is being worked on. Stop it first.".into());
         }
+        let back = self.store.get_return(task_id).await?;
+        if to == TaskStatus::Done && back.is_some_and(|b| !b.put_back) {
+            let why =
+                "has files of two checkpoints: they could not all be put back. Go back once more.";
+            return refuse(why.into());
+        }
         if task.status == to || !task.status.can_transition_to(to) {
             return refuse(format!("cannot become {to}: it is {}.", task.status));
         }
@@ -182,6 +188,9 @@ impl Scheduler {
 
     /// Removes the task's folder. What was in it is kept in git.
     async fn tidy(&self, vcs: &impl Vcs, data_dir: &Path, project: &Project, task: &Task) {
+        if let Err(e) = self.store.forget_return(&task.id).await {
+            tracing::warn!(error = %e, "a way back to a checkpoint was not forgotten");
+        }
         let _changing = self.repository.lock().await;
         let folder = worktree_of(data_dir, project, task);
         let root = Path::new(&project.root_path);

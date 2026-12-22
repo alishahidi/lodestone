@@ -1,6 +1,9 @@
 //! A project in a temporary git repository, with a database and a fake Claude Code.
 #![allow(dead_code)] // each test file uses its own part
 
+#[cfg(unix)]
+pub mod session;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
