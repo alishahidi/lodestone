@@ -22,6 +22,9 @@ Surprises that cost time once. Add one when it happens; remove it when it is gon
   `onFailure: "block"`. `disableAllHooks` in a project's settings also turns off hooks given with `--settings`, unless
   those say `false`.
 - `--permission-prompts none` keeps `--permission-prompt-tool` from being asked.
+- Messages on stdin (checked with 2.1.356): after an `interrupt`, those that wait start a new round, although stdin is closed. Two
+  that are read together are repeated with their texts joined: only the `uuid` says which is which.
+- A run with `--resume` reports the cost of the whole session, but only its own tokens.
 
 ## Git
 

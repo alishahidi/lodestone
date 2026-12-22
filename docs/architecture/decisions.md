@@ -536,3 +536,21 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
   command that nobody has read.
 - **A session is stopped for leaving its task only after it has read the message,** and a reported blocker counts however the
   session ended.
+
+## D49. How a running session is steered (phase 10-1)
+Tried with the real Claude Code 2.1.356, in temporary folders:
+- **A message to a running session goes in on stdin** (`--input-format stream-json`). The session reads it right after the tool
+  that runs now. `--replay-user-messages` says when: it repeats the message with its `uuid`. One that comes in the last moment
+  gets a round of its own, with a second `result`. Each `result` has the tokens of its own round, but the cost of all of them.
+- **A session is stopped between two steps** with a `control_request` of the subtype `interrupt`. It answers with a `result` that
+  has the tokens and the cost, which a killed one does not have. Messages that still wait would start a new round, also when
+  stdin is closed. So Lodestone ends the program then, and keeps those messages itself.
+- **`--resume` goes on with a session** after an interrupt, after it was killed, and from another folder. It knows everything it did.
+  The cost it reports includes the parts before, so those are taken off. It works only when the session is kept on disk, so
+  sessions that work on a task are. Claude Code keeps them in its own folder, and removes them after 30 days.
+- With `--fork-session` the same session goes on as a copy. That is for "fork from here" (chat 10).
+
+The owner decided on 22 December 2026:
+- **"Pause" lets the step that runs finish,** then the session stops and uses nothing. "Resume" goes on with the same session, also
+  after Lodestone was closed.
+- **"Pause all" pauses every task that runs after its step, and starts no new one.** "Resume all" goes on with what it paused.
