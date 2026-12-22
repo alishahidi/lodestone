@@ -863,6 +863,17 @@
     padding-right: 0;
   }
 
+  /* a table in a document: nothing is cut off */
+  .tbl.text {
+    table-layout: auto;
+  }
+  .tbl.text td {
+    padding: 8px 8px 8px 0;
+    vertical-align: top;
+    white-space: normal;
+    overflow: visible;
+  }
+
   /* log, diff, code */
   .log {
     background: var(--sunk);

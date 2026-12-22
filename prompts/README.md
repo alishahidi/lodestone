@@ -6,7 +6,8 @@ What Lodestone asks Claude Code when it plans. A word in double braces is filled
 | --- | --- | --- |
 | `size.md` | How big a request is | `request` |
 | `questions.md` | What must be known before planning | `request` |
-| `roadmap.md` | Milestones and tasks | `request`, `size` |
+| `documents.md` | The rules, the requirements and the architecture | `request`, `answers`, `documents` |
+| `roadmap.md` | Milestones and tasks | `request`, `size`, `background` |
 | `correct.md` | A corrected answer, after a wrong one | `prompt`, `answer`, `problems` |
 
 ## Use your own

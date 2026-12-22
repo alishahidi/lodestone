@@ -118,5 +118,14 @@ Screens of phase 5:
   - Before a request is sized, a button and one line below the text do it; the design starts with a sized request.
     While it is sized, the same row shows what is going on and "Cancel". When the text changes, it offers "Size again".
   - Small and medium say in one line that planning ends here so far (step 5-7).
+  - When nothing is unclear, "Write the plan" is here, because there is no screen of questions.
 - **PlanQuestions:** the default answer is marked "(default)", so the user knows what an open question gets.
+  While the plan is written, its progress and "Cancel" are next to "Back". Once it is written, "Continue to the plan"
+  leads to it.
+- **PlanDocs:**
+  - "Before you approve" shows the tasks and the estimate. Cost, budgets and the button come with step 5-7 and phase 8.
+    It also shows the progress of the roadmap, and offers to write it again when a document changed.
+  - Edit has "Save" and "Discard". An unsaved text stays while another tab is open, and the preview shows it.
+  - A milestone in the roadmap opens to its tasks, so the user sees what they approve. It shows ids such as `T1`: keys
+    such as `BIL-49` exist only after approval.
 - **Overview:** "Attach" stays disabled: a request is text only so far.

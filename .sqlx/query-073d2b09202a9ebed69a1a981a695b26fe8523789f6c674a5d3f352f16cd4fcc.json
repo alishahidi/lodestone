@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT project_id, request, answer, size, questions, created_at, updated_at\n             FROM plan_drafts WHERE project_id = ?",
+  "query": "SELECT project_id, request, answer, size, questions, documents_at, roadmap_at,\n                created_at, updated_at\n             FROM plan_drafts WHERE project_id = ?",
   "describe": {
     "columns": [
       {
@@ -29,13 +29,23 @@
         "type_info": "Text"
       },
       {
-        "name": "created_at",
+        "name": "documents_at",
         "ordinal": 5,
         "type_info": "Integer"
       },
       {
-        "name": "updated_at",
+        "name": "roadmap_at",
         "ordinal": 6,
+        "type_info": "Integer"
+      },
+      {
+        "name": "created_at",
+        "ordinal": 7,
+        "type_info": "Integer"
+      },
+      {
+        "name": "updated_at",
+        "ordinal": 8,
         "type_info": "Integer"
       }
     ],
@@ -48,9 +58,11 @@
       false,
       false,
       true,
+      true,
+      true,
       false,
       false
     ]
   },
-  "hash": "bd0b4d9d7d8f42e6bfbb1a5fb5ac26902efe4f9a9aaa191061864eae7d2e6b04"
+  "hash": "073d2b09202a9ebed69a1a981a695b26fe8523789f6c674a5d3f352f16cd4fcc"
 }

@@ -4,6 +4,7 @@
 //! carries technical context for the "Show details" disclosure.
 
 use lodestone_domain::RunExitStatus;
+use lodestone_planner::documents::DocumentError;
 use lodestone_planner::run::PlanningError;
 use lodestone_store::StoreError;
 use serde::Serialize;
@@ -85,7 +86,22 @@ impl From<PlanningError> for AppError {
                 "Claude Code answered twice, but not in a way Lodestone can use.",
             )
             .with_details(r.to_string()),
+            PlanningError::Document(e) => e.into(),
             PlanningError::Store(e) => e.into(),
+        }
+    }
+}
+
+impl From<DocumentError> for AppError {
+    fn from(e: DocumentError) -> Self {
+        match e {
+            DocumentError::Changed { .. } => AppError::new("changed", e.to_string()),
+            DocumentError::Store(e) => e.into(),
+            DocumentError::Io { .. } => {
+                AppError::new("file", "Lodestone couldn't read or write a document.")
+                    .with_details(e.to_string())
+            }
+            _ => AppError::new("invalid", e.to_string()),
         }
     }
 }

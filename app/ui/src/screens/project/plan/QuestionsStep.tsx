@@ -1,9 +1,10 @@
-import type { AskedQuestion, Project } from "@/bindings";
+import { useEffect, useRef } from "react";
+import type { AskedQuestion, PlanDraft } from "@/bindings";
 import { Button } from "@/components/Button";
 import { errorMessage } from "@/lib/errors";
-import { useAnswerQuestion } from "@/queries/hooks";
+import { useAnswerQuestion, useHealth, usePlanningRun, useWritePlan } from "@/queries/hooks";
 import { usePlanning } from "@/stores/planning";
-import { StepTitle } from "./Progress";
+import { Progress, RunError, StepTitle, useProgressText } from "./Progress";
 
 const numbers = ["No", "One", "Two", "Three", "Four", "Five"];
 
@@ -11,9 +12,15 @@ function title(count: number): string {
   return `${numbers[count] ?? count} question${count === 1 ? "" : "s"} before planning`;
 }
 
-function Question({ number, question, onAnswer }: {
+function Question({
+  number,
+  question,
+  disabled,
+  onAnswer,
+}: {
   number: number;
   question: AskedQuestion;
+  disabled: boolean;
   onAnswer: (answer: string) => void;
 }) {
   const { asked, answer } = question;
@@ -29,6 +36,7 @@ function Question({ number, question, onAnswer }: {
               type="radio"
               name={`question-${number}`}
               checked={answer === option}
+              disabled={disabled}
               onChange={() => onAnswer(option)}
             />
             <span className="min-w-0 [overflow-wrap:anywhere]">
@@ -42,17 +50,36 @@ function Question({ number, question, onAnswer }: {
 }
 
 /** What Claude Code wants to know before it plans. What is not answered gets the default. */
-export function QuestionsStep({ project, questions }: { project: Project; questions: AskedQuestion[] }) {
-  const save = useAnswerQuestion(project.id);
+export function QuestionsStep({ draft }: { draft: PlanDraft }) {
+  const projectId = draft.project_id;
+  const questions = draft.questions ?? [];
+  const claudeMissing = useHealth().data?.claude.found === false;
+  const save = useAnswerQuestion(projectId);
+  const writePlan = useWritePlan(projectId);
+  const run = usePlanningRun(projectId);
+  const running = run?.status === "pending";
+  const progress = useProgressText(projectId, run?.step ?? "documents");
   const showView = usePlanning((s) => s.showView);
   const answered = questions.filter((q) => q.answer).length;
+  // A new answer makes the written plan an old one.
+  const written = Boolean(draft.documents_at) && !save.isPending;
+
+  // The button that had the focus is gone once the plan is being written.
+  const back = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (running && document.activeElement === document.body) back.current?.focus();
+  }, [running]);
+
   return (
     <div className="flex max-w-[880px] min-w-0 flex-col gap-6">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <StepTitle>{title(questions.length)}</StepTitle>
-        <span role="status" className="text-fg2">
+        <span aria-hidden className="text-fg2">
           {answered} of {questions.length} answered
         </span>
+        <p role="status" className="sr-only">
+          {running ? progress : `${answered} of ${questions.length} answered`}
+        </p>
       </div>
       <div className="flex min-w-0 flex-col">
         {questions.map((question, index) => (
@@ -60,6 +87,7 @@ export function QuestionsStep({ project, questions }: { project: Project; questi
             key={index}
             number={index + 1}
             question={question}
+            disabled={running}
             onAnswer={(answer) => save.mutate({ index, answer })}
           />
         ))}
@@ -69,11 +97,27 @@ export function QuestionsStep({ project, questions }: { project: Project; questi
           The answer was not saved. {errorMessage(save.error)}
         </p>
       )}
-      <div className="flex min-w-0 items-center gap-4">
-        <Button variant="quiet" onClick={() => showView(project.id, "request")}>
+      <RunError projectId={projectId} />
+      <div className="flex min-w-0 flex-wrap items-center gap-4">
+        <Button ref={back} variant="quiet" onClick={() => showView(projectId, "request")}>
           Back
         </Button>
-        <p className="ml-auto text-fg2">Lodestone cannot write the plan yet. Your answers are kept.</p>
+        {running && <Progress projectId={projectId} step={run.step} />}
+        {written && (
+          <Button variant="primary" className="ml-auto" onClick={() => showView(projectId, "documents")}>
+            Continue to the plan
+          </Button>
+        )}
+        {!written && !running && (
+          <Button
+            variant="primary"
+            className="ml-auto"
+            disabled={claudeMissing || save.isPending}
+            onClick={() => writePlan.mutate(undefined)}
+          >
+            {answered === questions.length ? "Write the plan" : "Write the plan with sensible defaults"}
+          </Button>
+        )}
       </div>
     </div>
   );

@@ -1,6 +1,7 @@
 import { useMutation, useMutationState, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { homeDir } from "@tauri-apps/api/path";
-import { commands, type CreateProjectInput, type JobSize, type PlanDraft, type ProjectSummary, type Theme } from "@/bindings";
+import { toast } from "sonner";
+import { commands, type CreateProjectInput, type DocumentKind, type JobSize, type PlanDraft, type ProjectSummary, type Theme } from "@/bindings";
 import { listenForTries, usePlanning } from "@/stores/planning";
 import { qk } from "./keys";
 
@@ -153,7 +154,7 @@ export function usePlanDraft(projectId: string) {
 }
 
 /** What a planning run is for. */
-export type PlanningStep = "size" | "questions";
+export type PlanningStep = "size" | "questions" | "documents" | "roadmap";
 
 /** A run of Claude Code for one step. It goes on when the user leaves the screen: see {@link usePlanningRun}. */
 function usePlanningStep<V>(
@@ -203,6 +204,78 @@ export function useAskQuestions(projectId: string) {
     () => commands.planAskQuestions(projectId),
     () => usePlanning.getState().showView(projectId, "questions"),
   );
+}
+
+/** Says which files were not replaced, because the user changed them while the plan was written. */
+function noteKept(kept: string[]) {
+  if (kept.length === 0) return;
+  const note = `You changed ${kept.join(" and ")} during the run, so yours stayed. The new text is in the history.`;
+  toast.warning(note, { duration: 20_000 });
+}
+
+/** Lets Claude Code write the roadmap from the documents as they are now. */
+export function useWriteRoadmap(projectId: string) {
+  const qc = useQueryClient();
+  return usePlanningStep(
+    projectId,
+    "roadmap",
+    async () => {
+      const { draft, kept } = await commands.planWriteRoadmap(projectId);
+      noteKept(kept);
+      return draft;
+    },
+    () => qc.invalidateQueries({ queryKey: qk.planDocuments(projectId) }),
+  );
+}
+
+/** Lets Claude Code write the documents. They show as soon as they are there, while the roadmap is written. */
+export function useWritePlan(projectId: string) {
+  const qc = useQueryClient();
+  const roadmap = useWriteRoadmap(projectId);
+  return usePlanningStep(
+    projectId,
+    "documents",
+    async () => {
+      const { draft, kept } = await commands.planWriteDocuments(projectId);
+      noteKept(kept);
+      return draft;
+    },
+    () => {
+      qc.invalidateQueries({ queryKey: qk.planDocuments(projectId) });
+      usePlanning.getState().showView(projectId, "documents");
+      roadmap.mutate(undefined);
+    },
+  );
+}
+
+/** The plan's files. Read again when the window gets the focus: another program may have changed them. */
+export function usePlanDocuments(projectId: string) {
+  return useQuery({
+    queryKey: qk.planDocuments(projectId),
+    queryFn: () => commands.planDocuments(projectId),
+    refetchOnWindowFocus: true,
+  });
+}
+
+/** Every version of a document, newest first. */
+export function useDocumentVersions(projectId: string, kind: DocumentKind) {
+  return useQuery({
+    queryKey: qk.planVersions(projectId, kind),
+    queryFn: () => commands.planDocumentVersions(projectId, kind),
+  });
+}
+
+/** Saves a document that was read at `version`. When it has a newer one, that is loaded instead. */
+export function useSaveDocument(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { kind: DocumentKind; text: string; version: number }) =>
+      commands.planSaveDocument(projectId, v.kind, v.text, v.version),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: qk.activity(projectId) });
+      return qc.invalidateQueries({ queryKey: qk.planDocuments(projectId) });
+    },
+  });
 }
 
 /** The project's latest planning run, whichever screen started it. */

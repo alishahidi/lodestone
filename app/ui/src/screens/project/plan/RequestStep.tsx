@@ -2,10 +2,9 @@ import { useEffect, useRef } from "react";
 import { useLocation } from "react-router";
 import type { JobSize, PlanDraft, Project } from "@/bindings";
 import { Button } from "@/components/Button";
-import { ErrorState } from "@/components/Feedback";
 import { Section } from "@/components/Section";
 import { cn } from "@/lib/cn";
-import { errorMessage, isAppError } from "@/lib/errors";
+import { errorMessage } from "@/lib/errors";
 import { formatEstimate } from "@/lib/format";
 import {
   useAskQuestions,
@@ -13,11 +12,11 @@ import {
   usePlanningRun,
   useSetPlanSize,
   useSizeRequest,
-  type PlanningStep,
+  useWritePlan,
 } from "@/queries/hooks";
 import { usePlanning } from "@/stores/planning";
 import { RequestBox } from "../RequestBox";
-import { Progress, useProgressText } from "./Progress";
+import { Progress, RunError, useProgressText } from "./Progress";
 
 const sizes: { size: JobSize; label: string; what: string }[] = [
   { size: "small", label: "Small", what: "One task, runs now" },
@@ -77,34 +76,35 @@ function Reasons({ draft }: { draft: PlanDraft }) {
   );
 }
 
-/** What comes after the size: for a large request, the questions. */
-function NextStep({ draft, changed }: { draft: PlanDraft; changed: boolean }) {
+/** What comes after the size: for a large request the questions, or the plan when there are none. */
+function NextStep({ draft, changed, running }: { draft: PlanDraft; changed: boolean; running: boolean }) {
   const claudeMissing = useHealth().data?.claude.found === false;
   const ask = useAskQuestions(draft.project_id);
+  const writePlan = useWritePlan(draft.project_id);
   const showView = usePlanning((s) => s.showView);
   if (draft.size !== "large") {
-    return <p className="text-fg2">Lodestone cannot plan the work itself yet. Your request and its size are kept.</p>;
+    return <p className="text-fg2">Lodestone cannot plan this size yet. Your request and its size are kept.</p>;
   }
-  if (draft.questions?.length === 0) {
-    return <p className="text-fg2">Nothing is unclear, so there are no questions. Lodestone cannot write the plan yet.</p>;
-  }
-  const asked = Boolean(draft.questions);
+  const clear = draft.questions?.length === 0;
+  // Going to something that is there already needs no run.
+  const ready = clear ? Boolean(draft.documents_at) : Boolean(draft.questions);
+  if (running && !ready) return null;
+  const run = clear ? writePlan : ask;
+  const label = clear ? (ready ? "Continue to the plan" : "Write the plan") : "Continue to questions";
   return (
-    <Button
-      variant="primary"
-      className="self-end"
-      disabled={changed || (claudeMissing && !asked)}
-      onClick={() => (asked ? showView(draft.project_id, "questions") : ask.mutate(undefined))}
-    >
-      Continue to questions
-    </Button>
+    <div className="flex min-w-0 flex-wrap items-center gap-4">
+      {clear && <p className="text-fg2">Nothing is unclear, so there are no questions.</p>}
+      <Button
+        variant="primary"
+        className="ml-auto"
+        disabled={changed || (claudeMissing && !ready)}
+        onClick={() => (ready ? showView(draft.project_id, clear ? "documents" : "questions") : run.mutate(undefined))}
+      >
+        {label}
+      </Button>
+    </div>
   );
 }
-
-const failures: Record<PlanningStep, string> = {
-  size: "Could not size this request",
-  questions: "Could not find the questions",
-};
 
 /** A project's request: written, sized by Claude Code, and the size the user wants. */
 export function RequestStep({ project, draft }: { project: Project; draft: PlanDraft | null }) {
@@ -121,7 +121,6 @@ export function RequestStep({ project, draft }: { project: Project; draft: PlanD
   const progress = useProgressText(project.id, run?.step ?? "size");
   const text = written ?? draft?.request ?? "";
   const changed = text.trim() !== (draft?.request ?? "");
-  const failed = run?.status === "error" && !(isAppError(run.error) && run.error.code === "cancelled");
   const shown = sizing ? null : draft;
 
   // The button that had the focus is gone once a run starts or stops. The box is always there.
@@ -160,17 +159,16 @@ export function RequestStep({ project, draft }: { project: Project; draft: PlanD
         <p role="status" className="sr-only">
           {running ? progress : draft && `Sized as ${draft.answer.size}`}
         </p>
-        {failed && <ErrorState title={failures[run.step]} error={run.error} />}
+        <RunError projectId={project.id} />
         {shown && (
           <>
             <SizeChoice draft={shown} disabled={running} />
-            {running ? (
+            {running && (
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <Progress projectId={project.id} step={run.step} />
               </div>
-            ) : (
-              <NextStep draft={shown} changed={changed} />
             )}
+            <NextStep draft={shown} changed={changed} running={running} />
           </>
         )}
       </div>

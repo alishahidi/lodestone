@@ -10,6 +10,8 @@ pub enum Template {
     Size,
     /// What must be known before planning.
     Questions,
+    /// The rules, the requirements and the architecture.
+    Documents,
     /// Milestones and tasks.
     Roadmap,
     /// The same again, after an answer that could not be used.
@@ -18,13 +20,20 @@ pub enum Template {
 
 impl Template {
     /// Every template.
-    pub const ALL: [Self; 4] = [Self::Size, Self::Questions, Self::Roadmap, Self::Correct];
+    pub const ALL: [Self; 5] = [
+        Self::Size,
+        Self::Questions,
+        Self::Documents,
+        Self::Roadmap,
+        Self::Correct,
+    ];
 
     /// Its file name, also for the user's own version.
     pub fn file_name(self) -> &'static str {
         match self {
             Self::Size => "size.md",
             Self::Questions => "questions.md",
+            Self::Documents => "documents.md",
             Self::Roadmap => "roadmap.md",
             Self::Correct => "correct.md",
         }
@@ -34,7 +43,8 @@ impl Template {
     pub fn placeholders(self) -> &'static [&'static str] {
         match self {
             Self::Size | Self::Questions => &["request"],
-            Self::Roadmap => &["request", "size"],
+            Self::Documents => &["request", "answers", "documents"],
+            Self::Roadmap => &["request", "size", "background"],
             Self::Correct => &["prompt", "answer", "problems"],
         }
     }
@@ -43,6 +53,7 @@ impl Template {
         match self {
             Self::Size => include_str!("../../../prompts/size.md"),
             Self::Questions => include_str!("../../../prompts/questions.md"),
+            Self::Documents => include_str!("../../../prompts/documents.md"),
             Self::Roadmap => include_str!("../../../prompts/roadmap.md"),
             Self::Correct => include_str!("../../../prompts/correct.md"),
         }

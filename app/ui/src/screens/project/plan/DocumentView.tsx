@@ -1,0 +1,175 @@
+import { useRef, useState } from "react";
+import { toast } from "sonner";
+import type { PlanDocument, PlanDocumentVersion } from "@/bindings";
+import { Button } from "@/components/Button";
+import { DiffView } from "@/components/DiffView";
+import { ErrorState, LoadingState } from "@/components/Feedback";
+import { Select, Textarea } from "@/components/Field";
+import { Markdown } from "@/components/Markdown";
+import { diffLines } from "@/lib/diff";
+import { errorMessage, isAppError } from "@/lib/errors";
+import { formatRelative } from "@/lib/format";
+import { useDocumentVersions, useSaveDocument } from "@/queries/hooks";
+import { usePlanning } from "@/stores/planning";
+
+/** How a document is shown. */
+export type DocumentMode = "preview" | "edit" | "history";
+
+interface Props {
+  projectId: string;
+  document: PlanDocument;
+}
+
+/** The user's unsaved text of a document, if there is one. */
+function useEdit(projectId: string, document: PlanDocument) {
+  const key = `${projectId}/${document.kind}`;
+  const edit = usePlanning((s) => s.edits[key]);
+  const setEdit = usePlanning((s) => s.setEdit);
+  return { key, edit, setEdit: (text: string | undefined, version = edit?.version ?? document.version) =>
+    setEdit(key, text === undefined ? undefined : { text, version }) };
+}
+
+function Preview({ projectId, document }: Props) {
+  const { edit } = useEdit(projectId, document);
+  const text = edit?.text ?? document.content;
+  if (text == null) {
+    return <p className="text-fg2">{document.name} was deleted from the project. Its versions are in the history.</p>;
+  }
+  return (
+    <>
+      {edit && <p className="pb-2 text-fg2">With your changes, which are not saved yet.</p>}
+      <Markdown text={text} />
+    </>
+  );
+}
+
+function Editor({ projectId, document }: Props) {
+  const { key, edit, setEdit } = useEdit(projectId, document);
+  const save = useSaveDocument(projectId);
+  const text = edit?.text ?? document.content ?? "";
+  const changedElsewhere = edit !== undefined && edit.version !== document.version;
+  const failed = save.error && !(isAppError(save.error) && save.error.code === "changed");
+  // Both buttons switch off once they are used. The box is always there.
+  const box = useRef<HTMLTextAreaElement>(null);
+  const discard = () => {
+    box.current?.focus();
+    setEdit(undefined);
+  };
+  const write = () => {
+    box.current?.focus();
+    save.mutate(
+      { kind: document.kind, text, version: document.version },
+      {
+        onSuccess: (saved) => {
+          // What was typed while it was saved is still an edit, now of the new version.
+          const latest = usePlanning.getState().edits[key]?.text;
+          setEdit(latest === text ? undefined : latest, saved.version);
+        },
+      },
+    );
+  };
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      <Textarea
+        ref={box}
+        rows={18}
+        value={text}
+        aria-label={document.name}
+        onChange={(e) => {
+          const same = e.target.value === document.content && !changedElsewhere;
+          setEdit(same ? undefined : e.target.value);
+        }}
+      />
+      {changedElsewhere && (
+        <p role="alert" className="text-blocked">
+          {document.name} was changed after you began to edit it. Saving puts your text in its place; the other one stays
+          in the history.
+        </p>
+      )}
+      {failed && (
+        <p role="alert" className="text-failed">
+          {document.name} was not saved. {errorMessage(save.error)}
+        </p>
+      )}
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <span className="min-w-0 flex-1 text-fg2">{edit ? "Not saved yet" : `Version ${document.version}`}</span>
+        <Button variant="quiet" disabled={!edit || save.isPending} onClick={discard}>
+          Discard
+        </Button>
+        <Button variant="primary" disabled={!edit || save.isPending} onClick={write}>
+          {changedElsewhere ? "Save mine" : "Save"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function Versions({ projectId, document, versions }: Props & { versions: PlanDocumentVersion[] }) {
+  const restore = useSaveDocument(projectId);
+  const deleted = document.content == null;
+  const [latest] = versions;
+  // A deleted file can also go back to its last version.
+  const older = deleted ? versions : versions.slice(1);
+  const [picked, pick] = useState<number | null>(null);
+  const chosen = older.find((v) => v.version === picked) ?? older[0];
+  if (!latest || !chosen) return <p className="text-fg2">There is only one version so far.</p>;
+  const lines = diffLines(chosen.content, latest.content);
+  const bringBack = () =>
+    restore.mutate(
+      { kind: document.kind, text: chosen.content, version: document.version },
+      {
+        onSuccess: () => {
+          pick(null);
+          toast.success(`${document.name} is version ${chosen.version} again`);
+        },
+      },
+    );
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <span className="text-fg2">
+          {deleted ? "Deleted from the project" : `Version ${latest.version}, ${formatRelative(latest.created_at)}`}
+        </span>
+        <span className="text-fg3">{deleted ? "after" : "compared with"}</span>
+        <span className="w-60">
+          <Select aria-label="Older version" value={chosen.version} onChange={(e) => pick(Number(e.target.value))}>
+            {older.map((v) => (
+              <option key={v.version} value={v.version}>
+                Version {v.version}, {formatRelative(v.created_at)}
+              </option>
+            ))}
+          </Select>
+        </span>
+        <Button variant="quiet" disabled={restore.isPending} onClick={bringBack}>
+          Restore version {chosen.version}
+        </Button>
+      </div>
+      {restore.error && (
+        <p role="alert" className="text-failed">
+          The version was not restored. {errorMessage(restore.error)}
+        </p>
+      )}
+      {lines.length > 0 ? (
+        <DiffView lines={lines} label={`Changes since version ${chosen.version}`} />
+      ) : (
+        <p className="text-fg2">The text is the same.</p>
+      )}
+    </div>
+  );
+}
+
+function History({ projectId, document }: Props) {
+  const versions = useDocumentVersions(projectId, document.kind);
+  if (versions.isError) {
+    return <ErrorState title="Could not load the history" error={versions.error} onRetry={() => versions.refetch()} />;
+  }
+  if (!versions.data) return <LoadingState label="Loading the history" rows={4} />;
+  return <Versions projectId={projectId} document={document} versions={versions.data} />;
+}
+
+/** One document of the plan: to read, to edit, or its older versions. */
+export function DocumentView({ mode, ...props }: Props & { mode: DocumentMode }) {
+  if (mode === "edit") return <Editor {...props} />;
+  if (mode === "history") return <History {...props} />;
+  return <Preview {...props} />;
+}

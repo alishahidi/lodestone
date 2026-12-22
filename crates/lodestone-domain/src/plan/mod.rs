@@ -64,9 +64,23 @@ pub struct Question {
     pub default_option: String,
 }
 
+/// The documents that guide the work on a request, each in Markdown with a title on its first line.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct DocumentsAnswer {
+    /// `RULES.md`: stack, conventions, commands, what is forbidden, what must be tested.
+    pub rules: String,
+    /// `PRD.md`: what the request must achieve.
+    pub prd: String,
+    /// `ARCHITECTURE.md`: the parts, data and contracts, and what changes in them.
+    pub architecture: String,
+}
+
 /// Milestones and tasks for a request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(deny_unknown_fields)]
 pub struct Roadmap {
     /// The sum of the milestones' estimates.
@@ -78,6 +92,7 @@ pub struct Roadmap {
 /// A group of tasks with one goal.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(deny_unknown_fields)]
 pub struct PlannedMilestone {
     /// Short title.
@@ -93,6 +108,7 @@ pub struct PlannedMilestone {
 /// One unit of work for one fresh Claude Code session.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(deny_unknown_fields)]
 pub struct PlannedTask {
     /// Name of the task inside this plan, such as `T1`. Unique in the whole plan.

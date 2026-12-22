@@ -7,7 +7,14 @@ Plan this request for the project in the current folder. Do not build it and do 
 The size of the request is `{{size}}`. A `small` plan has exactly 1 task, a `medium` plan has 3 to 8 tasks, and a
 `large` plan has as many as it needs.
 
-Read the project first: its documentation, its layout, and the code the request touches. Plan with what is there.
+What is already decided:
+
+<background>
+{{background}}
+</background>
+
+Read the project first: its documentation, its layout, and the code the request touches. Plan with what is there, and
+follow what is decided. The session that does a task gets the project's rules and architecture as well.
 
 - Each task is done by a fresh session that sees only that task. Its description says everything that session needs.
 - A task is one finished change that can be checked on its own. The project still works after every task.

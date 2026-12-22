@@ -1,0 +1,209 @@
+import { act, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { PlanDocument, PlanDraft, WrittenDocuments } from "@/bindings";
+import { usePlanning } from "@/stores/planning";
+import { aProject, aSummary, healthy, missing } from "@/test/data";
+import { renderWithProviders } from "@/test/render";
+import { ProjectScreen } from "./ProjectScreen";
+
+const mocks = vi.hoisted(() => ({
+  healthCheck: vi.fn(),
+  projectGet: vi.fn(),
+  projectList: vi.fn(),
+  activityList: vi.fn(),
+  planGet: vi.fn(),
+  planCancel: vi.fn(),
+  planWriteDocuments: vi.fn(),
+  planWriteRoadmap: vi.fn(),
+  planDocuments: vi.fn(),
+  planSaveDocument: vi.fn(),
+  planDocumentVersions: vi.fn(),
+}));
+const toast = vi.hoisted(() => ({ warning: vi.fn(), success: vi.fn() }));
+vi.mock("sonner", () => ({ toast }));
+vi.mock("@/bindings", () => ({ commands: mocks, events: { planTry: { listen: () => Promise.resolve(() => {}) } } }));
+
+const sized: PlanDraft = {
+  project_id: "p1",
+  request: "Bill in many currencies",
+  answer: { size: "large", reasons: ["New module"], tags: [], token_estimates: { small: 1, medium: 2, large: 3 } },
+  size: "large",
+  questions: [
+    { asked: { question: "When is the rate fixed?", options: ["On issue", "On payment"], default_option: "On issue" } },
+  ],
+  created_at: 0,
+  updated_at: 0,
+};
+const documented = { ...sized, documents_at: 10 };
+const planned = { ...documented, roadmap_at: 30 };
+
+const prd = (change: Partial<PlanDocument> = {}): PlanDocument => ({
+  kind: "prd",
+  name: "PRD.md",
+  version: 1,
+  content: "# Many currencies\n\n- **Daily** rates",
+  updated_at: 20,
+  ...change,
+});
+const files = (document: PlanDocument, change: Partial<WrittenDocuments> = {}): WrittenDocuments => ({
+  documents: [{ ...prd(), kind: "rules", name: "RULES.md", content: "# Rules" }, document],
+  roadmap: {
+    token_estimate: 500_000,
+    milestones: [
+      {
+        title: "Rates",
+        goal: "Rates are known.",
+        token_estimate: 500_000,
+        tasks: [1, 2].map((n) => ({
+          id: `T${n}`,
+          title: `Task number ${n}`,
+          description: "",
+          tags: [],
+          size: "m" as const,
+          scope_paths: [],
+          context_files: [],
+          acceptance_criteria: ["`make test` passes"],
+          depends_on: n > 1 ? ["T1"] : [],
+          token_estimate: 250_000,
+        })),
+      },
+    ],
+  },
+  roadmap_problems: [],
+  ...change,
+});
+
+const show = () => renderWithProviders(<ProjectScreen />, { route: "/p/p1/plan", path: "/p/:id/:tab?" });
+const box = () => screen.findByRole("textbox", { name: "PRD.md" });
+
+describe("The written plan", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    usePlanning.setState({ texts: {}, attempts: {}, views: {}, edits: {} });
+    const project = aProject("p1", "w1", "billing-api", "draft");
+    mocks.healthCheck.mockResolvedValue(healthy);
+    mocks.projectGet.mockResolvedValue(project);
+    mocks.projectList.mockResolvedValue([aSummary(project)]);
+    mocks.activityList.mockResolvedValue([]);
+    mocks.planGet.mockResolvedValue(planned);
+    mocks.planDocuments.mockResolvedValue(files(prd()));
+  });
+
+  it("writes the documents, shows them, and goes on with the roadmap", async () => {
+    mocks.planGet.mockResolvedValue(sized);
+    mocks.planWriteDocuments.mockResolvedValueOnce({ draft: documented, kept: ["RULES.md"] });
+    let finish!: (written: object) => void;
+    mocks.planWriteRoadmap.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "Write the plan with sensible defaults" }));
+    expect(await screen.findByRole("heading", { name: "Many currencies" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "The plan" })).toHaveFocus();
+    expect(toast.warning.mock.calls[0]?.[0]).toContain("You changed RULES.md during the run");
+    expect(screen.getByRole("status")).toHaveTextContent("Writing the roadmap");
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+    const tabs = screen.getByRole("tablist", { name: "The plan" });
+    await userEvent.click(within(tabs).getByRole("tab", { name: "Roadmap" }));
+    expect(screen.getByText("The roadmap is being written from the documents.")).toBeInTheDocument();
+
+    await act(async () => finish({ draft: planned, kept: [] }));
+    expect(await screen.findByText("Rates are known.")).toBeInTheDocument();
+    expect(screen.getByText("Task number 2")).toBeInTheDocument();
+    expect(screen.getAllByText("make test")).toHaveLength(2);
+    const side = screen.getByRole("region", { name: "Before you approve" });
+    expect(side).toHaveTextContent("Tasks2");
+    expect(side).toHaveTextContent("Estimateabout 0.5M");
+    expect(mocks.planWriteDocuments).toHaveBeenCalledTimes(1);
+  });
+
+  it("saves an edit, and keeps it while another tab is open", async () => {
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    await userEvent.type(await box(), "\n- Old invoices");
+    await userEvent.click(screen.getByRole("tab", { name: "RULES.md" }));
+    await userEvent.click(screen.getByRole("tab", { name: "PRD.md" }));
+    expect(screen.getByText(/not saved yet/)).toBeInTheDocument();
+    expect(screen.getByText("Old invoices")).toBeInTheDocument();
+
+    const text = "# Many currencies\n\n- **Daily** rates\n- Old invoices";
+    const saved = prd({ version: 2, content: text, updated_at: 40 });
+    mocks.planSaveDocument.mockResolvedValueOnce(saved);
+    mocks.planDocuments.mockResolvedValue(files(saved));
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(mocks.planSaveDocument).toHaveBeenCalledWith("p1", "prd", text, 1);
+    expect(await screen.findByText("Version 2")).toBeInTheDocument();
+    // The roadmap does not know the edit.
+    expect(await screen.findByText(/changed after the roadmap/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Write the roadmap again" })).toBeEnabled();
+  });
+
+  it("does not overwrite a change made elsewhere without asking", async () => {
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    await userEvent.type(await box(), "!");
+    mocks.planSaveDocument.mockRejectedValueOnce({ code: "changed", message: "Changed.", details: null });
+    mocks.planDocuments.mockResolvedValue(files(prd({ version: 2, content: "Theirs" })));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("PRD.md was changed after you began to edit it");
+    expect((await box()) as HTMLTextAreaElement).toHaveValue(`${prd().content}!`);
+    mocks.planSaveDocument.mockResolvedValueOnce(prd({ version: 3 }));
+    await userEvent.click(screen.getByRole("button", { name: "Save mine" }));
+    expect(mocks.planSaveDocument).toHaveBeenLastCalledWith("p1", "prd", `${prd().content}!`, 2);
+  });
+
+  it("compares versions and restores one", async () => {
+    mocks.planDocuments.mockResolvedValue(files(prd({ version: 3, content: "three" })));
+    mocks.planDocumentVersions.mockResolvedValue(
+      ["three", "two", "one"].map((content, i) => ({ version: 3 - i, content, created_at: 0 })),
+    );
+    mocks.planSaveDocument.mockResolvedValueOnce(prd({ version: 4, content: "one" }));
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "History" }));
+    expect(await screen.findByRole("region", { name: "Changes since version 2" })).toHaveTextContent("-two+three");
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Older version" }), "1");
+    await userEvent.click(screen.getByRole("button", { name: "Restore version 1" }));
+    expect(mocks.planSaveDocument).toHaveBeenCalledWith("p1", "prd", "one", 3);
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+  });
+
+  it("brings back a deleted file", async () => {
+    mocks.planDocuments.mockResolvedValue(files(prd({ content: null })));
+    mocks.planDocumentVersions.mockResolvedValue([{ version: 1, content: "one", created_at: 0 }]);
+    mocks.planSaveDocument.mockResolvedValueOnce(prd());
+    show();
+    expect(await screen.findByText(/PRD.md was deleted from the project/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "History" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Restore version 1" }));
+    expect(mocks.planSaveDocument).toHaveBeenCalledWith("p1", "prd", "one", 1);
+  });
+
+  it("explains a roadmap that is missing or broken, and needs Claude Code to write one", async () => {
+    mocks.healthCheck.mockResolvedValue(missing);
+    mocks.planDocuments.mockResolvedValue(files(prd(), { roadmap: null, roadmap_problems: ["Task T1 has no scope."] }));
+    show();
+    const tabs = await screen.findByRole("tablist", { name: "The plan" });
+    await userEvent.click(within(tabs).getByRole("tab", { name: "Roadmap" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Task T1 has no scope.");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Write the roadmap again" })).toBeDisabled());
+  });
+
+  it("goes back to the questions and on to the plan without a run", async () => {
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "Back to questions" }));
+    await userEvent.click(screen.getByRole("button", { name: "Continue to the plan" }));
+    expect(await screen.findByRole("heading", { name: "Many currencies" })).toBeInTheDocument();
+    expect(mocks.planWriteDocuments).not.toHaveBeenCalled();
+  });
+
+  it("explains why the documents could not be written", async () => {
+    mocks.planGet.mockResolvedValue(sized);
+    mocks.planWriteDocuments.mockRejectedValueOnce({ code: "run_failed", message: "Not signed in", details: null });
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: /Write the plan/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not write the documents");
+    expect(mocks.planWriteRoadmap).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: /Write the plan/ })).toBeEnabled();
+  });
+});

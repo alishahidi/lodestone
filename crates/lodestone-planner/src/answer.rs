@@ -4,8 +4,10 @@
 //! Claude Code may enforce, are in [`lodestone_domain::plan::check`] and in the descriptions the
 //! model reads.
 
-use lodestone_domain::plan::check::{check_questions, check_roadmap, check_size, PlanProblem};
-use lodestone_domain::plan::{QuestionsAnswer, Roadmap, SizeAnswer};
+use lodestone_domain::plan::check::{
+    check_documents, check_questions, check_roadmap, check_size, PlanProblem,
+};
+use lodestone_domain::plan::{DocumentsAnswer, QuestionsAnswer, Roadmap, SizeAnswer};
 use lodestone_domain::JobSize;
 use schemars::gen::SchemaSettings;
 use schemars::schema::SchemaObject;
@@ -31,6 +33,11 @@ pub fn questions_schema() -> String {
     schema_of::<QuestionsAnswer>()
 }
 
+/// JSON Schema of [`DocumentsAnswer`].
+pub fn documents_schema() -> String {
+    schema_of::<DocumentsAnswer>()
+}
+
 /// JSON Schema of [`Roadmap`].
 pub fn roadmap_schema() -> String {
     schema_of::<Roadmap>()
@@ -44,6 +51,11 @@ pub fn read_size(json: &str) -> Result<SizeAnswer, Rejected> {
 /// Reads and checks the questions asked before planning.
 pub fn read_questions(json: &str) -> Result<QuestionsAnswer, Rejected> {
     read(json, check_questions)
+}
+
+/// Reads and checks the documents written for a request.
+pub fn read_documents(json: &str) -> Result<DocumentsAnswer, Rejected> {
+    read(json, check_documents)
 }
 
 /// Reads and checks a roadmap for a request of the given size.

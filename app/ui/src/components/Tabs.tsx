@@ -15,28 +15,34 @@ export function Tabs({
   value,
   onValueChange,
   label,
+  action,
 }: {
   items: TabItem[];
   value?: string;
   onValueChange?: (value: string) => void;
   label: string;
+  /** Controls for the open tab, at the right end of the row. */
+  action?: ReactNode;
 }) {
   return (
     <T.Root defaultValue={value ? undefined : items[0]?.value} value={value} onValueChange={onValueChange}>
-      <T.List aria-label={label} className="tabs">
-        {items.map((i) => (
-          <T.Trigger
-            key={i.value}
-            value={i.value}
-            disabled={i.disabled}
-            className="tab disabled:cursor-not-allowed disabled:opacity-55 data-[state=active]:border-b-accent data-[state=active]:font-bold data-[state=active]:text-fg"
-          >
-            {i.label}
-          </T.Trigger>
-        ))}
-      </T.List>
+      <div className="flex flex-wrap items-center gap-x-4 border-b border-line">
+        <T.List aria-label={label} className="tabs min-w-0 border-b-0">
+          {items.map((i) => (
+            <T.Trigger
+              key={i.value}
+              value={i.value}
+              disabled={i.disabled}
+              className="tab disabled:cursor-not-allowed disabled:opacity-55 data-[state=active]:border-b-accent data-[state=active]:font-bold data-[state=active]:text-fg"
+            >
+              {i.label}
+            </T.Trigger>
+          ))}
+        </T.List>
+        {action && <div className="ml-auto py-1">{action}</div>}
+      </div>
       {items.map((i) => (
-        <T.Content key={i.value} value={i.value} className="pt-6">
+        <T.Content key={i.value} value={i.value} className={action === undefined ? "pt-6" : "pt-4"}>
           {i.content}
         </T.Content>
       ))}

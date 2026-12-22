@@ -34,7 +34,7 @@ pub async fn plan_get(
 }
 
 /// Tells the window about each try, as `plan:try`.
-fn announce(app: AppHandle, project_id: String) -> impl FnMut(u32) + Send {
+pub(super) fn announce(app: AppHandle, project_id: String) -> impl FnMut(u32) + Send {
     move |attempt| {
         let event = PlanTryEvent {
             project_id: project_id.clone(),
@@ -47,14 +47,14 @@ fn announce(app: AppHandle, project_id: String) -> impl FnMut(u32) + Send {
 }
 
 /// A project that is being planned. No other planning of it can start until this is dropped.
-struct Planning {
-    project: Project,
-    planner: Planner<ClaudeRunner>,
+pub(super) struct Planning {
+    pub(super) project: Project,
+    pub(super) planner: Planner<ClaudeRunner>,
     ticket: RunTicket,
 }
 
 impl Planning {
-    async fn start(state: &AppState, project_id: &str) -> AppResult<Self> {
+    pub(super) async fn start(state: &AppState, project_id: &str) -> AppResult<Self> {
         let project = state.store.get_project(project_id).await?;
         let ticket = state
             .runs
@@ -73,7 +73,7 @@ impl Planning {
     }
 
     /// What a planner calls when a run starts: makes it possible to cancel it, and counts the tries.
-    fn on_start<'a>(
+    pub(super) fn on_start<'a>(
         &'a self,
         mut on_try: impl FnMut(u32) + Send + 'a,
     ) -> impl FnMut(&Run, Canceller) + Send + 'a {
@@ -153,7 +153,8 @@ pub async fn ask_questions(
         .await?)
 }
 
-async fn require_draft(state: &AppState, project_id: &str) -> AppResult<PlanDraft> {
+/// The project's sized request, without which there is nothing to plan.
+pub(super) async fn require_draft(state: &AppState, project_id: &str) -> AppResult<PlanDraft> {
     let draft = state.store.get_plan_draft(project_id).await?;
     draft.ok_or_else(|| AppError::new("not_found", "This project has no sized request."))
 }

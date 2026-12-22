@@ -62,8 +62,8 @@ impl TryFrom<DocumentRow> for Document {
 }
 
 impl Store {
-    /// Records a new version of a document, creating its row on first save.
-    /// Any save clears approval.
+    /// Records a new version of a document, creating its row on first save. A new version clears
+    /// approval. The text of the latest version again is not a new one.
     pub async fn save_document_version(
         &self,
         input: &NewDocument,
@@ -80,6 +80,17 @@ impl Store {
         .await?;
         let (id, version) = match existing {
             Some(row) => {
+                let latest = sqlx::query_scalar!(
+                    "SELECT content FROM document_versions WHERE document_id = ? AND version = ?",
+                    row.id,
+                    row.version
+                )
+                .fetch_optional(&mut *tx)
+                .await?;
+                if latest.as_deref() == Some(content) {
+                    drop(tx);
+                    return self.get_document(&row.id).await;
+                }
                 let version = row.version + 1;
                 sqlx::query!(
                     "UPDATE documents SET version = ?, approved = 0, updated_at = ? WHERE id = ?",
@@ -216,6 +227,10 @@ mod tests {
         assert_eq!(d1.version, 1);
         store.set_documents_approved(&p.id, true).await.unwrap();
         assert!(store.get_document(&d1.id).await.unwrap().approved);
+
+        // The same text again changes nothing.
+        let same = store.save_document_version(&input, "v1").await.unwrap();
+        assert_eq!((same.version, same.approved), (1, true));
 
         let d2 = store.save_document_version(&input, "v2").await.unwrap();
         assert_eq!(

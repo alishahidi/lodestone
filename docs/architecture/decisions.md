@@ -193,3 +193,19 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
 - **An answer is one of the options.** It is saved at the click. What is not answered stays unanswered in the database
   and gets the default only when the plan is written, so the screen can say what the user really chose.
 - Asking is a run of its own, started by the user, and not a part of sizing: a small or medium request needs none.
+
+## D26. The plan's documents and roadmap (phase 5-6)
+- **The files count, the database remembers.** `RULES.md`, `PRD.md`, `ARCHITECTURE.md` and `roadmap.json` are in
+  `.lodestone/docs/` of the project. Before Lodestone reads or writes one, a text it does not know becomes a version in
+  the history. So nothing a person wrote is lost, in whatever program they wrote it.
+- **A person's changes and a new plan.** The run that writes the documents gets the present ones and is told to keep
+  what still holds. If a file changes during the run, the person's text stays and the new one is only in the history.
+- **Saving needs the version that was edited.** If the file has a newer one, nothing is written until the user says so.
+- Links are not followed, neither a folder nor a file, because a project could point them outside itself. A file is
+  written next to the old one and renamed, so a crash leaves no half document.
+- **Two runs: the three documents, then the roadmap.** The documents can be read while the roadmap is written, and the
+  roadmap can be written again after an edit. `documents_at` and `roadmap_at` in `plan_drafts` say when each run began:
+  a document that changed later is not in the roadmap. Another answer or request clears both.
+- The roadmap is JSON, because its tasks become rows when the plan is approved. It is checked each time it is read.
+- **Our own small Markdown reader** (`lib/markdown.ts`) shows headings, lists, code and tables. HTML stays text, links do
+  not open and images do not load, so a document can do nothing in the app's window.

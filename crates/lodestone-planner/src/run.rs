@@ -2,15 +2,16 @@
 
 use std::path::{Path, PathBuf};
 
-use lodestone_domain::plan::{QuestionsAnswer, Roadmap, SizeAnswer};
+use lodestone_domain::plan::{DocumentsAnswer, QuestionsAnswer, Roadmap, SizeAnswer};
 use lodestone_domain::{JobSize, Project, Run, RunExitStatus, RunKind};
 use lodestone_runner::{AgentRunner, Canceller, RunOutcome, RunSpec, RunnerError};
 use lodestone_store::{new_id, NewRun, Store, StoreError};
 
 use crate::answer::{
-    questions_schema, read_questions, read_roadmap, read_size, roadmap_schema, size_schema,
-    Rejected,
+    documents_schema, questions_schema, read_documents, read_questions, read_roadmap, read_size,
+    roadmap_schema, size_schema, Rejected,
 };
+use crate::documents::DocumentError;
 use crate::templates::{LoadedTemplate, Template, TemplateError, Templates};
 
 /// Where a project keeps its own prompts.
@@ -36,6 +37,9 @@ pub enum PlanningError {
     /// The second answer was wrong too.
     #[error(transparent)]
     Rejected(#[from] Rejected),
+    /// A document could not be read or written.
+    #[error(transparent)]
+    Document(#[from] DocumentError),
     /// The run could not be recorded.
     #[error(transparent)]
     Store(#[from] StoreError),
@@ -53,7 +57,7 @@ struct Job {
 #[derive(Debug, Clone)]
 pub struct Planner<R> {
     runner: R,
-    store: Store,
+    pub(crate) store: Store,
     data_dir: PathBuf,
 }
 
@@ -102,12 +106,39 @@ impl<R: AgentRunner> Planner<R> {
             .await
     }
 
-    /// Plans milestones and tasks for a request of this size. `on_start` as in [`Planner::size`].
+    /// Writes the documents that guide the work. `answers` and `documents` are what was asked and
+    /// what exists already, as text. `on_start` as in [`Planner::size`].
+    pub async fn documents(
+        &self,
+        project: &Project,
+        request: &str,
+        answers: &str,
+        documents: &str,
+        on_start: impl FnMut(&Run, Canceller) + Send,
+    ) -> Result<DocumentsAnswer, PlanningError> {
+        let job = Job {
+            kind: RunKind::Plan,
+            max_turns: 60,
+            schema: documents_schema(),
+            template: Template::Documents,
+        };
+        let values = [
+            ("request", request),
+            ("answers", answers),
+            ("documents", documents),
+        ];
+        self.ask(project, &job, &values, read_documents, on_start)
+            .await
+    }
+
+    /// Plans milestones and tasks for a request of this size. `background` is what is decided
+    /// already, as text. `on_start` as in [`Planner::size`].
     pub async fn roadmap(
         &self,
         project: &Project,
         request: &str,
         size: JobSize,
+        background: &str,
         on_start: impl FnMut(&Run, Canceller) + Send,
     ) -> Result<Roadmap, PlanningError> {
         let job = Job {
@@ -116,7 +147,11 @@ impl<R: AgentRunner> Planner<R> {
             schema: roadmap_schema(),
             template: Template::Roadmap,
         };
-        let values = [("request", request), ("size", size.as_str())];
+        let values = [
+            ("request", request),
+            ("size", size.as_str()),
+            ("background", background),
+        ];
         let read = |json: &str| read_roadmap(json, size);
         self.ask(project, &job, &values, read, on_start).await
     }

@@ -2,7 +2,9 @@
 
 use std::collections::HashMap;
 
-use super::{PlannedMilestone, PlannedTask, Question, QuestionsAnswer, Roadmap, SizeAnswer};
+use super::{
+    DocumentsAnswer, PlannedMilestone, PlannedTask, Question, QuestionsAnswer, Roadmap, SizeAnswer,
+};
 use crate::enums::JobSize;
 
 /// Most reasons shown for a size.
@@ -21,6 +23,12 @@ pub enum PlanProblem {
         place: String,
         /// What is empty.
         field: &'static str,
+    },
+    /// A document that does not say what it is.
+    #[error("{document} does not start with a title line, such as \"# Rules\".")]
+    NoTitle {
+        /// The document's file name.
+        document: &'static str,
     },
     /// A list is too short or too long.
     #[error("{place} has {found} {what}; it needs {needed}.")]
@@ -169,6 +177,25 @@ pub fn check_questions(answer: &QuestionsAnswer) -> Vec<PlanProblem> {
     }
     for (i, question) in answer.questions.iter().enumerate() {
         check_question(&mut problems, i + 1, question);
+    }
+    problems
+}
+
+/// Checks the documents written for a request.
+pub fn check_documents(answer: &DocumentsAnswer) -> Vec<PlanProblem> {
+    let mut problems = Vec::new();
+    for (document, text) in [
+        ("RULES.md", &answer.rules),
+        ("PRD.md", &answer.prd),
+        ("ARCHITECTURE.md", &answer.architecture),
+    ] {
+        let mut lines = text.trim_start().lines();
+        let title = lines.next().and_then(|line| line.strip_prefix("# "));
+        if title.is_none_or(|title| title.trim().is_empty()) {
+            problems.push(PlanProblem::NoTitle { document });
+        } else {
+            check_text(&mut problems, document, "text", &lines.collect::<String>());
+        }
     }
     problems
 }
@@ -775,6 +802,26 @@ mod tests {
             options: options.iter().map(|o| (*o).into()).collect(),
             default_option: default.into(),
         }
+    }
+
+    #[test]
+    fn documents_have_a_title_and_a_text() {
+        let documents = |rules: &str, prd: &str| {
+            texts(check_documents(&DocumentsAnswer {
+                rules: rules.into(),
+                prd: prd.into(),
+                architecture: "\n# Architecture\n\nOne service.".into(),
+            }))
+        };
+        assert_eq!(documents("# Rules\n- Cents", "# PDF\n## Goal"), [""; 0]);
+        assert_eq!(
+            documents("Use cents.", "# PDF\n \n"),
+            [
+                "RULES.md does not start with a title line, such as \"# Rules\".",
+                "PRD.md has no text.",
+            ]
+        );
+        assert_eq!(documents("", "# \nText").len(), 2);
     }
 
     fn question_problems(questions: Vec<Question>) -> Vec<String> {

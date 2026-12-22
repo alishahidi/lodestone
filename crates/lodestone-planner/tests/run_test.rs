@@ -126,6 +126,7 @@ async fn a_wrong_answer_is_asked_again_with_every_reason() {
             &setup.project,
             "Invoices in many currencies",
             JobSize::Large,
+            "Rates are fixed on issue.",
             |run, _| started.push(run.id.clone()),
         )
         .await
@@ -136,6 +137,7 @@ async fn a_wrong_answer_is_asked_again_with_every_reason() {
     let second = &runner.specs()[1];
     for part in [
         "Invoices in many currencies",
+        "Rates are fixed on issue.",
         "../web-app/src/report.ts",
         "- Task T3 has no acceptance criteria.",
         "- These tasks wait for each other: T1 -> T3 -> T1.",

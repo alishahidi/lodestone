@@ -53,6 +53,11 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::plan::plan_ask_questions,
             commands::plan::plan_answer,
             commands::plan::plan_cancel,
+            commands::documents::plan_write_documents,
+            commands::documents::plan_write_roadmap,
+            commands::documents::plan_documents,
+            commands::documents::plan_save_document,
+            commands::documents::plan_document_versions,
             commands::settings::settings_get_app,
             commands::settings::settings_set_theme,
         ])

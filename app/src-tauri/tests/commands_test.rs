@@ -6,10 +6,10 @@ mod common;
 
 use std::path::Path;
 
-use lodestone_app_lib::commands::{health, plan, project, settings, workspace};
+use lodestone_app_lib::commands::{documents, health, plan, project, settings, workspace};
 use lodestone_app_lib::error::AppError;
 use lodestone_app_lib::state::AppState;
-use lodestone_domain::{JobSize, Project, ProjectSettings, RunExitStatus};
+use lodestone_domain::{DocumentKind, JobSize, Project, ProjectSettings, RunExitStatus};
 use lodestone_store::Store;
 use tauri::test::{mock_app, MockRuntime};
 use tauri::{App, Manager, State};
@@ -437,10 +437,84 @@ async fn questions_are_asked_about_the_sized_request_and_answers_are_kept() {
     assert_eq!(refused.unwrap_err().code, "invalid");
 }
 
+#[cfg(unix)]
+const DOCUMENTS: &str = r##"{"rules":"# Rules\n- Cents.","prd":"# Currencies\nInvoices.","architecture":"# Architecture\nOne service."}"##;
+#[cfg(unix)]
+const PLAN: &str = include_str!("../../../crates/lodestone-planner/examples/plans/good.json");
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_plan_is_written_from_the_answers_and_the_documents() {
+    let t = TestApp::new().await;
+    let p = a_project(&t).await;
+    let large = SMALL.replacen("small", "large", 1);
+    let on_one_line: serde_json::Value = serde_json::from_str(PLAN).unwrap();
+    let plan_answer = on_one_line.to_string();
+    let answers = [&large, TWO_QUESTIONS, DOCUMENTS, &plan_answer];
+    claude_answering(&t, &answers).await;
+    plan::size_request(&t.state(), &p.id, "Many currencies", |_| {})
+        .await
+        .unwrap();
+    plan::ask_questions(&t.state(), &p.id, |_| {})
+        .await
+        .unwrap();
+    plan::plan_answer(t.state(), p.id.clone(), 1, "Yes".into())
+        .await
+        .unwrap();
+    let prompt = |n: u32| std::fs::read_to_string(t.dir.path().join(format!("prompt{n}"))).unwrap();
+
+    let written = documents::write_documents(&t.state(), &p.id, |_| {})
+        .await
+        .unwrap();
+    assert!(written.kept.is_empty());
+    assert!(written.draft.documents_at.is_some());
+    assert!(prompt(3).contains("On issue (default, not chosen by the person)"));
+    assert!(prompt(3).contains("Yes (chosen by the person)"));
+    let rules = Path::new(&p.root_path).join(".lodestone/docs/RULES.md");
+    assert_eq!(
+        std::fs::read_to_string(&rules).unwrap(),
+        "# Rules\n- Cents."
+    );
+
+    // An edit outside Lodestone reaches the roadmap.
+    std::fs::write(&rules, "# Rules\n- Never use floats.").unwrap();
+    let written = documents::write_roadmap(&t.state(), &p.id, |_| {})
+        .await
+        .unwrap();
+    assert!(prompt(4).contains("Never use floats."));
+    let read = documents::plan_documents(t.state(), p.id.clone())
+        .await
+        .unwrap();
+    assert_eq!(read.roadmap.unwrap().tasks().count(), 5);
+    let first = &read.documents[0];
+    assert_eq!((first.name.as_str(), first.version), ("RULES.md", 2));
+    assert!(first.updated_at <= written.draft.roadmap_at.unwrap());
+
+    let save = |kind, version| {
+        let content = "# Rules\n- Mine.".to_owned();
+        documents::plan_save_document(t.state(), p.id.clone(), kind, content, version)
+    };
+    let refused = save(DocumentKind::Rules, 1).await.unwrap_err();
+    assert_eq!(refused.code, "changed");
+    assert_eq!(save(DocumentKind::Rules, 2).await.unwrap().version, 3);
+    let refused = save(DocumentKind::Roadmap, 1).await.unwrap_err();
+    assert_eq!(refused.code, "invalid");
+    let versions =
+        documents::plan_document_versions(t.state(), p.id.clone(), DocumentKind::Rules).await;
+    let versions: Vec<_> = versions.unwrap().iter().map(|v| v.version).collect();
+    assert_eq!(versions, [3, 2, 1]);
+
+    // A roadmap broken by hand is explained, not shown.
+    std::fs::write(rules.with_file_name("roadmap.json"), "{}").unwrap();
+    let read = documents::plan_documents(t.state(), p.id).await.unwrap();
+    assert!(read.roadmap.is_none());
+    assert!(read.roadmap_problems[0].contains("right form"));
+}
+
 /// Spends tokens: `cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude`.
 #[tokio::test]
 #[ignore = "runs the real Claude Code"]
-async fn real_claude_sizes_a_request_and_asks_questions() {
+async fn real_claude_plans_a_large_request() {
     let t = TestApp::new().await;
     let ws = t.workspace("Acme").await;
     let folder = t.folder("billing-api");
@@ -475,14 +549,34 @@ async fn real_claude_sizes_a_request_and_asks_questions() {
     let draft = plan::size_request(&t.state(), &p.id, request, |n| println!("Try {n}"))
         .await
         .unwrap();
-    assert_eq!(draft.size, JobSize::Large);
+    println!("Sized as {}", draft.size);
+    // The answer can differ from run to run. The user's choice makes this a large one.
+    plan::plan_set_size(t.state(), p.id.clone(), JobSize::Large)
+        .await
+        .unwrap();
     let draft = plan::ask_questions(&t.state(), &p.id, |n| println!("Try {n}"))
         .await
         .unwrap();
-    for run in t.state().store.list_runs(&p.id, 10).await.unwrap() {
-        println!("Run: {}, {:?}", run.exit_status, run.usage);
+    let questions = draft.questions.unwrap();
+    if let Some(q) = questions.first() {
+        let answer = q.asked.options.last().unwrap().clone();
+        plan::plan_answer(t.state(), p.id.clone(), 0, answer)
+            .await
+            .unwrap();
     }
-    println!("{}", serde_json::to_string(&draft).unwrap());
-    let kept = plan::plan_get(t.state(), p.id).await.unwrap();
-    assert_eq!(kept, Some(draft));
+    documents::write_documents(&t.state(), &p.id, |n| println!("Try {n}"))
+        .await
+        .unwrap();
+    let written = documents::write_roadmap(&t.state(), &p.id, |n| println!("Try {n}")).await;
+    for run in t.state().store.list_runs(&p.id, 10).await.unwrap() {
+        println!("Run: {}, {:?}, {:?}", run.exit_status, run.usage, run.error);
+    }
+    let read = documents::plan_documents(t.state(), p.id).await.unwrap();
+    println!("{}", serde_json::to_string(&read).unwrap());
+    println!(
+        "{}",
+        serde_json::to_string(&written.unwrap().draft).unwrap()
+    );
+    assert_eq!(read.documents.len(), 3);
+    assert!(read.roadmap.is_some());
 }

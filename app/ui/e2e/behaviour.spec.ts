@@ -151,6 +151,36 @@ test("the keyboard alone sizes a request, and focus is never lost", async ({ pag
   await expect(page.getByRole("status")).toHaveText("1 of 5 answered");
   await page.getByRole("button", { name: "Back" }).press("Enter");
   await expect(box).toBeFocused();
+
+  // On to the plan, and an edit of a document.
+  await page.getByRole("button", { name: "Continue to questions" }).press("Enter");
+  await page.getByRole("button", { name: "Write the plan with sensible defaults" }).press("Enter");
+  await expect(page.getByRole("button", { name: "Back" })).toBeFocused();
+  await expect(page.getByRole("heading", { name: "The plan", exact: true })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("tab", { name: "PRD.md" })).toBeFocused();
+  await page.getByRole("button", { name: "Edit", exact: true }).press("Enter");
+  await page.getByRole("textbox", { name: "PRD.md" }).fill("# Short");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Version 2")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "PRD.md" })).toBeFocused();
+});
+
+test("a table in a document shows its whole text", async ({ page }) => {
+  await open(page, "/p/pr0004/plan", { width: 1024, height: 700 });
+  await page.getByRole("textbox", { name: /What do you want to build/ }).fill("Bill in many currencies");
+  await page.getByRole("button", { name: "Size this request" }).click();
+  await page.getByRole("button", { name: "Continue to questions" }).click();
+  await page.getByRole("button", { name: /Write the plan/ }).click();
+  await page.getByRole("tab", { name: "ARCHITECTURE.md" }).click();
+  const cut = await page
+    .getByRole("tabpanel", { name: "ARCHITECTURE.md" })
+    .locator("td")
+    .evaluateAll((cells) => cells.filter((cell) => cell.scrollWidth > cell.clientWidth).map((cell) => cell.textContent));
+  expect(cut).toEqual([]);
+  expect(await overflow(page, "#main")).toBeLessThanOrEqual(0);
 });
 
 test("nothing slides when the user turned motion off", async ({ page }) => {

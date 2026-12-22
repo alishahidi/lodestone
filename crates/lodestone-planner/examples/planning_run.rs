@@ -42,7 +42,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
         "questions" => json(planner.questions(&project, request, |_, _| {}).await),
         size => {
             let size: JobSize = size.parse()?;
-            json(planner.roadmap(&project, request, size, |_, _| {}).await)
+            json(
+                planner
+                    .roadmap(&project, request, size, "Nothing yet.", |_, _| {})
+                    .await,
+            )
         }
     };
 

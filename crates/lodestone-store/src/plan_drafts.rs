@@ -14,6 +14,8 @@ struct PlanDraftRow {
     answer: String,
     size: String,
     questions: Option<String>,
+    documents_at: Option<i64>,
+    roadmap_at: Option<i64>,
     created_at: i64,
     updated_at: i64,
 }
@@ -31,6 +33,8 @@ impl TryFrom<PlanDraftRow> for PlanDraft {
                 .questions
                 .map(|raw| from_json("plan_drafts.questions", &raw))
                 .transpose()?,
+            documents_at: r.documents_at,
+            roadmap_at: r.roadmap_at,
             created_at: r.created_at,
             updated_at: r.updated_at,
         })
@@ -42,7 +46,8 @@ impl Store {
     pub async fn get_plan_draft(&self, project_id: &str) -> StoreResult<Option<PlanDraft>> {
         sqlx::query_as!(
             PlanDraftRow,
-            "SELECT project_id, request, answer, size, questions, created_at, updated_at
+            "SELECT project_id, request, answer, size, questions, documents_at, roadmap_at,
+                created_at, updated_at
              FROM plan_drafts WHERE project_id = ?",
             project_id
         )
@@ -66,7 +71,8 @@ impl Store {
             "INSERT INTO plan_drafts (project_id, request, answer, size, created_at, updated_at)
              VALUES (?, ?, ?, ?, ?, ?)
              ON CONFLICT (project_id) DO UPDATE SET request = excluded.request, answer = excluded.answer,
-                size = excluded.size, questions = NULL, created_at = excluded.created_at, updated_at = excluded.updated_at",
+                size = excluded.size, questions = NULL, documents_at = NULL,
+                roadmap_at = NULL, created_at = excluded.created_at, updated_at = excluded.updated_at",
             project_id,
             request,
             raw,
@@ -143,6 +149,34 @@ impl Store {
         self.require_plan_draft(project_id).await
     }
 
+    /// Notes that the documents are written for this request. An earlier roadmap no longer fits.
+    pub async fn set_plan_documents_at(&self, project_id: &str, at: i64) -> StoreResult<PlanDraft> {
+        let now = now_ms();
+        sqlx::query!(
+            "UPDATE plan_drafts SET documents_at = ?, roadmap_at = NULL, updated_at = ? WHERE project_id = ?",
+            at,
+            now,
+            project_id
+        )
+        .execute(&self.pool)
+        .await?;
+        self.require_plan_draft(project_id).await
+    }
+
+    /// Notes that the roadmap is written for this request.
+    pub async fn set_plan_roadmap_at(&self, project_id: &str, at: i64) -> StoreResult<PlanDraft> {
+        let now = now_ms();
+        sqlx::query!(
+            "UPDATE plan_drafts SET roadmap_at = ?, updated_at = ? WHERE project_id = ?",
+            at,
+            now,
+            project_id
+        )
+        .execute(&self.pool)
+        .await?;
+        self.require_plan_draft(project_id).await
+    }
+
     async fn require_plan_draft(&self, project_id: &str) -> StoreResult<PlanDraft> {
         self.get_plan_draft(project_id)
             .await?
@@ -150,6 +184,7 @@ impl Store {
     }
 }
 
+/// Other questions or answers make the written plan an old one.
 async fn write_questions(
     conn: &mut SqliteConnection,
     project_id: &str,
@@ -158,7 +193,8 @@ async fn write_questions(
     let raw = to_json("plan_drafts.questions", questions)?;
     let now = now_ms();
     sqlx::query!(
-        "UPDATE plan_drafts SET questions = ?, updated_at = ? WHERE project_id = ?",
+        "UPDATE plan_drafts SET questions = ?, documents_at = NULL, roadmap_at = NULL, updated_at = ?
+         WHERE project_id = ?",
         raw,
         now,
         project_id
@@ -310,5 +346,41 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(draft.questions, None);
+    }
+
+    #[tokio::test]
+    async fn a_written_plan_is_old_once_an_answer_changes() {
+        let (store, _dir) = temp_store().await;
+        let p = seed_project(&store).await;
+        let large = sized(JobSize::Large);
+        store
+            .save_plan_draft(&p.id, "Many currencies", &large)
+            .await
+            .unwrap();
+        store
+            .save_plan_questions(&p.id, &[question("When is the rate fixed?")])
+            .await
+            .unwrap();
+        let write = || async {
+            store.set_plan_documents_at(&p.id, 10).await.unwrap();
+            let draft = store.set_plan_roadmap_at(&p.id, 20).await.unwrap();
+            assert_eq!((draft.documents_at, draft.roadmap_at), (Some(10), Some(20)));
+        };
+        write().await;
+        let draft = store.set_plan_documents_at(&p.id, 30).await.unwrap();
+        assert_eq!((draft.documents_at, draft.roadmap_at), (Some(30), None));
+
+        write().await;
+        let draft = store
+            .answer_plan_question(&p.id, 0, "On payment")
+            .await
+            .unwrap();
+        assert_eq!((draft.documents_at, draft.roadmap_at), (None, None));
+        write().await;
+        let draft = store
+            .save_plan_draft(&p.id, "Many currencies", &large)
+            .await
+            .unwrap();
+        assert_eq!((draft.documents_at, draft.roadmap_at), (None, None));
     }
 }

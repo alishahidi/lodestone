@@ -1,0 +1,62 @@
+import type { PlannedTask, Roadmap } from "@/bindings";
+import { MarkdownLine } from "@/components/Markdown";
+import { formatEstimate, plural } from "@/lib/format";
+
+function Task({ task }: { task: PlannedTask }) {
+  return (
+    <li className="li items-start">
+      <b className="w-10 shrink-0">{task.id}</b>
+      <div className="min-w-0 flex-1">
+        <p>
+          <MarkdownLine text={task.title} />
+        </p>
+        {task.depends_on.length > 0 && <p className="text-fg2">After {task.depends_on.join(", ")}</p>}
+        <p className="text-fg2">Done when:</p>
+        <ul>
+          {task.acceptance_criteria.map((criterion, i) => (
+            <li key={i} className="flex gap-2 text-fg2">
+              <span aria-hidden className="text-fg3">
+                -
+              </span>
+              <span className="min-w-0">
+                <MarkdownLine text={criterion} />
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <span className="shrink-0 text-xs text-fg3">about {formatEstimate(task.token_estimate)}</span>
+    </li>
+  );
+}
+
+/** The planned milestones. Each opens to its tasks. */
+export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
+  return (
+    <ol className="flex min-w-0 flex-col gap-4 [overflow-wrap:anywhere]">
+      {roadmap.milestones.map((milestone, i) => (
+        <li key={i} className="flex min-w-0 items-start gap-4">
+          <b aria-hidden className="w-6 shrink-0 text-xl">
+            {i + 1}
+          </b>
+          <div className="min-w-0 flex-1">
+            <b>{milestone.title}</b>
+            <p className="text-fg2">
+              <MarkdownLine text={milestone.goal} />
+            </p>
+            <details>
+              <summary className="lk">
+                {plural(milestone.tasks.length, "task")}, about {formatEstimate(milestone.token_estimate)} tokens
+              </summary>
+              <ul>
+                {milestone.tasks.map((task) => (
+                  <Task key={task.id} task={task} />
+                ))}
+              </ul>
+            </details>
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}

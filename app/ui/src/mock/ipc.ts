@@ -21,16 +21,22 @@ import type {
   Event,
   HealthReport,
   JobSize,
+  PlanDocument,
+  PlanDocumentVersion,
   PlanDraft,
+  PlannedTask,
   Project,
   ProjectSettings,
   ProjectStatus,
   ProjectSummary,
   Question,
+  Roadmap,
   RunnerEvent,
   Theme,
   Usage,
   Workspace,
+  WrittenDocuments,
+  WrittenPlan,
 } from "@/bindings";
 import { MAX_NAME_LENGTH, MAX_PREFIX_LENGTH } from "@/lib/names";
 import { folderName } from "@/lib/path";
@@ -78,6 +84,8 @@ interface Db {
   running: Set<string>;
   /** The sized request of each project. */
   plans: Map<string, PlanDraft>;
+  /** Every version of each document, by project and kind. */
+  documents: Map<string, PlanDocumentVersion[]>;
   /** Projects with a planning run, and the way to stop each. */
   planning: Map<string, () => void>;
   /** How often Claude Code is asked in each planning run. */
@@ -182,6 +190,7 @@ function seed(mode: string | null): Db {
     foundHealth,
     running: new Set(),
     plans: new Map(),
+    documents: new Map(),
     planning: new Map(),
     tries: mode === "retry" ? 2 : 1,
     unclear: mode !== "clear",
@@ -395,7 +404,151 @@ async function askQuestions(db: Db, projectId: string): Promise<PlanDraft> {
 function answerQuestion(db: Db, projectId: string, index: number, answer: string): PlanDraft {
   const asked = findPlan(db, projectId).questions ?? [];
   if (!asked[index]?.asked.options.includes(answer)) throw err("invalid", "That answer is not one of the options.");
-  return changePlan(db, projectId, { questions: asked.map((q, i) => (i === index ? { ...q, answer } : q)) });
+  const questions = asked.map((q, i) => (i === index ? { ...q, answer } : q));
+  return changePlan(db, projectId, { questions, documents_at: null, roadmap_at: null });
+}
+
+const documentNames = { rules: "RULES.md", prd: "PRD.md", architecture: "ARCHITECTURE.md" };
+type TextKind = keyof typeof documentNames;
+
+const documentTexts: Record<TextKind, string> = {
+  rules: `# Rules
+
+- Every amount carries its currency. There is no default.
+- Rates are stored with the invoice, never looked up again later.
+- Convert only for display and for reports.
+- Round half up, to the minor unit of the target currency.
+
+## Check
+
+\`\`\`bash
+./gradlew test
+\`\`\``,
+  prd: `# Multi-currency invoicing
+
+## Goal
+
+Issue and collect invoices in the customer's own currency.
+
+## In scope
+
+- Currency on customers, invoices and lines
+- Daily rates, fixed when the invoice is issued
+- Totals per currency in reports
+
+## Out of scope
+
+- Paying one invoice in two currencies
+- Converting old invoices`,
+  architecture: `# Architecture
+
+## New module: rates
+
+Reads the daily file, keeps one row per day and pair.
+
+## Invoice
+
+All three columns are set on issue.
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| \`currency\` | TEXT, not null | The currency of every amount on the invoice, as an ISO 4217 code |
+| \`rate\` | NUMERIC | Units of the currency for one euro on the day the invoice was issued |
+| \`rate_date\` | DATE | The day of the rate, which can be before the day of issue |
+
+## API
+
+Invoices REST v2 adds \`currency\` and \`rate\`. **Nothing is removed.**`,
+};
+
+const milestones: [title: string, goal: string, tasks: string[]][] = [
+  [
+    "Currency on every amount",
+    "Every stored amount says which currency it is in.",
+    ["Add currency to customers", "Add currency to invoice lines", "Backfill EUR on existing rows"],
+  ],
+  ["Rates module", "The rate of any day can be looked up.", ["Read the daily rate file", "Keep one rate per day and pair"]],
+  ["Issue in any currency", "An invoice is issued in its customer's currency.", ["Fix the rate on issue", "Extend the invoices API"]],
+  ["Reports and PDFs", "Reports and PDFs show the right currency.", ["Totals per currency in reports", "Currency on the PDF"]],
+];
+
+function plannedRoadmap(): Roadmap {
+  let count = 0;
+  const planned = milestones.map(([title, goal, titles]) => {
+    const tasks = titles.map((name): PlannedTask => {
+      count += 1;
+      return {
+        id: `T${count}`,
+        title: name,
+        description: `${name}.`,
+        tags: ["db"],
+        size: "m",
+        scope_paths: ["src/main/java/com/acme/billing/**"],
+        context_files: [],
+        acceptance_criteria: ["`./gradlew test` passes."],
+        depends_on: count > 1 ? [`T${count - 1}`] : [],
+        token_estimate: 300_000,
+      };
+    });
+    return { title, goal, tasks, token_estimate: tasks.length * 300_000 };
+  });
+  return { milestones: planned, token_estimate: count * 300_000 };
+}
+
+/** Every version of a project's document, oldest first. */
+function versionsOf(db: Db, projectId: string, kind: TextKind): PlanDocumentVersion[] {
+  const key = `${findProject(db, projectId).project.id}/${kind}`;
+  const versions = db.documents.get(key) ?? [];
+  db.documents.set(key, versions);
+  return versions;
+}
+
+function saveDocument(db: Db, projectId: string, kind: TextKind, content: string): void {
+  const versions = versionsOf(db, projectId, kind);
+  if (versions.at(-1)?.content === content) return;
+  versions.push({ version: versions.length + 1, content, created_at: now() });
+  const path = `.lodestone/docs/${documentNames[kind]}`;
+  db.events.push(event(projectId, "document.saved", 0, { path, version: versions.length }));
+}
+
+function readDocument(db: Db, projectId: string, kind: TextKind): PlanDocument | null {
+  const latest = versionsOf(db, projectId, kind).at(-1);
+  if (!latest) return null;
+  const { version, content, created_at } = latest;
+  return { kind, name: documentNames[kind], version, content, updated_at: created_at };
+}
+
+async function writeDocuments(db: Db, projectId: string): Promise<WrittenPlan> {
+  findPlan(db, projectId);
+  const documents_at = now();
+  await planningRun(db, projectId);
+  for (const kind of textKinds) saveDocument(db, projectId, kind, documentTexts[kind]);
+  return { draft: changePlan(db, projectId, { documents_at, roadmap_at: null }), kept: [] };
+}
+
+async function writeRoadmap(db: Db, projectId: string): Promise<WrittenPlan> {
+  findPlan(db, projectId);
+  const roadmap_at = now();
+  await planningRun(db, projectId);
+  return { draft: changePlan(db, projectId, { roadmap_at }), kept: [] };
+}
+
+const textKinds = Object.keys(documentNames) as TextKind[];
+
+function readPlan(db: Db, projectId: string): WrittenDocuments {
+  return {
+    documents: textKinds.map((kind) => readDocument(db, projectId, kind)).filter((d) => d !== null),
+    roadmap: db.plans.get(projectId)?.roadmap_at ? plannedRoadmap() : null,
+    roadmap_problems: [],
+  };
+}
+
+function editDocument(db: Db, projectId: string, kind: TextKind, content: string, version: number): PlanDocument | null {
+  if (readDocument(db, projectId, kind)?.version !== version) {
+    throw err("changed", `${documentNames[kind]} has changed since you began to edit it.`);
+  }
+  saveDocument(db, projectId, kind, content);
+  return readDocument(db, projectId, kind);
 }
 
 function handle(db: Db, cmd: string, a: Args): unknown {
@@ -518,6 +671,16 @@ function handle(db: Db, cmd: string, a: Args): unknown {
       return askQuestions(db, String(a.projectId));
     case "plan_answer":
       return answerQuestion(db, String(a.projectId), Number(a.index), String(a.answer));
+    case "plan_write_documents":
+      return writeDocuments(db, String(a.projectId));
+    case "plan_write_roadmap":
+      return writeRoadmap(db, String(a.projectId));
+    case "plan_documents":
+      return readPlan(db, String(a.projectId));
+    case "plan_save_document":
+      return editDocument(db, String(a.projectId), a.kind as TextKind, String(a.content), Number(a.version));
+    case "plan_document_versions":
+      return versionsOf(db, String(a.projectId), a.kind as TextKind).toReversed();
     case "plan_cancel":
       db.planning.get(String(a.projectId))?.();
       return null;

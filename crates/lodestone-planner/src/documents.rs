@@ -1,0 +1,220 @@
+//! The plan's files in a project: `.lodestone/docs/`.
+//!
+//! The file on disk is what counts, because a person or another program may edit it. The database
+//! keeps every version. So a file is always looked at first: a text the database does not know
+//! becomes a version of its own before anything else is written.
+
+use std::fs;
+use std::io::{self, ErrorKind};
+use std::path::{Path, PathBuf};
+
+use lodestone_domain::{Document, DocumentKind, Project};
+use lodestone_store::{new_id, NewDocument, Store, StoreError};
+
+/// Folders below the project, from the outside in.
+const FOLDERS: [&str; 2] = [".lodestone", "docs"];
+
+/// The documents a person reads and edits, in the order they are shown.
+pub const TEXTS: [DocumentKind; 3] = [
+    DocumentKind::Rules,
+    DocumentKind::Prd,
+    DocumentKind::Architecture,
+];
+
+/// A larger file is not one of ours.
+const MAX_BYTES: u64 = 1024 * 1024;
+
+/// Why a document could not be read or written.
+#[derive(Debug, thiserror::Error)]
+pub enum DocumentError {
+    /// It changed on disk or in the app since the caller read it.
+    #[error("{name} has changed since you began to edit it.")]
+    Changed {
+        /// File name.
+        name: &'static str,
+    },
+    /// This kind has no file in the plan.
+    #[error("The plan has no document of the kind {0}.")]
+    NotInPlan(DocumentKind),
+    /// A link could lead out of the project.
+    #[error("{} is a link or not an ordinary file or folder. Lodestone does not follow it.", .0.display())]
+    NotPlain(PathBuf),
+    /// Too large to be a document.
+    #[error("{} is larger than 1 MB.", .0.display())]
+    TooLarge(PathBuf),
+    /// The file could not be read or written.
+    #[error("{} could not be read or written: {source}", .path.display())]
+    Io {
+        /// The file or folder.
+        path: PathBuf,
+        /// Underlying error.
+        source: io::Error,
+    },
+    /// The database failed.
+    #[error(transparent)]
+    Store(#[from] StoreError),
+}
+
+type Result<T> = std::result::Result<T, DocumentError>;
+
+/// A document and what its file holds now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenDocument {
+    /// Its record, at the version of the file.
+    pub document: Document,
+    /// The text, or `None` when the file was deleted.
+    pub content: Option<String>,
+}
+
+/// File name of a document of the plan.
+pub fn file_name(kind: DocumentKind) -> Result<&'static str> {
+    match kind {
+        DocumentKind::Rules => Ok("RULES.md"),
+        DocumentKind::Prd => Ok("PRD.md"),
+        DocumentKind::Architecture => Ok("ARCHITECTURE.md"),
+        DocumentKind::Roadmap => Ok("roadmap.json"),
+        other => Err(DocumentError::NotInPlan(other)),
+    }
+}
+
+/// The plan's documents of one project.
+#[derive(Debug, Clone, Copy)]
+pub struct Documents<'a> {
+    store: &'a Store,
+    project: &'a Project,
+}
+
+impl<'a> Documents<'a> {
+    /// The documents in this project's folder.
+    pub fn new(store: &'a Store, project: &'a Project) -> Self {
+        Self { store, project }
+    }
+
+    /// Reads a document. `None` when there never was one.
+    pub async fn open(&self, kind: DocumentKind) -> Result<Option<OpenDocument>> {
+        if let Some(text) = self.read(kind)? {
+            let document = self.record(kind, &text).await?;
+            let content = Some(text);
+            return Ok(Some(OpenDocument { document, content }));
+        }
+        let path = relative_path(kind)?;
+        let known = self.store.list_documents(&self.project.id).await?;
+        let document = known.into_iter().find(|d| d.path == path);
+        Ok(document.map(|document| OpenDocument {
+            document,
+            content: None,
+        }))
+    }
+
+    /// Saves a person's text, if the document is still at the version they started from.
+    pub async fn save(&self, kind: DocumentKind, text: &str, version: i64) -> Result<Document> {
+        let now = self.open(kind).await?;
+        if now.map_or(0, |d| d.document.version) != version {
+            let name = file_name(kind)?;
+            return Err(DocumentError::Changed { name });
+        }
+        self.write(kind, text)?;
+        self.record(kind, text).await
+    }
+
+    /// Writes what Claude Code made out of `seen`, the text before the run. False when a person
+    /// changed the file during the run: then theirs stays, and the new text is only in the history.
+    pub async fn replace(
+        &self,
+        kind: DocumentKind,
+        text: &str,
+        seen: Option<&str>,
+    ) -> Result<bool> {
+        let now = self.open(kind).await?.and_then(|d| d.content);
+        match now {
+            Some(theirs) if Some(theirs.as_str()) != seen => {
+                self.record(kind, text).await?;
+                // The latest version is always the one on disk.
+                self.record(kind, &theirs).await?;
+                Ok(false)
+            }
+            _ => {
+                self.write(kind, text)?;
+                self.record(kind, text).await?;
+                Ok(true)
+            }
+        }
+    }
+
+    async fn record(&self, kind: DocumentKind, text: &str) -> Result<Document> {
+        let input = NewDocument {
+            project_id: self.project.id.clone(),
+            kind,
+            path: relative_path(kind)?,
+        };
+        Ok(self.store.save_document_version(&input, text).await?)
+    }
+
+    fn read(&self, kind: DocumentKind) -> Result<Option<String>> {
+        let Some(folder) = self.folder(false)? else {
+            return Ok(None);
+        };
+        let path = folder.join(file_name(kind)?);
+        let Some(meta) = look(&path)? else {
+            return Ok(None);
+        };
+        if !meta.is_file() {
+            return Err(DocumentError::NotPlain(path));
+        }
+        if meta.len() > MAX_BYTES {
+            return Err(DocumentError::TooLarge(path));
+        }
+        fs::read_to_string(&path).map(Some).map_err(at(&path))
+    }
+
+    /// Writes next to the file and then renames, so a crash never leaves half a document.
+    fn write(&self, kind: DocumentKind, text: &str) -> Result<()> {
+        let name = file_name(kind)?;
+        let Some(folder) = self.folder(true)? else {
+            return Ok(());
+        };
+        let half = folder.join(format!(".{name}.{}", new_id()));
+        let path = folder.join(name);
+        let written = fs::write(&half, text).and_then(|()| fs::rename(&half, &path));
+        written.map_err(|source| {
+            // The error to report is the first one.
+            let _ = fs::remove_file(&half);
+            DocumentError::Io { path, source }
+        })
+    }
+
+    /// The folder of the documents, made when `create`. `None` when it is not there.
+    fn folder(&self, create: bool) -> Result<Option<PathBuf>> {
+        let mut path = PathBuf::from(&self.project.root_path);
+        for name in FOLDERS {
+            path.push(name);
+            match look(&path)? {
+                Some(meta) if meta.is_dir() => {}
+                Some(_) => return Err(DocumentError::NotPlain(path)),
+                None if create => fs::create_dir(&path).map_err(at(&path))?,
+                None => return Ok(None),
+            }
+        }
+        Ok(Some(path))
+    }
+}
+
+fn relative_path(kind: DocumentKind) -> Result<String> {
+    Ok(format!("{}/{}", FOLDERS.join("/"), file_name(kind)?))
+}
+
+/// What is at the path itself: a link is not followed.
+fn look(path: &Path) -> Result<Option<fs::Metadata>> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) => Ok(Some(meta)),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(at(path)(e)),
+    }
+}
+
+fn at(path: &Path) -> impl FnOnce(io::Error) -> DocumentError + '_ {
+    move |source| DocumentError::Io {
+        path: path.to_owned(),
+        source,
+    }
+}

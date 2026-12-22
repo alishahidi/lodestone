@@ -130,6 +130,32 @@ for (const { suffix, theme, width, height } of looks) {
     await shot(page, "Plan-no-questions");
   });
 
+  test(`document screens${suffix}`, async ({ page }) => {
+    await sized(page);
+    await page.getByRole("button", { name: "Continue to questions" }).click();
+    await page.getByRole("button", { name: /Write the plan/ }).click();
+    await expect(page.getByRole("button", { name: "Cancel" })).toBeVisible();
+    await shot(page, "PlanDocs-writing");
+    await expect(page.getByRole("heading", { name: "Multi-currency invoicing" })).toBeVisible();
+    await shot(page, "PlanDocs-roadmap-next");
+    await expect(page.getByText("Estimate")).toBeVisible();
+    await shot(page, "PlanDocs");
+    const tabs = page.getByRole("tablist", { name: "The plan" });
+    await tabs.getByRole("tab", { name: "Roadmap" }).click();
+    await page.getByText("3 tasks").click();
+    await shot(page, "PlanDocs-roadmap");
+    await tabs.getByRole("tab", { name: "PRD.md" }).click();
+    await page.getByRole("button", { name: "Edit", exact: true }).click();
+    const text = page.getByRole("textbox", { name: "PRD.md" });
+    await text.fill((await text.inputValue()).replace("- Daily rates", "- Weekly rates"));
+    await shot(page, "PlanDocs-edit");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByRole("button", { name: "Write the roadmap again" })).toBeVisible();
+    await page.getByRole("button", { name: "History" }).click();
+    await expect(page.getByRole("region", { name: "Changes since version 1" })).toBeVisible();
+    await shot(page, "PlanDocs-history");
+  });
+
   test(`app screens${suffix}`, async ({ page }) => {
     await open(page, "/settings");
     await shot(page, "AppSettings");

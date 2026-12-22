@@ -353,6 +353,11 @@ pub struct PlanDraft {
     pub size: JobSize,
     /// What must be known before planning. `None` until it is asked; empty when nothing is unclear.
     pub questions: Option<Vec<AskedQuestion>>,
+    /// When the writing of its documents began. `None` when they are not written for this request
+    /// and these answers.
+    pub documents_at: Option<Timestamp>,
+    /// When the writing of its roadmap began. A document that changed later is not in the roadmap.
+    pub roadmap_at: Option<Timestamp>,
     /// When it was sized.
     pub created_at: Timestamp,
     /// Last update time.

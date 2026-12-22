@@ -56,6 +56,19 @@ export const commands = {
 	planAnswer: (projectId: string, index: number, answer: string, options?: InvokeOptions) => __TAURI_INVOKE<PlanDraft>("plan_answer", { projectId, index, answer }, options),
 	/** Stops the planning run of a project. Does nothing when there is none. */
 	planCancel: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("plan_cancel", { projectId }, options),
+	/** Writes `RULES.md`, `PRD.md` and `ARCHITECTURE.md` for the sized request. */
+	planWriteDocuments: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<WrittenPlan>("plan_write_documents", { projectId }, options),
+	/** Writes the roadmap from the documents as they are now. */
+	planWriteRoadmap: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<WrittenPlan>("plan_write_roadmap", { projectId }, options),
+	/** Reads the plan's files. What was changed outside Lodestone gets a version in the history. */
+	planDocuments: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<WrittenDocuments>("plan_documents", { projectId }, options),
+	/**
+	 * Saves the user's text. `version` is the one they started from; the code is `changed` when the
+	 * document has a newer one.
+	 */
+	planSaveDocument: (projectId: string, kind: DocumentKind, content: string, version: number, options?: InvokeOptions) => __TAURI_INVOKE<PlanDocument>("plan_save_document", { projectId, kind, content, version }, options),
+	/** Every version of a document, newest first. */
+	planDocumentVersions: (projectId: string, kind: DocumentKind, options?: InvokeOptions) => __TAURI_INVOKE<PlanDocumentVersion[]>("plan_document_versions", { projectId, kind }, options),
 	/** Reads the app settings. */
 	settingsGetApp: (options?: InvokeOptions) => __TAURI_INVOKE<AppSettings>("settings_get_app", undefined, options),
 	/** Saves the UI theme. */
@@ -166,6 +179,21 @@ export type DebugRunResult = {
 	log_path: string,
 };
 
+/**  Kind of a project document under `.lodestone/docs/`. */
+export type DocumentKind = 
+/**  Stack, conventions, forbidden actions, testing policy. */
+"rules" | 
+/**  Product requirements. */
+"prd" | 
+/**  Components, data model, folder structure. */
+"architecture" | 
+/**  Milestones and tasks. */
+"roadmap" | 
+/**  Decision log. */
+"decisions" | 
+/**  A research note. */
+"research";
+
 /**  An append-only activity record. */
 export type Event = {
 	/**  Entity id. */
@@ -232,6 +260,30 @@ export type PermissionMode =
 /**  Bypass every permission check ("Full autonomy"). */
 "bypassPermissions";
 
+/**  One Markdown document of the plan. */
+export type PlanDocument = {
+	/**  Which one. */
+	kind: DocumentKind,
+	/**  File name, e.g. `PRD.md`. */
+	name: string,
+	/**  The version of the file. A change is saved only when this is still the latest one. */
+	version: number,
+	/**  The text, or nothing when the file was deleted. */
+	content?: string | null,
+	/**  When this version was saved or noticed. */
+	updated_at: number,
+};
+
+/**  One saved version of a document. */
+export type PlanDocumentVersion = {
+	/**  Version number, from 1. */
+	version: number,
+	/**  The whole text. */
+	content: string,
+	/**  When it was saved. */
+	created_at: number,
+};
+
 /**  The request a project is planning, once it is sized. */
 export type PlanDraft = {
 	/**  The project. It plans one request at a time. */
@@ -244,6 +296,13 @@ export type PlanDraft = {
 	size: JobSize,
 	/**  What must be known before planning. `None` until it is asked; empty when nothing is unclear. */
 	questions?: AskedQuestion[] | null,
+	/**
+	 *  When the writing of its documents began. `None` when they are not written for this request
+	 *  and these answers.
+	 */
+	documents_at?: number | null,
+	/**  When the writing of its roadmap began. A document that changed later is not in the roadmap. */
+	roadmap_at?: number | null,
 	/**  When it was sized. */
 	created_at: number,
 	/**  Last update time. */
@@ -256,6 +315,45 @@ export type PlanTryEvent = {
 	project_id: string,
 	/**  1, or 2 when it is asked again. */
 	attempt: number,
+};
+
+/**  A group of tasks with one goal. */
+export type PlannedMilestone = {
+	/**  Short title. */
+	title: string,
+	/**  What finishing the milestone achieves. */
+	goal: string,
+	/**  The sum of its tasks' estimates. */
+	token_estimate: number,
+	/**  Its tasks, at least one. */
+	tasks: PlannedTask[],
+};
+
+/**  One unit of work for one fresh Claude Code session. */
+export type PlannedTask = {
+	/**  Name of the task inside this plan, such as `T1`. Unique in the whole plan. */
+	id: string,
+	/**  Short title on one line. It becomes the commit message. */
+	title: string,
+	/**  What to build. The session that does the task knows nothing else about the plan. */
+	description: string,
+	/**  Areas the task touches, such as `ui`, `auth`, `db` or `research`. */
+	tags: string[],
+	/**  Relative size. */
+	size: TaskSize,
+	/**
+	 *  Globs the task may edit, relative to the project, such as `src/invoice/**`. At least one,
+	 *  and never the whole project.
+	 */
+	scope_paths: string[],
+	/**  Files to read first, relative to the project. */
+	context_files: string[],
+	/**  Checks that decide whether the task is done. At least one, each one testable. */
+	acceptance_criteria: string[],
+	/**  Ids of the tasks in this plan that must be done first. No circles. */
+	depends_on: string[],
+	/**  Estimated tokens for the task. */
+	token_estimate: number,
 };
 
 /**  A codebase on disk managed by Lodestone. */
@@ -379,6 +477,14 @@ export type ResultEvent = {
 	usage: MessageUsage,
 	/**  Total cost in USD, when reported. */
 	total_cost_usd?: number | null,
+};
+
+/**  Milestones and tasks for a request. */
+export type Roadmap = {
+	/**  The sum of the milestones' estimates. */
+	token_estimate: number,
+	/**  Milestones in the order they are reached. */
+	milestones: PlannedMilestone[],
 };
 
 /**  How a run ended. */
@@ -697,6 +803,24 @@ export type Workspace = {
 	created_at: number,
 	/**  Last update time. */
 	updated_at: number,
+};
+
+/**  The written plan, as its files are now. */
+export type WrittenDocuments = {
+	/**  The Markdown documents that exist. */
+	documents: PlanDocument[],
+	/**  The roadmap, when its file is there and right. */
+	roadmap?: Roadmap | null,
+	/**  What is wrong with the roadmap's file. */
+	roadmap_problems: string[],
+};
+
+/**  A part of the plan that was just written. */
+export type WrittenPlan = {
+	/**  The request it belongs to, as it is now. */
+	draft: PlanDraft,
+	/**  Files the user changed during the run. Theirs stayed; the new text is in the history. */
+	kept: string[],
 };
 
 /* Tauri Specta runtime */
