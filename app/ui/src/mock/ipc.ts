@@ -15,7 +15,7 @@
  * - `?mock=ask`       the session of the first task asks two questions
  * - `?mock=lost`      the same, without a connection
  * - `?mock=human`     a task is refused twice, so it needs a person
- * - `?mock=many`      twenty more tasks wait on the first board
+ * - `?mock=many`      twenty more tasks wait on the first board, and the task that runs has 200 checkpoints
  * - `?mock=clear`     nothing is unclear, so a request has no questions
  */
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
@@ -28,6 +28,7 @@ import type {
   Board,
   BudgetRules,
   BudgetScope,
+  Checkpoint,
   CreateProjectInput,
   DebugRunResult,
   Event,
@@ -143,6 +144,8 @@ interface Db {
   tries: number;
   /** What a planning run does until it is cancelled, when it never ends. */
   stuck: Activity | undefined;
+  /** Whether a task has many checkpoints. */
+  crowded: boolean;
   /** Whether requests leave questions open. */
   unclear: boolean;
   /** Limits in tokens, by scope and its id. */
@@ -259,6 +262,7 @@ function seed(mode: string | null): Db {
     refused: mode === "human",
     tries: mode === "retry" ? 2 : 1,
     stuck: stuckAt[mode ?? ""],
+    crowded: mode === "many",
     unclear: mode !== "clear",
     broken: mode === "error",
     limits: new Map(),
@@ -1030,6 +1034,40 @@ const mockLog: [LogKind, string | null, string][] = [
   ["tool", "Edit", "IdempotencyStore.java"],
 ];
 
+/** The files that each step of the mock's log changed, by its place in the log. */
+const changedIn: Record<number, string[]> = {
+  3: ["src/main/java/acme/IdempotencyFilter.java"],
+  4: ["src/main/java/acme/IdempotencyStore.java", "src/test/java/acme/IdempotencyTest.java", "docs/api/invoices.md"],
+  11: ["src/main/java/acme/IdempotencyStore.java"],
+};
+
+/** A name that no pane has room for. */
+const longName = (i: number) => `src/main/java/acme/billing/IdempotentInvoiceCreationRequestFingerprintCalculator${i}.java`;
+
+/** What was kept of a task's files: at the start of each attempt, and after each step that changed some. */
+function checkpointsOf(db: Db, task: Task): Checkpoint[] {
+  if (!patchOf(task) || isOver(task)) return [];
+  return runsOf(task).filter((r) => r.kind === "execute").flatMap((run): Checkpoint[] => {
+    const attempt = Number(run.id.split("-").at(-2));
+    const kept = (step: number, change: Partial<Checkpoint>): Checkpoint => ({
+      id: `${run.id}-${step}`,
+      task_id: task.id,
+      run_id: run.id,
+      kind: "edit",
+      attempt,
+      commit_sha: `${attempt}${step}`.padEnd(40, "c"),
+      call: String(step),
+      message: `${run.id}-message-${step}`,
+      files: changedIn[step] ?? [],
+      created_at: run.started_at + step * 20_000,
+      ...change,
+    });
+    const many = db.crowded && task.status === "in_progress" ? Array.from({ length: 200 }, (_, i) => kept(100 + i, { files: [longName(i)], created_at: run.started_at + 80_000 + i * 700 })) : [];
+    const start = kept(-1, { kind: "start", call: null, message: null, created_at: run.started_at });
+    return [start, kept(3, {}), kept(4, {}), ...many, kept(11, {})];
+  });
+}
+
 /** What the session of a task waits to be allowed. */
 function asksOf(db: Db, task: Task): Permission[] {
   if (task.id !== db.projects.flatMap(({ project }) => boardOf(db, project.id).tasks).find((t) => t.status === "in_progress")?.id) return [];
@@ -1532,6 +1570,8 @@ function handle(db: Db, cmd: string, a: Args): unknown {
       const patch = patchOf(findTask(db, a.taskId));
       return patch === null ? null : { patch, cut: false };
     }
+    case "task_checkpoints":
+      return checkpointsOf(db, findTask(db, a.taskId));
     case "run_log":
       return logOf(db, String(a.runId), a.from as number | null);
 

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO checkpoints (id, task_id, run_id, kind, attempt, commit_sha, call, message,\n                files, created_at)\n             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 10
+    },
+    "nullable": []
+  },
+  "hash": "f4d1e49f63ff44134e6535c1a742d8d48b97ed14185c4082665049ace1f12199"
+}

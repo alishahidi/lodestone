@@ -117,6 +117,14 @@ describe("mock IPC", () => {
     expect(keys.filter(Boolean)).toEqual(["PAY-32", "PAY-31", "PAY-30"]);
   });
 
+  it("keeps checkpoints of a task with work in its folder, and of no other", async () => {
+    const kept = await commands.taskCheckpoints("task-32");
+    expect(kept.map((c) => c.created_at)).toEqual(kept.map((c) => c.created_at).toSorted((a, b) => a - b));
+    expect(kept[0]).toMatchObject({ kind: "start", attempt: 1, files: [] });
+    for (const id of ["task-31", "task-34", "task-35"]) expect(await commands.taskCheckpoints(id)).toEqual([]);
+    await expect(commands.taskCheckpoints("nope")).rejects.toMatchObject({ code: "not_found" });
+  });
+
   it("goes back to the automatic claude when the path is cleared", async () => {
     await commands.settingsSetClaudePath("/opt/tools/bin/claude");
     expect(await commands.healthCheck()).toMatchObject({

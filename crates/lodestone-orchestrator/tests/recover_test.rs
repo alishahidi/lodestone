@@ -11,7 +11,7 @@ use std::time::Duration;
 use common::{git, review, works, write, Setup, LIMIT};
 use lodestone_domain::{ProjectStatus, RunExitStatus, RunKind, Task, TaskStatus};
 use lodestone_git::{
-    Change, CommittedFile, Git, GitError, Merged, PlanBranch, PushAddress, Vcs, Worktree,
+    Change, CommittedFile, Git, GitError, Merged, PlanBranch, PushAddress, Snapshot, Vcs, Worktree,
 };
 use lodestone_orchestrator::recover::{recover, remove_worktrees};
 use lodestone_orchestrator::run::TaskLoop;
@@ -258,6 +258,9 @@ impl Vcs for NoMerge {
     }
     async fn peek(&self, tree: &Worktree) -> Result<String, GitError> {
         Git.peek(tree).await
+    }
+    async fn snapshot(&self, tree: &Worktree, before: Option<&str>) -> Result<Snapshot, GitError> {
+        Git.snapshot(tree, before).await
     }
     async fn show(&self, root: &Path, commit: &str) -> Result<String, GitError> {
         Git.show(root, commit).await

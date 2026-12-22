@@ -6,8 +6,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::enums::{
-    BudgetScope, DecisionAuthor, DocumentKind, JobSize, MilestoneStatus, ProjectStatus,
-    RunExitStatus, RunKind, SkillSource, TaskSize, TaskStatus,
+    BudgetScope, CheckpointKind, DecisionAuthor, DocumentKind, JobSize, MilestoneStatus,
+    ProjectStatus, RunExitStatus, RunKind, SkillSource, TaskSize, TaskStatus,
 };
 use crate::plan::{Question, SizeAnswer};
 use crate::settings::ProjectSettings;
@@ -249,6 +249,33 @@ pub struct TaskMessage {
     pub sent_at: Timestamp,
     /// When a session first read it. `None` while it waits.
     pub heard_at: Option<Timestamp>,
+}
+
+/// The files of a task as they were after a step of its session.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct Checkpoint {
+    /// Entity id.
+    pub id: Id,
+    /// The task.
+    pub task_id: Id,
+    /// The run whose session worked on it then.
+    pub run_id: Id,
+    /// Why it was taken.
+    pub kind: CheckpointKind,
+    /// The attempt, counted from 1.
+    pub attempt: i64,
+    /// The commit with the files. It is on no branch, and goes with the task's folder.
+    pub commit_sha: String,
+    /// The tool call after which it was taken.
+    pub call: Option<String>,
+    /// Claude Code's name for the last line of the session's own conversation then, not of a subagent's.
+    /// The session can go on from there.
+    pub message: Option<String>,
+    /// The paths that changed since the checkpoint before, with `/`.
+    pub files: Vec<String>,
+    /// When the files were like this.
+    pub created_at: Timestamp,
 }
 
 /// A token limit at one scope.

@@ -41,6 +41,9 @@ Surprises that cost time once. Add one when it happens; remove it when it is gon
 - A new worktree has only what is committed: no `node_modules` and no `.venv`. The verifier installs the first, and uses
   the Python of the person's own folder.
 
+- `git gc` does not look at the `refs/worktree/` names of other worktrees. What only they name is thrown away, unless the name has a
+  reflog.
+
 ## Toolchain
 
 - tree-sitter can take gigabytes for a file of a few kilobytes, such as `a<a<a<` in Java. Never parse without the progress
@@ -77,3 +80,7 @@ Surprises that cost time once. Add one when it happens; remove it when it is gon
 - `ulid` 3 uses `Ulid::generate()`.
 - TypeScript is pinned to `~6.0` because typescript-eslint 8 supports `<6.1`.
 - Do not run `pnpm tauri dev` behind a SOCKS wrapper : it breaks the localhost dev server.
+- In a worktree on another disk, such as `/tmp`, `pnpm install --offline` looks in an empty store. Give it the usual one:
+  `--store-dir ~/.local/share/pnpm/store`.
+- `/tmp` can have a quota that a Rust `target` folder fills ("Disk quota exceeded"). Set `CARGO_TARGET_DIR` to another disk there. After it
+  moved, the tests of `lodestone-hook` need a new build: the path of the program is compiled in.

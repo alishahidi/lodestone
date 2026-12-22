@@ -18,6 +18,7 @@ export const qk = {
   tasks: ["task"] as const,
   task: (id: string) => ["task", id] as const,
   taskDiff: (id: string) => ["task", id, "diff"] as const,
+  checkpoints: (taskId: string) => ["task", taskId, "checkpoints"] as const,
   runLog: (taskId: string, runId: string) => ["task", taskId, "log", runId] as const,
   runPacket: (taskId: string, runId: string) => ["task", taskId, "packet", runId] as const,
   allWorkNow: ["work-now"] as const,

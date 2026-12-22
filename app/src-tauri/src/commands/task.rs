@@ -7,10 +7,11 @@ use std::time::Duration;
 use lodestone_budget::is_over_estimate;
 use lodestone_domain::packet::Packet;
 use lodestone_domain::{
-    Answer, Milestone, Permission, Project, ProjectStatus, Run, RunKind, Task, TaskMessage,
-    TaskStatus,
+    Answer, Checkpoint, Milestone, Permission, Project, ProjectStatus, Run, RunKind, Task,
+    TaskMessage, TaskStatus,
 };
 use lodestone_git::Git;
+use lodestone_orchestrator::checkpoints::checkpoints_of;
 use lodestone_orchestrator::decide::patch_of;
 use lodestone_orchestrator::detect;
 use lodestone_orchestrator::guard::Programs;
@@ -318,6 +319,17 @@ fn shorten(mut patch: String, most: usize) -> TaskDiff {
         patch.truncate(end.map_or(0, |at| at + 1));
     }
     TaskDiff { patch, cut }
+}
+
+/// What the files of a task were after each step that changed them, the oldest first. Empty when there
+/// is no folder with its work.
+#[tauri::command]
+pub async fn task_checkpoints(
+    state: State<'_, AppState>,
+    task_id: String,
+) -> AppResult<Vec<Checkpoint>> {
+    let task = state.store.get_task(&task_id).await?;
+    Ok(checkpoints_of(&state.store, &Git, state.data_dir(), &task).await?)
 }
 
 /// What a run has written since `from`, which is `next` of the page before. Without it, the end of

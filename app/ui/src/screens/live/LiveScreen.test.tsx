@@ -1,14 +1,14 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import type { Permission, Task } from "@/bindings";
-import { aMessage, anAsk, aProject, aRun, aTask } from "@/test/data";
+import { aCheckpoint, aMessage, anAsk, aProject, aRun, aTask } from "@/test/data";
 import { renderWithProviders } from "@/test/render";
 import { useTaskRuns } from "@/stores/tasks";
 import { LiveScreen } from "./LiveScreen";
 
-const mocks = vi.hoisted(() => ({ workNow: vi.fn(), runLog: vi.fn(), permissionAnswer: vi.fn(), taskMessage: vi.fn(), taskPause: vi.fn(), taskResume: vi.fn(), taskCancel: vi.fn(), projectStart: vi.fn() }));
+const mocks = vi.hoisted(() => ({ workNow: vi.fn(), runLog: vi.fn(), taskCheckpoints: vi.fn(), permissionAnswer: vi.fn(), taskMessage: vi.fn(), taskPause: vi.fn(), taskResume: vi.fn(), taskCancel: vi.fn(), projectStart: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
 vi.mock("@/bindings", () => ({ commands: mocks, events: {} }));
 
@@ -28,6 +28,59 @@ describe("Live", () => {
     useTaskRuns.setState({ runs: {} });
     const lines = [{ kind: "tool", tool: "Edit", call: "1", nested: false, text: "Rate.java" }];
     mocks.runLog.mockResolvedValue({ lines, next: 1, cut: false, more: false });
+    mocks.taskCheckpoints.mockResolvedValue([]);
+  });
+
+  const kept = [
+    aCheckpoint("c1", { kind: "start", attempt: 2, files: [], created_at: new Date(2026, 1, 3, 9, 5).getTime() }),
+    aCheckpoint("c2", { call: "1", files: ["src/Rate.java", "src/Money.java", "README.md"] }),
+  ];
+
+  it("shows the checkpoints of a task in the place of its log, and marks them on its tape", async () => {
+    now(item(1, "billing-api"), item(2, "web-app"));
+    mocks.taskCheckpoints.mockImplementation(async (id: string) => (id === "t1" ? kept : []));
+    show();
+    const pane = await screen.findByRole("article", { name: "BIL-1 live" });
+    expect(await within(pane).findByRole("img", { name: /1 to change files.* 2 checkpoints/ })).toBeInTheDocument();
+    const button = within(pane).getByRole("button", { name: "Checkpoints of BIL-1" });
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    button.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    expect(button).toHaveFocus();
+    expect(within(pane).queryByRole("log")).toBeNull();
+    const list = within(pane).getByRole("region", { name: "Checkpoints of BIL-1" });
+    expect(within(list).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      expect.stringMatching(/^Start of attempt 2.*09:05$/),
+      expect.stringMatching(/^Rate\.java and 2 more/),
+    ]);
+    expect(within(list).getByTitle(/src\/Money\.java/)).toBeInTheDocument();
+    // The other pane keeps its log.
+    expect(screen.getAllByRole("log")).toHaveLength(1);
+    await userEvent.click(button);
+    expect(await within(pane).findByRole("log")).toBeInTheDocument();
+  });
+
+  it("does not mark the checkpoints of another run on the tape", async () => {
+    now(item(1, "billing-api"));
+    mocks.taskCheckpoints.mockResolvedValue([aCheckpoint("c0", { kind: "start", run_id: "r0" }), ...kept]);
+    show();
+    expect(await screen.findByRole("img", { name: / 2 checkpoints$/ })).toBeInTheDocument();
+  });
+
+  it("says when there is no checkpoint yet, and when they cannot be read", async () => {
+    now(item(1, "billing-api"));
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "Checkpoints of BIL-1" }));
+    expect(await screen.findByText(/No checkpoint yet/)).toBeInTheDocument();
+    cleanup();
+    mocks.taskCheckpoints.mockRejectedValue({ code: "storage", message: "The database is locked.", details: null });
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "Checkpoints of BIL-1" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The database is locked.");
+    mocks.taskCheckpoints.mockResolvedValue(kept);
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Start of attempt 2")).toBeInTheDocument();
   });
 
   it("has a pane with the log and the tape of each task that runs", async () => {

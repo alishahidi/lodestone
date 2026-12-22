@@ -1,0 +1,440 @@
+//! Snapshots of a worktree in which somebody works, on real repositories in temporary folders.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, Instant, UNIX_EPOCH};
+
+use lodestone_git::{Git, GitError, Merged, PlanBranch, Snapshot, Vcs, Worktree};
+
+/// A repository with one commit, and a worktree of a task beside it.
+struct Task {
+    _dir: tempfile::TempDir,
+    root: PathBuf,
+    tree: Worktree,
+}
+
+impl Task {
+    async fn new() -> Self {
+        Self::with(|root| write(root, "invoice.py", "def total(xs):\n    return sum(xs)\n")).await
+    }
+
+    /// The files of the first commit are what `fill` writes.
+    async fn with(fill: impl Fn(&Path)) -> Self {
+        let dir = tempfile::tempdir().expect("the test can be set up");
+        let root = dir.path().join("billing-api");
+        std::fs::create_dir(&root).expect("the test can be set up");
+        run(&root, &["init", "--quiet", "--initial-branch=main"]);
+        run(&root, &["config", "user.name", "Acme Developer"]);
+        run(&root, &["config", "user.email", "dev@acme.example"]);
+        fill(&root);
+        run(&root, &["add", "."]);
+        run(&root, &["commit", "--quiet", "-m", "First"]);
+        let tip = Git.open_branch(&root, &branch()).await;
+        let tip = tip.expect("the branch can be made");
+        let place = dir.path().join("worktrees").join("BIL-1");
+        let tree = Git.add_worktree(&root, &place, &tip).await;
+        let tree = tree.expect("the worktree can be made");
+        Self {
+            _dir: dir,
+            root,
+            tree,
+        }
+    }
+
+    fn write(&self, file: &str, text: &str) {
+        write(&self.tree.path, file, text);
+    }
+
+    async fn keep(&self, before: Option<&Snapshot>) -> Snapshot {
+        let before = before.map(|s| s.commit.as_str());
+        let kept = Git.snapshot(&self.tree, before).await;
+        kept.expect("a snapshot can be taken")
+    }
+
+    fn git(&self, args: &[&str]) -> String {
+        run(&self.tree.path, args)
+    }
+
+    /// The text of a file in a snapshot.
+    fn read(&self, snapshot: &Snapshot, file: &str) -> String {
+        self.git(&["show", &format!("{}:{file}", snapshot.commit)])
+    }
+
+    fn files(&self, snapshot: &Snapshot) -> Vec<String> {
+        let all = self.git(&["ls-tree", "-r", "--name-only", &snapshot.commit]);
+        all.lines().map(str::to_owned).collect()
+    }
+}
+
+fn run(folder: &Path, args: &[&str]) -> String {
+    let output = Command::new("git").args(args).current_dir(folder).output();
+    let output = output.expect("git runs");
+    assert!(output.status.success(), "git {args:?}: {output:?}");
+    String::from_utf8_lossy(&output.stdout).trim().to_owned()
+}
+
+fn write(folder: &Path, file: &str, text: &str) {
+    let path = folder.join(file);
+    std::fs::create_dir_all(path.parent().expect("a file has a folder")).expect("it can be made");
+    std::fs::write(path, text).expect("it can be written");
+}
+
+fn branch() -> PlanBranch {
+    PlanBranch::new("lodestone/many-currencies").expect("a branch of Lodestone")
+}
+
+/// Everything in a folder, with the content of its files. Git's own objects are left out.
+fn everything_in(folder: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut found = Vec::new();
+    let mut folders = vec![folder.to_owned()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).expect("it can be read") {
+            let path = entry.expect("it can be read").path();
+            if path.ends_with(".git/objects") || path.ends_with(".git/worktrees") {
+                continue;
+            }
+            if path.is_dir() {
+                folders.push(path);
+            } else {
+                let content = std::fs::read(&path).expect("it can be read");
+                found.push((path, content));
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+#[tokio::test]
+async fn each_snapshot_holds_the_files_and_names_what_changed_since_the_one_before() {
+    let task = Task::new().await;
+    let first = task.keep(None).await;
+    assert!(first.files.is_empty(), "nothing changed yet: {first:?}");
+    assert_eq!(
+        task.git(&["rev-parse", &format!("{}^", first.commit)]),
+        task.tree.base
+    );
+
+    task.write("invoice.py", "def total(xs):\n    return 0\n");
+    task.write("src/rate.py", "RATE = 2\n");
+    let second = task.keep(Some(&first)).await;
+    assert_eq!(second.files, ["invoice.py", "src/rate.py"]);
+    std::fs::remove_file(task.tree.path.join("src/rate.py")).unwrap();
+    let third = task.keep(Some(&second)).await;
+    assert_eq!(third.files, ["src/rate.py"], "only since the one before");
+
+    assert_eq!(task.read(&second, "src/rate.py"), "RATE = 2");
+    assert_eq!(task.files(&third), ["invoice.py"]);
+    assert!(task.read(&first, "invoice.py").contains("sum(xs)"));
+    let parents = task.git(&["show", "--no-patch", "--format=%P", &third.commit]);
+    assert_eq!(parents, task.tree.base, "each stands on the base alone");
+}
+
+#[tokio::test]
+async fn without_a_change_there_is_no_new_one() {
+    let task = Task::new().await;
+    task.write("invoice.py", "changed\n");
+    let first = task.keep(None).await;
+    let again = task.keep(Some(&first)).await;
+    assert_eq!((&again.commit, again.files.len()), (&first.commit, 0));
+    // Changed and changed back is no change either.
+    task.write("invoice.py", "other\n");
+    task.write("invoice.py", "changed\n");
+    assert_eq!(task.keep(Some(&first)).await.commit, first.commit);
+}
+
+#[tokio::test]
+async fn one_that_git_does_not_have_any_more_is_compared_with_the_base() {
+    let task = Task::new().await;
+    task.write("notes.md", "new\n");
+    let gone = "1234567890123456789012345678901234567890";
+    let kept = Git.snapshot(&task.tree, Some(gone)).await.unwrap();
+    assert_eq!(kept.files, ["notes.md"]);
+}
+
+#[tokio::test]
+async fn the_parent_is_the_base_also_after_a_commit() {
+    let task = Task::new().await;
+    task.write("invoice.py", "changed\n");
+    let before = task.keep(None).await;
+    Git.collect(&task.tree).await.unwrap();
+    Git.commit(&task.tree, "Change it").await.unwrap();
+    assert_eq!(task.keep(Some(&before)).await.commit, before.commit);
+    task.write("invoice.py", "changed again\n");
+    let after = task.keep(Some(&before)).await;
+    let parent = task.git(&["rev-parse", &format!("{}^", after.commit)]);
+    assert_eq!(parent, task.tree.base);
+    assert_eq!(after.files, ["invoice.py"]);
+}
+
+#[tokio::test]
+async fn another_base_makes_another_snapshot() {
+    let mut task = Task::new().await;
+    task.write("invoice.py", "changed\n");
+    let before = task.keep(None).await;
+    Git.collect(&task.tree).await.unwrap();
+    Git.commit(&task.tree, "Change it").await.unwrap();
+    // The plan's branch moved on: this work now stands on that of another task.
+    let other = task.root.with_file_name("other");
+    let other_tree = Git
+        .add_worktree(&task.root, &other, &task.tree.base)
+        .await
+        .unwrap();
+    write(&other, "notes.md", "notes\n");
+    Git.collect(&other_tree).await.unwrap();
+    Git.commit(&other_tree, "Write notes").await.unwrap();
+    let merged = Git.merge(&task.root, &other_tree, &branch()).await.unwrap();
+    assert!(matches!(merged, Merged::Done(_)));
+    let moved = Git.merge(&task.root, &task.tree, &branch()).await.unwrap();
+    let Merged::Moved(moved) = moved else {
+        panic!("it moved on: {moved:?}");
+    };
+    task.tree = moved;
+    let after = task.keep(Some(&before)).await;
+    assert_eq!(after.files, ["notes.md"]);
+    let parent = task.git(&["rev-parse", &format!("{}^", after.commit)]);
+    assert_eq!(parent, task.tree.base);
+}
+
+#[tokio::test]
+async fn the_persons_folder_index_and_branches_stay_as_they_are() {
+    let task = Task::new().await;
+    // Work in progress, staged and not, and a file git does not know.
+    write(&task.root, "invoice.py", "staged\n");
+    run(&task.root, &["add", "."]);
+    write(&task.root, "invoice.py", "not staged\n");
+    write(&task.root, "notes.txt", "mine\n");
+    let look = || {
+        // Every file with its content: the person's own, their index and all their refs.
+        let files = everything_in(&task.root);
+        let asked: [&[&str]; 4] = [
+            &["status", "--porcelain"],
+            &["for-each-ref"],
+            &["log", "--all", "--format=%H %s"],
+            &["stash", "list"],
+        ];
+        (files, asked.map(|args| run(&task.root, args)))
+    };
+    let before = look();
+    task.git(&["add", "."]);
+    let index = task.git(&["rev-parse", "--git-path", "index"]);
+    let index_before = std::fs::read(&index).unwrap();
+    let head = task.git(&["rev-parse", "HEAD"]);
+
+    let mut last = None;
+    for text in ["one\n", "two\n", "three\n"] {
+        task.write("invoice.py", text);
+        last = Some(task.keep(last.as_ref()).await);
+    }
+    assert_eq!(look(), before);
+    // Nor does the session see anything of it.
+    assert_eq!(std::fs::read(&index).unwrap(), index_before);
+    assert_eq!(task.git(&["rev-parse", "HEAD"]), head);
+    let folder = Path::new(&index).parent().unwrap();
+    let copies = std::fs::read_dir(folder).unwrap().filter(|f| {
+        let name = f.as_ref().unwrap().file_name();
+        name.to_string_lossy().starts_with("index.")
+    });
+    assert_eq!(copies.count(), 0, "the copies are gone");
+}
+
+#[tokio::test]
+async fn snapshots_live_as_long_as_the_worktree() {
+    let task = Task::new().await;
+    task.write("invoice.py", "one\n");
+    let one = task.keep(None).await;
+    task.write("invoice.py", "two\n");
+    let two = task.keep(Some(&one)).await;
+    // Git throws away what has no name.
+    run(&task.root, &["gc", "--quiet", "--prune=now"]);
+    assert_eq!(task.read(&one, "invoice.py"), "one");
+    assert_eq!(task.read(&two, "invoice.py"), "two");
+
+    Git.remove_worktree(&task.root, &task.tree.path)
+        .await
+        .unwrap();
+    run(&task.root, &["reflog", "expire", "--expire=now", "--all"]);
+    run(&task.root, &["gc", "--quiet", "--prune=now"]);
+    let is_there = |commit: &str| {
+        let found = Command::new("git")
+            .args(["cat-file", "-e", commit])
+            .current_dir(&task.root)
+            .output();
+        found.unwrap().status.success()
+    };
+    assert!(!is_there(&one.commit) && !is_there(&two.commit));
+}
+
+#[tokio::test]
+async fn what_git_does_not_keep_is_not_in_it() {
+    let task = Task::with(|root| write(root, ".gitignore", "*.log\nbuild/\n")).await;
+    for file in [
+        "a.log",
+        "build/out.bin",
+        "node_modules/pad/index.js",
+        "web/node_modules/pad/index.js",
+        "src/__pycache__/a.pyc",
+        "src/a.py",
+    ] {
+        task.write(file, "x\n");
+    }
+    // One repository inside without a commit, and one with.
+    for inner in ["inner", "vendor/tool"] {
+        task.write(&format!("{inner}/readme.md"), "x\n");
+        run(&task.tree.path.join(inner), &["init", "--quiet"]);
+    }
+    let tool = task.tree.path.join("vendor/tool");
+    run(&tool, &["add", "."]);
+    let who = ["-c", "user.name=A", "-c", "user.email=a@acme.example"];
+    run(
+        &tool,
+        &[&who[..], &["commit", "--quiet", "-m", "x"]].concat(),
+    );
+    let kept = task.keep(None).await;
+    assert_eq!(kept.files, ["src/a.py"]);
+    assert_eq!(task.files(&kept), [".gitignore", "src/a.py"]);
+}
+
+#[tokio::test]
+async fn a_change_of_the_same_length_in_the_same_second_is_seen() {
+    let second = |file: &Path| {
+        let changed = std::fs::metadata(file).unwrap().modified().unwrap();
+        changed.duration_since(UNIX_EPOCH).unwrap().as_secs()
+    };
+    for _ in 0..20 {
+        let task = Task::new().await;
+        let file = task.tree.path.join("invoice.py");
+        let index = task.git(&["rev-parse", "--git-path", "index"]);
+        let made = second(&file);
+        task.write("invoice.py", "def total(xs):\n    return max(xs)\n");
+        if (second(Path::new(&index)), second(&file)) != (made, made) {
+            continue;
+        }
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+        assert_eq!(task.keep(None).await.files, ["invoice.py"]);
+        return;
+    }
+    panic!("the file never changed in the second in which it was made");
+}
+
+#[tokio::test]
+async fn a_folder_can_become_a_file_and_everything_can_be_deleted() {
+    let task = Task::with(|root| {
+        write(root, "src/a.py", "a\n");
+        write(root, "notes", "a file\n");
+    })
+    .await;
+    std::fs::remove_dir_all(task.tree.path.join("src")).unwrap();
+    std::fs::remove_file(task.tree.path.join("notes")).unwrap();
+    let empty = task.keep(None).await;
+    assert_eq!(empty.files, ["notes", "src/a.py"]);
+    assert!(task.files(&empty).is_empty());
+    task.write("src", "now a file\n");
+    task.write("notes/a.md", "now a folder\n");
+    let swapped = task.keep(Some(&empty)).await;
+    assert_eq!(task.files(&swapped), ["notes/a.md", "src"]);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn links_modes_and_odd_names_are_kept() {
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let task = Task::new().await;
+    let first = task.keep(None).await;
+    let file = task.tree.path.join("invoice.py");
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    symlink("/nowhere/at all", task.tree.path.join("link")).unwrap();
+    let names = [
+        " two words.md",
+        "a\nb.md",
+        "é \"q\".md",
+        ":(top)x",
+        "-n",
+        "*.md",
+    ];
+    names.iter().for_each(|name| task.write(name, "x\n"));
+    let raw = task
+        .tree
+        .path
+        .join(std::ffi::OsStr::from_bytes(b"caf\xe9.md"));
+    std::fs::write(raw, "x\n").unwrap();
+
+    let kept = task.keep(Some(&first)).await;
+    let odd = ["invoice.py", "link", "caf\u{fffd}.md"];
+    let mut expected: Vec<&str> = names.into_iter().chain(odd).collect();
+    let mut files = kept.files.clone();
+    expected.sort_unstable();
+    files.sort_unstable();
+    assert_eq!(files, expected);
+    let modes = task.git(&["ls-tree", &kept.commit, "invoice.py", "link"]);
+    assert!(
+        modes.contains("100755") && modes.contains("120000"),
+        "{modes}"
+    );
+    assert_eq!(task.read(&kept, "link"), "/nowhere/at all");
+}
+
+#[tokio::test]
+async fn a_lock_of_the_session_is_not_in_the_way() {
+    let task = Task::new().await;
+    let lock = task.git(&["rev-parse", "--git-path", "index.lock"]);
+    std::fs::write(&lock, "").unwrap();
+    task.write("invoice.py", "changed\n");
+    assert_eq!(task.keep(None).await.files, ["invoice.py"]);
+    assert!(Path::new(&lock).exists(), "it is not ours");
+}
+
+#[tokio::test]
+async fn files_that_come_and_go_meanwhile_do_not_stop_it() {
+    let task = Task::new().await;
+    task.write("invoice.py", "changed\n");
+    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (over, folder) = (done.clone(), task.tree.path.clone());
+    let busy = std::thread::spawn(move || {
+        let mut number = 0;
+        while !over.load(std::sync::atomic::Ordering::Relaxed) {
+            number += 1;
+            let file = folder.join(format!("tmp-{}", number % 50));
+            std::fs::write(&file, number.to_string()).unwrap();
+            let old = folder.join(format!("tmp-{}", (number + 25) % 50));
+            let _ = std::fs::remove_file(old);
+            // As fast as a build, not as fast as the computer can.
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    });
+    let mut kept = Vec::new();
+    for _ in 0..20 {
+        kept.push(Git.snapshot(&task.tree, None).await);
+    }
+    done.store(true, std::sync::atomic::Ordering::Relaxed);
+    busy.join().unwrap();
+    let failed: Vec<&GitError> = kept.iter().filter_map(|k| k.as_ref().err()).collect();
+    assert!(failed.is_empty(), "{failed:?}");
+}
+
+/// How long a snapshot takes in a large project. Run it with `--ignored --nocapture --release`.
+#[tokio::test]
+#[ignore = "only measures"]
+async fn how_long_a_snapshot_takes() {
+    let task = Task::with(|root| {
+        for n in 0..20_000 {
+            let text = format!("def f{n}():\n    return {n}\n").repeat(40);
+            write(root, &format!("src/p{}/q{}/f{n}.py", n % 100, n % 7), &text);
+        }
+    })
+    .await;
+    let mut last = task.keep(None).await;
+    for changed in [1, 1, 1, 100, 1_000] {
+        for n in 0..changed {
+            let file = format!("src/p{}/q{}/f{n}.py", n % 100, n % 7);
+            task.write(&file, &format!("changed {:?}\n", Instant::now()));
+        }
+        let began = Instant::now();
+        last = task.keep(Some(&last)).await;
+        println!("{} files changed: {:?}", last.files.len(), began.elapsed());
+    }
+    let began = Instant::now();
+    task.keep(Some(&last)).await;
+    println!("nothing changed: {:?}", began.elapsed());
+}

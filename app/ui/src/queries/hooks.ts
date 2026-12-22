@@ -735,6 +735,15 @@ export function useTaskDiff(taskId: string, live: boolean) {
   });
 }
 
+/** The states of a task's files that were kept, the oldest first. While somebody works on it, they are read again and again. */
+export function useCheckpoints(taskId: string, live: boolean) {
+  return useQuery({
+    queryKey: qk.checkpoints(taskId),
+    queryFn: () => commands.taskCheckpoints(taskId),
+    refetchInterval: live ? 3000 : false,
+  });
+}
+
 /** What the session of a run was told. It never changes. */
 export function useRunPacket(taskId: string, runId: string) {
   return useQuery({ queryKey: qk.runPacket(taskId, runId), queryFn: () => commands.runPacket(runId), staleTime: Infinity });

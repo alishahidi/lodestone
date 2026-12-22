@@ -99,6 +99,10 @@ pub enum StreamEvent {
         is_error: bool,
         /// Result text (joined when the result has several parts).
         content: String,
+        /// Set when the tool was called by a subagent.
+        parent_tool_use_id: Option<String>,
+        /// Claude Code's name for this line of the conversation.
+        uuid: Option<String>,
     },
     /// The session has read a message that came on stdin.
     Heard {
@@ -265,6 +269,8 @@ fn parse_user(v: &Value) -> Vec<StreamEvent> {
             tool_use_id: str_field(b, "tool_use_id").unwrap_or_default(),
             is_error: b.get("is_error").and_then(Value::as_bool).unwrap_or(false),
             content: content_text(b.get("content")),
+            parent_tool_use_id: str_field(v, "parent_tool_use_id"),
+            uuid: str_field(v, "uuid"),
         })
         .collect()
 }
@@ -365,14 +371,17 @@ mod tests {
     #[test]
     fn tool_result_with_parts() {
         let line = r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t","is_error":true,
-            "content":[{"type":"text","text":"a"},{"type":"text","text":"b"}]}]}}"#;
+            "content":[{"type":"text","text":"a"},{"type":"text","text":"b"}]}]},
+            "parent_tool_use_id":"p","uuid":"u"}"#;
         let ev = parse_line(line).unwrap();
         assert_eq!(
             ev,
             vec![StreamEvent::ToolResult {
                 tool_use_id: "t".into(),
                 is_error: true,
-                content: "a\nb".into()
+                content: "a\nb".into(),
+                parent_tool_use_id: Some("p".into()),
+                uuid: Some("u".into()),
             }]
         );
     }

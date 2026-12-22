@@ -1,4 +1,4 @@
-import type { HealthReport, Level, LimitRow, Permission, Project, ProjectBudget, ProjectStatus, ProjectSummary, Run, Task, TaskMessage, Workspace, WorkspaceBudget } from "@/bindings";
+import type { Checkpoint, HealthReport, Level, LimitRow, Permission, Project, ProjectBudget, ProjectStatus, ProjectSummary, Run, Task, TaskMessage, Workspace, WorkspaceBudget } from "@/bindings";
 
 /** A workspace with only the fields a test cares about. */
 export function aWorkspace(id: string, name: string): Workspace {
@@ -73,6 +73,23 @@ export function aRun(id: string, change: Partial<Run> = {}): Run {
     usage: { input_tokens: 1000, output_tokens: 500, cache_read_tokens: 0, cache_write_tokens: 0, cost_usd: null },
     created_at: 0,
     updated_at: 0,
+    ...change,
+  };
+}
+
+/** The files of task `t1` right after the first step that changed one. */
+export function aCheckpoint(id: string, change: Partial<Checkpoint> = {}): Checkpoint {
+  return {
+    id,
+    task_id: "t1",
+    run_id: "r1",
+    kind: "edit",
+    attempt: 1,
+    commit_sha: "9be04d2c71aa",
+    call: null,
+    message: `message-${id}`,
+    files: ["src/Rate.java"],
+    created_at: 0,
     ...change,
   };
 }

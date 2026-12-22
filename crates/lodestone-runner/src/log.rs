@@ -154,6 +154,7 @@ fn line_of(event: StreamEvent) -> Option<LogLine> {
             tool_use_id,
             is_error,
             content,
+            ..
         } => LogLine {
             call: Some(tool_use_id),
             ..line(

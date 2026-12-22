@@ -434,6 +434,7 @@ async fn handle_line(
                 tool_use_id,
                 is_error,
                 content,
+                ..
             } => {
                 if let Some(talk) = &mut st.talk {
                     talk.tool_ends(tool_use_id);

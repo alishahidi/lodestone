@@ -5,6 +5,7 @@
 
 mod command;
 mod repo;
+mod snapshot;
 
 pub use command::GitError;
 pub use repo::Git;
@@ -102,6 +103,15 @@ pub enum Merged {
     Conflict(Vec<String>),
 }
 
+/// The files of a worktree at one moment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Snapshot {
+    /// The commit that holds them, on no branch. Its only parent is the base they were compared with.
+    pub commit: String,
+    /// The paths that differ from the snapshot before, with `/`.
+    pub files: Vec<String>,
+}
+
 /// The version control a task needs.
 pub trait Vcs: Send + Sync {
     /// Makes sure that the plan's branch exists, made from the commit the person has checked out,
@@ -175,6 +185,18 @@ pub trait Vcs: Send + Sync {
     /// Everything that is different in the worktree now, as a patch. Only looks: also while
     /// somebody works in there.
     fn peek(&self, tree: &Worktree) -> impl Future<Output = Result<String, GitError>> + Send;
+
+    /// Keeps the files that are in the worktree now, also while somebody works in there. Only the
+    /// worktree knows the commit, and it is forgotten with it. Ignored files, installed packages and
+    /// repositories inside are not in it.
+    ///
+    /// `before` is the snapshot to compare with; without it, or when git does not have it any more,
+    /// that is the base. When nothing changed since, `before` itself is given, without files.
+    fn snapshot(
+        &self,
+        tree: &Worktree,
+        before: Option<&str>,
+    ) -> impl Future<Output = Result<Snapshot, GitError>> + Send;
 
     /// What a commit changed, as a patch.
     fn show(

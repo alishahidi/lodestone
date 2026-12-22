@@ -23,11 +23,12 @@ export function PauseTask({ task, pausing }: { task: Task; pausing: boolean }) {
         aria-disabled={busy}
         aria-label={`${word} ${task.key}`}
         aria-describedby={why && note}
-        title={why}
+        title={why ?? word}
         onClick={() => busy || (paused ? resume : pause).mutate(undefined)}
       >
         <Icon name={paused ? "play" : "pause"} />
-        {word}
+        {/* A narrow pane on Live has no room for the word. */}
+        <span className="@max-[300px]:hidden">{word}</span>
       </Button>
       {why && (
         <span id={note} className="sr-only">

@@ -577,7 +577,10 @@ test("a task pauses after its step, waits on the board and on Live, and goes on"
 
 test("everything pauses, and only that goes on", async ({ page }) => {
   await open(page, "/w/ws0001/live");
-  await page.getByRole("button", { name: "Pause all" }).press("Enter");
+  const pause = page.getByRole("button", { name: "Pause all" });
+  // It does nothing before it is known what runs.
+  await expect(pause).toHaveAttribute("aria-disabled", "false");
+  await pause.press("Enter");
   const all = page.getByRole("button", { name: "Resume all" });
   await expect(all).toBeFocused();
   // One is checked, which ends by itself.
@@ -596,4 +599,50 @@ test("a cancelled task goes from Live to what needs the user, with the reason", 
   await expect(page.getByRole("article", { name: "BIL-32 live" })).toHaveCount(0);
   await page.getByRole("link", { name: "Home" }).click();
   await expect(page.getByText(/You cancelled it: It changes the wrong filter\./)).toBeVisible();
+});
+
+/** How far anything in a pane sticks out of it sideways. */
+const wider = (page: Page) =>
+  page.getByRole("article").first().evaluate((pane) => {
+    const right = pane.getBoundingClientRect().right;
+    const parts = [...pane.querySelectorAll("button, li, p, input, textarea")].filter((el) => el.getClientRects().length > 0);
+    return Math.max(...parts.map((el) => el.getBoundingClientRect().right - right));
+  });
+
+for (const width of [1024, 1280])
+  test(`200 checkpoints with long names fit in a pane at ${width} px, the newest in view`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 820 });
+    await page.goto("/?mock=many#/w/ws0001/live");
+    const pane = page.getByRole("article", { name: "BIL-32 live" });
+    const button = pane.getByRole("button", { name: "Checkpoints of BIL-32" });
+    await button.press("Enter");
+    const list = pane.getByRole("region", { name: "Checkpoints of BIL-32" });
+    await expect(list.getByRole("listitem")).not.toHaveCount(0);
+    expect(await list.getByRole("listitem").count()).toBeGreaterThan(200);
+    await expect(list.getByRole("listitem").last()).toBeInViewport({ ratio: 1 });
+    await expect(list.getByRole("listitem").first()).not.toBeInViewport();
+    expect(await wider(page)).toBeLessThanOrEqual(0);
+    expect(await list.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    await page.keyboard.press("Enter");
+    await expect(pane.getByRole("log")).toBeVisible();
+    await expect(button).toBeFocused();
+  });
+
+test("the narrowest pane has room for its buttons and the end of its tape", async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 700 });
+  await page.goto("/?mock=many#/w/ws0001/live");
+  const pane = page.getByRole("article", { name: "BIL-32 live" });
+  await expect(pane.getByRole("img", { name: /checkpoints$/ })).toBeVisible();
+  expect(Math.round((await pane.boundingBox())!.width)).toBe(280);
+  expect(await wider(page)).toBeLessThanOrEqual(0);
+  const now = pane.locator(".tape > .now");
+  const inside = (await pane.boundingBox())!;
+  const tick = (await now.boundingBox())!;
+  // The sample's tape is short, so it begins at the left.
+  expect(tick.x).toBeLessThan(inside.x + 200);
+  await pane.locator(".tape").evaluate((tape) => {
+    for (let i = 0; i < 90; i += 1) tape.prepend(document.createElement("i"));
+  });
+  const end = (await now.boundingBox())!;
+  expect(end.x + end.width).toBeLessThanOrEqual(inside.x + inside.width);
 });

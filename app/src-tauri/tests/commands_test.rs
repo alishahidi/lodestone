@@ -13,8 +13,8 @@ use lodestone_app_lib::commands::{
 use lodestone_app_lib::error::AppError;
 use lodestone_app_lib::state::AppState;
 use lodestone_domain::{
-    BudgetRules, BudgetScope, DocumentKind, JobSize, Project, ProjectSettings, ProjectStatus,
-    RunExitStatus, RunKind, TaskStatus, Usage,
+    BudgetRules, BudgetScope, CheckpointKind, DocumentKind, JobSize, Project, ProjectSettings,
+    ProjectStatus, RunExitStatus, RunKind, TaskStatus, Usage,
 };
 use lodestone_orchestrator::schedule::WorkEvent;
 use lodestone_runner::Activity;
@@ -839,6 +839,54 @@ esac"#,
     }
     assert_eq!(activities[0], None);
     assert!(activities.contains(&Some(Activity::Thinking)));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_task_shows_its_checkpoints_as_long_as_its_folder_is_there() {
+    let t = TestApp::new().await;
+    let (p, made) = a_task(&t).await;
+    use_claude(
+        &t,
+        r##"read -r prompt
+echo '{"type":"assistant","message":{"id":"m","content":[{"type":"tool_use","id":"toolu_1","name":"Edit","input":{}}]},"parent_tool_use_id":null}'
+echo '# changed' >> invoice.py
+echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"ok"}]},"parent_tool_use_id":null,"uuid":"line-1"}'
+exec sleep 60"##,
+    )
+    .await;
+    let mut settings = p.settings.clone();
+    settings.verify.test = Some(String::new());
+    project::project_update_settings(t.state(), p.id.clone(), settings)
+        .await
+        .unwrap();
+    task::project_trust(t.state(), p.id.clone()).await.unwrap();
+    let checkpoints = || task::task_checkpoints(t.state(), made.id.clone());
+    assert!(checkpoints().await.unwrap().is_empty());
+    task::start_work(&t.state(), &p.id, |_| {}).await.unwrap();
+    let mut seen = Vec::new();
+    for _ in 0..1000 {
+        seen = checkpoints().await.unwrap();
+        if seen.len() == 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let detail = task::task_detail(t.state(), made.id.clone()).await.unwrap();
+    let kinds: Vec<_> = seen.iter().map(|c| c.kind).collect();
+    assert_eq!(kinds, [CheckpointKind::Start, CheckpointKind::Edit]);
+    let edit = &seen[1];
+    assert_eq!(edit.call.as_deref(), Some("toolu_1"));
+    assert_eq!(edit.message.as_deref(), Some("line-1"));
+    assert_eq!(edit.files, ["invoice.py"]);
+    assert_eq!((&edit.run_id, edit.attempt), (&detail.runs[0].id, 1));
+
+    let missing = task::task_checkpoints(t.state(), "none".into()).await;
+    assert_eq!(missing.unwrap_err().code, "not_found");
+    // A task that is stopped starts from nothing the next time.
+    task::project_stop(t.state(), p.id.clone()).await.unwrap();
+    assert!(t.state().work.wait(&p.id, Duration::from_secs(10)).await);
+    assert!(checkpoints().await.unwrap().is_empty());
 }
 
 #[cfg(unix)]

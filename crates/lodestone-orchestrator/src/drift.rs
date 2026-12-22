@@ -267,6 +267,8 @@ mod tests {
             tool_use_id: "1".into(),
             is_error: false,
             content: String::new(),
+            parent_tool_use_id: None,
+            uuid: None,
         }
     }
 

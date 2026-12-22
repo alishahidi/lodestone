@@ -156,9 +156,10 @@ Screens of phase 5:
     Lodestone's instructions are everything around the other parts, so they stand last. "Messages from other projects" comes in phase 13. Ours: what was wrong before, Lodestone's own instructions, so
     that the parts add up to the whole, and a line on what Claude Code adds itself. The packet of an earlier attempt opens
     from History.
-  - Checkpoints come in phase 10. "Edit", "Revert commit", and "Stage" and "Revert" for one
+  - **Checkpoints** stand in the history, below the attempts. The heading says "in this attempt" only when they are all of one. "Edit", "Revert commit", and "Stage" and "Revert" for one
     file are left out: a task is one commit, whole or not at all.
-- **Live:** checkpoints come later in phase 10. A message that the session has not read yet stands above the box as
+- **Live:** a checkpoint is named by the files that changed ("invoice.py and 2 more"), because nobody gives a step a title. The tape loses its
+  beginning when it is too long, not its newest end. In a pane under 300 px "Pause" shows only its icon. A message that the session has not read yet stands above the box as
   "Waits for the end of its step"; read, it is a "You" line in the log. While the work is checked nobody reads messages,
   and the box says so. The drawer has the same box below its log. "Pause" says "Pausing" until the step ends. A paused task
   keeps its pane in its place, stands in "In progress" on the board, and among what runs on Home. "Cancel" asks why in a dialog. A question about a command

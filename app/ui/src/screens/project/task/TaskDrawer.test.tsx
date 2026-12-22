@@ -3,7 +3,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { LogPage, Packet, Run, Task, TaskDetail } from "@/bindings";
-import { aMessage, anAsk, aRun as run, aTask } from "@/test/data";
+import { aCheckpoint, aMessage, anAsk, aRun as run, aTask } from "@/test/data";
 import { renderWithProviders } from "@/test/render";
 import { TaskDrawer } from "./TaskDrawer";
 
@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   taskDetail: vi.fn(),
   taskDiff: vi.fn(),
   runLog: vi.fn(),
+  taskCheckpoints: vi.fn(),
   runPacket: vi.fn(),
   taskRetry: vi.fn(),
   taskSkip: vi.fn(),
@@ -54,6 +55,31 @@ describe("Task drawer", () => {
     mocks.taskDetail.mockResolvedValue(detail(task(), run("r1", { report })));
     mocks.taskDiff.mockResolvedValue(null);
     mocks.runLog.mockResolvedValue(page("I begin."));
+    mocks.taskCheckpoints.mockResolvedValue([]);
+  });
+
+  it("lists the checkpoints below the attempts, and none for a task without them", async () => {
+    const at = new Date(2026, 1, 3, 9, 5).getTime();
+    const start = aCheckpoint("c1", { kind: "start", files: [], created_at: at });
+    mocks.taskCheckpoints.mockResolvedValue([start, aCheckpoint("c2", { files: ["a/Rate.java", "b/Money.java"], created_at: at })]);
+    const { unmount } = show(task());
+    await tab("History");
+    const kept = (await screen.findByRole("heading", { name: "Checkpoints in this attempt" })).parentElement!;
+    expect(within(kept).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      "3 Feb, 09:05Start of attempt 1", "3 Feb, 09:05Rate.java and 1 more",
+    ]);
+    unmount();
+    // Of more than one attempt, "this" would be wrong.
+    mocks.taskCheckpoints.mockResolvedValue([start, aCheckpoint("c3", { kind: "start", attempt: 2, files: [] })]);
+    const second = show(task());
+    await tab("History");
+    expect(await screen.findByRole("heading", { name: "Checkpoints" })).toBeInTheDocument();
+    second.unmount();
+    mocks.taskCheckpoints.mockClear().mockResolvedValue([]);
+    show(task({ status: "done" }));
+    await tab("History");
+    await waitFor(() => expect(mocks.taskCheckpoints).toHaveBeenCalledOnce());
+    expect(screen.queryByRole("heading", { name: /Checkpoints/ })).toBeNull();
   });
 
   it("tells what the task is, what it waits for, and which criteria are met", async () => {

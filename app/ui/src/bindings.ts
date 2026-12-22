@@ -125,6 +125,11 @@ export const commands = {
 	/** What a task changed: its commit, or what is in its folder now. `None` when it has neither. */
 	taskDiff: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskDiff | null>("task_diff", { taskId }, options),
 	/**
+	 * What the files of a task were after each step that changed them, the oldest first. Empty when there
+	 * is no folder with its work.
+	 */
+	taskCheckpoints: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<Checkpoint[]>("task_checkpoints", { taskId }, options),
+	/**
 	 * What a run has written since `from`, which is `next` of the page before. Without it, the end of
 	 * the log. A run without a log has an empty one.
 	 */
@@ -362,6 +367,42 @@ export type CheckStatus =
 "skipped" | 
 /**  It cannot run on this computer. No attempt can change that. */
 "unavailable";
+
+/**  The files of a task as they were after a step of its session. */
+export type Checkpoint = {
+	/**  Entity id. */
+	id: string,
+	/**  The task. */
+	task_id: string,
+	/**  The run whose session worked on it then. */
+	run_id: string,
+	/**  Why it was taken. */
+	kind: CheckpointKind,
+	/**  The attempt, counted from 1. */
+	attempt: number,
+	/**  The commit with the files. It is on no branch, and goes with the task's folder. */
+	commit_sha: string,
+	/**  The tool call after which it was taken. */
+	call?: string | null,
+	/**
+	 *  Claude Code's name for the last line of the session's own conversation then, not of a subagent's.
+	 *  The session can go on from there.
+	 */
+	message?: string | null,
+	/**  The paths that changed since the checkpoint before, with `/`. */
+	files: string[],
+	/**  When the files were like this. */
+	created_at: number,
+};
+
+/**  Why a checkpoint of a task's files was taken. */
+export type CheckpointKind = 
+/**  A session was about to begin. */
+"start" | 
+/**  A tool changed files. */
+"edit" | 
+/**  The user was about to go back to an earlier one. */
+"before";
 
 /**  Input for creating a project. */
 export type CreateProjectInput = {
@@ -1151,7 +1192,11 @@ tool_use_id: string;
 /**  True when the tool reported an error. */
 is_error: boolean; 
 /**  Result text (joined when the result has several parts). */
-content: string }) & { attempt?: never; id?: never; input?: never; kind?: never; max?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; session_id?: never; status?: never; text?: never; tools?: never; usage?: never; uuid?: never } | 
+content: string; 
+/**  Set when the tool was called by a subagent. */
+parent_tool_use_id?: string | null; 
+/**  Claude Code's name for this line of the conversation. */
+uuid?: string | null }) & { attempt?: never; id?: never; input?: never; kind?: never; max?: never; message_id?: never; model?: never; name?: never; session_id?: never; status?: never; text?: never; tools?: never; usage?: never } | 
 /**  The session has read a message that came on stdin. */
 ({ type: "heard"; 
 /**  The name it was written under. */

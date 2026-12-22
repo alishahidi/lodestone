@@ -7,6 +7,7 @@
 mod approval;
 mod backup;
 mod budgets;
+mod checkpoints;
 mod decisions;
 mod documents;
 mod error;
@@ -33,6 +34,7 @@ use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, S
 use sqlx::{Sqlite, SqlitePool, Transaction};
 
 pub use backup::{backup_daily, BACKUPS_KEPT};
+pub use checkpoints::NewCheckpoint;
 pub use documents::{DocumentVersion, NewDocument};
 pub use error::{StoreError, StoreResult};
 pub use events::{event_kinds, NewEvent};

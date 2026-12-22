@@ -586,3 +586,16 @@ The owner decided on 22 December 2026:
 - **"Cancel" ends a session at once,** also in the middle of a step. The task needs a person then, with what they said as the reason.
   Its folder stays. A reason is not required, but it is asked for: the next try reads it.
 - A task that is finished in the moment it is cancelled stays done: its commit is on the branch already.
+
+## D53. Checkpoints (phase 10-6)
+- **A checkpoint is a commit on no branch,** made with a copy of the index, as the diff of a running task is (D37). Its parent is the
+  commit the task began from. Its name is under `refs/worktree/`, so it lives as long as the task's folder and goes with it.
+- **The names have a log (`--create-reflog`).** Without it, `git gc` in the user's own folder throws away what only another worktree
+  names. A test proves it.
+- **They are taken after each tool that can change files,** also a command, a failed tool and a subagent's, and only when something
+  changed. The session never waits for one and never fails because of one.
+- **Only while no such tool runs.** The next one can begin 11 ms after a result (measured), and then the files would be half of the
+  one and half of the other. So steps that follow each other at once share a checkpoint, and it names all their files. The last change of a
+  session is always kept, also when it was cancelled in the middle of a tool.
+- **Each knows the line of the session it belongs to,** so a session can go on from exactly there (10-7).
+- What git ignores, installed packages and repositories inside the project are not in a checkpoint.

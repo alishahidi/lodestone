@@ -175,6 +175,18 @@ string_enum! {
 }
 
 string_enum! {
+    /// Why a checkpoint of a task's files was taken.
+    pub enum CheckpointKind {
+        /// A session was about to begin.
+        Start => "start",
+        /// A tool changed files.
+        Edit => "edit",
+        /// The user was about to go back to an earlier one.
+        Before => "before",
+    }
+}
+
+string_enum! {
     /// How a run ended.
     pub enum RunExitStatus {
         /// Still running.

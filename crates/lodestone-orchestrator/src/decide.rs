@@ -37,7 +37,7 @@ pub async fn patch_of(
 
 /// The folder with the task's work. One that is ready again starts from nothing, so what is left
 /// of an earlier try does not count.
-async fn work_in_folder(
+pub(crate) async fn work_in_folder(
     vcs: &impl Vcs,
     data_dir: &Path,
     project: &Project,
@@ -50,6 +50,16 @@ async fn work_in_folder(
     ) {
         return Ok(None);
     }
+    open_folder(vcs, data_dir, project, task).await
+}
+
+/// The folder of a task, whatever is in it.
+pub(crate) async fn open_folder(
+    vcs: &impl Vcs,
+    data_dir: &Path,
+    project: &Project,
+    task: &Task,
+) -> Result<Option<Worktree>, TaskError> {
     let folder = worktree_of(data_dir, project, task);
     let root = Path::new(&project.root_path);
     Ok(vcs.open_worktree(root, &folder).await?)

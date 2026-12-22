@@ -2,10 +2,12 @@
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::command::{failed, git, git_with, repository_around, try_git, try_git_here, GitError};
-use crate::{Change, ChangeKind, CommittedFile, Merged, PlanBranch, PushAddress, Vcs, Worktree};
+use crate::snapshot::{snapshot, Look};
+use crate::{
+    Change, ChangeKind, CommittedFile, Merged, PlanBranch, PushAddress, Snapshot, Vcs, Worktree,
+};
 
 /// The mode git gives a repository inside a repository.
 const REPOSITORY_MODE: &str = "160000";
@@ -51,9 +53,6 @@ const PATCH: [&str; 8] = [
     "--dst-prefix=b/",
     "--ignore-submodules=none",
 ];
-
-/// Gives each look at a worktree its own index file.
-static LOOKS: AtomicU64 = AtomicU64::new(0);
 
 /// The user's own `git`.
 #[derive(Debug, Clone, Copy, Default)]
@@ -212,22 +211,13 @@ impl Vcs for Git {
     }
 
     async fn peek(&self, tree: &Worktree) -> Result<String, GitError> {
-        let place = git(&tree.path, &["rev-parse", "--git-path", "index"]).await?;
-        let index = tree.path.join(place.line());
-        let look = LOOKS.fetch_add(1, Ordering::Relaxed);
-        let copy = index.with_file_name(format!("index.look-{}-{look}", std::process::id()));
-        // A copy knows which files did not change, so git reads only the others.
-        std::fs::copy(&index, &copy)?;
-        let env = [("GIT_INDEX_FILE", copy.as_os_str())];
-        let look = async {
-            add(&tree.path, &env).await?;
-            patch(&tree.path, &cached(tree), &env).await
-        };
-        let patch = look.await;
-        if let Err(e) = std::fs::remove_file(&copy) {
-            tracing::warn!(error = %e, "a copy of an index was not removed");
-        }
-        patch
+        let look = Look::at(tree).await?;
+        add(&tree.path, &look.env()).await?;
+        patch(&tree.path, &cached(tree), &look.env()).await
+    }
+
+    async fn snapshot(&self, tree: &Worktree, before: Option<&str>) -> Result<Snapshot, GitError> {
+        snapshot(tree, before).await
     }
 
     async fn show(&self, root: &Path, commit: &str) -> Result<String, GitError> {
@@ -312,7 +302,7 @@ impl Vcs for Git {
 
 /// Adds everything that changed to the index, but no repository inside the project, and gives the
 /// paths of those. Git would keep only their commit id, and fails for one without a commit.
-async fn add(path: &Path, env: &[(&str, &OsStr)]) -> Result<Vec<String>, GitError> {
+pub(crate) async fn add(path: &Path, env: &[(&str, &OsStr)]) -> Result<Vec<String>, GitError> {
     let others = ["ls-files", "--others", "--exclude-standard", "-z"];
     let others = git_with(path, &others, env).await?.parts();
     // Of all that is new, only a repository is named as a folder.

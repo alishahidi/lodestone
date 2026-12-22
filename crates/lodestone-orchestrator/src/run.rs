@@ -25,6 +25,7 @@ use lodestone_store::{event_kinds, NewRun, Store, StoreError};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, watch, Mutex};
 
+use crate::checkpoints::Keeper;
 use crate::commands::{environment, COMMAND_LIMIT};
 use crate::context::{dependencies, documents, Asking, Mapper};
 use crate::drift::Watch;
@@ -437,6 +438,10 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         }
         let changing = self.repository.lock().await;
         let tip = self.vcs.open_branch(root, &branch).await?;
+        if base.is_none() {
+            // They were in the folder that is made afresh.
+            self.store().forget_checkpoints(&task.id).await?;
+        }
         let tip = base.unwrap_or(tip);
         let tree = self.vcs.add_worktree(root, &folder, &tip).await?;
         let remotes = self.vcs.push_addresses(root).await?;
@@ -675,6 +680,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         resume: Option<String>,
         on_event: &mut (impl FnMut(TaskEvent) + Send),
     ) -> Result<(Run, RunOutcome), TaskError> {
+        let resumed = resume.is_some();
         // A new session knows nothing yet, so it is told everything that was said.
         let mut messages = self.store().list_messages(&job.task.id).await?;
         messages.retain(|m| resume.is_none() || m.heard_at.is_none());
@@ -705,6 +711,9 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             log_path: spec.log_path.as_ref().map(|p| p.display().to_string()),
             packet: Some(told),
         };
+        let keeper = Keeper::begin(self.store(), &self.vcs, tree, &job.task, resumed).await;
+        let (mut listener, steps) = keeper.listen();
+        let keep = keeper.keep(steps, new_run.log_path.clone().unwrap_or_default());
         let (session, canceller) = watch::channel(None);
         let (end, ended) = watch::channel(false);
         let (tell, heard) = mpsc::unbounded_channel();
@@ -728,12 +737,14 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
                     return;
                 }
                 PlanningEvent::Step(step) => {
+                    listener.hear(&step);
                     // Nobody listens when the session is not watched.
                     let _ = tell.send(step);
                     return;
                 }
                 PlanningEvent::Started { ref canceller, .. } => {
                     session.send_replace(Some(canceller.clone()));
+                    listener.started();
                 }
                 PlanningEvent::Doing(_) => {}
             }
@@ -741,7 +752,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         };
         let runner = self.planner.runner();
         let worked = async {
-            // Dropped with the run, and `note` ends with it.
+            // Dropped with the run, and `note` and `keep` end with it.
             let mut pass_on = pass_on;
             let worked = run_recorded(runner, self.store(), new_run, spec, &mut pass_on).await;
             end.send_replace(true);
@@ -768,7 +779,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             };
             watch.look(heard).await
         };
-        let (worked, left, ()) = tokio::join!(worked, looks, note);
+        let (worked, left, (), ()) = tokio::join!(worked, looks, note, keep);
         let (run, outcome) = worked.map_err(|e| with_reason(e, left))?;
         self.store()
             .finish_run(&run.id, RunExitStatus::Success, None)

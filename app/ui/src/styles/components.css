@@ -768,10 +768,15 @@
     position: relative;
     display: flex;
     align-items: flex-end;
+    /* One that is too long loses its beginning, not its end. */
+    justify-content: flex-end;
     gap: 2px;
     height: 24px;
     border-bottom: 1px solid var(--line2);
     overflow: hidden;
+  }
+  .tape > :last-child {
+    margin-right: auto;
   }
   .tape > i {
     width: 2px;

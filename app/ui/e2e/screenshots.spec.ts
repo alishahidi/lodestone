@@ -182,6 +182,21 @@ for (const { suffix, theme, width, height } of looks) {
     await shot(page, "Live-all-paused");
   });
 
+  test(`checkpoints${suffix}`, async ({ page }) => {
+    await open(page, "/w/ws0001/live");
+    await page.getByRole("button", { name: "Checkpoints of BIL-32" }).click();
+    await expect(page.getByText("Start of attempt 2")).toBeVisible();
+    await shot(page, "Live-checkpoints");
+    await open(page, "/w/ws0001/live", "many");
+    await page.getByRole("button", { name: "Checkpoints of BIL-32" }).click();
+    await expect(page.getByText(/^IdempotentInvoice/).last()).toBeVisible();
+    await shot(page, "Live-checkpoints-many");
+    await open(page, "/p/pr0004/board?task=task-32");
+    await page.getByRole("dialog").getByRole("tab", { name: "History" }).click();
+    await page.getByRole("heading", { name: /^Checkpoints/ }).scrollIntoViewIfNeeded();
+    await shot(page, "DrawerHistory-checkpoints");
+  });
+
   test(`a session asks${suffix}`, async ({ page }) => {
     await open(page, "/w/ws0001/live", "ask");
     const ask = page.getByRole("region", { name: /asks$/ });

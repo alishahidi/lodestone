@@ -12,6 +12,7 @@ import { useTaskRuns } from "@/stores/tasks";
 import { Asks } from "./Asks";
 import { CancelTask } from "./CancelTask";
 import { Changes } from "./Changes";
+import { CheckpointsInHistory } from "./Checkpoints";
 import { Decide } from "./Decide";
 import { History } from "./History";
 import { PacketView } from "./PacketView";
@@ -137,17 +138,20 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
     if (tab === "diff") return <Changes task={task} />;
     if (tab === "verifier") return <Verifier task={task} runs={runs} />;
     return (
-      <History
-        runs={runs}
-        onShowLog={(id) => {
-          setChosen(id);
-          openFromHistory("log");
-        }}
-        onShowPacket={(id) => {
-          setPacketOf(id);
-          openFromHistory("packet");
-        }}
-      />
+      <>
+        <History
+          runs={runs}
+          onShowLog={(id) => {
+            setChosen(id);
+            openFromHistory("log");
+          }}
+          onShowPacket={(id) => {
+            setPacketOf(id);
+            openFromHistory("packet");
+          }}
+        />
+        <CheckpointsInHistory task={task} />
+      </>
     );
   }
 
