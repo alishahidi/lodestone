@@ -132,7 +132,7 @@ impl TaskRow {
     }
 }
 
-async fn replace_dependencies(
+pub(crate) async fn replace_dependencies(
     conn: &mut SqliteConnection,
     task_id: &str,
     deps: &[String],
@@ -169,7 +169,7 @@ async fn take_task_number(conn: &mut SqliteConnection, project_id: &str) -> Stor
     .ok_or_else(|| StoreError::not_found("project", project_id))
 }
 
-async fn insert_task(conn: &mut SqliteConnection, t: &NewTask) -> StoreResult<String> {
+pub(crate) async fn insert_task(conn: &mut SqliteConnection, t: &NewTask) -> StoreResult<String> {
     let id = t.id.clone().unwrap_or_else(new_id);
     let now = now_ms();
     let tags = to_json("tasks.tags", &t.tags)?;

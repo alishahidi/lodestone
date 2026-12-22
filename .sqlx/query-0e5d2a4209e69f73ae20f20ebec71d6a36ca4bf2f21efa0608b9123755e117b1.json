@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE documents SET approved = 1 WHERE project_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "0e5d2a4209e69f73ae20f20ebec71d6a36ca4bf2f21efa0608b9123755e117b1"
+}

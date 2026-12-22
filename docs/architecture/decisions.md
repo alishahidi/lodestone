@@ -209,3 +209,17 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
 - The roadmap is JSON, because its tasks become rows when the plan is approved. It is checked each time it is read.
 - **Our own small Markdown reader** (`lib/markdown.ts`) shows headings, lists, code and tables. HTML stays text, links do
   not open and images do not load, so a document can do nothing in the app's window.
+
+## D27. Approving a plan (phase 5-7)
+- **All or nothing.** One transaction creates the milestones, the tasks and their dependencies, marks the documents as
+  approved and notes the time in `plan_drafts.approved_at`. Two clicks give one plan.
+- **What the user saw is what is approved.** The button sends the version of `roadmap.json` that was shown. The file is
+  read and checked again; another version, a newer document or a wrong roadmap is refused.
+- **An approved plan is closed.** Its size, answers and roadmap can no longer change, because its tasks exist. The
+  documents can still be edited. The next request replaces it here, and its tasks go behind the ones that exist.
+- The milestones of the approved plan are those with its `approved_at` as their `created_at`: one plan, one time.
+- **Every size is approved.** A small or medium request goes from its size to its tasks, without questions and
+  documents. "Runs now" for a small one comes with the orchestrator (phase 6).
+- A roadmap counts only for the size it was written for (`roadmap_size`). Going back to that size brings it back, so
+  passing by another size costs nothing.
+- Tasks start as `todo`, and the project keeps its status: nothing runs before phase 6. The scheduler decides both.

@@ -166,6 +166,15 @@ test("the keyboard alone sizes a request, and focus is never lost", async ({ pag
   await page.keyboard.press("Enter");
   await expect(page.getByText("Version 2")).toBeVisible();
   await expect(page.getByRole("textbox", { name: "PRD.md" })).toBeFocused();
+
+  // The roadmap follows the edit. Then the plan becomes tasks, numbered on from the last one.
+  await page.getByRole("button", { name: "Write the roadmap again" }).press("Enter");
+  await page.getByRole("button", { name: "Approve the plan" }).press("Enter");
+  await expect(page.getByRole("heading", { name: "Your tasks are saved" })).toBeFocused();
+  await expect(page.getByText("BIL-49")).toBeVisible();
+  await page.getByRole("tab", { name: "Overview" }).click();
+  await expect(page.getByText("approved, 9 tasks")).toBeVisible();
+  await expect(page.getByText("31 of 57")).toBeVisible();
 });
 
 test("a table in a document shows its whole text", async ({ page }) => {

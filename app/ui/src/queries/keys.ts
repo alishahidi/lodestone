@@ -12,6 +12,7 @@ export const qk = {
   planning: (projectId: string) => ["planning", projectId] as const,
   planningStep: (projectId: string, step: string) => ["planning", projectId, step] as const,
   planDocuments: (projectId: string) => ["plan-documents", projectId] as const,
+  planApproved: (projectId: string) => ["plan-approved", projectId] as const,
   planVersions: (projectId: string, kind: string) => ["plan-documents", projectId, kind] as const,
   planAnswers: (projectId: string) => ["plan-answers", projectId] as const,
   activity: (projectId: string | null) => ["activity", projectId] as const,

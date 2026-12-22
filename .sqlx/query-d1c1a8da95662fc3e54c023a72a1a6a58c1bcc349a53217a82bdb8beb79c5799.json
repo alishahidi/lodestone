@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT version FROM documents WHERE project_id = ? AND kind = 'roadmap'",
+  "describe": {
+    "columns": [
+      {
+        "name": "version",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d1c1a8da95662fc3e54c023a72a1a6a58c1bcc349a53217a82bdb8beb79c5799"
+}

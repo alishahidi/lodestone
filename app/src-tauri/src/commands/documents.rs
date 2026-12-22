@@ -8,7 +8,7 @@ use lodestone_planner::write::Written;
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
-use super::plan::{announce, require_draft, Planning};
+use super::plan::{announce, require_open_draft, Planning};
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 
@@ -64,6 +64,8 @@ pub struct WrittenDocuments {
     pub documents: Vec<PlanDocument>,
     /// The roadmap, when its file is there and right.
     pub roadmap: Option<Roadmap>,
+    /// The version of the roadmap's file. Only this one can be approved.
+    pub roadmap_version: Option<i64>,
     /// What is wrong with the roadmap's file.
     pub roadmap_problems: Vec<String>,
 }
@@ -97,7 +99,7 @@ pub async fn write_documents(
     on_try: impl FnMut(u32) + Send,
 ) -> AppResult<WrittenPlan> {
     let planning = Planning::start(state, project_id).await?;
-    let draft = require_draft(state, project_id).await?;
+    let draft = require_open_draft(state, project_id).await?;
     let written = planning
         .planner
         .write_documents(&planning.project, &draft, planning.on_start(on_try))
@@ -123,7 +125,7 @@ pub async fn write_roadmap(
     on_try: impl FnMut(u32) + Send,
 ) -> AppResult<WrittenPlan> {
     let planning = Planning::start(state, project_id).await?;
-    let draft = require_draft(state, project_id).await?;
+    let draft = require_open_draft(state, project_id).await?;
     let written = planning
         .planner
         .write_roadmap(&planning.project, &draft, planning.on_start(on_try))
@@ -148,6 +150,7 @@ pub async fn plan_documents(
     let draft = state.store.get_plan_draft(&project_id).await?;
     let size = draft.map_or(JobSize::Large, |d| d.size);
     let roadmap = files.open(DocumentKind::Roadmap).await?;
+    let roadmap_version = roadmap.as_ref().map(|open| open.document.version);
     let read = roadmap
         .and_then(|open| open.content)
         .map(|json| read_roadmap(&json, size));
@@ -159,6 +162,7 @@ pub async fn plan_documents(
     Ok(WrittenDocuments {
         documents,
         roadmap,
+        roadmap_version,
         roadmap_problems,
     })
 }

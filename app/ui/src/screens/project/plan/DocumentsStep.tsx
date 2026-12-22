@@ -1,12 +1,12 @@
 import { useState } from "react";
-import type { PlanDraft, WrittenDocuments } from "@/bindings";
+import type { PlanDraft, Roadmap, WrittenDocuments } from "@/bindings";
 import { Button } from "@/components/Button";
 import { ErrorState, LoadingState } from "@/components/Feedback";
 import { Section } from "@/components/Section";
 import { Segmented } from "@/components/Segmented";
 import { Tabs } from "@/components/Tabs";
 import { formatEstimate } from "@/lib/format";
-import { useHealth, usePlanDocuments, usePlanningRun, useWriteRoadmap } from "@/queries/hooks";
+import { useApprovePlan, useHealth, usePlanDocuments, usePlanningRun, useWriteRoadmap } from "@/queries/hooks";
 import { usePlanning } from "@/stores/planning";
 import { DocumentView, type DocumentMode } from "./DocumentView";
 import { Progress, RunError, StepTitle, useProgressText } from "./Progress";
@@ -18,10 +18,16 @@ const modes: { value: DocumentMode; label: string }[] = [
   { value: "history", label: "History" },
 ];
 
-/** The roadmap's tab: the milestones, or why there are none. */
-function RoadmapTab({ plan, writing }: { plan: WrittenDocuments; writing: boolean }) {
-  if (writing) return <p className="text-fg2">The roadmap is being written from the documents.</p>;
-  if (plan.roadmap) return <RoadmapView roadmap={plan.roadmap} />;
+/** The milestones, or why there are none. */
+function RoadmapPart({ draft, plan }: { draft: PlanDraft; plan: WrittenDocuments }) {
+  const run = usePlanningRun(draft.project_id);
+  const large = draft.size === "large";
+  if (run?.status === "pending" && run.step === "roadmap") {
+    return <p className="text-fg2">The roadmap is being written{large && " from the documents"}.</p>;
+  }
+  // A roadmap that belongs to an earlier request or another size does not count.
+  if (!draft.roadmap_at) return <p className="text-fg2">There is no roadmap yet.</p>;
+  if (plan.roadmap) return <RoadmapView roadmap={plan.roadmap} open={!large} />;
   if (plan.roadmap_problems.length === 0) return <p className="text-fg2">There is no roadmap yet.</p>;
   return (
     <div role="alert">
@@ -46,6 +52,59 @@ function Row({ label, value }: { label: string; value: string }) {
   );
 }
 
+/** Files of the project with changes the user has not saved. */
+function useUnsaved(projectId: string, plan: WrittenDocuments): string[] {
+  const edits = usePlanning((s) => s.edits);
+  return plan.documents.filter((d) => edits[`${projectId}/${d.kind}`]).map((d) => d.name);
+}
+
+/** The button that turns the plan into tasks, and why it cannot be used. */
+function Approve({ projectId, plan, version }: { projectId: string; plan: WrittenDocuments; version: number }) {
+  const approve = useApprovePlan(projectId);
+  const unsaved = useUnsaved(projectId, plan);
+  return (
+    <>
+      {approve.error && !approve.isPending && <ErrorState title="The plan was not approved" error={approve.error} />}
+      {unsaved.length > 0 && (
+        <p>
+          {unsaved.join(" and ")} {unsaved.length === 1 ? "has" : "have"} changes that are not saved.
+        </p>
+      )}
+      <Button
+        variant="primary"
+        disabled={unsaved.length > 0 || approve.isPending || approve.isSuccess}
+        onClick={() => approve.mutate(version)}
+      >
+        Approve the plan
+      </Button>
+    </>
+  );
+}
+
+function Totals({ roadmap }: { roadmap: Roadmap }) {
+  return (
+    <dl>
+      <Row label="Tasks" value={String(roadmap.milestones.reduce((n, m) => n + m.tasks.length, 0))} />
+      <Row label="Estimate" value={`about ${formatEstimate(roadmap.token_estimate)}`} />
+    </dl>
+  );
+}
+
+/** Next to the documents of an approved plan: they can be read and edited, but not planned again. */
+function AlreadyApproved({ projectId }: { projectId: string }) {
+  const showView = usePlanning((s) => s.showView);
+  return (
+    <Section title="Plan approved">
+      <div className="flex min-w-0 flex-col gap-2 pt-4">
+        <p className="text-fg2">A change to a document does not change the tasks.</p>
+        <Button variant="quiet" onClick={() => showView(projectId, "approved")}>
+          Back to the tasks
+        </Button>
+      </div>
+    </Section>
+  );
+}
+
 /** What the plan comes to, and what is left to do before it can be approved. */
 function BeforeApproval({ draft, plan }: { draft: PlanDraft; plan: WrittenDocuments }) {
   const projectId = draft.project_id;
@@ -55,32 +114,28 @@ function BeforeApproval({ draft, plan }: { draft: PlanDraft; plan: WrittenDocume
   const run = usePlanningRun(projectId);
   const running = run?.status === "pending";
   const progress = useProgressText(projectId, run?.step ?? "roadmap");
-  // A roadmap that belongs to an earlier request does not count.
   const roadmap = draft.roadmap_at ? plan.roadmap : null;
   const old = plan.documents.some((d) => d.updated_at > (draft.roadmap_at ?? Infinity));
-  const hasQuestions = Boolean(draft.questions?.length);
+  const large = draft.size === "large";
+  const hasQuestions = large && Boolean(draft.questions?.length);
+  const write = large ? "Write the roadmap" : "Draft the tasks";
   return (
     <Section title="Before you approve">
       <p role="status" className="sr-only">
         {running && progress}
       </p>
-      {roadmap && !running && (
-        <dl>
-          <Row label="Tasks" value={String(roadmap.milestones.reduce((n, m) => n + m.tasks.length, 0))} />
-          <Row label="Estimate" value={`about ${formatEstimate(roadmap.token_estimate)}`} />
-        </dl>
-      )}
+      {roadmap && !running && <Totals roadmap={roadmap} />}
       <div className="flex min-w-0 flex-col gap-2 pt-4">
         {running && <Progress projectId={projectId} step={run.step} />}
         <RunError projectId={projectId} />
         {!running && old && <p>The documents changed after the roadmap was written.</p>}
         {!running && (old || !roadmap) && (
           <Button variant="primary" disabled={claudeMissing} onClick={() => writeRoadmap.mutate(undefined)}>
-            {draft.roadmap_at ? "Write the roadmap again" : "Write the roadmap"}
+            {draft.roadmap_at ? `${write} again` : write}
           </Button>
         )}
-        {!running && roadmap && !old && (
-          <p className="text-fg2">Lodestone cannot start the work yet. Your plan is kept.</p>
+        {!running && roadmap && !old && plan.roadmap_version != null && (
+          <Approve projectId={projectId} plan={plan} version={plan.roadmap_version} />
         )}
         <Button variant="quiet" onClick={() => showView(projectId, hasQuestions ? "questions" : "request")}>
           {hasQuestions ? "Back to questions" : "Back to the request"}
@@ -93,9 +148,6 @@ function BeforeApproval({ draft, plan }: { draft: PlanDraft; plan: WrittenDocume
 function PlanTabs({ draft, plan }: { draft: PlanDraft; plan: WrittenDocuments }) {
   const [tab, setTab] = useState("prd");
   const [mode, setMode] = useState<DocumentMode>("preview");
-  const run = usePlanningRun(draft.project_id);
-  const writing = run?.status === "pending" && run.step === "roadmap";
-  const current: WrittenDocuments = draft.roadmap_at ? plan : { ...plan, roadmap: null, roadmap_problems: [] };
   return (
     <Tabs
       label="The plan"
@@ -111,13 +163,13 @@ function PlanTabs({ draft, plan }: { draft: PlanDraft; plan: WrittenDocuments })
           label: document.name,
           content: <DocumentView projectId={draft.project_id} document={document} mode={mode} />,
         })),
-        { value: "roadmap", label: "Roadmap", content: <RoadmapTab plan={current} writing={writing} /> },
+        { value: "roadmap", label: "Roadmap", content: <RoadmapPart draft={draft} plan={plan} /> },
       ]}
     />
   );
 }
 
-/** The written plan: its documents to read and change, and the roadmap made from them. */
+/** The written plan: the documents of a large one to read and change, and its milestones and tasks. */
 export function DocumentsStep({ draft }: { draft: PlanDraft }) {
   const plan = usePlanDocuments(draft.project_id);
   if (plan.isError) {
@@ -127,10 +179,23 @@ export function DocumentsStep({ draft }: { draft: PlanDraft }) {
   return (
     <div className="cols grid-cols-[minmax(0,1fr)_280px] gap-10">
       <div className="min-w-0">
-        <StepTitle className="sr-only">The plan</StepTitle>
-        <PlanTabs draft={draft} plan={plan.data} />
+        {draft.size === "large" ? (
+          <>
+            <StepTitle className="sr-only">The plan</StepTitle>
+            <PlanTabs draft={draft} plan={plan.data} />
+          </>
+        ) : (
+          <div className="flex min-w-0 flex-col gap-4">
+            <StepTitle>The tasks</StepTitle>
+            <RoadmapPart draft={draft} plan={plan.data} />
+          </div>
+        )}
       </div>
-      <BeforeApproval draft={draft} plan={plan.data} />
+      {draft.approved_at ? (
+        <AlreadyApproved projectId={draft.project_id} />
+      ) : (
+        <BeforeApproval draft={draft} plan={plan.data} />
+      )}
     </div>
   );
 }

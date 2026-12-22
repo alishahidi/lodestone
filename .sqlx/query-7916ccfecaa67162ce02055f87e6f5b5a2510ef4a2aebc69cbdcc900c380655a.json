@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT COUNT(*) FROM documents\n         WHERE project_id = ? AND kind IN ('rules', 'prd', 'architecture') AND updated_at > ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "COUNT(*)",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7916ccfecaa67162ce02055f87e6f5b5a2510ef4a2aebc69cbdcc900c380655a"
+}

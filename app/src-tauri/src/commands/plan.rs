@@ -16,6 +16,14 @@ fn planning_id(project_id: &str) -> String {
     format!("plan-{project_id}")
 }
 
+/// Makes sure that nothing else plans the project until the ticket is dropped.
+pub(super) fn reserve_planning(state: &AppState, project_id: &str) -> AppResult<RunTicket> {
+    state
+        .runs
+        .reserve(&planning_id(project_id))
+        .ok_or_else(|| AppError::new("invalid", "This project is already being planned."))
+}
+
 /// Stops a project's planning run, if there is one.
 pub(crate) fn cancel_planning(state: &AppState, project_id: &str) {
     if state.runs.cancel(&planning_id(project_id)) {
@@ -56,10 +64,7 @@ pub(super) struct Planning {
 impl Planning {
     pub(super) async fn start(state: &AppState, project_id: &str) -> AppResult<Self> {
         let project = state.store.get_project(project_id).await?;
-        let ticket = state
-            .runs
-            .reserve(&planning_id(project_id))
-            .ok_or_else(|| AppError::new("invalid", "This project is already being planned."))?;
+        let ticket = reserve_planning(state, project_id)?;
         let claude = state
             .claude_path()
             .await
@@ -141,7 +146,7 @@ pub async fn ask_questions(
     on_try: impl FnMut(u32) + Send,
 ) -> AppResult<PlanDraft> {
     let planning = Planning::start(state, project_id).await?;
-    let draft = require_draft(state, project_id).await?;
+    let draft = require_open_draft(state, project_id).await?;
     let on_start = planning.on_start(on_try);
     let answer = planning
         .planner
@@ -157,6 +162,18 @@ pub async fn ask_questions(
 pub(super) async fn require_draft(state: &AppState, project_id: &str) -> AppResult<PlanDraft> {
     let draft = state.store.get_plan_draft(project_id).await?;
     draft.ok_or_else(|| AppError::new("not_found", "This project has no sized request."))
+}
+
+/// Like [`require_draft`], but refuses an approved one before a run spends tokens on it.
+pub(super) async fn require_open_draft(state: &AppState, project_id: &str) -> AppResult<PlanDraft> {
+    let draft = require_draft(state, project_id).await?;
+    if draft.approved_at.is_some() {
+        return Err(AppError::new(
+            "invalid",
+            "This plan is approved and can no longer be changed.",
+        ));
+    }
+    Ok(draft)
 }
 
 /// Keeps the user's answer to a question, counted from 0.

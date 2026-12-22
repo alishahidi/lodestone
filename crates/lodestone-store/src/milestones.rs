@@ -2,6 +2,8 @@
 
 use lodestone_domain::{Milestone, MilestoneStatus};
 
+use sqlx::SqliteConnection;
+
 use crate::rows::parse;
 use crate::{new_id, now_ms, Store, StoreError, StoreResult};
 
@@ -20,15 +22,15 @@ pub struct NewMilestone {
     pub order: i64,
 }
 
-struct MilestoneRow {
-    id: String,
-    project_id: String,
-    title: String,
-    goal: String,
-    order: i64,
-    status: String,
-    created_at: i64,
-    updated_at: i64,
+pub(crate) struct MilestoneRow {
+    pub(crate) id: String,
+    pub(crate) project_id: String,
+    pub(crate) title: String,
+    pub(crate) goal: String,
+    pub(crate) order: i64,
+    pub(crate) status: String,
+    pub(crate) created_at: i64,
+    pub(crate) updated_at: i64,
 }
 
 impl TryFrom<MilestoneRow> for Milestone {
@@ -48,26 +50,37 @@ impl TryFrom<MilestoneRow> for Milestone {
     }
 }
 
+/// Inserts a milestone made at `now`, on an existing connection or transaction. Gives its id.
+pub(crate) async fn insert_milestone(
+    conn: &mut SqliteConnection,
+    input: &NewMilestone,
+    now: i64,
+) -> StoreResult<String> {
+    let id = input.id.clone().unwrap_or_else(new_id);
+    let status = MilestoneStatus::Todo.as_str();
+    sqlx::query!(
+        r#"INSERT INTO milestones (id, project_id, title, goal, "order", status, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)"#,
+        id,
+        input.project_id,
+        input.title,
+        input.goal,
+        input.order,
+        status,
+        now,
+        now
+    )
+    .execute(conn)
+    .await?;
+    Ok(id)
+}
+
 impl Store {
     /// Creates a milestone.
     pub async fn create_milestone(&self, input: &NewMilestone) -> StoreResult<Milestone> {
-        let id = input.id.clone().unwrap_or_else(new_id);
-        let now = now_ms();
-        let status = MilestoneStatus::Todo.as_str();
-        sqlx::query!(
-            r#"INSERT INTO milestones (id, project_id, title, goal, "order", status, created_at, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)"#,
-            id,
-            input.project_id,
-            input.title,
-            input.goal,
-            input.order,
-            status,
-            now,
-            now
-        )
-        .execute(&self.pool)
-        .await?;
+        let mut conn = self.pool.acquire().await?;
+        let id = insert_milestone(&mut conn, input, now_ms()).await?;
+        drop(conn);
         self.get_milestone(&id).await
     }
 

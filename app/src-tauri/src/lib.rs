@@ -58,6 +58,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::documents::plan_documents,
             commands::documents::plan_save_document,
             commands::documents::plan_document_versions,
+            commands::approval::plan_approve,
+            commands::approval::plan_approved,
             commands::settings::settings_get_app,
             commands::settings::settings_set_theme,
         ])

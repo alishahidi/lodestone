@@ -16,6 +16,7 @@ import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { events } from "@/bindings";
 import type {
   AppSettings,
+  ApprovedMilestone,
   CreateProjectInput,
   DebugRunResult,
   Event,
@@ -84,6 +85,8 @@ interface Db {
   running: Set<string>;
   /** The sized request of each project. */
   plans: Map<string, PlanDraft>;
+  /** The tasks of each project's approved plan. */
+  approved: Map<string, ApprovedMilestone[]>;
   /** Every version of each document, by project and kind. */
   documents: Map<string, PlanDocumentVersion[]>;
   /** Projects with a planning run, and the way to stop each. */
@@ -190,6 +193,7 @@ function seed(mode: string | null): Db {
     foundHealth,
     running: new Set(),
     plans: new Map(),
+    approved: new Map(),
     documents: new Map(),
     planning: new Map(),
     tries: mode === "retry" ? 2 : 1,
@@ -390,7 +394,9 @@ function findPlan(db: Db, projectId: string): PlanDraft {
 }
 
 function changePlan(db: Db, projectId: string, change: Partial<PlanDraft>): PlanDraft {
-  const changed = { ...findPlan(db, projectId), ...change, updated_at: now() };
+  const draft = findPlan(db, projectId);
+  if (draft.approved_at) throw err("invalid", "This plan is approved and can no longer be changed.");
+  const changed = { ...draft, ...change, updated_at: now() };
   db.plans.set(projectId, changed);
   return changed;
 }
@@ -472,10 +478,14 @@ const milestones: [title: string, goal: string, tasks: string[]][] = [
   ["Reports and PDFs", "Reports and PDFs show the right currency.", ["Totals per currency in reports", "Currency on the PDF"]],
 ];
 
-function plannedRoadmap(): Roadmap {
+/** How many of the milestones, and of the tasks in each, a plan of each size has. */
+const planSizes: Record<JobSize, [milestones: number, tasks: number]> = { small: [1, 1], medium: [2, 3], large: [4, 3] };
+
+function plannedRoadmap(size: JobSize): Roadmap {
   let count = 0;
-  const planned = milestones.map(([title, goal, titles]) => {
-    const tasks = titles.map((name): PlannedTask => {
+  const [parts, most] = planSizes[size];
+  const planned = milestones.slice(0, parts).map(([title, goal, titles]) => {
+    const tasks = titles.slice(0, most).map((name): PlannedTask => {
       count += 1;
       return {
         id: `T${count}`,
@@ -536,11 +546,51 @@ async function writeRoadmap(db: Db, projectId: string): Promise<WrittenPlan> {
 const textKinds = Object.keys(documentNames) as TextKind[];
 
 function readPlan(db: Db, projectId: string): WrittenDocuments {
+  const draft = db.plans.get(projectId);
   return {
     documents: textKinds.map((kind) => readDocument(db, projectId, kind)).filter((d) => d !== null),
-    roadmap: db.plans.get(projectId)?.roadmap_at ? plannedRoadmap() : null,
+    roadmap: draft?.roadmap_at ? plannedRoadmap(draft.size) : null,
+    roadmap_version: draft?.roadmap_at ?? null,
     roadmap_problems: [],
   };
+}
+
+/** Turns the plan into tasks, numbered on from the project's last one. Each run of the mock writes a new version. */
+function approvePlan(db: Db, projectId: string, version: number): PlanDraft {
+  const row = findProject(db, projectId);
+  const { roadmap, roadmap_version } = readPlan(db, projectId);
+  if (!roadmap) throw err("invalid", "This plan has no roadmap yet.");
+  if (roadmap_version !== version) {
+    throw err("changed", "The roadmap has changed since you read it. Look at it again, then approve it.");
+  }
+  const t = now();
+  const draft = changePlan(db, projectId, { approved_at: t });
+  const times = { created_at: t, updated_at: t };
+  const first = row.tasks_total;
+  const taskIds = new Map(roadmap.milestones.flatMap((m) => m.tasks).map((task) => [task.id, id("ta")]));
+  const approved = roadmap.milestones.map(({ title, goal, tasks }, order): ApprovedMilestone => {
+    const milestone = { id: id("mi"), project_id: projectId, title, goal, order, status: "todo" as const, ...times };
+    return {
+      milestone,
+      tasks: tasks.map((task, i) => ({
+        ...task,
+        id: taskIds.get(task.id) ?? "",
+        key: `${row.project.key_prefix}-${first + Number(task.id.slice(1))}`,
+        project_id: projectId,
+        milestone_id: milestone.id,
+        depends_on: task.depends_on.map((d) => taskIds.get(d) ?? ""),
+        token_budget: 0,
+        status: "todo",
+        attempts: 0,
+        order: i,
+        ...times,
+      })),
+    };
+  });
+  db.approved.set(projectId, approved);
+  row.tasks_total += taskIds.size;
+  db.events.push(event(projectId, "plan.approved", 0, { milestones: approved.length, tasks: taskIds.size }));
+  return draft;
 }
 
 function editDocument(db: Db, projectId: string, kind: TextKind, content: string, version: number): PlanDocument | null {
@@ -666,7 +716,8 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "plan_size_request":
       return sizeRequest(db, String(a.projectId), a.request);
     case "plan_set_size":
-      return changePlan(db, String(a.projectId), { size: a.size as JobSize });
+      // Unlike the backend, the mock forgets the roadmap of the other size.
+      return changePlan(db, String(a.projectId), { size: a.size as JobSize, roadmap_at: null });
     case "plan_ask_questions":
       return askQuestions(db, String(a.projectId));
     case "plan_answer":
@@ -681,6 +732,10 @@ function handle(db: Db, cmd: string, a: Args): unknown {
       return editDocument(db, String(a.projectId), a.kind as TextKind, String(a.content), Number(a.version));
     case "plan_document_versions":
       return versionsOf(db, String(a.projectId), a.kind as TextKind).toReversed();
+    case "plan_approve":
+      return approvePlan(db, String(a.projectId), Number(a.roadmapVersion));
+    case "plan_approved":
+      return db.plans.get(String(a.projectId))?.approved_at ? db.approved.get(String(a.projectId)) : [];
     case "plan_cancel":
       db.planning.get(String(a.projectId))?.();
       return null;

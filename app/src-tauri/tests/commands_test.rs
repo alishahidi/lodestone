@@ -6,7 +6,9 @@ mod common;
 
 use std::path::Path;
 
-use lodestone_app_lib::commands::{documents, health, plan, project, settings, workspace};
+use lodestone_app_lib::commands::{
+    approval, documents, health, plan, project, settings, workspace,
+};
 use lodestone_app_lib::error::AppError;
 use lodestone_app_lib::state::AppState;
 use lodestone_domain::{DocumentKind, JobSize, Project, ProjectSettings, RunExitStatus};
@@ -511,6 +513,121 @@ async fn the_plan_is_written_from_the_answers_and_the_documents() {
     assert!(read.roadmap_problems[0].contains("right form"));
 }
 
+/// A project whose plan is written at this size, with the example roadmap of 5 tasks.
+#[cfg(unix)]
+async fn a_written_plan(t: &TestApp, size: JobSize) -> Project {
+    let p = a_project(t).await;
+    let plan_answer: serde_json::Value =
+        serde_json::from_str(PLAN).expect("the test can be set up");
+    let plan_answer = plan_answer.to_string();
+    let mut answers = vec![SMALL];
+    if size == JobSize::Large {
+        answers.push(DOCUMENTS);
+    }
+    answers.push(&plan_answer);
+    claude_answering(t, &answers).await;
+    plan::size_request(&t.state(), &p.id, "Many currencies", |_| {})
+        .await
+        .expect("the test can be set up");
+    plan::plan_set_size(t.state(), p.id.clone(), size)
+        .await
+        .expect("the test can be set up");
+    if size == JobSize::Large {
+        documents::write_documents(&t.state(), &p.id, |_| {})
+            .await
+            .expect("the test can be set up");
+    }
+    documents::write_roadmap(&t.state(), &p.id, |_| {})
+        .await
+        .expect("the test can be set up");
+    p
+}
+
+#[cfg(unix)]
+async fn roadmap_version(t: &TestApp, p: &Project) -> i64 {
+    let read = documents::plan_documents(t.state(), p.id.clone()).await;
+    let read = read.expect("the test can be set up");
+    read.roadmap_version.expect("the test can be set up")
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn an_approved_plan_has_its_tasks_in_the_database() {
+    let t = TestApp::new().await;
+    let p = a_written_plan(&t, JobSize::Medium).await;
+    let version = roadmap_version(&t, &p).await;
+    assert!(approval::plan_approved(t.state(), p.id.clone())
+        .await
+        .unwrap()
+        .is_empty());
+
+    let draft = approval::plan_approve(t.state(), p.id.clone(), version)
+        .await
+        .unwrap();
+    assert!(draft.approved_at.is_some());
+    let approved = approval::plan_approved(t.state(), p.id.clone())
+        .await
+        .unwrap();
+    let keys: Vec<Vec<_>> = approved
+        .iter()
+        .map(|m| m.tasks.iter().map(|t| t.key.as_str()).collect())
+        .collect();
+    assert_eq!(keys.concat(), ["BIL-1", "BIL-2", "BIL-3", "BIL-4", "BIL-5"]);
+    assert_eq!(approved[0].milestone.title, "Invoices know their currency");
+    let listed = project::project_list(t.state(), p.workspace_id.clone()).await;
+    assert_eq!(listed.unwrap()[0].tasks_total, 5);
+
+    let again = approval::plan_approve(t.state(), p.id.clone(), version).await;
+    assert_eq!(again.unwrap_err().code, "invalid");
+    // Nothing is asked for a plan that can no longer change: it would only cost tokens.
+    let runs = t.state().store.list_runs(&p.id, 10).await.unwrap().len();
+    let state = t.state();
+    let errors = [
+        plan::ask_questions(&state, &p.id, |_| {}).await.err(),
+        documents::write_documents(&state, &p.id, |_| {})
+            .await
+            .err(),
+        documents::write_roadmap(&state, &p.id, |_| {}).await.err(),
+    ];
+    for error in errors {
+        assert!(error.unwrap().message.contains("approved"));
+    }
+    assert_eq!(state.store.list_runs(&p.id, 10).await.unwrap().len(), runs);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_plan_that_is_not_what_the_user_saw_is_not_approved() {
+    let t = TestApp::new().await;
+    let p = a_written_plan(&t, JobSize::Large).await;
+    let docs = Path::new(&p.root_path).join(".lodestone/docs");
+    let approve = |version| approval::plan_approve(t.state(), p.id.clone(), version);
+    let seen = roadmap_version(&t, &p).await;
+
+    // Changed in an editor after it was shown, although it is a right one.
+    let file = docs.join("roadmap.json");
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, text.replace("Customers see their currency", "Shown")).unwrap();
+    assert_eq!(approve(seen).await.unwrap_err().code, "changed");
+
+    std::fs::write(&file, text.replace("\"T2\"", "\"T1\"")).unwrap();
+    let broken = roadmap_version(&t, &p).await;
+    let err = approve(broken).await.unwrap_err();
+    assert_eq!(err.code, "invalid");
+    assert!(err.details.unwrap().contains("T1"));
+
+    std::fs::write(&file, &text).unwrap();
+    let version = roadmap_version(&t, &p).await;
+    std::fs::write(docs.join("PRD.md"), "# Other").unwrap();
+    let err = approve(version).await.unwrap_err();
+    assert!(err.message.contains("documents changed"), "{}", err.message);
+
+    std::fs::remove_file(&file).unwrap();
+    let err = approve(version).await.unwrap_err();
+    assert!(err.message.contains("no roadmap"), "{}", err.message);
+    assert!(t.state().store.list_tasks(&p.id).await.unwrap().is_empty());
+}
+
 /// Spends tokens: `cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude`.
 #[tokio::test]
 #[ignore = "runs the real Claude Code"]
@@ -571,12 +688,33 @@ async fn real_claude_plans_a_large_request() {
     for run in t.state().store.list_runs(&p.id, 10).await.unwrap() {
         println!("Run: {}, {:?}, {:?}", run.exit_status, run.usage, run.error);
     }
-    let read = documents::plan_documents(t.state(), p.id).await.unwrap();
+    let read = documents::plan_documents(t.state(), p.id.clone())
+        .await
+        .unwrap();
     println!("{}", serde_json::to_string(&read).unwrap());
     println!(
         "{}",
         serde_json::to_string(&written.unwrap().draft).unwrap()
     );
     assert_eq!(read.documents.len(), 3);
-    assert!(read.roadmap.is_some());
+    let planned = read.roadmap.unwrap();
+
+    approval::plan_approve(t.state(), p.id.clone(), read.roadmap_version.unwrap())
+        .await
+        .unwrap();
+    // Read back with plain SQL, not with the code that wrote it.
+    let rows: Vec<(String, String, String, i64, String)> = sqlx::query_as(
+        "SELECT k.task_key, m.title, t.title, t.token_estimate, COALESCE((
+            SELECT group_concat(d.task_key, ' ') FROM task_dependencies x
+            JOIN task_keys d ON d.task_id = x.depends_on_id WHERE x.task_id = t.id), '')
+         FROM tasks t JOIN task_keys k ON k.task_id = t.id JOIN milestones m ON m.id = t.milestone_id
+         ORDER BY t.number",
+    )
+    .fetch_all(t.state().store.pool())
+    .await
+    .unwrap();
+    for (key, milestone, title, estimate, needs) in &rows {
+        println!("Task: {key} | {milestone} | {title} | {estimate} | {needs}");
+    }
+    assert_eq!(rows.len(), planned.tasks().count());
 }

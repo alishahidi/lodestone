@@ -154,6 +154,29 @@ for (const { suffix, theme, width, height } of looks) {
     await page.getByRole("button", { name: "History" }).click();
     await expect(page.getByRole("region", { name: "Changes since version 1" })).toBeVisible();
     await shot(page, "PlanDocs-history");
+
+    await page.getByRole("button", { name: "Write the roadmap again" }).click();
+    await page.getByRole("button", { name: "Approve the plan" }).click();
+    await expect(page.getByText("BIL-49")).toBeVisible();
+    await shot(page, "Plan-approved");
+    await page.getByRole("button", { name: "Read the documents" }).click();
+    await expect(page.getByRole("button", { name: "Back to the tasks" })).toBeVisible();
+    await shot(page, "PlanDocs-approved");
+    await page.getByRole("button", { name: "Back to the tasks" }).click();
+    await page.getByRole("button", { name: "Plan another request" }).click();
+    await shot(page, "Plan-next");
+  });
+
+  test(`task screens${suffix}`, async ({ page }) => {
+    await sized(page);
+    await page.getByRole("radio", { name: /Medium/ }).click();
+    await expect(page.getByRole("button", { name: "Draft the tasks" })).toBeVisible();
+    await shot(page, "Plan-medium");
+    await page.getByRole("button", { name: "Draft the tasks" }).click();
+    await expect(page.getByRole("button", { name: "Cancel" })).toBeVisible();
+    await shot(page, "Plan-drafting");
+    await expect(page.getByRole("button", { name: "Approve the plan" })).toBeVisible();
+    await shot(page, "PlanTasks");
   });
 
   test(`app screens${suffix}`, async ({ page }) => {

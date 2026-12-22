@@ -25,6 +25,8 @@ pub mod event_kinds {
     pub const RUN_ENDED: &str = "run.ended";
     /// A document was saved. Payload: `{document_id, version}`.
     pub const DOCUMENT_SAVED: &str = "document.saved";
+    /// A plan was approved. Payload: `{milestones, tasks}`, how many of each.
+    pub const PLAN_APPROVED: &str = "plan.approved";
     /// A decision was recorded.
     pub const DECISION_LOGGED: &str = "decision.logged";
     /// A skill was installed into the project.

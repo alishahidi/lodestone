@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { events } from "@/bindings";
 
 /** The parts of the Plan tab the user moves between. */
-export type PlanView = "request" | "questions" | "documents";
+export type PlanView = "request" | "questions" | "documents" | "approved";
 
 /** A document being edited, and the version the user started from. */
 export interface DocumentEdit {

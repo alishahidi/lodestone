@@ -357,7 +357,10 @@ pub struct PlanDraft {
     /// and these answers.
     pub documents_at: Option<Timestamp>,
     /// When the writing of its roadmap began. A document that changed later is not in the roadmap.
+    /// `None` when there is none for this size.
     pub roadmap_at: Option<Timestamp>,
+    /// When the user approved it. Its tasks exist since then, and it can no longer be changed.
+    pub approved_at: Option<Timestamp>,
     /// When it was sized.
     pub created_at: Timestamp,
     /// Last update time.

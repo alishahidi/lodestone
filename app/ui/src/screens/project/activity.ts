@@ -1,4 +1,5 @@
 import type { Event } from "@/bindings";
+import { plural } from "@/lib/format";
 import { isStatus, statusWord, type Status } from "@/components/Status";
 
 /** One line of a project's activity: a glyph, what it is about, and what happened. */
@@ -53,6 +54,8 @@ export function describeActivity(e: Event): ActivityLine {
       return runEnded(p);
     case "document.saved":
       return { status: "done", subject: "Document", text: `${text(p, "path") ?? "a document"} saved` };
+    case "plan.approved":
+      return { status: "done", subject: "Plan", text: `approved, ${plural(Number(p.tasks) || 0, "task")}` };
     case "decision.logged":
       return { status: "done", subject: "Decision", text: text(p, "title") ?? "recorded" };
     default: {

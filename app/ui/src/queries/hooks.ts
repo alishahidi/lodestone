@@ -161,7 +161,7 @@ function usePlanningStep<V>(
   projectId: string,
   step: PlanningStep,
   run: (input: V) => Promise<PlanDraft>,
-  onDone: (draft: PlanDraft) => void,
+  onDone?: (draft: PlanDraft) => void,
 ) {
   const qc = useQueryClient();
   return useMutation({
@@ -170,10 +170,14 @@ function usePlanningStep<V>(
       await listenForTries();
       return run(input);
     },
-    onMutate: () => usePlanning.getState().setAttempt(projectId, 1),
+    onMutate: () => {
+      usePlanning.getState().setAttempt(projectId, 1);
+      // Another request is sized where it is written, not next to the plan of the last one.
+      if (step === "size") usePlanning.getState().showView(projectId, "request");
+    },
     onSuccess: (draft) => {
       qc.setQueryData(qk.plan(projectId), draft);
-      onDone(draft);
+      onDone?.(draft);
     },
     // Every try is a run with its usage, also one that failed.
     onSettled: () => {
@@ -189,10 +193,7 @@ export function useSizeRequest(projectId: string) {
     projectId,
     "size",
     (request: string) => commands.planSizeRequest(projectId, request),
-    () => {
-      usePlanning.getState().clearText(projectId);
-      usePlanning.getState().showView(projectId, "request");
-    },
+    () => usePlanning.getState().clearText(projectId),
   );
 }
 
@@ -222,9 +223,12 @@ export function useWriteRoadmap(projectId: string) {
     async () => {
       const { draft, kept } = await commands.planWriteRoadmap(projectId);
       noteKept(kept);
+      // Read before the run counts as done, so that no old roadmap shows as the new one.
+      await qc.invalidateQueries({ queryKey: qk.planDocuments(projectId) });
       return draft;
     },
-    () => qc.invalidateQueries({ queryKey: qk.planDocuments(projectId) }),
+    // A large plan shows its documents already.
+    ({ size }) => size !== "large" && usePlanning.getState().showView(projectId, "documents"),
   );
 }
 
@@ -255,6 +259,27 @@ export function usePlanDocuments(projectId: string) {
     queryFn: () => commands.planDocuments(projectId),
     refetchOnWindowFocus: true,
   });
+}
+
+/** Approves the plan with the roadmap the user saw. When the file has another one, that is loaded instead. */
+export function useApprovePlan(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (roadmapVersion: number) => commands.planApprove(projectId, roadmapVersion),
+    onSuccess: (draft) => {
+      qc.setQueryData(qk.plan(projectId), draft);
+      usePlanning.getState().showView(projectId, "approved");
+      qc.invalidateQueries({ queryKey: qk.planApproved(projectId) });
+      qc.invalidateQueries({ queryKey: qk.activity(projectId) });
+      qc.invalidateQueries({ queryKey: qk.allProjects });
+    },
+    onError: () => qc.invalidateQueries({ queryKey: qk.planDocuments(projectId) }),
+  });
+}
+
+/** The milestones and tasks of the approved plan. */
+export function useApprovedPlan(projectId: string) {
+  return useQuery({ queryKey: qk.planApproved(projectId), queryFn: () => commands.planApproved(projectId) });
 }
 
 /** Every version of a document, newest first. */
@@ -316,7 +341,11 @@ export function useSetPlanSize(projectId: string) {
   return useMutation({
     scope: { id: `plan-size-${projectId}` },
     mutationFn: (size: JobSize) => commands.planSetSize(projectId, size),
-    onSuccess: (draft) => qc.setQueryData(qk.plan(projectId), draft),
+    onSuccess: (draft) => {
+      qc.setQueryData(qk.plan(projectId), draft);
+      // A roadmap is right or wrong for a size.
+      qc.invalidateQueries({ queryKey: qk.planDocuments(projectId) });
+    },
   });
 }
 

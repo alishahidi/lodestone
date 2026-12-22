@@ -38,6 +38,13 @@ describe("describeActivity", () => {
     expect(describeActivity(ev("project.changed", { action: "created" })).text).toBe("added to Lodestone");
   });
 
+  it("counts the tasks of an approved plan", () => {
+    expect(describeActivity(ev("plan.approved", { milestones: 1, tasks: 1 }))).toMatchObject({
+      subject: "Plan",
+      text: "approved, 1 task",
+    });
+  });
+
   it("stays readable for unknown kinds and odd payloads", () => {
     expect(describeActivity(ev("skill.was_installed", null))).toEqual({
       status: "todo",

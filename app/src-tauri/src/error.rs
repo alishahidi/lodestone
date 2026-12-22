@@ -4,6 +4,7 @@
 //! carries technical context for the "Show details" disclosure.
 
 use lodestone_domain::RunExitStatus;
+use lodestone_planner::approve::ApprovalError;
 use lodestone_planner::documents::DocumentError;
 use lodestone_planner::run::PlanningError;
 use lodestone_store::StoreError;
@@ -102,6 +103,21 @@ impl From<DocumentError> for AppError {
                     .with_details(e.to_string())
             }
             _ => AppError::new("invalid", e.to_string()),
+        }
+    }
+}
+
+impl From<ApprovalError> for AppError {
+    fn from(e: ApprovalError) -> Self {
+        match e {
+            ApprovalError::NoRoadmap => AppError::new("invalid", e.to_string()),
+            ApprovalError::Changed => AppError::new("changed", e.to_string()),
+            ApprovalError::Broken(r) => {
+                AppError::new("invalid", "The file roadmap.json cannot be used.")
+                    .with_details(r.to_string())
+            }
+            ApprovalError::Document(e) => e.into(),
+            ApprovalError::Store(e) => e.into(),
         }
     }
 }

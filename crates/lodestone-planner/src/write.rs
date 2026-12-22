@@ -75,7 +75,10 @@ impl<R: AgentRunner> Planner<R> {
         let kind = DocumentKind::Roadmap;
         let text = format!("{:#}\n", serde_json::json!(roadmap));
         let written = documents.replace(kind, &text, before.as_deref()).await?;
-        let draft = self.store.set_plan_roadmap_at(&project.id, started).await?;
+        let draft = self
+            .store
+            .set_plan_roadmap_at(&project.id, started, draft.size)
+            .await?;
         let kept = if written {
             vec![]
         } else {

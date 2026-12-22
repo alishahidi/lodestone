@@ -13,13 +13,14 @@ import {
   useSetPlanSize,
   useSizeRequest,
   useWritePlan,
+  useWriteRoadmap,
 } from "@/queries/hooks";
 import { usePlanning } from "@/stores/planning";
 import { RequestBox } from "../RequestBox";
 import { Progress, RunError, useProgressText } from "./Progress";
 
 const sizes: { size: JobSize; label: string; what: string }[] = [
-  { size: "small", label: "Small", what: "One task, runs now" },
+  { size: "small", label: "Small", what: "One task, then you approve" },
   { size: "medium", label: "Medium", what: "3 to 8 tasks, then you approve" },
   { size: "large", label: "Large", what: "Questions, documents and a roadmap, then you approve" },
 ];
@@ -76,15 +77,32 @@ function Reasons({ draft }: { draft: PlanDraft }) {
   );
 }
 
-/** What comes after the size: for a large request the questions, or the plan when there are none. */
+/** After the size of a small or medium request: its tasks, without questions and documents. */
+function DraftTasks({ draft, changed, running }: { draft: PlanDraft; changed: boolean; running: boolean }) {
+  const claudeMissing = useHealth().data?.claude.found === false;
+  const write = useWriteRoadmap(draft.project_id);
+  const showView = usePlanning((s) => s.showView);
+  const ready = Boolean(draft.roadmap_at);
+  if (running && !ready) return null;
+  const tasks = draft.size === "small" ? "task" : "tasks";
+  return (
+    <Button
+      variant="primary"
+      className="self-end"
+      disabled={changed || (claudeMissing && !ready)}
+      onClick={() => (ready ? showView(draft.project_id, "documents") : write.mutate(undefined))}
+    >
+      {ready ? `Continue to the ${tasks}` : `Draft the ${tasks}`}
+    </Button>
+  );
+}
+
+/** What comes after the size of a large request: the questions, or the plan when there are none. */
 function NextStep({ draft, changed, running }: { draft: PlanDraft; changed: boolean; running: boolean }) {
   const claudeMissing = useHealth().data?.claude.found === false;
   const ask = useAskQuestions(draft.project_id);
   const writePlan = useWritePlan(draft.project_id);
   const showView = usePlanning((s) => s.showView);
-  if (draft.size !== "large") {
-    return <p className="text-fg2">Lodestone cannot plan this size yet. Your request and its size are kept.</p>;
-  }
   const clear = draft.questions?.length === 0;
   // Going to something that is there already needs no run.
   const ready = clear ? Boolean(draft.documents_at) : Boolean(draft.questions);
@@ -107,7 +125,10 @@ function NextStep({ draft, changed, running }: { draft: PlanDraft; changed: bool
 }
 
 /** A project's request: written, sized by Claude Code, and the size the user wants. */
-export function RequestStep({ project, draft }: { project: Project; draft: PlanDraft | null }) {
+export function RequestStep({ project, draft: last }: { project: Project; draft: PlanDraft | null }) {
+  // An approved plan is finished: this is the place for the next request.
+  const approved = Boolean(last?.approved_at);
+  const draft = approved ? null : last;
   const box = useRef<HTMLTextAreaElement>(null);
   const cameFromComposer = (useLocation().state as { sizing?: boolean } | null)?.sizing === true;
   const claudeMissing = useHealth().data?.claude.found === false;
@@ -115,6 +136,7 @@ export function RequestStep({ project, draft }: { project: Project; draft: PlanD
   const sizeRequest = useSizeRequest(project.id);
   const written = usePlanning((s) => s.texts[project.id]);
   const setText = usePlanning((s) => s.setText);
+  const showView = usePlanning((s) => s.showView);
 
   const running = run?.status === "pending";
   const sizing = running && run.step === "size";
@@ -168,8 +190,17 @@ export function RequestStep({ project, draft }: { project: Project; draft: PlanD
                 <Progress projectId={project.id} step={run.step} />
               </div>
             )}
-            <NextStep draft={shown} changed={changed} running={running} />
+            {shown.size === "large" ? (
+              <NextStep draft={shown} changed={changed} running={running} />
+            ) : (
+              <DraftTasks draft={shown} changed={changed} running={running} />
+            )}
           </>
+        )}
+        {approved && !running && (
+          <Button variant="quiet" className="self-start" onClick={() => showView(project.id, "approved")}>
+            Back to the approved plan
+          </Button>
         )}
       </div>
       {shown && <Reasons draft={shown} />}

@@ -117,15 +117,19 @@ Screens of phase 5:
 - **Plan, the request and its size:**
   - Before a request is sized, a button and one line below the text do it; the design starts with a sized request.
     While it is sized, the same row shows what is going on and "Cancel". When the text changes, it offers "Size again".
-  - Small and medium say in one line that planning ends here so far (step 5-7).
+  - "Draft the task" for a small request, and "One task, then you approve": nothing can run before phase 6.
+  - After an approved plan it is empty again, for the next request, with a way back.
   - When nothing is unclear, "Write the plan" is here, because there is no screen of questions.
 - **PlanQuestions:** the default answer is marked "(default)", so the user knows what an open question gets.
   While the plan is written, its progress and "Cancel" are next to "Back". Once it is written, "Continue to the plan"
   leads to it.
 - **PlanDocs:**
-  - "Before you approve" shows the tasks and the estimate. Cost, budgets and the button come with step 5-7 and phase 8.
-    It also shows the progress of the roadmap, and offers to write it again when a document changed.
+  - "Before you approve" shows the tasks and the estimate. Cost and budgets come with phase 8. It also shows the progress of the roadmap, and offers to write it again when a document changed.
   - Edit has "Save" and "Discard". An unsaved text stays while another tab is open, and the preview shows it.
   - A milestone in the roadmap opens to its tasks, so the user sees what they approve. It shows ids such as `T1`: keys
     such as `BIL-49` exist only after approval.
+  - A small or medium plan has no documents: its milestones and tasks are shown open, under "The tasks".
+  - The button says "Approve the plan". It is off while a document has unsaved changes.
+- **Plan started:** says "Your tasks are saved" and lists every milestone. "Work has started", "Watch live" and "Open
+  roadmap" come with their screens. "Read the documents" and "Plan another request" are ours.
 - **Overview:** "Attach" stays disabled: a request is text only so far.

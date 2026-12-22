@@ -69,6 +69,13 @@ export const commands = {
 	planSaveDocument: (projectId: string, kind: DocumentKind, content: string, version: number, options?: InvokeOptions) => __TAURI_INVOKE<PlanDocument>("plan_save_document", { projectId, kind, content, version }, options),
 	/** Every version of a document, newest first. */
 	planDocumentVersions: (projectId: string, kind: DocumentKind, options?: InvokeOptions) => __TAURI_INVOKE<PlanDocumentVersion[]>("plan_document_versions", { projectId, kind }, options),
+	/**
+	 * Approves the written plan, so its milestones and tasks exist. `roadmap_version` is the version
+	 * the user saw; the code is `changed` when the file has another one.
+	 */
+	planApprove: (projectId: string, roadmapVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<PlanDraft>("plan_approve", { projectId, roadmapVersion }, options),
+	/** The milestones and tasks of the approved plan. Empty when it is not approved. */
+	planApproved: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<ApprovedMilestone[]>("plan_approved", { projectId }, options),
 	/** Reads the app settings. */
 	settingsGetApp: (options?: InvokeOptions) => __TAURI_INVOKE<AppSettings>("settings_get_app", undefined, options),
 	/** Saves the UI theme. */
@@ -137,6 +144,14 @@ export type AppSettings = {
 	data_dir: string,
 	/**  The `claude` path override, if set. */
 	claude_path?: string | null,
+};
+
+/**  A milestone of the approved plan, with its tasks as they are now. */
+export type ApprovedMilestone = {
+	/**  The milestone. */
+	milestone: Milestone,
+	/**  Its tasks, in order. */
+	tasks: Task[],
 };
 
 /**  A question about the request, and what the user chose. */
@@ -251,6 +266,35 @@ export type MessageUsage = {
 	cache_write_tokens: number,
 };
 
+/**  A group of tasks with one goal. */
+export type Milestone = {
+	/**  Entity id. */
+	id: string,
+	/**  Owning project. */
+	project_id: string,
+	/**  Short title. */
+	title: string,
+	/**  What finishing the milestone achieves. */
+	goal: string,
+	/**  Position among the project's milestones. */
+	order: number,
+	/**  Status. */
+	status: MilestoneStatus,
+	/**  Creation time. */
+	created_at: number,
+	/**  Last update time. */
+	updated_at: number,
+};
+
+/**  Status of a milestone. */
+export type MilestoneStatus = 
+/**  No task started. */
+"todo" | 
+/**  At least one task started. */
+"in_progress" | 
+/**  Every task finished. */
+"done";
+
 /**  Claude Code permission mode for a run. */
 export type PermissionMode = 
 /**  Read-only planning. */
@@ -301,8 +345,13 @@ export type PlanDraft = {
 	 *  and these answers.
 	 */
 	documents_at?: number | null,
-	/**  When the writing of its roadmap began. A document that changed later is not in the roadmap. */
+	/**
+	 *  When the writing of its roadmap began. A document that changed later is not in the roadmap.
+	 *  `None` when there is none for this size.
+	 */
 	roadmap_at?: number | null,
+	/**  When the user approved it. Its tasks exist since then, and it can no longer be changed. */
+	approved_at?: number | null,
 	/**  When it was sized. */
 	created_at: number,
 	/**  Last update time. */
@@ -811,6 +860,8 @@ export type WrittenDocuments = {
 	documents: PlanDocument[],
 	/**  The roadmap, when its file is there and right. */
 	roadmap?: Roadmap | null,
+	/**  The version of the roadmap's file. Only this one can be approved. */
+	roadmap_version?: number | null,
 	/**  What is wrong with the roadmap's file. */
 	roadmap_problems: string[],
 };

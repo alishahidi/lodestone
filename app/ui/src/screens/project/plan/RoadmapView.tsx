@@ -30,8 +30,8 @@ function Task({ task }: { task: PlannedTask }) {
   );
 }
 
-/** The planned milestones. Each opens to its tasks. */
-export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
+/** The planned milestones. Each opens to its tasks, or shows them from the start when `open`. */
+export function RoadmapView({ roadmap, open }: { roadmap: Roadmap; open?: boolean }) {
   return (
     <ol className="flex min-w-0 flex-col gap-4 [overflow-wrap:anywhere]">
       {roadmap.milestones.map((milestone, i) => (
@@ -44,7 +44,7 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
             <p className="text-fg2">
               <MarkdownLine text={milestone.goal} />
             </p>
-            <details>
+            <details open={open}>
               <summary className="lk">
                 {plural(milestone.tasks.length, "task")}, about {formatEstimate(milestone.token_estimate)} tokens
               </summary>

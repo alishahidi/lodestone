@@ -16,6 +16,8 @@ struct PlanDraftRow {
     questions: Option<String>,
     documents_at: Option<i64>,
     roadmap_at: Option<i64>,
+    roadmap_size: Option<String>,
+    approved_at: Option<i64>,
     created_at: i64,
     updated_at: i64,
 }
@@ -34,7 +36,10 @@ impl TryFrom<PlanDraftRow> for PlanDraft {
                 .map(|raw| from_json("plan_drafts.questions", &raw))
                 .transpose()?,
             documents_at: r.documents_at,
-            roadmap_at: r.roadmap_at,
+            roadmap_at: r
+                .roadmap_at
+                .filter(|_| r.roadmap_size.as_ref() == Some(&r.size)),
+            approved_at: r.approved_at,
             created_at: r.created_at,
             updated_at: r.updated_at,
         })
@@ -47,7 +52,7 @@ impl Store {
         sqlx::query_as!(
             PlanDraftRow,
             "SELECT project_id, request, answer, size, questions, documents_at, roadmap_at,
-                created_at, updated_at
+                roadmap_size, approved_at, created_at, updated_at
              FROM plan_drafts WHERE project_id = ?",
             project_id
         )
@@ -72,7 +77,7 @@ impl Store {
              VALUES (?, ?, ?, ?, ?, ?)
              ON CONFLICT (project_id) DO UPDATE SET request = excluded.request, answer = excluded.answer,
                 size = excluded.size, questions = NULL, documents_at = NULL,
-                roadmap_at = NULL, created_at = excluded.created_at, updated_at = excluded.updated_at",
+                roadmap_at = NULL, approved_at = NULL, created_at = excluded.created_at, updated_at = excluded.updated_at",
             project_id,
             request,
             raw,
@@ -89,15 +94,15 @@ impl Store {
     pub async fn set_plan_size(&self, project_id: &str, size: JobSize) -> StoreResult<PlanDraft> {
         let size = size.as_str();
         let now = now_ms();
-        sqlx::query!(
-            "UPDATE plan_drafts SET size = ?, updated_at = ? WHERE project_id = ?",
+        let done = sqlx::query!(
+            "UPDATE plan_drafts SET size = ?, updated_at = ? WHERE project_id = ? AND approved_at IS NULL",
             size,
             now,
             project_id
         )
         .execute(&self.pool)
         .await?;
-        self.require_plan_draft(project_id).await
+        self.changed_plan(project_id, done.rows_affected()).await
     }
 
     /// Keeps the questions about the request, none of them answered yet.
@@ -114,9 +119,9 @@ impl Store {
             })
             .collect();
         let mut tx = self.begin_write().await?;
-        write_questions(&mut tx, project_id, &asked).await?;
+        let changed = write_questions(&mut tx, project_id, &asked).await?;
         tx.commit().await?;
-        self.require_plan_draft(project_id).await
+        self.changed_plan(project_id, changed).await
     }
 
     /// Keeps the user's answer to a question, counted from 0. It must be one of its options.
@@ -144,64 +149,84 @@ impl Store {
             .filter(|q| q.asked.options.iter().any(|o| o == answer))
             .ok_or_else(|| StoreError::Invalid("That answer is not one of the options.".into()))?;
         question.answer = Some(answer.to_owned());
-        write_questions(&mut tx, project_id, &questions).await?;
+        let changed = write_questions(&mut tx, project_id, &questions).await?;
         tx.commit().await?;
-        self.require_plan_draft(project_id).await
+        self.changed_plan(project_id, changed).await
     }
 
     /// Notes that the documents are written for this request. An earlier roadmap no longer fits.
     pub async fn set_plan_documents_at(&self, project_id: &str, at: i64) -> StoreResult<PlanDraft> {
         let now = now_ms();
-        sqlx::query!(
-            "UPDATE plan_drafts SET documents_at = ?, roadmap_at = NULL, updated_at = ? WHERE project_id = ?",
+        let done = sqlx::query!(
+            "UPDATE plan_drafts SET documents_at = ?, roadmap_at = NULL, updated_at = ?
+             WHERE project_id = ? AND approved_at IS NULL",
             at,
             now,
             project_id
         )
         .execute(&self.pool)
         .await?;
-        self.require_plan_draft(project_id).await
+        self.changed_plan(project_id, done.rows_affected()).await
     }
 
-    /// Notes that the roadmap is written for this request.
-    pub async fn set_plan_roadmap_at(&self, project_id: &str, at: i64) -> StoreResult<PlanDraft> {
+    /// Notes that the roadmap is written for this request, planned at this size.
+    pub async fn set_plan_roadmap_at(
+        &self,
+        project_id: &str,
+        at: i64,
+        size: JobSize,
+    ) -> StoreResult<PlanDraft> {
+        let size = size.as_str();
         let now = now_ms();
-        sqlx::query!(
-            "UPDATE plan_drafts SET roadmap_at = ?, updated_at = ? WHERE project_id = ?",
+        let done = sqlx::query!(
+            "UPDATE plan_drafts SET roadmap_at = ?, roadmap_size = ?, updated_at = ?
+             WHERE project_id = ? AND approved_at IS NULL",
             at,
+            size,
             now,
             project_id
         )
         .execute(&self.pool)
         .await?;
-        self.require_plan_draft(project_id).await
+        self.changed_plan(project_id, done.rows_affected()).await
     }
 
-    async fn require_plan_draft(&self, project_id: &str) -> StoreResult<PlanDraft> {
+    /// The plan after a change. An approved one takes no changes: its tasks exist already.
+    async fn changed_plan(&self, project_id: &str, rows: u64) -> StoreResult<PlanDraft> {
+        let draft = self.require_plan_draft(project_id).await?;
+        if rows == 0 {
+            return Err(StoreError::Invalid(
+                "This plan is approved and can no longer be changed.".into(),
+            ));
+        }
+        Ok(draft)
+    }
+
+    pub(crate) async fn require_plan_draft(&self, project_id: &str) -> StoreResult<PlanDraft> {
         self.get_plan_draft(project_id)
             .await?
             .ok_or_else(|| StoreError::not_found("plan", project_id))
     }
 }
 
-/// Other questions or answers make the written plan an old one.
+/// Other questions or answers make the written plan an old one. Gives the number of changed plans.
 async fn write_questions(
     conn: &mut SqliteConnection,
     project_id: &str,
     questions: &[AskedQuestion],
-) -> StoreResult<()> {
+) -> StoreResult<u64> {
     let raw = to_json("plan_drafts.questions", questions)?;
     let now = now_ms();
-    sqlx::query!(
+    let done = sqlx::query!(
         "UPDATE plan_drafts SET questions = ?, documents_at = NULL, roadmap_at = NULL, updated_at = ?
-         WHERE project_id = ?",
+         WHERE project_id = ? AND approved_at IS NULL",
         raw,
         now,
         project_id
     )
     .execute(conn)
     .await?;
-    Ok(())
+    Ok(done.rows_affected())
 }
 
 #[cfg(test)]
@@ -363,7 +388,10 @@ mod tests {
             .unwrap();
         let write = || async {
             store.set_plan_documents_at(&p.id, 10).await.unwrap();
-            let draft = store.set_plan_roadmap_at(&p.id, 20).await.unwrap();
+            let draft = store
+                .set_plan_roadmap_at(&p.id, 20, JobSize::Large)
+                .await
+                .unwrap();
             assert_eq!((draft.documents_at, draft.roadmap_at), (Some(10), Some(20)));
         };
         write().await;
@@ -382,5 +410,24 @@ mod tests {
             .await
             .unwrap();
         assert_eq!((draft.documents_at, draft.roadmap_at), (None, None));
+    }
+
+    #[tokio::test]
+    async fn a_roadmap_counts_only_for_its_size() {
+        let (store, _dir) = temp_store().await;
+        let p = seed_project(&store).await;
+        store
+            .save_plan_draft(&p.id, "Many currencies", &sized(JobSize::Medium))
+            .await
+            .unwrap();
+        store
+            .set_plan_roadmap_at(&p.id, 20, JobSize::Medium)
+            .await
+            .unwrap();
+        let draft = store.set_plan_size(&p.id, JobSize::Large).await.unwrap();
+        assert_eq!(draft.roadmap_at, None);
+        // The arrow keys pass by other sizes: going back must not cost a new run.
+        let draft = store.set_plan_size(&p.id, JobSize::Medium).await.unwrap();
+        assert_eq!(draft.roadmap_at, Some(20));
     }
 }

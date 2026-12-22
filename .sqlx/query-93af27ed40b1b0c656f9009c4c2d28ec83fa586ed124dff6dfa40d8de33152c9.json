@@ -1,51 +1,46 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT project_id, request, answer, size, questions, documents_at, roadmap_at,\n                created_at, updated_at\n             FROM plan_drafts WHERE project_id = ?",
+  "query": "SELECT m.id, m.project_id, m.title, m.goal, m.\"order\", m.status, m.created_at, m.updated_at\n               FROM milestones m\n               JOIN plan_drafts d ON d.project_id = m.project_id AND d.approved_at = m.created_at\n               WHERE m.project_id = ? ORDER BY m.\"order\", m.id",
   "describe": {
     "columns": [
       {
-        "name": "project_id",
+        "name": "id",
         "ordinal": 0,
         "type_info": "Text"
       },
       {
-        "name": "request",
+        "name": "project_id",
         "ordinal": 1,
         "type_info": "Text"
       },
       {
-        "name": "answer",
+        "name": "title",
         "ordinal": 2,
         "type_info": "Text"
       },
       {
-        "name": "size",
+        "name": "goal",
         "ordinal": 3,
         "type_info": "Text"
       },
       {
-        "name": "questions",
+        "name": "order",
         "ordinal": 4,
-        "type_info": "Text"
-      },
-      {
-        "name": "documents_at",
-        "ordinal": 5,
         "type_info": "Integer"
       },
       {
-        "name": "roadmap_at",
+        "name": "status",
+        "ordinal": 5,
+        "type_info": "Text"
+      },
+      {
+        "name": "created_at",
         "ordinal": 6,
         "type_info": "Integer"
       },
       {
-        "name": "created_at",
-        "ordinal": 7,
-        "type_info": "Integer"
-      },
-      {
         "name": "updated_at",
-        "ordinal": 8,
+        "ordinal": 7,
         "type_info": "Integer"
       }
     ],
@@ -57,12 +52,11 @@
       false,
       false,
       false,
-      true,
-      true,
-      true,
+      false,
+      false,
       false,
       false
     ]
   },
-  "hash": "073d2b09202a9ebed69a1a981a695b26fe8523789f6c674a5d3f352f16cd4fcc"
+  "hash": "93af27ed40b1b0c656f9009c4c2d28ec83fa586ed124dff6dfa40d8de33152c9"
 }

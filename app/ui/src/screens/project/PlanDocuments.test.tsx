@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { PlanDocument, PlanDraft, WrittenDocuments } from "@/bindings";
+import type { ApprovedMilestone, PlanDocument, PlanDraft, Task, WrittenDocuments } from "@/bindings";
 import { usePlanning } from "@/stores/planning";
 import { aProject, aSummary, healthy, missing } from "@/test/data";
 import { renderWithProviders } from "@/test/render";
@@ -19,6 +19,9 @@ const mocks = vi.hoisted(() => ({
   planDocuments: vi.fn(),
   planSaveDocument: vi.fn(),
   planDocumentVersions: vi.fn(),
+  planApprove: vi.fn(),
+  planApproved: vi.fn(),
+  planSizeRequest: vi.fn(),
 }));
 const toast = vi.hoisted(() => ({ warning: vi.fn(), success: vi.fn() }));
 vi.mock("sonner", () => ({ toast }));
@@ -70,9 +73,48 @@ const files = (document: PlanDocument, change: Partial<WrittenDocuments> = {}): 
       },
     ],
   },
+  roadmap_version: 4,
   roadmap_problems: [],
   ...change,
 });
+
+const approved = { ...planned, approved_at: 50 };
+const aTask = (key: string, title: string, status: Task["status"]): Task => ({
+  id: key,
+  key,
+  project_id: "p1",
+  milestone_id: "m1",
+  title,
+  description: "",
+  tags: [],
+  size: "m",
+  scope_paths: [],
+  context_files: [],
+  acceptance_criteria: [],
+  depends_on: [],
+  token_estimate: 250_000,
+  token_budget: 0,
+  status,
+  attempts: 0,
+  order: 0,
+  created_at: 50,
+  updated_at: 50,
+});
+const milestones: ApprovedMilestone[] = [
+  {
+    milestone: {
+      id: "m1",
+      project_id: "p1",
+      title: "Rates",
+      goal: "Rates are known.",
+      order: 0,
+      status: "todo",
+      created_at: 50,
+      updated_at: 50,
+    },
+    tasks: [aTask("BIL-49", "Read `rates.csv`", "ready"), aTask("BIL-50", "Keep rates", "todo")],
+  },
+];
 
 const show = () => renderWithProviders(<ProjectScreen />, { route: "/p/p1/plan", path: "/p/:id/:tab?" });
 const box = () => screen.findByRole("textbox", { name: "PRD.md" });
@@ -205,5 +247,76 @@ describe("The written plan", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not write the documents");
     expect(mocks.planWriteRoadmap).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: /Write the plan/ })).toBeEnabled();
+  });
+
+  it("approves the plan that is shown, and then shows its tasks", async () => {
+    mocks.planApprove.mockResolvedValueOnce(approved);
+    mocks.planApproved.mockResolvedValue(milestones);
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "Approve the plan" }));
+    expect(mocks.planApprove).toHaveBeenCalledWith("p1", 4);
+    expect(await screen.findByRole("heading", { name: "Your tasks are saved" })).toHaveFocus();
+    const first = await screen.findByRole("region", { name: "Milestone 1: Rates" });
+    const tasks = within(first).getAllByRole("listitem");
+    expect(tasks.map((t) => t.textContent)).toEqual(["BIL-49Read rates.csvready", "BIL-50Keep ratestodo"]);
+
+    // The documents can still be read, but there is nothing left to approve.
+    await userEvent.click(screen.getByRole("button", { name: "Read the documents" }));
+    expect(await screen.findByRole("heading", { name: "Many currencies" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Approve|roadmap/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Back to the tasks" }));
+    expect(await screen.findByText("BIL-49")).toBeInTheDocument();
+  });
+
+  it("does not approve what the user has not seen or saved", async () => {
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    await userEvent.type(await box(), "!");
+    expect(screen.getByRole("button", { name: "Approve the plan" })).toBeDisabled();
+    expect(screen.getByText("PRD.md has changes that are not saved.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+
+    mocks.planApprove.mockRejectedValueOnce({ code: "changed", message: "The roadmap has changed.", details: null });
+    mocks.planDocuments.mockResolvedValue(files(prd(), { roadmap_version: 5 }));
+    await userEvent.click(screen.getByRole("button", { name: "Approve the plan" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The roadmap has changed.");
+    mocks.planApprove.mockResolvedValueOnce(approved);
+    mocks.planApproved.mockResolvedValue(milestones);
+    await userEvent.click(screen.getByRole("button", { name: "Approve the plan" }));
+    expect(mocks.planApprove).toHaveBeenLastCalledWith("p1", 5);
+  });
+
+  it("drafts the tasks of a medium request without questions or documents", async () => {
+    const medium: PlanDraft = { ...sized, size: "medium", questions: null };
+    mocks.planGet.mockResolvedValue(medium);
+    mocks.planWriteRoadmap.mockResolvedValueOnce({ draft: { ...medium, roadmap_at: 30 }, kept: [] });
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "Draft the tasks" }));
+    expect(await screen.findByRole("heading", { name: "The tasks" })).toHaveFocus();
+    expect(await screen.findByText("Task number 2")).toBeVisible();
+    expect(screen.queryByRole("tab", { name: "PRD.md" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve the plan" })).toBeEnabled();
+    // Back, and forward again without another run.
+    await userEvent.click(screen.getByRole("button", { name: "Back to the request" }));
+    await userEvent.click(screen.getByRole("button", { name: "Continue to the tasks" }));
+    expect(await screen.findByText("Task number 2")).toBeInTheDocument();
+    expect(mocks.planWriteRoadmap).toHaveBeenCalledTimes(1);
+  });
+
+  it("plans the next request after an approved plan", async () => {
+    mocks.planGet.mockResolvedValue(approved);
+    mocks.planApproved.mockResolvedValue(milestones);
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "Plan another request" }));
+    const request = await screen.findByRole("textbox", { name: /What do you want to build/ });
+    expect(request).toHaveValue("");
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Back to the approved plan" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Plan another request" }));
+
+    mocks.planSizeRequest.mockResolvedValueOnce({ ...sized, request: "Dark theme", questions: null });
+    await userEvent.type(await screen.findByRole("textbox", { name: /What do you want/ }), "Dark theme");
+    await userEvent.click(screen.getByRole("button", { name: "Size this request" }));
+    expect(await screen.findByRole("button", { name: "Continue to questions" })).toBeEnabled();
   });
 });

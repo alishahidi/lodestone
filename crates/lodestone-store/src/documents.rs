@@ -188,24 +188,6 @@ impl Store {
         .await?;
         Ok(rows)
     }
-
-    /// Marks every document of a project approved (or not).
-    pub async fn set_documents_approved(
-        &self,
-        project_id: &str,
-        approved: bool,
-    ) -> StoreResult<()> {
-        let now = now_ms();
-        sqlx::query!(
-            "UPDATE documents SET approved = ?, updated_at = ? WHERE project_id = ?",
-            approved,
-            now,
-            project_id
-        )
-        .execute(&self.pool)
-        .await?;
-        Ok(())
-    }
 }
 
 #[cfg(test)]
@@ -225,7 +207,10 @@ mod tests {
         };
         let d1 = store.save_document_version(&input, "v1").await.unwrap();
         assert_eq!(d1.version, 1);
-        store.set_documents_approved(&p.id, true).await.unwrap();
+        sqlx::query("UPDATE documents SET approved = 1")
+            .execute(store.pool())
+            .await
+            .unwrap();
         assert!(store.get_document(&d1.id).await.unwrap().approved);
 
         // The same text again changes nothing.

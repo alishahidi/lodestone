@@ -4,6 +4,7 @@
 //! entity in submodules (`impl Store` blocks). All queries are checked at
 //! compile time by `sqlx` (offline data lives in `.sqlx/`).
 
+mod approval;
 mod backup;
 mod budgets;
 mod decisions;
