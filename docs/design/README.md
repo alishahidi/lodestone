@@ -63,3 +63,11 @@ The look and behaviour of every version-1 screen, made in Claude Design from
 Record any change from the design here, with its reason.
 
 - The fonts are the full Fantasque TTFs, with italics, instead of the prototype's Latin subset.
+- Dark `--fg3` and `--skipped` are `#9c9990` instead of `#99968d`, so they pass AA on `--sel` (4.57 instead of 4.40).
+- The sidebar shows only the sections that are built. The design's full list (Projects, Live, Board, Inbox,
+  Library, Links, Budget, Reports) fills in phase by phase.
+- The workspace switcher is a menu of workspaces plus "All workspaces", instead of a link to the Workspaces screen.
+- The top bar has no running count until runs exist (phase 6) and no notification tray until phase 16. Search and
+  Pause all are disabled, and the search button shows no shortcut until the palette exists. Today's gauge reads
+  "no budget" until budgets exist (phase 8).
+- Claude Code missing shows the offline band on every screen except Setup, not only on Home.

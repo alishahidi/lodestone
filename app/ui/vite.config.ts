@@ -24,5 +24,13 @@ export default defineConfig({
     target: "es2022",
     outDir: "dist",
     emptyOutDir: true,
+    rolldownOptions: {
+      output: {
+        // React and the router change rarely; a separate chunk keeps each file under Vite's size warning.
+        codeSplitting: {
+          groups: [{ name: "react", test: /node_modules[\\/].pnpm[\\/](react|react-dom|react-router|scheduler)@/ }],
+        },
+      },
+    },
   },
 });

@@ -92,3 +92,19 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
   - Each screen is built in the phase that builds its feature, so no screen shows a feature that does not work.
 - The roadmap grows from 13 to 18 phases. It adds live steering, the library, the inbox, links and project messages,
   workspace change sets, and a separate open-source release phase.
+
+## D18. The design system in the app (phase 4b-1)
+- `app/ui/src/styles/` holds `tokens.css` (every colour, both themes, type scale, radii) and `components.css`
+  (status glyphs, tables, logs, diff, tape, frame). Both come from the design almost unchanged.
+- Dark `--fg3` and `--skipped` moved from `#99968d` to `#9c9990`: the old value was 4.40:1 on `--sel`. `tokens.test.ts`
+  reads the real stylesheet and checks every text colour on every background in both themes, so a colour change that
+  breaks AA fails the tests.
+- The components in `app/ui/src/components/` are typed function components. `StatusLabel` and `StatusDot` take the
+  backend's `TaskStatus` and `ProjectStatus` directly, so there is no second status vocabulary in the UI.
+- The frame (`src/frame/`) is a layout route: sidebar and top bar around an `<Outlet>`. The sidebar lists only built
+  sections; each phase adds its own. Controls whose feature is not built yet (search, Pause all) are disabled.
+- The last workspace is kept in `localStorage`, not in the database: it is a per-window convenience, and losing it
+  only means the app opens on the first workspace.
+- `styles/legacy.css` maps the phase 4a token names to the new tokens so the old screens keep working. It is deleted
+  in phase 4b-2, together with `components/ui/`, when the screens are rebuilt.
+- React, React DOM and the router build into their own chunk, so each file stays under Vite's 500 kB warning.

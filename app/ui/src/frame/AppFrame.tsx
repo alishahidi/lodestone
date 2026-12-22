@@ -1,0 +1,32 @@
+import { Outlet, useMatch } from "react-router";
+import { LinkButton } from "@/components/Button";
+import { OfflineBand } from "@/components/Feedback";
+import { useHealth } from "@/queries/hooks";
+import { Sidebar } from "./Sidebar";
+import { TopBar } from "./TopBar";
+import { useCurrentWorkspace } from "./useCurrentWorkspace";
+
+/** Shows the offline band on every screen except Setup, which explains the problem itself. */
+function Offline() {
+  const health = useHealth();
+  const onSetup = useMatch("/setup");
+  if (onSetup || !health.data || health.data.claude.found) return null;
+  return <OfflineBand action={<LinkButton to="/setup">Open Setup</LinkButton>} />;
+}
+
+/** The frame around every screen: sidebar, top bar and the scrolling view. */
+export function AppFrame() {
+  const { workspaceId } = useCurrentWorkspace();
+  return (
+    <div className="app">
+      <Sidebar workspaceId={workspaceId} />
+      <div className="main">
+        <TopBar workspaceId={workspaceId} />
+        <Offline />
+        <main id="main" className="view">
+          <Outlet />
+        </main>
+      </div>
+    </div>
+  );
+}

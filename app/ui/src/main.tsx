@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { HashRouter } from "react-router";
 import { Toaster } from "sonner";
 import { App } from "./App";
-import "./index.css";
+import "./styles/index.css";
 
 const queryClient = new QueryClient({
   defaultOptions: {

@@ -1,0 +1,137 @@
+import type { ReactNode } from "react";
+import { NavLink, useNavigate } from "react-router";
+import type { HealthReport } from "@/bindings";
+import { Icon, type IconName } from "@/components/Icon";
+import { Menu } from "@/components/Menu";
+import { StatusDot } from "@/components/Status";
+import { cn } from "@/lib/cn";
+import { useHealth, useProjects, useWorkspaces } from "@/queries/hooks";
+
+/**
+ * The workspace's sections. Only the ones that are built are listed; each later phase adds its own
+ * (Projects in 4b, Live and Board in 6, Budget in 8, Library in 11, Inbox in 12, Links in 13, Reports in 16).
+ */
+const sections: { label: string; icon: IconName; path: (ws: string) => string }[] = [
+  { label: "Home", icon: "home", path: (ws) => `/w/${ws}` },
+];
+
+function NavItem({ to, end, title, children }: { to: string; end?: boolean; title?: string; children: ReactNode }) {
+  return (
+    <NavLink to={to} end={end} title={title} className={({ isActive }) => cn("nav", isActive && "on")}>
+      {children}
+    </NavLink>
+  );
+}
+
+function Logo() {
+  return (
+    <div className="mb-2 flex h-8 min-w-0 items-center gap-2 px-2">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" role="img" aria-label="Lodestone">
+        <path d="M4 16V9a6 6 0 0 1 12 0v7" stroke="var(--fg)" strokeWidth="4" />
+        <path d="M2 14h4v4H2zM14 14h4v4h-4z" fill="var(--acc)" />
+      </svg>
+      <b className="wide">Lodestone</b>
+    </div>
+  );
+}
+
+/** Opens another workspace, or the list of all of them. */
+function WorkspaceSwitcher({ workspaceId }: { workspaceId: string | null }) {
+  const navigate = useNavigate();
+  const workspaces = useWorkspaces();
+  const current = workspaces.data?.find((w) => w.id === workspaceId);
+  const items = [
+    ...(workspaces.data ?? []).map((w) => ({
+      label: w.name,
+      current: w.id === workspaceId,
+      onSelect: () => navigate(`/w/${w.id}`),
+    })),
+    { label: "All workspaces", icon: "tiles" as const, onSelect: () => navigate("/workspaces") },
+  ];
+  return (
+    <Menu
+      label="Workspaces"
+      align="start"
+      items={items}
+      trigger={
+        <button
+          type="button"
+          className="nav mb-2 border border-line text-fg"
+          aria-label={`Workspace: ${current?.name ?? "none"}. Switch workspace`}
+        >
+          <span className="block min-w-0 flex-1 truncate">{current?.name ?? "Choose a workspace"}</span>
+          <Icon name="chevrons-up-down" />
+        </button>
+      }
+    />
+  );
+}
+
+/** The workspace's projects, each with its status glyph. */
+function ProjectList({ workspaceId }: { workspaceId: string }) {
+  const projects = useProjects(workspaceId);
+  if (!projects.data?.length) return <div className="flex-1" />;
+  return (
+    <>
+      <div className="wide px-2 pt-4 pb-1 text-xs text-fg3">Projects</div>
+      <div className="scroll wide flex-1">
+        {projects.data.map(({ project: p }) => (
+          <NavItem key={p.id} to={`/p/${p.id}`} title={`${p.name}, ${p.status.replace("_", " ")}`}>
+            <StatusDot status={p.status} />
+            <span className="block min-w-0 truncate">{p.name}</span>
+          </NavItem>
+        ))}
+      </div>
+    </>
+  );
+}
+
+/** One line about Claude Code, linking to the Debug screen. */
+export function healthLine(h: HealthReport | undefined): { status: "done" | "failed" | "todo"; text: string } {
+  if (!h) return { status: "todo", text: "Checking Claude Code" };
+  if (!h.claude.found) return { status: "failed", text: "Claude Code not found" };
+  const version = h.claude.version ? ` ${h.claude.version}` : "";
+  return h.ready
+    ? { status: "done", text: `Claude Code${version} · ready` }
+    : { status: "failed", text: `Claude Code${version} · setup needed` };
+}
+
+function HealthLine() {
+  const line = healthLine(useHealth().data);
+  return (
+    <NavLink to="/debug" className={({ isActive }) => cn("nav text-xs", isActive && "on")}>
+      <span aria-hidden className="flex">
+        <StatusDot status={line.status} />
+      </span>
+      <span className="block min-w-0 truncate">{line.text}</span>
+    </NavLink>
+  );
+}
+
+/** The left column: workspace switcher, sections, projects, settings and health. */
+export function Sidebar({ workspaceId }: { workspaceId: string | null }) {
+  return (
+    <nav className="side" aria-label="Main">
+      <Logo />
+      <WorkspaceSwitcher workspaceId={workspaceId} />
+      {workspaceId &&
+        sections.map((s) => (
+          <NavItem key={s.label} to={s.path(workspaceId)} end>
+            <Icon name={s.icon} />
+            {s.label}
+          </NavItem>
+        ))}
+      {workspaceId ? <ProjectList workspaceId={workspaceId} /> : <div className="flex-1" />}
+      <div className="wide my-2 border-t border-line" />
+      <NavItem to="/settings">
+        <Icon name="settings" />
+        Settings
+      </NavItem>
+      <NavItem to="/setup">
+        <Icon name="wrench" />
+        Setup
+      </NavItem>
+      <HealthLine />
+    </nav>
+  );
+}

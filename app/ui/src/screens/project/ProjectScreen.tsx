@@ -194,7 +194,7 @@ function Overview({ project }: { project: Project }) {
 
 /** A project with its tabs. Tabs other than Overview fill in as phases land. */
 export function ProjectScreen() {
-  const { projectId = "", tab = "overview" } = useParams();
+  const { id: projectId = "", tab = "overview" } = useParams();
   const navigate = useNavigate();
   const project = useProject(projectId);
   const del = useDeleteProject();

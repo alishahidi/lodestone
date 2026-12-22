@@ -1,0 +1,75 @@
+/* TEMPORARY, removed in phase 4b-2. The phase 4a screens use the old token names; these aliases point them at the
+   design tokens until each screen is rebuilt from the design. No new colours: every value is a token. */
+@custom-variant light (&:where(.light, .light *));
+
+:root,
+.dark,
+.light {
+  --ls-bg: var(--bg);
+  --ls-surface: var(--raise);
+  --ls-raised: var(--over);
+  --ls-surface-2: var(--over);
+  --ls-border: var(--line2);
+  --ls-line: var(--line);
+  --ls-line-strong: var(--line2);
+  --ls-fg: var(--fg);
+  --ls-muted: var(--fg2);
+  --ls-faint: var(--fg3);
+  --ls-accent: var(--acc);
+  --ls-accent-strong: var(--fill);
+  --ls-accent-fg: var(--onfill);
+  --ls-st-ready: var(--ready);
+  --ls-st-progress: var(--run);
+  --ls-st-verifying: var(--verify);
+  --ls-st-done: var(--done);
+  --ls-st-failed: var(--failed);
+  --ls-st-human: var(--human);
+  --ls-shadow-card: none;
+  --ls-shadow-pop: var(--shadow);
+  --ls-glow: transparent;
+}
+
+@theme inline {
+  --color-surface: var(--raise);
+  --color-raised: var(--over);
+  --color-surface-2: var(--over);
+  --color-border: var(--line2);
+  --color-line-strong: var(--line2);
+  --color-muted: var(--fg2);
+  --color-faint: var(--fg3);
+  --color-accent-fg: var(--onfill);
+  --color-accent-strong: var(--fill);
+  --color-st-ready: var(--ready);
+  --color-st-progress: var(--run);
+  --color-st-verifying: var(--verify);
+  --color-st-done: var(--done);
+  --color-st-failed: var(--failed);
+  --color-st-human: var(--human);
+  --shadow-card: none;
+  --shadow-pop: var(--shadow);
+  --animate-pulse-dot: beat 2s ease-in-out infinite;
+  --animate-pop-in: none;
+  --animate-fade-in: none;
+}
+
+@layer components {
+  .micro {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--fg3);
+  }
+  .card {
+    border: 1px solid var(--line);
+    border-radius: 4px;
+  }
+  .skeleton {
+    display: block;
+    border-radius: 2px;
+    background: var(--line);
+    animation: beat 1.8s ease-in-out infinite;
+  }
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: var(--line2) transparent;
+  }
+}

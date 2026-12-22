@@ -168,7 +168,7 @@ function WorkspaceStats({ projects }: { projects: ProjectSummary[] }) {
 
 /** Workspace home: project cards and "New project". */
 export function WorkspaceHome() {
-  const { workspaceId = "" } = useParams();
+  const { ws: workspaceId = "" } = useParams();
   const workspace = useWorkspace(workspaceId);
   const projects = useProjects(workspaceId);
   const [creating, setCreating] = useState(false);

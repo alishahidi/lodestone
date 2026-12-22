@@ -1,0 +1,96 @@
+import { Fragment } from "react";
+import { Link, useMatch } from "react-router";
+import { Button } from "@/components/Button";
+import { Icon } from "@/components/Icon";
+import { Gauge } from "@/components/Meters";
+import { useProject, useWorkspaces } from "@/queries/hooks";
+
+/** One step of the breadcrumb; the last one has no link. */
+export interface Crumb {
+  label: string;
+  to?: string;
+}
+
+const pages: Record<string, string> = {
+  workspaces: "Workspaces",
+  setup: "Setup",
+  settings: "Settings",
+  debug: "Debug",
+};
+
+/** "overview" → "Overview". */
+function title(word: string): string {
+  return word.charAt(0).toUpperCase() + word.slice(1);
+}
+
+/** Breadcrumb steps for the current route: workspace / project / page. */
+function useCrumbs(workspaceId: string | null): Crumb[] {
+  const page = useMatch("/:page")?.params.page;
+  const home = useMatch("/w/:ws");
+  const projectMatch = useMatch("/p/:id/:tab?");
+  const projectId = projectMatch?.params.id ?? "";
+  const project = useProject(projectId, { enabled: Boolean(projectId) });
+  const workspace = useWorkspaces().data?.find((w) => w.id === workspaceId);
+  const ws: Crumb = { label: workspace?.name ?? "Workspaces", to: "/workspaces" };
+
+  if (projectMatch) {
+    const name = project.data?.name ?? "Project";
+    return [ws, { label: name, to: `/p/${projectId}` }, { label: title(projectMatch.params.tab ?? "overview") }];
+  }
+  if (home) return [ws, { label: "Home" }];
+  if (page && pages[page]) return workspace && page !== "workspaces" ? [ws, { label: pages[page] }] : [{ label: pages[page] }];
+  return [ws];
+}
+
+function Breadcrumb({ crumbs }: { crumbs: Crumb[] }) {
+  return (
+    <nav className="crumb" aria-label="Breadcrumb">
+      {crumbs.map((c, i) => {
+        const last = i === crumbs.length - 1;
+        return (
+          <Fragment key={i}>
+            {i > 0 && (
+              <span aria-hidden className="text-fg3">
+                /
+              </span>
+            )}
+            {last || !c.to ? (
+              <b className="truncate" aria-current={last ? "page" : undefined}>
+                {c.label}
+              </b>
+            ) : (
+              <Link to={c.to} className="truncate hover:text-fg">
+                {c.label}
+              </Link>
+            )}
+          </Fragment>
+        );
+      })}
+    </nav>
+  );
+}
+
+/**
+ * The bar above every screen. Search, the running count, today's budget and the notification tray arrive with their
+ * phases; until then search and Pause all are disabled and the gauge reads "no budget".
+ */
+export function TopBar({ workspaceId }: { workspaceId: string | null }) {
+  const crumbs = useCrumbs(workspaceId);
+  return (
+    <header className="topbar">
+      <Breadcrumb crumbs={crumbs} />
+      <Button disabled className="text-fg2" aria-label="Search or run" title="Search is not available yet">
+        <Icon name="search" />
+        <span className="hide-sm">Search or run</span>
+      </Button>
+      <span className="flex h-8 items-center gap-2 px-3 text-fg2" title="No daily budget is set yet">
+        <Gauge value={0} label="Daily budget used" className="w-18" />
+        <span className="hide-sm">no budget</span>
+      </span>
+      <Button disabled title="Nothing is running">
+        <Icon name="pause" />
+        Pause all
+      </Button>
+    </header>
+  );
+}

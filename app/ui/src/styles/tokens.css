@@ -1,0 +1,145 @@
+/* Every colour in the app is one of these variables. Dark is the default; `.light` on any element switches it.
+   Every text colour passes WCAG AA (4.5:1) on every background here: see tokens.test.ts. */
+@font-face {
+  font-family: "Fantasque Sans Mono";
+  src: url("../assets/fonts/fantasque/FantasqueSansMono-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: "Fantasque Sans Mono";
+  src: url("../assets/fonts/fantasque/FantasqueSansMono-Italic.ttf") format("truetype");
+  font-weight: 400;
+  font-style: italic;
+  font-display: block;
+}
+@font-face {
+  font-family: "Fantasque Sans Mono";
+  src: url("../assets/fonts/fantasque/FantasqueSansMono-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: "Fantasque Sans Mono";
+  src: url("../assets/fonts/fantasque/FantasqueSansMono-BoldItalic.ttf") format("truetype");
+  font-weight: 700;
+  font-style: italic;
+  font-display: block;
+}
+
+:root,
+.dark {
+  --bg: #1e1d1c;
+  --sunk: #181716;
+  --raise: #272624;
+  --over: #2e2d2a;
+  --line: #353430;
+  --line2: #4d4b46;
+  --fg: #cac7bf;
+  --fg2: #a5a299;
+  --fg3: #9c9990;
+  --acc: #93b0c9;
+  --fill: #3d5a74;
+  --onfill: #eae7df;
+  --todo: #a5a299;
+  --ready: #a9bccb;
+  --run: #7fb0dc;
+  --verify: #7dbcb4;
+  --done: #98bd8a;
+  --failed: #e39a8d;
+  --blocked: #d9a06a;
+  --human: #dfc57c;
+  --skipped: #9c9990;
+  --c1: #5093cc;
+  --c2: #c98a3c;
+  --c3: #2ba595;
+  --sel: #2b3237;
+  --add: #26301f;
+  --del: #3a2522;
+  --warnbg: #332c1c;
+  --shadow: 0 8px 24px rgba(0, 0, 0, 0.36);
+  color-scheme: dark;
+}
+.light {
+  --bg: #efebe3;
+  --sunk: #e6e1d7;
+  --raise: #f7f4ee;
+  --over: #fbf9f5;
+  --line: #d6d0c4;
+  --line2: #b3ac9e;
+  --fg: #37342f;
+  --fg2: #575249;
+  --fg3: #605b51;
+  --acc: #33566f;
+  --fill: #3d5a74;
+  --onfill: #f7f4ee;
+  --todo: #575249;
+  --ready: #3f5a6d;
+  --run: #1f5c8f;
+  --verify: #1d625b;
+  --done: #3b6230;
+  --failed: #983a2c;
+  --blocked: #85490f;
+  --human: #6c5200;
+  --skipped: #605b51;
+  --c1: #2468a3;
+  --c2: #a8691f;
+  --c3: #008371;
+  --sel: #dbe1e3;
+  --add: #dde5d0;
+  --del: #f0d9d2;
+  --warnbg: #eee2c2;
+  --shadow: 0 8px 24px rgba(70, 60, 40, 0.18);
+  color-scheme: light;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-sunk: var(--sunk);
+  --color-raise: var(--raise);
+  --color-over: var(--over);
+  --color-line: var(--line);
+  --color-line2: var(--line2);
+  --color-fg: var(--fg);
+  --color-fg2: var(--fg2);
+  --color-fg3: var(--fg3);
+  --color-fill: var(--fill);
+  --color-onfill: var(--onfill);
+  --color-todo: var(--todo);
+  --color-ready: var(--ready);
+  --color-run: var(--run);
+  --color-verify: var(--verify);
+  --color-done: var(--done);
+  --color-failed: var(--failed);
+  --color-blocked: var(--blocked);
+  --color-human: var(--human);
+  --color-skipped: var(--skipped);
+  --color-sel: var(--sel);
+  --color-add: var(--add);
+  --color-del: var(--del);
+  --color-accent: var(--acc);
+  --color-series-1: var(--c1);
+  --color-series-2: var(--c2);
+  --color-series-3: var(--c3);
+}
+@theme {
+  --font-sans: "Fantasque Sans Mono", ui-monospace, Menlo, Consolas, monospace;
+  --font-mono: "Fantasque Sans Mono", ui-monospace, Menlo, Consolas, monospace;
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-xl: 20px;
+  --text-xl--line-height: 24px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+  --text-3xl: 32px;
+  --text-3xl--line-height: 40px;
+  --radius-sm: 2px;
+  --radius: 4px;
+  --radius-md: 6px;
+}
