@@ -1,6 +1,6 @@
 //! Milestone repository.
 
-use lodestone_domain::{Milestone, MilestoneStatus};
+use lodestone_domain::{Milestone, MilestoneStatus, Task};
 
 use sqlx::SqliteConnection;
 
@@ -20,7 +20,12 @@ pub struct NewMilestone {
     pub goal: String,
     /// Position.
     pub order: i64,
+    /// The branch for its commits; the one for tasks without a plan when `None`.
+    pub branch: Option<String>,
 }
+
+/// The branch of tasks that belong to no plan.
+pub const TASKS_BRANCH: &str = "lodestone/tasks";
 
 pub(crate) struct MilestoneRow {
     pub(crate) id: String,
@@ -28,6 +33,7 @@ pub(crate) struct MilestoneRow {
     pub(crate) title: String,
     pub(crate) goal: String,
     pub(crate) order: i64,
+    pub(crate) branch: String,
     pub(crate) status: String,
     pub(crate) created_at: i64,
     pub(crate) updated_at: i64,
@@ -43,6 +49,7 @@ impl TryFrom<MilestoneRow> for Milestone {
             title: r.title,
             goal: r.goal,
             order: r.order,
+            branch: r.branch,
             status: parse(&r.status)?,
             created_at: r.created_at,
             updated_at: r.updated_at,
@@ -58,14 +65,16 @@ pub(crate) async fn insert_milestone(
 ) -> StoreResult<String> {
     let id = input.id.clone().unwrap_or_else(new_id);
     let status = MilestoneStatus::Todo.as_str();
+    let branch = input.branch.as_deref().unwrap_or(TASKS_BRANCH);
     sqlx::query!(
-        r#"INSERT INTO milestones (id, project_id, title, goal, "order", status, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)"#,
+        r#"INSERT INTO milestones (id, project_id, title, goal, "order", branch, status, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"#,
         id,
         input.project_id,
         input.title,
         input.goal,
         input.order,
+        branch,
         status,
         now,
         now
@@ -76,6 +85,14 @@ pub(crate) async fn insert_milestone(
 }
 
 impl Store {
+    /// The branch that a task's commit goes to: the one of its plan.
+    pub async fn branch_for_task(&self, task: &Task) -> StoreResult<String> {
+        Ok(match &task.milestone_id {
+            Some(id) => self.get_milestone(id).await?.branch,
+            None => TASKS_BRANCH.to_owned(),
+        })
+    }
+
     /// Creates a milestone.
     pub async fn create_milestone(&self, input: &NewMilestone) -> StoreResult<Milestone> {
         let mut conn = self.pool.acquire().await?;
@@ -88,7 +105,7 @@ impl Store {
     pub async fn get_milestone(&self, id: &str) -> StoreResult<Milestone> {
         let row = sqlx::query_as!(
             MilestoneRow,
-            r#"SELECT id, project_id, title, goal, "order", status, created_at, updated_at
+            r#"SELECT id, project_id, title, goal, "order", branch, status, created_at, updated_at
                FROM milestones WHERE id = ?"#,
             id
         )
@@ -102,7 +119,7 @@ impl Store {
     pub async fn list_milestones(&self, project_id: &str) -> StoreResult<Vec<Milestone>> {
         let rows = sqlx::query_as!(
             MilestoneRow,
-            r#"SELECT id, project_id, title, goal, "order", status, created_at, updated_at
+            r#"SELECT id, project_id, title, goal, "order", branch, status, created_at, updated_at
                FROM milestones WHERE project_id = ? ORDER BY "order", id"#,
             project_id
         )

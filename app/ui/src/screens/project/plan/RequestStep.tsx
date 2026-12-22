@@ -28,7 +28,7 @@ const sizes: { size: JobSize; label: string; what: string }[] = [
 /** What Lodestone answered, and the size to plan for, which the user can change. */
 function SizeChoice({ draft, disabled }: { draft: PlanDraft; disabled: boolean }) {
   const setSize = useSetPlanSize(draft.project_id);
-  const chosen = setSize.isPending ? setSize.variables : draft.size;
+  const chosen = draft.size;
   return (
     <Section
       title={`Lodestone sizes this as ${draft.answer.size}`}

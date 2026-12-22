@@ -242,3 +242,31 @@ test("at twice the text size nothing makes the page scroll sideways", async ({ p
   const wider = await page.locator("#main").evaluate((main) => main.scrollWidth - main.clientWidth);
   expect(wider).toBe(0);
 });
+
+test("the keyboard alone trusts a project, runs a task and stops it", async ({ page }) => {
+  await page.goto("/?mock=working#/p/pr0004/plan");
+  await page.getByRole("textbox", { name: /What do you want to build/ }).fill("Bill in many currencies");
+  await page.getByRole("button", { name: "Size this request" }).press("Enter");
+  await page.getByRole("radio", { name: /Medium/ }).click();
+  await page.getByRole("button", { name: "Draft the tasks" }).press("Enter");
+  await page.getByRole("button", { name: "Approve the plan" }).press("Enter");
+  const run = page.getByRole("button", { name: "Run BIL-49" });
+  await run.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Do you trust billing-api?" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(run).toBeFocused();
+
+  await run.press("Enter");
+  await page.getByRole("button", { name: "Trust and run" }).press("Enter");
+  const row = page.getByRole("listitem").filter({ hasText: "BIL-49" });
+  await expect(row.getByText(/changing Invoice.java/)).toBeVisible();
+  await expect(row).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Stop" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(run).toBeVisible();
+  await expect(row).toBeFocused();
+  // The next time nothing is asked.
+  await run.press("Enter");
+  await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
+});

@@ -1,10 +1,11 @@
 //! Run repository and usage aggregation.
 
+use lodestone_domain::verify::Report;
 use lodestone_domain::{Run, RunExitStatus, RunKind, Usage};
 use serde_json::json;
 
 use crate::events::{event_kinds, insert_event, NewEvent};
-use crate::rows::parse;
+use crate::rows::{from_json, parse, to_json};
 use crate::{new_id, now_ms, Store, StoreError, StoreResult};
 
 /// Input for a new run.
@@ -39,6 +40,7 @@ struct RunRow {
     cost_usd: f64,
     log_path: Option<String>,
     error: Option<String>,
+    report: Option<String>,
     created_at: i64,
     updated_at: i64,
 }
@@ -66,6 +68,10 @@ impl TryFrom<RunRow> for Run {
             },
             log_path: r.log_path,
             error: r.error,
+            report: r
+                .report
+                .map(|json| from_json("runs.report", &json))
+                .transpose()?,
             created_at: r.created_at,
             updated_at: r.updated_at,
         })
@@ -136,7 +142,7 @@ impl Store {
             RunRow,
             "SELECT id, project_id, task_id, kind, model, session_id, started_at, ended_at, exit_status,
                 input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd,
-                log_path, error, created_at, updated_at
+                log_path, error, report, created_at, updated_at
              FROM runs WHERE id = ?",
             id
         )
@@ -152,7 +158,7 @@ impl Store {
             RunRow,
             "SELECT id, project_id, task_id, kind, model, session_id, started_at, ended_at, exit_status,
                 input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd,
-                log_path, error, created_at, updated_at
+                log_path, error, report, created_at, updated_at
              FROM runs WHERE project_id = ? ORDER BY started_at DESC, id DESC LIMIT ?",
             project_id,
             limit
@@ -168,7 +174,7 @@ impl Store {
             RunRow,
             "SELECT id, project_id, task_id, kind, model, session_id, started_at, ended_at, exit_status,
                 input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd,
-                log_path, error, created_at, updated_at
+                log_path, error, report, created_at, updated_at
              FROM runs WHERE task_id = ? ORDER BY started_at DESC, id DESC",
             task_id
         )
@@ -183,6 +189,21 @@ impl Store {
         sqlx::query!(
             "UPDATE runs SET session_id = ?, updated_at = ? WHERE id = ?",
             session_id,
+            now,
+            id
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Keeps what the verifier found about a run's work.
+    pub async fn set_run_report(&self, id: &str, report: &Report) -> StoreResult<()> {
+        let json = to_json("runs.report", report)?;
+        let now = now_ms();
+        sqlx::query!(
+            "UPDATE runs SET report = ?, updated_at = ? WHERE id = ?",
+            json,
             now,
             id
         )
@@ -256,7 +277,7 @@ impl Store {
             RunRow,
             "SELECT id, project_id, task_id, kind, model, session_id, started_at, ended_at, exit_status,
                 input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd,
-                log_path, error, created_at, updated_at
+                log_path, error, report, created_at, updated_at
              FROM runs WHERE exit_status = 'running'"
         )
         .fetch_all(&self.pool)
@@ -350,6 +371,7 @@ mod tests {
     use super::*;
     use crate::projects::tests::seed_project;
     use crate::test_util::temp_store;
+    use lodestone_domain::verify::{Check, CheckKind, CheckStatus};
 
     #[tokio::test]
     async fn lifecycle_and_usage() {
@@ -366,6 +388,13 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(run.exit_status, RunExitStatus::Running);
+
+        assert_eq!(run.report, None);
+        let report = Report {
+            checks: vec![Check::new(CheckKind::Test, CheckStatus::Failed, "1 failed")],
+        };
+        store.set_run_report(&run.id, &report).await.unwrap();
+        assert_eq!(store.get_run(&run.id).await.unwrap().report, Some(report));
 
         store.set_run_session(&run.id, "sess-1").await.unwrap();
         let usage = Usage {

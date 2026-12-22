@@ -60,7 +60,7 @@ impl Template {
             Self::Roadmap => &["request", "size", "background"],
             Self::Correct => &["prompt", "answer", "problems"],
             Self::Task => &["task", "criteria", "scope", "files", "background", "checks"],
-            Self::Retry => &["prompt", "problems"],
+            Self::Retry => &["prompt", "base", "problems"],
             Self::Review => &["task", "criteria", "checks", "change"],
         }
     }

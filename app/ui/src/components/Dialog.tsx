@@ -24,7 +24,7 @@ function container(): HTMLElement | null {
 
 /**
  * Gives focus back to whatever had it before the dialog opened. If that is gone, for example because it was deleted,
- * focus goes to the start of the screen.
+ * and nothing else took the focus, it goes to the start of the screen.
  */
 function useReturnFocus() {
   const opener = useRef<HTMLElement | null>(null);
@@ -36,8 +36,10 @@ function useReturnFocus() {
       e.preventDefault();
       // Strict mode closes and reopens a dialog that is still on the screen.
       if (e.target instanceof Node && e.target.isConnected) return;
-      const target = opener.current?.isConnected ? opener.current : document.getElementById("main");
-      target?.focus();
+      // The screen may have given it a better place already.
+      const lost = document.activeElement === document.body;
+      const target = opener.current?.isConnected ? opener.current : lost && document.getElementById("main");
+      if (target) target.focus();
       opener.current = null;
     },
   };

@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::commands::plan::cancel_planning;
+use crate::commands::task::stop_tasks;
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 
@@ -167,6 +168,7 @@ pub async fn project_update_settings(
 pub async fn project_delete(state: State<'_, AppState>, id: String) -> AppResult<()> {
     state.store.delete_project(&id).await?;
     cancel_planning(&state, &id);
+    stop_tasks(&state, &id);
     Ok(())
 }
 

@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { commands, type CreateProjectInput, type DocumentKind, type JobSize, type PlanDraft, type Project, type ProjectSummary, type Theme } from "@/bindings";
 import { isAppError } from "@/lib/errors";
 import { editKey, listenForProgress, usePlanning } from "@/stores/planning";
+import { listenForTasks, useTaskRuns } from "@/stores/tasks";
 import { qk } from "./keys";
 
 /** Requirements check (claude, sign-in, git). */
@@ -169,6 +170,9 @@ export const planningFailures: Record<PlanningStep, string> = {
   roadmap: "Could not write the roadmap",
 };
 
+/** Changes of one plan wait for each other. */
+const planScope = (projectId: string) => ({ id: `plan-${projectId}` });
+
 /** A run of Claude Code for one step. It goes on when the user leaves the screen: see {@link usePlanningRun}. */
 function usePlanningStep<V>(
   projectId: string,
@@ -179,6 +183,8 @@ function usePlanningStep<V>(
   const qc = useQueryClient();
   return useMutation({
     mutationKey: qk.planningStep(projectId, step),
+    // A size that was just chosen is saved first: it decides what a run is for.
+    scope: planScope(projectId),
     // Why a run failed must still be there when the user comes back much later.
     gcTime: Infinity,
     mutationFn: async (input: V) => {
@@ -372,18 +378,76 @@ export function useAnswerQuestion(projectId: string) {
   });
 }
 
-/** Changes the size to plan for. Quick changes are saved one after the other. */
+/** Changes the size to plan for. It shows at once. Quick changes are saved one after the other. */
 export function useSetPlanSize(projectId: string) {
   const qc = useQueryClient();
+  const mutationKey = qk.planSize(projectId);
   return useMutation({
-    scope: { id: `plan-size-${projectId}` },
+    mutationKey,
+    scope: planScope(projectId),
     mutationFn: (size: JobSize) => commands.planSetSize(projectId, size),
+    onMutate: (size) => qc.setQueryData<PlanDraft>(qk.plan(projectId), (draft) => draft && { ...draft, size }),
+    onError: () => qc.invalidateQueries({ queryKey: qk.plan(projectId) }),
     onSuccess: (draft) => {
-      qc.setQueryData(qk.plan(projectId), draft);
+      // An older reply does not know the size that is still waiting to be saved.
+      if (qc.isMutating({ mutationKey }) === 1) qc.setQueryData(qk.plan(projectId), draft);
       // A roadmap is right or wrong for a size.
       qc.invalidateQueries({ queryKey: qk.planDocuments(projectId) });
     },
   });
+}
+
+/** What the project would run on this computer. Looked up each time it is asked for. */
+export function useTrustInfo(projectId: string) {
+  return useQuery({ queryKey: qk.trust(projectId), queryFn: () => commands.projectTrustInfo(projectId), gcTime: 0 });
+}
+
+/** Keeps that the user trusts the project. */
+export function useTrustProject(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => commands.projectTrust(projectId),
+    onSuccess: (project) => qc.setQueryData(qk.project(projectId), project),
+  });
+}
+
+/** Works on a task. It goes on when the user leaves the screen: see {@link useTaskRunState}. */
+export function useRunTask(projectId: string) {
+  const qc = useQueryClient();
+  const refresh = (id: string) => {
+    qc.invalidateQueries({ queryKey: qk.planApproved(id) });
+    qc.invalidateQueries({ queryKey: qk.activity(id) });
+  };
+  return useMutation({
+    mutationKey: qk.taskRuns(projectId),
+    gcTime: Infinity,
+    mutationFn: async (taskId: string) => {
+      await listenForTasks(refresh);
+      return commands.taskRun(taskId);
+    },
+    onMutate: (taskId) => useTaskRuns.getState().start(taskId),
+    onSettled: () => {
+      refresh(projectId);
+      qc.invalidateQueries({ queryKey: qk.allProjects });
+    },
+  });
+}
+
+/** The project's latest work on a task, whichever screen started it. */
+export function useTaskRunState(projectId: string) {
+  return useMutationState({
+    filters: { mutationKey: qk.taskRuns(projectId) },
+    select: (m) => ({
+      taskId: m.state.variables as string,
+      status: m.state.status,
+      error: m.state.error as unknown,
+    }),
+  }).at(-1);
+}
+
+/** Stops the task a project is working on. */
+export function useStopTask(projectId: string) {
+  return useMutation({ mutationFn: () => commands.taskStop(projectId) });
 }
 
 /** Stops a project's planning run. */

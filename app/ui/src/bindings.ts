@@ -76,6 +76,14 @@ export const commands = {
 	planApprove: (projectId: string, roadmapVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<PlanDraft>("plan_approve", { projectId, roadmapVersion }, options),
 	/** The milestones and tasks of the approved plan. Empty when it is not approved. */
 	planApproved: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<ApprovedMilestone[]>("plan_approved", { projectId }, options),
+	/** Looks up what a project would run. Runs nothing. */
+	projectTrustInfo: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<TrustInfo>("project_trust_info", { projectId }, options),
+	/** Keeps that the user trusts the project, so that its commands may run. */
+	projectTrust: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<Project>("project_trust", { projectId }, options),
+	/** Works on a task until it is done or needs a person. How it goes is sent as `task:progress`. */
+	taskRun: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<Task>("task_run", { taskId }, options),
+	/** Stops the task a project is working on. It is ready again, and its work so far is kept in git. */
+	taskStop: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("task_stop", { projectId }, options),
 	/** Reads the app settings. */
 	settingsGetApp: (options?: InvokeOptions) => __TAURI_INVOKE<AppSettings>("settings_get_app", undefined, options),
 	/** Saves the UI theme. */
@@ -87,6 +95,7 @@ export const events = {
 	planProgress: makeEvent<PlanProgressEvent, PlanProgressEvent>("plan:progress"),
 	runOutput: makeEvent<RunOutputEvent, RunOutputEvent>("run:output"),
 	runUsage: makeEvent<RunUsageEvent, RunUsageEvent>("run:usage"),
+	taskProgress: makeEvent<TaskProgressEvent, TaskProgressEvent>("task:progress"),
 };
 
 /** Built-in Tauri events */
@@ -313,6 +322,8 @@ export type Milestone = {
 	goal: string,
 	/**  Position among the project's milestones. */
 	order: number,
+	/**  The git branch that collects its plan's commits. */
+	branch: string,
 	/**  Status. */
 	status: MilestoneStatus,
 	/**  Creation time. */
@@ -462,6 +473,8 @@ export type Project = {
 	status: ProjectStatus,
 	/**  Settings (models, budgets, permissions, retries). */
 	settings: ProjectSettings,
+	/**  When the user allowed the project's own commands to run. Nothing of it runs before that. */
+	trusted_at?: number | null,
 	/**  Creation time. */
 	created_at: number,
 	/**  Last update time. */
@@ -808,6 +821,20 @@ export type Task = {
 	updated_at: number,
 };
 
+/**  How the work on a task goes. Sent when a part of it begins and when what is done changes. */
+export type TaskProgressEvent = {
+	/**  Its project. */
+	project_id: string,
+	/**  The task. */
+	task_id: string,
+	/**  The attempt, counted from 1. */
+	attempt: number,
+	/**  The part of the work. */
+	step: TaskStep,
+	/**  What Claude Code is doing now. `None` while the project's own commands run. */
+	activity?: Activity | null,
+};
+
 /**  Relative size of a task; drives `--max-turns`. */
 export type TaskSize = 
 /**  Extra small. */
@@ -840,6 +867,15 @@ export type TaskStatus =
 /**  The user chose not to run it. */
 "skipped";
 
+/**  The part of the work a task is in. */
+export type TaskStep = 
+/**  Its folder is made and the project is checked as it is. */
+"preparing" | 
+/**  Claude Code works on it. */
+"working" | 
+/**  The verifier checks the work. */
+"checking";
+
 /**  UI theme. */
 export type Theme = 
 /**  Dark (default). */
@@ -859,6 +895,16 @@ export type ToolHealth = {
 	version?: string | null,
 	/**  Problem description, when something is wrong. */
 	problem?: string | null,
+};
+
+/**  What a project would run on this computer, for the question whether the user trusts it. */
+export type TrustInfo = {
+	/**  Its commands that install, build, test and lint, as they are now. */
+	commands: string[],
+	/**  It has settings for Claude Code, which can start programs. */
+	claude_settings: boolean,
+	/**  Files with which it replaces Lodestone's own prompts. */
+	prompts: string[],
 };
 
 /**  Token counters for a run. */

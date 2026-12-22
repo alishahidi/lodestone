@@ -21,6 +21,9 @@ Surprises that cost time once. Add one when it happens; remove it when it is gon
 
 - `git worktree prune` also forgets the user's own worktrees when their drive is not there. Lodestone never calls it.
 - A repository inside the project is only a commit id for git: the files in it would be lost with the worktree.
+- A checked commit can be on the plan's branch while its task is not marked done, when Lodestone is killed in between.
+  Recovery (6-5) has to look at the branch.
+- `url.<x>.pushInsteadOf` does not change an address given as `pushurl`. Lodestone uses it only as a second guard.
 - A new worktree has only what is committed: no `node_modules` and no `.venv`. The verifier installs the first, and uses
   the Python of the person's own folder.
 

@@ -42,8 +42,10 @@ function runEnded(p: Payload): ActivityLine {
 export function describeActivity(e: Event): ActivityLine {
   const p = payloadOf(e);
   switch (e.kind) {
-    case "project.changed":
-      return { status: "draft", subject: "Project", text: p.action === "created" ? "added to Lodestone" : "details changed" };
+    case "project.changed": {
+      const what: Record<string, string> = { created: "added to Lodestone", trusted: "trusted, its commands may run" };
+      return { status: "draft", subject: "Project", text: what[text(p, "action") ?? ""] ?? "details changed" };
+    }
     case "project.status_changed":
       return statusChange("Project", p);
     case "task.status_changed":

@@ -13,7 +13,10 @@ export const qk = {
   planningStep: (projectId: string, step: string) => ["planning", projectId, step] as const,
   planDocuments: (projectId: string) => ["plan-documents", projectId] as const,
   planApproved: (projectId: string) => ["plan-approved", projectId] as const,
+  trust: (projectId: string) => ["trust", projectId] as const,
+  taskRuns: (projectId: string) => ["task-run", projectId] as const,
   planVersions: (projectId: string, kind: string) => ["plan-documents", projectId, kind] as const,
+  planSize: (projectId: string) => ["plan-size", projectId] as const,
   planAnswers: (projectId: string) => ["plan-answers", projectId] as const,
   activity: (projectId: string | null) => ["activity", projectId] as const,
 };

@@ -1,0 +1,462 @@
+//! One task from ready to a commit, and every way it can go wrong. Claude Code is faked, git and
+//! the project's commands are real.
+#![cfg(unix)]
+
+mod common;
+
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use common::{ends_with, git, review, write, Setup, LIMIT};
+use lodestone_domain::verify::{CheckKind, CheckStatus};
+use lodestone_domain::{RunExitStatus, RunKind, Task, TaskStatus};
+use lodestone_git::Git;
+use lodestone_orchestrator::run::{TaskError, TaskEvent, TaskLoop, TaskStep};
+use lodestone_orchestrator::stop::Stop;
+use lodestone_planner::run::PlanningEvent;
+use lodestone_runner::fake::{FakeRunner, FakeScript};
+use lodestone_runner::CancelReason;
+use lodestone_store::NewTask;
+use serde_json::json;
+
+const BRANCH: &str = "lodestone/tasks";
+
+/// A session that changes files and ends with a summary.
+fn works(change: impl Fn(&Path) + Send + Sync + 'static) -> FakeScript {
+    let result = json!({"subtype": "success", "is_error": false, "result": "Added the rate."});
+    ends_with(result).on_start(move |spec| change(&spec.cwd))
+}
+
+fn names_the_rate() -> FakeScript {
+    works(|p| write(p, "invoice.txt", "total, rate\n"))
+}
+
+async fn trusted() -> Setup {
+    let setup = Setup::new().await;
+    let trust = setup.store.trust_project(&setup.project.id).await;
+    trust.expect("the test can be set up");
+    setup
+}
+
+async fn run_with(
+    setup: &Setup,
+    runner: &FakeRunner,
+    task: &Task,
+    stop: &Stop,
+    on_event: impl FnMut(TaskEvent) + Send,
+) -> Result<Task, TaskError> {
+    let all = TaskLoop::new(setup.planner(runner), Git).with_limit(LIMIT);
+    all.run(&task.id, stop, on_event).await
+}
+
+async fn run(setup: &Setup, runner: &FakeRunner, task: &Task) -> Result<Task, TaskError> {
+    run_with(setup, runner, task, &Stop::never(), |_| {}).await
+}
+
+async fn now(setup: &Setup, task: &Task) -> Task {
+    let task = setup.store.get_task(&task.id).await;
+    task.expect("the task is there")
+}
+
+fn commits(setup: &Setup) -> usize {
+    let count = git(setup.root(), &["rev-list", "--count", BRANCH]);
+    count.parse().expect("git gives a number")
+}
+
+#[tokio::test]
+async fn a_task_becomes_a_checked_commit_on_the_plans_branch() {
+    let setup = trusted().await;
+    let task = setup.task().await;
+    let main = git(setup.root(), &["rev-parse", "main"]);
+    write(setup.root(), "notes.txt", "the person's own");
+    let runner = FakeRunner::new([names_the_rate(), review(true, "invoice.txt names it.")]);
+    let steps = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&steps);
+    let done = run_with(&setup, &runner, &task, &Stop::never(), move |event| {
+        if let TaskEvent::Step(step, attempt) = event {
+            seen.lock().unwrap().push((step, attempt));
+        }
+    })
+    .await
+    .unwrap();
+
+    assert_eq!((done.status, done.attempts), (TaskStatus::Done, 1));
+    assert_eq!(done.summary.as_deref(), Some("Added the rate."));
+    let tip = git(setup.root(), &["rev-parse", BRANCH]);
+    assert_eq!(done.commit_sha.as_ref(), Some(&tip));
+    let message = git(setup.root(), &["log", "-1", "--format=%B", BRANCH]);
+    let key = &task.key;
+    let expected = format!("[lodestone] Add a rate\n\nAdded the rate.\n\nTask: {key}");
+    assert_eq!(message, expected);
+    let changed = git(setup.root(), &["diff", "--name-only", "main", BRANCH]);
+    assert_eq!(changed, "invoice.txt");
+    // The person's own folder and branch are as they were, and nothing is left behind.
+    assert_eq!(git(setup.root(), &["rev-parse", "main"]), main);
+    let status = git(setup.root(), &["status", "--short"]);
+    assert_eq!(status, "?? notes.txt");
+    assert_eq!(git(setup.root(), &["worktree", "list"]).lines().count(), 1);
+
+    use TaskStep::*;
+    let steps = steps.lock().unwrap().clone();
+    assert_eq!(steps, [(Preparing, 1), (Working, 1), (Checking, 1)]);
+    let runs = setup.store.list_task_runs(&task.id).await.unwrap();
+    let work = runs.iter().find(|r| r.kind == RunKind::Execute).unwrap();
+    assert_eq!(work.exit_status, RunExitStatus::Success);
+    assert!(work.report.as_ref().unwrap().passed());
+}
+
+#[tokio::test]
+async fn the_session_may_change_only_its_folder_and_push_nothing() {
+    let setup = trusted().await;
+    let task = setup.task().await;
+    let runner = FakeRunner::new([names_the_rate(), review(true, "Yes.")]);
+    run(&setup, &runner, &task).await.unwrap();
+    let spec = &runner.specs()[0];
+    assert_ne!(spec.cwd, setup.root());
+    assert!(spec.tools.contains(&"Edit".to_owned()));
+    // Allowed by the mode, and only inside the folder.
+    assert!(!spec.allowed_tools.contains(&"Edit".to_owned()));
+    assert!(spec.allowed_tools.contains(&"Bash".to_owned()));
+    assert!(spec
+        .disallowed_tools
+        .contains(&"Bash(git push:*)".to_owned()));
+    for part in [
+        "Add a rate",
+        "1. The file names the rate",
+        "- src/**",
+        "`sh check.sh`",
+    ] {
+        assert!(spec.prompt.contains(part), "{part}");
+    }
+
+    // A push from a script fails too, before anything leaves the computer.
+    let mut command = std::process::Command::new("git");
+    command
+        .args(["push", "https://git.acme.example/billing.git", "main"])
+        .current_dir(setup.root())
+        .envs(spec.env.iter().map(|(k, v)| (k, v)));
+    let output = command.output().unwrap();
+    assert!(!output.status.success());
+    let said = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(said.contains("lodestone-does-not-push"), "{said}");
+}
+
+#[tokio::test]
+async fn a_refused_attempt_is_corrected_with_the_verifiers_output() {
+    let setup = trusted().await;
+    let task = setup.task().await;
+    let runner = FakeRunner::new([
+        works(|p| {
+            write(p, "invoice.txt", "total, rate\n");
+            write(p, "broken", "x");
+        }),
+        works(|p| {
+            // The first attempt's work is still there.
+            assert!(
+                std::fs::read_to_string(p.join("invoice.txt")).is_ok_and(|t| t.contains("rate"))
+            );
+            std::fs::remove_file(p.join("broken")).unwrap();
+        }),
+        review(true, "Yes."),
+    ]);
+    let done = run(&setup, &runner, &task).await.unwrap();
+    assert_eq!((done.status, done.attempts), (TaskStatus::Done, 2));
+    assert_eq!(done.status_reason, None);
+    let second = &runner.specs()[1].prompt;
+    assert!(second.contains("broken is there") && second.contains("broken is outside"));
+    assert!(second.contains("Add a rate"), "the task is said again");
+    assert_eq!(commits(&setup), 2, "one commit on top of the first");
+}
+
+#[tokio::test]
+async fn after_the_last_attempt_the_task_needs_a_person() {
+    let setup = trusted().await;
+    let task = setup.task().await;
+    let bad = || works(|p| write(p, "invoice.txt", "total!\n"));
+    let no = || review(false, "No rate.");
+    let runner = FakeRunner::new([bad(), no(), bad(), no()]);
+    let ended = run(&setup, &runner, &task).await.unwrap();
+    assert_eq!((ended.status, ended.attempts), (TaskStatus::NeedsHuman, 2));
+    let reason = ended.status_reason.unwrap();
+    assert!(reason.contains("0 of 1 criteria met"), "{reason}");
+    assert_eq!(commits(&setup), 1, "nothing was committed");
+    // Its folder stays for the person.
+    let folder = setup.dir.path().join("worktrees").join(&setup.project.id);
+    assert!(folder.join(&task.key).join("invoice.txt").exists());
+
+    // Asked again, it starts anew with all its attempts, and the old work is kept in git.
+    let runner = FakeRunner::new([names_the_rate(), review(true, "Yes.")]);
+    let done = run(&setup, &runner, &task).await.unwrap();
+    assert_eq!((done.status, done.attempts), (TaskStatus::Done, 1));
+    let kept = git(setup.root(), &["for-each-ref", "refs/lodestone/left/"]);
+    assert_eq!(kept.lines().count(), 1);
+}
+
+#[tokio::test]
+async fn a_task_that_changes_nothing_says_why_and_is_not_repeated() {
+    let setup = trusted().await;
+    let task = setup.task().await;
+    let runner = FakeRunner::new([works(|_| {})]);
+    let ended = run(&setup, &runner, &task).await.unwrap();
+    assert_eq!(ended.status, TaskStatus::NeedsHuman);
+    let reason = ended.status_reason.unwrap();
+    assert!(reason.contains("Nothing was changed") && reason.contains("Added the rate."));
+}
+
+#[tokio::test]
+async fn a_session_that_runs_out_of_turns_goes_on_in_a_new_one() {
+    let setup = trusted().await;
+    let task = setup.task().await;
+    let out = json!({"subtype": "error_max_turns", "is_error": true});
+    let runner = FakeRunner::new([
+        ends_with(out).on_start(|spec| write(&spec.cwd, "invoice.txt", "half\n")),
+        names_the_rate(),
+        review(true, "Yes."),
+    ]);
+    let done = run(&setup, &runner, &task).await.unwrap();
+    assert_eq!((done.status, done.attempts), (TaskStatus::Done, 2));
+    assert!(runner.specs()[1].prompt.contains("stopped before its end"));
+}
+
+#[tokio::test]
+async fn a_session_that_cannot_work_is_not_the_tasks_fault() {
+    let setup = trusted().await;
+    let task = setup.task().await;
+    let signed_out = json!({"subtype": "success", "is_error": true, "result": "Not signed in"});
+    for runner in [
+        FakeRunner::new([ends_with(signed_out.clone())]),
+        // Only the review fails.
+        FakeRunner::new([names_the_rate(), ends_with(signed_out)]),
+        // It cannot even start.
+        FakeRunner::default(),
+    ] {
+        let error = run(&setup, &runner, &task).await.unwrap_err();
+        assert!(matches!(error, TaskError::Run(_)), "{error}");
+        let task = now(&setup, &task).await;
+        assert_eq!((task.status, task.attempts), (TaskStatus::Ready, 0));
+        assert_eq!(task.status_reason, Some(error.to_string()));
+        assert_eq!(commits(&setup), 1);
+    }
+    let running = setup.store.mark_interrupted_runs().await.unwrap();
+    assert!(running.is_empty(), "no run is left open");
+}
+
+#[tokio::test]
+async fn nothing_runs_without_trust() {
+    let setup = Setup::new().await;
+    let task = setup.task().await;
+    let error = run(&setup, &FakeRunner::default(), &task)
+        .await
+        .unwrap_err();
+    assert!(matches!(error, TaskError::NotTrusted));
+    assert_eq!(now(&setup, &task).await.status, TaskStatus::Todo);
+    assert!(!setup.dir.path().join("worktrees").exists());
+}
+
+#[tokio::test]
+async fn a_project_that_cannot_be_checked_is_known_before_tokens_are_spent() {
+    let mut setup = trusted().await;
+    let task = setup.task().await;
+    setup.project.settings.verify.lint = Some("no-such-program-here".into());
+    let (id, settings) = (&setup.project.id, &setup.project.settings);
+    setup
+        .store
+        .update_project_settings(id, settings)
+        .await
+        .unwrap();
+    let runner = FakeRunner::default();
+    let error = run(&setup, &runner, &task).await.unwrap_err();
+    assert!(matches!(&error, TaskError::Checks(_)), "{error}");
+    assert!(error.to_string().contains("not installed"), "{error}");
+    assert!(runner.specs().is_empty());
+    assert_eq!(now(&setup, &task).await.status, TaskStatus::Ready);
+}
+
+#[tokio::test]
+async fn a_task_waits_for_what_it_needs_and_gets_its_summary() {
+    let setup = trusted().await;
+    let first = setup.task().await;
+    let new = NewTask {
+        project_id: setup.project.id.clone(),
+        title: "Use the rate".into(),
+        scope_paths: vec!["src/**".into()],
+        acceptance_criteria: vec!["It is used".into()],
+        depends_on: vec![first.id.clone()],
+        ..Default::default()
+    };
+    let second = setup.store.create_task(&new).await.unwrap();
+    let error = run(&setup, &FakeRunner::default(), &second)
+        .await
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("waits for another task"),
+        "{error}"
+    );
+
+    let runner = FakeRunner::new([names_the_rate(), review(true, "Yes.")]);
+    run(&setup, &runner, &first).await.unwrap();
+    let again = run(&setup, &runner, &first).await.unwrap_err();
+    assert!(again.to_string().contains("it is done"), "{again}");
+
+    let uses = works(|p| {
+        // The first task's work is there.
+        assert!(std::fs::read_to_string(p.join("invoice.txt")).is_ok_and(|t| t.contains("rate")));
+        write(p, "src/use.txt", "rate\n");
+    });
+    let runner = FakeRunner::new([uses, review(true, "Yes.")]);
+    let done = run(&setup, &runner, &second).await.unwrap();
+    assert_eq!(done.status, TaskStatus::Done);
+    assert!(runner.specs()[0]
+        .prompt
+        .contains("Done before, Add a rate:\nAdded the rate."));
+    assert_eq!(commits(&setup), 3);
+}
+
+/// Puts a commit on the plan's branch, as another task would.
+fn commit_beside(root: &Path, file: &str, text: &str) {
+    let place = root.with_file_name("beside");
+    let path = place.to_string_lossy();
+    git(
+        root,
+        &["worktree", "add", "--quiet", "--detach", &path, BRANCH],
+    );
+    write(&place, file, text);
+    git(&place, &["add", "."]);
+    git(&place, &["commit", "--quiet", "-m", "Other"]);
+    git(
+        &place,
+        &["update-ref", &format!("refs/heads/{BRANCH}"), "HEAD"],
+    );
+    git(root, &["worktree", "remove", "--force", &path]);
+}
+
+#[tokio::test]
+async fn two_tasks_that_changed_the_same_lines_need_a_person() {
+    let setup = trusted().await;
+    let task = setup.task().await;
+    let root = setup.root().to_owned();
+    let meanwhile =
+        review(true, "Yes.").on_start(move |_| commit_beside(&root, "invoice.txt", "sum\n"));
+    let runner = FakeRunner::new([names_the_rate(), meanwhile]);
+    let ended = run(&setup, &runner, &task).await.unwrap();
+    assert_eq!(ended.status, TaskStatus::NeedsHuman);
+    let reason = ended.status_reason.unwrap();
+    assert!(reason.contains("same lines of invoice.txt"), "{reason}");
+    let text = git(setup.root(), &["show", &format!("{BRANCH}:invoice.txt")]);
+    assert_eq!(text, "sum", "the other task's work stays");
+}
+
+#[tokio::test]
+async fn work_is_checked_again_when_the_branch_moved_on() {
+    let setup = trusted().await;
+    let task = setup.task().await;
+    // Another task ends while this one is reviewed.
+    let root = setup.root().to_owned();
+    let meanwhile =
+        review(true, "Yes.").on_start(move |_| commit_beside(&root, "other.txt", "other\n"));
+    let runner = FakeRunner::new([names_the_rate(), meanwhile, review(true, "Still.")]);
+    let done = run(&setup, &runner, &task).await.unwrap();
+    assert_eq!(done.status, TaskStatus::Done);
+    assert_eq!(runner.specs().len(), 3, "reviewed twice");
+    let files = git(setup.root(), &["ls-tree", "--name-only", BRANCH]);
+    assert!(files.contains("other.txt"));
+    let text = git(setup.root(), &["show", &format!("{BRANCH}:invoice.txt")]);
+    assert_eq!(text, "total, rate");
+    // The review saw only this task's change.
+    assert!(!runner.specs()[2].prompt.contains("other.txt"));
+}
+
+#[tokio::test]
+async fn what_a_check_leaves_behind_is_not_held_against_the_task() {
+    let mut setup = trusted().await;
+    let task = setup.task().await;
+    setup.project.settings.verify.lint = Some("echo x > lint-report.xml".into());
+    let (id, settings) = (&setup.project.id, &setup.project.settings);
+    setup
+        .store
+        .update_project_settings(id, settings)
+        .await
+        .unwrap();
+    let runner = FakeRunner::new([
+        works(|p| write(p, "invoice.txt", "total!\n")),
+        review(false, "No rate."),
+        names_the_rate(),
+        review(true, "Yes."),
+    ]);
+    let done = run(&setup, &runner, &task).await.unwrap();
+    assert_eq!(done.status, TaskStatus::Done);
+    let runs = setup.store.list_task_runs(&task.id).await.unwrap();
+    let reports = runs.iter().filter_map(|r| r.report.as_ref());
+    for check in reports.flat_map(|r| &r.checks) {
+        if check.kind == CheckKind::Scope {
+            assert_eq!(check.status, CheckStatus::Passed, "{check:?}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_task_can_be_stopped_in_each_part() {
+    let mut setup = trusted().await;
+    let task = setup.task().await;
+
+    // While Claude Code works.
+    let slow = names_the_rate().with_delay(Duration::from_secs(60));
+    let runner = FakeRunner::new([slow]);
+    let error = run_with(&setup, &runner, &task, &Stop::never(), |event| {
+        if let TaskEvent::Run(PlanningEvent::Started { canceller }) = event {
+            canceller.cancel(CancelReason::User);
+        }
+    })
+    .await
+    .unwrap_err();
+    assert!(matches!(error, TaskError::Run(_)), "{error}");
+    assert_eq!(now(&setup, &task).await.status, TaskStatus::Ready);
+
+    // While the project's commands run: before the work, and after it.
+    setup.project.settings.verify.lint =
+        Some("grep -q rate invoice.txt || test -e ../../../fast || sleep 60".into());
+    setup.project.settings.verify.build = Some("! grep -q rate invoice.txt || sleep 60".into());
+    let (id, settings) = (&setup.project.id, &setup.project.settings);
+    setup
+        .store
+        .update_project_settings(id, settings)
+        .await
+        .unwrap();
+    for wanted in [TaskStep::Preparing, TaskStep::Checking] {
+        let (signal, stop) = tokio::sync::watch::channel(false);
+        let runner = FakeRunner::new([names_the_rate()]);
+        let started = std::time::Instant::now();
+        let error = run_with(&setup, &runner, &task, &Stop::new(stop), move |event| {
+            if matches!(event, TaskEvent::Step(step, _) if step == wanted) {
+                let signal = signal.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(300)).await;
+                    signal.send_replace(true);
+                });
+            }
+        })
+        .await
+        .unwrap_err();
+        assert!(error.to_string().contains("stopped"), "{error}");
+        assert!(started.elapsed() < Duration::from_secs(15));
+        let task = now(&setup, &task).await;
+        assert_eq!((task.status, task.attempts), (TaskStatus::Ready, 0));
+        write(setup.dir.path(), "fast", "");
+    }
+    assert_eq!(commits(&setup), 1);
+}
+
+#[tokio::test]
+async fn a_project_that_is_no_repository_is_refused_with_the_reason() {
+    let setup = trusted().await;
+    let task = setup.task().await;
+    std::fs::remove_dir_all(setup.root().join(".git")).unwrap();
+    let error = run(&setup, &FakeRunner::default(), &task)
+        .await
+        .unwrap_err();
+    assert!(matches!(error, TaskError::Git(_)), "{error}");
+    let task = now(&setup, &task).await;
+    assert_eq!(task.status, TaskStatus::Ready);
+    assert_eq!(task.status_reason, Some(error.to_string()));
+}

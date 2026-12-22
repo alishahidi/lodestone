@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use lodestone_domain::plan::{PlannedTask, Roadmap};
-use lodestone_domain::{Milestone, PlanDraft};
+use lodestone_domain::{keys, Milestone, PlanDraft};
 use serde_json::json;
 use sqlx::SqliteConnection;
 
@@ -25,7 +25,14 @@ impl Store {
         let mut tx = self.begin_write().await?;
         require_current(&mut tx, project_id, roadmap_version).await?;
         let now = now_ms();
-        let milestones = insert_plan(&mut tx, project_id, roadmap, now).await?;
+        let request = sqlx::query_scalar!(
+            "SELECT request FROM plan_drafts WHERE project_id = ?",
+            project_id
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        let branch = keys::branch_for(&request, &new_id());
+        let milestones = insert_plan(&mut tx, project_id, roadmap, &branch, now).await?;
         sqlx::query!(
             "UPDATE documents SET approved = 1
              WHERE project_id = ? AND kind IN ('rules', 'prd', 'architecture', 'roadmap')",
@@ -55,7 +62,7 @@ impl Store {
     pub async fn approved_milestones(&self, project_id: &str) -> StoreResult<Vec<Milestone>> {
         let rows = sqlx::query_as!(
             MilestoneRow,
-            r#"SELECT m.id, m.project_id, m.title, m.goal, m."order", m.status, m.created_at, m.updated_at
+            r#"SELECT m.id, m.project_id, m.title, m.goal, m."order", m.branch, m.status, m.created_at, m.updated_at
                FROM milestones m
                JOIN plan_drafts d ON d.project_id = m.project_id AND d.approved_at = m.created_at
                WHERE m.project_id = ? ORDER BY m."order", m.id"#,
@@ -121,6 +128,7 @@ async fn insert_plan(
     conn: &mut SqliteConnection,
     project_id: &str,
     roadmap: &Roadmap,
+    branch: &str,
     now: i64,
 ) -> StoreResult<usize> {
     let first = sqlx::query_scalar!(
@@ -136,6 +144,7 @@ async fn insert_plan(
             title: planned.title.clone(),
             goal: planned.goal.clone(),
             order,
+            branch: Some(branch.into()),
             ..Default::default()
         };
         let milestone_id = insert_milestone(conn, &milestone, now).await?;
@@ -279,6 +288,10 @@ mod tests {
         assert_eq!(titles, ["Rates", "Reports"]);
         assert_eq!(milestones[0].goal, "Rates is there.");
         let tasks = store.list_tasks(&p.id).await.unwrap();
+        // One branch for the whole plan.
+        let branch = store.branch_for_task(&tasks[0]).await.unwrap();
+        assert!(branch.starts_with("lodestone/many-currencies-"), "{branch}");
+        assert!(milestones.iter().all(|m| m.branch == branch));
         let keys: Vec<_> = tasks.iter().map(|t| t.key.as_str()).collect();
         assert_eq!(keys, ["GYM-1", "GYM-2", "GYM-3"]);
         assert_eq!(tasks[0].milestone_id.as_ref(), Some(&milestones[0].id));

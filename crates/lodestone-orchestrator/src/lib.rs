@@ -2,5 +2,7 @@
 
 pub mod commands;
 pub mod detect;
+pub mod run;
 pub mod scope;
+pub mod stop;
 pub mod verify;

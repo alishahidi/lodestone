@@ -32,6 +32,7 @@ struct ProjectRow {
     key_prefix: String,
     status: String,
     settings: String,
+    trusted_at: Option<i64>,
     created_at: i64,
     updated_at: i64,
 }
@@ -49,6 +50,7 @@ impl TryFrom<ProjectRow> for Project {
             key_prefix: r.key_prefix,
             status: parse(&r.status)?,
             settings: from_json("projects.settings", &r.settings)?,
+            trusted_at: r.trusted_at,
             created_at: r.created_at,
             updated_at: r.updated_at,
         })
@@ -156,7 +158,7 @@ impl Store {
     pub async fn get_project(&self, id: &str) -> StoreResult<Project> {
         let row = sqlx::query_as!(
             ProjectRow,
-            "SELECT id, workspace_id, name, root_path, stack_hint, key_prefix, status, settings, created_at, updated_at
+            "SELECT id, workspace_id, name, root_path, stack_hint, key_prefix, status, settings, trusted_at, created_at, updated_at
              FROM projects WHERE id = ?",
             id
         )
@@ -170,7 +172,7 @@ impl Store {
     pub async fn list_projects(&self, workspace_id: &str) -> StoreResult<Vec<Project>> {
         let rows = sqlx::query_as!(
             ProjectRow,
-            "SELECT id, workspace_id, name, root_path, stack_hint, key_prefix, status, settings, created_at, updated_at
+            "SELECT id, workspace_id, name, root_path, stack_hint, key_prefix, status, settings, trusted_at, created_at, updated_at
              FROM projects WHERE workspace_id = ? ORDER BY updated_at DESC, id",
             workspace_id
         )
@@ -187,7 +189,7 @@ impl Store {
         let status = status.as_str();
         let rows = sqlx::query_as!(
             ProjectRow,
-            "SELECT id, workspace_id, name, root_path, stack_hint, key_prefix, status, settings, created_at, updated_at
+            "SELECT id, workspace_id, name, root_path, stack_hint, key_prefix, status, settings, trusted_at, created_at, updated_at
              FROM projects WHERE status = ? ORDER BY updated_at DESC, id",
             status
         )
@@ -259,6 +261,31 @@ impl Store {
         if done.rows_affected() == 0 {
             return Err(StoreError::not_found("project", id));
         }
+        self.get_project(id).await
+    }
+
+    /// Keeps that the user allowed the project's own commands to run. The first time counts.
+    pub async fn trust_project(&self, id: &str) -> StoreResult<Project> {
+        let project = self.get_project(id).await?;
+        if project.trusted_at.is_some() {
+            return Ok(project);
+        }
+        let now = now_ms();
+        let mut tx = self.begin_write().await?;
+        sqlx::query!("UPDATE projects SET trusted_at = ? WHERE id = ?", now, id)
+            .execute(&mut *tx)
+            .await?;
+        insert_event(
+            &mut tx,
+            &NewEvent::new(
+                event_kinds::PROJECT_CHANGED,
+                Some(id),
+                None,
+                json!({ "action": "trusted", "name": project.name }),
+            ),
+        )
+        .await?;
+        tx.commit().await?;
         self.get_project(id).await
     }
 
@@ -417,6 +444,20 @@ pub(crate) mod tests {
             .unwrap();
         assert_eq!(p3.name, "Gym 2");
         assert_eq!(store.list_projects(&p.workspace_id).await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn trust_is_given_once_and_never_at_the_start() {
+        let (store, _dir) = temp_store().await;
+        let p = seed_project(&store).await;
+        assert_eq!(p.trusted_at, None);
+        let first = store.trust_project(&p.id).await.unwrap().trusted_at;
+        assert!(first.is_some());
+        let again = store.trust_project(&p.id).await.unwrap().trusted_at;
+        assert_eq!(again, first);
+        let events = store.list_project_events(&p.id, 10).await.unwrap();
+        let trusted = events.iter().filter(|e| e.payload["action"] == "trusted");
+        assert_eq!(trusted.count(), 1);
     }
 
     #[tokio::test]

@@ -42,8 +42,7 @@ function activityText(activity: Activity): string {
 }
 
 /** "1 min 20 s, reading invoice.py". Not in a live region: it changes every second. */
-function Elapsed({ projectId }: { projectId: string }) {
-  const run = usePlanning((s) => s.runs[projectId]);
+export function Elapsed({ run }: { run: { startedAt: number; activity?: Activity | null } | undefined }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -52,7 +51,8 @@ function Elapsed({ projectId }: { projectId: string }) {
   if (!run) return null;
   return (
     <span className="pl-5 text-fg2 [overflow-wrap:anywhere]">
-      {formatDuration(now - run.startedAt)}, {activityText(run.activity)}
+      {formatDuration(now - run.startedAt)}
+      {run.activity && `, ${activityText(run.activity)}`}
     </span>
   );
 }
@@ -68,6 +68,7 @@ export function useProgressText(projectId: string, step: PlanningStep): string {
 /** What Claude Code is doing, and the way to stop it. Mounted only during a run, so "Stopping" is forgotten after it. */
 export function Progress({ projectId, step }: { projectId: string; step: PlanningStep }) {
   const cancel = useCancelPlanning(projectId);
+  const run = usePlanning((s) => s.runs[projectId]);
   const stopping = cancel.isPending || cancel.isSuccess;
   return (
     <>
@@ -75,7 +76,7 @@ export function Progress({ projectId, step }: { projectId: string; step: Plannin
         <StatusLabel status="in_progress" className="whitespace-normal">
           {useProgressText(projectId, step)}
         </StatusLabel>
-        <Elapsed projectId={projectId} />
+        <Elapsed run={run} />
       </div>
       <Button className="ml-auto" disabled={stopping} onClick={() => cancel.mutate()}>
         {stopping ? "Stopping" : "Cancel"}
@@ -88,7 +89,9 @@ export function Progress({ projectId, step }: { projectId: string; step: Plannin
 export function useFocusAfterRun(running: boolean, stays: RefObject<HTMLElement | null>) {
   const before = useRef(running);
   useEffect(() => {
-    if (before.current !== running && document.activeElement === document.body) stays.current?.focus();
+    const now = document.activeElement;
+    // The start of the screen is where a dialog leaves it, when the button that opened it is gone.
+    if (before.current !== running && (now === document.body || now?.id === "main")) stays.current?.focus();
     before.current = running;
   }, [running, stays]);
 }

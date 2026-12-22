@@ -32,7 +32,7 @@ pub use backup::{backup_daily, BACKUPS_KEPT};
 pub use documents::{DocumentVersion, NewDocument};
 pub use error::{StoreError, StoreResult};
 pub use events::{event_kinds, NewEvent};
-pub use milestones::NewMilestone;
+pub use milestones::{NewMilestone, TASKS_BRANCH};
 pub use projects::{NewProject, ProjectStats};
 pub use runs::NewRun;
 pub use skills::NewSkill;
@@ -154,6 +154,34 @@ pub fn now_ms() -> i64 {
 #[cfg(test)]
 mod migration_tests {
     use super::*;
+
+    /// Plans that were approved before Lodestone could work on them.
+    #[tokio::test]
+    async fn an_older_plan_gets_a_branch_of_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(DB_FILE_NAME);
+        let old = Store::connect(&path).await.unwrap();
+        let before = Migrator {
+            migrations: MIGRATIONS.iter().take(6).cloned().collect(),
+            ..Migrator::DEFAULT
+        };
+        before.run(&old.pool).await.unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO workspaces (id, name, created_at, updated_at) VALUES ('w', 'Acme', 1, 1);
+             INSERT INTO projects (id, workspace_id, name, root_path, created_at, updated_at)
+                VALUES ('p', 'w', 'billing-api', '/a', 1, 1);
+             INSERT INTO milestones (id, project_id, title, created_at, updated_at)
+                VALUES ('m', 'p', 'Rates', 123, 123);",
+        )
+        .execute(&old.pool)
+        .await
+        .unwrap();
+        old.close().await;
+        let store = Store::open(&path).await.unwrap();
+        let milestone = store.get_milestone("m").await.unwrap();
+        assert_eq!(milestone.branch, "lodestone/plan-123");
+        assert_eq!(store.get_project("p").await.unwrap().trusted_at, None);
+    }
 
     /// What a user of the first version has: projects and tasks without keys.
     #[tokio::test]

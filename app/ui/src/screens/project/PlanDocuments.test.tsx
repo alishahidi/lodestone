@@ -110,6 +110,7 @@ const milestones: ApprovedMilestone[] = [
       title: "Rates",
       goal: "Rates are known.",
       order: 0,
+      branch: "lodestone/rates-7k2q",
       status: "todo",
       created_at: 50,
       updated_at: 50,
@@ -260,7 +261,7 @@ describe("The written plan", () => {
     expect(await screen.findByRole("heading", { name: "Your tasks are saved" })).toHaveFocus();
     const first = await screen.findByRole("region", { name: "Milestone 1: Rates" });
     const tasks = within(first).getAllByRole("listitem");
-    expect(tasks.map((t) => t.textContent)).toEqual(["BIL-49Read rates.csvready", "BIL-50Keep ratestodo"]);
+    expect(tasks.map((t) => t.textContent)).toEqual(["BIL-49Read rates.csvreadyRun", "BIL-50Keep ratestodoRun"]);
 
     // The documents can still be read, but there is nothing left to approve.
     await userEvent.click(screen.getByRole("button", { name: "Read the documents" }));

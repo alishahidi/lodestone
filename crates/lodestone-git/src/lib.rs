@@ -110,6 +110,10 @@ pub trait Vcs: Send + Sync {
         tree: &Worktree,
     ) -> impl Future<Output = Result<Vec<Change>, GitError>> + Send;
 
+    /// Brings the files back to what was collected last, or to the base before that. Takes away what
+    /// the project's checks left behind, but not the packages they installed.
+    fn restore(&self, tree: &Worktree) -> impl Future<Output = Result<(), GitError>> + Send;
+
     /// The collected changes as a patch.
     fn diff(&self, tree: &Worktree) -> impl Future<Output = Result<String, GitError>> + Send;
 

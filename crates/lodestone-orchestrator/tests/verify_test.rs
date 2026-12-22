@@ -6,6 +6,7 @@ mod common;
 use common::{ends_with, git, review, write, Setup, LIMIT};
 use lodestone_domain::verify::{CheckKind, CheckStatus, Report};
 use lodestone_git::{Git, Vcs, Worktree};
+use lodestone_orchestrator::stop::Stop;
 use lodestone_orchestrator::verify::{verify, Before, Work};
 use lodestone_planner::run::PlanningError;
 use lodestone_runner::fake::FakeRunner;
@@ -37,7 +38,15 @@ async fn verified(
         changes: &changes,
         patch: &patch,
     };
-    verify(&setup.planner(runner), work, &before, LIMIT, |_| {}).await
+    verify(
+        &setup.planner(runner),
+        work,
+        &before,
+        LIMIT,
+        &Stop::never(),
+        |_| {},
+    )
+    .await
 }
 
 fn statuses(report: &Report) -> Vec<(CheckKind, CheckStatus)> {

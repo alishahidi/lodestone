@@ -337,3 +337,23 @@ async fn a_project_that_cannot_be_worked_on_is_refused_with_the_reason() {
     let nobody = open(repo.root.clone()).await;
     assert!(matches!(nobody, GitError::NoIdentity), "{nobody}");
 }
+
+#[tokio::test]
+async fn what_the_checks_left_is_taken_away_and_the_work_stays() {
+    let repo = Repo::new();
+    let tree = repo.worktree("BIL-1").await;
+    write(&tree.path, "invoice.txt", "the work\n");
+    write(&tree.path, "new.txt", "new\n");
+    Git.collect(&tree).await.unwrap();
+    write(&tree.path, "invoice.txt", "formatted by a check\n");
+    write(&tree.path, "report/out.xml", "x");
+    write(&tree.path, "node_modules/left-pad/index.js", "x");
+    std::fs::remove_file(tree.path.join("new.txt")).unwrap();
+
+    Git.restore(&tree).await.unwrap();
+    let text = |file: &str| std::fs::read_to_string(tree.path.join(file)).unwrap();
+    assert_eq!(text("invoice.txt"), "the work\n");
+    assert_eq!(text("new.txt"), "new\n");
+    assert!(!tree.path.join("report").exists());
+    assert!(tree.path.join("node_modules/left-pad/index.js").exists());
+}

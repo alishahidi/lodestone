@@ -33,6 +33,6 @@ export function Plan({ project }: { project: Project }) {
   const view = currentView(draft.data, chosen);
   if (draft.data && view === "questions") return <QuestionsStep draft={draft.data} />;
   if (draft.data && view === "documents") return <DocumentsStep draft={draft.data} />;
-  if (draft.data && view === "approved") return <ApprovedStep draft={draft.data} />;
+  if (draft.data && view === "approved") return <ApprovedStep project={project} draft={draft.data} />;
   return <RequestStep project={project} draft={draft.data} />;
 }

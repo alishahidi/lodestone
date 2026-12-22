@@ -287,3 +287,25 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
   criterion. A review that could not be made is an error, never a verdict.
 - A lock file may change with its cause: `Cargo.lock` with a `Cargo.toml` of the task.
 - `node_modules` and `__pycache__` are never committed, also when the project forgot to ignore them.
+
+## D32. The task loop (phase 6-3)
+- **One plan, one branch.** Its name is made at approval from the request and the end of an id
+  (`lodestone/many-currencies-7k2q`) and is kept with the milestones. Tasks without a plan use `lodestone/tasks`.
+- **What is no fault of the task does not count as an attempt:** not signed in, no connection, a missing tool, a problem
+  with git, or "Stop". The task is ready again, with the reason. Running out of turns, a loop, and a refusal by the
+  verifier count.
+- **An attempt is a new session in the same folder,** with the first prompt, the work so far and every problem. A long
+  session would carry its wrong turns along.
+- **No change at all is not tried again.** The prompt asks Claude Code to change nothing when the task cannot be done
+  inside its paths, and to say what is missing. The person reads that.
+- **The summary is the end of the session,** not another run: it costs nothing more, and the session knows best what the
+  next tasks must know. It becomes the text of the commit.
+- When the plan's branch moved on, the two together are verified again, at most 5 times. A conflict needs a person.
+- What the project's checks leave behind is taken away before the first attempt and after each check.
+- **Trust is asked once per project,** before anything of it runs, and the question shows its commands, whether it has
+  Claude Code settings, and which prompts it replaces. The backend refuses without it, not only the screen.
+- **The session's limits are a guard against accidents, not a wall.** Its editing tools reach only the task's folder,
+  and `git push`, `commit` and changes of branches are refused. A push to another computer also fails from a script. But
+  with `Bash` it can do what the user can. That is why trust is asked.
+- The verifier's report is kept with the run (`runs.report`), one for each attempt, for the task drawer (6-8).
+- Until the scheduler (6-4), the user starts each task, one at a time for a project.

@@ -116,6 +116,7 @@ pub(crate) mod tests {
             title: id.into(),
             goal: String::new(),
             order,
+            branch: "lodestone/tasks".into(),
             status: MilestoneStatus::Todo,
             created_at: 0,
             updated_at: 0,

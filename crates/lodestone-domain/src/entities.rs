@@ -11,6 +11,7 @@ use crate::enums::{
 };
 use crate::plan::{Question, SizeAnswer};
 use crate::settings::ProjectSettings;
+use crate::verify::Report;
 
 /// A ULID string identifying an entity.
 pub type Id = String;
@@ -56,6 +57,8 @@ pub struct Project {
     pub status: ProjectStatus,
     /// Settings (models, budgets, permissions, retries).
     pub settings: ProjectSettings,
+    /// When the user allowed the project's own commands to run. Nothing of it runs before that.
+    pub trusted_at: Option<Timestamp>,
     /// Creation time.
     pub created_at: Timestamp,
     /// Last update time.
@@ -98,6 +101,8 @@ pub struct Milestone {
     pub goal: String,
     /// Position among the project's milestones.
     pub order: i64,
+    /// The git branch that collects its plan's commits.
+    pub branch: String,
     /// Status.
     pub status: MilestoneStatus,
     /// Creation time.
@@ -220,6 +225,8 @@ pub struct Run {
     pub log_path: Option<String>,
     /// Error message, if it failed.
     pub error: Option<String>,
+    /// What the verifier found about its work, for a run that did a task.
+    pub report: Option<Report>,
     /// Creation time.
     pub created_at: Timestamp,
     /// Last update time.

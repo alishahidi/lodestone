@@ -136,5 +136,8 @@ Screens of phase 5:
   - The button says "Approve the plan". It is off while a document has unsaved changes.
 - **Plan started:** says "Your tasks are saved" and lists every milestone. "Work has started", "Watch live" and "Open
   roadmap" come with their screens. "Read the documents" and "Plan another request" are ours.
+  - Ours too, until the scheduler and the board (6-4, 6-7): a task that can start has "Run", a running one shows its step,
+    the time and "Stop", and a finished one its commit, or why it needs a person and "Try again".
+- **Trust:** the design has no question about trust. Ours is a dialog before a project's first task.
 - **Overview:** "Attach" stays disabled: a request is text only so far. While a request is being planned, the line under
   the box says that a new one replaces it.

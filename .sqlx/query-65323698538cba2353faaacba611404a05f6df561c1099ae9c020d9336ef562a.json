@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id, project_id, task_id, kind, model, session_id, started_at, ended_at, exit_status,\n                input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd,\n                log_path, error, created_at, updated_at\n             FROM runs WHERE exit_status = 'running'",
+  "query": "SELECT id, project_id, task_id, kind, model, session_id, started_at, ended_at, exit_status,\n                input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd,\n                log_path, error, report, created_at, updated_at\n             FROM runs WHERE task_id = ? ORDER BY started_at DESC, id DESC",
   "describe": {
     "columns": [
       {
@@ -84,18 +84,23 @@
         "type_info": "Text"
       },
       {
-        "name": "created_at",
+        "name": "report",
         "ordinal": 16,
+        "type_info": "Text"
+      },
+      {
+        "name": "created_at",
+        "ordinal": 17,
         "type_info": "Integer"
       },
       {
         "name": "updated_at",
-        "ordinal": 17,
+        "ordinal": 18,
         "type_info": "Integer"
       }
     ],
     "parameters": {
-      "Right": 0
+      "Right": 1
     },
     "nullable": [
       false,
@@ -114,9 +119,10 @@
       false,
       true,
       true,
+      true,
       false,
       false
     ]
   },
-  "hash": "082dd59ac6c6568b4f99e55e24f446c05a74de6bab7f286d025d6b2bbbad6d02"
+  "hash": "65323698538cba2353faaacba611404a05f6df561c1099ae9c020d9336ef562a"
 }

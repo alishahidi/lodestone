@@ -7,7 +7,7 @@ mod common;
 use std::path::Path;
 
 use lodestone_app_lib::commands::{
-    approval, documents, health, plan, project, settings, workspace,
+    approval, documents, health, plan, project, settings, task, workspace,
 };
 use lodestone_app_lib::error::AppError;
 use lodestone_app_lib::state::AppState;
@@ -679,7 +679,218 @@ async fn a_plan_that_is_not_what_the_user_saw_is_not_approved() {
     assert!(t.state().store.list_tasks(&p.id).await.unwrap().is_empty());
 }
 
-/// Spends tokens: `cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude`.
+fn git(folder: &Path, args: &[&str]) -> String {
+    let output = std::process::Command::new("git")
+        .args(args)
+        .current_dir(folder)
+        .output()
+        .expect("git runs");
+    assert!(output.status.success(), "git {args:?}: {output:?}");
+    String::from_utf8_lossy(&output.stdout)
+        .trim_end()
+        .to_owned()
+}
+
+/// A repository with a small tested Python program, and one task for it.
+async fn a_task(t: &TestApp) -> (Project, lodestone_domain::Task) {
+    let ws = t.workspace("Acme").await;
+    let folder = t.folder("billing-api");
+    let files = [
+        (
+            "invoice.py",
+            "def total(lines):\n    \"\"\"The sum of an invoice, in cents.\"\"\"\n    return sum(l[\"cents\"] * l[\"count\"] for l in lines)\n",
+        ),
+        (
+            "test_invoice.py",
+            "from invoice import total\n\n\ndef test_total():\n    assert total([{\"cents\": 250, \"count\": 2}]) == 500\n",
+        ),
+        ("README.md", "# billing-api\n\nAdds up invoices. All amounts are whole cents.\n"),
+    ];
+    for (file, text) in files {
+        std::fs::write(folder.join(file), text).expect("the test can be set up");
+    }
+    git(&folder, &["init", "--quiet", "--initial-branch=main"]);
+    git(&folder, &["config", "user.name", "Acme Developer"]);
+    git(&folder, &["config", "user.email", "dev@acme.example"]);
+    git(&folder, &["add", "."]);
+    git(&folder, &["commit", "--quiet", "-m", "Add up invoices"]);
+    let p = t
+        .add(&ws, "", &folder)
+        .await
+        .expect("the test can be set up");
+    let new = lodestone_store::NewTask {
+        project_id: p.id.clone(),
+        title: "Add a discount to the total".into(),
+        description:
+            "Some customers get a discount in whole percent. `total` takes it as an optional \
+                      argument `discount`. Fractions of a cent are rounded half up."
+                .into(),
+        size: Some(lodestone_domain::TaskSize::Xs),
+        scope_paths: vec!["invoice.py".into(), "test_invoice.py".into()],
+        context_files: vec!["invoice.py".into(), "test_invoice.py".into()],
+        acceptance_criteria: vec![
+            "Without a discount, the total is the same as before.".into(),
+            "A discount of 10 percent on 505 cents gives 455 cents (454.5, rounded half up)."
+                .into(),
+            "A discount below 0 or above 100 raises a ValueError.".into(),
+            "Tests cover the three criteria above.".into(),
+        ],
+        ..Default::default()
+    };
+    let made = t.state().store.create_task(&new).await;
+    (p, made.expect("the test can be set up"))
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_task_runs_after_the_user_trusts_the_project() {
+    let t = TestApp::new().await;
+    let (p, made) = a_task(&t).await;
+    // The reviewer is the run with a schema.
+    use_claude(
+        &t,
+        r#"cat > /dev/null
+criterion() { echo "{\"number\":$1,\"met\":true,\"reason\":\"See test_invoice.py.\"}"; }
+end='"is_error":false,"session_id":"s","total_cost_usd":0.01,"usage":{"input_tokens":10,"output_tokens":5}'
+case "$*" in
+  *--json-schema*) echo "{\"type\":\"result\",\"subtype\":\"success\",$end,\"structured_output\":{\"criteria\":[$(criterion 1),$(criterion 2),$(criterion 3),$(criterion 4)]}}" ;;
+  *) echo '# changed' >> invoice.py; echo "{\"type\":\"result\",\"subtype\":\"success\",$end,\"result\":\"Added a discount.\"}" ;;
+esac"#,
+    )
+    .await;
+    // Its own test command, so that this needs no Python.
+    let mut settings = p.settings.clone();
+    settings.verify.test = Some("grep -q changed invoice.py || true".into());
+    project::project_update_settings(t.state(), p.id.clone(), settings)
+        .await
+        .unwrap();
+
+    let info = task::project_trust_info(t.state(), p.id.clone())
+        .await
+        .unwrap();
+    assert_eq!(info.commands, ["grep -q changed invoice.py || true"]);
+    assert!(!info.claude_settings && info.prompts.is_empty());
+    let refused = task::run_task(&t.state(), &made.id, |_| {})
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, "not_trusted");
+
+    let trusted = task::project_trust(t.state(), p.id.clone()).await.unwrap();
+    assert!(trusted.trusted_at.is_some());
+    let mut heard = Vec::new();
+    let done = task::run_task(&t.state(), &made.id, |p| heard.push(p)).await;
+    let done = done.unwrap();
+    assert_eq!(done.status, lodestone_domain::TaskStatus::Done, "{done:?}");
+    let folder = Path::new(&p.root_path);
+    let text = git(folder, &["show", "lodestone/tasks:invoice.py"]);
+    assert!(text.ends_with("# changed"));
+    assert_eq!(heard[0].activity, None);
+    assert!(heard.iter().any(|p| p.activity == Some(Activity::Thinking)));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn one_task_of_a_project_runs_at_a_time_and_can_be_stopped() {
+    let t = TestApp::new().await;
+    let (p, made) = a_task(&t).await;
+    use_claude(&t, "sleep 60").await;
+    let mut settings = p.settings.clone();
+    settings.verify.test = Some(String::new());
+    project::project_update_settings(t.state(), p.id.clone(), settings)
+        .await
+        .unwrap();
+    task::project_trust(t.state(), p.id.clone()).await.unwrap();
+
+    let (tell, mut started) = tokio::sync::mpsc::unbounded_channel();
+    let state = t.state();
+    let run = task::run_task(&state, &made.id, move |p| {
+        if p.activity.is_some() {
+            let _ = tell.send(());
+        }
+    });
+    let meanwhile = async {
+        started.recv().await;
+        let second = task::run_task(&state, &made.id, |_| {}).await;
+        assert_eq!(second.unwrap_err().code, "busy");
+        task::task_stop(t.state(), p.id.clone()).await.unwrap();
+    };
+    let (ended, ()) = tokio::join!(run, meanwhile);
+    assert_eq!(ended.unwrap_err().code, "cancelled");
+    let task = state.store.get_task(&made.id).await.unwrap();
+    assert_eq!(task.status, lodestone_domain::TaskStatus::Ready);
+}
+
+#[tokio::test]
+async fn what_a_project_brings_along_is_named_before_it_is_trusted() {
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let folder = t.folder("billing-api");
+    for (file, text) in [
+        (".claude/settings.json", "{}"),
+        (".lodestone/prompts/task.md", "{{task}}"),
+        ("go.mod", ""),
+    ] {
+        let path = folder.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let p = t.add(&ws, "", &folder).await.unwrap();
+    let info = task::project_trust_info(t.state(), p.id).await.unwrap();
+    assert!(info.claude_settings);
+    assert_eq!(info.prompts, [".lodestone/prompts/task.md"]);
+    assert_eq!(info.commands.len(), 3);
+}
+
+/// Spends tokens: `cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude_does`.
+#[tokio::test]
+#[ignore = "runs the real Claude Code"]
+async fn real_claude_does_a_task() {
+    let t = TestApp::new().await;
+    let (p, made) = a_task(&t).await;
+    println!(
+        "{:?}",
+        task::project_trust_info(t.state(), p.id.clone()).await
+    );
+    task::project_trust(t.state(), p.id.clone()).await.unwrap();
+    let ended = task::run_task(&t.state(), &made.id, |p| println!("{p:?}")).await;
+    let folder = Path::new(&p.root_path);
+    for run in t.state().store.list_task_runs(&made.id).await.unwrap() {
+        println!(
+            "Run: {} {} {:?} {:?}",
+            run.kind, run.exit_status, run.usage, run.error
+        );
+        for check in run.report.iter().flat_map(|r| &r.checks) {
+            println!(
+                "Check: {} {:?}: {}",
+                check.kind.label(),
+                check.status,
+                check.detail
+            );
+            println!("{}", check.output.as_deref().unwrap_or_default());
+        }
+    }
+    let ended = ended.unwrap();
+    println!(
+        "Task: {} {} after {} {:?}",
+        ended.key, ended.status, ended.attempts, ended.status_reason
+    );
+    println!(
+        "{}",
+        git(
+            folder,
+            &["log", "--stat", "--format=fuller", "lodestone/tasks"]
+        )
+    );
+    println!("{}", git(folder, &["diff", "main", "lodestone/tasks"]));
+    println!(
+        "Status: {:?}",
+        git(folder, &["status", "--short", "--branch"])
+    );
+    println!("Worktrees: {}", git(folder, &["worktree", "list"]));
+    assert_eq!(ended.status, lodestone_domain::TaskStatus::Done);
+}
+
+/// Spends tokens: `cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude_plans`.
 #[tokio::test]
 #[ignore = "runs the real Claude Code"]
 async fn real_claude_plans_a_large_request() {

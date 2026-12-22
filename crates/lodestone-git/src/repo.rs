@@ -18,6 +18,16 @@ const ADD: [&str; 5] = [
     ":(exclude,glob)**/__pycache__/**",
 ];
 
+/// Takes away new files, but not those that [`ADD`] leaves out or that are ignored.
+const CLEAN: [&str; 6] = [
+    "clean",
+    "--quiet",
+    "--force",
+    "-d",
+    "--exclude=node_modules",
+    "--exclude=__pycache__",
+];
+
 /// The user's own `git`.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Git;
@@ -77,6 +87,12 @@ impl Vcs for Git {
             .chunks_exact(2)
             .map(|pair| change(&pair[0], &pair[1]))
             .collect())
+    }
+
+    async fn restore(&self, tree: &Worktree) -> Result<(), GitError> {
+        git(&tree.path, &["checkout-index", "--all", "--force"]).await?;
+        git(&tree.path, &CLEAN).await?;
+        Ok(())
     }
 
     async fn diff(&self, tree: &Worktree) -> Result<String, GitError> {

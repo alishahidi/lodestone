@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use lodestone_domain::Usage;
+use lodestone_orchestrator::run::TaskStep;
 use lodestone_runner::{Activity, RunnerEvent};
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
@@ -42,6 +43,22 @@ pub struct PlanProgressEvent {
     pub attempt: u32,
     /// What it is doing now.
     pub activity: Activity,
+}
+
+/// How the work on a task goes. Sent when a part of it begins and when what is done changes.
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type, Event)]
+#[tauri_specta(event_name = "task:progress")]
+pub struct TaskProgressEvent {
+    /// Its project.
+    pub project_id: String,
+    /// The task.
+    pub task_id: String,
+    /// The attempt, counted from 1.
+    pub attempt: i64,
+    /// The part of the work.
+    pub step: TaskStep,
+    /// What Claude Code is doing now. `None` while the project's own commands run.
+    pub activity: Option<Activity>,
 }
 
 /// Forwards runner events to the UI in batches, at most one batch of output

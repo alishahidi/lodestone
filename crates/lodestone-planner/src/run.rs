@@ -210,6 +210,16 @@ impl<R: AgentRunner> Planner<R> {
         self.data_dir.join("runs").join(name)
     }
 
+    /// What runs Claude Code.
+    pub fn runner(&self) -> &R {
+        &self.runner
+    }
+
+    /// Lodestone's own folder.
+    pub fn data_dir(&self) -> &Path {
+        &self.data_dir
+    }
+
     /// The database the runs are recorded in.
     pub fn store(&self) -> &Store {
         &self.store

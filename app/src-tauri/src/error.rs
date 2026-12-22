@@ -4,6 +4,7 @@
 //! carries technical context for the "Show details" disclosure.
 
 use lodestone_domain::RunExitStatus;
+use lodestone_orchestrator::run::TaskError;
 use lodestone_planner::approve::ApprovalError;
 use lodestone_planner::documents::DocumentError;
 use lodestone_planner::files::FileError;
@@ -90,6 +91,24 @@ impl From<PlanningError> for AppError {
             .with_details(r.to_string()),
             PlanningError::Document(e) => e.into(),
             PlanningError::Store(e) => e.into(),
+        }
+    }
+}
+
+impl From<TaskError> for AppError {
+    fn from(e: TaskError) -> Self {
+        match e {
+            TaskError::NotTrusted => AppError::new("not_trusted", e.to_string()),
+            TaskError::NotReady(message) => AppError::new("invalid", message),
+            TaskError::Checks(ref why) => {
+                AppError::new("checks", "This project cannot be checked on this computer.")
+                    .with_details(why.clone())
+            }
+            TaskError::Git(e) => AppError::new("git", e.to_string()),
+            TaskError::Run(e) => e.into(),
+            TaskError::Template(e) => AppError::new("invalid", e.to_string()),
+            TaskError::Document(e) => e.into(),
+            TaskError::Store(e) => e.into(),
         }
     }
 }

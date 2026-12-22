@@ -60,6 +60,10 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::documents::plan_document_versions,
             commands::approval::plan_approve,
             commands::approval::plan_approved,
+            commands::task::project_trust_info,
+            commands::task::project_trust,
+            commands::task::task_run,
+            commands::task::task_stop,
             commands::settings::settings_get_app,
             commands::settings::settings_set_theme,
         ])
@@ -69,7 +73,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         .events(collect_events![
             events::RunOutputEvent,
             events::RunUsageEvent,
-            events::PlanProgressEvent
+            events::PlanProgressEvent,
+            events::TaskProgressEvent
         ])
         // Every i64 we send (token counts, millisecond timestamps) is far below 2^53.
         .dangerously_cast_bigints_to_number()

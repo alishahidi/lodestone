@@ -11,7 +11,9 @@
  * - `?mock=error`     reading projects and planning runs fail
  * - `?mock=retry`     the first answer of a planning run is wrong, so Claude Code is asked again
  * - `?mock=wait`      a planning run goes on until it is cancelled
+ * - `?mock=working`   the work on a task goes on until it is stopped
  * - `?mock=lost`      the same, without a connection
+ * - `?mock=human`     a task is refused twice, so it needs a person
  * - `?mock=clear`     nothing is unclear, so a request has no questions
  */
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
@@ -36,6 +38,8 @@ import type {
   Question,
   Roadmap,
   RunnerEvent,
+  Task,
+  TaskStep,
   Theme,
   Usage,
   Workspace,
@@ -94,6 +98,12 @@ interface Db {
   documents: Map<string, PlanDocumentVersion[]>;
   /** Projects with a planning run, and the way to stop each. */
   planning: Map<string, () => void>;
+  /** Projects with a task being worked on, and the way to stop each. */
+  working: Map<string, () => void>;
+  /** Whether the work on a task goes on until it is stopped. */
+  endless: boolean;
+  /** Whether the work on a task is refused. */
+  refused: boolean;
   /** How often Claude Code is asked in each planning run. */
   tries: number;
   /** What a planning run does until it is cancelled, when it never ends. */
@@ -201,6 +211,9 @@ function seed(mode: string | null): Db {
     approved: new Map(),
     documents: new Map(),
     planning: new Map(),
+    working: new Map(),
+    endless: mode === "working",
+    refused: mode === "human",
     tries: mode === "retry" ? 2 : 1,
     stuck: stuckAt[mode ?? ""],
     unclear: mode !== "clear",
@@ -581,7 +594,17 @@ function approvePlan(db: Db, projectId: string, version: number): PlanDraft {
   const first = row.tasks_total;
   const taskIds = new Map(roadmap.milestones.flatMap((m) => m.tasks).map((task) => [task.id, id("ta")]));
   const approved = roadmap.milestones.map(({ title, goal, tasks }, order): ApprovedMilestone => {
-    const milestone = { id: id("mi"), project_id: projectId, title, goal, order, status: "todo" as const, ...times };
+    const branch = "lodestone/customers-want-to-be-billed-7k2q";
+    const milestone = {
+      id: id("mi"),
+      project_id: projectId,
+      title,
+      goal,
+      order,
+      branch,
+      status: "todo" as const,
+      ...times,
+    };
     return {
       milestone,
       tasks: tasks.map((task, i) => ({
@@ -603,6 +626,46 @@ function approvePlan(db: Db, projectId: string, version: number): PlanDraft {
   row.tasks_total += taskIds.size;
   db.events.push(event(projectId, "plan.approved", 0, { milestones: approved.length, tasks: taskIds.size }));
   return draft;
+}
+
+/** Works on a task with the same steps, statuses and events as the backend, only faster. */
+async function runTask(db: Db, taskId: string): Promise<Task> {
+  const task = [...db.approved.values()].flat().flatMap((m) => m.tasks).find((t) => t.id === taskId);
+  if (!task) throw err("not_found", "That task no longer exists.");
+  const { project } = findProject(db, task.project_id);
+  if (!project.trusted_at) {
+    throw err("not_trusted", "Lodestone needs your trust in this project before it runs anything of it.");
+  }
+  if (db.working.has(project.id)) throw err("busy", "Another task of this project is being worked on.");
+  const stopped = new Promise<never>((_, reject) => {
+    db.working.set(project.id, () => reject(err("cancelled", "The task was stopped.")));
+  });
+  const step = async (attempt: number, name: TaskStep, activity: Activity | null, stays = false) => {
+    task.status = name === "checking" ? "verifying" : "in_progress";
+    await events.taskProgress.emit({ project_id: project.id, task_id: taskId, attempt, step: name, activity });
+    await Promise.race([stopped, new Promise((resolve) => !stays && setTimeout(resolve, 700))]);
+  };
+  try {
+    await step(1, "preparing", null);
+    for (let attempt = 1; attempt <= (db.refused ? 2 : 1); attempt += 1) {
+      await step(attempt, "working", { kind: "editing", file: "Invoice.java" }, db.endless);
+      await step(attempt, "checking", null);
+      task.attempts = attempt;
+    }
+  } catch (e) {
+    task.status = "ready";
+    throw e;
+  } finally {
+    db.working.delete(project.id);
+  }
+  const reason = "Tests: ./gradlew test ended with code 1 after 21.4 s.";
+  Object.assign(
+    task,
+    db.refused
+      ? { status: "needs_human", status_reason: reason }
+      : { status: "done", commit_sha: "4f1c2ab90d3e", summary: "Added the currency." },
+  );
+  return task;
 }
 
 function editDocument(db: Db, projectId: string, kind: TextKind, content: string, version: number): PlanDocument | null {
@@ -750,6 +813,24 @@ function handle(db: Db, cmd: string, a: Args): unknown {
       return db.plans.get(String(a.projectId))?.approved_at ? db.approved.get(String(a.projectId)) : [];
     case "plan_cancel":
       db.planning.get(String(a.projectId))?.();
+      return null;
+
+    case "project_trust_info":
+      findProject(db, a.projectId);
+      return {
+        commands: ["sh ./gradlew --no-daemon classes testClasses", "sh ./gradlew --no-daemon test"],
+        claude_settings: true,
+        prompts: [],
+      };
+    case "project_trust": {
+      const { project } = findProject(db, a.projectId);
+      project.trusted_at ??= now();
+      return project;
+    }
+    case "task_run":
+      return runTask(db, String(a.taskId));
+    case "task_stop":
+      db.working.get(String(a.projectId))?.();
       return null;
 
     case "activity_list": {

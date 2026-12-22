@@ -108,10 +108,25 @@ describe("Plan tab", () => {
     // Lodestone's own answer stays.
     expect(screen.getByRole("heading", { name: "Lodestone sizes this as large" })).toBeInTheDocument();
 
+    mocks.planGet.mockResolvedValue({ ...draft, size: "small" }); // what was saved
     mocks.planSetSize.mockRejectedValueOnce({ code: "storage", message: "Disk full.", details: null });
     await userEvent.click(screen.getByRole("radio", { name: /Medium/ }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Disk full.");
     expect(screen.getByRole("radio", { name: /Small/ })).toBeChecked();
+  });
+
+  it("goes on with the new size at once, but only when it is saved", async () => {
+    let save!: (saved: PlanDraft) => void;
+    mocks.planGet.mockResolvedValue({ ...draft, size: "medium" });
+    mocks.planSetSize.mockReturnValueOnce(new Promise((resolve) => (save = resolve)));
+    mocks.planAskQuestions.mockReturnValue(new Promise(() => {}));
+    show();
+    await userEvent.click(await screen.findByRole("radio", { name: /Large/ }));
+    expect(screen.queryByRole("button", { name: "Draft the tasks" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Continue to questions" }));
+    expect(mocks.planAskQuestions).not.toHaveBeenCalled();
+    act(() => save(draft));
+    await waitFor(() => expect(mocks.planAskQuestions).toHaveBeenCalledWith("p1"));
   });
 
   it("offers to size again only when the request changed", async () => {

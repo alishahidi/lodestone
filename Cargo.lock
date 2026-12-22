@@ -1933,6 +1933,8 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "lodestone-domain",
+ "lodestone-git",
+ "lodestone-orchestrator",
  "lodestone-planner",
  "lodestone-runner",
  "lodestone-store",
@@ -2008,7 +2010,9 @@ dependencies = [
  "lodestone-planner",
  "lodestone-runner",
  "lodestone-store",
+ "serde",
  "serde_json",
+ "specta",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",

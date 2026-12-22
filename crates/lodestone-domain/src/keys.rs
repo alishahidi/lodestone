@@ -1,4 +1,4 @@
-//! Task keys such as `BIL-32`: a project's prefix and a task's number.
+//! Task keys such as `BIL-32`, a project's prefix and a task's number, and the names of branches.
 
 /// Longest prefix, in characters.
 pub const MAX_PREFIX_CHARS: usize = 8;
@@ -37,6 +37,30 @@ fn prefix_from_name(name: &str) -> String {
     }
 }
 
+/// Longest part of a branch's name that comes from the request, in characters.
+const MAX_BRANCH_WORDS: usize = 32;
+
+/// The branch for a plan: words of the request, and the end of a new `id`, which makes it the only
+/// one with that name (`lodestone/many-currencies-7k2q`).
+pub fn branch_for(request: &str, id: &str) -> String {
+    let mut slug = String::new();
+    for word in request.split(|c: char| !c.is_ascii_alphanumeric()) {
+        if word.is_empty() {
+            continue;
+        }
+        if slug.len() + word.len() > MAX_BRANCH_WORDS {
+            break;
+        }
+        slug.push_str(&word.to_ascii_lowercase());
+        slug.push('-');
+    }
+    if slug.is_empty() {
+        slug.push_str("plan-");
+    }
+    let end = id.len().saturating_sub(4);
+    format!("lodestone/{slug}{}", id[end..].to_ascii_lowercase())
+}
+
 /// Checks a prefix the user typed and returns it in capitals, or a readable reason.
 pub fn parse_prefix(typed: &str) -> Result<String, String> {
     let prefix = typed.trim().to_ascii_uppercase();
@@ -54,6 +78,19 @@ pub fn parse_prefix(typed: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_branch_is_named_after_the_request() {
+        let name = |request: &str| branch_for(request, "01JABCDE7K2Q");
+        assert_eq!(name("Many currencies!"), "lodestone/many-currencies-7k2q");
+        assert_eq!(
+            name("Invoices in the customer's own currency, with rates"),
+            "lodestone/invoices-in-the-customer-s-own-7k2q"
+        );
+        for foreign in ["چند ارز", "", "../..", &"x".repeat(50)] {
+            assert_eq!(name(foreign), "lodestone/plan-7k2q");
+        }
+    }
 
     #[test]
     fn a_prefix_comes_from_the_name() {

@@ -13,6 +13,7 @@ use lodestone_runner::AgentRunner;
 use crate::commands::run_commands;
 use crate::detect::{commands, CheckCommand};
 use crate::scope::check_scope;
+use crate::stop::Stop;
 
 /// Most characters of a patch that the reviewer gets. It can read the rest in the folder.
 const MAX_PATCH: usize = 60_000;
@@ -47,6 +48,28 @@ impl Before {
         })
     }
 
+    /// The commands as a list, for the session that does the work.
+    pub fn for_prompt(&self) -> String {
+        let lines = self
+            .commands
+            .iter()
+            .filter(|c| c.kind != CheckKind::Install);
+        let lines: Vec<_> = lines
+            .map(|c| {
+                let note = if self.failed(c) {
+                    " (fails already, before your change)"
+                } else {
+                    ""
+                };
+                format!("- `{}`{note}", c.line)
+            })
+            .collect();
+        if lines.is_empty() {
+            return "- none were found".to_owned();
+        }
+        lines.join("\n")
+    }
+
     fn failed(&self, command: &CheckCommand) -> bool {
         let mut pairs = self.commands.iter().zip(&self.checks);
         pairs.any(|(c, check)| c == command && check.status == CheckStatus::Failed)
@@ -75,13 +98,14 @@ pub async fn verify<R: AgentRunner>(
     work: Work<'_>,
     before: &Before,
     limit: Duration,
+    stop: &Stop,
     on_event: impl FnMut(PlanningEvent) + Send,
 ) -> Result<Report, PlanningError> {
     let scope = check_scope(&work.task.scope_paths, work.changes)
         .unwrap_or_else(|e| Check::new(CheckKind::Scope, CheckStatus::Unavailable, e.to_string()));
     let mut checks = vec![scope];
     if !work.changes.is_empty() {
-        checks.extend(run_again(work, before, limit).await);
+        checks.extend(stop.or(run_again(work, before, limit)).await?);
     }
     let bad = |c: &Check| matches!(c.status, CheckStatus::Failed | CheckStatus::Unavailable);
     if checks.iter().any(bad) {

@@ -1,0 +1,540 @@
+//! The task loop: takes one task from ready to a commit on its plan's branch.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use lodestone_domain::scope::Scope;
+use lodestone_domain::verify::Report;
+use lodestone_domain::{
+    readiness, DocumentKind, PermissionMode, Project, Run, RunExitStatus, RunKind, Task, TaskStatus,
+};
+use lodestone_git::{GitError, Merged, PlanBranch, Vcs, Worktree};
+use lodestone_planner::documents::{DocumentError, Documents};
+use lodestone_planner::recorded::run_recorded;
+use lodestone_planner::run::{numbered, task_text, Planner, PlanningError, PlanningEvent};
+use lodestone_planner::templates::{LoadedTemplate, Template, TemplateError};
+use lodestone_runner::{AgentRunner, RunSpec};
+use lodestone_store::{NewRun, Store, StoreError};
+use serde::{Deserialize, Serialize};
+
+use crate::commands::{COMMAND_LIMIT, ENV};
+use crate::stop::Stop;
+use crate::verify::{verify, Before, Work};
+
+/// Most characters of a document that a task is given.
+const MAX_DOCUMENT: usize = 12_000;
+/// Most characters of a summary that are kept.
+const MAX_SUMMARY: usize = 1_000;
+/// How often a commit may have to be checked again because the plan's branch moved on.
+const MAX_MOVES: u32 = 5;
+
+/// What Claude Code must leave to Lodestone and the person. A guard against accidents, not a wall:
+/// the project's own programs can do anything, which is what the user's trust is for.
+const FORBIDDEN: [&str; 6] = [
+    "Bash(git push:*)",
+    "Bash(git commit:*)",
+    "Bash(git checkout:*)",
+    "Bash(git switch:*)",
+    "Bash(git branch:*)",
+    "Bash(git config:*)",
+];
+
+/// Starts of the addresses of other computers. A push to one of them fails.
+const REMOTES: [&str; 5] = ["https://", "http://", "ssh://", "git://", "git@"];
+
+/// Why a task could not be worked on. It says nothing about the task, which is ready again.
+#[derive(Debug, thiserror::Error)]
+pub enum TaskError {
+    /// The user did not allow the project's commands yet.
+    #[error("Lodestone needs your trust in this project before it runs anything of it.")]
+    NotTrusted,
+    /// The task is in a state where it cannot start.
+    #[error("{0}")]
+    NotReady(String),
+    /// The project cannot be checked on this computer.
+    #[error("The project cannot be checked: {0}")]
+    Checks(String),
+    /// Git could not do something.
+    #[error(transparent)]
+    Git(#[from] GitError),
+    /// Claude Code could not work, or the user stopped it.
+    #[error(transparent)]
+    Run(#[from] PlanningError),
+    /// A prompt cannot be used.
+    #[error(transparent)]
+    Template(#[from] TemplateError),
+    /// A document cannot be read.
+    #[error(transparent)]
+    Document(#[from] DocumentError),
+    /// The database failed.
+    #[error(transparent)]
+    Store(#[from] StoreError),
+}
+
+/// The part of the work a task is in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "snake_case")]
+pub enum TaskStep {
+    /// Its folder is made and the project is checked as it is.
+    Preparing,
+    /// Claude Code works on it.
+    Working,
+    /// The verifier checks the work.
+    Checking,
+}
+
+/// What happens to a task.
+#[derive(Debug, Clone)]
+pub enum TaskEvent {
+    /// The next part begins, in this attempt, counted from 1.
+    Step(TaskStep, i64),
+    /// What a run of Claude Code does, for the work or for the review.
+    Run(PlanningEvent),
+}
+
+/// Works on tasks, one call for each.
+#[derive(Debug, Clone)]
+pub struct TaskLoop<R, V> {
+    planner: Planner<R>,
+    vcs: V,
+    limit: Duration,
+}
+
+/// A task in its worktree, and what every attempt needs.
+struct Job<'a> {
+    project: &'a Project,
+    task: Task,
+    branch: PlanBranch,
+    before: Before,
+    prompt: String,
+    retry: LoadedTemplate,
+    stop: &'a Stop,
+}
+
+/// How an attempt ended.
+enum Attempt {
+    /// The commit is on the plan's branch.
+    Done { commit: String, summary: String },
+    /// Something is wrong that another attempt may correct: for people, and for the next attempt.
+    Refused { reason: String, problems: String },
+    /// Another attempt would not help.
+    Stuck(String),
+}
+
+impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
+    /// A loop that uses this planner's runner, database and folder.
+    pub fn new(planner: Planner<R>, vcs: V) -> Self {
+        Self {
+            planner,
+            vcs,
+            limit: COMMAND_LIMIT,
+        }
+    }
+
+    /// The same with another time limit for each of the project's commands.
+    pub fn with_limit(mut self, limit: Duration) -> Self {
+        self.limit = limit;
+        self
+    }
+
+    fn store(&self) -> &Store {
+        self.planner.store()
+    }
+
+    /// Works on the task until it is done or needs a person, and gives it as it is then. After an
+    /// error it is ready again, with the reason, and the attempt does not count.
+    pub async fn run(
+        &self,
+        task_id: &str,
+        stop: &Stop,
+        mut on_event: impl FnMut(TaskEvent) + Send,
+    ) -> Result<Task, TaskError> {
+        let task = self.store().get_task(task_id).await?;
+        let project = self.store().get_project(&task.project_id).await?;
+        if project.trusted_at.is_none() {
+            return Err(TaskError::NotTrusted);
+        }
+        let task = self.start(task).await?;
+        let ended = match self.prepare(&project, task, stop, &mut on_event).await {
+            Ok((job, tree)) => self.attempts(job, tree, &mut on_event).await,
+            Err(e) => Err(e),
+        };
+        if let Err(e) = &ended {
+            let status = self.store().get_task(task_id).await?.status;
+            if status.is_active() {
+                let reason = e.to_string();
+                self.set(task_id, TaskStatus::Ready, Some(&reason)).await?;
+            }
+        }
+        ended
+    }
+
+    async fn set(
+        &self,
+        id: &str,
+        to: TaskStatus,
+        reason: Option<&str>,
+    ) -> Result<Task, StoreError> {
+        self.store().set_task_status(id, to, reason).await
+    }
+
+    /// Moves a task that can start to `in_progress`.
+    async fn start(&self, task: Task) -> Result<Task, TaskError> {
+        let not_ready = |why: &str| Err(TaskError::NotReady(format!("{} {why}", task.key)));
+        if task.acceptance_criteria.is_empty() || task.scope_paths.is_empty() {
+            return not_ready("needs acceptance criteria and paths it may change.");
+        }
+        if let Err(e) = Scope::new(&task.scope_paths) {
+            return not_ready(&format!("has a path that cannot be used. {e}"));
+        }
+        let all = self.store().list_tasks(&task.project_id).await?;
+        match task.status {
+            TaskStatus::Todo | TaskStatus::Ready => {
+                if !readiness::ready_tasks(&all, &[])
+                    .iter()
+                    .any(|t| t.id == task.id)
+                {
+                    return not_ready("waits for another task.");
+                }
+            }
+            // A person looked at it and wants it tried again.
+            TaskStatus::Failed | TaskStatus::NeedsHuman => {
+                self.store().reset_task_attempts(&task.id).await?;
+            }
+            status => return not_ready(&format!("cannot start: it is {status}.")),
+        }
+        self.set(&task.id, TaskStatus::Ready, None).await?;
+        Ok(self.set(&task.id, TaskStatus::InProgress, None).await?)
+    }
+
+    /// Everything before the first attempt. What is wrong here is no fault of the task.
+    async fn prepare<'a>(
+        &self,
+        project: &'a Project,
+        task: Task,
+        stop: &'a Stop,
+        on_event: &mut (impl FnMut(TaskEvent) + Send),
+    ) -> Result<(Job<'a>, Worktree), TaskError> {
+        on_event(TaskEvent::Step(TaskStep::Preparing, task.attempts + 1));
+        let templates = self.planner.templates(project);
+        let (first, retry) = (
+            templates.load(Template::Task)?,
+            templates.load(Template::Retry)?,
+        );
+        templates.load(Template::Review)?;
+
+        let name = self.store().branch_for_task(&task).await?;
+        let branch = PlanBranch::new(&name).ok_or_else(|| {
+            TaskError::NotReady(format!("{name} is not a branch Lodestone may write to."))
+        })?;
+        let root = Path::new(&project.root_path);
+        let tip = self.vcs.open_branch(root, &branch).await?;
+        let folder = self.folder(project, &task);
+        let tree = self.vcs.add_worktree(root, &folder, &tip).await?;
+
+        let all = self.store().list_tasks(&project.id).await?;
+        // Every commit of a task was checked before it got there.
+        let known = all.iter().any(|t| t.commit_sha.as_ref() == Some(&tip));
+        let look = Before::look(project, &tree.path, known, self.limit);
+        let before = stop.or(look).await?;
+        if let Some(check) = before.problem() {
+            let output = check.output.as_deref().unwrap_or_default();
+            let text = format!("{}\n{output}", check.detail);
+            return Err(TaskError::Checks(text.trim_end().to_owned()));
+        }
+        // What the checks left there is not the task's.
+        self.vcs.restore(&tree).await?;
+
+        let background = self.background(project, &task, &all).await?;
+        let prompt = first.fill(&[
+            ("task", task_text(&task).as_str()),
+            ("criteria", &numbered(&task.acceptance_criteria)),
+            ("scope", &listed(&task.scope_paths)),
+            ("files", &listed(&task.context_files)),
+            ("background", &background),
+            ("checks", &before.for_prompt()),
+        ]);
+        let job = Job {
+            project,
+            task,
+            branch,
+            before,
+            prompt,
+            retry,
+            stop,
+        };
+        Ok((job, tree))
+    }
+
+    fn folder(&self, project: &Project, task: &Task) -> PathBuf {
+        let all = self.planner.data_dir().join("worktrees");
+        all.join(&project.id).join(&task.key)
+    }
+
+    /// The rules, the architecture, and what the tasks it depends on did.
+    async fn background(
+        &self,
+        project: &Project,
+        task: &Task,
+        all: &[Task],
+    ) -> Result<String, TaskError> {
+        let documents = Documents::new(self.store(), project);
+        let mut parts = Vec::new();
+        for kind in [DocumentKind::Rules, DocumentKind::Architecture] {
+            let text = documents.open(kind).await?.and_then(|d| d.content);
+            parts.extend(text.map(|t| start_of(&t, MAX_DOCUMENT)));
+        }
+        for needed in all.iter().filter(|t| task.depends_on.contains(&t.id)) {
+            if let Some(summary) = &needed.summary {
+                parts.push(format!("Done before, {}:\n{summary}", needed.title));
+            }
+        }
+        Ok(if parts.is_empty() {
+            "Nothing yet.".to_owned()
+        } else {
+            parts.join("\n\n")
+        })
+    }
+
+    async fn attempts(
+        &self,
+        mut job: Job<'_>,
+        mut tree: Worktree,
+        on_event: &mut (impl FnMut(TaskEvent) + Send),
+    ) -> Result<Task, TaskError> {
+        let id = job.task.id.clone();
+        let root = Path::new(&job.project.root_path);
+        let max = i64::from(job.project.settings.max_attempts);
+        let mut prompt = job.prompt.clone();
+        loop {
+            let attempt = self
+                .attempt(&job, &mut tree, prompt, &mut *on_event)
+                .await?;
+            let used = self.store().increment_task_attempts(&id).await?;
+            let (reason, problems) = match attempt {
+                Attempt::Done { commit, summary } => {
+                    self.store()
+                        .set_task_result(&id, Some(&summary), Some(&commit))
+                        .await?;
+                    let done = self.set(&id, TaskStatus::Done, None).await?;
+                    if let Err(e) = self.vcs.remove_worktree(root, &tree.path).await {
+                        tracing::warn!(error = %e, "a worktree was not removed");
+                    }
+                    return Ok(done);
+                }
+                Attempt::Stuck(reason) => {
+                    // Its folder stays: the person may want to look.
+                    let to = TaskStatus::NeedsHuman;
+                    return Ok(self.set(&id, to, Some(&reason)).await?);
+                }
+                Attempt::Refused { reason, problems } => (reason, problems),
+            };
+            self.set(&id, TaskStatus::Failed, Some(&reason)).await?;
+            if used >= max {
+                let to = TaskStatus::NeedsHuman;
+                return Ok(self.set(&id, to, Some(&reason)).await?);
+            }
+            self.set(&id, TaskStatus::Ready, Some(&reason)).await?;
+            job.task = self.set(&id, TaskStatus::InProgress, Some(&reason)).await?;
+            prompt = job.retry.fill(&[
+                ("prompt", &job.prompt),
+                ("base", &tree.base),
+                ("problems", &problems),
+            ]);
+        }
+    }
+
+    /// One session of Claude Code, and the check of what it did.
+    async fn attempt(
+        &self,
+        job: &Job<'_>,
+        tree: &mut Worktree,
+        prompt: String,
+        on_event: &mut (impl FnMut(TaskEvent) + Send),
+    ) -> Result<Attempt, TaskError> {
+        job.stop.check()?;
+        let number = job.task.attempts + 1;
+        on_event(TaskEvent::Step(TaskStep::Working, number));
+        let worked = self.work(job, tree, prompt, &mut *on_event).await;
+        let (run, summary) = match worked {
+            Ok(done) => done,
+            // The session itself went wrong, and a new one may do better.
+            Err(PlanningError::Run {
+                status: RunExitStatus::MaxTurns | RunExitStatus::LoopDetected,
+                message,
+            }) => {
+                return Ok(Attempt::Refused {
+                    problems: format!("The attempt was stopped before its end: {message}"),
+                    reason: message,
+                })
+            }
+            Err(e) => return Err(e.into()),
+        };
+        self.set(&job.task.id, TaskStatus::Verifying, None).await?;
+        self.check(job, tree, &run, summary, number, on_event).await
+    }
+
+    async fn work(
+        &self,
+        job: &Job<'_>,
+        tree: &Worktree,
+        prompt: String,
+        on_event: &mut (impl FnMut(TaskEvent) + Send),
+    ) -> Result<(Run, String), PlanningError> {
+        let mut spec = work_spec(job.project, &job.task, &tree.path, prompt);
+        spec.log_path = Some(self.planner.new_log_path());
+        let new_run = NewRun {
+            project_id: job.project.id.clone(),
+            task_id: Some(job.task.id.clone()),
+            kind: RunKind::Execute,
+            model: spec.model.clone().unwrap_or_default(),
+            log_path: spec.log_path.as_ref().map(|p| p.display().to_string()),
+        };
+        let mut pass_on = |event| on_event(TaskEvent::Run(event));
+        let runner = self.planner.runner();
+        let (run, outcome) =
+            run_recorded(runner, self.store(), &new_run, spec, &mut pass_on).await?;
+        self.store()
+            .finish_run(&run.id, RunExitStatus::Success, None)
+            .await?;
+        let said = outcome.result_text.unwrap_or_default();
+        Ok((run, start_of(said.trim(), MAX_SUMMARY)))
+    }
+
+    /// Verifies the work and brings it into the plan's branch. When that moved on meanwhile, the
+    /// two together are verified again.
+    async fn check(
+        &self,
+        job: &Job<'_>,
+        tree: &mut Worktree,
+        run: &Run,
+        summary: String,
+        number: i64,
+        on_event: &mut (impl FnMut(TaskEvent) + Send),
+    ) -> Result<Attempt, TaskError> {
+        let root = Path::new(&job.project.root_path);
+        for _ in 0..=MAX_MOVES {
+            on_event(TaskEvent::Step(TaskStep::Checking, number));
+            let changes = self.vcs.collect(tree).await?;
+            if changes.is_empty() {
+                return Ok(Attempt::Stuck(nothing_done(&summary)));
+            }
+            let patch = self.vcs.diff(tree).await?;
+            let work = Work {
+                project: job.project,
+                task: &job.task,
+                tree,
+                changes: &changes,
+                patch: &patch,
+            };
+            let mut pass_on = |event| on_event(TaskEvent::Run(event));
+            let report = verify(
+                &self.planner,
+                work,
+                &job.before,
+                self.limit,
+                job.stop,
+                &mut pass_on,
+            )
+            .await?;
+            self.store().set_run_report(&run.id, &report).await?;
+            if let Some(attempt) = refused(&report) {
+                self.vcs.restore(tree).await?;
+                return Ok(attempt);
+            }
+            job.stop.check()?;
+            let message = message(&job.task, &summary);
+            self.vcs.commit(tree, &message).await?;
+            match self.vcs.merge(root, tree, &job.branch).await? {
+                Merged::Done(commit) => return Ok(Attempt::Done { commit, summary }),
+                Merged::Moved(moved) => *tree = moved,
+                Merged::Conflict(files) => {
+                    return Ok(Attempt::Stuck(format!(
+                        "Another task changed the same lines of {}.",
+                        files.join(", ")
+                    )))
+                }
+            }
+        }
+        Ok(Attempt::Stuck(
+            "The plan's branch changed each time the work was checked.".into(),
+        ))
+    }
+}
+
+/// What the report means when it is not a pass.
+fn refused(report: &Report) -> Option<Attempt> {
+    if let Some(check) = report.unavailable() {
+        return Some(Attempt::Stuck(check.detail.clone()));
+    }
+    (!report.passed()).then(|| Attempt::Refused {
+        reason: report.reason(),
+        problems: report.problems(),
+    })
+}
+
+/// A task that cannot be done inside its paths ends this way: the prompt asks for it.
+fn nothing_done(said: &str) -> String {
+    if said.is_empty() {
+        "Nothing was changed.".to_owned()
+    } else {
+        format!("Nothing was changed. Claude Code said: {said}")
+    }
+}
+
+fn message(task: &Task, summary: &str) -> String {
+    let title = format!("[lodestone] {}", task.title);
+    let parts = [title.as_str(), summary, &format!("Task: {}", task.key)];
+    let parts: Vec<_> = parts.into_iter().filter(|p| !p.is_empty()).collect();
+    parts.join("\n\n")
+}
+
+fn listed(lines: &[String]) -> String {
+    if lines.is_empty() {
+        return "- none".to_owned();
+    }
+    let lines = lines.iter().map(|l| format!("- {l}"));
+    lines.collect::<Vec<_>>().join("\n")
+}
+
+fn start_of(text: &str, max: usize) -> String {
+    match text.char_indices().nth(max) {
+        None => text.to_owned(),
+        Some((end, _)) => format!("{}...", text[..end].trim_end()),
+    }
+}
+
+/// The session that does the work. It has the tools and the settings of the project.
+fn work_spec(project: &Project, task: &Task, folder: &Path, prompt: String) -> RunSpec {
+    let settings = &project.settings;
+    let mut spec = RunSpec::new(folder, prompt);
+    let model = || settings.model_for(RunKind::Execute);
+    spec.model = Some(task.model.clone().unwrap_or_else(model));
+    spec.max_turns = Some(settings.max_turns_for(task.size));
+    let mode = settings.execute_permission_mode();
+    spec.permission_mode = Some(mode);
+    let name = |tool: &String| tool.split('(').next().unwrap_or_default().to_owned();
+    spec.tools = settings.allowed_tools.iter().map(name).collect();
+    spec.tools.dedup();
+    // This mode allows changes inside the folder. Naming the tools too would allow them anywhere.
+    let by_mode = |tool: &&String| {
+        mode == PermissionMode::AcceptEdits
+            && matches!(tool.as_str(), "Edit" | "Write" | "MultiEdit")
+    };
+    let allowed = settings.allowed_tools.iter().filter(|t| !by_mode(t));
+    spec.allowed_tools = allowed.cloned().collect();
+    let own = settings.bash_denylist.iter().map(|p| format!("Bash({p})"));
+    spec.disallowed_tools = FORBIDDEN.map(String::from).into_iter().chain(own).collect();
+    spec.setting_sources = settings.setting_sources.clone();
+    spec.env = ENV.map(|(k, v)| (k.to_owned(), v.to_owned())).to_vec();
+    spec.env
+        .push(("GIT_CONFIG_COUNT".into(), REMOTES.len().to_string()));
+    for (n, remote) in REMOTES.iter().enumerate() {
+        let key = "url.lodestone-does-not-push:.pushInsteadOf";
+        spec.env.push((format!("GIT_CONFIG_KEY_{n}"), key.into()));
+        spec.env
+            .push((format!("GIT_CONFIG_VALUE_{n}"), (*remote).into()));
+    }
+    spec
+}

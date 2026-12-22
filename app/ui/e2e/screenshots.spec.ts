@@ -191,6 +191,25 @@ for (const { suffix, theme, width, height } of looks) {
     await shot(page, "PlanTasks");
   });
 
+  for (const [mock, name, text] of [
+    ["", "done", "Commit 4f1c2ab"],
+    ["working", "working", /changing Invoice.java/],
+    ["human", "needs-human", /ended with code 1/],
+  ] as const) {
+    test(`a task, ${name}${suffix}`, async ({ page }) => {
+      await sized(page, mock);
+      await page.getByRole("radio", { name: /Medium/ }).click();
+      await page.getByRole("button", { name: "Draft the tasks" }).click();
+      await page.getByRole("button", { name: "Approve the plan" }).click();
+      await page.getByRole("button", { name: "Run BIL-49" }).click();
+      await expect(page.getByText("gradlew").first()).toBeVisible();
+      if (!mock) await shot(page, "Task-trust");
+      await page.getByRole("button", { name: "Trust and run" }).click();
+      await expect(page.getByText(text)).toBeVisible();
+      await shot(page, `Task-${name}`);
+    });
+  }
+
   test(`app screens${suffix}`, async ({ page }) => {
     await open(page, "/settings");
     await shot(page, "AppSettings");

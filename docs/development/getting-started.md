@@ -20,7 +20,8 @@ pnpm --filter @lodestone/ui dev:mock         # the UI in a browser, with an in-m
 
 The browser mock reads `?mock=empty` (no data), `?mock=setup` (Claude Code missing), `?mock=error` (reading projects
 and planning runs fail), `?mock=retry` (Claude Code is asked again), `?mock=wait` (a planning run goes on
-until it is cancelled), `?mock=lost` (the same, without a connection) and `?mock=clear` (a request leaves no questions)
+until it is cancelled), `?mock=lost` (the same, without a connection), `?mock=working` (the work on a task goes on until
+it is stopped), `?mock=human` (a task needs a person) and `?mock=clear` (a request leaves no questions)
 from the URL.
 
 ## Check (all must pass before a commit)
@@ -44,7 +45,8 @@ cd app/ui && SHOTS=1 pnpm exec playwright test screenshots   # every screen, bot
 cargo run -p lodestone-planner --example check_plan crates/lodestone-planner/examples/plans/broken.json   # check a plan
 cargo run -p lodestone-planner --example planning_run -- size "Add a dark theme" /path/to/project   # real claude, spends tokens
 cargo test -p lodestone-runner --test fixtures_test -- --ignored real_claude_hello   # real claude, spends tokens
-cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude   # plans a large request, takes minutes, spends tokens
+cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude_does   # does one small task in a temporary repository, spends tokens
+cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude_plans   # plans a large request, takes minutes, spends tokens
 ```
 
 ## Where things are
