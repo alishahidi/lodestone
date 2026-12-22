@@ -1,0 +1,153 @@
+//! Runs the `git` program so that nothing in a repository's setup can surprise us.
+
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::Duration;
+
+use tokio::io::AsyncWriteExt;
+use tokio::process::Command;
+
+/// Longer than git needs for the checkout of a very large project.
+const LIMIT: Duration = Duration::from_secs(600);
+
+/// Why git could not do something. The texts are for people.
+#[derive(Debug, thiserror::Error)]
+pub enum GitError {
+    /// Git is not there, or could not be started.
+    #[error("Git could not be started: {0}")]
+    Start(#[from] std::io::Error),
+    /// Git took too long.
+    #[error("git {0} did not finish in 10 minutes.")]
+    TimedOut(String),
+    /// Git refused.
+    #[error("git {command} failed: {reason}")]
+    Failed {
+        /// The subcommand.
+        command: String,
+        /// What git said.
+        reason: String,
+    },
+    /// The project is not a repository.
+    #[error(
+        "This project is not a git repository. Run \"git init\" in it and make a first commit."
+    )]
+    NoRepository,
+    /// The project is a folder inside a repository.
+    #[error("This project is a folder inside the repository {}. Add the whole repository as the project instead.", .0.display())]
+    InsideRepository(PathBuf),
+    /// There is nothing to start from.
+    #[error("This repository has no commit yet. Make a first commit, so there is something to start from.")]
+    NoCommit,
+    /// Moving the branch would change what the person sees in their own folder.
+    #[error("The branch {branch} is checked out in {}. Switch to another branch there, so Lodestone can add to it.", .path.display())]
+    CheckedOut {
+        /// The branch.
+        branch: String,
+        /// Where it is checked out.
+        path: PathBuf,
+    },
+    /// Git does not know whose commits these are.
+    #[error("Git does not know your name yet. Set it with \"git config --global user.name\" and \"git config --global user.email\".")]
+    NoIdentity,
+}
+
+/// What a git command gave.
+pub(crate) struct Output {
+    pub(crate) ok: bool,
+    pub(crate) stdout: Vec<u8>,
+    stderr: String,
+}
+
+impl Output {
+    /// The first line, without its end.
+    pub(crate) fn line(&self) -> String {
+        let text = String::from_utf8_lossy(&self.stdout);
+        text.lines().next().unwrap_or_default().to_owned()
+    }
+
+    /// The parts between zero bytes. Paths can hold anything else.
+    pub(crate) fn parts(&self) -> Vec<String> {
+        let parts = self.stdout.split(|b| *b == 0).filter(|p| !p.is_empty());
+        parts
+            .map(|p| String::from_utf8_lossy(p).into_owned())
+            .collect()
+    }
+
+    /// What git said about a failure.
+    pub(crate) fn said(&self) -> &str {
+        self.stderr.trim()
+    }
+}
+
+/// Settings that win over the repository's and the person's.
+const SETTINGS: [&str; 6] = [
+    // A commit of Lodestone starts no program of the repository. The verifier does the checking.
+    "core.hooksPath=/dev/null",
+    "core.fsmonitor=false",
+    // Signing can wait for a password that nobody types.
+    "commit.gpgSign=false",
+    "rebase.autoStash=false",
+    "rebase.updateRefs=false",
+    "gc.auto=0",
+];
+
+/// Runs git in `folder` and gives what came of it, also when it failed.
+pub(crate) async fn try_git<S: AsRef<OsStr>>(
+    folder: &Path,
+    args: &[S],
+    input: &str,
+) -> Result<Output, GitError> {
+    let mut command = Command::new("git");
+    for setting in SETTINGS {
+        command.args(["-c", setting]);
+    }
+    command
+        .args(args)
+        .current_dir(folder)
+        .env("LC_ALL", "C")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_EDITOR", "true")
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    // Set when Lodestone is started from a git hook: they would point to another repository.
+    for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX"] {
+        command.env_remove(name);
+    }
+    let mut child = command.spawn()?;
+    if let Some(mut stdin) = child.stdin.take() {
+        // Git may end without reading it. Then its own message says why.
+        let _ = stdin.write_all(input.as_bytes()).await;
+    }
+    let done = tokio::time::timeout(LIMIT, child.wait_with_output()).await;
+    let output = done.map_err(|_| GitError::TimedOut(name_of(args)))??;
+    Ok(Output {
+        ok: output.status.success(),
+        stdout: output.stdout,
+        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+    })
+}
+
+/// Like [`try_git`], for a command that must succeed.
+pub(crate) async fn git<S: AsRef<OsStr>>(folder: &Path, args: &[S]) -> Result<Output, GitError> {
+    let output = try_git(folder, args, "").await?;
+    if output.ok {
+        return Ok(output);
+    }
+    Err(failed(args, &output))
+}
+
+pub(crate) fn failed<S: AsRef<OsStr>>(args: &[S], output: &Output) -> GitError {
+    GitError::Failed {
+        command: name_of(args),
+        reason: output.said().to_owned(),
+    }
+}
+
+fn name_of<S: AsRef<OsStr>>(args: &[S]) -> String {
+    let first = args.first().map(|a| a.as_ref().to_string_lossy());
+    first.unwrap_or_default().into_owned()
+}

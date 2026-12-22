@@ -2,13 +2,14 @@
 //!
 //! All business rules that do not need IO live here so they can be unit
 //! tested in isolation: status transitions, task readiness, plan checks and
-//! settings defaults. Later phases add budget thresholds and scope matching.
+//! settings defaults, and which files a task may change.
 
 pub mod entities;
 pub mod enums;
 pub mod keys;
 pub mod plan;
 pub mod readiness;
+pub mod scope;
 pub mod settings;
 pub mod state;
 

@@ -1,1 +1,137 @@
-//! Thin wrapper around the git binary.
+//! What Lodestone does with git: one branch per plan, one worktree per task.
+//!
+//! The person's own checkout, index and branches are never touched. Lodestone writes only to
+//! branches that start with `lodestone/`, works only in its own worktrees, and never pushes.
+
+mod command;
+mod repo;
+
+pub use command::GitError;
+pub use repo::Git;
+
+use std::future::Future;
+use std::path::{Path, PathBuf};
+
+/// What every branch of Lodestone starts with.
+const PREFIX: &str = "lodestone/";
+
+/// The branch that collects the commits of one plan. It can only be one of Lodestone's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlanBranch(String);
+
+impl PlanBranch {
+    /// Reads a name such as `lodestone/many-currencies`. `None` when it is no branch of Lodestone.
+    pub fn new(name: &str) -> Option<Self> {
+        let slug = name.strip_prefix(PREFIX)?;
+        let fine = slug.starts_with(|c: char| c.is_ascii_alphanumeric())
+            && slug
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+        fine.then(|| Self(name.to_owned()))
+    }
+
+    /// Its name, e.g. `lodestone/many-currencies`.
+    pub fn name(&self) -> &str {
+        &self.0
+    }
+
+    fn full_name(&self) -> String {
+        format!("refs/heads/{}", self.0)
+    }
+}
+
+/// A folder of its own for one task, with the files of a commit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Worktree {
+    /// The folder.
+    pub path: PathBuf,
+    /// The commit its changes are compared with.
+    pub base: String,
+}
+
+/// How a file differs from the base.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChangeKind {
+    /// New.
+    Added,
+    /// Changed.
+    Modified,
+    /// Deleted.
+    Deleted,
+}
+
+/// A file that differs from the base. A renamed file is one deleted and one added.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Change {
+    /// Its path in the project, with `/`.
+    pub path: String,
+    /// What happened to it.
+    pub kind: ChangeKind,
+    /// True for a repository inside the project. Git would keep only its commit id, so the files
+    /// in it would be lost.
+    pub is_repository: bool,
+}
+
+/// What came of bringing a commit into the plan's branch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Merged {
+    /// The branch ends with this commit now.
+    Done(String),
+    /// The branch had moved on. The commit is on top of it now, only in the worktree: this
+    /// combination was never checked.
+    Moved(Worktree),
+    /// The branch had moved on, and these files do not fit together. Nothing changed.
+    Conflict(Vec<String>),
+}
+
+/// The version control a task needs.
+pub trait Vcs: Send + Sync {
+    /// Makes sure that the plan's branch exists, made from the commit the person has checked out,
+    /// and gives its last commit. Refuses a project that cannot be worked on, with the reason.
+    fn open_branch(
+        &self,
+        root: &Path,
+        branch: &PlanBranch,
+    ) -> impl Future<Output = Result<String, GitError>> + Send;
+
+    /// Makes a worktree at `path` with the files of `commit`. What a stopped task left there is
+    /// kept as a commit under `refs/lodestone/left/` first.
+    fn add_worktree(
+        &self,
+        root: &Path,
+        path: &Path,
+        commit: &str,
+    ) -> impl Future<Output = Result<Worktree, GitError>> + Send;
+
+    /// Collects every change in the worktree for the next commit, and lists it. Ignored files are
+    /// left out. A later change is not in the commit unless this is called again.
+    fn collect(
+        &self,
+        tree: &Worktree,
+    ) -> impl Future<Output = Result<Vec<Change>, GitError>> + Send;
+
+    /// The collected changes as a patch.
+    fn diff(&self, tree: &Worktree) -> impl Future<Output = Result<String, GitError>> + Send;
+
+    /// Makes one commit of the collected changes on top of the base, and gives its id.
+    fn commit(
+        &self,
+        tree: &Worktree,
+        message: &str,
+    ) -> impl Future<Output = Result<String, GitError>> + Send;
+
+    /// Brings the worktree's commit into the plan's branch.
+    fn merge(
+        &self,
+        root: &Path,
+        tree: &Worktree,
+        branch: &PlanBranch,
+    ) -> impl Future<Output = Result<Merged, GitError>> + Send;
+
+    /// Removes a worktree. What is not in a commit is kept as [`Vcs::add_worktree`] does.
+    fn remove_worktree(
+        &self,
+        root: &Path,
+        path: &Path,
+    ) -> impl Future<Output = Result<(), GitError>> + Send;
+}

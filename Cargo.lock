@@ -1965,6 +1965,7 @@ version = "0.1.0"
 name = "lodestone-domain"
 version = "0.1.0"
 dependencies = [
+ "glob",
  "schemars",
  "serde",
  "serde_json",
@@ -1975,6 +1976,12 @@ dependencies = [
 [[package]]
 name = "lodestone-git"
 version = "0.1.0"
+dependencies = [
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
 
 [[package]]
 name = "lodestone-guard"

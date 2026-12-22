@@ -17,6 +17,11 @@ Surprises that cost time once. Add one when it happens; remove it when it is gon
   `result`. It takes a second turn, so `--max-turns 1` is too low.
 - The model that answers is not always the alias passed: count usage by the model names in the stream.
 
+## Git
+
+- `git worktree prune` also forgets the user's own worktrees when their drive is not there. Lodestone never calls it.
+- A repository inside the project is only a commit id for git: the files in it would be lost with the worktree.
+
 ## Toolchain
 
 - tauri-specta `=2.0.0-rc.30` needs specta `=2.0.0-rc.29` (exact pins) and rustc 1.95.

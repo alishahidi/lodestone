@@ -6,6 +6,7 @@ use super::{
     DocumentsAnswer, PlannedMilestone, PlannedTask, Question, QuestionsAnswer, Roadmap, SizeAnswer,
 };
 use crate::enums::JobSize;
+use crate::scope::{is_reserved, Scope};
 
 /// Most reasons shown for a size.
 pub const MAX_REASONS: usize = 5;
@@ -122,6 +123,16 @@ pub enum PlanProblem {
         task: String,
         /// The path.
         path: String,
+    },
+    /// A glob that cannot be read.
+    #[error("Task {task} has the path \"{path}\", which is not a valid glob: {reason}.")]
+    GlobBroken {
+        /// The task.
+        task: String,
+        /// The glob.
+        path: String,
+        /// What is wrong with it.
+        reason: String,
     },
     /// Git's own files, or Lodestone's.
     #[error("Task {task} has the path \"{path}\"; .git and .lodestone are not for tasks.")]
@@ -326,15 +337,16 @@ fn check_task(problems: &mut Vec<PlanProblem>, t: &PlannedTask) {
             .chain(&t.context_files)
             .filter_map(|path| path_problem(&t.id, path)),
     );
-    for path in t
-        .scope_paths
-        .iter()
-        .filter(|p| path_problem(&t.id, p).is_none() && is_whole_project(p))
-    {
-        problems.push(PlanProblem::ScopeTooWide {
-            task: t.id.clone(),
-            path: path.clone(),
-        });
+    // One problem for each path is enough.
+    let fine = |p: &&String| path_problem(&t.id, p).is_none();
+    for path in t.scope_paths.iter().filter(fine) {
+        let (task, path) = (t.id.clone(), path.clone());
+        if let Err(e) = Scope::new(std::slice::from_ref(&path)) {
+            let reason = e.reason;
+            problems.push(PlanProblem::GlobBroken { task, path, reason });
+        } else if is_whole_project(&path) {
+            problems.push(PlanProblem::ScopeTooWide { task, path });
+        }
     }
     check_positive(problems, &place, t.token_estimate);
 }
@@ -362,15 +374,10 @@ fn path_problem(task: &str, path: &str) -> Option<PlanProblem> {
     if malformed {
         return Some(PlanProblem::PathMalformed { task, path });
     }
-    // Some file systems do not tell capitals from small letters.
-    let reserved = |part: &str| {
-        [".git", ".lodestone"]
-            .iter()
-            .any(|r| part.eq_ignore_ascii_case(r))
-    };
-    path.split('/')
-        .any(reserved)
-        .then_some(PlanProblem::PathReserved { task, path })
+    if is_reserved(&path) {
+        return Some(PlanProblem::PathReserved { task, path });
+    }
+    None
 }
 
 /// True for an absolute path, a home folder, a Windows path, and any path that goes up.
@@ -817,6 +824,15 @@ mod tests {
             assert_eq!(after(|t| t.scope_paths = vec![outside.into()]), expected);
             assert_eq!(after(|t| t.context_files = vec![outside.into()]), expected);
         }
+    }
+
+    #[test]
+    fn a_scope_can_be_read() {
+        let found = after(|t| t.scope_paths = vec!["src/{a,b".into(), "app/[id]/**".into()]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("src/{a,b") && found[0].contains("not a valid glob"));
+        // The files to read are names, not globs.
+        assert_eq!(after(|t| t.context_files = vec!["src/{a".into()]), [""; 0]);
     }
 
     #[test]

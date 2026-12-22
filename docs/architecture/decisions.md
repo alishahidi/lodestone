@@ -251,3 +251,22 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
   The planner passes on each change, and the window gets it as `plan:progress`.
 - The time is counted in the window, from the click. A screen reader hears that the connection was lost, but not each
   second or each new try.
+
+## D30. Git: a branch per plan, a worktree per task (phase 6-1)
+- **`lodestone-git` runs the `git` program** behind the trait `Vcs`. A `PlanBranch` can only be a name that starts with
+  `lodestone/`, so the code has no way to write to another branch. Nothing in the crate pushes.
+- **A worktree has no branch.** Its commit goes to the plan's branch with `git update-ref`, and only when the branch
+  still ends where the task began. So the plan's branch never needs a checkout, and the person's folder, index and
+  unsaved work are not touched. A plan starts from the last commit, without the work in progress.
+- **When the branch moved on,** the commit is put on top of it in the worktree and must be checked again: two changes
+  that pass alone can fail together. A conflict changes nothing.
+- **A branch that somebody has checked out is not moved.** Their files would look changed. Lodestone asks them to switch.
+- Lodestone's git commands ignore the repository's hooks, do not sign, and never ask for a password. The verifier does
+  the checking.
+- **What is left in a worktree is never thrown away:** before a worktree goes, its state is kept as a commit under
+  `refs/lodestone/left/<task>/`.
+- The project must be a whole repository with a commit. A folder inside a repository is refused, with the reason.
+- **Scopes are matched in the domain** (`scope.rs`) with the `glob` crate, which was in the lock file already. Groups
+  such as `{a,b}` are ours. A folder stands for everything in it, and `app/[id]` also means the folder with that name.
+  `.git` and `.lodestone` are never in scope. The plan's checks now use the same reader, so a broken glob is refused
+  before approval.
