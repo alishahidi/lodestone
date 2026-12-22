@@ -359,3 +359,77 @@ test("a task opens in a drawer with its log, change and checks, and the user dec
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: /^Skipped/ })).toContainText("2");
 });
+
+/** The first list that can be sorted, and where its first and last rows are. */
+async function sortable(page: Page) {
+  const list = page.getByRole("list", { name: "To do in Payment reminders" });
+  const first = await list.getByRole("listitem").first().boundingBox();
+  const last = await list.getByRole("listitem").last().boundingBox();
+  if (!first || !last) throw new Error("no tasks");
+  return { list, first, last };
+}
+
+test("a task moves only while the button is pressed, and Enter opens it after that", async ({ page }) => {
+  await open(page, "/p/pr0004/board");
+  const { list, first, last } = await sortable(page);
+  const keys = () => list.locator("b").allTextContents();
+  // Pressed, slid out sideways, and let go there.
+  await page.mouse.move(first.x + 40, first.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(first.x + first.width + 60, first.y + 20, { steps: 8 });
+  await page.mouse.up();
+  await page.mouse.move(last.x + 40, last.y + 30, { steps: 8 });
+  const moved = await list.locator("li").evaluateAll((all) => all.map((li) => (li as HTMLElement).style.transform));
+  expect(moved).toEqual(["", ""]);
+  expect(await keys()).toEqual(["BIL-41", "BIL-43"]);
+
+  await page.mouse.move(first.x + 40, first.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(first.x + 40, last.y + last.height, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(keys).toEqual(["BIL-43", "BIL-41"]);
+  await list.getByRole("link").first().focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog")).toBeVisible();
+});
+
+test("a drag scrolls the board at the end of the window", async ({ page }) => {
+  await open(page, "/p/pr0004/board", { width: 1024, height: 420 });
+  const row = await page.getByRole("list", { name: "To do in Idempotent writes" }).getByRole("listitem").first().boundingBox();
+  if (!row) throw new Error("no tasks");
+  await page.mouse.move(row.x + 40, row.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(row.x + 40, 415, { steps: 5 });
+  await expect.poll(() => page.locator("#main").evaluate((main) => main.scrollTop)).toBeGreaterThan(50);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+});
+
+test("a held key loses no move", async ({ page }) => {
+  await page.goto("/?mock=many#/p/pr0004/board");
+  await page.locator('a[href$="task=task-35"]').focus();
+  const list = page.locator('ul[aria-label^="To do"]').first();
+  const place = async () => (await list.locator("b").allTextContents()).indexOf("BIL-35");
+  const from = await place();
+  for (let i = 0; i < 15; i += 1) {
+    await page.keyboard.press("Alt+ArrowDown");
+    await page.waitForTimeout(35);
+  }
+  await expect.poll(place).toBe(Math.min(from + 15, (await list.locator("b").count()) - 1));
+});
+
+test("the focus is never lost after Hide, or after a drawer that another screen opened", async ({ page }) => {
+  await open(page, "/p/pr0004/board");
+  await page.getByRole("button", { name: /^Blocked/ }).press("Enter");
+  await page.getByRole("button", { name: "Hide" }).press("Enter");
+  await expect(page.getByRole("button", { name: /^Blocked/ })).toBeFocused();
+
+  await page.evaluate(() => (window.location.hash = "/w/ws0001"));
+  await page.getByRole("link", { name: "Open BIL-44" }).click();
+  await page.getByRole("dialog").waitFor();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.locator("#main")).toBeFocused();
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Acme Platform" })).toBeVisible();
+});

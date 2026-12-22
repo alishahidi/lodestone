@@ -1,6 +1,6 @@
 import { useState, type CSSProperties } from "react";
 import { Link, useParams } from "react-router";
-import type { ProjectSummary } from "@/bindings";
+import type { ProjectSummary, WorkNow } from "@/bindings";
 import { Button, LinkButton } from "@/components/Button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/Feedback";
 import { Icon } from "@/components/Icon";
@@ -23,11 +23,13 @@ const views: Segment<View>[] = [
 ];
 
 /** "2 projects running, 1 awaiting approval", or "Nothing running". */
-export function homeSummary(projects: ProjectSummary[]): string {
-  const count = (status: string) => projects.filter((s) => s.project.status === status).length;
-  const running = count("running");
-  const waiting = count("awaiting_approval");
-  const first = running ? `${plural(running, "project")} running` : "Nothing running";
+export function homeSummary(projects: ProjectSummary[], work: WorkNow | undefined): string {
+  const running = projects.filter((s) => s.project.status === "running").length;
+  // A paused project lets its tasks finish.
+  const finishing = work?.running.length ?? 0;
+  const waiting = work?.plans.length ?? 0;
+  const paused = finishing ? `${plural(finishing, "task")} running` : "Nothing running";
+  const first = running ? `${plural(running, "project")} running` : paused;
   return waiting ? `${first}, ${waiting} awaiting approval` : first;
 }
 
@@ -95,7 +97,7 @@ function HomeContent({ workspaceId, projects }: { workspaceId: string; projects:
         }
       >
         {/* The projects below stay, also when this cannot be read. */}
-        {work.isError && <ErrorState title="Could not load what runs" error={work.error} onRetry={() => work.refetch()} />}
+        {work.isError && !work.data && <ErrorState title="Could not load what runs" error={work.error} onRetry={() => work.refetch()} />}
         {work.isPending && <LoadingState label="Loading what runs" rows={2} />}
         {work.data && running.length === 0 && (
           <SectionEmpty>Tasks show up here while Claude Code works on them.</SectionEmpty>
@@ -107,7 +109,7 @@ function HomeContent({ workspaceId, projects }: { workspaceId: string; projects:
         </ul>
       </Section>
       <div className="cols grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)]">
-        <NeedsYou items={work.data?.needs_you} projects={projects} />
+        <NeedsYou work={work.data} />
         <Usage projects={projects} />
         <RecentCommits items={work.data?.commits} />
       </div>
@@ -131,6 +133,7 @@ export function HomeScreen() {
   const { ws: workspaceId = "" } = useParams();
   const workspace = useWorkspace(workspaceId);
   const projects = useProjects(workspaceId);
+  const work = useWorkNow(workspaceId);
   const [adding, setAdding] = useState(false);
 
   const failed = [workspace, projects].find((q) => q.isError);
@@ -153,7 +156,7 @@ export function HomeScreen() {
         />
       ) : (
         <>
-          <PageHeader title={name} note={homeSummary(projects.data)}>
+          <PageHeader title={name} note={homeSummary(projects.data, work.data)}>
             <Button variant="primary" onClick={() => setAdding(true)}>
               <Icon name="plus" />
               Add project

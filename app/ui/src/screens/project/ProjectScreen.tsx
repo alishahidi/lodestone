@@ -10,7 +10,7 @@ import { StatusLabel } from "@/components/Status";
 import { Tabs } from "@/components/Tabs";
 import { errorMessage } from "@/lib/errors";
 import { shortPath } from "@/lib/path";
-import { useDeleteProject, useHomeDir, usePauseProject, useProject, useStartProject } from "@/queries/hooks";
+import { useDeleteProject, useHealth, useHomeDir, usePauseProject, useProject, useStartProject } from "@/queries/hooks";
 import { Board } from "./board/Board";
 import { EditProjectDialog } from "./EditProjectDialog";
 import { Overview } from "./Overview";
@@ -55,13 +55,15 @@ function DeleteProject({ project, onClose }: { project: Project; onClose: () => 
 function PauseOrResume({ project: { id, status } }: { project: Project }) {
   const start = useStartProject(id);
   const pause = usePauseProject(id);
+  const claudeMissing = useHealth().data?.claude.found === false;
   const paused = status === "paused";
+  const missing = paused && claudeMissing;
   const change = paused ? start : pause;
   const say = { onError: (e: unknown) => void toast.error(errorMessage(e)) };
   return (
     <Button
-      disabled={!paused && status !== "running"}
-      title={paused || status === "running" ? undefined : "Nothing is running"}
+      disabled={missing || (!paused && status !== "running")}
+      title={missing ? "Claude Code is not found" : paused || status === "running" ? undefined : "Nothing is running"}
       onClick={() => !change.isPending && change.mutate(undefined, say)}
     >
       <Icon name={paused ? "play" : "pause"} />
@@ -110,7 +112,7 @@ export function ProjectScreen() {
   const navigate = useNavigate();
   const project = useProject(id);
 
-  if (project.isError) {
+  if (project.isError && !project.data) {
     return (
       <ErrorState title="Could not load this project" error={project.error} onRetry={() => project.refetch()} />
     );

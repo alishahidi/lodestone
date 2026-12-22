@@ -4,6 +4,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use lodestone_domain::verify::{Check, CheckKind, CheckStatus};
+use lodestone_git::PushAddress;
 use lodestone_runner::{run_shell, ShellOutcome};
 
 use crate::detect::CheckCommand;
@@ -11,8 +12,16 @@ use crate::detect::CheckCommand;
 /// How long one command may take.
 pub const COMMAND_LIMIT: Duration = Duration::from_secs(15 * 60);
 
-/// What the commands, and Claude Code when it runs them, find in their environment.
-pub const ENV: [(&str, &str); 3] = [
+/// Names and values for the environment of a program.
+pub type Env = Vec<(String, String)>;
+
+/// Starts of the addresses of other computers. A push to one of them fails.
+const REMOTES: [&str; 5] = ["https://", "http://", "ssh://", "git://", "git@"];
+
+/// What a push goes to instead. Git knows no such address.
+const NOWHERE: &str = "url.lodestone-does-not-push:";
+
+const ENV: [(&str, &str); 3] = [
     // Test runners that would watch for changes run once.
     ("CI", "1"),
     ("NO_COLOR", "1"),
@@ -20,12 +29,51 @@ pub const ENV: [(&str, &str); 3] = [
     ("PYTHONDONTWRITEBYTECODE", "1"),
 ];
 
+/// What the commands, and Claude Code when it runs them, find in their environment in this folder.
+/// `remotes` are the addresses of the person's repository, which nothing may push to.
+pub fn environment(folder: &Path, remotes: &[PushAddress]) -> Env {
+    let mut env: Env = ENV.map(|(k, v)| (k.into(), v.into())).to_vec();
+    let is_python = ["pyproject.toml", "setup.py", "setup.cfg"];
+    if is_python.iter().any(|f| folder.join(f).is_file()) {
+        // The person's Python environment can point to their own folder. This one comes first.
+        let own = [folder.join("src"), folder.to_owned()];
+        let given = std::env::var_os("PYTHONPATH").unwrap_or_default();
+        let all = own.into_iter().chain(std::env::split_paths(&given));
+        if let Ok(paths) = std::env::join_paths(all) {
+            env.push(("PYTHONPATH".into(), paths.to_string_lossy().into_owned()));
+        }
+    }
+    let known = REMOTES.map(|start| ("pushInsteadOf", start));
+    // `pushInsteadOf` says nothing about an address that is only for pushing.
+    let own = remotes.iter().map(|r| {
+        let key = if r.only_push {
+            "insteadOf"
+        } else {
+            "pushInsteadOf"
+        };
+        (key, r.url.as_str())
+    });
+    let rules: Vec<_> = known.into_iter().chain(own).collect();
+    env.push(("GIT_CONFIG_COUNT".into(), rules.len().to_string()));
+    for (n, (key, url)) in rules.into_iter().enumerate() {
+        env.push((format!("GIT_CONFIG_KEY_{n}"), format!("{NOWHERE}.{key}")));
+        env.push((format!("GIT_CONFIG_VALUE_{n}"), url.into()));
+    }
+    env
+}
+
 /// Codes of the shell for a program that is not there or is not a program.
 const NO_PROGRAM: [i32; 2] = [126, 127];
 
 /// Runs the commands in order, each at most `limit`. After a failed install or build the rest is
 /// skipped: it would fail for the same reason.
-pub async fn run_commands(folder: &Path, commands: &[CheckCommand], limit: Duration) -> Vec<Check> {
+pub async fn run_commands(
+    folder: &Path,
+    commands: &[CheckCommand],
+    env: &[(String, String)],
+    limit: Duration,
+) -> Vec<Check> {
+    let env: Vec<_> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     let mut checks = Vec::new();
     let mut stopped_by: Option<CheckKind> = None;
     for command in commands {
@@ -34,7 +82,7 @@ pub async fn run_commands(folder: &Path, commands: &[CheckCommand], limit: Durat
             checks.push(Check::new(command.kind, CheckStatus::Skipped, why));
             continue;
         }
-        let check = match run_shell(folder, &command.line, &ENV, limit).await {
+        let check = match run_shell(folder, &command.line, &env, limit).await {
             Ok(outcome) => judge(command, outcome),
             Err(e) => {
                 let why = format!("{} could not be started: {e}.", command.line);
@@ -105,7 +153,7 @@ mod tests {
                 line: (*line).to_owned(),
             })
             .collect();
-        run_commands(dir.path(), &commands, limit).await
+        run_commands(dir.path(), &commands, &[], limit).await
     }
 
     fn statuses(checks: &[Check]) -> Vec<CheckStatus> {

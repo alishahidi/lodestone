@@ -56,7 +56,7 @@ export function LogStream({ lines, label = "Log", style }: { lines: LogLine[]; l
             >
               <span>{l.time}</span>
               <span>{l.kind}</span>
-              <span style={{ overflowWrap: "anywhere" }}>{l.text}</span>
+              <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{l.text}</span>
             </div>
           );
         })}

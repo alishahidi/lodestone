@@ -32,7 +32,9 @@ export function followWork(onChange: (projectId: string) => void): () => void {
       const { runs, setProgress } = useTaskRuns.getState();
       const before = runs[task_id];
       setProgress(task_id, { attempt, step, activity });
-      if (before?.step !== step || before.attempt !== attempt) onChange(project_id);
+      // Claude Code begins to do something: there is a new run.
+      const begins = !before?.activity && activity;
+      if (begins || before?.step !== step || before.attempt !== attempt) onChange(project_id);
     }),
   ];
   return () => listening.forEach((one) => void one.then((end) => end()));

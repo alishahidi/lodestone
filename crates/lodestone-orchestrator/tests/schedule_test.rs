@@ -243,6 +243,9 @@ async fn a_task_that_needs_a_person_holds_only_what_waits_for_it() {
     // Tried again by the person, it goes on with the rest.
     let task = work.scheduler.retry(&stuck.id, "").await.unwrap();
     assert_eq!((task.status, task.attempts), (Ready, 0));
+    // The project could not start then, and the person presses the button again.
+    let task = work.scheduler.retry(&stuck.id, "Again.").await.unwrap();
+    assert_eq!(task.feedback.as_deref(), Some("Again."));
     work.start(&FakeRunner::answering(does)).await.unwrap();
     assert_eq!(work.ended().await.status, ProjectStatus::Completed);
     assert_eq!(work.statuses().await, [Done; 3]);

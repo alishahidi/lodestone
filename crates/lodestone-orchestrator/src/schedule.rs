@@ -173,12 +173,16 @@ impl Scheduler {
     }
 
     /// Makes a task ready again that needed a person, with all its attempts. What the person says
-    /// about it goes into the next prompts.
+    /// about it goes into the next prompts. It may be ready already: then only the words change.
     pub async fn retry(&self, task_id: &str, feedback: &str) -> Result<Task, TaskError> {
-        let _desk = self.desk.lock().await;
+        let desk = self.desk.lock().await;
         let task = self.store.get_task(task_id).await?;
         use TaskStatus::*;
-        if !matches!(task.status, NeedsHuman | Failed | Blocked) {
+        if desk.works_on(&task) {
+            let why = format!("{} is worked on already.", task.key);
+            return Err(TaskError::NotReady(why));
+        }
+        if !matches!(task.status, NeedsHuman | Failed | Blocked | Ready) {
             let why = format!("{} cannot be tried again: it is {}.", task.key, task.status);
             return Err(TaskError::NotReady(why));
         }

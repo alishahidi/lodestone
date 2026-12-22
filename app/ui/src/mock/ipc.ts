@@ -14,6 +14,7 @@
  * - `?mock=working`   the work on a task goes on until it is stopped
  * - `?mock=lost`      the same, without a connection
  * - `?mock=human`     a task is refused twice, so it needs a person
+ * - `?mock=many`      twenty more tasks wait on the first board
  * - `?mock=clear`     nothing is unclear, so a request has no questions
  */
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
@@ -246,14 +247,19 @@ function seed(mode: string | null): Db {
     project(acme, "mobile", `${code}/acme/apps/mobile`, "Kotlin, Compose", "planning", 0, 26, 210_000, 1.85, 0.3),
     project(acme, "infra", `${code}/acme/infra`, "Python, Terraform", "paused", 12, 19, 1_140_000, 9.2, 3),
     project(acme, "docs-site", `${code}/acme/docs-site`, "Go, Hugo", "completed", 14, 14, 520_000, 3.6, 24),
-    project(side, "garden-planner", `${code}/garden-planner`, "Python, HTMX", "awaiting_approval", 0, 9, 96_000, 0.8, 48),
+    project(side, "garden-planner", `${code}/garden-planner`, "Python, HTMX", "draft", 0, 9, 96_000, 0.8, 48),
     project(side, "ray-tracer", `${code}/ray-tracer`, "Rust", "paused", 4, 12, 210_000, 1.9, 70),
     project(side, "notes-sync", `${code}/notes-sync`, "", "draft", 0, 0, 0, null, null),
     project(sandbox, "invoice-import", `${code}/sandbox/invoice-import`, "Go", "archived", 5, 5, 0, null, 504),
   ];
   db.projects.push(...rows);
+  const garden = rows.find(({ project }) => project.name === "garden-planner")?.project.id ?? "";
+  db.plans.set(garden, {
+    project_id: garden, request: "Plan the beds for next spring", answer: sizeAnswer, size: "medium",
+    roadmap_at: now() - 2 * HOUR, created_at: now() - 2 * HOUR, updated_at: now() - 2 * HOUR,
+  });
   const [billing, web, shared] = rows.map((r) => r.project);
-  if (billing) db.earlier.set(billing.id, earlierBoard(billing));
+  if (billing) db.earlier.set(billing.id, earlierBoard(billing, mode === "many" ? 20 : 0));
   if (web) db.earlier.set(web.id, oneTaskBoard(web, 23, "Virtualise the invoice table", "verifying"));
   if (shared) db.earlier.set(shared.id, oneTaskBoard(shared, 10, "Publish money helpers as an ES module", "in_progress"));
 
@@ -279,7 +285,7 @@ type EarlierTask = [number, string, string[], string, TaskStatus, number, Partia
 const doneBefore = ["Sort invoices by due date", "Round totals once", "Name the ledger's columns", "Reject empty invoices"];
 
 /** The board of billing-api in the design. */
-function earlierBoard(project: Project): Board {
+function earlierBoard(project: Project, more = 0): Board {
   const t = now();
   const rows: EarlierTask[] = [
     [30, "Sort invoices by due date", ["api"], "src/**/invoice", "done", 60, { commit_sha: "7be20c4d11aa", attempts: 2 }],
@@ -334,7 +340,12 @@ function earlierBoard(project: Project): Board {
     updated_at: t - (minutes * HOUR) / 60,
     ...more,
   }));
-  return { milestones: [keys, reminders].filter((m) => m !== undefined), tasks };
+  const last = tasks.find((task) => task.id === "task-36");
+  const extra = Array.from({ length: last ? more : 0 }, (_, i): Task => {
+    const number = 101 + i;
+    return { ...last!, id: `task-${number}`, key: `${project.key_prefix}-${number}`, order: number, title: `Document endpoint ${i + 1}` };
+  });
+  return { milestones: [keys, reminders].filter((m) => m !== undefined), tasks: [...tasks, ...extra] };
 }
 
 /** Another project of the design: only the task that runs. */
@@ -803,6 +814,7 @@ async function workOn(db: Db, projectId: string): Promise<void> {
 
 function startProject(db: Db, projectId: string): Project {
   const { project } = findProject(db, projectId);
+  if (!db.health.claude.found) throw err("claude_missing", "Claude Code was not found. Open Setup to find it.");
   if (!project.trusted_at) {
     throw err("not_trusted", "Lodestone needs your trust in this project before it runs anything of it.");
   }
@@ -828,9 +840,13 @@ function findTask(db: Db, taskId: unknown): Task {
 }
 
 function retryTask(db: Db, taskId: string, feedback: string): Task {
+  const task = findTask(db, taskId);
+  if (!["needs_human", "failed", "blocked", "ready"].includes(task.status)) {
+    throw err("invalid", `${task.key} cannot be tried again: it is ${task.status}.`);
+  }
   const words = feedback.trim() || null;
   const status_reason = words && `You said: ${words}`;
-  return Object.assign(findTask(db, taskId), { status: "ready", status_reason, feedback: words, attempts: 0, updated_at: now() });
+  return Object.assign(task, { status: "ready", status_reason, feedback: words, attempts: 0, updated_at: now() });
 }
 
 /** What the user decides about a task: it is left out, or done as it is. */
@@ -921,7 +937,11 @@ function runsOf(task: Task): Run[] {
       updated_at: from,
       ...change,
     });
-    if (last && active) return [run("execute", started_at, { ended_at: null, exit_status: "running" })];
+    const open = { ended_at: null, exit_status: "running" as const };
+    if (last && task.status === "verifying") {
+      return [run("execute", started_at, {}), run("verify", started_at + 5 * 60_000, { ...open, model: "haiku" })];
+    }
+    if (last && active) return [run("execute", started_at, open)];
     const report = reportOf(task, last && task.status === "done");
     return [run("execute", started_at, { report }), run("verify", started_at + 5 * 60_000, { model: "haiku" })];
   }).flat();
@@ -949,7 +969,12 @@ function workNow(db: Db, workspaceId: string): WorkNow {
     .filter(({ project }) => project.workspace_id === workspaceId)
     .flatMap(({ project }) => boardOf(db, project.id).tasks.map((task): WorkItem => ({ task, project: project.name, run: runsOf(task).at(-1) ?? null })));
   const having = (...statuses: TaskStatus[]) => items.filter(({ task }) => statuses.includes(task.status));
+  const plans = db.projects.map(({ project }) => project).filter(({ id, workspace_id }) => {
+    const draft = db.plans.get(id);
+    return workspace_id === workspaceId && draft?.roadmap_at && !draft.approved_at;
+  });
   return {
+    plans,
     running: having("in_progress", "verifying"),
     needs_you: having("needs_human", "failed", "blocked").sort((a, b) => a.task.updated_at - b.task.updated_at),
     commits: having("done").filter(({ task }) => task.commit_sha).sort((a, b) => b.task.updated_at - a.task.updated_at).slice(0, 5),

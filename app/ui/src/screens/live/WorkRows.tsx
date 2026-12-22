@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router";
-import type { ProjectSummary, Task, WorkItem } from "@/bindings";
+import type { Task, WorkItem, WorkNow } from "@/bindings";
 import { LinkButton } from "@/components/Button";
 import { MarkdownLine } from "@/components/Markdown";
 import { Section, SectionEmpty } from "@/components/Section";
@@ -58,15 +58,16 @@ function Need({ status, title, note, action }: { status: Status; title: ReactNod
   );
 }
 
-/** Plans that wait for approval, and tasks that go on only when the user decides. `items` is missing until they are read. */
-export function NeedsYou({ items, projects }: { items: WorkItem[] | undefined; projects: ProjectSummary[] }) {
-  const plans = projects.filter((s) => s.project.status === "awaiting_approval");
+/** Plans that wait for approval, and tasks that go on only when the user decides. `work` is missing until it is read. */
+export function NeedsYou({ work }: { work: WorkNow | undefined }) {
+  const items = work?.needs_you;
+  const plans = work?.plans ?? [];
   const count = plans.length + (items?.length ?? 0);
   return (
     <Section title="Needs you" note={count || undefined}>
       {items && count === 0 && <SectionEmpty>Approvals and tasks that got stuck will wait for you here.</SectionEmpty>}
       <ul>
-        {plans.map(({ project: p }) => (
+        {plans.map((p) => (
           <Need
             key={p.id}
             status="awaiting_approval"

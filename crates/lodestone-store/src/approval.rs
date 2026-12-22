@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use lodestone_domain::plan::{PlannedTask, Roadmap};
-use lodestone_domain::{keys, Milestone, PlanDraft};
+use lodestone_domain::{keys, Milestone, PlanDraft, ProjectStatus};
 use serde_json::json;
 use sqlx::SqliteConnection;
 
@@ -55,7 +55,21 @@ impl Store {
         )
         .await?;
         tx.commit().await?;
+        // It has work again.
+        if self.get_project(project_id).await?.status == ProjectStatus::Completed {
+            self.set_project_status(project_id, ProjectStatus::Draft, None)
+                .await?;
+        }
         self.require_plan_draft(project_id).await
+    }
+
+    /// The ids of the projects whose plan is written and waits for approval.
+    pub async fn projects_to_approve(&self) -> StoreResult<Vec<String>> {
+        let ids = sqlx::query_scalar!(
+            "SELECT project_id FROM plan_drafts
+             WHERE approved_at IS NULL AND roadmap_at IS NOT NULL AND roadmap_size = size"
+        );
+        Ok(ids.fetch_all(&self.pool).await?)
     }
 
     /// The milestones of the project's approved plan, in order. Empty when it is not approved.
@@ -194,7 +208,7 @@ mod tests {
     use lodestone_domain::plan::{
         PlannedMilestone, PlannedTask, Roadmap, SizeAnswer, SizeEstimates,
     };
-    use lodestone_domain::{DocumentKind, JobSize, Project, TaskSize, TaskStatus};
+    use lodestone_domain::{DocumentKind, JobSize, Project, ProjectStatus, TaskSize, TaskStatus};
 
     use crate::projects::tests::seed_project;
     use crate::test_util::temp_store;
@@ -334,9 +348,21 @@ mod tests {
         assert_eq!(usize::from(a.is_ok()) + usize::from(b.is_ok()), 1);
         assert_eq!(store.list_tasks(&p.id).await.unwrap().len(), 3);
 
+        // The first plan is over. The next one waits for approval, and then there is work again.
+        for to in [ProjectStatus::Running, ProjectStatus::Completed] {
+            store.set_project_status(&p.id, to, None).await.unwrap();
+        }
+        assert!(store.projects_to_approve().await.unwrap().is_empty());
         let version = written(&store, &p, "Invoices as PDF").await;
+        assert_eq!(
+            store.projects_to_approve().await.unwrap(),
+            std::slice::from_ref(&p.id)
+        );
         assert!(store.approved_milestones(&p.id).await.unwrap().is_empty());
         store.approve_plan(&p.id, &plan, version).await.unwrap();
+        assert!(store.projects_to_approve().await.unwrap().is_empty());
+        let project = store.get_project(&p.id).await.unwrap();
+        assert_eq!(project.status, ProjectStatus::Draft);
         let all = store.list_milestones(&p.id).await.unwrap();
         let orders: Vec<_> = all.iter().map(|m| m.order).collect();
         assert_eq!(orders, [0, 1, 2, 3]);

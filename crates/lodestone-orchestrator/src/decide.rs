@@ -29,7 +29,7 @@ pub async fn patch_of(
         };
         return Ok(Some(vcs.show(Path::new(&project.root_path), commit).await?));
     }
-    match work_in_folder(store, vcs, data_dir, &project, task).await? {
+    match work_in_folder(vcs, data_dir, &project, task).await? {
         Some(tree) => Ok(Some(vcs.peek(&tree).await?)),
         None => Ok(None),
     }
@@ -38,7 +38,6 @@ pub async fn patch_of(
 /// The folder with the task's work. One that is ready again starts from nothing, so what is left
 /// of an earlier try does not count.
 async fn work_in_folder(
-    store: &Store,
     vcs: &impl Vcs,
     data_dir: &Path,
     project: &Project,
@@ -48,10 +47,9 @@ async fn work_in_folder(
     if !matches!(task.status, InProgress | Verifying | Failed | NeedsHuman) {
         return Ok(None);
     }
-    let branch = branch_of(store, task).await?;
     let folder = worktree_of(data_dir, project, task);
     let root = Path::new(&project.root_path);
-    Ok(vcs.open_worktree(root, &folder, &branch).await?)
+    Ok(vcs.open_worktree(root, &folder).await?)
 }
 
 impl Scheduler {
@@ -85,7 +83,7 @@ impl Scheduler {
         let desk = self.desk.lock().await;
         let (project, task) = self.undecided(&desk, task_id, TaskStatus::Done).await?;
         let before = self.store.list_tasks(&project.id).await?;
-        let tree = work_in_folder(&self.store, vcs, data_dir, &project, &task).await?;
+        let tree = work_in_folder(vcs, data_dir, &project, &task).await?;
         let commit = match tree {
             Some(tree) => self.keep(vcs, &project, &task, tree).await?,
             None => None,
@@ -146,6 +144,8 @@ impl Scheduler {
             let why = format!("{} cannot be kept: {} {why}.", task.key, inner.path);
             return Err(TaskError::NotReady(why));
         }
+        // The person may have deleted the branch, for example after merging it.
+        vcs.open_branch(root, &branch).await?;
         let summary = task.summary.as_deref().unwrap_or(ACCEPTED);
         vcs.commit(&tree, &message(task, summary)).await?;
         for _ in 0..=MAX_MOVES {

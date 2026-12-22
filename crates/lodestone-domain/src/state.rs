@@ -94,7 +94,8 @@ impl ProjectStatus {
             AwaitingApproval => &[Running, Planning, Draft, Archived],
             Running => &[Paused, Completed, Planning],
             Paused => &[Running, Planning, Completed, Archived],
-            Completed => &[Planning, Running, Archived],
+            // Back to a draft when the next plan is approved.
+            Completed => &[Planning, Draft, Running, Archived],
             Archived => &[Draft],
         }
     }

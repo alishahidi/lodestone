@@ -14,7 +14,7 @@ const billing = aSummary(aProject("p1", "w1", "billing-api", "running"), {
   tasks_total: 48,
   weighted_tokens: 4_820_000,
 });
-const web = aSummary(aProject("p2", "w1", "web-app", "awaiting_approval"), { weighted_tokens: 180_000 });
+const web = aSummary(aProject("p2", "w1", "web-app", "draft"), { weighted_tokens: 180_000 });
 const show = () => renderWithProviders(<HomeScreen />, { route: "/w/w1", path: "/w/:ws" });
 
 describe("HomeScreen", () => {
@@ -22,13 +22,14 @@ describe("HomeScreen", () => {
     vi.resetAllMocks();
     mocks.workspaceGet.mockResolvedValue(aWorkspace("w1", "Acme Platform"));
     mocks.projectList.mockResolvedValue([billing, web]);
-    mocks.workNow.mockResolvedValue({ running: [], needs_you: [], commits: [] });
+    mocks.workNow.mockResolvedValue({ running: [], plans: [], needs_you: [], commits: [] });
   });
 
   it("shows what runs, what needs the user, and the latest commits", async () => {
     const item = (n: number, change: Partial<Task>) => ({ task: aTask(n, change), project: "billing-api", run: aRun(`r${n}`) });
     mocks.workNow.mockResolvedValue({
       running: [item(1, { status: "in_progress", attempts: 1 })],
+      plans: [web.project],
       needs_you: [item(2, { status: "needs_human", status_reason: "Tests: 1 failed" })],
       commits: [item(3, { status: "done", commit_sha: "e41f0a93bc52" })],
     });
@@ -87,7 +88,10 @@ describe("HomeScreen", () => {
 
 describe("homeSummary", () => {
   it("counts projects that run or wait", () => {
-    expect(homeSummary([billing, web])).toBe("1 project running, 1 awaiting approval");
-    expect(homeSummary([])).toBe("Nothing running");
+    const work = { running: [], plans: [web.project], needs_you: [], commits: [] };
+    expect(homeSummary([billing, web], work)).toBe("1 project running, 1 awaiting approval");
+    expect(homeSummary([], undefined)).toBe("Nothing running");
+    const finishing = { ...work, plans: [], running: [{ task: aTask(1), project: "web-app", run: null }] };
+    expect(homeSummary([web], finishing)).toBe("1 task running");
   });
 });

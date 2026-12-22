@@ -5,6 +5,8 @@ import { cn } from "@/lib/cn";
 const GAP = 8;
 /** How far the pointer moves before a press becomes a drag. */
 const SLOP = 4;
+/** So near to the end of the view a drag scrolls it, by so much for each frame. */
+const [EDGE, SPEED] = [48, 10];
 
 /** Where a row was when it was taken, in pixels from the top of the list. */
 interface Taken {
@@ -21,6 +23,17 @@ interface Drag {
   to: number;
   offset: number;
   height: number;
+}
+
+/** Where the taken row would go when the pointer is at `clientY`. Measured from the list, so also right after scrolling. */
+function dragTo({ id, from, pointer, rows }: Taken, list: HTMLElement, clientY: number): Drag | null {
+  const own = rows[from];
+  if (!own) return null;
+  const offset = clientY - list.getBoundingClientRect().top - pointer;
+  const middle = own.top + own.height / 2 + offset;
+  const others = rows.filter((_, i) => i !== from);
+  const to = others.filter((row) => row.top + row.height / 2 < middle).length;
+  return { id, from, to, offset, height: own.height };
 }
 
 /** How far a row moves aside to show where the dragged one would go. */
@@ -47,13 +60,16 @@ export function SortableList<T>({
   getId: (item: T) => string;
   /** What a screen reader calls the row that moved. */
   getName: (item: T) => string;
-  onMove: (from: number, to: number) => void;
+  /** Moves an item by so many places, and gives its new place. Nothing when it cannot go there. */
+  onMove: (item: T, by: number) => number | undefined;
   /** One link or button for each row: it has the focus. Give it `describedBy`, which says how to move the row. */
   renderItem: (item: T, describedBy: string) => ReactNode;
 }) {
   const hintId = useId();
   const list = useRef<HTMLUListElement>(null);
   const taken = useRef<Taken | null>(null);
+  /** Where the pointer is during a drag. */
+  const pointerY = useRef(0);
   /** The press that ends a drag is no click on the row. */
   const dropped = useRef(false);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -68,51 +84,65 @@ export function SortableList<T>({
     if (!dragging) return;
     const onKey = (e: globalThis.KeyboardEvent) => e.key === "Escape" && cancel();
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    const scroll = () => {
+      frame = requestAnimationFrame(scroll);
+      const view = document.getElementById("main");
+      if (!view || !taken.current || !list.current) return;
+      const { top, bottom } = view.getBoundingClientRect();
+      const before = view.scrollTop;
+      if (pointerY.current > bottom - EDGE) view.scrollTop += SPEED;
+      else if (pointerY.current < top + EDGE) view.scrollTop -= SPEED;
+      if (view.scrollTop !== before) setDrag(dragTo(taken.current, list.current, pointerY.current));
+    };
+    let frame = requestAnimationFrame(scroll);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      cancelAnimationFrame(frame);
+    };
   }, [dragging]);
 
-  const move = (from: number, to: number) => {
-    const item = items[from];
-    if (!item || to === from || to < 0 || to >= items.length) return;
-    onMove(from, to);
-    setSaid(`${getName(item)} is now ${to + 1} of ${items.length}.`);
+  /** The drag, while its row is still where it was taken: the work goes on meanwhile. */
+  const shown = drag && items[drag.from] && getId(items[drag.from]!) === drag.id ? drag : null;
+
+  const move = (item: T, by: number) => {
+    const place = by === 0 ? undefined : onMove(item, by);
+    if (place !== undefined) setSaid(`${getName(item)} is now ${place + 1} of ${items.length}.`);
   };
 
   const onPointerDown = (e: PointerEvent, id: string, from: number) => {
+    dropped.current = false;
+    setDrag(null);
     if (e.button !== 0 || e.pointerType === "touch" || !list.current) return;
     const rows = Array.from(list.current.children, (row) => {
       const { offsetTop, offsetHeight } = row as HTMLElement;
       return { top: offsetTop, height: offsetHeight };
     });
-    dropped.current = false;
     taken.current = { id, from, pointer: e.clientY - list.current.getBoundingClientRect().top, rows };
   };
 
   const onPointerMove = (e: PointerEvent<HTMLElement>) => {
-    const start = taken.current;
-    const own = start?.rows[start.from];
-    if (!start || !own || !list.current) return;
-    // Measured from the list, so that it is also right after scrolling.
-    const offset = e.clientY - list.current.getBoundingClientRect().top - start.pointer;
-    if (!drag && Math.abs(offset) < SLOP) return;
+    if (!taken.current || !list.current) return;
+    // The button was let go somewhere else.
+    if ((e.buttons & 1) === 0) return cancel();
+    const next = dragTo(taken.current, list.current, e.clientY);
+    if (!next || (!drag && Math.abs(next.offset) < SLOP)) return;
     if (!drag) e.currentTarget.setPointerCapture(e.pointerId);
     dropped.current = true;
-    const middle = own.top + own.height / 2 + offset;
-    const others = start.rows.filter((_, i) => i !== start.from);
-    const to = others.filter((row) => row.top + row.height / 2 < middle).length;
-    setDrag({ id: start.id, from: start.from, to, offset, height: own.height });
+    pointerY.current = e.clientY;
+    setDrag(next);
   };
 
   const onPointerUp = () => {
-    // The list can have changed since the row was taken.
-    if (drag && items[drag.from] && getId(items[drag.from]!) === drag.id) move(drag.from, drag.to);
+    if (shown) move(items[shown.from]!, shown.to - shown.from);
     cancel();
   };
 
-  const onKeyDown = (e: KeyboardEvent, index: number) => {
+  const onKeyDown = (e: KeyboardEvent, item: T) => {
+    // Enter is a click too, and not the end of a drag.
+    dropped.current = false;
     if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
     e.preventDefault();
-    move(index, e.key === "ArrowUp" ? index - 1 : index + 1);
+    move(item, e.key === "ArrowUp" ? -1 : 1);
   };
 
   return (
@@ -124,16 +154,17 @@ export function SortableList<T>({
             <li
               key={id}
               title={hint}
-              className={cn("min-w-0 cursor-grab select-none", drag?.id === id && "relative z-10 cursor-grabbing [&>*]:border-fg3")}
+              className={cn("min-w-0 cursor-grab select-none", shown?.id === id && "relative z-10 cursor-grabbing [&>*]:border-fg3")}
               // Rows slide aside only during a drag. After it they are in their new places at once.
-              style={drag ? { transform: `translateY(${shift(i, drag)}px)`, transition: drag.id === id ? "none" : "transform 0.15s ease" } : undefined}
+              style={shown ? { transform: `translateY(${shift(i, shown)}px)`, transition: shown.id === id ? "none" : "transform 0.15s ease" } : undefined}
               onPointerDown={(e) => onPointerDown(e, id, i)}
               onPointerMove={onPointerMove}
               onPointerUp={onPointerUp}
               onPointerCancel={cancel}
-              onKeyDown={(e) => onKeyDown(e, i)}
+              onKeyDown={(e) => onKeyDown(e, item)}
               onClickCapture={(e) => {
                 if (!dropped.current) return;
+                dropped.current = false;
                 e.preventDefault();
                 e.stopPropagation();
               }}

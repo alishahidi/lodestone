@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use lodestone_domain::scope::Scope;
-use lodestone_domain::verify::Report;
+use lodestone_domain::verify::{Check, CheckKind, CheckStatus, Report};
 use lodestone_domain::{
     readiness, DocumentKind, PermissionMode, Project, Run, RunExitStatus, RunKind, Task, TaskStatus,
 };
@@ -19,7 +19,7 @@ use lodestone_store::{NewRun, Store, StoreError};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
-use crate::commands::{COMMAND_LIMIT, ENV};
+use crate::commands::{environment, COMMAND_LIMIT};
 use crate::stop::Stop;
 use crate::verify::{verify, Before, Work};
 
@@ -27,22 +27,25 @@ use crate::verify::{verify, Before, Work};
 const MAX_DOCUMENT: usize = 12_000;
 /// Most characters of a summary that are kept.
 const MAX_SUMMARY: usize = 1_000;
+/// Most ignored files that a check names.
+const MAX_NAMED: usize = 5;
 /// How often a commit may have to be checked again because the plan's branch moved on.
 pub(crate) const MAX_MOVES: u32 = 5;
 
 /// What Claude Code must leave to Lodestone and the person. A guard against accidents, not a wall:
 /// the project's own programs can do anything, which is what the user's trust is for.
-const FORBIDDEN: [&str; 6] = [
+const FORBIDDEN: [&str; 9] = [
     "Bash(git push:*)",
     "Bash(git commit:*)",
     "Bash(git checkout:*)",
     "Bash(git switch:*)",
     "Bash(git branch:*)",
     "Bash(git config:*)",
+    // All worktrees share these with the person's own folder.
+    "Bash(git stash:*)",
+    "Bash(git tag:*)",
+    "Bash(git worktree:*)",
 ];
-
-/// Starts of the addresses of other computers. A push to one of them fails.
-const REMOTES: [&str; 5] = ["https://", "http://", "ssh://", "git://", "git@"];
 
 /// Why a task could not be worked on. It says nothing about the task, which is ready again.
 #[derive(Debug, thiserror::Error)]
@@ -114,6 +117,8 @@ struct Job<'a> {
     task: Task,
     branch: PlanBranch,
     before: Before,
+    /// What git ignores in the folder, from before the first attempt.
+    ignored: Vec<String>,
     prompt: String,
     retry: LoadedTemplate,
     stop: &'a Stop,
@@ -127,6 +132,8 @@ enum Attempt {
     Refused { reason: String, problems: String },
     /// Another attempt would not help.
     Stuck(String),
+    /// The work passed every check, but could not go to the plan's branch.
+    Waiting { reason: String, summary: String },
 }
 
 impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
@@ -245,20 +252,34 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         let changing = self.repository.lock().await;
         let tip = self.vcs.open_branch(root, &branch).await?;
         let tree = self.vcs.add_worktree(root, &folder, &tip).await?;
+        let remotes = self.vcs.push_addresses(root).await?;
         drop(changing);
 
         let all = self.store().list_tasks(&project.id).await?;
-        // Every commit of a task was checked before it got there.
-        let known = all.iter().any(|t| t.commit_sha.as_ref() == Some(&tip));
-        let look = Before::look(project, &tree.path, known, self.limit);
+        // It was checked before it got there, unless a person accepted it as it was.
+        let checked = |t: &Task| t.commit_sha.as_ref() == Some(&tip) && t.status_reason.is_none();
+        let known = all.iter().any(checked);
+        let env = environment(&tree.path, &remotes);
+        let look = Before::look(project, &tree.path, known, env, self.limit);
         let before = stop.or(look).await?;
         if let Some(check) = before.problem() {
             let output = check.output.as_deref().unwrap_or_default();
             let text = format!("{}\n{output}", check.detail);
             return Err(TaskError::Checks(text.trim_end().to_owned()));
         }
+        let failed = before.checks.iter().find(|c| {
+            c.status == CheckStatus::Failed && matches!(c.kind, CheckKind::Build | CheckKind::Test)
+        });
+        if let Some(check) = failed.filter(|_| tree.path.join(".gitmodules").exists()) {
+            return Err(TaskError::Checks(format!(
+                "{} The project has submodules, and Lodestone cannot fill their folders yet, so \
+                 no task could pass.",
+                check.detail
+            )));
+        }
         // What the checks left there is not the task's.
         self.vcs.restore(&tree).await?;
+        let ignored = self.vcs.ignored(&tree).await?;
 
         let background = self.background(project, &task, &all).await?;
         let prompt = first.fill(&[
@@ -274,6 +295,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             task,
             branch,
             before,
+            ignored,
             prompt,
             retry,
             stop,
@@ -341,6 +363,12 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
                     let to = TaskStatus::NeedsHuman;
                     return Ok(self.set(&id, to, Some(&reason)).await?);
                 }
+                Attempt::Waiting { reason, summary } => {
+                    let store = self.store();
+                    store.set_task_result(&id, Some(&summary), None).await?;
+                    let to = TaskStatus::NeedsHuman;
+                    return Ok(self.set(&id, to, Some(&reason)).await?);
+                }
                 Attempt::Refused { reason, problems } => (reason, problems),
             };
             self.set(&id, TaskStatus::Failed, Some(&reason)).await?;
@@ -396,6 +424,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         on_event: &mut (impl FnMut(TaskEvent) + Send),
     ) -> Result<(Run, String), PlanningError> {
         let mut spec = work_spec(job.project, &job.task, &tree.path, prompt);
+        spec.env = job.before.env.clone();
         spec.log_path = Some(self.planner.new_log_path());
         let new_run = NewRun {
             project_id: job.project.id.clone(),
@@ -430,6 +459,10 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         on_event: &mut (impl FnMut(TaskEvent) + Send),
     ) -> Result<Attempt, TaskError> {
         let root = Path::new(&job.project.root_path);
+        // The commit will not have what git ignores, so the checks must do without it too.
+        let mut left_out = self.vcs.ignored(tree).await?;
+        left_out.retain(|path| !job.ignored.contains(path));
+        self.vcs.remove_ignored(tree, &left_out).await?;
         for _ in 0..=MAX_MOVES {
             on_event(TaskEvent::Step(TaskStep::Checking, number));
             let changes = self.vcs.collect(tree).await?;
@@ -457,7 +490,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
                 &mut pass_on,
             )
             .await;
-            let report = match verified {
+            let mut report = match verified {
                 // The work may be right. A person can judge it, and it is still in its folder.
                 Err(PlanningError::Rejected(why)) => {
                     return Ok(Attempt::Stuck(format!(
@@ -466,6 +499,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
                 }
                 report => report?,
             };
+            note_left_out(&mut report, &job.task, &left_out);
             self.store().set_run_report(&run.id, &report).await?;
             if let Some(attempt) = refused(&report) {
                 self.vcs.restore(tree).await?;
@@ -479,16 +513,19 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
                 .set_task_result(&job.task.id, Some(&summary), Some(&commit))
                 .await?;
             let changing = self.repository.lock().await;
-            let merged = self.vcs.merge(root, tree, &job.branch).await?;
+            let merged = self.vcs.merge(root, tree, &job.branch).await;
             drop(changing);
-            match merged {
+            if let Err(e @ GitError::CheckedOut { .. }) = &merged {
+                let reason = format!("The work passed every check. {e} Then choose \"Mark done\".");
+                return Ok(Attempt::Waiting { reason, summary });
+            }
+            match merged? {
                 Merged::Done(commit) => return Ok(Attempt::Done { commit, summary }),
                 Merged::Moved(moved) => *tree = moved,
                 Merged::Conflict(files) => {
-                    return Ok(Attempt::Stuck(format!(
-                        "Another task changed the same lines of {}.",
-                        files.join(", ")
-                    )))
+                    let files = files.join(", ");
+                    let reason = format!("Another task changed the same lines of {files}.");
+                    return Ok(Attempt::Waiting { reason, summary });
                 }
             }
         }
@@ -498,9 +535,31 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
     }
 }
 
-/// Where the folders of a project's tasks are, each named like its task.
+/// Where the folders of a project's tasks are, each named by the id of its task.
 pub(crate) fn worktrees_of(data_dir: &Path, project: &Project) -> PathBuf {
     data_dir.join("worktrees").join(&project.id)
+}
+
+/// Says what of the task's own files is not part of the change, because git ignores it. The checks
+/// ran without it.
+fn note_left_out(report: &mut Report, task: &Task, left_out: &[String]) {
+    let Ok(scope) = Scope::new(&task.scope_paths) else {
+        return;
+    };
+    let own = |p: &&String| scope.allows(p.trim_end_matches('/'));
+    let own: Vec<&str> = left_out.iter().filter(own).map(String::as_str).collect();
+    if own.is_empty() {
+        return;
+    }
+    let more = if own.len() > MAX_NAMED { ", ..." } else { "" };
+    let names = own[..own.len().min(MAX_NAMED)].join(", ");
+    let note = format!(" Removed before the checks, because git ignores it: {names}{more}.");
+    // With what failed, so that the next attempt reads it.
+    let failed = |c: &Check| c.status == CheckStatus::Failed;
+    let at = report.checks.iter().position(failed);
+    if let Some(check) = report.checks.get_mut(at.unwrap_or_default()) {
+        check.detail.push_str(&note);
+    }
 }
 
 /// What the report means when it is not a pass.
@@ -514,9 +573,9 @@ fn refused(report: &Report) -> Option<Attempt> {
     })
 }
 
-/// The folder a task is worked on in, when it has one.
+/// The folder a task is worked on in, when it has one. Its key would change with the prefix.
 pub(crate) fn worktree_of(data_dir: &Path, project: &Project, task: &Task) -> PathBuf {
-    worktrees_of(data_dir, project).join(&task.key)
+    worktrees_of(data_dir, project).join(&task.id)
 }
 
 /// The branch the task's commit goes to.
@@ -580,14 +639,5 @@ fn work_spec(project: &Project, task: &Task, folder: &Path, prompt: String) -> R
     let own = settings.bash_denylist.iter().map(|p| format!("Bash({p})"));
     spec.disallowed_tools = FORBIDDEN.map(String::from).into_iter().chain(own).collect();
     spec.setting_sources = settings.setting_sources.clone();
-    spec.env = ENV.map(|(k, v)| (k.to_owned(), v.to_owned())).to_vec();
-    spec.env
-        .push(("GIT_CONFIG_COUNT".into(), REMOTES.len().to_string()));
-    for (n, remote) in REMOTES.iter().enumerate() {
-        let key = "url.lodestone-does-not-push:.pushInsteadOf";
-        spec.env.push((format!("GIT_CONFIG_KEY_{n}"), key.into()));
-        spec.env
-            .push((format!("GIT_CONFIG_VALUE_{n}"), (*remote).into()));
-    }
     spec
 }

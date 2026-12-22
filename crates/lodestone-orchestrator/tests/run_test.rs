@@ -176,7 +176,7 @@ async fn after_the_last_attempt_the_task_needs_a_person() {
     assert_eq!(commits(&setup), 1, "nothing was committed");
     // Its folder stays for the person.
     let folder = setup.dir.path().join("worktrees").join(&setup.project.id);
-    assert!(folder.join(&task.key).join("invoice.txt").exists());
+    assert!(folder.join(&task.id).join("invoice.txt").exists());
 
     // Asked again, it starts anew with all its attempts, and the old work is kept in git.
     let runner = FakeRunner::new([names_the_rate(), review(true, "Yes.")]);
@@ -246,7 +246,7 @@ async fn a_review_that_cannot_be_read_leaves_the_work_to_a_person() {
     let reason = ended.status_reason.unwrap();
     assert!(reason.contains("The review gave no answer"), "{reason}");
     let folder = setup.dir.path().join("worktrees").join(&setup.project.id);
-    let text = std::fs::read_to_string(folder.join(&task.key).join("invoice.txt")).unwrap();
+    let text = std::fs::read_to_string(folder.join(&task.id).join("invoice.txt")).unwrap();
     assert_eq!(text, "total, rate\n", "the work is still there");
 }
 

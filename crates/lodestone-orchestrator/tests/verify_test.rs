@@ -27,7 +27,7 @@ async fn verified(
         .add_worktree(setup.root(), &path, &head)
         .await
         .expect("git works");
-    let before = Before::look(&setup.project, &path, false, LIMIT).await;
+    let before = Before::look(&setup.project, &path, false, Vec::new(), LIMIT).await;
     work(&path);
     let changes = Git.collect(&tree).await.expect("git works");
     let patch = Git.diff(&tree).await.expect("git works");
@@ -175,9 +175,11 @@ async fn what_was_broken_before_is_said() {
 async fn a_missing_tool_is_known_before_any_work() {
     let mut setup = Setup::new().await;
     setup.project.settings.verify.build = Some("no-such-program-here".into());
-    let before = Before::look(&setup.project, setup.root(), false, LIMIT).await;
+    let before = Before::look(&setup.project, setup.root(), false, Vec::new(), LIMIT).await;
     assert!(before.problem().unwrap().detail.contains("not installed"));
-    // The commit is known to be right: nothing to run.
-    let known = Before::look(&setup.project, setup.root(), true, LIMIT).await;
-    assert!(known.checks.is_empty() && known.commands.len() == 2);
+    // The tests are known to pass there: they are not run again.
+    setup.project.settings.verify.build = Some("true".into());
+    let known = Before::look(&setup.project, setup.root(), true, Vec::new(), LIMIT).await;
+    let kinds: Vec<_> = known.checks.iter().map(|c| c.kind).collect();
+    assert!(kinds == [Build] && known.commands.len() == 2);
 }

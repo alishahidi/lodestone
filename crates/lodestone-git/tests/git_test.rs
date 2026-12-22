@@ -420,8 +420,7 @@ async fn looking_at_a_worktree_changes_nothing_in_it() {
 async fn a_worktree_is_opened_again_with_the_place_it_began() {
     let repo = Repo::new();
     let place = repo.place("BIL-1");
-    let branch = branch();
-    let open = || Git.open_worktree(&repo.root, &place, &branch);
+    let open = || Git.open_worktree(&repo.root, &place);
     // The branch is there, but no worktree.
     let tree = repo.worktree("BIL-2").await;
     assert_eq!(open().await.unwrap(), None);
@@ -448,4 +447,35 @@ async fn a_commit_is_shown_as_a_patch_also_the_first() {
     assert!(patch.contains("+def total(xs):"));
     let missing = Git.show(&repo.root, &"0".repeat(40)).await;
     assert!(missing.is_err());
+}
+
+#[tokio::test]
+async fn no_program_of_the_repositorys_setup_runs() {
+    let repo = Repo::new();
+    let ran = repo.dir.path().join("ran");
+    let program = repo.dir.path().join("program.sh");
+    std::fs::write(
+        &program,
+        format!("#!/bin/sh\necho x >> '{}'\ncat \"$1\"\n", ran.display()),
+    )
+    .unwrap();
+    let line = format!("sh {}", program.display());
+    repo.write(".gitattributes", "*.txt diff=own\n");
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "-qm", "attributes"]);
+    let tree = repo.worktree("BIL-1").await;
+    for key in ["diff.own.textconv", "diff.external", "core.fsmonitor"] {
+        repo.git(&["config", key, &line]);
+    }
+    write(&tree.path, "new.txt", "one\n");
+    Git.collect(&tree).await.unwrap();
+    assert!(Git.diff(&tree).await.unwrap().contains("+one"));
+    assert!(Git.peek(&tree).await.unwrap().contains("+one"));
+    let commit = Git.commit(&tree, "Add it").await.unwrap();
+    assert!(Git
+        .show(&repo.root, &commit)
+        .await
+        .unwrap()
+        .contains("+one"));
+    assert!(!ran.exists());
 }

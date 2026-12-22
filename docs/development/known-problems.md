@@ -23,7 +23,12 @@ Surprises that cost time once. Add one when it happens; remove it when it is gon
 - A repository inside the project is only a commit id for git: the files in it would be lost with the worktree.
 - A git that is killed leaves `index.lock` behind, and every later command there fails. Lodestone takes it away only in
   its own worktrees, before it removes them.
-- `url.<x>.pushInsteadOf` does not change an address given as `pushurl`. Lodestone uses it only as a second guard.
+- `url.<x>.pushInsteadOf` does not change an address given as `pushurl`. For those Lodestone uses `insteadOf`.
+- `refs/stash` is shared by all worktrees: `git stash pop` in one takes the entry of another.
+- Submodules are empty in a worktree. Lodestone cannot work on a project whose build or tests need them.
+- A Python environment with the project installed (`pip install -e`) imports the person's own folder. Lodestone puts the
+  worktree and its `src` first in `PYTHONPATH`. Packages deeper in the folder (`packages/x/src`) are not covered.
+- A session that writes an ignored file into an ignored folder that was there before it is not noticed.
 - A new worktree has only what is committed: no `node_modules` and no `.venv`. The verifier installs the first, and uses
   the Python of the person's own folder.
 

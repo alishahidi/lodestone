@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use common::{git, review, works, write, Setup, LIMIT};
 use lodestone_domain::{ProjectStatus, RunExitStatus, RunKind, Task, TaskStatus};
-use lodestone_git::{Change, Git, GitError, Merged, PlanBranch, Vcs, Worktree};
+use lodestone_git::{Change, Git, GitError, Merged, PlanBranch, PushAddress, Vcs, Worktree};
 use lodestone_orchestrator::recover::{recover, remove_worktrees};
 use lodestone_orchestrator::run::TaskLoop;
 use lodestone_orchestrator::schedule::Scheduler;
@@ -24,7 +24,7 @@ const BRANCH: &str = "lodestone/tasks";
 
 fn folder(setup: &Setup, task: &Task) -> std::path::PathBuf {
     let all = setup.dir.path().join("worktrees");
-    all.join(&setup.project.id).join(&task.key)
+    all.join(&setup.project.id).join(&task.id)
 }
 
 /// A task as it is in the middle of its work: active, with a run and a folder with changes.
@@ -237,19 +237,23 @@ impl Vcs for NoMerge {
     async fn remove_worktree(&self, root: &Path, path: &Path) -> Result<(), GitError> {
         Git.remove_worktree(root, path).await
     }
-    async fn open_worktree(
-        &self,
-        root: &Path,
-        path: &Path,
-        branch: &PlanBranch,
-    ) -> Result<Option<Worktree>, GitError> {
-        Git.open_worktree(root, path, branch).await
+    async fn open_worktree(&self, root: &Path, path: &Path) -> Result<Option<Worktree>, GitError> {
+        Git.open_worktree(root, path).await
     }
     async fn peek(&self, tree: &Worktree) -> Result<String, GitError> {
         Git.peek(tree).await
     }
     async fn show(&self, root: &Path, commit: &str) -> Result<String, GitError> {
         Git.show(root, commit).await
+    }
+    async fn ignored(&self, tree: &Worktree) -> Result<Vec<String>, GitError> {
+        Git.ignored(tree).await
+    }
+    async fn remove_ignored(&self, tree: &Worktree, paths: &[String]) -> Result<(), GitError> {
+        Git.remove_ignored(tree, paths).await
+    }
+    async fn push_addresses(&self, root: &Path) -> Result<Vec<PushAddress>, GitError> {
+        Git.push_addresses(root).await
     }
     async fn is_on_a_branch(&self, root: &Path, commit: &str) -> Result<bool, GitError> {
         Git.is_on_a_branch(root, commit).await
@@ -357,4 +361,17 @@ async fn a_killed_lodestone_goes_on_where_it_was() {
     assert_eq!(log, "[lodestone] Change two\n[lodestone] Change one");
     let text = git(setup.root(), &["show", &format!("{BRANCH}:two/a.txt")]);
     assert_eq!(text, "whole");
+}
+
+#[tokio::test]
+async fn a_task_between_two_attempts_is_ready_again() {
+    let setup = Setup::new().await;
+    let (task, _) = in_the_middle(&setup).await;
+    let failed = setup
+        .store
+        .set_task_status(&task.id, TaskStatus::Failed, Some("Tests"));
+    failed.await.unwrap();
+    recovered(&setup).await;
+    let task = setup.store.get_task(&task.id).await.unwrap();
+    assert_eq!(task.status, TaskStatus::Ready);
 }

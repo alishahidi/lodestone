@@ -2,7 +2,7 @@ import { useMutation, useMutationState, useQueries, useQuery, useQueryClient, ty
 import { homeDir } from "@tauri-apps/api/path";
 import { useEffect } from "react";
 import { toast } from "sonner";
-import { commands, type Board, type CreateProjectInput, type LogPage, type DocumentKind, type JobSize, type PlanDraft, type Project, type ProjectSettings, type ProjectSummary, type Theme } from "@/bindings";
+import { commands, type Board, type CreateProjectInput, type LogPage, type DocumentKind, type JobSize, type PlanDraft, type Project, type ProjectSettings, type ProjectSummary, type Task, type Theme } from "@/bindings";
 import { errorMessage, isAppError } from "@/lib/errors";
 import { editKey, listenForProgress, usePlanning } from "@/stores/planning";
 import { followWork } from "@/stores/tasks";
@@ -214,6 +214,7 @@ function usePlanningStep<V>(
     onSettled: () => {
       qc.invalidateQueries({ queryKey: qk.activity(projectId) });
       qc.invalidateQueries({ queryKey: qk.allProjects });
+      qc.invalidateQueries({ queryKey: qk.allWorkNow });
     },
   });
 }
@@ -331,6 +332,9 @@ export function useApprovePlan(projectId: string) {
       qc.invalidateQueries({ queryKey: qk.board(projectId) });
       qc.invalidateQueries({ queryKey: qk.activity(projectId) });
       qc.invalidateQueries({ queryKey: qk.allProjects });
+      qc.invalidateQueries({ queryKey: qk.allWorkNow });
+      // One that was completed has work again.
+      qc.invalidateQueries({ queryKey: qk.project(projectId) });
       if (start) startWork.mutate(undefined);
     },
     onError: () => qc.invalidateQueries({ queryKey: qk.planDocuments(projectId) }),
@@ -354,7 +358,7 @@ function inOrder(board: Board, ids: string[]): Board {
 }
 
 /** Changes the order of tasks of one milestone. It shows at once, and goes back when it cannot be saved. */
-export function useReorderTasks(projectId: string) {
+function useReorderTasks(projectId: string) {
   const qc = useQueryClient();
   const mutationKey = qk.boardOrder(projectId);
   return useMutation({
@@ -366,7 +370,10 @@ export function useReorderTasks(projectId: string) {
       await qc.cancelQueries({ queryKey: qk.board(projectId) });
       qc.setQueryData<Board>(qk.board(projectId), (board) => board && inOrder(board, ids));
     },
-    onError: (error) => void toast.error(`The order was not saved. ${errorMessage(error)}`),
+    onError: (error) => {
+      // One that waits has the whole order, also this change.
+      if (qc.isMutating({ mutationKey }) === 1) toast.error(`The order was not saved. ${errorMessage(error)}`);
+    },
     onSettled: () => {
       // An order that is still waiting to be saved would be lost.
       if (qc.isMutating({ mutationKey }) > 1) return;
@@ -374,6 +381,23 @@ export function useReorderTasks(projectId: string) {
       qc.invalidateQueries({ queryKey: qk.planApproved(projectId) });
     },
   });
+}
+
+/** Moves a waiting task by some places inside its milestone, and gives its new place. Nothing when it cannot go there. */
+export function useMoveTask(projectId: string) {
+  const qc = useQueryClient();
+  const { mutate } = useReorderTasks(projectId);
+  return (task: Task, by: number): number | undefined => {
+    // From the newest order: the screen can be behind while a key is held.
+    const tasks = qc.getQueryData<Board>(qk.board(projectId))?.tasks ?? [];
+    const own = tasks.filter((t) => t.status === "todo" && t.milestone_id === task.milestone_id).map((t) => t.id);
+    const from = own.indexOf(task.id);
+    const to = from + by;
+    if (from < 0 || to < 0 || to >= own.length) return undefined;
+    own.splice(to, 0, ...own.splice(from, 1));
+    mutate(own);
+    return to;
+  };
 }
 
 /** Every version of a document, newest first. */

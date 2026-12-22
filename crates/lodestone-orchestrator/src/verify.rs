@@ -10,7 +10,7 @@ use lodestone_git::{Change, Worktree};
 use lodestone_planner::run::{Planner, PlanningError, PlanningEvent};
 use lodestone_runner::AgentRunner;
 
-use crate::commands::run_commands;
+use crate::commands::{run_commands, Env};
 use crate::detect::{commands, CheckCommand};
 use crate::scope::check_scope;
 use crate::stop::Stop;
@@ -24,20 +24,37 @@ pub struct Before {
     /// The commands. They are run after the task too, whatever it does to the files they were
     /// found in.
     pub commands: Vec<CheckCommand>,
-    /// What came of them.
+    /// What came of those that were run.
     pub checks: Vec<Check>,
+    /// The same by command.
+    statuses: Vec<(CheckCommand, CheckStatus)>,
+    /// What the commands find in their environment, before the task and after it.
+    pub env: Env,
 }
 
 impl Before {
-    /// Runs the project's commands in a worktree nobody worked in yet. When its commit is `known`
-    /// to be right, only the dependencies are installed.
-    pub async fn look(project: &Project, folder: &Path, known: bool, limit: Duration) -> Self {
+    /// Runs the project's commands in a worktree nobody worked in yet. When the tests are
+    /// `known` to pass there, they are not run. A task may leave an old lint failure as it is, so
+    /// that is always looked at.
+    pub async fn look(
+        project: &Project,
+        folder: &Path,
+        known: bool,
+        env: Env,
+        limit: Duration,
+    ) -> Self {
         let root = Path::new(&project.root_path);
         let commands = commands(folder, &project.settings.verify, root);
-        let needed = |c: &&CheckCommand| !known || c.kind == CheckKind::Install;
+        let needed = |c: &&CheckCommand| !known || c.kind != CheckKind::Test;
         let now: Vec<_> = commands.iter().filter(needed).cloned().collect();
-        let checks = run_commands(folder, &now, limit).await;
-        Self { commands, checks }
+        let checks = run_commands(folder, &now, &env, limit).await;
+        let statuses = now.into_iter().zip(checks.iter().map(|c| c.status));
+        Self {
+            commands,
+            statuses: statuses.collect(),
+            checks,
+            env,
+        }
     }
 
     /// Why no attempt can be checked on this computer, if so.
@@ -71,8 +88,18 @@ impl Before {
     }
 
     fn failed(&self, command: &CheckCommand) -> bool {
-        let mut pairs = self.commands.iter().zip(&self.checks);
-        pairs.any(|(c, check)| c == command && check.status == CheckStatus::Failed)
+        self.had(command, CheckStatus::Failed)
+    }
+
+    fn had(&self, command: &CheckCommand, status: CheckStatus) -> bool {
+        self.statuses
+            .iter()
+            .any(|(c, s)| c == command && *s == status)
+    }
+
+    /// Whether the command could start then: it did, or an earlier task ran it.
+    fn could_start(&self, command: &CheckCommand) -> bool {
+        self.commands.contains(command) && !self.had(command, CheckStatus::Skipped)
     }
 }
 
@@ -150,9 +177,13 @@ async fn run_again(work: Work<'_>, before: &Before, limit: Duration) -> Vec<Chec
         .into_iter()
         .partition(|c| c.kind == CheckKind::Lint && before.failed(c));
 
-    let mut checks = run_commands(&work.tree.path, &now, limit).await;
+    let mut checks = run_commands(&work.tree.path, &now, &before.env, limit).await;
     for (command, check) in now.iter().zip(&mut checks) {
-        if check.status == CheckStatus::Failed && before.failed(command) {
+        if check.status == CheckStatus::Unavailable && before.could_start(command) {
+            check.status = CheckStatus::Failed;
+            let line = &command.line;
+            check.detail = format!("{line} cannot run any more. It could before this task.");
+        } else if check.status == CheckStatus::Failed && before.failed(command) {
             check.detail.push_str(" It failed before this task too.");
         }
     }

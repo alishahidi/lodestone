@@ -1,13 +1,24 @@
 //! [`Vcs`] with the `git` program.
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::command::{failed, git, git_with_index, try_git, GitError};
-use crate::{Change, ChangeKind, Merged, PlanBranch, Vcs, Worktree};
+use crate::command::{failed, git, git_with, repository_around, try_git, GitError};
+use crate::{Change, ChangeKind, Merged, PlanBranch, PushAddress, Vcs, Worktree};
 
 /// The mode git gives a repository inside a repository.
 const REPOSITORY_MODE: &str = "160000";
+
+/// The commit that a worktree's changes are compared with. Each worktree has its own.
+const BASE: &str = "refs/worktree/lodestone-base";
+
+/// The files as they were collected last. The index alone could change after that: a project's
+/// check can run `git add`.
+const COLLECTED: &str = "refs/worktree/lodestone-collected";
+
+/// The new name of a `.git` that is in the way.
+const SET_ASIDE: &str = "git-of-this-folder";
 
 /// Everything that changed, but not what tools install or cache, also when the project forgot to
 /// ignore it.
@@ -29,13 +40,16 @@ const CLEAN: [&str; 6] = [
     "--exclude=__pycache__",
 ];
 
-/// How every patch is written: whole, and without the person's own tools and colours.
-const PATCH: [&str; 5] = [
+/// How every patch is written: whole, and whatever the person's own settings are.
+const PATCH: [&str; 8] = [
     "--patch",
     "--no-ext-diff",
     "--no-textconv",
     "--no-color",
     "--no-renames",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+    "--ignore-submodules=none",
 ];
 
 /// Gives each look at a worktree its own index file.
@@ -78,6 +92,8 @@ impl Vcs for Git {
         self.remove_worktree(root, path).await?;
         let path_text = path.to_string_lossy();
         git(root, &["worktree", "add", "--detach", &path_text, commit]).await?;
+        git(path, &["update-ref", COLLECTED, "HEAD^{tree}"]).await?;
+        git(path, &["update-ref", BASE, commit]).await?;
         Ok(Worktree {
             path: path.to_owned(),
             base: commit.to_owned(),
@@ -85,34 +101,71 @@ impl Vcs for Git {
     }
 
     async fn collect(&self, tree: &Worktree) -> Result<Vec<Change>, GitError> {
-        git(&tree.path, &ADD).await?;
+        let inner = add(&tree.path, &[]).await?;
+        let state = git(&tree.path, &["write-tree"]).await?.line();
+        git(&tree.path, &["update-ref", COLLECTED, &state]).await?;
         let args = [
             "diff",
             "--cached",
             "--raw",
             "-z",
             "--no-renames",
+            "--ignore-submodules=none",
             &tree.base,
         ];
         let parts = git(&tree.path, &args).await?.parts();
         // Each change is `:old-mode new-mode old-id new-id status`, then its path.
-        Ok(parts
-            .chunks_exact(2)
-            .map(|pair| change(&pair[0], &pair[1]))
+        let changes = parts.chunks_exact(2).map(|p| change(&p[0], &p[1]));
+        Ok(changes
+            .chain(inner.into_iter().map(|path| Change {
+                path,
+                kind: ChangeKind::Added,
+                is_repository: true,
+            }))
             .collect())
     }
 
+    async fn ignored(&self, tree: &Worktree) -> Result<Vec<String>, GitError> {
+        let args = [
+            "ls-files",
+            "--others",
+            "--ignored",
+            "--exclude-standard",
+            "--directory",
+            "-z",
+        ];
+        let mut paths = git(&tree.path, &args).await?.parts();
+        let installed = |p: &str| {
+            p.split('/')
+                .any(|part| matches!(part, "node_modules" | "__pycache__"))
+        };
+        paths.retain(|p| !installed(p));
+        Ok(paths)
+    }
+
+    async fn remove_ignored(&self, tree: &Worktree, paths: &[String]) -> Result<(), GitError> {
+        // Not all in one command: its line has a limit.
+        for some in paths.chunks(200) {
+            let mut args: Vec<String> = ["clean", "--quiet", "-ffdX", "--"].map(Into::into).into();
+            args.extend(some.iter().map(|p| format!(":(literal){p}")));
+            git(&tree.path, &args).await?;
+        }
+        Ok(())
+    }
+
     async fn restore(&self, tree: &Worktree) -> Result<(), GitError> {
+        git(&tree.path, &["read-tree", "--reset", COLLECTED]).await?;
         git(&tree.path, &["checkout-index", "--all", "--force"]).await?;
         git(&tree.path, &CLEAN).await?;
         Ok(())
     }
 
     async fn diff(&self, tree: &Worktree) -> Result<String, GitError> {
-        Ok(git(&tree.path, &cached(tree)).await?.text())
+        patch(&tree.path, &cached(tree), &[]).await
     }
 
     async fn commit(&self, tree: &Worktree, message: &str) -> Result<String, GitError> {
+        git(&tree.path, &["read-tree", "--reset", COLLECTED]).await?;
         // Whatever was committed since the base becomes one commit with the rest.
         git(&tree.path, &["reset", "--soft", &tree.base]).await?;
         let args = ["commit", "--quiet", "--cleanup=whitespace", "--file=-"];
@@ -145,22 +198,16 @@ impl Vcs for Git {
         }
     }
 
-    async fn open_worktree(
-        &self,
-        root: &Path,
-        path: &Path,
-        branch: &PlanBranch,
-    ) -> Result<Option<Worktree>, GitError> {
+    async fn open_worktree(&self, root: &Path, path: &Path) -> Result<Option<Worktree>, GitError> {
         let known = worktrees(root).await?;
         if !path.exists() || !known.iter().any(|w| w.is_at(path)) {
             return Ok(None);
         }
-        // It has no commit yet while it is being made.
-        let args = ["merge-base", "HEAD", &branch.full_name()];
-        let base = try_git(path, &args, "").await?;
-        Ok(base.ok.then(|| Worktree {
+        // It has none yet while it is being made.
+        let base = commit_at(path, BASE).await?;
+        Ok(base.map(|base| Worktree {
             path: path.to_owned(),
-            base: base.line(),
+            base,
         }))
     }
 
@@ -171,22 +218,23 @@ impl Vcs for Git {
         let copy = index.with_file_name(format!("index.look-{}-{look}", std::process::id()));
         // A copy knows which files did not change, so git reads only the others.
         std::fs::copy(&index, &copy)?;
-        let patch = async {
-            git_with_index(&tree.path, &ADD, &copy).await?;
-            git_with_index(&tree.path, &cached(tree), &copy).await
+        let env = [("GIT_INDEX_FILE", copy.as_os_str())];
+        let look = async {
+            add(&tree.path, &env).await?;
+            patch(&tree.path, &cached(tree), &env).await
         };
-        let patch = patch.await;
+        let patch = look.await;
         if let Err(e) = std::fs::remove_file(&copy) {
             tracing::warn!(error = %e, "a copy of an index was not removed");
         }
-        Ok(patch?.text())
+        patch
     }
 
     async fn show(&self, root: &Path, commit: &str) -> Result<String, GitError> {
         let mut args = vec!["diff-tree", "--root", "--no-commit-id"];
         args.extend(PATCH);
         args.push(commit);
-        Ok(git(root, &args).await?.text())
+        patch(root, &args, &[]).await
     }
 
     async fn is_on_a_branch(&self, root: &Path, commit: &str) -> Result<bool, GitError> {
@@ -205,11 +253,26 @@ impl Vcs for Git {
         Ok(!git(root, &args).await?.stdout.is_empty())
     }
 
+    async fn push_addresses(&self, root: &Path) -> Result<Vec<PushAddress>, GitError> {
+        let args = ["config", "-z", "--get-regexp", r"^remote\..*\.(push)?url$"];
+        // Without a remote this is no success.
+        let found = try_git(root, &args, "").await?.parts();
+        let read = |entry: &String| {
+            let (key, url) = entry.split_once('\n')?;
+            Some(PushAddress {
+                url: url.to_owned(),
+                only_push: key.ends_with(".pushurl"),
+            })
+        };
+        Ok(found.iter().filter_map(read).collect())
+    }
+
     async fn remove_worktree(&self, root: &Path, path: &Path) -> Result<(), GitError> {
         let Some(known) = worktrees(root).await?.into_iter().find(|w| w.is_at(path)) else {
             return Ok(());
         };
         if path.exists() {
+            link_again(root, path).await?;
             unlock(path).await?;
             keep_what_is_left(root, path).await?;
         }
@@ -217,6 +280,32 @@ impl Vcs for Git {
         git(root, &["worktree", "remove", "--force", "--force", &known]).await?;
         Ok(())
     }
+}
+
+/// Adds everything that changed to the index, but no repository inside the project, and gives the
+/// paths of those. Git would keep only their commit id, and fails for one without a commit.
+async fn add(path: &Path, env: &[(&str, &OsStr)]) -> Result<Vec<String>, GitError> {
+    let others = ["ls-files", "--others", "--exclude-standard", "-z"];
+    let others = git_with(path, &others, env).await?.parts();
+    // Of all that is new, only a repository is named as a folder.
+    let inner: Vec<String> = others
+        .iter()
+        .filter_map(|p| p.strip_suffix('/').map(str::to_owned))
+        .filter(|p| !p.split('/').any(|part| part == "node_modules"))
+        .collect();
+    let mut args = ADD.map(str::to_owned).to_vec();
+    args.extend(inner.iter().map(|p| format!(":(exclude,literal){p}")));
+    git_with(path, &args, env).await?;
+    Ok(inner)
+}
+
+/// Runs a command that writes a patch. The repository's attributes do not count: they could hide a
+/// change from the people and the reviewer who look at it.
+async fn patch(folder: &Path, args: &[&str], env: &[(&str, &OsStr)]) -> Result<String, GitError> {
+    let nothing = git(folder, &["hash-object", "-t", "tree", "--stdin"]).await?;
+    let nothing = nothing.line();
+    let env = [env, &[("GIT_ATTR_SOURCE", OsStr::new(&nothing))]].concat();
+    Ok(git_with(folder, args, &env).await?.text())
 }
 
 /// Compares the index with the base.
@@ -232,6 +321,7 @@ async fn rebase(tree: &Worktree, tip: String) -> Result<Merged, GitError> {
     let args = ["rebase", "--quiet", "--onto", &tip, &tree.base];
     let output = try_git(&tree.path, &args, "").await?;
     if output.ok {
+        git(&tree.path, &["update-ref", BASE, &tip]).await?;
         return Ok(Merged::Moved(Worktree {
             path: tree.path.clone(),
             base: tip,
@@ -253,6 +343,20 @@ async fn clean(path: &Path) -> Result<(), GitError> {
     Ok(())
 }
 
+/// Makes a folder a worktree again whose `.git` file was removed or replaced.
+async fn link_again(root: &Path, path: &Path) -> Result<(), GitError> {
+    let link = path.join(".git");
+    if link.is_file() {
+        return Ok(());
+    }
+    if link.exists() {
+        std::fs::rename(&link, path.join(SET_ASIDE))?;
+    }
+    // It also complains about other worktrees. What follows fails when this one is not right.
+    try_git(root, &["worktree", "repair"], "").await?;
+    Ok(())
+}
+
 /// Takes away the lock that a killed git left. Nobody works in a worktree that is being removed.
 async fn unlock(path: &Path) -> Result<(), GitError> {
     let lock = git(path, &["rev-parse", "--git-path", "index.lock"]).await?;
@@ -265,7 +369,12 @@ async fn unlock(path: &Path) -> Result<(), GitError> {
 /// Gives the state of a worktree a name, when no branch has it. The name keeps it from being
 /// thrown away by git: a person may have worked in there.
 async fn keep_what_is_left(root: &Path, path: &Path) -> Result<(), GitError> {
-    git(path, &ADD).await?;
+    // The files of repositories inside are kept too, and what they knew.
+    for inner in add(path, &[]).await? {
+        let inner = path.join(inner);
+        std::fs::rename(inner.join(".git"), inner.join(SET_ASIDE))?;
+    }
+    add(path, &[]).await?;
     let mut commit = head(path).await?;
     let state = git(path, &["write-tree"]).await?.line();
     let committed = git(path, &["rev-parse", "HEAD^{tree}"]).await?.line();
@@ -314,13 +423,12 @@ async fn commit_at(root: &Path, name: &str) -> Result<Option<String>, GitError> 
 
 /// The project must be a whole repository: a worktree and a commit always hold all of it.
 async fn require_own_repository(root: &Path) -> Result<(), GitError> {
-    let args = ["rev-parse", "--show-toplevel"];
-    let output = try_git(root, &args, "").await?;
+    let output = repository_around(root).await?;
     if output.said().contains("not a git repository") {
         return Err(GitError::NoRepository);
     }
     if !output.ok {
-        return Err(failed(&args, &output));
+        return Err(failed(&["rev-parse"], &output));
     }
     let top = PathBuf::from(output.line());
     if top.canonicalize()? != root.canonicalize()? {

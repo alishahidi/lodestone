@@ -617,10 +617,14 @@ async fn an_approved_plan_has_its_tasks_in_the_database() {
         .unwrap()
         .is_empty());
 
+    let now = task::work_now(t.state(), p.workspace_id.clone()).await;
+    assert_eq!(now.unwrap().plans[0].id, p.id, "it waits for approval");
     let draft = approval::plan_approve(t.state(), p.id.clone(), version)
         .await
         .unwrap();
     assert!(draft.approved_at.is_some());
+    let now = task::work_now(t.state(), p.workspace_id.clone()).await;
+    assert!(now.unwrap().plans.is_empty());
     let approved = approval::plan_approved(t.state(), p.id.clone())
         .await
         .unwrap();
@@ -1148,4 +1152,93 @@ async fn real_claude_plans_a_large_request() {
         println!("Task: {key} | {milestone} | {title} | {estimate} | {needs}");
     }
     assert_eq!(rows.len(), planned.tasks().count());
+}
+
+/// Spends tokens: `cargo test -p lodestone-app --test commands_test -- --ignored --nocapture two_tasks_at_once`.
+/// With `LODESTONE_REAL_SEEN=folder`, what the Live view gets from the backend is kept there.
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "runs the real Claude Code"]
+async fn real_claude_does_two_tasks_at_once() {
+    let t = TestApp::new().await;
+    let (p, first) = a_task(&t).await;
+    let new = lodestone_store::NewTask {
+        project_id: p.id.clone(),
+        title: "Read an invoice from a CSV file".into(),
+        description: "A new module `csv_invoice` has `read_lines(path)`. It gives the lines of a CSV \
+                      file with the columns `cents` and `count` as a list of dicts with whole numbers."
+            .into(),
+        size: Some(lodestone_domain::TaskSize::Xs),
+        scope_paths: vec!["csv_invoice.py".into(), "test_csv_invoice.py".into()],
+        context_files: vec!["invoice.py".into()],
+        acceptance_criteria: vec![
+            "A file with two lines gives two dicts whose values are of type int.".into(),
+            "A file without the column cents or count raises a ValueError that names it.".into(),
+            "Tests cover the two criteria above.".into(),
+        ],
+        ..Default::default()
+    };
+    let state = t.state();
+    let second = state.store.create_task(&new).await.unwrap();
+    let mut settings = p.settings.clone();
+    settings.concurrency = 2;
+    project::project_update_settings(t.state(), p.id.clone(), settings)
+        .await
+        .unwrap();
+    task::project_trust(t.state(), p.id.clone()).await.unwrap();
+    task::start_work(&state, &p.id, |_| {}).await.unwrap();
+    let mut together = 0;
+    let began = std::time::Instant::now();
+    while !state.work.wait(&p.id, Duration::from_secs(2)).await {
+        assert!(
+            began.elapsed() < Duration::from_secs(900),
+            "it ends in time"
+        );
+        let ws = p.workspace_id.clone();
+        let now = task::work_now(t.state(), ws).await.unwrap();
+        let mut logs = std::collections::BTreeMap::new();
+        for run in now.running.iter().filter_map(|i| i.run.as_ref()) {
+            let log = task::run_log(t.state(), run.id.clone(), None).await;
+            logs.insert(run.id.clone(), log.unwrap());
+        }
+        let at = began.elapsed().as_secs();
+        for item in &now.running {
+            let run = item.run.as_ref();
+            let lines = run.map_or(0, |r| logs[&r.id].lines.len());
+            let used = run.map_or(0, |r| r.usage.output_tokens);
+            let (key, status) = (&item.task.key, item.task.status);
+            println!("{at:>4} s  {key} {status}, {lines} log lines, {used} output tokens");
+        }
+        if now.running.len() == 2 {
+            together += 1;
+            if let Ok(folder) = std::env::var("LODESTONE_REAL_SEEN") {
+                let seen = serde_json::json!({ "work": now, "logs": logs });
+                let file = Path::new(&folder).join(format!("{at:04}.json"));
+                std::fs::write(file, seen.to_string()).unwrap();
+            }
+        }
+    }
+    println!("Seen together {together} times");
+    for id in [&first.id, &second.id] {
+        let detail = task::task_detail(t.state(), id.clone()).await.unwrap();
+        let ended = &detail.task;
+        println!("\n{} {} {:?}", ended.key, ended.status, ended.status_reason);
+        for run in &detail.runs {
+            let (from, to) = (run.started_at, run.ended_at.unwrap_or_default());
+            println!("- {} {} from {from} to {to}", run.kind, run.exit_status);
+            println!(
+                "  {} tokens out, ${:.3}",
+                run.usage.output_tokens, run.usage.cost_usd
+            );
+        }
+        assert_eq!(ended.status, TaskStatus::Done);
+    }
+    let folder = Path::new(&p.root_path);
+    println!(
+        "{}",
+        git(folder, &["log", "--stat", "main..lodestone/tasks"])
+    );
+    println!("Status: {:?}", git(folder, &["status", "--short"]));
+    println!("Worktrees: {}", git(folder, &["worktree", "list"]));
+    assert!(together > 0, "they ran at the same time");
 }

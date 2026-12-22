@@ -51,7 +51,7 @@ async fn recover_project(
     }
     // A person may want to look at what is in these.
     let waits = |t: &&Task| t.status == TaskStatus::NeedsHuman;
-    let keep: Vec<&str> = tasks.iter().filter(waits).map(|t| t.key.as_str()).collect();
+    let keep: Vec<&str> = tasks.iter().filter(waits).map(|t| t.id.as_str()).collect();
     remove_worktrees(vcs, data_dir, project, &keep).await;
     Ok(())
 }

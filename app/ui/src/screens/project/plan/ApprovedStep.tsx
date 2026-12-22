@@ -6,7 +6,7 @@ import { Segmented } from "@/components/Segmented";
 import { StatusLabel, type Status } from "@/components/Status";
 import { errorMessage } from "@/lib/errors";
 import { isActive, isOver } from "@/lib/tasks";
-import { useApprovedPlan, useProjectSettings, useStartProject, useStopProject, useWorkError } from "@/queries/hooks";
+import { useApprovedPlan, useHealth, useProjectSettings, useStartProject, useStopProject, useWorkError } from "@/queries/hooks";
 import { usePlanning } from "@/stores/planning";
 import { StepTitle } from "./Progress";
 import { TaskRow } from "./TaskRow";
@@ -26,6 +26,9 @@ function describe(project: Project, tasks: Task[], branch: string | undefined): 
   if (project.status === "running") {
     const text = `${commits} You are only asked when a decision is yours.`;
     return { status: "running", word: "Running", title: "Work has started", text };
+  }
+  if (tasks.length > 0 && tasks.every((t) => t.status === "skipped")) {
+    return { status: "skipped", word: "Plan over", title: "All tasks were skipped", text: `Nothing was changed. ${yours}` };
   }
   if (tasks.length > 0 && tasks.every(isOver)) {
     const text = `Look at the commits${branch ? ` on the branch ${branch}` : ""}, and merge them when you like them. ${yours}`;
@@ -74,6 +77,7 @@ function AtOnce({ project }: { project: Project }) {
 /** What the user can do about the work. "Pause project" is in the header, on every tab. */
 function Controls({ project, tasks }: { project: Project; tasks: Task[] }) {
   const start = useStartProject(project.id);
+  const claudeMissing = useHealth().data?.claude.found === false;
   const { withTrust, dialog } = useTrustFirst(project);
   const paused = project.status === "paused";
   if (tasks.every(isOver)) return null;
@@ -82,7 +86,8 @@ function Controls({ project, tasks }: { project: Project; tasks: Task[] }) {
       {project.status !== "running" && (
         <Button
           variant="primary"
-          disabled={start.isPending}
+          disabled={start.isPending || claudeMissing}
+          title={claudeMissing ? "Claude Code is not found" : undefined}
           onClick={() => withTrust(() => start.mutate(undefined))}
         >
           {paused ? "Resume" : "Start"}

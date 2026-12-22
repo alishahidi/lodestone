@@ -367,3 +367,25 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
 - **One command, `work_now`, answers for Home, Live, the sidebar and the top bar.** It is read again when work changes, and
   every 3 seconds while something runs, for the tokens.
 - **A run's usage is written while it goes on,** the newest totals only.
+
+## D39. What the review of phase 6 changed (phase 6-10)
+- **A task's folder is named by the task's id**, not its key: the key changes with the prefix (D21). Each worktree
+  remembers its base in a ref of its own (`refs/worktree/lodestone-base`), so a deleted plan branch loses no work.
+- **What was collected is what is committed.** The collected files are kept as a tree (`refs/worktree/lodestone-collected`).
+  A check that runs `git add` can no longer add to the commit.
+- **The checks run without what git ignores,** when the session made it: the commit does not have it either. What was there
+  before the session, such as a build folder, stays.
+- **Lint and build are looked at before every task,** also on a commit of Lodestone. Only the tests are skipped there. So an
+  old lint failure is never held against the next task. After "Mark done" the tests are looked at too.
+- **Work that passed but cannot go to the branch waits for "Mark done"** (a checked out branch, or a conflict). It is
+  not done again.
+- **A project whose build or tests need submodules is refused** before tokens are spent. Filling them would need the network
+  or a change of the person's settings.
+- **`git stash`, `tag` and `worktree` are forbidden for a session** too: all worktrees share them with the person's folder.
+  The addresses of the repository's own remotes are blocked for pushes one by one, also for the project's commands. This is
+  still a guard against accidents, not a wall (D32).
+- **Patches do not follow the repository's attributes** or the person's diff settings: they could hide a change from the
+  reviewer.
+- **"Waits for approval" is read from the plan,** not from the project's status, which nothing sets. A completed project
+  is a draft again when its next plan is approved.
+- **A read that fails does not take away what is on the screen.** An error shows only when there is nothing to show.

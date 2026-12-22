@@ -28,7 +28,7 @@ What the project has decided, and what the tasks before this one did:
 
 {{checks}}
 
-- Do not commit, push, switch branches or change git's settings. The change is committed for you when it is right.
+- Do not commit, push, stash, switch branches or change git's settings. The change is committed for you when it is right.
 - Leave no files behind that the project does not need, such as notes, logs or copies.
 - When the task cannot be done inside these paths, do not work around it. Change nothing and say what is missing.
 

@@ -72,6 +72,15 @@ pub struct Change {
     pub is_repository: bool,
 }
 
+/// An address the person's repository pushes to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PushAddress {
+    /// As it is written in the settings of the repository.
+    pub url: String,
+    /// True when it is only for pushing (`pushurl`).
+    pub only_push: bool,
+}
+
 /// What came of bringing a commit into the plan's branch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Merged {
@@ -104,7 +113,8 @@ pub trait Vcs: Send + Sync {
     ) -> impl Future<Output = Result<Worktree, GitError>> + Send;
 
     /// Collects every change in the worktree for the next commit, and lists it. Ignored files are
-    /// left out. A later change is not in the commit unless this is called again.
+    /// left out. A later change is not in the commit unless this is called again, also when somebody
+    /// adds it to the index.
     fn collect(
         &self,
         tree: &Worktree,
@@ -113,6 +123,20 @@ pub trait Vcs: Send + Sync {
     /// Brings the files back to what was collected last, or to the base before that. Takes away what
     /// the project's checks left behind, but not the packages they installed.
     fn restore(&self, tree: &Worktree) -> impl Future<Output = Result<(), GitError>> + Send;
+
+    /// What git ignores in the worktree: files, and folders (with `/` at the end) that hold nothing
+    /// else. Not what [`Vcs::collect`] never takes, such as installed packages.
+    fn ignored(
+        &self,
+        tree: &Worktree,
+    ) -> impl Future<Output = Result<Vec<String>, GitError>> + Send;
+
+    /// Removes these ignored files and folders from the worktree.
+    fn remove_ignored(
+        &self,
+        tree: &Worktree,
+        paths: &[String],
+    ) -> impl Future<Output = Result<(), GitError>> + Send;
 
     /// The collected changes as a patch.
     fn diff(&self, tree: &Worktree) -> impl Future<Output = Result<String, GitError>> + Send;
@@ -132,12 +156,11 @@ pub trait Vcs: Send + Sync {
         branch: &PlanBranch,
     ) -> impl Future<Output = Result<Merged, GitError>> + Send;
 
-    /// The worktree at `path`, when there is one, compared with where it left the plan's branch.
+    /// The worktree at `path`, when there is one, with the base it had last.
     fn open_worktree(
         &self,
         root: &Path,
         path: &Path,
-        branch: &PlanBranch,
     ) -> impl Future<Output = Result<Option<Worktree>, GitError>> + Send;
 
     /// Everything that is different in the worktree now, as a patch. Only looks: also while
@@ -157,6 +180,12 @@ pub trait Vcs: Send + Sync {
         root: &Path,
         commit: &str,
     ) -> impl Future<Output = Result<bool, GitError>> + Send;
+
+    /// Every address the repository's remotes push to.
+    fn push_addresses(
+        &self,
+        root: &Path,
+    ) -> impl Future<Output = Result<Vec<PushAddress>, GitError>> + Send;
 
     /// Removes a worktree. What is not in a commit is kept as [`Vcs::add_worktree`] does.
     fn remove_worktree(

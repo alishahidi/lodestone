@@ -34,7 +34,7 @@ function Stream({ task, run }: { task: Task; run: Run }) {
   const log = useRunLog(task.id, run.id, live);
   const lines = useMemo(() => readable(log.data?.lines ?? []), [log.data]);
   const ticks = tapeOf(log.data?.lines ?? [], live);
-  if (log.isError) return <ErrorState title="Could not read the log" error={log.error} onRetry={() => log.refetch()} />;
+  if (log.isError && !log.data) return <ErrorState title="Could not read the log" error={log.error} onRetry={() => log.refetch()} />;
   return (
     <>
       <div className="px-3 pb-3">
@@ -43,15 +43,17 @@ function Stream({ task, run }: { task: Task; run: Run }) {
       {lines.length > 0 ? (
         <LogStream lines={lines} label={`Log of ${task.key}`} style={{ flex: 1, borderTop: "1px solid var(--line)" }} />
       ) : (
-        quiet("Claude Code has not said anything yet.")
+        quiet(log.data ? "Claude Code has not said anything yet." : "Loading the log.")
       )}
     </>
   );
 }
 
 /** One task that runs: what it is, what it used, and its log. */
-function Pane({ item: { task, project, run } }: { item: WorkItem }) {
+function Pane({ item: { task, project, run: newest } }: { item: WorkItem }) {
   const progress = useTaskRuns((s) => s.runs[task.id]);
+  // Before a new try begins, the newest run is still one of the last try.
+  const run = progress?.step === "preparing" ? null : newest;
   return (
     <article className="pane flex min-h-0 min-w-0 flex-col overflow-hidden" aria-label={`${task.key} live`}>
       <div className="flex min-w-0 flex-col gap-1 p-3">
@@ -87,7 +89,7 @@ export function LiveScreen() {
   const { ws: workspaceId = "" } = useParams();
   const work = useWorkNow(workspaceId);
   const [layout, setLayout] = useState<Layout>("side");
-  if (work.isError) {
+  if (work.isError && !work.data) {
     return <ErrorState title="Could not load what runs" error={work.error} onRetry={() => work.refetch()} />;
   }
   if (!work.data) return <LoadingState label="Loading what runs" rows={8} />;

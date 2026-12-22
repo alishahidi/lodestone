@@ -128,7 +128,7 @@ impl Work {
 
     fn folder(&self, task: &Task) -> PathBuf {
         let worktrees = self.setup.dir.path().join("worktrees");
-        worktrees.join(&self.setup.project.id).join(&task.key)
+        worktrees.join(&self.setup.project.id).join(&task.id)
     }
 
     fn on_branch(&self, file: &str) -> String {
@@ -350,4 +350,16 @@ async fn a_running_project_goes_on_after_a_decision() {
     let now = work.get(&third).await;
     assert_eq!(now.status, TaskStatus::Done, "{now:?}");
     assert_eq!(work.get(&second).await.status, TaskStatus::Skipped);
+}
+
+#[tokio::test]
+async fn a_repository_inside_the_work_is_not_accepted() {
+    let work = Work::new().await;
+    let task = work.refused().await;
+    let inner = work.folder(&task).join("a/inner");
+    write(&inner, "b.txt", "b\n");
+    git(&inner, &["init", "--quiet"]);
+    let refused = work.accept(&task).await.unwrap_err();
+    assert!(refused.to_string().contains("repository of its own"));
+    assert_eq!(work.get(&task).await.status, TaskStatus::NeedsHuman);
 }

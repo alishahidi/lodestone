@@ -103,16 +103,25 @@ pub(crate) async fn try_git<S: AsRef<OsStr>>(
     args: &[S],
     input: &str,
 ) -> Result<Output, GitError> {
-    run(folder, args, input, None).await
+    // Only a repository right here counts. One around the folder is not ours.
+    let above = folder.parent().unwrap_or(folder).as_os_str();
+    run(folder, args, input, &[("GIT_CEILING_DIRECTORIES", above)]).await
 }
 
-/// Like [`git`], with another file as the index, so that the folder's own stays as it is.
-pub(crate) async fn git_with_index<S: AsRef<OsStr>>(
+/// Where the repository begins that a folder without one of its own is in.
+pub(crate) async fn repository_around(folder: &Path) -> Result<Output, GitError> {
+    run(folder, &["rev-parse", "--show-toplevel"], "", &[]).await
+}
+
+/// Like [`git`], with these in its environment, such as another file as the index.
+pub(crate) async fn git_with<S: AsRef<OsStr>>(
     folder: &Path,
     args: &[S],
-    index: &Path,
+    env: &[(&str, &OsStr)],
 ) -> Result<Output, GitError> {
-    let output = run(folder, args, "", Some(index)).await?;
+    let above = folder.parent().unwrap_or(folder).as_os_str();
+    let env = [env, &[("GIT_CEILING_DIRECTORIES", above)]].concat();
+    let output = run(folder, args, "", &env).await?;
     if output.ok {
         return Ok(output);
     }
@@ -123,7 +132,7 @@ async fn run<S: AsRef<OsStr>>(
     folder: &Path,
     args: &[S],
     input: &str,
-    index: Option<&Path>,
+    env: &[(&str, &OsStr)],
 ) -> Result<Output, GitError> {
     let mut command = Command::new("git");
     for setting in SETTINGS {
@@ -144,9 +153,7 @@ async fn run<S: AsRef<OsStr>>(
     for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX"] {
         command.env_remove(name);
     }
-    if let Some(index) = index {
-        command.env("GIT_INDEX_FILE", index);
-    }
+    command.envs(env.iter().copied());
     let mut child = command.spawn()?;
     if let Some(mut stdin) = child.stdin.take() {
         // Git may end without reading it. Then its own message says why.

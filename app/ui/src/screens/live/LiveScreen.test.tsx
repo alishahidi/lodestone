@@ -15,7 +15,7 @@ const item = (n: number, project: string, change: Partial<Task> = {}) => ({
   project,
   run: aRun(`r${n}`, going),
 });
-const now = (...running: unknown[]) => mocks.workNow.mockResolvedValue({ running, needs_you: [], commits: [] });
+const now = (...running: unknown[]) => mocks.workNow.mockResolvedValue({ running, plans: [], needs_you: [], commits: [] });
 const show = () => renderWithProviders(<LiveScreen />, { route: "/w/w1/live", path: "/w/:ws/live" });
 
 describe("Live", () => {

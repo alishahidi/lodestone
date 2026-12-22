@@ -256,6 +256,8 @@ pub struct WorkItem {
 pub struct WorkNow {
     /// Tasks that are worked on or checked.
     pub running: Vec<WorkItem>,
+    /// Projects whose plan waits for approval.
+    pub plans: Vec<Project>,
     /// Tasks that go on only when a person decides, the one that waits longest first.
     pub needs_you: Vec<WorkItem>,
     /// The latest tasks that became a commit, the newest first.
@@ -274,6 +276,9 @@ pub async fn work_now(state: State<'_, AppState>, workspace_id: String) -> AppRe
     let mut projects = store.list_projects(&workspace_id).await?;
     // Always in the same places on the screen.
     projects.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
+    let to_approve = store.projects_to_approve().await?;
+    let mut plans = projects.clone();
+    plans.retain(|p| to_approve.contains(&p.id));
     let (mut running, mut needs_you, mut commits) = (Vec::new(), Vec::new(), Vec::new());
     for project in projects {
         for task in store.list_tasks(&project.id).await? {
@@ -290,6 +295,7 @@ pub async fn work_now(state: State<'_, AppState>, workspace_id: String) -> AppRe
     commits.sort_by_key(|(_, task)| std::cmp::Reverse(task.updated_at));
     commits.truncate(RECENT);
     Ok(WorkNow {
+        plans,
         running: with_runs(store, running).await?,
         needs_you: with_runs(store, needs_you).await?,
         commits: with_runs(store, commits).await?,

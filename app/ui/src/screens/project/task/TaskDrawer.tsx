@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import type { Task, TaskDetail } from "@/bindings";
+import type { Task, TaskDetail, TaskStatus } from "@/bindings";
 import { Drawer } from "@/components/Dialog";
 import { ErrorState, LoadingState } from "@/components/Feedback";
 import { MarkdownLine } from "@/components/Markdown";
@@ -51,6 +51,9 @@ function Fact({ name, children }: { name: string; children: ReactNode }) {
   );
 }
 
+/** Why a task that is over has no commit. */
+const noCommit: Partial<Record<TaskStatus, string>> = { done: "none, nothing was changed", skipped: "none, it was skipped" };
+
 function Facts({ task, all, detail }: { task: Task; all: Task[]; detail: TaskDetail | undefined }) {
   const needs = all.filter((t) => task.depends_on.includes(t.id));
   const blocks = all.filter((t) => t.depends_on.includes(task.id));
@@ -62,7 +65,7 @@ function Facts({ task, all, detail }: { task: Task; all: Task[]; detail: TaskDet
       <Fact name="Blocks">{blocks.map((t) => t.key).join(", ") || "nothing"}</Fact>
       <Fact name="Branch">{detail?.branch ?? ""}</Fact>
       <Fact name="Commit">
-        {task.commit_sha?.slice(0, 7) ?? (task.status === "done" ? "none, nothing was changed" : "after verification")}
+        {task.commit_sha?.slice(0, 7) ?? noCommit[task.status] ?? "after verification"}
       </Fact>
     </dl>
   );
@@ -85,7 +88,7 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
   const runs = detail.data?.runs ?? [];
 
   function panel() {
-    if (detail.isError) {
+    if (detail.isError && !detail.data) {
       return <ErrorState title="Could not load this task" error={detail.error} onRetry={() => detail.refetch()} />;
     }
     if (!detail.data) return <LoadingState label="Loading the task" rows={6} />;

@@ -5,7 +5,7 @@ import { Button, LinkButton } from "@/components/Button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/Feedback";
 import { SortableList } from "@/components/SortableList";
 import { StatusDot, StatusLabel } from "@/components/Status";
-import { useBoard, useReorderTasks } from "@/queries/hooks";
+import { useBoard, useMoveTask } from "@/queries/hooks";
 import { TaskDrawer } from "../task/TaskDrawer";
 import { TaskCard } from "./TaskCard";
 
@@ -62,7 +62,7 @@ function DoneCards({ tasks }: { tasks: Task[] }) {
 
 /** What waits. Its order can be changed inside each milestone: one milestone is done after the other. */
 function TodoCards({ board, tasks }: { board: BoardData; tasks: Task[] }) {
-  const reorder = useReorderTasks(tasks[0]?.project_id ?? "");
+  const move = useMoveTask(tasks[0]?.project_id ?? "");
   const groups = [...board.milestones, null]
     .map((milestone) => ({ milestone, own: tasks.filter((t) => (t.milestone_id ?? null) === (milestone?.id ?? null)) }))
     .filter(({ own }) => own.length > 0);
@@ -78,11 +78,7 @@ function TodoCards({ board, tasks }: { board: BoardData; tasks: Task[] }) {
         label={milestone ? `To do in ${milestone.title}` : "To do"}
         getId={(t) => t.id}
         getName={(t) => t.key}
-        onMove={(from, to) => {
-          const ids = own.map((t) => t.id);
-          ids.splice(to, 0, ...ids.splice(from, 1));
-          reorder.mutate(ids);
-        }}
+        onMove={move}
         renderItem={(t, describedBy) => <TaskCard task={t} describedBy={describedBy} />}
       />
     </div>
@@ -103,9 +99,9 @@ function Column({ status, title, count, children }: { status: TaskStatus; title:
   );
 }
 
-function Rail({ status, title, count, onOpen }: { status: TaskStatus; title: string; count: number; onOpen: () => void }) {
+function Rail({ status, title, count, focused, onOpen }: { status: TaskStatus; title: string; count: number; focused: boolean; onOpen: () => void }) {
   return (
-    <button type="button" className="rail" title={`Show ${title}`} aria-expanded={false} onClick={onOpen}>
+    <button type="button" className="rail" autoFocus={focused} title={`Show ${title}`} aria-expanded={false} onClick={onOpen}>
       <StatusDot status={status}>{title}</StatusDot>
       <span>{count}</span>
       <span aria-hidden className="[writing-mode:vertical-rl]">
@@ -117,6 +113,8 @@ function Rail({ status, title, count, onOpen }: { status: TaskStatus; title: str
 
 function Columns({ board }: { board: BoardData }) {
   const [open, setOpen] = useState<TaskStatus[]>([]);
+  /** The one that was closed last. Its rail takes the focus of "Hide". */
+  const [closed, setClosed] = useState<TaskStatus | null>(null);
   const isOpen = (status: TaskStatus) => open.includes(status);
   const widths = [...columns.map(() => WIDE), ...rails.map((r) => (isOpen(r.status) ? WIDE : NARROW))];
   const grid = {
@@ -144,13 +142,16 @@ function Columns({ board }: { board: BoardData }) {
         {rails.map(({ status, title, empty }) => {
           const tasks = inColumn(status);
           if (!isOpen(status)) {
-            return <Rail key={status} status={status} title={title} count={tasks.length} onOpen={() => setOpen([...open, status])} />;
+            return <Rail key={status} status={status} title={title} count={tasks.length} focused={closed === status} onOpen={() => setOpen([...open, status])} />;
           }
           return (
             <Column key={status} status={status} title={title} count={tasks.length}>
               {tasks.length === 0 && quiet(empty)}
               <Cards tasks={tasks} />
-              <Button variant="quiet" autoFocus onClick={() => setOpen(open.filter((s) => s !== status))}>
+              <Button variant="quiet" autoFocus onClick={() => {
+                setOpen(open.filter((s) => s !== status));
+                setClosed(status);
+              }}>
                 Hide
               </Button>
             </Column>
@@ -166,7 +167,7 @@ export function Board({ project }: { project: Project }) {
   const board = useBoard(project.id);
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  if (board.isError) {
+  if (board.isError && !board.data) {
     return <ErrorState title="Could not load the board" error={board.error} onRetry={() => board.refetch()} />;
   }
   if (!board.data) return <LoadingState label="Loading the board" rows={8} />;
@@ -187,7 +188,7 @@ export function Board({ project }: { project: Project }) {
     <>
       <Columns board={board.data} />
       {open && (
-        <TaskDrawer key={open.id} task={open} all={board.data.tasks} onClose={() => navigate(`/p/${project.id}/board`)} />
+        <TaskDrawer key={open.id} task={open} all={board.data.tasks} onClose={() => navigate(`/p/${project.id}/board`, { replace: true })} />
       )}
     </>
   );

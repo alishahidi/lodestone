@@ -1155,6 +1155,8 @@ export type WorkItem = {
 export type WorkNow = {
 	/**  Tasks that are worked on or checked. */
 	running: WorkItem[],
+	/**  Projects whose plan waits for approval. */
+	plans: Project[],
 	/**  Tasks that go on only when a person decides, the one that waits longest first. */
 	needs_you: WorkItem[],
 	/**  The latest tasks that became a commit, the newest first. */

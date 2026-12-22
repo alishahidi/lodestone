@@ -30,7 +30,9 @@ function useReturnFocus() {
   const opener = useRef<HTMLElement | null>(null);
   return {
     onOpenAutoFocus: () => {
-      opener.current ??= document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      const now = document.activeElement;
+      // On the page itself there is no focus, for example when the link that opened this went with its screen.
+      if (now instanceof HTMLElement && now !== document.body) opener.current ??= now;
     },
     onCloseAutoFocus: (e: Event) => {
       e.preventDefault();

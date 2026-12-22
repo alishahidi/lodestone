@@ -36,7 +36,7 @@ export function Changes({ task }: { task: Task }) {
   const live = isActive(task);
   const diff = useTaskDiff(task.id, live);
   const files = useMemo(() => filesOf(diff.data?.patch ?? ""), [diff.data]);
-  if (diff.isError) return <ErrorState title="Could not read the change" error={diff.error} onRetry={() => diff.refetch()} />;
+  if (diff.isError && diff.data === undefined) return <ErrorState title="Could not read the change" error={diff.error} onRetry={() => diff.refetch()} />;
   if (diff.data === undefined) return <LoadingState label="Loading the change" rows={6} />;
   if (files.length === 0) return <p className="text-fg2">{live ? "Nothing is changed yet." : "This task has no change."}</p>;
   return (
