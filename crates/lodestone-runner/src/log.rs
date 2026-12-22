@@ -192,7 +192,18 @@ fn given(input: &Value) -> String {
     if let Some(path) = text("file_path").or_else(|| text("notebook_path")) {
         return path.rsplit(['/', '\\']).next().unwrap_or(path).to_owned();
     }
-    let keys = ["command", "pattern", "description", "query", "url", "path"];
+    let keys = [
+        "command",
+        "pattern",
+        "description",
+        "query",
+        "url",
+        "path",
+        // Lodestone's own tools.
+        "title",
+        "what",
+        "text",
+    ];
     let said = keys.into_iter().find_map(text);
     short(said.unwrap_or_default(), MAX_TEXT)
 }

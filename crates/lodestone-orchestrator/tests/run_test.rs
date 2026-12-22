@@ -18,7 +18,7 @@ use lodestone_orchestrator::run::{TaskError, TaskEvent, TaskLoop, TaskStep};
 use lodestone_orchestrator::stop::Stop;
 use lodestone_planner::run::PlanningEvent;
 use lodestone_runner::fake::{FakeRunner, FakeScript};
-use lodestone_store::NewTask;
+use lodestone_store::{event_kinds, NewEvent, NewTask};
 use serde_json::{json, Value};
 
 const BRANCH: &str = "lodestone/tasks";
@@ -137,13 +137,50 @@ async fn the_session_may_change_only_its_folder_and_push_nothing() {
     assert!(said.contains("lodestone-does-not-push"), "{said}");
 }
 
+fn programs(setup: &Setup) -> Programs {
+    write(setup.dir.path(), "bin/lodestone-hook", "");
+    write(setup.dir.path(), "bin/lodestone-mcp-server", "");
+    Programs::in_folder(&setup.dir.path().join("bin")).expect("the test can be set up")
+}
+
+#[tokio::test]
+async fn a_session_that_reports_a_blocker_leaves_the_task_to_a_person() {
+    let setup = trusted().await;
+    let task = setup.task().await;
+    let session = works(|p| write(p, "invoice.txt", "half done\n"));
+    let session = session.with_delay(Duration::from_millis(300));
+    let runner = FakeRunner::new([session, names_the_rate(), review(true, "Yes.")]);
+    let says = async {
+        // While the session goes on, its tools write to the same database.
+        loop {
+            let runs = setup.store.list_task_runs(&task.id).await.unwrap();
+            if let Some(run) = runs.first() {
+                let payload = json!({"run_id": run.id, "what": "rates.txt is missing"});
+                let kind = event_kinds::BLOCKER_REPORTED;
+                let (project, id) = (Some(task.project_id.as_str()), Some(task.id.as_str()));
+                let event = NewEvent::new(kind, project, id, payload);
+                return setup.store.append_event(&event).await.unwrap();
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let (stuck, ()) = tokio::join!(run(&setup, &runner, &task), says);
+    let stuck = stuck.unwrap();
+    assert_eq!(stuck.status, TaskStatus::NeedsHuman);
+    let reason = stuck.status_reason.unwrap();
+    assert_eq!(reason, "Claude Code cannot go on: rates.txt is missing");
+    // Nothing was reviewed, and what an earlier session said does not stop the next one.
+    assert_eq!(runner.specs().len(), 1);
+    let done = run(&setup, &runner, &task).await.unwrap();
+    assert_eq!(done.status, TaskStatus::Done);
+}
+
 /// What Claude Code does with these settings is checked in `lodestone-hook`.
 #[tokio::test]
 async fn a_session_is_watched_with_the_rules_of_its_task() {
     let setup = trusted().await;
     let task = setup.task().await;
-    write(setup.dir.path(), "bin/lodestone-hook", "");
-    let programs = Programs::in_folder(&setup.dir.path().join("bin")).unwrap();
+    let programs = programs(&setup);
     let seen = Arc::new(Mutex::new(None));
     let keep = Arc::clone(&seen);
     let session = works(|p| write(p, "invoice.txt", "total, rate\n"));
@@ -155,6 +192,9 @@ async fn a_session_is_watched_with_the_rules_of_its_task() {
         assert_eq!(hook["onFailure"], "block");
         assert_eq!(settings["disableAllHooks"], false);
         let file = PathBuf::from(hook["args"][0].as_str().unwrap());
+        let tools = std::fs::read_to_string(spec.mcp_config.as_ref().unwrap()).unwrap();
+        assert!(tools.contains("lodestone-mcp-server") && tools.contains("lodestone.db"));
+        assert!(spec.allowed_tools.contains(&"mcp__lodestone".to_owned()));
         *keep.lock().unwrap() = Some((Rules::load(&file).unwrap(), file, spec.cwd.clone()));
     });
     let runner = FakeRunner::new([session, review(true, "Yes.")]);

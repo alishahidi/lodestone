@@ -1,0 +1,211 @@
+//! The program as Claude Code starts it, with a real database.
+
+use std::path::Path;
+use std::process::Stdio;
+
+use lodestone_domain::packet::Packet;
+use lodestone_domain::{BudgetScope, RunExitStatus, RunKind, Task};
+use lodestone_store::{event_kinds, NewProject, NewRun, NewTask, Store};
+use serde_json::{json, Value};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
+use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+
+struct Setup {
+    store: Store,
+    task: Task,
+    run_id: String,
+    dir: tempfile::TempDir,
+}
+
+async fn set_up() -> Setup {
+    let dir = tempfile::tempdir().expect("the test can be set up");
+    let store = Store::open(&dir.path().join("a.db")).await;
+    let store = store.expect("the test can be set up");
+    let workspace = store.create_workspace("Acme", "").await;
+    let new = NewProject {
+        workspace_id: workspace.expect("the test can be set up").id,
+        name: "billing-api".into(),
+        root_path: "/work/billing-api".into(),
+        stack_hint: String::new(),
+        settings: Default::default(),
+    };
+    let project = store
+        .create_project(&new)
+        .await
+        .expect("the test can be set up");
+    let new = NewTask {
+        project_id: project.id.clone(),
+        title: "Add a rate".into(),
+        scope_paths: vec!["src/**".into()],
+        acceptance_criteria: vec!["The file names the rate".into()],
+        ..Default::default()
+    };
+    let task = store
+        .create_task(&new)
+        .await
+        .expect("the test can be set up");
+    let new = NewRun {
+        project_id: project.id,
+        task_id: Some(task.id.clone()),
+        kind: RunKind::Execute,
+        model: "sonnet".into(),
+        log_path: None,
+        packet: Some(Packet {
+            prompt: "Do the task below.".into(),
+            parts: Vec::new(),
+        }),
+    };
+    let run_id = store
+        .create_run(&new)
+        .await
+        .expect("the test can be set up")
+        .id;
+    Setup {
+        store,
+        task,
+        run_id,
+        dir,
+    }
+}
+
+struct Client {
+    child: Child,
+    input: Option<ChildStdin>,
+    output: Lines<BufReader<ChildStdout>>,
+}
+
+impl Client {
+    fn start(db: &Path, task_id: &str) -> Self {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_lodestone-mcp-server"))
+            .arg(db)
+            .arg(task_id)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .expect("the program starts");
+        let output = child.stdout.take().expect("it has an output");
+        Self {
+            input: child.stdin.take(),
+            output: BufReader::new(output).lines(),
+            child,
+        }
+    }
+
+    async fn send(&mut self, line: &str) {
+        let input = self.input.as_mut().expect("it still listens");
+        let sent = input.write_all(format!("{line}\n").as_bytes()).await;
+        sent.expect("it still listens");
+    }
+
+    async fn next(&mut self) -> Value {
+        let line = self.output.next_line().await.expect("it answers");
+        serde_json::from_str(&line.expect("it answers")).expect("it answers in JSON")
+    }
+
+    async fn ask(&mut self, method: &str, params: Value) -> Value {
+        let message = json!({"jsonrpc": "2.0", "id": 7, "method": method, "params": params});
+        self.send(&message.to_string()).await;
+        let answer = self.next().await;
+        assert_eq!(answer["id"], 7);
+        answer
+    }
+
+    /// Calls a tool and gives its text, and whether it failed.
+    async fn call(&mut self, name: &str, arguments: Value) -> (String, bool) {
+        let params = json!({"name": name, "arguments": arguments});
+        let result = self.ask("tools/call", params).await["result"].clone();
+        let text = result["content"][0]["text"].as_str().unwrap_or_default();
+        (text.to_owned(), result["isError"] == true)
+    }
+}
+
+#[tokio::test]
+async fn it_speaks_the_protocol() {
+    let t = set_up().await;
+    let mut client = Client::start(&t.dir.path().join("a.db"), &t.task.id);
+    // Claude Code asks this first, and goes on when it is not known.
+    let unknown = client.ask("server/discover", json!({})).await;
+    assert_eq!(unknown["error"]["code"], -32601);
+    let hello = client
+        .ask("initialize", json!({"protocolVersion": "2025-11-25"}))
+        .await;
+    assert_eq!(hello["result"]["protocolVersion"], "2025-11-25");
+    client
+        .send(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#)
+        .await;
+    let tools = client.ask("tools/list", json!({})).await;
+    let tools = tools["result"]["tools"].as_array().unwrap().clone();
+    let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "get_task",
+            "get_context",
+            "log_decision",
+            "report_blocker",
+            "check_budget",
+            "add_note"
+        ]
+    );
+    client.send("not json").await;
+    assert_eq!(client.next().await["error"]["code"], -32700);
+    assert!(client.call("format_disk", json!({})).await.1);
+    // It ends with the session.
+    client.input = None;
+    assert!(client.child.wait().await.unwrap().success());
+}
+
+#[tokio::test]
+async fn its_tools_read_and_write_the_database() {
+    let t = set_up().await;
+    let mut client = Client::start(&t.dir.path().join("a.db"), &t.task.id);
+
+    let (task, _) = client.call("get_task", json!({})).await;
+    let task: Value = serde_json::from_str(&task).unwrap();
+    assert_eq!(task["key"], t.task.key);
+    assert_eq!(task["may_change"], json!(["src/**"]));
+
+    let rate = json!({"title": "Rates are whole percent", "rationale": "No rounding."});
+    assert!(!client.call("log_decision", rate).await.1);
+    let note = json!({"text": "The key was AWS_SECRET_ACCESS_KEY=abcdefghijklmnop1234 there."});
+    assert!(!client.call("add_note", note).await.1);
+    let (context, _) = client.call("get_context", json!({})).await;
+    assert!(context.contains("- Rates are whole percent: No rounding."));
+    assert!(context.contains(&format!("- {}: The key was", t.task.key)));
+    assert!(!context.contains("abcdefghijklmnop1234"), "{context}");
+    assert!(!context.contains("Do the task below."));
+    let (context, _) = client.call("get_context", json!({"start": true})).await;
+    assert!(context.ends_with("Do the task below."));
+
+    let (budget, _) = client.call("check_budget", json!({})).await;
+    assert_eq!(budget, "No limit is set.");
+    let limit = t.store.set_limit(BudgetScope::Daily, None, Some(1_000));
+    limit.await.unwrap();
+    let (budget, _) = client.call("check_budget", json!({})).await;
+    assert_eq!(budget, "- daily: 0 of 1000 tokens, 0%");
+
+    let what = json!({"what": "rates.txt is missing"});
+    assert!(!client.call("report_blocker", what).await.1);
+    let events = t.store.list_task_events(&t.task.id).await.unwrap();
+    let blocker = events.last().unwrap();
+    assert_eq!(blocker.kind, event_kinds::BLOCKER_REPORTED);
+    assert_eq!(blocker.payload["run_id"], t.run_id.as_str());
+
+    // What makes no sense is explained, and nothing is written.
+    assert!(client.call("add_note", json!({})).await.1);
+    let long = "x".repeat(3_000);
+    assert!(client.call("add_note", json!({"text": long})).await.1);
+    let done = RunExitStatus::Success;
+    t.store.finish_run(&t.run_id, done, None).await.unwrap();
+    assert!(client.call("add_note", json!({"text": "late"})).await.1);
+}
+
+#[tokio::test]
+async fn without_its_database_it_does_not_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut client = Client::start(&dir.path().join("none.db"), "x");
+    assert!(!client.child.wait().await.unwrap().success());
+    assert!(!dir.path().join("none.db").exists());
+}

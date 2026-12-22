@@ -11,7 +11,8 @@ use lodestone_domain::packet::Packet;
 use lodestone_domain::scope::Scope;
 use lodestone_domain::verify::{Check, CheckKind, CheckStatus, Report};
 use lodestone_domain::{
-    readiness, BudgetScope, PermissionMode, Project, Run, RunExitStatus, RunKind, Task, TaskStatus,
+    readiness, BudgetScope, Event, PermissionMode, Project, Run, RunExitStatus, RunKind, Task,
+    TaskStatus,
 };
 use lodestone_git::{GitError, Merged, PlanBranch, Vcs, Worktree};
 use lodestone_guard::GIT_FORBIDDEN;
@@ -20,7 +21,7 @@ use lodestone_planner::recorded::run_recorded;
 use lodestone_planner::run::{numbered, task_text, Planner, PlanningError, PlanningEvent};
 use lodestone_planner::templates::{LoadedTemplate, Template, TemplateError};
 use lodestone_runner::{AgentRunner, RunSpec};
-use lodestone_store::{NewRun, Store, StoreError};
+use lodestone_store::{event_kinds, NewRun, Store, StoreError};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
@@ -555,8 +556,22 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             }
             Err(e) => return Err(e),
         };
+        if let Some(what) = self.blocker(&run).await? {
+            return Ok(Attempt::Stuck(format!("Claude Code cannot go on: {what}")));
+        }
         self.set(&job.task.id, TaskStatus::Verifying, None).await?;
         self.check(job, tree, &run, summary, number, on_event).await
+    }
+
+    /// What the session of a run said is in the way of its task.
+    async fn blocker(&self, run: &Run) -> Result<Option<String>, StoreError> {
+        let task_id = run.task_id.as_deref().unwrap_or_default();
+        let events = self.store().list_task_events(task_id).await?;
+        let own = |e: &&Event| {
+            e.kind == event_kinds::BLOCKER_REPORTED && e.payload["run_id"] == run.id.as_str()
+        };
+        let said = events.iter().rev().find(own);
+        Ok(said.and_then(|e| e.payload["what"].as_str().map(str::to_owned)))
     }
 
     async fn work(
@@ -569,12 +584,15 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         let mut spec = work_spec(job.project, &job.task, &tree.path, told.prompt.clone());
         spec.env = job.before.env.clone();
         let log = self.planner.new_log_path();
-        let watched = self
-            .programs
-            .as_ref()
-            .map(|p| p.watch(&mut spec, job.project, &job.task, &log));
+        let watched = match &self.programs {
+            Some(programs) => {
+                let db = self.store().file().await?;
+                Some(programs.watch(&mut spec, job.project, &job.task, &log, &db)?)
+            }
+            None => None,
+        };
         // Its files are there as long as the session runs.
-        let _watched = watched.transpose()?;
+        let _watched = watched;
         spec.log_path = Some(log);
         let new_run = NewRun {
             project_id: job.project.id.clone(),

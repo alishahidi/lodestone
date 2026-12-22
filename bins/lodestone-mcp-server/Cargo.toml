@@ -6,6 +6,14 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+lodestone-mcp.workspace = true
+lodestone-store.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+lodestone-domain.workspace = true
+serde_json.workspace = true
+tempfile = "3"
 
 [lints]
 workspace = true

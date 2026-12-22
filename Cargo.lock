@@ -2028,10 +2028,27 @@ dependencies = [
 [[package]]
 name = "lodestone-mcp"
 version = "0.1.0"
+dependencies = [
+ "lodestone-budget",
+ "lodestone-context",
+ "lodestone-domain",
+ "lodestone-store",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
 
 [[package]]
 name = "lodestone-mcp-server"
 version = "0.1.0"
+dependencies = [
+ "lodestone-domain",
+ "lodestone-mcp",
+ "lodestone-store",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
 
 [[package]]
 name = "lodestone-orchestrator"
@@ -2042,6 +2059,7 @@ dependencies = [
  "lodestone-domain",
  "lodestone-git",
  "lodestone-guard",
+ "lodestone-mcp",
  "lodestone-planner",
  "lodestone-runner",
  "lodestone-store",

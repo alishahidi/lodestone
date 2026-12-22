@@ -23,7 +23,7 @@ mod spent;
 mod tasks;
 mod workspaces;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use sqlx::migrate::Migrator;
@@ -115,9 +115,22 @@ impl Store {
         Ok(self.pool.begin_with("BEGIN IMMEDIATE").await?)
     }
 
-    /// Opens an existing database read-only, without migrating. Used by the
-    /// hook and MCP binaries, which must never change the schema.
-    pub async fn open_read_only(path: &Path) -> StoreResult<Self> {
+    /// Opens the database of a Lodestone that is running, for a program that it started. It must
+    /// be there already, and its schema is not changed.
+    pub async fn open_existing(path: &Path) -> StoreResult<Self> {
+        let options = SqliteConnectOptions::new()
+            .filename(path)
+            .foreign_keys(true)
+            .busy_timeout(Duration::from_secs(5));
+        let pool = SqlitePoolOptions::new()
+            .max_connections(2)
+            .connect_with(options)
+            .await?;
+        Ok(Self { pool })
+    }
+
+    /// Opens an existing database read-only, without migrating, to look at a backup.
+    pub(crate) async fn open_read_only(path: &Path) -> StoreResult<Self> {
         let options = SqliteConnectOptions::new()
             .filename(path)
             .read_only(true)
@@ -128,6 +141,13 @@ impl Store {
             .connect_with(options)
             .await?;
         Ok(Self { pool })
+    }
+
+    /// The file of the database.
+    pub async fn file(&self) -> StoreResult<PathBuf> {
+        let query = "SELECT file FROM pragma_database_list WHERE name = 'main'";
+        let file: String = sqlx::query_scalar(query).fetch_one(&self.pool).await?;
+        Ok(file.into())
     }
 
     /// The underlying pool, for advanced callers and tests.

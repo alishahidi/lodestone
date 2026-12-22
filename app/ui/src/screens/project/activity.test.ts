@@ -39,6 +39,15 @@ describe("describeActivity", () => {
     expect(line.text).toBe("71% of today's budget is used, so a run uses sonnet instead of opus");
   });
 
+  it("passes on what a session says about its task", () => {
+    expect(describeActivity(ev("blocker.reported", { what: "rates.txt is missing" }, "BIL-31"))).toEqual({
+      status: "blocked",
+      subject: "BIL-31",
+      text: "cannot be done as it is: rates.txt is missing",
+    });
+    expect(describeActivity(ev("note.added", { text: "The lint was red before." })).text).toBe("left a note: The lint was red before.");
+  });
+
   it("says in words what a run is for", () => {
     const text = (kind: string) => describeActivity(ev("run.started", { kind })).text;
     expect([text("execute"), text("verify"), text("summarize"), text("new_kind")]).toEqual([

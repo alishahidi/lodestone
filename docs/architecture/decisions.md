@@ -483,3 +483,17 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
   changes outside the folder, running what was just downloaded). Commands are read inside `sh -c`, `$(...)` and `xargs` too.
 - **Before a session ends** it is told once which files it changed outside its paths. That is cheaper than a new attempt.
 - It stays a guard against accidents, not a wall (D32): a script of the project can do anything.
+
+## D45. Lodestone's tools for a session (phase 9-2)
+- **An MCP server on stdio, one for each session.** It opens the app's database, finds the session's run by its task, and ends
+  with the session. It never changes the schema.
+- **The protocol is our own code, not `rmcp`.** The roadmap named that library. A server with a few tools needs four messages,
+  about 100 lines, and starts at once. The network was also down that day, so the library could not be tried. If we ever need
+  more of the protocol, it can be exchanged inside `rpc.rs`.
+- **When to use a tool is said by the server itself** (its `instructions` and the descriptions), not in `task.md`. So a
+  project's own prompt keeps working.
+- `alwaysLoad` is set: otherwise the tools must be searched for, and a session has no tool for that.
+- **A reported blocker ends the attempts:** the task needs a person, with the session's words as the reason, whatever it
+  changed. Only what this run said counts, so "Try again" starts free.
+- **Decisions and notes reach later sessions only when they ask** (`get_context`). A list that grows would push more
+  important things out of the packet. Secrets in them are hidden, as in logs.

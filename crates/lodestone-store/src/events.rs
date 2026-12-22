@@ -33,7 +33,9 @@ pub mod event_kinds {
     pub const SKILL_INSTALLED: &str = "skill.installed";
     /// A budget crossed a threshold.
     pub const BUDGET_THRESHOLD: &str = "budget.threshold";
-    /// A note added by Claude via MCP.
+    /// A session says that its task cannot be done. Payload: `{run_id, what}`.
+    pub const BLOCKER_REPORTED: &str = "blocker.reported";
+    /// A session left a note. Payload: `{run_id, text}`.
     pub const NOTE_ADDED: &str = "note.added";
 }
 

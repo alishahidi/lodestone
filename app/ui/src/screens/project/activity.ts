@@ -75,6 +75,10 @@ export function describeActivity(e: Event): ActivityLine {
     }
     case "decision.logged":
       return { status: "done", subject: "Decision", text: text(p, "title") ?? "recorded" };
+    case "note.added":
+      return { status: "done", subject: e.task_key ?? "Note", text: because("left a note", text(p, "text")) };
+    case "blocker.reported":
+      return { status: "blocked", subject: e.task_key ?? "Task", text: because("cannot be done as it is", text(p, "what")) };
     default: {
       const [area = "", what = ""] = e.kind.split(".");
       const subject = area.charAt(0).toUpperCase() + area.slice(1);

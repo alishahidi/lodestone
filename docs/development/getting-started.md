@@ -34,8 +34,9 @@ pnpm lint && pnpm typecheck && pnpm test && pnpm build
 pnpm --filter @lodestone/ui test:browser     # sizes, scrolling, focus and motion in a real browser
 ```
 
-Work on tasks needs `lodestone-hook` next to the program that runs. `pnpm tauri dev` and `cargo test --workspace` build
-it. For the tests of one crate, run `cargo build -p lodestone-hook` first.
+Work on tasks needs `lodestone-hook` and `lodestone-mcp-server` next to the program that runs. `pnpm tauri dev` and
+`cargo test --workspace` build them. For the tests of one crate, run
+`cargo build -p lodestone-hook -p lodestone-mcp-server` first.
 
 The browser tests need Chromium, installed once inside `node_modules` (see below).
 
@@ -51,6 +52,7 @@ cargo run -p lodestone-planner --example planning_run -- size "Add a dark theme"
 cargo test -p lodestone-runner --test fixtures_test -- --ignored real_claude_hello   # real claude, spends tokens
 cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude_does   # does one small task in a temporary repository, spends tokens
 cargo test -p lodestone-app --test commands_test -- --ignored --nocapture stopped_by_a_budget   # a limit stops a session, then the work goes on, spends tokens
+cargo test -p lodestone-app --test commands_test -- --ignored --nocapture reports_a_blocker   # a task that cannot be done, spends tokens
 cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude_plans   # plans a large request, takes minutes, spends tokens
 # a whole plan on a copy of a project, spends tokens; with LODESTONE_REAL_KILL=2 Lodestone is killed during the second task
 LODESTONE_REAL_PROJECT=/path/to/project LODESTONE_REAL_REQUEST="What to build" cargo test -p lodestone-app --test real_plan_test -- --ignored --nocapture

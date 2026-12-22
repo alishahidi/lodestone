@@ -10,8 +10,9 @@ lodestone-domain        pure types, state machines, plan checks (no IO, no async
 lodestone-store         SQLite (sqlx), migrations, repositories, event log
    ↑
 lodestone-git  lodestone-runner  lodestone-context  lodestone-budget
-lodestone-guard  lodestone-skills  lodestone-mcp
+lodestone-guard  lodestone-skills
    ↑
+lodestone-mcp           Lodestone's tools for a session: an MCP server
 lodestone-planner       planning runs: prompts, checked answers
    ↑
 lodestone-orchestrator  scheduler, task loop, verifier, retries
@@ -19,6 +20,7 @@ lodestone-orchestrator  scheduler, task loop, verifier, retries
 app/src-tauri           thin shell: commands + events
 ```
 
-Binaries: `bins/lodestone-hook` (Claude Code hook handler) and `bins/lodestone-mcp-server` (stdio MCP server), shipped as Tauri sidecars.
+Binaries: `bins/lodestone-hook` (Claude Code hook handler) and `bins/lodestone-mcp-server` (stdio MCP server), started by Claude Code
+for each session that works on a task. They are looked up next to the app, and become Tauri sidecars in phase 18.
 
 The rest of this document fills in as phases land.

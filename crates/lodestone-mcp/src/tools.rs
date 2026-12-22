@@ -1,0 +1,229 @@
+//! What the tools do.
+
+use lodestone_budget::{standing, Period};
+use lodestone_context::secrets::mask;
+use lodestone_domain::{DecisionAuthor, Run, RunExitStatus, RunKind, Task};
+use lodestone_store::{event_kinds, NewEvent, Store, StoreError};
+use serde_json::{json, Value};
+
+/// Most characters of a title, and of a longer text. What is longer is refused, so that the session
+/// itself says it shorter.
+const MAX_TITLE: usize = 200;
+const MAX_TEXT: usize = 2_000;
+
+/// Most decisions, and most notes, that a session gets: the newest ones.
+const MAX_LISTED: usize = 30;
+
+/// How many events of the project are looked through for notes.
+const EVENTS: i64 = 2_000;
+
+/// Claude Code tells the session this about the server.
+pub(crate) const INSTRUCTIONS: &str = "You work on one task of Lodestone. When the task cannot be \
+    done as it is described, or not inside its paths, call report_blocker and end. Call \
+    log_decision for a choice that later tasks must follow, and add_note for something the user or \
+    a later task should know. Most tasks need none of these.";
+
+/// The tools, as the protocol describes them.
+pub(crate) fn definitions() -> Value {
+    let text = |about: &str| json!({ "type": "string", "description": about });
+    let tool = |name: &str, about: &str, properties: Value, required: &[&str]| {
+        json!({ "name": name, "description": about, "inputSchema": {
+            "type": "object", "properties": properties, "required": required,
+        }})
+    };
+    json!([
+        tool(
+            "get_task",
+            "The task of this session as it is now: what to do, when it is done, and which files \
+             may change.",
+            json!({}),
+            &[],
+        ),
+        tool(
+            "get_context",
+            "The decisions and notes of earlier tasks of this project. With `start`, also what you \
+             were told when this session began, word for word: only when you no longer have it.",
+            json!({ "start": { "type": "boolean" } }),
+            &[],
+        ),
+        tool(
+            "log_decision",
+            "Records a choice that later tasks must follow, such as a format or a library.",
+            json!({
+                "title": text("The choice, in one line."),
+                "rationale": text("Why, in one or two sentences."),
+            }),
+            &["title", "rationale"],
+        ),
+        tool(
+            "report_blocker",
+            "Says that the task cannot be done, and what is missing. The user reads it and decides. \
+             Change nothing more after it, and end.",
+            json!({ "what": text("What is missing or wrong, and what would help.") }),
+            &["what"],
+        ),
+        tool(
+            "check_budget",
+            "How much of each limit for tokens is used.",
+            json!({}),
+            &[],
+        ),
+        tool(
+            "add_note",
+            "Leaves a note for the user and for later tasks, for example a fault that was there \
+             before. It is not for progress: that is seen already.",
+            json!({ "text": text("The note, short.") }),
+            &["text"],
+        ),
+    ])
+}
+
+/// The tools for the session that works on one task.
+#[derive(Debug, Clone)]
+pub struct Tools {
+    store: Store,
+    task_id: String,
+}
+
+impl Tools {
+    /// Tools for a task.
+    pub fn new(store: Store, task_id: impl Into<String>) -> Self {
+        Self {
+            store,
+            task_id: task_id.into(),
+        }
+    }
+
+    /// Calls a tool. The error is for the session, too.
+    pub(crate) async fn call(&self, name: &str, given: &Value) -> Result<String, String> {
+        let done = match name {
+            "get_task" => self.get_task().await,
+            "get_context" => self.get_context(given["start"] == true).await,
+            "log_decision" => {
+                let title = text(given, "title", MAX_TITLE)?;
+                let rationale = text(given, "rationale", MAX_TEXT)?;
+                self.log_decision(&title, &rationale).await
+            }
+            "report_blocker" => {
+                let what = text(given, "what", MAX_TEXT)?;
+                self.record(event_kinds::BLOCKER_REPORTED, "what", &what)
+                    .await
+                    .map(|()| "The user is told. End now.".to_owned())
+            }
+            "check_budget" => self.check_budget().await,
+            "add_note" => {
+                let note = text(given, "text", MAX_TEXT)?;
+                self.record(event_kinds::NOTE_ADDED, "text", &note)
+                    .await
+                    .map(|()| "Noted.".to_owned())
+            }
+            _ => return Err(format!("Lodestone has no tool {name}.")),
+        };
+        done.map_err(|e| format!("Lodestone could not do this: {e}"))
+    }
+
+    async fn task(&self) -> Result<Task, StoreError> {
+        self.store.get_task(&self.task_id).await
+    }
+
+    /// The run of this session.
+    async fn run(&self) -> Result<Run, StoreError> {
+        let runs = self.store.list_task_runs(&self.task_id).await?;
+        let own = |r: &Run| r.kind == RunKind::Execute && r.exit_status == RunExitStatus::Running;
+        let gone = || StoreError::not_found("run", &self.task_id);
+        runs.into_iter().find(own).ok_or_else(gone)
+    }
+
+    async fn get_task(&self) -> Result<String, StoreError> {
+        let task = self.task().await?;
+        Ok(json!({
+            "key": task.key,
+            "title": task.title,
+            "description": task.description,
+            "done_when": task.acceptance_criteria,
+            "may_change": task.scope_paths,
+            "read_first": task.context_files,
+            "the_user_said": task.feedback,
+        })
+        .to_string())
+    }
+
+    async fn get_context(&self, start: bool) -> Result<String, StoreError> {
+        let project_id = self.task().await?.project_id;
+        let decisions = self.store.list_decisions(&project_id).await?;
+        let skip = decisions.len().saturating_sub(MAX_LISTED);
+        let decisions = decisions.iter().skip(skip);
+        let decisions = decisions.map(|d| format!("- {}: {}", d.title, d.rationale));
+        let events = self.store.list_project_events(&project_id, EVENTS).await?;
+        let notes = events.iter().filter(|e| e.kind == event_kinds::NOTE_ADDED);
+        let notes = notes.take(MAX_LISTED).filter_map(|e| {
+            let from = e.task_key.as_deref().unwrap_or("a task");
+            Some(format!("- {from}: {}", e.payload["text"].as_str()?))
+        });
+        let mut text = format!(
+            "Decisions:\n{}\n\nNotes, the newest first:\n{}",
+            listed(decisions),
+            listed(notes)
+        );
+        if start {
+            let packet = self.store.run_packet(&self.run().await?.id).await?;
+            let told = packet.map_or_else(|| "It was not kept.".to_owned(), |p| p.prompt);
+            text.push_str(&format!("\n\nWhat you were told at the start:\n{told}"));
+        }
+        Ok(text)
+    }
+
+    async fn log_decision(&self, title: &str, rationale: &str) -> Result<String, StoreError> {
+        let task = self.task().await?;
+        let by = DecisionAuthor::Executor;
+        let (project, id) = (&task.project_id, Some(task.id.as_str()));
+        self.store
+            .add_decision(project, id, title, rationale, by)
+            .await?;
+        Ok("Recorded.".to_owned())
+    }
+
+    async fn check_budget(&self) -> Result<String, StoreError> {
+        let project_id = self.task().await?.project_id;
+        let id = Some(self.task_id.as_str());
+        let standing = standing(&self.store, &project_id, id, Period::now()).await?;
+        let lines = standing.limits.iter().map(|l| {
+            let (used, limit) = (l.used, l.limit);
+            format!("- {}: {used} of {limit} tokens, {}%", l.scope, l.percent)
+        });
+        Ok(if standing.limits.is_empty() {
+            "No limit is set.".to_owned()
+        } else {
+            listed(lines)
+        })
+    }
+
+    /// Records what the session says, with its run.
+    async fn record(&self, kind: &str, key: &str, said: &str) -> Result<(), StoreError> {
+        let task = self.task().await?;
+        let run = self.run().await?;
+        let payload = json!({ "run_id": run.id, key: said });
+        let event = NewEvent::new(kind, Some(&task.project_id), Some(&task.id), payload);
+        self.store.append_event(&event).await
+    }
+}
+
+/// A text that the session gives. Secrets in it are hidden, because it is kept.
+fn text(given: &Value, key: &str, max: usize) -> Result<String, String> {
+    let text = given[key].as_str().unwrap_or_default().trim();
+    if text.is_empty() {
+        return Err(format!("`{key}` is missing."));
+    }
+    if text.chars().count() > max {
+        return Err(format!("`{key}` can have at most {max} characters."));
+    }
+    Ok(mask(text))
+}
+
+fn listed(lines: impl Iterator<Item = String>) -> String {
+    let lines: Vec<String> = lines.collect();
+    if lines.is_empty() {
+        return "- none".to_owned();
+    }
+    lines.join("\n")
+}

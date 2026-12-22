@@ -4,24 +4,28 @@ use std::path::{Path, PathBuf};
 
 use lodestone_domain::{Project, Task};
 use lodestone_guard::{settings, Rules, Unsure, HOOK_PROGRAM};
+use lodestone_mcp::{config, SERVER, SERVER_PROGRAM};
 use lodestone_runner::RunSpec;
 
 /// The programs of Lodestone that Claude Code starts during a session.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Programs {
     hook: PathBuf,
+    server: PathBuf,
 }
 
 /// The files that one session is watched with. They go when it ends.
 #[derive(Debug)]
 pub(crate) struct Watched {
-    rules: PathBuf,
+    files: [PathBuf; 2],
 }
 
 impl Drop for Watched {
     fn drop(&mut self) {
-        if let Err(e) = std::fs::remove_file(&self.rules) {
-            tracing::warn!(error = %e, "the rules of a session were not removed");
+        for file in &self.files {
+            if let Err(e) = std::fs::remove_file(file) {
+                tracing::warn!(error = %e, "a file of a session was not removed");
+            }
         }
     }
 }
@@ -53,16 +57,19 @@ impl Programs {
         };
         Ok(Self {
             hook: find(HOOK_PROGRAM)?,
+            server: find(SERVER_PROGRAM)?,
         })
     }
 
-    /// Puts the session under the guard. `log` is the log of its run, which its files stand beside.
+    /// Puts the session under the guard and gives it Lodestone's tools, which use the database `db`.
+    /// `log` is the log of its run, which its files stand beside.
     pub(crate) fn watch(
         &self,
         spec: &mut RunSpec,
         project: &Project,
         task: &Task,
         log: &Path,
+        db: &Path,
     ) -> std::io::Result<Watched> {
         let rules = Rules {
             folder: real(&spec.cwd),
@@ -75,10 +82,16 @@ impl Programs {
                 Unsure::Refuse
             },
         };
-        let path = log.with_extension("rules.json");
-        rules.save(&path)?;
-        spec.settings = Some(settings(&self.hook, &path));
-        Ok(Watched { rules: path })
+        let watched = Watched {
+            files: ["rules.json", "mcp.json"].map(|end| log.with_extension(end)),
+        };
+        let [path, tools] = &watched.files;
+        rules.save(path)?;
+        std::fs::write(tools, config(&self.server, db, &task.id))?;
+        spec.settings = Some(settings(&self.hook, path));
+        spec.mcp_config = Some(tools.clone());
+        spec.allowed_tools.push(format!("mcp__{SERVER}"));
+        Ok(watched)
     }
 }
 
