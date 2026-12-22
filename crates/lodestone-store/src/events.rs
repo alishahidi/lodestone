@@ -33,6 +33,8 @@ pub mod event_kinds {
     pub const SKILL_INSTALLED: &str = "skill.installed";
     /// A budget crossed a threshold.
     pub const BUDGET_THRESHOLD: &str = "budget.threshold";
+    /// The user answered a question of a session, or did not. Payload: `{what, answer}`.
+    pub const PERMISSION_ANSWERED: &str = "permission.answered";
     /// A session says that its task cannot be done. Payload: `{run_id, what}`.
     pub const BLOCKER_REPORTED: &str = "blocker.reported";
     /// A session left a note. Payload: `{run_id, text}`.

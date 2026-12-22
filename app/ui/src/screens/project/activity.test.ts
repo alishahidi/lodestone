@@ -45,6 +45,11 @@ describe("describeActivity", () => {
       subject: "BIL-31",
       text: "cannot be done as it is: rates.txt is missing",
     });
+    expect(describeActivity(ev("permission.answered", { answer: "allowed", what: "docker ps" }, "BIL-31"))).toEqual({
+      status: "done",
+      subject: "BIL-31",
+      text: "you allowed: docker ps",
+    });
     expect(describeActivity(ev("note.added", { text: "The lint was red before." })).text).toBe("left a note: The lint was red before.");
   });
 

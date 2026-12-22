@@ -36,6 +36,7 @@ import type {
   LogKind,
   LogPage,
   Packet,
+  Permission,
   PartKind,
   PlanCheck,
   PlanDocument,
@@ -123,6 +124,8 @@ interface Db {
   planning: Map<string, () => void>;
   /** Projects that are worked on, and the way to stop each. */
   working: Map<string, () => void>;
+  /** Whether the first task that runs asks the user something. */
+  asking: boolean;
   /** Whether the work on a task goes on until it is stopped. */
   endless: boolean;
   /** Whether the work on a task is refused. */
@@ -239,6 +242,7 @@ function seed(mode: string | null): Db {
     documents: new Map(),
     planning: new Map(),
     working: new Map(),
+    asking: mode === "ask",
     endless: mode === "working",
     refused: mode === "human",
     tries: mode === "retry" ? 2 : 1,
@@ -1010,6 +1014,28 @@ const mockLog: [LogKind, string | null, string][] = [
   ["tool", "Edit", "IdempotencyStore.java"],
 ];
 
+/** What the session of a task waits to be allowed. */
+function asksOf(db: Db, task: Task): Permission[] {
+  if (!db.asking || task.id !== db.projects.flatMap(({ project }) => boardOf(db, project.id).tasks).find((t) => t.status === "in_progress")?.id) return [];
+  const { project } = findProject(db, task.project_id);
+  return [
+    {
+      id: `ask-${task.id}`,
+      run_id: `${task.id}-${task.attempts + 1}-execute`,
+      task_id: task.id,
+      task_key: task.key,
+      project_id: project.id,
+      project: project.name,
+      workspace_id: project.workspace_id,
+      tool: "Bash",
+      what: "docker compose run --rm db ./gradlew flywayMigrate -Penv=local",
+      why: "It would work outside this folder, maybe on another computer.",
+      asked_at: Date.now() - 60_000,
+      until: Date.now() + 19 * 60_000,
+    },
+  ];
+}
+
 /** What runs, waits and was finished in a workspace. */
 function workNow(db: Db, workspaceId: string): WorkNow {
   const items = db.projects
@@ -1022,6 +1048,7 @@ function workNow(db: Db, workspaceId: string): WorkNow {
   });
   return {
     plans,
+    asks: items.flatMap(({ task }) => asksOf(db, task)),
     running: having("in_progress", "verifying"),
     needs_you: having("needs_human", "failed", "blocked").sort((a, b) => a.task.updated_at - b.task.updated_at),
     commits: having("done").filter(({ task }) => task.commit_sha).sort((a, b) => b.task.updated_at - a.task.updated_at).slice(0, 5),
@@ -1360,6 +1387,10 @@ function handle(db: Db, cmd: string, a: Args): unknown {
       findWorkspace(db, a.workspaceId);
       return workNow(db, String(a.workspaceId));
     }
+    case "permission_answer":
+      if (!db.asking) throw err("invalid", "This question does not wait for an answer any more.");
+      db.asking = false;
+      return null;
     case "task_board":
       return boardOf(db, String(a.projectId));
     case "task_reorder":
@@ -1373,7 +1404,7 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "task_detail": {
       const task = findTask(db, a.taskId);
       const branch = boardOf(db, task.project_id).milestones.find((m) => m.id === task.milestone_id)?.branch;
-      return { task, runs: runsOf(task), branch: branch ?? "lodestone/tasks", max_attempts: 2, tokens: isOverEstimate(task) ? 182_000 : 41_000, over_estimate: isOverEstimate(task) };
+      return { task, asks: asksOf(db, task), runs: runsOf(task), branch: branch ?? "lodestone/tasks", max_attempts: 2, tokens: isOverEstimate(task) ? 182_000 : 41_000, over_estimate: isOverEstimate(task) };
     }
     case "task_diff": {
       const patch = patchOf(findTask(db, a.taskId));

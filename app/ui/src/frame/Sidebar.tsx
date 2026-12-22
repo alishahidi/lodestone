@@ -80,10 +80,12 @@ function WorkspaceSwitcher({ workspaceId }: { workspaceId: string | null }) {
 
 /** Links to the workspace's sections, with a count where it helps. */
 function Sections({ workspaceId }: { workspaceId: string }) {
+  const work = useWorkNow(workspaceId).data;
+  const asks = work?.asks.length ?? 0;
   const counts = {
     projects: useProjects(workspaceId).data?.length,
     // Nothing is nothing to look at.
-    running: useWorkNow(workspaceId).data?.running.length || undefined,
+    running: work?.running.length || undefined,
   };
   return sections.map((s) => (
     <NavItem key={s.label} to={s.path(workspaceId)} end title={s.label}>
@@ -92,6 +94,7 @@ function Sections({ workspaceId }: { workspaceId: string }) {
       {s.count && counts[s.count] !== undefined && (
         <span className={cn("n", s.count === "running" && "text-run!")}>{counts[s.count]}</span>
       )}
+      {s.count === "running" && asks > 0 && <StatusDot status="needs_human">{asks === 1 ? "1 asks you something" : `${asks} ask you something`}</StatusDot>}
     </NavItem>
   ));
 }

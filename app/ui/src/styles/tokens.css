@@ -115,6 +115,7 @@
   --color-failed: var(--failed);
   --color-blocked: var(--blocked);
   --color-human: var(--human);
+  --color-warnbg: var(--warnbg);
   --color-skipped: var(--skipped);
   --color-sel: var(--sel);
   --color-add: var(--add);

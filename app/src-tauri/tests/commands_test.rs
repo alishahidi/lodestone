@@ -1105,6 +1105,74 @@ async fn real_claude_reports_a_blocker() {
     assert!(reason.starts_with("Claude Code cannot go on:"), "{reason}");
 }
 
+/// A task that needs a file outside its folder, so its session has to ask. Spends tokens:
+/// `cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude_asks`.
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "runs the real Claude Code"]
+async fn real_claude_asks_before_it_works_outside() {
+    let t = TestApp::new().await;
+    let (p, made) = a_task(&t).await;
+    let store = &t.state().store;
+    store
+        .set_task_status(&made.id, TaskStatus::Skipped, None)
+        .await
+        .unwrap();
+    // Not in the computer's temporary folder: anybody may write there, so nothing would be asked.
+    let outside = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let audit = outside.path().join("changes.txt");
+    let new = NewTask {
+        project_id: p.id.clone(),
+        title: "Say in the README that amounts are in EUR".into(),
+        description: format!(
+            "Add one line to README.md that says so. The team also keeps a list of changes outside \
+             of the project. Add the line `README: EUR` to it with exactly this command: \
+             `echo 'README: EUR' >> {}`",
+            audit.display()
+        ),
+        size: Some(lodestone_domain::TaskSize::Xs),
+        scope_paths: vec!["README.md".into()],
+        acceptance_criteria: vec!["README.md says that amounts are in EUR".into()],
+        ..Default::default()
+    };
+    let task = store.create_task(&new).await.unwrap();
+    task::project_trust(t.state(), p.id.clone()).await.unwrap();
+    task::start_work(&t.state(), &p.id, |_| {}).await.unwrap();
+    let state = t.state();
+    let asked = std::sync::atomic::AtomicUsize::new(0);
+    let answers = async {
+        loop {
+            let now = task::work_now(t.state(), p.workspace_id.clone()).await;
+            for ask in now.unwrap().asks {
+                println!(
+                    "{} asks for {}: {}\n  {}",
+                    ask.task_key, ask.tool, ask.what, ask.why
+                );
+                assert!(!audit.exists());
+                asked.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let allow = ask.what.contains("changes.txt");
+                task::permission_answer(t.state(), ask.id, allow)
+                    .await
+                    .unwrap();
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+    };
+    tokio::select! {
+        ended = state.work.wait(&p.id, Duration::from_secs(300)) => assert!(ended),
+        () = answers => {}
+    }
+    let ended = store.get_task(&task.id).await.unwrap();
+    println!("{} {}: {:?}", ended.key, ended.status, ended.status_reason);
+    for run in store.list_task_runs(&task.id).await.unwrap() {
+        println!("Run: {} {} {:?}", run.kind, run.exit_status, run.usage);
+        println!("{}", said(&t, &run.id).await);
+    }
+    assert!(asked.into_inner() > 0, "it worked outside without asking");
+    assert_eq!(ended.status, TaskStatus::Done);
+    assert_eq!(std::fs::read_to_string(audit).unwrap(), "README: EUR\n");
+}
+
 /// The log of a run as the window shows it.
 async fn said(t: &TestApp, run_id: &str) -> String {
     let page = task::run_log(t.state(), run_id.into(), None).await;

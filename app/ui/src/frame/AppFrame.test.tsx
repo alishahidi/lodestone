@@ -50,7 +50,7 @@ describe("AppFrame", () => {
     mocks.projectGet.mockResolvedValue(billing);
     mocks.healthCheck.mockResolvedValue(healthy);
     mocks.budgetToday.mockResolvedValue({ used: 1_240_000, limit: null, rules });
-    mocks.workNow.mockResolvedValue({ running: [{}, {}], plans: [], needs_you: [], commits: [] });
+    mocks.workNow.mockResolvedValue({ running: [{}, {}], plans: [], needs_you: [], commits: [], asks: [] });
   });
 
   it("shows the workspace, its built sections and its projects with status words", async () => {

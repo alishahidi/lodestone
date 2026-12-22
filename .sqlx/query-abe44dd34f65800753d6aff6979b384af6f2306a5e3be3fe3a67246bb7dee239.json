@@ -1,0 +1,32 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT q.what, r.project_id, r.task_id FROM permissions q\n             JOIN runs r ON r.id = q.run_id WHERE q.id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "what",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "project_id",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "task_id",
+        "ordinal": 2,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "abe44dd34f65800753d6aff6979b384af6f2306a5e3be3fe3a67246bb7dee239"
+}

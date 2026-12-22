@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT answer FROM permissions WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "answer",
+        "ordinal": 0,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "024e77d83882867364ea881ab95a01aea685b9b9f3bb61b695b613c80c8e23b7"
+}

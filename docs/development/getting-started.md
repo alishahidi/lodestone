@@ -53,6 +53,7 @@ cargo test -p lodestone-runner --test fixtures_test -- --ignored real_claude_hel
 cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude_does   # does one small task in a temporary repository, spends tokens
 cargo test -p lodestone-app --test commands_test -- --ignored --nocapture stopped_by_a_budget   # a limit stops a session, then the work goes on, spends tokens
 cargo test -p lodestone-app --test commands_test -- --ignored --nocapture reports_a_blocker   # a task that cannot be done, spends tokens
+cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude_asks   # asks before it works outside its folder, spends tokens
 cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude_plans   # plans a large request, takes minutes, spends tokens
 # a whole plan on a copy of a project, spends tokens; with LODESTONE_REAL_KILL=2 Lodestone is killed during the second task
 LODESTONE_REAL_PROJECT=/path/to/project LODESTONE_REAL_REQUEST="What to build" cargo test -p lodestone-app --test real_plan_test -- --ignored --nocapture

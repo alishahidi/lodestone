@@ -75,6 +75,11 @@ export function describeActivity(e: Event): ActivityLine {
     }
     case "decision.logged":
       return { status: "done", subject: "Decision", text: text(p, "title") ?? "recorded" };
+    case "permission.answered": {
+      const said = { allowed: "you allowed", denied: "you denied", expired: "nobody answered, so it did not run" }[text(p, "answer") ?? ""];
+      const status = p.answer === "allowed" ? "done" : "blocked";
+      return { status, subject: e.task_key ?? "Task", text: because(said ?? "asked you", text(p, "what")) };
+    }
     case "note.added":
       return { status: "done", subject: e.task_key ?? "Note", text: because("left a note", text(p, "text")) };
     case "blocker.reported":

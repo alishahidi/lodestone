@@ -91,6 +91,11 @@ async fn answer(method: &str, params: &Value, tools: &Tools) -> Option<Value> {
         "tools/list" => json!({ "tools": definitions() }),
         "tools/call" => {
             let name = params["name"].as_str().unwrap_or_default();
+            if name == "permission" {
+                // Claude Code reads exactly this form, and nothing else beside it.
+                let text = tools.permission(&params["arguments"]).await.to_string();
+                return Some(json!({ "content": [{ "type": "text", "text": text }] }));
+            }
             let (text, is_error) = match tools.call(name, &params["arguments"]).await {
                 Ok(text) => (text, false),
                 Err(why) => (why, true),

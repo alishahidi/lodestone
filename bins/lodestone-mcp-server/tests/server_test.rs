@@ -4,7 +4,8 @@ use std::path::Path;
 use std::process::Stdio;
 
 use lodestone_domain::packet::Packet;
-use lodestone_domain::{BudgetScope, RunExitStatus, RunKind, Task};
+use lodestone_domain::{Answer, BudgetScope, RunExitStatus, RunKind, Task};
+use lodestone_guard::{Rules, Unsure};
 use lodestone_store::{event_kinds, NewProject, NewRun, NewTask, Store};
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
@@ -60,6 +61,15 @@ async fn set_up() -> Setup {
         .await
         .expect("the test can be set up")
         .id;
+    let rules = Rules {
+        folder: dir.path().to_owned(),
+        own: "/work/billing-api".into(),
+        scope: vec!["src/**".into()],
+        denylist: vec!["docker push".into()],
+        unsure: Unsure::Ask,
+    };
+    let saved = rules.save(&dir.path().join("rules.json"));
+    saved.expect("the test can be set up");
     Setup {
         store,
         task,
@@ -79,6 +89,7 @@ impl Client {
         let mut child = Command::new(env!("CARGO_BIN_EXE_lodestone-mcp-server"))
             .arg(db)
             .arg(task_id)
+            .arg(db.with_file_name("rules.json"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -146,7 +157,8 @@ async fn it_speaks_the_protocol() {
             "log_decision",
             "report_blocker",
             "check_budget",
-            "add_note"
+            "add_note",
+            "permission"
         ]
     );
     client.send("not json").await;
@@ -200,6 +212,68 @@ async fn its_tools_read_and_write_the_database() {
     let done = RunExitStatus::Success;
     t.store.finish_run(&t.run_id, done, None).await.unwrap();
     assert!(client.call("add_note", json!({"text": "late"})).await.1);
+}
+
+#[tokio::test]
+async fn a_command_waits_for_the_user_and_nothing_else_does() {
+    let t = set_up().await;
+    let mut client = Client::start(&t.dir.path().join("a.db"), &t.task.id);
+    let ask = |id: u32, command: &str| {
+        let input = json!({"command": command, "description": "x"});
+        let given = json!({"tool_name": "Bash", "input": input, "tool_use_id": "u"});
+        let params = json!({"name": "permission", "arguments": given});
+        json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": params}).to_string()
+    };
+    let decision = |answer: &Value| -> Value {
+        let content = answer["result"]["content"].as_array().unwrap();
+        assert_eq!(content.len(), 1);
+        serde_json::from_str(content[0]["text"].as_str().unwrap()).unwrap()
+    };
+    let asked = || async {
+        loop {
+            if let Some(first) = t.store.open_permissions().await.unwrap().pop() {
+                return first;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    };
+
+    client.send(&ask(1, "docker ps")).await;
+    let first = asked().await;
+    assert_eq!(
+        (first.what.as_str(), first.tool.as_str()),
+        ("docker ps", "Bash")
+    );
+    assert_eq!(first.task_id, t.task.id);
+    // Another tool answers meanwhile.
+    assert!(!client.call("get_task", json!({})).await.1);
+    t.store
+        .answer_permission(&first.id, Answer::Allowed)
+        .await
+        .unwrap();
+    let answer = client.next().await;
+    assert_eq!(answer["id"], 1);
+    let given = json!({"command": "docker ps", "description": "x"});
+    let allowed = json!({"behavior": "allow", "updatedInput": given});
+    assert_eq!(decision(&answer), allowed);
+
+    client.send(&ask(2, "docker ps")).await;
+    let second = asked().await;
+    t.store
+        .answer_permission(&second.id, Answer::Denied)
+        .await
+        .unwrap();
+    let denied = decision(&client.next().await);
+    assert_eq!(denied["behavior"], "deny");
+    assert!(denied["message"].as_str().unwrap().contains("said no"));
+
+    // What is never allowed is not asked, and neither is what nobody could read.
+    client.send(&ask(3, "docker push acme/billing")).await;
+    assert_eq!(decision(&client.next().await)["behavior"], "deny");
+    let long = format!("docker run x {}", "y".repeat(5_000));
+    client.send(&ask(4, &long)).await;
+    assert_eq!(decision(&client.next().await)["behavior"], "deny");
+    assert!(t.store.open_permissions().await.unwrap().is_empty());
 }
 
 #[tokio::test]

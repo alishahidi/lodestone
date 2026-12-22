@@ -63,7 +63,8 @@ The look and behaviour of every version-1 screen, made in Claude Design from
 | ProjectBoard, Drawer, Live (read-only) | 6 |
 | Drawer context packet | 7 |
 | Budget, ProjectBudget | 8 |
-| Live steering (messages, checkpoints, permissions) | 10 |
+| Questions about commands | 9 |
+| Live steering (messages, checkpoints) | 10 |
 | Library and its tabs, ProjectLibrary, Setup import | 11 |
 | Inbox | 12 |
 | Links | 13 |
@@ -157,7 +158,8 @@ Screens of phase 5:
     from History.
   - Checkpoints come in phase 10. "Edit", "Revert commit", and "Stage" and "Revert" for one
     file are left out: a task is one commit, whole or not at all.
-- **Live** only shows (phase 6): no messages, pause, checkpoints or questions about commands before phase 10. A pane says
+- **Live** only shows (phase 6): no messages, pause or checkpoints before phase 10. A question about a command
+  (phase 9) also says why it is asked and until when it waits, and shows in the drawer; Home links to it. A pane says
   which attempt it is and what happens now, instead of "step 4 of 6". Its key opens the drawer.
 - **Home:** "Running now" has no tape, so that Home does not read the log of every run. "Needs you" has plans to approve
   and tasks that got stuck.

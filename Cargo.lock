@@ -2032,6 +2032,7 @@ dependencies = [
  "lodestone-budget",
  "lodestone-context",
  "lodestone-domain",
+ "lodestone-guard",
  "lodestone-store",
  "serde_json",
  "tempfile",
@@ -2043,6 +2044,7 @@ name = "lodestone-mcp-server"
 version = "0.1.0"
 dependencies = [
  "lodestone-domain",
+ "lodestone-guard",
  "lodestone-mcp",
  "lodestone-store",
  "serde_json",

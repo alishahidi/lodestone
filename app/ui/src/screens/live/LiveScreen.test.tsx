@@ -2,12 +2,12 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Task } from "@/bindings";
-import { aRun, aTask } from "@/test/data";
+import { anAsk, aRun, aTask } from "@/test/data";
 import { renderWithProviders } from "@/test/render";
 import { useTaskRuns } from "@/stores/tasks";
 import { LiveScreen } from "./LiveScreen";
 
-const mocks = vi.hoisted(() => ({ workNow: vi.fn(), runLog: vi.fn() }));
+const mocks = vi.hoisted(() => ({ workNow: vi.fn(), runLog: vi.fn(), permissionAnswer: vi.fn() }));
 vi.mock("@/bindings", () => ({ commands: mocks, events: {} }));
 
 const going = { exit_status: "running" as const, ended_at: null };
@@ -16,7 +16,7 @@ const item = (n: number, project: string, change: Partial<Task> = {}) => ({
   project,
   run: aRun(`r${n}`, going),
 });
-const now = (...running: unknown[]) => mocks.workNow.mockResolvedValue({ running, plans: [], needs_you: [], commits: [] });
+const now = (...running: unknown[]) => mocks.workNow.mockResolvedValue({ running, plans: [], needs_you: [], commits: [], asks: [] });
 const show = () => renderWithProviders(<LiveScreen />, { route: "/w/w1/live", path: "/w/:ws/live" });
 
 describe("Live", () => {
@@ -40,6 +40,29 @@ describe("Live", () => {
     expect(mocks.runLog).toHaveBeenCalledWith("r1", null);
     await userEvent.click(screen.getByRole("button", { name: "List" }));
     expect(screen.getAllByRole("article")).toHaveLength(2);
+  });
+
+  it("shows what a session asks in its own pane, and answers it once", async () => {
+    const work = { running: [item(1, "billing-api"), item(2, "web-app")], plans: [], needs_you: [], commits: [] };
+    mocks.workNow.mockResolvedValue({ ...work, asks: [anAsk()] });
+    show();
+    const ask = await screen.findByRole("region", { name: "BIL-1 asks" });
+    expect(screen.getByRole("article", { name: "BIL-1 live" })).toContainElement(ask);
+    expect(ask).toHaveTextContent("Asks to run a command");
+    expect(ask).toHaveTextContent("docker compose up -d");
+    expect(ask).toHaveTextContent("It would work outside this folder.");
+    mocks.permissionAnswer.mockRejectedValueOnce({ code: "invalid", message: "This question does not wait any more.", details: null });
+    await userEvent.click(within(ask).getByRole("button", { name: "Deny" }));
+    expect(await within(ask).findByRole("alert")).toHaveTextContent("does not wait any more");
+    expect(mocks.permissionAnswer).toHaveBeenLastCalledWith("a1", false);
+    mocks.permissionAnswer.mockResolvedValue(null);
+    await userEvent.click(within(ask).getByRole("button", { name: "Allow once" }));
+    expect(mocks.permissionAnswer).toHaveBeenLastCalledWith("a1", true);
+    // Until the next look at the work, nothing can be answered twice.
+    await waitFor(() => expect(screen.getByRole("article", { name: "BIL-1 live" })).toHaveFocus());
+    expect(within(ask).getByRole("button", { name: "Deny" })).toBeDisabled();
+    mocks.workNow.mockResolvedValue({ ...work, asks: [] });
+    await waitFor(() => expect(screen.queryByRole("region", { name: "BIL-1 asks" })).toBeNull(), { timeout: 4000 });
   });
 
   it("says what happens before Claude Code starts, and what is wrong with one log", async () => {

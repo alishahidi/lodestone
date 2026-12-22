@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO permissions (id, run_id, tool, what, why, asked_at, until)\n             VALUES (?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "6963c0d8ec9dc9c415db3de23722740485b7945d9f77040708f02fe0cdb1b0bc"
+}

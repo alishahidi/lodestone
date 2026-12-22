@@ -67,6 +67,9 @@ Surprises that cost time once. Add one when it happens; remove it when it is gon
   no connection at all. One that drops in the middle of an answer may give no event: only the time goes on.
 - TanStack Query: a callback given to `mutate()` is skipped when its component is gone or `mutate()` is called again.
   What must always happen belongs in `useMutation`; `mutateAsync()` reports every call.
+- The guard lets sessions write to the computer's temporary folder, and test projects stand there. A test that needs a
+  question uses `CARGO_TARGET_TMPDIR`.
+- Some UI tests wait one second for a button and fail while Rust compiles beside them. Run them before compiling.
 - `ulid` 3 uses `Ulid::generate()`.
 - TypeScript is pinned to `~6.0` because typescript-eslint 8 supports `<6.1`.
 - Do not run `pnpm tauri dev` behind a SOCKS wrapper : it breaks the localhost dev server.

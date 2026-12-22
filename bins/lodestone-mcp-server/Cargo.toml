@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+lodestone-guard.workspace = true
 lodestone-mcp.workspace = true
 lodestone-store.workspace = true
 tokio.workspace = true

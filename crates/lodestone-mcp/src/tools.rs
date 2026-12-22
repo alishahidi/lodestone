@@ -1,10 +1,15 @@
 //! What the tools do.
 
+use std::time::Duration;
+
 use lodestone_budget::{standing, Period};
 use lodestone_context::secrets::mask;
 use lodestone_domain::{DecisionAuthor, Run, RunExitStatus, RunKind, Task};
+use lodestone_guard::Rules;
 use lodestone_store::{event_kinds, NewEvent, Store, StoreError};
 use serde_json::{json, Value};
+
+use crate::permission::ANSWER_LIMIT;
 
 /// Most characters of a title, and of a longer text. What is longer is refused, so that the session
 /// itself says it shorter.
@@ -75,22 +80,33 @@ pub(crate) fn definitions() -> Value {
             json!({ "text": text("The note, short.") }),
             &["text"],
         ),
+        // Claude Code keeps this one to itself (`--permission-prompt-tool`).
+        tool(
+            "permission",
+            "Asks the user whether something may be done.",
+            json!({ "tool_name": { "type": "string" }, "input": { "type": "object" } }),
+            &["tool_name", "input"],
+        ),
     ])
 }
 
 /// The tools for the session that works on one task.
 #[derive(Debug, Clone)]
 pub struct Tools {
-    store: Store,
+    pub(crate) store: Store,
     task_id: String,
+    pub(crate) rules: Rules,
+    pub(crate) wait: Duration,
 }
 
 impl Tools {
-    /// Tools for a task.
-    pub fn new(store: Store, task_id: impl Into<String>) -> Self {
+    /// Tools for a task, whose session has these rules.
+    pub fn new(store: Store, task_id: impl Into<String>, rules: Rules) -> Self {
         Self {
             store,
             task_id: task_id.into(),
+            rules,
+            wait: ANSWER_LIMIT,
         }
     }
 
@@ -127,7 +143,7 @@ impl Tools {
     }
 
     /// The run of this session.
-    async fn run(&self) -> Result<Run, StoreError> {
+    pub(crate) async fn run(&self) -> Result<Run, StoreError> {
         let runs = self.store.list_task_runs(&self.task_id).await?;
         let own = |r: &Run| r.kind == RunKind::Execute && r.exit_status == RunExitStatus::Running;
         let gone = || StoreError::not_found("run", &self.task_id);

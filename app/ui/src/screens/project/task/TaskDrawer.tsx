@@ -9,6 +9,7 @@ import { formatEstimate, formatTokens } from "@/lib/format";
 import { isActive, needsPerson } from "@/lib/tasks";
 import { useTask } from "@/queries/hooks";
 import { useTaskRuns } from "@/stores/tasks";
+import { Asks } from "./Asks";
 import { Changes } from "./Changes";
 import { Decide } from "./Decide";
 import { History } from "./History";
@@ -156,6 +157,7 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
       footer={task.status === "done" || task.status === "skipped" ? undefined : <Decide task={task} branch={detail.data?.branch} />}
     >
       <div ref={body} className="flex min-w-0 flex-col gap-4">
+        <Asks asks={detail.data?.asks ?? []} />
         {task.status_reason && (
           <p className={needsPerson(task) ? "whitespace-pre-wrap text-human [overflow-wrap:anywhere]" : "whitespace-pre-wrap text-fg2 [overflow-wrap:anywhere]"}>
             {task.status_reason}

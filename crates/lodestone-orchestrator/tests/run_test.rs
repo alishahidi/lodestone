@@ -12,7 +12,7 @@ use common::{ends_with, git, review, works, write, Setup, LIMIT};
 use lodestone_domain::verify::{CheckKind, CheckStatus};
 use lodestone_domain::{RunExitStatus, RunKind, Task, TaskStatus};
 use lodestone_git::Git;
-use lodestone_guard::Rules;
+use lodestone_guard::{Rules, Unsure};
 use lodestone_orchestrator::guard::Programs;
 use lodestone_orchestrator::run::{TaskError, TaskEvent, TaskLoop, TaskStep};
 use lodestone_orchestrator::stop::Stop;
@@ -195,6 +195,8 @@ async fn a_session_is_watched_with_the_rules_of_its_task() {
         let tools = std::fs::read_to_string(spec.mcp_config.as_ref().unwrap()).unwrap();
         assert!(tools.contains("lodestone-mcp-server") && tools.contains("lodestone.db"));
         assert!(spec.allowed_tools.contains(&"mcp__lodestone".to_owned()));
+        let asked = spec.permission_tool.as_deref();
+        assert_eq!(asked, Some("mcp__lodestone__permission"));
         *keep.lock().unwrap() = Some((Rules::load(&file).unwrap(), file, spec.cwd.clone()));
     });
     let runner = FakeRunner::new([session, review(true, "Yes.")]);
@@ -205,6 +207,7 @@ async fn a_session_is_watched_with_the_rules_of_its_task() {
     assert_eq!(rules.scope, task.scope_paths);
     // The folder is gone by now, so only its end can be compared.
     assert_eq!(rules.folder.file_name(), folder.file_name());
+    assert_eq!(rules.unsure, Unsure::Ask);
     assert_eq!(rules.own, setup.root().canonicalize().unwrap());
     assert!(!file.exists());
     // The review only reads, and needs no guard.

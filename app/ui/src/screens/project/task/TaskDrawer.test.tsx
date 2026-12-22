@@ -3,7 +3,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { LogPage, Packet, Run, Task, TaskDetail } from "@/bindings";
-import { aRun as run, aTask } from "@/test/data";
+import { anAsk, aRun as run, aTask } from "@/test/data";
 import { renderWithProviders } from "@/test/render";
 import { TaskDrawer } from "./TaskDrawer";
 
@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   taskSkip: vi.fn(),
   taskAccept: vi.fn(),
   projectStart: vi.fn(),
+  permissionAnswer: vi.fn(),
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/bindings", () => ({ commands: mocks, events: {} }));
@@ -37,7 +38,7 @@ const report = {
     { number: 2, met: false, reason: "No test." },
   ],
 };
-const detail = (t: Task, ...runs: Run[]): TaskDetail => ({ task: t, runs, branch: "lodestone/rates-7k2q", max_attempts: 2, tokens: 0, over_estimate: false });
+const detail = (t: Task, ...runs: Run[]): TaskDetail => ({ task: t, runs, branch: "lodestone/rates-7k2q", max_attempts: 2, tokens: 0, over_estimate: false, asks: [] });
 const page = (text: string, change: Partial<LogPage> = {}): LogPage => ({
   lines: [{ kind: "said", nested: false, text }], next: 10, cut: false, more: false, ...change,
 });
@@ -274,6 +275,20 @@ describe("Task drawer", () => {
     show(task({ status: "done", status_reason: null, commit_sha: "e41f0a93bc52" }));
     expect(await screen.findByText("e41f0a9")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
+  });
+
+  it("shows what its session asks, and answers it", async () => {
+    const t = task({ status: "in_progress", status_reason: null });
+    mocks.taskDetail.mockResolvedValue({ ...detail(t), asks: [anAsk({ tool: "WebFetch", what: "https://example.com" })] });
+    mocks.permissionAnswer.mockResolvedValue(null);
+    show(t);
+    const ask = await screen.findByRole("region", { name: "BIL-1 asks" });
+    expect(ask).toHaveTextContent("Asks to use WebFetch");
+    mocks.taskDetail.mockResolvedValue(detail(t));
+    await userEvent.click(within(ask).getByRole("button", { name: "Allow once" }));
+    expect(mocks.permissionAnswer).toHaveBeenCalledWith("a1", true);
+    await waitFor(() => expect(screen.queryByRole("region", { name: "BIL-1 asks" })).toBeNull());
+    expect(screen.getByRole("dialog")).toHaveFocus();
   });
 
   it("says why it cannot load", async () => {

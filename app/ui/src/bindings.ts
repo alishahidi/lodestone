@@ -114,6 +114,8 @@ export const commands = {
 	runLog: (runId: string, from: number | null, options?: InvokeOptions) => __TAURI_INVOKE<LogPage>("run_log", { runId, from }, options),
 	/** What the session of a run was told. `None` when it was not kept, as for a review. */
 	runPacket: (runId: string, options?: InvokeOptions) => __TAURI_INVOKE<Packet | null>("run_packet", { runId }, options),
+	/** Allows what a session waits for, this once, or says no. Its session goes on either way. */
+	permissionAnswer: (permissionId: string, allow: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("permission_answer", { permissionId, allow }, options),
 	/** What runs, waits for the user and was finished in the projects of a workspace. */
 	workNow: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<WorkNow>("work_now", { workspaceId }, options),
 	/** The project's board as it is now. */
@@ -591,6 +593,34 @@ export type PartKind =
 "problems" | 
 /**  Everything else: how to work, and the commands that check it. */
 "instructions";
+
+/**  Something that a session wants to do and only the user can judge. It waits for the answer. */
+export type Permission = {
+	/**  Entity id. */
+	id: string,
+	/**  The run whose session asks. */
+	run_id: string,
+	/**  Its task. */
+	task_id: string,
+	/**  The key of the task. */
+	task_key: string,
+	/**  The project. */
+	project_id: string,
+	/**  The name of the project. */
+	project: string,
+	/**  The workspace of the project. */
+	workspace_id: string,
+	/**  The tool it wants to use. */
+	tool: string,
+	/**  The command, or the file. */
+	what: string,
+	/**  Why only the user can know. */
+	why: string,
+	/**  When it asked. */
+	asked_at: number,
+	/**  Without an answer until then, the answer is no. */
+	until: number,
+};
 
 /**  Claude Code permission mode for a run. */
 export type PermissionMode = 
@@ -1178,6 +1208,8 @@ export type TaskDetail = {
 	tokens: number,
 	/**  Whether that is far more than planned. */
 	over_estimate: boolean,
+	/**  What its session wants to do and waits to be allowed. */
+	asks: Permission[],
 };
 
 /**  The change of a task. */
@@ -1366,6 +1398,8 @@ export type WorkNow = {
 	needs_you: WorkItem[],
 	/**  The latest tasks that became a commit, the newest first. */
 	commits: WorkItem[],
+	/**  What sessions want to do and wait to be allowed, the oldest first. */
+	asks: Permission[],
 };
 
 /**  A group of projects with shared defaults and budget. */

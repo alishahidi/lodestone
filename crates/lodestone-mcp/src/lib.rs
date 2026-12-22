@@ -3,12 +3,15 @@
 //! The protocol is written here and not taken from a library: a server with a few tools needs four
 //! messages of it.
 
+mod permission;
 mod rpc;
 mod tools;
 
 use std::path::Path;
 
 use serde_json::json;
+
+use permission::CALL_LIMIT;
 
 pub use rpc::serve;
 pub use tools::Tools;
@@ -19,14 +22,20 @@ pub const SERVER_PROGRAM: &str = "lodestone-mcp-server";
 /// The server's name in Claude Code. Its tools are `mcp__lodestone__...`.
 pub const SERVER: &str = "lodestone";
 
-/// The configuration that makes Claude Code start `program` for the task, with the database `db`.
-pub fn config(program: &Path, db: &Path, task_id: &str) -> String {
+/// The tool that Claude Code asks before it does what only the user can judge.
+pub const PERMISSION_TOOL: &str = "mcp__lodestone__permission";
+
+/// The configuration that makes Claude Code start `program` for the task, with the database `db` and
+/// the guard's `rules` of the session.
+pub fn config(program: &Path, db: &Path, task_id: &str, rules: &Path) -> String {
     json!({ "mcpServers": { SERVER: {
         "type": "stdio",
         "command": program,
-        "args": [db, task_id],
+        "args": [json!(db), json!(task_id), json!(rules)],
         // Otherwise its tools have to be searched for, and a session has no tool for that.
         "alwaysLoad": true,
+        // In milliseconds. A question to the user ends before this.
+        "timeout": CALL_LIMIT.as_millis() as u64,
     }}})
     .to_string()
 }

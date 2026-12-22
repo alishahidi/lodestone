@@ -1,0 +1,86 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT q.id, q.run_id, q.tool, q.what, q.why, q.asked_at, q.until,\n                t.id AS task_id, k.task_key AS \"task_key!: String\", p.id AS project_id, p.name AS project, p.workspace_id\n               FROM permissions q\n               JOIN runs r ON r.id = q.run_id\n               JOIN tasks t ON t.id = r.task_id\n               JOIN task_keys k ON k.task_id = t.id\n               JOIN projects p ON p.id = r.project_id\n               WHERE q.answer IS NULL AND q.until > ? AND r.exit_status = 'running'\n               ORDER BY q.asked_at, q.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "run_id",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "tool",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "what",
+        "ordinal": 3,
+        "type_info": "Text"
+      },
+      {
+        "name": "why",
+        "ordinal": 4,
+        "type_info": "Text"
+      },
+      {
+        "name": "asked_at",
+        "ordinal": 5,
+        "type_info": "Integer"
+      },
+      {
+        "name": "until",
+        "ordinal": 6,
+        "type_info": "Integer"
+      },
+      {
+        "name": "task_id",
+        "ordinal": 7,
+        "type_info": "Text"
+      },
+      {
+        "name": "task_key!: String",
+        "ordinal": 8,
+        "type_info": "Integer"
+      },
+      {
+        "name": "project_id",
+        "ordinal": 9,
+        "type_info": "Text"
+      },
+      {
+        "name": "project",
+        "ordinal": 10,
+        "type_info": "Text"
+      },
+      {
+        "name": "workspace_id",
+        "ordinal": 11,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "f56fab7782a5f531ebc69d09e8833ba78ce485477165ebf39fcc6c2528230d87"
+}

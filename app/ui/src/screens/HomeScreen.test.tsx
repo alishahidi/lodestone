@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Task } from "@/bindings";
-import { aBudget, aProject, aRun, aSummary, aTask, aWorkspace } from "@/test/data";
+import { aBudget, anAsk, aProject, aRun, aSummary, aTask, aWorkspace } from "@/test/data";
 import { renderWithProviders } from "@/test/render";
 import { HomeScreen, homeSummary } from "./HomeScreen";
 
@@ -23,7 +23,7 @@ describe("HomeScreen", () => {
     mocks.workspaceGet.mockResolvedValue(aWorkspace("w1", "Acme Platform"));
     mocks.projectList.mockResolvedValue([billing, web]);
     mocks.budgetWorkspace.mockResolvedValue(aBudget());
-    mocks.workNow.mockResolvedValue({ running: [], plans: [], needs_you: [], commits: [] });
+    mocks.workNow.mockResolvedValue({ running: [], plans: [], needs_you: [], commits: [], asks: [] });
   });
 
   it("shows what runs, what needs the user, and the latest commits", async () => {
@@ -33,9 +33,10 @@ describe("HomeScreen", () => {
       plans: [web.project],
       needs_you: [item(2, { status: "needs_human", status_reason: "Tests: 1 failed" })],
       commits: [item(3, { status: "done", commit_sha: "e41f0a93bc52" })],
+      asks: [anAsk()],
     });
     show();
-    const running = await screen.findByRole("link", { name: /BIL-1/ });
+    const running = await screen.findByRole("link", { name: /^BIL-1/ });
     expect(running).toHaveAttribute("href", "/p/p1/board?task=t1");
     expect(running).toHaveTextContent("billing-api, attempt 2");
     expect(running).toHaveTextContent("1.5k");
@@ -44,6 +45,9 @@ describe("HomeScreen", () => {
     expect(within(needs).getByRole("link", { name: "Review the plan of web-app" })).toHaveAttribute("href", "/p/p2/plan");
     expect(within(needs).getByRole("link", { name: "Open BIL-2" })).toHaveAttribute("href", "/p/p1/board?task=t2");
     expect(needs).toHaveTextContent("Tests: 1 failed");
+    expect(needs).toHaveTextContent("BIL-1 asks to run a command");
+    expect(needs).toHaveTextContent("docker compose up -d");
+    expect(within(needs).getByRole("link", { name: "Answer BIL-1" })).toHaveAttribute("href", "/p/p1/board?task=t1");
     expect(screen.getByRole("link", { name: /e41f0a9/ })).toHaveTextContent("Task 3");
   });
 
@@ -105,7 +109,7 @@ describe("HomeScreen", () => {
 
 describe("homeSummary", () => {
   it("counts projects that run or wait", () => {
-    const work = { running: [], plans: [web.project], needs_you: [], commits: [] };
+    const work = { running: [], plans: [web.project], needs_you: [], commits: [], asks: [] };
     expect(homeSummary([billing, web], work)).toBe("1 project running, 1 awaiting approval");
     expect(homeSummary([], undefined)).toBe("Nothing running");
     const finishing = { ...work, plans: [], running: [{ task: aTask(1), project: "web-app", run: null, over_estimate: false }] };

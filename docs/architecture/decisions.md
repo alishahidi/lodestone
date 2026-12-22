@@ -497,3 +497,16 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
   changed. Only what this run said counts, so "Try again" starts free.
 - **Decisions and notes reach later sessions only when they ask** (`get_context`). A list that grows would push more
   important things out of the packet. Secrets in them are hidden, as in logs.
+
+## D46. A session asks the user (phase 9-3)
+- **What only the user can judge waits for "Allow once" or "Deny".** The guard answers "ask", and Claude Code then calls our
+  `permission` tool (`--permission-prompt-tool`). The tool writes the question into the database and waits for the answer.
+  Tried with 2.1.355: that works in every mode, and the session's other tools answer meanwhile.
+- **After 20 minutes without an answer it is a no,** and the session goes on without it. Claude Code itself gives up on a
+  silent server after 30 minutes. A session that waits uses no tokens, but its task holds up others.
+- **When something goes wrong, the answer is no.** What is never allowed is not asked, also when Claude Code asks for it. A
+  command that is too long to read is refused.
+- **The user sees the whole command:** hidden characters are written out, and secrets are masked.
+- **An answer counts once and for one command.** "Always allow" is left out: a list that grows without being looked at is
+  what the guard is there to prevent. A question ends with its run, so nothing has to be cleaned up.
+- With `full_autonomy` nothing is asked. The computer's temporary folder is free to write to, so that is not asked either.

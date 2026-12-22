@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use lodestone_budget::is_over_estimate;
 use lodestone_domain::packet::Packet;
-use lodestone_domain::{Milestone, Project, Run, Task, TaskStatus};
+use lodestone_domain::{Answer, Milestone, Permission, Project, Run, Task, TaskStatus};
 use lodestone_git::Git;
 use lodestone_orchestrator::decide::patch_of;
 use lodestone_orchestrator::detect;
@@ -186,6 +186,8 @@ pub struct TaskDetail {
     pub tokens: i64,
     /// Whether that is far more than planned.
     pub over_estimate: bool,
+    /// What its session wants to do and waits to be allowed.
+    pub asks: Vec<Permission>,
 }
 
 /// One task, for its drawer.
@@ -198,7 +200,10 @@ pub async fn task_detail(state: State<'_, AppState>, task_id: String) -> AppResu
     let used = state.store.tokens_by_task(&project.id).await?;
     let own = used.iter().find(|(id, _)| *id == task_id);
     let tokens = own.map_or(0, |(_, tokens)| *tokens);
+    let mut asks = state.store.open_permissions().await?;
+    asks.retain(|a| a.task_id == task_id);
     Ok(TaskDetail {
+        asks,
         runs,
         tokens,
         over_estimate: is_over_estimate(tokens, task.token_estimate),
@@ -260,6 +265,24 @@ pub async fn run_packet(state: State<'_, AppState>, run_id: String) -> AppResult
     Ok(state.store.run_packet(&run_id).await?)
 }
 
+/// Allows what a session waits for, this once, or says no. Its session goes on either way.
+#[tauri::command]
+pub async fn permission_answer(
+    state: State<'_, AppState>,
+    permission_id: String,
+    allow: bool,
+) -> AppResult<()> {
+    let answer = if allow {
+        Answer::Allowed
+    } else {
+        Answer::Denied
+    };
+    Ok(state
+        .store
+        .answer_permission(&permission_id, answer)
+        .await?)
+}
+
 /// A task with what one needs to know about it outside its project.
 #[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct WorkItem {
@@ -284,6 +307,8 @@ pub struct WorkNow {
     pub needs_you: Vec<WorkItem>,
     /// The latest tasks that became a commit, the newest first.
     pub commits: Vec<WorkItem>,
+    /// What sessions want to do and wait to be allowed, the oldest first.
+    pub asks: Vec<Permission>,
 }
 
 /// Most commits in [`WorkNow`].
@@ -316,7 +341,10 @@ pub async fn work_now(state: State<'_, AppState>, workspace_id: String) -> AppRe
     needs_you.sort_by_key(|(_, task)| task.updated_at);
     commits.sort_by_key(|(_, task)| std::cmp::Reverse(task.updated_at));
     commits.truncate(RECENT);
+    let mut asks = store.open_permissions().await?;
+    asks.retain(|a| a.workspace_id == workspace_id);
     Ok(WorkNow {
+        asks,
         plans,
         running: with_runs(store, running).await?,
         needs_you: with_runs(store, needs_you).await?,

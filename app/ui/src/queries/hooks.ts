@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { toast } from "sonner";
 import { commands, type Board, type BudgetRules, type BudgetScope, type CreateProjectInput, type LogPage, type DocumentKind, type JobSize, type PlanDraft, type Project, type ProjectSettings, type ProjectSummary, type Task, type Theme } from "@/bindings";
 import { errorMessage, isAppError } from "@/lib/errors";
+import { isActive } from "@/lib/tasks";
 import { editKey, listenForProgress, usePlanning } from "@/stores/planning";
 import { followWork } from "@/stores/tasks";
 import { qk } from "./keys";
@@ -557,6 +558,19 @@ export function useRetryTask(projectId: string) {
   });
 }
 
+/** Allows what a session waits for, or says no. */
+export function useAnswerPermission() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, allow }: { id: string; allow: boolean }) => commands.permissionAnswer(id, allow),
+    // Also after an error: it may not wait any more.
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: qk.allWorkNow });
+      qc.invalidateQueries({ queryKey: qk.tasks });
+    },
+  });
+}
+
 /** Leaves a task out, or takes it as done. */
 export function useDecideTask(projectId: string) {
   const qc = useQueryClient();
@@ -636,9 +650,13 @@ export function useChangeBudgetRules() {
   });
 }
 
-/** A task with its runs. */
+/** A task with its runs. While somebody works on it, it is read again and again: its session may ask something. */
 export function useTask(taskId: string) {
-  return useQuery({ queryKey: qk.task(taskId), queryFn: () => commands.taskDetail(taskId) });
+  return useQuery({
+    queryKey: qk.task(taskId),
+    queryFn: () => commands.taskDetail(taskId),
+    refetchInterval: ({ state }) => (state.data && isActive(state.data.task) ? 3000 : false),
+  });
 }
 
 /** What a task changed. While somebody works on it, it is read again and again. */

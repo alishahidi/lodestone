@@ -221,6 +221,18 @@ string_enum! {
 }
 
 string_enum! {
+    /// What came of a question to the user.
+    pub enum Answer {
+        /// The user allowed it, this once.
+        Allowed => "allowed",
+        /// The user said no.
+        Denied => "denied",
+        /// Nobody answered in time.
+        Expired => "expired",
+    }
+}
+
+string_enum! {
     /// Where a skill comes from.
     pub enum SkillSource {
         /// Shipped with Lodestone.

@@ -58,15 +58,29 @@ function Need({ status, title, note, action }: { status: Status; title: ReactNod
   );
 }
 
-/** Plans that wait for approval, and tasks that go on only when the user decides. `work` is missing until it is read. */
+/** Commands that wait to be allowed, plans that wait for approval, and tasks that go on only when the user decides. `work` is missing until it is read. */
 export function NeedsYou({ work }: { work: WorkNow | undefined }) {
   const items = work?.needs_you;
   const plans = work?.plans ?? [];
-  const count = plans.length + (items?.length ?? 0);
+  const asks = work?.asks ?? [];
+  const count = asks.length + plans.length + (items?.length ?? 0);
   return (
     <Section title="Needs you" note={count || undefined}>
       {items && count === 0 && <SectionEmpty>Approvals and tasks that got stuck will wait for you here.</SectionEmpty>}
       <ul>
+        {asks.map((a) => (
+          <Need
+            key={a.id}
+            status="needs_human"
+            title={a.tool === "Bash" ? `${a.task_key} asks to run a command` : `${a.task_key} asks to use ${a.tool}`}
+            note={a.what}
+            action={
+              <LinkButton to={taskPath({ id: a.task_id, project_id: a.project_id })} aria-label={`Answer ${a.task_key}`}>
+                Answer
+              </LinkButton>
+            }
+          />
+        ))}
         {plans.map((p) => (
           <Need
             key={p.id}

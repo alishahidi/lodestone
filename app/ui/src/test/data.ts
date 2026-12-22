@@ -1,4 +1,4 @@
-import type { HealthReport, Level, LimitRow, Project, ProjectBudget, ProjectStatus, ProjectSummary, Run, Task, Workspace, WorkspaceBudget } from "@/bindings";
+import type { HealthReport, Level, LimitRow, Permission, Project, ProjectBudget, ProjectStatus, ProjectSummary, Run, Task, Workspace, WorkspaceBudget } from "@/bindings";
 
 /** A workspace with only the fields a test cares about. */
 export function aWorkspace(id: string, name: string): Workspace {
@@ -73,6 +73,25 @@ export function aRun(id: string, change: Partial<Run> = {}): Run {
     usage: { input_tokens: 1000, output_tokens: 500, cache_read_tokens: 0, cache_write_tokens: 0, cost_usd: null },
     created_at: 0,
     updated_at: 0,
+    ...change,
+  };
+}
+
+/** What the session of task `t1` waits to be allowed. */
+export function anAsk(change: Partial<Permission> = {}): Permission {
+  return {
+    id: "a1",
+    run_id: "r1",
+    task_id: "t1",
+    task_key: "BIL-1",
+    project_id: "p1",
+    project: "billing-api",
+    workspace_id: "w1",
+    tool: "Bash",
+    what: "docker compose up -d",
+    why: "It would work outside this folder.",
+    asked_at: 0,
+    until: Date.now() + 60_000,
     ...change,
   };
 }

@@ -275,6 +275,36 @@ pub struct Decision {
     pub updated_at: Timestamp,
 }
 
+/// Something that a session wants to do and only the user can judge. It waits for the answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct Permission {
+    /// Entity id.
+    pub id: Id,
+    /// The run whose session asks.
+    pub run_id: Id,
+    /// Its task.
+    pub task_id: Id,
+    /// The key of the task.
+    pub task_key: String,
+    /// The project.
+    pub project_id: Id,
+    /// The name of the project.
+    pub project: String,
+    /// The workspace of the project.
+    pub workspace_id: Id,
+    /// The tool it wants to use.
+    pub tool: String,
+    /// The command, or the file.
+    pub what: String,
+    /// Why only the user can know.
+    pub why: String,
+    /// When it asked.
+    pub asked_at: Timestamp,
+    /// Without an answer until then, the answer is no.
+    pub until: Timestamp,
+}
+
 /// A skill folder (`SKILL.md` + files) available to install.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE permissions SET answer = ?, answered_at = ?\n             WHERE id = ? AND answer IS NULL AND until > ?\n                AND run_id IN (SELECT id FROM runs WHERE exit_status = 'running')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "2b5992488e67876f0b698834876826a533dba571a6544fe09d3aa42cfc0462db"
+}

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use lodestone_domain::{Project, Task};
 use lodestone_guard::{settings, Rules, Unsure, HOOK_PROGRAM};
-use lodestone_mcp::{config, SERVER, SERVER_PROGRAM};
+use lodestone_mcp::{config, PERMISSION_TOOL, SERVER, SERVER_PROGRAM};
 use lodestone_runner::RunSpec;
 
 /// The programs of Lodestone that Claude Code starts during a session.
@@ -79,7 +79,7 @@ impl Programs {
             unsure: if project.settings.full_autonomy {
                 Unsure::Allow
             } else {
-                Unsure::Refuse
+                Unsure::Ask
             },
         };
         let watched = Watched {
@@ -87,8 +87,11 @@ impl Programs {
         };
         let [path, tools] = &watched.files;
         rules.save(path)?;
-        std::fs::write(tools, config(&self.server, db, &task.id))?;
+        std::fs::write(tools, config(&self.server, db, &task.id, path))?;
         spec.settings = Some(settings(&self.hook, path));
+        if rules.unsure == Unsure::Ask {
+            spec.permission_tool = Some(PERMISSION_TOOL.to_owned());
+        }
         spec.mcp_config = Some(tools.clone());
         spec.allowed_tools.push(format!("mcp__{SERVER}"));
         Ok(watched)

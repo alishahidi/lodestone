@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
-import type { Run, Task, WorkItem } from "@/bindings";
+import type { Permission, Run, Task, WorkItem } from "@/bindings";
 import { LinkButton } from "@/components/Button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/Feedback";
 import { LogStream } from "@/components/LogStream";
@@ -17,6 +17,7 @@ import { taskPath } from "@/lib/tasks";
 import { useRunLog, useWorkNow } from "@/queries/hooks";
 import { useTaskRuns } from "@/stores/tasks";
 import { Elapsed } from "../project/plan/Progress";
+import { Asks } from "../project/task/Asks";
 import { tokensOf } from "../project/task/runs";
 import { runWord } from "../project/task/runWord";
 import { useStepText } from "./WorkRows";
@@ -51,13 +52,13 @@ function Stream({ task, run }: { task: Task; run: Run }) {
 }
 
 /** One task that runs: what it is, what it used, and its log. */
-function Pane({ item: { task, project, run: newest, over_estimate } }: { item: WorkItem }) {
+function Pane({ item: { task, project, run: newest, over_estimate }, asks }: { item: WorkItem; asks: Permission[] }) {
   const progress = useTaskRuns((s) => s.runs[task.id]);
   const overview = newest?.kind === "summarize" && newest.exit_status === "running";
   // While a try is prepared, the newest run is one of the last try, or it looks at the files for this one.
   const run = progress?.step === "preparing" && !overview ? null : newest;
   return (
-    <article className="pane flex min-h-0 min-w-0 flex-col overflow-hidden" aria-label={`${task.key} live`}>
+    <article className="pane flex min-h-0 min-w-0 flex-col overflow-hidden" tabIndex={-1} aria-label={`${task.key} live`}>
       <div className="flex min-w-0 flex-col gap-1 p-3">
         <div className="flex min-w-0 items-center gap-2">
           <Link className="lk shrink-0 font-bold" to={taskPath(task)}>
@@ -84,11 +85,12 @@ function Pane({ item: { task, project, run: newest, over_estimate } }: { item: W
         <Elapsed run={progress} className="truncate text-xs text-fg3" />
       </div>
       {run ? <Stream key={run.id} task={task} run={run} /> : quiet("The project is checked as it is, before Claude Code starts.")}
+      <Asks asks={asks} />
     </article>
   );
 }
 
-/** Every task that runs in the workspace, side by side. Only to look: a task is steered from its drawer. */
+/** Every task that runs in the workspace, side by side, with what its session asks the user. */
 export function LiveScreen() {
   const { ws: workspaceId = "" } = useParams();
   const work = useWorkNow(workspaceId);
@@ -97,7 +99,7 @@ export function LiveScreen() {
     return <ErrorState title="Could not load what runs" error={work.error} onRetry={() => work.refetch()} />;
   }
   if (!work.data) return <LoadingState label="Loading what runs" rows={8} />;
-  const { running } = work.data;
+  const { running, asks } = work.data;
   if (running.length === 0) {
     return (
       <>
@@ -126,7 +128,7 @@ export function LiveScreen() {
         )}
       >
         {running.map((item) => (
-          <Pane key={item.task.id} item={item} />
+          <Pane key={item.task.id} item={item} asks={asks.filter((a) => a.task_id === item.task.id)} />
         ))}
       </div>
     </div>
