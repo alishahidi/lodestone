@@ -1,53 +1,80 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Workspace } from "@/bindings";
+import { aProject, aSummary, aWorkspace } from "@/test/data";
 import { renderWithProviders } from "@/test/render";
 import { WorkspacesScreen } from "./WorkspacesScreen";
-
-const ws = (id: string, name: string): Workspace => ({
-  id,
-  name,
-  description: "",
-  default_settings: {},
-  created_at: 0,
-  updated_at: 0,
-});
 
 const mocks = vi.hoisted(() => ({
   workspaceList: vi.fn(),
   workspaceCreate: vi.fn(),
   workspaceDelete: vi.fn(),
   workspaceUpdate: vi.fn(),
+  projectList: vi.fn(),
 }));
 vi.mock("@/bindings", () => ({ commands: mocks }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 describe("WorkspacesScreen", () => {
-  beforeEach(() => vi.resetAllMocks());
-
-  it("shows the empty state and creates a workspace", async () => {
-    mocks.workspaceList.mockResolvedValueOnce([]).mockResolvedValue([ws("1", "Personal")]);
-    mocks.workspaceCreate.mockResolvedValue(ws("1", "Personal"));
-    renderWithProviders(<WorkspacesScreen />);
-
-    expect(await screen.findByText("No workspaces yet")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Create your first workspace" }));
-    await userEvent.type(screen.getByLabelText("Name"), "Personal");
-    await userEvent.click(screen.getByRole("button", { name: "Create workspace" }));
-
-    expect(mocks.workspaceCreate).toHaveBeenCalledWith("Personal", "");
-    expect(await screen.findByRole("link", { name: "Personal" })).toBeInTheDocument();
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mocks.projectList.mockResolvedValue([]);
   });
 
-  it("asks before deleting", async () => {
-    mocks.workspaceList.mockResolvedValue([ws("1", "Work")]);
+  it("shows the empty state and creates a workspace", async () => {
+    mocks.workspaceList.mockResolvedValueOnce([]).mockResolvedValue([aWorkspace("1", "Acme Platform")]);
+    mocks.workspaceCreate.mockResolvedValue(aWorkspace("1", "Acme Platform"));
+    renderWithProviders(<WorkspacesScreen />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Create a workspace" }));
+    await userEvent.type(screen.getByLabelText("Name"), "Acme Platform");
+    await userEvent.click(screen.getByRole("button", { name: "Create workspace" }));
+
+    expect(mocks.workspaceCreate).toHaveBeenCalledWith("Acme Platform", "");
+    expect(await screen.findByRole("link", { name: "Acme Platform" })).toBeInTheDocument();
+  });
+
+  it("adds up each workspace's projects", async () => {
+    mocks.workspaceList.mockResolvedValue([aWorkspace("1", "Acme Platform"), aWorkspace("2", "Side projects")]);
+    mocks.projectList.mockImplementation((id: string) =>
+      Promise.resolve(
+        id === "1"
+          ? [
+              aSummary(aProject("a", "1", "billing-api", "running"), { weighted_tokens: 2_000_000 }),
+              aSummary(aProject("b", "1", "web-app", "running"), { weighted_tokens: 390_000 }),
+            ]
+          : [],
+      ),
+    );
+    renderWithProviders(<WorkspacesScreen />);
+    const row = (await screen.findByRole("link", { name: "Acme Platform" })).closest("tr") as HTMLElement;
+    expect(await within(row).findByText("2 running")).toBeInTheDocument();
+    expect(within(row).getByText("2.39M")).toBeInTheDocument();
+    const idle = screen.getByRole("link", { name: "Side projects" }).closest("tr") as HTMLElement;
+    expect(within(idle).getByText("idle")).toBeInTheDocument();
+  });
+
+  it("keeps the description when renaming", async () => {
+    const w = { ...aWorkspace("1", "Acme"), description: "Shared budget" };
+    mocks.workspaceList.mockResolvedValue([w]);
+    mocks.workspaceUpdate.mockResolvedValue({ ...w, name: "Acme 2" });
+    renderWithProviders(<WorkspacesScreen />);
+    await userEvent.click(await screen.findByRole("button", { name: "Rename Acme" }));
+    await userEvent.type(screen.getByLabelText("Name"), " 2{Enter}");
+    expect(mocks.workspaceUpdate).toHaveBeenCalledWith("1", "Acme 2", "Shared budget");
+  });
+
+  it("deletes only after the name is typed", async () => {
+    mocks.workspaceList.mockResolvedValue([aWorkspace("1", "Acme")]);
     mocks.workspaceDelete.mockResolvedValue(null);
     renderWithProviders(<WorkspacesScreen />);
 
-    await userEvent.click(await screen.findByRole("button", { name: "Delete Work" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Delete Acme" }));
+    const confirm = screen.getByRole("button", { name: "Delete workspace" });
+    await userEvent.type(screen.getByLabelText("Type Acme to confirm"), "Acm{Enter}");
+    expect(confirm).toBeDisabled();
     expect(mocks.workspaceDelete).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole("button", { name: "Delete workspace" }));
+    await userEvent.type(screen.getByLabelText("Type Acme to confirm"), "e");
+    await userEvent.click(confirm);
     await waitFor(() => expect(mocks.workspaceDelete).toHaveBeenCalledWith("1"));
   });
 

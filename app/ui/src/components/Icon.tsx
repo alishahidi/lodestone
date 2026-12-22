@@ -32,6 +32,7 @@ export const icons = {
   copy: L.Copy,
   refresh: L.RefreshCw,
   file: L.FileText,
+  image: L.Image,
   upload: L.Upload,
   download: L.Download,
   chev: L.ChevronRight,

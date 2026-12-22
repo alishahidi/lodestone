@@ -1,226 +1,217 @@
-import { Check as Check2, RefreshCw, X } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import type { HealthReport } from "@/bindings";
-import { Button } from "@/components/ui/Button";
-import { Field, Input } from "@/components/ui/Field";
-import { PageHeader } from "@/components/ui/PageHeader";
-import { ErrorState, LoadingState } from "@/components/ui/States";
-import { cn } from "@/lib/cn";
+import { Button } from "@/components/Button";
+import { CopyButton } from "@/components/CopyButton";
+import { ErrorState, LoadingState } from "@/components/Feedback";
+import { Field, Input } from "@/components/Field";
+import { Icon } from "@/components/Icon";
+import { Segmented, type Segment } from "@/components/Segmented";
+import { StatusLabel, type Status } from "@/components/Status";
 import { errorMessage } from "@/lib/errors";
-import { useHealth, useSetClaudePath } from "@/queries/hooks";
+import { toolChecks, type ToolChecks } from "@/lib/health";
+import { useHealth, useSetClaudePath, useWorkspaces } from "@/queries/hooks";
 
-/** Official install steps for Claude Code per OS. */
-export function claudeInstallSteps(os: string): string[] {
-  if (os === "windows") {
-    return [
-      "Open PowerShell and run: irm https://claude.ai/install.ps1 | iex",
-      "Or, with Node.js 18+: npm install -g @anthropic-ai/claude-code",
-      "Then run `claude` once and sign in.",
-    ];
-  }
-  return [
-    "Open a terminal and run: curl -fsSL https://claude.ai/install.sh | bash",
-    os === "macos" ? "Or with Homebrew: brew install --cask claude-code" : "Or, with Node.js 18+: npm install -g @anthropic-ai/claude-code",
-    "Then run `claude` once and sign in.",
-  ];
+type Os = "macos" | "windows" | "linux";
+
+const systems: Segment<Os>[] = [
+  { value: "macos", label: "macOS" },
+  { value: "windows", label: "Windows" },
+  { value: "linux", label: "Linux" },
+];
+
+/** Official ways to install Claude Code and git, per OS. */
+export const installSteps: Record<Os, { claude: string; signIn: string; git: string }> = {
+  macos: {
+    claude: "curl -fsSL https://claude.ai/install.sh | bash",
+    signIn: "Then open a new terminal and sign in:",
+    git: "xcode-select --install",
+  },
+  windows: {
+    claude: "irm https://claude.ai/install.ps1 | iex",
+    signIn: "Run it in PowerShell, then sign in:",
+    git: "winget install --id Git.Git -e",
+  },
+  linux: {
+    claude: "curl -fsSL https://claude.ai/install.sh | bash",
+    signIn: "Make sure ~/.local/bin is on your PATH, then sign in:",
+    git: "sudo apt install git",
+  },
+};
+
+/** The report's OS, or Linux for anything unexpected. */
+function knownOs(os: string): Os {
+  return systems.find((s) => s.value === os)?.value ?? "linux";
 }
 
-/** Official install steps for git per OS. */
-export function gitInstallSteps(os: string): string[] {
-  if (os === "windows") return ["Download and run the installer from https://git-scm.com/download/win"];
-  if (os === "macos") return ["Run `xcode-select --install`, or `brew install git` with Homebrew."];
-  return ["Install it with your package manager, e.g. `sudo apt install git` or `sudo dnf install git`."];
-}
-
-/** Renders `code` spans inside a sentence. */
-function Inline({ text }: { text: string }) {
+/** A command to run in a terminal, with a copy button. */
+function CommandLine({ command }: { command: string }) {
   return (
-    <>
-      {text.split(/(`[^`]+`)/).map((part, i) =>
-        part.startsWith("`") ? (
-          <code key={i} className="rounded bg-surface-2 px-1 py-px text-fg">
-            {part.slice(1, -1)}
-          </code>
-        ) : (
-          part
-        ),
-      )}
-    </>
+    <div className="flex min-w-0 items-center gap-2 rounded border border-line bg-sunk pl-3">
+      <code className="min-w-0 flex-1 truncate">{command}</code>
+      <CopyButton variant="quiet" text={command} what={command} />
+    </div>
   );
 }
 
-function Check({
-  ok,
-  title,
-  detail,
-  children,
-}: {
-  ok: boolean;
-  title: string;
-  detail?: string | null;
-  children?: ReactNode;
-}) {
+function CheckLine({ status, children }: { status: Status; children: ReactNode }) {
   return (
-    <li className="flex items-start gap-4 px-5 py-4">
-      <span
-        className={cn(
-          "mt-0.5 grid size-6 shrink-0 place-items-center rounded-full ring-1",
-          ok ? "bg-st-done/12 text-st-done ring-st-done/30" : "bg-st-failed/12 text-st-failed ring-st-failed/30",
-        )}
-      >
-        {ok ? <Check2 size={14} aria-label="OK" /> : <X size={14} aria-label="Problem" />}
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="font-bold">{title}</p>
-        {detail && (
-          <p className="mt-0.5 text-sm break-words text-muted">
-            <Inline text={detail} />
-          </p>
-        )}
+    <li className="li">
+      <StatusLabel status={status} className="min-w-0 whitespace-normal [overflow-wrap:anywhere]">
         {children}
-      </div>
+      </StatusLabel>
     </li>
   );
 }
 
-function Steps({ steps }: { steps: string[] }) {
+function claudeText({ claude }: HealthReport): string {
+  if (claude.problem) return claude.problem.replaceAll("`", "");
+  return `Claude Code ${claude.version ?? ""}, found at ${claude.path ?? "an unknown path"}`;
+}
+
+function signInText({ claude_auth: auth }: HealthReport, signedIn: boolean | null): string {
+  if (signedIn === null) return "Sign-in is checked once Claude Code works";
+  if (!signedIn) return "Not signed in to Claude";
+  return auth?.subscription_type ? `Signed in to Claude, ${auth.subscription_type} plan` : "Signed in to Claude";
+}
+
+/** The three requirements, each with its state in words. */
+function Checks({ report, checks }: { report: HealthReport; checks: ToolChecks }) {
   return (
-    <ol className="mt-4 space-y-3">
-      {steps.map((s, i) => {
-        // "Open a terminal and run: <command>" → sentence plus a code block.
-        const m = /^(.*?(?:run|Homebrew|Node\.js 18\+)):\s+(.+)$/.exec(s);
-        return (
-          <li key={s} className="flex gap-3 text-sm">
-            <span className="mt-px grid size-5 shrink-0 place-items-center rounded bg-surface-2 text-xs text-muted">
-              {i + 1}
-            </span>
-            <div className="min-w-0 flex-1">
-              {m ? (
-                <>
-                  <p className="text-muted">{m[1]}:</p>
-                  <pre className="mt-1.5 overflow-x-auto rounded-md bg-bg px-3 py-2 text-xs text-fg ring-1 ring-line-strong ring-inset">
-                    <span className="text-faint select-none">$ </span>
-                    {m[2]}
-                  </pre>
-                </>
-              ) : (
-                <p className="text-muted">
-                  <Inline text={s} />
-                </p>
-              )}
-            </div>
-          </li>
-        );
-      })}
-    </ol>
+    <ul className="sec" aria-label="Requirements">
+      <CheckLine status={checks.claude ? "done" : "failed"}>{claudeText(report)}</CheckLine>
+      <CheckLine status={checks.signedIn === null ? "todo" : checks.signedIn ? "done" : "failed"}>
+        {signInText(report, checks.signedIn)}
+      </CheckLine>
+      <CheckLine status={checks.git ? "done" : "failed"}>
+        {report.git.problem ?? `git ${report.git.version ?? ""}`}
+      </CheckLine>
+    </ul>
   );
 }
 
-/** Lets the user point Lodestone at a claude binary manually. */
-function ClaudePathForm({ report }: { report: HealthReport }) {
-  const [value, setValue] = useState(report.claude_override ?? "");
-  const setPath = useSetClaudePath();
+/** How to fix what is missing, and "Check again". A typed path is saved before checking. */
+function Fixes({ report, checks }: { report: HealthReport; checks: ToolChecks }) {
+  const health = useHealth();
+  const setClaudePath = useSetClaudePath();
+  const saved = report.claude_override ?? "";
+  const [os, setOs] = useState<Os>(knownOs(report.os));
+  const [path, setPath] = useState(saved);
+  const steps = installSteps[os];
+  const busy = health.isFetching || setClaudePath.isPending;
+
+  function check(e: FormEvent) {
+    e.preventDefault();
+    if (path.trim() === saved) void health.refetch();
+    else setClaudePath.mutate(path.trim() || null);
+  }
+
   return (
-    <form
-      className="mt-4 flex items-end gap-2"
-      onSubmit={(e) => {
-        e.preventDefault();
-        setPath.mutate(value.trim() || null);
-      }}
-    >
-      <div className="flex-1">
-        <Field label="Path to claude (optional)" error={setPath.error ? errorMessage(setPath.error) : null}>
-          {(id, describedBy) => (
-            <Input
-              id={id}
-              aria-describedby={describedBy}
-              placeholder="/home/you/.local/bin/claude"
-              value={value}
-              onChange={(e) => setValue(e.target.value)}
-            />
-          )}
-        </Field>
+    <form className="flex min-w-0 flex-col gap-6" onSubmit={check}>
+      <div className="flex min-w-0 flex-col gap-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <h2 className="font-bold">{report.claude.found ? "Fix it" : "Install Claude Code"}</h2>
+          <div className="ml-auto">
+            <Segmented options={systems} value={os} onChange={setOs} label="Operating system" />
+          </div>
+        </div>
+        {!report.claude.found && (
+          <>
+            <CommandLine command={steps.claude} />
+            <p className="text-fg2">{steps.signIn}</p>
+            <CommandLine command="claude" />
+          </>
+        )}
+        {report.claude.found && checks.signedIn === false && (
+          <>
+            <p className="text-fg2">Open a terminal and sign in:</p>
+            <CommandLine command="claude" />
+          </>
+        )}
+        {!checks.git && (
+          <>
+            <p className="text-fg2">Install git, or use your own package manager:</p>
+            <CommandLine command={steps.git} />
+          </>
+        )}
+        {!checks.claude && (
+          <Field
+            label="Already installed somewhere else? Enter the path to claude"
+            error={setClaudePath.error ? errorMessage(setClaudePath.error) : null}
+          >
+            {({ id, describedBy, invalid }) => (
+              <Input
+                id={id}
+                aria-describedby={describedBy}
+                aria-invalid={invalid}
+                value={path}
+                onChange={(e) => setPath(e.target.value)}
+                placeholder="/opt/tools/bin/claude"
+              />
+            )}
+          </Field>
+        )}
       </div>
-      <Button type="submit" disabled={setPath.isPending}>
-        Save path
-      </Button>
+      <div>
+        <Button variant="primary" type="submit" disabled={busy}>
+          <Icon name="refresh" />
+          {busy ? "Checking…" : "Check again"}
+        </Button>
+      </div>
     </form>
   );
 }
 
-/** Setup / health screen: checks claude, its sign-in and git, with fix steps. */
-export function SetupScreen({ onReady }: { onReady?: () => void }) {
-  const health = useHealth();
-  const report = health.data;
-  const checks = report
-    ? [report.claude.found && !report.claude.problem, Boolean(report.claude_auth?.logged_in), report.git.found && !report.git.problem]
-    : [];
-  const passed = checks.filter(Boolean).length;
-
+/** The steps of the first start. Importing a setup joins them with the library. */
+function Steps() {
+  const hasWorkspace = Boolean(useWorkspaces().data?.length);
   return (
-    <div className="mx-auto max-w-3xl space-y-8 px-8 py-10">
-      <PageHeader
-        eyebrow="Requirements"
-        title="Setup"
-        description="Lodestone runs your own Claude Code on this computer. It needs Claude Code (signed in) and git."
-      />
+    <ol className="flex min-w-0 flex-col gap-2" aria-label="Setup steps">
+      <li className="min-h-8" aria-current="step">
+        <StatusLabel status="in_progress">
+          <b>Check tools</b>
+        </StatusLabel>
+      </li>
+      <li className="min-h-8">
+        <StatusLabel status={hasWorkspace ? "done" : "todo"}>First workspace</StatusLabel>
+      </li>
+    </ol>
+  );
+}
 
-      {health.isPending && <LoadingState label="Checking requirements…" />}
-      {health.isError && <ErrorState error={health.error} onRetry={() => health.refetch()} />}
+/** Checks Claude Code, its sign-in and git, and shows how to fix what is missing. */
+export function SetupScreen({ onReady }: { onReady: () => void }) {
+  const health = useHealth();
 
-      {report && (
-        <>
-          <section aria-labelledby="checks-h" className="card overflow-hidden">
-            <div className="flex items-center justify-between gap-4 border-b border-line px-5 py-3">
-              <h2 id="checks-h" className="micro">
-                Checks
-              </h2>
-              <span className={cn("text-xs tabular-nums", report.ready ? "text-st-done" : "text-st-human")}>
-                {passed} of {checks.length} ready
-              </span>
-            </div>
-            <ul className="divide-y divide-line">
-              <Check
-                ok={report.claude.found && !report.claude.problem}
-                title={report.claude.found ? `Claude Code ${report.claude.version ?? ""}` : "Claude Code"}
-                detail={report.claude.problem ?? report.claude.path}
-              >
-                {!report.claude.found && <Steps steps={claudeInstallSteps(report.os)} />}
-                <ClaudePathForm report={report} />
-              </Check>
-              <Check
-                ok={Boolean(report.claude_auth?.logged_in)}
-                title="Signed in to Claude Code"
-                detail={
-                  report.claude_auth?.logged_in
-                    ? `Using ${report.claude_auth.auth_method ?? "your account"}${report.claude_auth.subscription_type ? ` (${report.claude_auth.subscription_type})` : ""}`
-                    : "Run `claude` in a terminal and sign in, then check again."
-                }
-              />
-              <Check
-                ok={report.git.found && !report.git.problem}
-                title={report.git.found ? `git ${report.git.version ?? ""}` : "git"}
-                detail={report.git.problem ?? report.git.path}
-              >
-                {!report.git.found && <Steps steps={gitInstallSteps(report.os)} />}
-              </Check>
-            </ul>
-          </section>
+  if (health.isError) {
+    return (
+      <ErrorState title="Could not check your tools" error={health.error} onRetry={() => health.refetch()} />
+    );
+  }
+  if (!health.data) return <LoadingState label="Checking your tools" rows={5} />;
 
-          <div className="flex items-center gap-3">
-            <Button onClick={() => health.refetch()} disabled={health.isFetching}>
-              <RefreshCw size={14} aria-hidden className={health.isFetching ? "animate-spin" : undefined} />
-              Check again
+  const report = health.data;
+  const checks = toolChecks(report);
+  return (
+    <div className="cols grid-cols-[200px_minmax(0,640px)] gap-16">
+      <Steps />
+      <div className="flex min-w-0 flex-col gap-6">
+        <div className="flex min-w-0 flex-col gap-2">
+          <h1 className="text-2xl font-bold">Check your tools</h1>
+          <p className="text-fg2">
+            Lodestone drives the Claude Code you already use. It needs three things on this machine.
+          </p>
+        </div>
+        <Checks report={report} checks={checks} />
+        {report.ready ? (
+          <div>
+            <Button variant="primary" onClick={onReady}>
+              Continue
             </Button>
-            {report.ready && onReady && (
-              <Button variant="primary" onClick={onReady}>
-                Continue
-              </Button>
-            )}
-            {report.ready && <p className="text-sm text-st-done">Everything is ready.</p>}
           </div>
-        </>
-      )}
+        ) : (
+          <Fixes report={report} checks={checks} />
+        )}
+      </div>
     </div>
   );
 }

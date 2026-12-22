@@ -1,69 +1,104 @@
 import { expect, test, type Page } from "@playwright/test";
 
 // Design review helper, not part of CI: `SHOTS=1 pnpm exec playwright test screenshots`.
-// Writes one PNG per screen and theme to $SHOTS_DIR (default: test-results/shots).
+// Writes one PNG per screen, theme and window size to $SHOTS_DIR (default: test-results/shots).
+// Names start with the design's file name in docs/design/screens, so the two can be put side by side.
 const dir = process.env.SHOTS_DIR ?? "test-results/shots";
 
 test.skip(!process.env.SHOTS, "set SHOTS=1 to take design screenshots");
 
-async function shot(page: Page, name: string) {
-  await page.waitForLoadState("networkidle");
-  await page.waitForTimeout(250);
-  await page.screenshot({ path: `${dir}/${name}.png` });
-}
+const looks = [
+  { suffix: "", theme: "Dark", width: 1280, height: 820 },
+  { suffix: "-light", theme: "Light", width: 1280, height: 820 },
+  { suffix: "-small", theme: "Dark", width: 1024, height: 700 },
+  { suffix: "-small-light", theme: "Light", width: 1024, height: 700 },
+];
 
-async function setTheme(page: Page, light: boolean) {
-  await page.evaluate((l) => {
-    document.documentElement.classList.toggle("light", l);
-    document.documentElement.classList.toggle("dark", !l);
-  }, light);
-}
+for (const { suffix, theme, width, height } of looks) {
+  /** Opens a route with the theme set the way a user sets it. The mock starts fresh on every load. */
+  const open = async (page: Page, route: string, mock = "") => {
+    await page.setViewportSize({ width, height });
+    // Acme Platform, the mock's first workspace, as the one used last.
+    await page.addInitScript(() => localStorage.setItem("lodestone.lastWorkspace", "ws0001"));
+    await page.goto(`/${mock && `?mock=${mock}`}#/settings`);
+    await page.getByRole("button", { name: theme, exact: true }).click();
+    await expect(page.getByRole("button", { name: theme, exact: true })).toHaveAttribute("aria-pressed", "true");
+    await page.evaluate((r) => (window.location.hash = r), route);
+  };
 
-for (const light of [false, true]) {
-  const suffix = light ? "-light" : "";
+  const shot = async (page: Page, name: string) => {
+    await page.waitForTimeout(300);
+    // Nothing may be wider than the window: only the view scrolls, and only down.
+    const overflow = await page.locator("#main").evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(overflow, `${name} scrolls sideways`).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: `${dir}/${name}${suffix}.png` });
+  };
 
-  test(`screens${suffix}`, async ({ page }) => {
-    await page.goto("/#/workspaces");
+  test(`workspace screens${suffix}`, async ({ page }) => {
+    await open(page, "/workspaces");
     await expect(page.getByRole("heading", { name: "Workspaces" })).toBeVisible();
-    await setTheme(page, light);
-    await shot(page, `01-workspaces${suffix}`);
-
-    await page.getByRole("link", { name: "Personal" }).first().click();
-    await expect(page.getByText("lodestone", { exact: true }).first()).toBeVisible();
-    await setTheme(page, light);
-    await shot(page, `02-workspace-home${suffix}`);
-
-    await page.getByRole("button", { name: /New project/ }).click();
-    await shot(page, `03-new-project${suffix}`);
+    await shot(page, "Workspaces");
+    await page.getByRole("button", { name: "Delete Side projects" }).click();
+    await shot(page, "Workspaces-delete");
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "New workspace" }).click();
+    await shot(page, "Workspaces-create");
     await page.keyboard.press("Escape");
 
-    await page.getByRole("link", { name: /lodestone/ }).first().click();
-    await expect(page.getByRole("tab", { name: "Overview" })).toBeVisible();
-    await shot(page, `04-project${suffix}`);
+    await page.getByRole("table").getByRole("link", { name: "Acme Platform" }).click();
+    await expect(page.getByRole("table", { name: "Projects" })).toBeVisible();
+    await shot(page, "Main");
+    await page.getByRole("button", { name: "Tiles" }).click();
+    await shot(page, "HomeTiles");
 
+    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Projects/ }).click();
+    await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
+    await shot(page, "Projects");
+    await page.getByRole("button", { name: "Add project" }).click();
+    await shot(page, "Projects-add");
+    await page.keyboard.press("Escape");
+
+    await page.getByRole("table").getByRole("link", { name: "billing-api" }).click();
+    await expect(page.getByText("31 of 48")).toBeVisible();
+    await shot(page, "Overview");
     await page.getByRole("tab", { name: "Board" }).click();
-    await shot(page, `05-project-board${suffix}`);
+    await shot(page, "Project-not-built");
+  });
 
-    await page.goto("/#/setup");
-    await setTheme(page, light);
-    await shot(page, `06-setup${suffix}`);
+  test(`app screens${suffix}`, async ({ page }) => {
+    await open(page, "/settings");
+    await shot(page, "AppSettings");
+    await open(page, "/setup");
+    await expect(page.getByRole("button", { name: "Continue" })).toBeVisible();
+    await shot(page, "Setup-ready");
+    await open(page, "/debug");
+    await shot(page, "Debug");
+    await page.getByRole("button", { name: "Run a tiny test" }).click();
+    await expect(page.getByText("Claude Code replied")).toBeVisible();
+    await expect(page.getByRole("log")).toContainText("hello");
+    await shot(page, "Debug-finished");
+  });
 
-    await page.goto("/#/settings");
-    await setTheme(page, light);
-    await shot(page, `07-settings${suffix}`);
+  test(`empty, missing and error states${suffix}`, async ({ page }) => {
+    await open(page, "/setup", "setup");
+    await expect(page.getByText(/was not found/)).toBeVisible();
+    await shot(page, "Setup");
+    await open(page, "/debug", "setup");
+    await shot(page, "Debug-offline");
 
-    await page.goto("/#/debug");
-    await setTheme(page, light);
-    await shot(page, `10-debug${suffix}`);
+    await open(page, "/workspaces", "empty");
+    await expect(page.getByText(/Create one to begin/)).toBeVisible();
+    await shot(page, "Workspaces-empty");
+    await page.getByRole("button", { name: "Create a workspace" }).click();
+    await page.getByLabel("Name").fill("Acme Platform");
+    await page.keyboard.press("Enter");
+    await page.getByRole("table").getByRole("link", { name: "Acme Platform" }).click();
+    await expect(page.getByText(/no projects yet/)).toBeVisible();
+    await shot(page, "EmptyHome");
+
+    await open(page, "/workspaces", "error");
+    await page.getByRole("table").getByRole("link", { name: "Acme Platform" }).click();
+    await expect(page.getByRole("alert")).toBeVisible();
+    await shot(page, "ErrorHome");
   });
 }
-
-test("empty and setup states", async ({ page }) => {
-  await page.goto("/?mock=empty#/workspaces");
-  await expect(page.getByText("No workspaces yet")).toBeVisible();
-  await shot(page, "08-workspaces-empty");
-
-  await page.goto("/?mock=setup#/setup");
-  await expect(page.getByText(/was not found/)).toBeVisible();
-  await shot(page, "09-setup-missing");
-});

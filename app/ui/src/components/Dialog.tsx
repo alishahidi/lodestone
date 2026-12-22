@@ -7,7 +7,7 @@ interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
-  description?: string;
+  description?: ReactNode;
   children?: ReactNode;
   /** Buttons, right-aligned. Put the safe choice first. */
   footer?: ReactNode;

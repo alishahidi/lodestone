@@ -1,126 +1,121 @@
-import { Check, Copy, Monitor, Moon, Sun } from "lucide-react";
-import { useState, type ReactNode } from "react";
-import type { Theme } from "@/bindings";
-import { Button } from "@/components/ui/Button";
-import { PageHeader } from "@/components/ui/PageHeader";
-import { ErrorState, LoadingState } from "@/components/ui/States";
-import { cn } from "@/lib/cn";
-import { useAppSettings, useSetTheme } from "@/queries/hooks";
+import { useState, type FormEvent, type ReactNode } from "react";
+import { toast } from "sonner";
+import type { AppSettings, Theme } from "@/bindings";
+import { Button } from "@/components/Button";
+import { CopyButton } from "@/components/CopyButton";
+import { ErrorState, LoadingState } from "@/components/Feedback";
+import { Input } from "@/components/Field";
+import { PageHeader } from "@/components/PageHeader";
+import { Section } from "@/components/Section";
+import { Segmented, type Segment } from "@/components/Segmented";
+import { errorMessage } from "@/lib/errors";
+import { shortPath } from "@/lib/path";
+import { useAppSettings, useHealth, useHomeDir, useSetClaudePath, useSetTheme } from "@/queries/hooks";
 
-const THEMES: { id: Theme; label: string; icon: ReactNode }[] = [
-  { id: "dark", label: "Dark", icon: <Moon size={14} aria-hidden /> },
-  { id: "light", label: "Light", icon: <Sun size={14} aria-hidden /> },
-  { id: "system", label: "Match system", icon: <Monitor size={14} aria-hidden /> },
+const themes: Segment<Theme>[] = [
+  { value: "dark", label: "Dark" },
+  { value: "light", label: "Light" },
+  { value: "system", label: "System" },
 ];
 
-/** Miniature of the app in a theme, for the theme picker. */
-function Swatch({ theme }: { theme: Theme }) {
-  const dark = (
-    <div className="flex h-full bg-[#0c0e12]">
-      <div className="w-1/4 border-r border-white/10 bg-[#13161b]" />
-      <div className="flex-1 space-y-1 p-1.5">
-        <div className="h-1 w-1/2 rounded-full bg-[#86a9f2]" />
-        <div className="h-3 rounded-sm bg-[#1a1e25]" />
-        <div className="h-3 rounded-sm bg-[#1a1e25]" />
-      </div>
-    </div>
-  );
-  const light = (
-    <div className="flex h-full bg-[#f4f5f7]">
-      <div className="w-1/4 border-r border-black/10 bg-white" />
-      <div className="flex-1 space-y-1 p-1.5">
-        <div className="h-1 w-1/2 rounded-full bg-[#2a55b3]" />
-        <div className="h-3 rounded-sm bg-white shadow-sm" />
-        <div className="h-3 rounded-sm bg-white shadow-sm" />
-      </div>
-    </div>
-  );
+/** One setting: its name and a hint on the left, the control on the right. */
+function SettingRow({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return (
-    <div aria-hidden className="relative h-14 overflow-hidden rounded-md ring-1 ring-line-strong">
-      {theme === "light" ? light : theme === "dark" ? dark : (
-        <>
-          {dark}
-          <div className="absolute inset-0 [clip-path:polygon(60%_0,100%_0,100%_100%,40%_100%)]">{light}</div>
-        </>
-      )}
+    <div className="li min-h-14 gap-6">
+      <div className="min-w-0 flex-1">
+        {label}
+        {hint && <div className="text-xs text-fg3">{hint}</div>}
+      </div>
+      <div className="flex w-80 shrink-0 items-center justify-end gap-2">{children}</div>
     </div>
   );
 }
 
-function Section({ title, description, children }: { title: string; description: string; children: ReactNode }) {
+/** The path override. Empty means "find it automatically". */
+function ClaudePath({ saved }: { saved: string }) {
+  const [path, setPath] = useState(saved);
+  const health = useHealth();
+  const setClaudePath = useSetClaudePath();
+  const claude = health.data?.claude;
+  const busy = health.isFetching || setClaudePath.isPending;
+
+  function check(e: FormEvent) {
+    e.preventDefault();
+    if (path.trim() === saved) void health.refetch();
+    else setClaudePath.mutate(path.trim() || null);
+  }
+
+  function hint(): ReactNode {
+    if (setClaudePath.error) return <span className="text-failed">{errorMessage(setClaudePath.error)}</span>;
+    if (busy) return "Checking…";
+    if (claude?.problem) return <span className="text-failed">{claude.problem.replaceAll("`", "")}</span>;
+    if (!claude?.version) return "Leave it empty to find it automatically";
+    return `${saved ? "Set by you" : "Found automatically"}, version ${claude.version}`;
+  }
+
   return (
-    <section className="grid grid-cols-[14rem_minmax(0,1fr)] gap-8 border-t border-line py-8 first:border-t-0 first:pt-0">
-      <div>
-        <h2 className="text-sm font-bold">{title}</h2>
-        <p className="mt-1 text-xs text-muted">{description}</p>
-      </div>
-      <div>{children}</div>
-    </section>
+    <form onSubmit={check}>
+      <SettingRow label="Path to claude" hint={<span role="status">{hint()}</span>}>
+        <Input
+          aria-label="Path to claude"
+          value={path}
+          onChange={(e) => setPath(e.target.value)}
+          placeholder={(!saved && claude?.path) || "Find it automatically"}
+        />
+        <Button type="submit" disabled={busy}>
+          Check
+        </Button>
+      </SettingRow>
+    </form>
   );
 }
 
-/** App settings: theme and data directory. Budgets and models join in later phases. */
+function SettingsContent({ settings }: { settings: AppSettings }) {
+  const setTheme = useSetTheme();
+  const home = useHomeDir();
+  return (
+    <div className="flex max-w-[800px] min-w-0 flex-col gap-6">
+      <Section title="Appearance">
+        <SettingRow label="Theme">
+          <Segmented
+            options={themes}
+            value={settings.theme}
+            onChange={(t) => setTheme.mutate(t, { onError: (e) => toast.error(errorMessage(e)) })}
+            label="Theme"
+          />
+        </SettingRow>
+      </Section>
+      <Section title="Claude Code">
+        <ClaudePath key={settings.claude_path ?? ""} saved={settings.claude_path ?? ""} />
+      </Section>
+      <Section title="This app">
+        <SettingRow label="Data folder" hint="Database, logs and daily backups">
+          <span className="path truncate" title={settings.data_dir}>
+            {shortPath(settings.data_dir, home)}
+          </span>
+          <CopyButton text={settings.data_dir} what="data folder path" />
+        </SettingRow>
+        <SettingRow label="Telemetry" hint="Lodestone collects nothing">
+          <span className="text-fg2">Off</span>
+        </SettingRow>
+      </Section>
+    </div>
+  );
+}
+
+/** Settings for the whole app. More rows join as their features are built. */
 export function AppSettingsScreen() {
   const settings = useAppSettings();
-  const setTheme = useSetTheme();
-  const [copied, setCopied] = useState(false);
-
+  if (settings.isError) {
+    return (
+      <ErrorState title="Could not load settings" error={settings.error} onRetry={() => settings.refetch()} />
+    );
+  }
+  if (!settings.data) return <LoadingState label="Loading settings" rows={6} />;
   return (
-    <div className="mx-auto max-w-4xl space-y-8 px-8 py-10">
-      <PageHeader eyebrow="App" title="Settings" description="Applies to every workspace on this computer." />
-      {settings.isPending && <LoadingState />}
-      {settings.isError && <ErrorState error={settings.error} onRetry={() => settings.refetch()} />}
-      {settings.data && (
-        <div className="card p-6">
-          <Section title="Theme" description="Dark suits long sessions. Match system follows your OS.">
-            <div role="radiogroup" aria-label="Theme" className="grid grid-cols-3 gap-3">
-              {THEMES.map((t) => {
-                const active = settings.data.theme === t.id;
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    onClick={() => setTheme.mutate(t.id)}
-                    className={cn(
-                      "rounded-lg p-2 text-left ring-1 transition duration-150",
-                      active ? "bg-surface-2 ring-2 ring-accent" : "ring-line-strong hover:bg-surface-2/60",
-                    )}
-                  >
-                    <Swatch theme={t.id} />
-                    <span className={cn("mt-2 flex items-center gap-2 px-1 text-sm", active ? "text-fg" : "text-muted")}>
-                      {t.icon}
-                      {t.label}
-                      {active && <Check size={14} className="ml-auto text-accent" aria-hidden />}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </Section>
-          <Section title="Data directory" description="Database, logs and daily backups. Nothing leaves this computer.">
-            <div className="flex items-center gap-2">
-              <code className="flex h-9 min-w-0 flex-1 items-center truncate rounded-md bg-bg px-3 text-xs ring-1 ring-line-strong ring-inset">
-                {settings.data.data_dir}
-              </code>
-              <Button
-                size="icon"
-                className="h-9 w-9"
-                aria-label="Copy path"
-                onClick={() => {
-                  void navigator.clipboard?.writeText(settings.data.data_dir).then(() => {
-                    setCopied(true);
-                    setTimeout(() => setCopied(false), 1500);
-                  });
-                }}
-              >
-                {copied ? <Check size={14} className="text-st-done" aria-hidden /> : <Copy size={14} aria-hidden />}
-              </Button>
-            </div>
-          </Section>
-        </div>
-      )}
-    </div>
+    <>
+      <PageHeader title="Settings" />
+      <SettingsContent settings={settings.data} />
+    </>
   );
 }

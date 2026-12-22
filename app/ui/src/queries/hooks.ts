@@ -1,10 +1,16 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { commands, type CreateProjectInput, type Theme } from "@/bindings";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { homeDir } from "@tauri-apps/api/path";
+import { commands, type CreateProjectInput, type ProjectSummary, type Theme } from "@/bindings";
 import { qk } from "./keys";
 
 /** Requirements check (claude, sign-in, git). */
 export function useHealth() {
   return useQuery({ queryKey: qk.health, queryFn: () => commands.healthCheck(), staleTime: 60_000 });
+}
+
+/** The user's home folder, to shorten paths. Paths stay whole if it cannot be read. */
+export function useHomeDir(): string | null {
+  return useQuery({ queryKey: qk.homeDir, queryFn: () => homeDir(), staleTime: Infinity }).data ?? null;
 }
 
 /** App-level settings. */
@@ -77,6 +83,20 @@ export function useDeleteWorkspace() {
 /** Projects of a workspace with their stats. */
 export function useProjects(workspaceId: string) {
   return useQuery({ queryKey: qk.projects(workspaceId), queryFn: () => commands.projectList(workspaceId) });
+}
+
+/** Projects of several workspaces, by workspace id. A workspace is missing until its projects are loaded. */
+export function useProjectsByWorkspace(workspaceIds: string[]): Map<string, ProjectSummary[]> {
+  return useQueries({
+    queries: workspaceIds.map((id) => ({ queryKey: qk.projects(id), queryFn: () => commands.projectList(id) })),
+    combine: (results) =>
+      new Map(
+        results.flatMap((r, i) => {
+          const id = workspaceIds[i];
+          return id && r.data ? [[id, r.data] as const] : [];
+        }),
+      ),
+  });
 }
 
 /** One project. */

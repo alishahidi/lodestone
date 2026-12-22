@@ -12,7 +12,7 @@ export interface Crumb {
 }
 
 const pages: Record<string, string> = {
-  workspaces: "Workspaces",
+  workspaces: "All workspaces",
   setup: "Setup",
   settings: "Settings",
   debug: "Debug",
@@ -27,6 +27,7 @@ function title(word: string): string {
 function useCrumbs(workspaceId: string | null): Crumb[] {
   const page = useMatch("/:page")?.params.page;
   const home = useMatch("/w/:ws");
+  const projects = useMatch("/w/:ws/projects");
   const projectMatch = useMatch("/p/:id/:tab?");
   const projectId = projectMatch?.params.id ?? "";
   const project = useProject(projectId, { enabled: Boolean(projectId) });
@@ -38,7 +39,8 @@ function useCrumbs(workspaceId: string | null): Crumb[] {
     return [ws, { label: name, to: `/p/${projectId}` }, { label: title(projectMatch.params.tab ?? "overview") }];
   }
   if (home) return [ws, { label: "Home" }];
-  if (page && pages[page]) return workspace && page !== "workspaces" ? [ws, { label: pages[page] }] : [{ label: pages[page] }];
+  if (projects) return [ws, { label: "Projects" }];
+  if (page && pages[page]) return workspace ? [ws, { label: pages[page] }] : [{ label: pages[page] }];
   return [ws];
 }
 

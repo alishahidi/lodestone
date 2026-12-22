@@ -88,15 +88,8 @@ pub async fn health_check(state: State<'_, AppState>) -> AppResult<HealthReport>
                 Err(e) => claude.problem = Some(format!("Claude Code didn't start: {e}")),
             }
             match claude_auth_status(&path).await {
-                Ok(a) => {
-                    if !a.logged_in && claude.problem.is_none() {
-                        claude.problem = Some(
-                            "Claude Code isn't signed in. Run `claude` in a terminal and sign in."
-                                .into(),
-                        );
-                    }
-                    claude_auth = Some(a);
-                }
+                // Not being signed in is reported in `claude_auth`, not as a problem of the program.
+                Ok(a) => claude_auth = Some(a),
                 Err(e) => {
                     tracing::warn!(error = %e, "claude auth status failed");
                     if claude.problem.is_none() {

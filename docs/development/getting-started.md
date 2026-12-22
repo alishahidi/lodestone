@@ -18,7 +18,8 @@ pnpm tauri dev                               # the desktop app
 pnpm --filter @lodestone/ui dev:mock         # the UI in a browser, with an in-memory backend
 ```
 
-The browser mock reads `?mock=empty` (no data) and `?mock=setup` (Claude Code missing) from the URL.
+The browser mock reads `?mock=empty` (no data), `?mock=setup` (Claude Code missing) and `?mock=error` (reading
+projects fails) from the URL.
 
 ## Check (all must pass before a commit)
 
@@ -34,7 +35,7 @@ pnpm lint && pnpm typecheck && pnpm test && pnpm build
 ```bash
 bash scripts/sqlx-prepare.sh                         # after any SQL or migration change
 cd app/ui && PLAYWRIGHT_BROWSERS_PATH=0 pnpm exec playwright install chromium   # once
-cd app/ui && SHOTS=1 pnpm exec playwright test screenshots   # every screen, both themes
+cd app/ui && SHOTS=1 pnpm exec playwright test screenshots   # every screen, both themes, two sizes
 cargo test -p lodestone-runner --test fixtures_test -- --ignored real_claude_hello   # real claude, spends tokens
 ```
 

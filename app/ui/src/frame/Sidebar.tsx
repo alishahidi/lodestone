@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { NavLink, useNavigate } from "react-router";
-import type { HealthReport } from "@/bindings";
+import type { HealthReport, ProjectSummary } from "@/bindings";
 import { Icon, type IconName } from "@/components/Icon";
 import { Menu } from "@/components/Menu";
 import { StatusDot } from "@/components/Status";
@@ -9,10 +9,16 @@ import { useHealth, useProjects, useWorkspaces } from "@/queries/hooks";
 
 /**
  * The workspace's sections. Only the ones that are built are listed; each later phase adds its own
- * (Projects in 4b, Live and Board in 6, Budget in 8, Library in 11, Inbox in 12, Links in 13, Reports in 16).
+ * (Live and Board in 6, Budget in 8, Library in 11, Inbox in 12, Links in 13, Reports in 16).
  */
-const sections: { label: string; icon: IconName; path: (ws: string) => string }[] = [
+const sections: {
+  label: string;
+  icon: IconName;
+  path: (ws: string) => string;
+  count?: (projects: ProjectSummary[]) => number;
+}[] = [
   { label: "Home", icon: "home", path: (ws) => `/w/${ws}` },
+  { label: "Projects", icon: "folder", path: (ws) => `/w/${ws}/projects`, count: (projects) => projects.length },
 ];
 
 function NavItem({ to, end, title, children }: { to: string; end?: boolean; title?: string; children: ReactNode }) {
@@ -67,6 +73,18 @@ function WorkspaceSwitcher({ workspaceId }: { workspaceId: string | null }) {
   );
 }
 
+/** Links to the workspace's sections, with a count where it helps. */
+function Sections({ workspaceId }: { workspaceId: string }) {
+  const projects = useProjects(workspaceId).data;
+  return sections.map((s) => (
+    <NavItem key={s.label} to={s.path(workspaceId)} end>
+      <Icon name={s.icon} />
+      {s.label}
+      {s.count && projects && <span className="n">{s.count(projects)}</span>}
+    </NavItem>
+  ));
+}
+
 /** The workspace's projects, each with its status glyph. */
 function ProjectList({ workspaceId }: { workspaceId: string }) {
   const projects = useProjects(workspaceId);
@@ -90,7 +108,8 @@ function ProjectList({ workspaceId }: { workspaceId: string }) {
 export function healthLine(h: HealthReport | undefined): { status: "done" | "failed" | "todo"; text: string } {
   if (!h) return { status: "todo", text: "Checking Claude Code" };
   if (!h.claude.found) return { status: "failed", text: "Claude Code not found" };
-  const version = h.claude.version ? ` ${h.claude.version}` : "";
+  // Major and minor only, so the state after it still fits; Debug shows the whole version.
+  const version = h.claude.version ? ` ${h.claude.version.split(".").slice(0, 2).join(".")}` : "";
   return h.ready
     ? { status: "done", text: `Claude Code${version} · ready` }
     : { status: "failed", text: `Claude Code${version} · setup needed` };
@@ -99,7 +118,7 @@ export function healthLine(h: HealthReport | undefined): { status: "done" | "fai
 function HealthLine() {
   const line = healthLine(useHealth().data);
   return (
-    <NavLink to="/debug" className={({ isActive }) => cn("nav text-xs", isActive && "on")}>
+    <NavLink to="/debug" title={line.text} className={({ isActive }) => cn("nav text-xs", isActive && "on")}>
       <span aria-hidden className="flex">
         <StatusDot status={line.status} />
       </span>
@@ -114,13 +133,7 @@ export function Sidebar({ workspaceId }: { workspaceId: string | null }) {
     <nav className="side" aria-label="Main">
       <Logo />
       <WorkspaceSwitcher workspaceId={workspaceId} />
-      {workspaceId &&
-        sections.map((s) => (
-          <NavItem key={s.label} to={s.path(workspaceId)} end>
-            <Icon name={s.icon} />
-            {s.label}
-          </NavItem>
-        ))}
+      {workspaceId && <Sections workspaceId={workspaceId} />}
       {workspaceId ? <ProjectList workspaceId={workspaceId} /> : <div className="flex-1" />}
       <div className="wide my-2 border-t border-line" />
       <NavItem to="/settings">

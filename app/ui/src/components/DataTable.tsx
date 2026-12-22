@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
+import { cn } from "@/lib/cn";
 
 /** One column of a {@link DataTable}. */
 export interface Column<T> {
@@ -7,6 +8,8 @@ export interface Column<T> {
   /** CSS width, for example "96px" or "30%". */
   width?: string;
   align?: "right";
+  /** Extra classes for the header and every cell of the column. */
+  className?: string;
   cell: (row: T) => ReactNode;
   /** Makes the header a sort button. */
   sort?: (a: T, b: T) => number;
@@ -15,6 +18,10 @@ export interface Column<T> {
 interface SortBy {
   key: string;
   dir: 1 | -1;
+}
+
+function columnClass<T>(c: Column<T>): string | undefined {
+  return cn(c.align === "right" && "r", c.className) || undefined;
 }
 
 /** A table on hairlines. The first cell of each row is its header for screen readers. */
@@ -46,7 +53,7 @@ export function DataTable<T>({
             <th
               key={c.key}
               scope="col"
-              className={c.align === "right" ? "r" : undefined}
+              className={columnClass(c)}
               style={{ width: c.width }}
               aria-sort={by?.key === c.key ? (by.dir === 1 ? "ascending" : "descending") : undefined}
             >
@@ -65,7 +72,7 @@ export function DataTable<T>({
         {sorted.map((r) => (
           <tr key={rowKey(r)}>
             {columns.map((c, i) => {
-              const cls = c.align === "right" ? "r" : undefined;
+              const cls = columnClass(c);
               return i === 0 ? (
                 <th key={c.key} scope="row" className={cls}>
                   {c.cell(r)}

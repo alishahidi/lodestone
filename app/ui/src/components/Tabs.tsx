@@ -36,7 +36,7 @@ export function Tabs({
         ))}
       </T.List>
       {items.map((i) => (
-        <T.Content key={i.value} value={i.value} className="pt-4">
+        <T.Content key={i.value} value={i.value} className="pt-6">
           {i.content}
         </T.Content>
       ))}

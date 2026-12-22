@@ -8,8 +8,9 @@ import "./styles/index.css";
 
 const queryClient = new QueryClient({
   defaultOptions: {
-    // Data is local; refetch on demand and on Tauri events, not on focus.
-    queries: { refetchOnWindowFocus: false, retry: 1 },
+    // Data is local: refetch on demand and on Tauri events, not on focus, and never wait for a network.
+    queries: { refetchOnWindowFocus: false, retry: 1, networkMode: "always" },
+    mutations: { networkMode: "always" },
   },
 });
 
@@ -29,7 +30,7 @@ createRoot(root).render(
       <HashRouter>
         <App />
       </HashRouter>
-      <Toaster theme="system" position="bottom-right" />
+      <Toaster position="bottom-right" toastOptions={{ unstyled: true, classNames: { toast: "toast" } }} />
     </QueryClientProvider>
   </StrictMode>,
 );

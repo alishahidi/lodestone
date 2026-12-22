@@ -105,6 +105,14 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
   sections; each phase adds its own. Controls whose feature is not built yet (search, Pause all) are disabled.
 - The last workspace is kept in `localStorage`, not in the database: it is a per-window convenience, and losing it
   only means the app opens on the first workspace.
-- `styles/legacy.css` maps the phase 4a token names to the new tokens so the old screens keep working. It is deleted
-  in phase 4b-2, together with `components/ui/`, when the screens are rebuilt.
 - React, React DOM and the router build into their own chunk, so each file stays under Vite's 500 kB warning.
+
+## D19. The screens (phase 4b-2)
+- Screens use only existing commands. Workspace totals are added up in the UI from each workspace's project list; a
+  summary command can replace that if someone has many workspaces.
+- `describeActivity` follows the kinds in the store's `event_kinds`. The mock writes the same kinds and payloads.
+- Deleting asks for the name, for projects as for workspaces: it removes history that cannot be brought back.
+- Queries and mutations run with `networkMode: "always"`: the backend is local, so being offline must not pause them.
+- Paths are shortened with the real home folder from Tauri, never by guessing, and the whole path is in the tooltip.
+- Copied diagnostics have the home folder replaced by `~`, so a pasted bug report does not name the user.
+- The mock returns copies, as real IPC does. A shared object hid a theme change from the query cache.

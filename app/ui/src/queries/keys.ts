@@ -1,6 +1,7 @@
 /** Query keys, in one place so invalidation stays consistent. */
 export const qk = {
   health: ["health"] as const,
+  homeDir: ["home-dir"] as const,
   appSettings: ["app-settings"] as const,
   workspaces: ["workspaces"] as const,
   workspace: (id: string) => ["workspace", id] as const,

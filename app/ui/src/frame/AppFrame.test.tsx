@@ -3,8 +3,8 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { HealthReport, Project, ProjectStatus, ProjectSummary, Workspace } from "@/bindings";
-import { readLastWorkspace } from "@/lib/lastWorkspace";
+import { readLastWorkspace, writeLastWorkspace } from "@/lib/lastWorkspace";
+import { aProject, aSummary, aWorkspace, healthy } from "@/test/data";
 import { AppFrame } from "./AppFrame";
 import { healthLine } from "./Sidebar";
 
@@ -16,47 +16,8 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("@/bindings", () => ({ commands: mocks }));
 
-const ws = (id: string, name: string): Workspace => ({
-  id,
-  name,
-  description: "",
-  default_settings: {},
-  created_at: 0,
-  updated_at: 0,
-});
-
-const project = (id: string, workspace_id: string, name: string, status: ProjectStatus): Project => ({
-  id,
-  workspace_id,
-  name,
-  root_path: `/code/acme/${name}`,
-  stack_hint: "",
-  status,
-  settings: {} as Project["settings"],
-  created_at: 0,
-  updated_at: 0,
-});
-
-const summary = (p: Project): ProjectSummary => ({
-  project: p,
-  tasks_total: 0,
-  tasks_done: 0,
-  usage: { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, cost_usd: null },
-  weighted_tokens: 0,
-  last_activity: null,
-});
-
-const healthy: HealthReport = {
-  claude: { found: true, path: "/usr/bin/claude", version: "2.1.0", problem: null },
-  claude_auth: null,
-  git: { found: true, path: "/usr/bin/git", version: "2.53.0", problem: null },
-  claude_override: null,
-  ready: true,
-  os: "linux",
-};
-
-const billing = project("p1", "w1", "billing-api", "running");
-const mobile = project("p2", "w1", "mobile", "planning");
+const billing = aProject("p1", "w1", "billing-api", "running");
+const mobile = aProject("p2", "w1", "mobile", "planning");
 
 function renderAt(path: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -81,8 +42,8 @@ describe("AppFrame", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     localStorage.clear();
-    mocks.workspaceList.mockResolvedValue([ws("w1", "Acme Platform"), ws("w2", "Side projects")]);
-    mocks.projectList.mockResolvedValue([summary(billing), summary(mobile)]);
+    mocks.workspaceList.mockResolvedValue([aWorkspace("w1", "Acme Platform"), aWorkspace("w2", "Side projects")]);
+    mocks.projectList.mockResolvedValue([aSummary(billing), aSummary(mobile)]);
     mocks.projectGet.mockResolvedValue(billing);
     mocks.healthCheck.mockResolvedValue(healthy);
   });
@@ -92,6 +53,7 @@ describe("AppFrame", () => {
     const nav = screen.getByRole("navigation", { name: "Main" });
     expect(await within(nav).findByText("Acme Platform")).toBeInTheDocument();
     expect(within(nav).getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
+    expect(await within(nav).findByRole("link", { name: /^Projects\s*2$/ })).toHaveAttribute("href", "/w/w1/projects");
     expect(within(nav).queryByRole("link", { name: "Live" })).toBeNull();
 
     const billingLink = await within(nav).findByRole("link", { name: /billing-api/ });
@@ -118,6 +80,13 @@ describe("AppFrame", () => {
     const nav = screen.getByRole("navigation", { name: "Main" });
     expect(await within(nav).findByText("Acme Platform")).toBeInTheDocument();
     expect(within(nav).getByRole("link", { name: "Home" })).toHaveAttribute("href", "/w/w1");
+  });
+
+  it("forgets a remembered workspace that was deleted", async () => {
+    writeLastWorkspace("gone");
+    renderAt("/workspaces");
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    await waitFor(() => expect(within(nav).queryByRole("link", { name: "Home" })).toBeNull());
   });
 
   it("switches workspace from the menu", async () => {
@@ -149,10 +118,10 @@ describe("AppFrame", () => {
 describe("healthLine", () => {
   it("says what is wrong in words", () => {
     expect(healthLine(undefined)).toEqual({ status: "todo", text: "Checking Claude Code" });
-    expect(healthLine(healthy)).toEqual({ status: "done", text: "Claude Code 2.1.0 · ready" });
+    expect(healthLine(healthy)).toEqual({ status: "done", text: "Claude Code 2.1 · ready" });
     expect(healthLine({ ...healthy, ready: false })).toEqual({
       status: "failed",
-      text: "Claude Code 2.1.0 · setup needed",
+      text: "Claude Code 2.1 · setup needed",
     });
     expect(healthLine({ ...healthy, claude: { ...healthy.claude, found: false } }).text).toBe("Claude Code not found");
   });

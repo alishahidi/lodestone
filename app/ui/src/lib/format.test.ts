@@ -1,12 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { formatRelative, formatTokens, formatUsd, percent } from "./format";
+import { formatAge, formatMillions, formatRelative, formatTokens, formatUsd, formatWhen, percent } from "./format";
 
 describe("format", () => {
   it("tokens", () => {
     expect(formatTokens(950)).toBe("950");
     expect(formatTokens(1200)).toBe("1.2k");
     expect(formatTokens(2000)).toBe("2k");
-    expect(formatTokens(3_400_000)).toBe("3.4M");
+    expect(formatTokens(999_990)).toBe("1.00M");
+    expect(formatTokens(3_400_000)).toBe("3.40M");
+  });
+  it("millions, for columns", () => {
+    expect(formatMillions(880_000)).toBe("0.88M");
+    expect(formatMillions(1_200)).toBe("1.2k");
+    expect(formatMillions(0)).toBe("0");
   });
   it("usd", () => {
     expect(formatUsd(12.4)).toBe("$12.40");
@@ -17,6 +23,18 @@ describe("format", () => {
     expect(formatRelative(now - 10_000, now)).toBe("just now");
     expect(formatRelative(now - 5 * 60_000, now)).toBe("5 min ago");
     expect(formatRelative(now - 3 * 3_600_000, now)).toBe("3 h ago");
+    expect(formatRelative(now - 48 * 3_600_000, now)).toBe("2 days ago");
+    expect(formatRelative(now - 21 * 24 * 3_600_000, now)).toBe("3 weeks ago");
+  });
+  it("age", () => {
+    const now = 1_000_000_000;
+    expect(formatAge(now, now)).toBe("now");
+    expect(formatAge(now - 24 * 3_600_000, now)).toBe("1 day");
+  });
+  it("clock today, date before", () => {
+    const now = new Date(2026, 11, 22, 15, 0).getTime();
+    expect(formatWhen(new Date(2026, 11, 22, 9, 5).getTime(), now)).toBe("09:05");
+    expect(formatWhen(new Date(2026, 11, 3, 9, 5).getTime(), now)).toBe("3 Dec");
   });
   it("percent", () => {
     expect(percent(50, 200)).toBe(25);

@@ -57,7 +57,7 @@ export function ErrorState({ title, error, onRetry }: { title: string; error: un
 /** A band under the top bar when Claude Code cannot be reached: reading still works, runs wait. */
 export function OfflineBand({ action }: { action?: ReactNode }) {
   return (
-    <div className="band mx-6 mt-4" role="status">
+    <div className="band mx-6 mt-4 max-[1100px]:mx-4" role="status">
       <StatusLabel status="failed">Claude Code not found</StatusLabel>
       <span className="min-w-0 flex-1">You can still read and edit everything. New runs wait until it is back.</span>
       {action}

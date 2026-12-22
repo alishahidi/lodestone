@@ -45,6 +45,11 @@ export const statusWord: Record<Status, string> = {
   archived: "archived",
 };
 
+/** True when `value` is a status the app knows, for data that arrives untyped. */
+export function isStatus(value: unknown): value is Status {
+  return typeof value === "string" && Object.hasOwn(statusWord, value);
+}
+
 interface Props {
   status: Status;
   /** Replaces the status word, for example "3 running". */

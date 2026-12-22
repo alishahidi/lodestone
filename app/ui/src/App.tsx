@@ -7,9 +7,10 @@ import { applyTheme } from "@/lib/theme";
 import { useAppSettings, useHealth, useWorkspaces } from "@/queries/hooks";
 import { AppSettingsScreen } from "@/screens/AppSettingsScreen";
 import { DebugScreen } from "@/screens/DebugScreen";
+import { HomeScreen } from "@/screens/HomeScreen";
+import { ProjectsScreen } from "@/screens/ProjectsScreen";
 import { ProjectScreen } from "@/screens/project/ProjectScreen";
 import { SetupScreen } from "@/screens/SetupScreen";
-import { WorkspaceHome } from "@/screens/WorkspaceHome";
 import { WorkspacesScreen } from "@/screens/WorkspacesScreen";
 
 /** Where the app opens: Setup until requirements are met, then the last workspace, the first one, or the list. */
@@ -45,7 +46,8 @@ export function App() {
     <Routes>
       <Route index element={<Start />} />
       <Route element={<AppFrame />}>
-        <Route path="w/:ws" element={<WorkspaceHome />} />
+        <Route path="w/:ws" element={<HomeScreen />} />
+        <Route path="w/:ws/projects" element={<ProjectsScreen />} />
         <Route path="p/:id/:tab?" element={<ProjectScreen />} />
         <Route path="workspaces" element={<WorkspacesScreen />} />
         <Route path="setup" element={<SetupRoute />} />

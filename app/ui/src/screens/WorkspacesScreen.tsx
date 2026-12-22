@@ -1,171 +1,255 @@
-import { ArrowRight, Layers, Pencil, Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
-import type { Workspace } from "@/bindings";
-import { Button } from "@/components/ui/Button";
-import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { Dialog } from "@/components/ui/Dialog";
-import { Field, Input, Textarea } from "@/components/ui/Field";
-import { PageHeader } from "@/components/ui/PageHeader";
-import { EmptyState, ErrorState, LoadingState } from "@/components/ui/States";
-import { WorkspaceChip } from "@/components/ui/WorkspaceChip";
+import type { ProjectSummary, Workspace } from "@/bindings";
+import { Button } from "@/components/Button";
+import { DataTable, type Column } from "@/components/DataTable";
+import { DeleteDialog } from "@/components/DeleteDialog";
+import { Dialog } from "@/components/Dialog";
+import { EmptyState, ErrorState, LoadingState } from "@/components/Feedback";
+import { Field, Input } from "@/components/Field";
+import { Icon } from "@/components/Icon";
+import { PageHeader } from "@/components/PageHeader";
+import { StatusLabel } from "@/components/Status";
 import { errorMessage } from "@/lib/errors";
-import { formatRelative } from "@/lib/format";
-import { useCreateWorkspace, useDeleteWorkspace, useUpdateWorkspace, useWorkspaces } from "@/queries/hooks";
+import { formatMillions, formatRelative, plural } from "@/lib/format";
+import {
+  useCreateWorkspace,
+  useDeleteWorkspace,
+  useProjectsByWorkspace,
+  useUpdateWorkspace,
+  useWorkspaces,
+} from "@/queries/hooks";
 
-/** Create or rename a workspace. `workspace` set means edit. */
-export function WorkspaceDialog({
-  open,
-  onOpenChange,
-  workspace,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  workspace?: Workspace;
-}) {
+/** The open dialog, if any. */
+type Open = { kind: "create" } | { kind: "rename" | "delete"; workspace: Workspace } | null;
+
+/** Creates a workspace, or renames `workspace` when it is given. */
+function NameDialog({ workspace, onClose }: { workspace?: Workspace; onClose: () => void }) {
   const [name, setName] = useState(workspace?.name ?? "");
-  const [description, setDescription] = useState(workspace?.description ?? "");
   const create = useCreateWorkspace();
   const update = useUpdateWorkspace();
-  const pending = create.isPending || update.isPending;
+  const formId = useId();
   const error = create.error ?? update.error;
 
-  function submit() {
+  function submit(e: FormEvent) {
+    e.preventDefault();
     const onSuccess = () => {
       toast.success(workspace ? "Workspace renamed" : "Workspace created");
-      onOpenChange(false);
+      onClose();
     };
-    if (workspace) update.mutate({ id: workspace.id, name, description }, { onSuccess });
-    else create.mutate({ name, description }, { onSuccess });
+    if (workspace) update.mutate({ id: workspace.id, name, description: workspace.description }, { onSuccess });
+    else create.mutate({ name, description: "" }, { onSuccess });
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title={workspace ? "Rename workspace" : "New workspace"}>
-      <form
-        className="space-y-4"
-        onSubmit={(e) => {
-          e.preventDefault();
-          submit();
-        }}
-      >
-        <Field label="Name" error={error ? errorMessage(error) : null}>
-          {(id, d) => (
-            <Input id={id} aria-describedby={d} value={name} onChange={(e) => setName(e.target.value)} autoFocus required />
-          )}
-        </Field>
-        <Field label="Description" hint="Optional.">
-          {(id, d) => (
-            <Textarea id={id} aria-describedby={d} value={description} onChange={(e) => setDescription(e.target.value)} />
-          )}
-        </Field>
-        <div className="flex justify-end gap-2">
-          <Button onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button type="submit" variant="primary" disabled={pending || !name.trim()}>
-            {workspace ? "Save" : "Create workspace"}
+    <Dialog
+      open
+      onOpenChange={(open) => !open && onClose()}
+      title={workspace ? "Rename workspace" : "New workspace"}
+      footer={
+        <>
+          <Button variant="quiet" onClick={onClose}>
+            Cancel
           </Button>
-        </div>
+          <Button
+            variant="primary"
+            type="submit"
+            form={formId}
+            disabled={create.isPending || update.isPending || !name.trim()}
+          >
+            {workspace ? "Rename" : "Create workspace"}
+          </Button>
+        </>
+      }
+    >
+      <form id={formId} className="flex flex-col gap-4" onSubmit={submit}>
+        <Field label="Name" error={error ? errorMessage(error) : null}>
+          {({ id, describedBy, invalid }) => (
+            <Input
+              id={id}
+              aria-describedby={describedBy}
+              aria-invalid={invalid}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Acme Platform"
+            />
+          )}
+        </Field>
+        {!workspace && <p className="text-fg2">You add project folders next.</p>}
       </form>
     </Dialog>
   );
 }
 
-/** One workspace as a card; the whole card opens it, actions sit on top. */
-function WorkspaceCard({ w, onEdit, onDelete }: { w: Workspace; onEdit: () => void; onDelete: () => void }) {
+function DeleteWorkspace({
+  workspace,
+  projects,
+  onClose,
+}: {
+  workspace: Workspace;
+  projects: ProjectSummary[] | undefined;
+  onClose: () => void;
+}) {
+  const del = useDeleteWorkspace();
+  const what = projects ? plural(projects.length, "project") : "projects";
   return (
-    <li className="card group relative flex flex-col p-5 transition duration-150 hover:-translate-y-px hover:border-accent/40 hover:shadow-[var(--ls-shadow-card),0_8px_24px_-12px_var(--ls-glow)]">
-      <div className="flex items-start gap-3">
-        <WorkspaceChip id={w.id} name={w.name} className="size-8 rounded-md text-sm" />
-        <div className="min-w-0 flex-1">
-          <Link
-            to={`/w/${w.id}`}
-            className="block truncate text-base font-bold after:absolute after:inset-0 after:rounded-[inherit] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-accent"
-          >
-            {w.name}
-          </Link>
-          <p className="mt-0.5 line-clamp-2 min-h-10 text-sm text-muted">{w.description || "No description"}</p>
-        </div>
-        <div className="absolute top-3 right-3 z-10 flex rounded-md bg-surface opacity-0 transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100">
-          <Button size="icon" variant="ghost" onClick={onEdit} aria-label={`Rename ${w.name}`}>
-            <Pencil size={14} aria-hidden />
-          </Button>
-          <Button size="icon" variant="ghost" onClick={onDelete} aria-label={`Delete ${w.name}`}>
-            <Trash2 size={14} aria-hidden />
-          </Button>
-        </div>
-      </div>
-      <div className="mt-4 flex items-center justify-between border-t border-line pt-3 text-xs text-muted">
-        <span>Created {formatRelative(w.created_at)}</span>
-        <ArrowRight size={14} className="text-faint transition group-hover:translate-x-0.5 group-hover:text-accent" aria-hidden />
-      </div>
-    </li>
+    <DeleteDialog
+      name={workspace.name}
+      kind="workspace"
+      busy={del.isPending}
+      error={del.error ? errorMessage(del.error) : null}
+      onClose={onClose}
+      onConfirm={() =>
+        del.mutate(workspace.id, {
+          onSuccess: () => {
+            toast.success(`${workspace.name} deleted`);
+            onClose();
+          },
+        })
+      }
+    >
+      This removes its {what}, plans and history from Lodestone. <b>Files on disk are never touched</b>, and commits
+      already made stay in your repositories.
+    </DeleteDialog>
   );
 }
 
-/** Workspaces list: create, rename, delete (with confirmation). */
+/** Numbers of one workspace, added up from its projects. */
+function totals(projects: ProjectSummary[]) {
+  return {
+    running: projects.filter((s) => s.project.status === "running").length,
+    tokens: projects.reduce((n, s) => n + s.weighted_tokens, 0),
+    lastActivity: Math.max(0, ...projects.map((s) => s.last_activity ?? 0)),
+  };
+}
+
+interface Row {
+  workspace: Workspace;
+  /** Missing while its projects load. */
+  projects: ProjectSummary[] | undefined;
+}
+
+function columns(open: (dialog: Open) => void): Column<Row>[] {
+  return [
+    {
+      key: "name",
+      header: "Name",
+      width: "30%",
+      cell: ({ workspace: w }) => (
+        <Link to={`/w/${w.id}`} title={w.name}>
+          <b>{w.name}</b>
+        </Link>
+      ),
+    },
+    { key: "projects", header: "Projects", width: "10%", align: "right", cell: (r) => r.projects?.length },
+    {
+      key: "now",
+      header: "Now",
+      width: "18%",
+      className: "pl-8",
+      cell: ({ projects }) => {
+        const running = projects ? totals(projects).running : 0;
+        return running ? (
+          <StatusLabel status="running">{running} running</StatusLabel>
+        ) : (
+          <StatusLabel status="todo">idle</StatusLabel>
+        );
+      },
+    },
+    {
+      key: "tokens",
+      header: "Tokens",
+      width: "14%",
+      align: "right",
+      cell: ({ projects }) => projects && formatMillions(totals(projects).tokens),
+    },
+    {
+      key: "last",
+      header: "Last activity",
+      width: "14%",
+      align: "right",
+      cell: ({ projects }) => {
+        const last = projects && totals(projects).lastActivity;
+        return <span className="text-fg2">{last ? formatRelative(last) : "never"}</span>;
+      },
+    },
+    {
+      key: "manage",
+      header: "Manage",
+      width: "14%",
+      align: "right",
+      cell: ({ workspace }) => (
+        <>
+          <Button
+            variant="quiet"
+            iconOnly
+            aria-label={`Rename ${workspace.name}`}
+            onClick={() => open({ kind: "rename", workspace })}
+          >
+            <Icon name="edit" />
+          </Button>
+          <Button
+            variant="quiet"
+            iconOnly
+            aria-label={`Delete ${workspace.name}`}
+            onClick={() => open({ kind: "delete", workspace })}
+          >
+            <Icon name="trash" />
+          </Button>
+        </>
+      ),
+    },
+  ];
+}
+
+/** Every workspace: create, rename, delete. */
 export function WorkspacesScreen() {
   const workspaces = useWorkspaces();
-  const del = useDeleteWorkspace();
-  const [creating, setCreating] = useState(false);
-  const [editing, setEditing] = useState<Workspace | null>(null);
-  const [deleting, setDeleting] = useState<Workspace | null>(null);
-  const count = workspaces.data?.length ?? 0;
+  const projects = useProjectsByWorkspace(workspaces.data?.map((w) => w.id) ?? []);
+  const [dialog, setDialog] = useState<Open>(null);
+  const close = () => setDialog(null);
 
+  if (workspaces.isError) {
+    return (
+      <ErrorState title="Could not load workspaces" error={workspaces.error} onRetry={() => workspaces.refetch()} />
+    );
+  }
+  if (!workspaces.data) return <LoadingState label="Loading workspaces" rows={5} />;
+
+  const rows = workspaces.data.map((workspace) => ({ workspace, projects: projects.get(workspace.id) }));
   return (
-    <div className="mx-auto max-w-6xl space-y-8 px-8 py-10">
-      <PageHeader
-        eyebrow={workspaces.data ? `${count} ${count === 1 ? "workspace" : "workspaces"}` : "Overview"}
-        title="Workspaces"
-        description="Each workspace groups related projects and shares a budget."
-        actions={
-          <Button variant="primary" onClick={() => setCreating(true)}>
-            <Plus size={16} aria-hidden /> New workspace
-          </Button>
-        }
-      />
-
-      {workspaces.isPending && <LoadingState />}
-      {workspaces.isError && <ErrorState error={workspaces.error} onRetry={() => workspaces.refetch()} />}
-      {workspaces.data?.length === 0 && (
+    <>
+      {rows.length === 0 ? (
         <EmptyState
-          icon={<Layers size={22} aria-hidden />}
-          title="No workspaces yet"
-          description="A workspace groups related projects and shares a budget. Start with one for your own projects."
+          text="A workspace groups projects that belong together. Create one to begin."
           action={
-            <Button variant="primary" onClick={() => setCreating(true)}>
-              Create your first workspace
+            <Button variant="primary" onClick={() => setDialog({ kind: "create" })}>
+              Create a workspace
             </Button>
           }
         />
+      ) : (
+        <>
+          <PageHeader title="Workspaces">
+            <Button variant="primary" onClick={() => setDialog({ kind: "create" })}>
+              <Icon name="plus" />
+              New workspace
+            </Button>
+          </PageHeader>
+          <DataTable label="Workspaces" columns={columns(setDialog)} rows={rows} rowKey={(r) => r.workspace.id} />
+          <p className="text-fg2">Workspaces live in Lodestone. Your project folders stay where they are.</p>
+        </>
       )}
-      {workspaces.data && workspaces.data.length > 0 && (
-        <ul className="grid grid-cols-[repeat(auto-fill,minmax(18rem,1fr))] gap-4">
-          {workspaces.data.map((w) => (
-            <WorkspaceCard key={w.id} w={w} onEdit={() => setEditing(w)} onDelete={() => setDeleting(w)} />
-          ))}
-        </ul>
+      {dialog?.kind === "create" && <NameDialog onClose={close} />}
+      {dialog?.kind === "rename" && <NameDialog workspace={dialog.workspace} onClose={close} />}
+      {dialog?.kind === "delete" && (
+        <DeleteWorkspace
+          workspace={dialog.workspace}
+          projects={projects.get(dialog.workspace.id)}
+          onClose={close}
+        />
       )}
-
-      {creating && <WorkspaceDialog open onOpenChange={setCreating} />}
-      {editing && <WorkspaceDialog open workspace={editing} onOpenChange={(o) => !o && setEditing(null)} />}
-      <ConfirmDialog
-        open={deleting !== null}
-        onOpenChange={(o) => !o && setDeleting(null)}
-        title={`Delete “${deleting?.name ?? ""}”?`}
-        description="This removes the workspace and Lodestone's records of its projects (plans, tasks, runs). Project folders on disk are not touched."
-        confirmLabel="Delete workspace"
-        busy={del.isPending}
-        onConfirm={() =>
-          deleting &&
-          del.mutate(deleting.id, {
-            onSuccess: () => {
-              toast.success("Workspace deleted");
-              setDeleting(null);
-            },
-            onError: (e) => toast.error(errorMessage(e)),
-          })
-        }
-      />
-    </div>
+    </>
   );
 }

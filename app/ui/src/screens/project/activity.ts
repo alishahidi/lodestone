@@ -1,0 +1,63 @@
+import type { Event } from "@/bindings";
+import { isStatus, statusWord, type Status } from "@/components/Status";
+
+/** One line of a project's activity: a glyph, what it is about, and what happened. */
+export interface ActivityLine {
+  status: Status;
+  subject: string;
+  text: string;
+}
+
+type Payload = Record<string, unknown>;
+
+function payloadOf(e: Event): Payload {
+  return e.payload && typeof e.payload === "object" && !Array.isArray(e.payload) ? e.payload : {};
+}
+
+function text(p: Payload, key: string): string | null {
+  const v = p[key];
+  return typeof v === "string" && v ? v : null;
+}
+
+/** Joins what happened with its reason, when there is one. */
+function because(what: string, reason: string | null): string {
+  return reason ? `${what}: ${reason}` : what;
+}
+
+function statusChange(subject: string, p: Payload): ActivityLine {
+  if (!isStatus(p.to)) return { status: "todo", subject, text: "changed status" };
+  return { status: p.to, subject, text: because(`now ${statusWord[p.to]}`, text(p, "reason")) };
+}
+
+function runEnded(p: Payload): ActivityLine {
+  const exit = text(p, "exit_status") ?? "ended";
+  if (exit === "success") return { status: "done", subject: "Run", text: "finished" };
+  const stopped = exit === "cancelled" || exit === "interrupted" || exit === "budget_stopped";
+  const what = `ended, ${exit.replaceAll("_", " ")}`;
+  return { status: stopped ? "paused" : "failed", subject: "Run", text: because(what, text(p, "error")) };
+}
+
+/** Readable line for an event the store writes. Unknown kinds fall back to their name. */
+export function describeActivity(e: Event): ActivityLine {
+  const p = payloadOf(e);
+  switch (e.kind) {
+    case "project.changed":
+      return { status: "draft", subject: "Project", text: p.action === "created" ? "added to Lodestone" : "details changed" };
+    case "project.status_changed":
+      return statusChange("Project", p);
+    case "task.status_changed":
+      return statusChange("Task", p);
+    case "run.started":
+      return { status: "running", subject: "Run", text: text(p, "kind") ? `started, ${text(p, "kind")}` : "started" };
+    case "run.ended":
+      return runEnded(p);
+    case "document.saved":
+      return { status: "done", subject: "Document", text: `${text(p, "path") ?? "a document"} saved` };
+    case "decision.logged":
+      return { status: "done", subject: "Decision", text: text(p, "title") ?? "recorded" };
+    default: {
+      const [area = "", what = ""] = e.kind.split(".");
+      return { status: "todo", subject: area.charAt(0).toUpperCase() + area.slice(1), text: what.replaceAll("_", " ") };
+    }
+  }
+}

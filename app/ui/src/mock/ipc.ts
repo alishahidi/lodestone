@@ -8,17 +8,21 @@
  * URL switches (read once at start):
  * - `?mock=empty`     no workspaces or projects
  * - `?mock=setup`     Claude Code missing (Setup screen shows fix steps)
+ * - `?mock=error`     reading projects fails
  */
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
+import { events } from "@/bindings";
 import type {
   AppSettings,
   CreateProjectInput,
+  DebugRunResult,
   Event,
   HealthReport,
   Project,
   ProjectSettings,
   ProjectStatus,
   ProjectSummary,
+  RunnerEvent,
   Theme,
   Usage,
   Workspace,
@@ -61,6 +65,8 @@ interface Db {
   events: Event[];
   settings: AppSettings;
   health: HealthReport;
+  /** Makes reading projects fail, to show error states. */
+  broken: boolean;
 }
 
 function readyHealth(): HealthReport {
@@ -99,6 +105,7 @@ function project(
   done: number,
   total: number,
   tokens: number,
+  cost: number | null,
   lastH: number | null,
 ): ProjectRow {
   const t = now() - 72 * HOUR;
@@ -121,7 +128,7 @@ function project(
       output_tokens: Math.round(tokens * 0.1),
       cache_read_tokens: Math.round(tokens * 4),
       cache_write_tokens: Math.round(tokens * 0.2),
-      cost_usd: tokens / 90_000,
+      cost_usd: cost,
     },
     last_activity: lastH === null ? null : now() - lastH * HOUR,
   };
@@ -139,32 +146,42 @@ function seed(mode: string | null): Db {
     events: [],
     settings: { theme: "dark", data_dir: "/home/you/.local/share/dev.lodestone.app", claude_path: null },
     health: mode === "setup" ? missingHealth() : readyHealth(),
+    broken: mode === "error",
   };
-  if (mode === "empty" || mode === "setup") return db;
+  if (mode === "empty") return db;
 
-  const personal = workspace("Personal", "Side projects and experiments", 240);
-  const client = workspace("Client work", "Contract projects with a shared monthly budget", 120);
-  db.workspaces.push(personal, client);
+  const acme = workspace("Acme Platform", "", 240);
+  const side = workspace("Side projects", "", 120);
+  const sandbox = workspace("Client sandbox", "", 900);
+  db.workspaces.push(acme, side, sandbox);
 
+  const code = "/home/you/code";
   const rows = [
-    project(personal, "lodestone", "/home/you/code/lodestone", "Rust + React", "running", 14, 31, 1_840_000, 0.1),
-    project(personal, "garden-planner", "/home/you/code/garden-planner", "Python + HTMX", "awaiting_approval", 0, 9, 96_000, 3),
-    project(personal, "dotfiles", "/home/you/dotfiles", "", "completed", 6, 6, 210_000, 52),
-    project(personal, "ray-tracer", "/home/you/code/ray-tracer", "Rust", "paused", 4, 12, 640_000, 20),
-    project(personal, "notes-sync", "/home/you/code/notes-sync", "TypeScript", "draft", 0, 0, 0, null),
-    project(client, "invoice-api", "/home/you/work/invoice-api", "Java + Spring", "planning", 0, 0, 34_000, 0.5),
+    project(acme, "billing-api", `${code}/acme/billing-api`, "Java, Spring Boot", "running", 31, 48, 4_820_000, 38.4, 0.03),
+    project(acme, "web-app", `${code}/acme/web-app`, "TypeScript, React", "running", 22, 40, 3_960_000, 29.75, 0),
+    project(acme, "shared-lib", `${code}/acme/shared-lib`, "TypeScript, npm", "running", 9, 11, 880_000, 6.9, 0),
+    project(acme, "mobile", `${code}/acme/apps/mobile`, "Kotlin, Compose", "planning", 0, 26, 210_000, 1.85, 0.3),
+    project(acme, "infra", `${code}/acme/infra`, "Python, Terraform", "paused", 12, 19, 1_140_000, 9.2, 3),
+    project(acme, "docs-site", `${code}/acme/docs-site`, "Go, Hugo", "completed", 14, 14, 520_000, 3.6, 24),
+    project(side, "garden-planner", `${code}/garden-planner`, "Python, HTMX", "awaiting_approval", 0, 9, 96_000, 0.8, 48),
+    project(side, "ray-tracer", `${code}/ray-tracer`, "Rust", "paused", 4, 12, 210_000, 1.9, 70),
+    project(side, "notes-sync", `${code}/notes-sync`, "", "draft", 0, 0, 0, null, null),
+    project(sandbox, "invoice-import", `${code}/sandbox/invoice-import`, "Go", "archived", 5, 5, 0, null, 504),
   ];
   db.projects.push(...rows);
 
+  // The same kinds and payloads as the store writes.
   const main = rows[0]?.project.id ?? "";
   db.events.push(
-    event(main, "task.status_changed", 0.05, { title: "Mock IPC for the browser", to: "in_progress" }),
-    event(main, "run.finished", 0.4, { title: "Theme tokens", outcome: "success" }),
-    event(main, "task.status_changed", 0.45, { title: "Theme tokens", to: "done" }),
-    event(main, "commit.created", 0.46, { sha: "25d4c9f" }),
-    event(main, "verify.failed", 1.2, { title: "Setup screen", reason: "lint" }),
-    event(main, "plan.approved", 26),
-    event(main, "project.created", 72),
+    event(main, "run.started", 0.03, { run_id: "r3", kind: "execute", model: "sonnet" }),
+    event(main, "task.status_changed", 0.04, { from: "ready", to: "in_progress", reason: null }),
+    event(main, "task.status_changed", 0.4, { from: "verifying", to: "done", reason: null }),
+    event(main, "run.ended", 0.5, { run_id: "r2", exit_status: "success", error: null }),
+    event(main, "task.status_changed", 1.2, { from: "verifying", to: "needs_human", reason: "Which currency rounds first?" }),
+    event(main, "run.ended", 1.3, { run_id: "r1", exit_status: "max_turns", error: "Stopped after 40 turns" }),
+    event(main, "document.saved", 26, { document_id: "d1", path: "PRD.md", version: 2 }),
+    event(main, "project.status_changed", 27, { from: "awaiting_approval", to: "running", reason: null }),
+    event(main, "project.changed", 72, { action: "created", name: "billing-api" }),
   );
   return db;
 }
@@ -197,6 +214,34 @@ function requireName(name: unknown): string {
   const n = String(name ?? "").trim();
   if (!n) throw err("invalid_input", "A name is required.");
   return n;
+}
+
+/** Plays a short recorded-looking test run, with the same events as the backend. */
+async function helloRun(runId: string): Promise<DebugRunResult> {
+  const usage: Usage = {
+    input_tokens: 10,
+    output_tokens: 5,
+    cache_read_tokens: 14_200,
+    cache_write_tokens: 3_100,
+    cost_usd: 0.0053,
+  };
+  const stream: RunnerEvent[] = [
+    { kind: "stream", event: { type: "init", session_id: "s1", model: "claude-haiku", tools: [] } },
+    { kind: "stream", event: { type: "text", message_id: "m1", text: "hello" } },
+    {
+      kind: "stream",
+      event: { type: "result", subtype: "success", is_error: false, errors: [], usage },
+    },
+  ];
+  for (const event of stream) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    await events.runOutput.emit({ run_id: runId, events: [event] });
+  }
+  return {
+    run_id: runId,
+    outcome: { exit_status: "success", session_id: "s1", result_text: "hello", usage, stderr_tail: "" },
+    log_path: "/home/you/.local/share/dev.lodestone.app/scratch/hello.jsonl",
+  };
 }
 
 function handle(db: Db, cmd: string, a: Args): unknown {
@@ -246,10 +291,10 @@ function handle(db: Db, cmd: string, a: Args): unknown {
       return null;
 
     case "project_list":
+      if (db.broken) throw err("storage", "Lodestone could not read its database.", "database is locked");
       findWorkspace(db, a.workspaceId);
       return db.projects
         .filter((p) => p.project.workspace_id === a.workspaceId)
-        .sort((x, y) => (y.last_activity ?? 0) - (x.last_activity ?? 0))
         .map(summary);
     case "project_get":
       return findProject(db, a.id).project;
@@ -280,7 +325,7 @@ function handle(db: Db, cmd: string, a: Args): unknown {
         last_activity: t,
       };
       db.projects.push(row);
-      db.events.push(event(row.project.id, "project.created", 0));
+      db.events.push(event(row.project.id, "project.changed", 0, { action: "created", name: row.project.name }));
       return row.project;
     }
     case "project_update": {
@@ -307,8 +352,10 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     }
 
     case "debug_hello_run":
-      throw err("unavailable", "The hello run needs the desktop app.", "Mock IPC is active in this browser session.");
+      return helloRun(String(a.runId));
 
+    case "plugin:path|resolve_directory":
+      return "/home/you";
     case "plugin:dialog|open":
       return "/home/you/code/new-project";
 
@@ -326,9 +373,10 @@ export function installMockIpc(): void {
     (cmd, payload) => {
       // A short delay so loading states are visible, as with the real backend.
       return new Promise((resolve, reject) => {
-        setTimeout(() => {
+        setTimeout(async () => {
           try {
-            resolve(handle(db, cmd, (payload ?? {}) as Args));
+            // A copy, as over real IPC: a shared object would change under the query cache.
+            resolve(structuredClone(await handle(db, cmd, (payload ?? {}) as Args)));
           } catch (e) {
             reject(e);
           }

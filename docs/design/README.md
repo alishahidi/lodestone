@@ -71,3 +71,25 @@ Record any change from the design here, with its reason.
   Pause all are disabled, and the search button shows no shortcut until the palette exists. Today's gauge reads
   "no budget" until budgets exist (phase 8).
 - Claude Code missing shows the offline band on every screen except Setup, not only on Home.
+- The health line shows Claude Code's major and minor version only, so "ready" fits at 1024 px. Debug and Settings
+  show the whole version.
+
+Screens of phase 4b. A part whose feature is not built says so in one line, or is left out until its phase:
+
+- **Home:**
+  - The main button is "Add project" until workspace tasks exist (phase 14).
+  - The note counts projects, not tasks. "Running now", "Needs you" and "Recent commits" have no rows yet (phase 6).
+  - Budget shows tokens and cost so far instead of gauges (phase 8).
+- **Projects and Home tables:** the Status column is wider, so "awaiting approval" fits at 1024 px. Folder and Stack
+  are narrower.
+- **Workspaces:** "Tokens" is the total, not this week's: usage per week comes with budgets (phase 8).
+- **Project:**
+  - No branch in the header (phase 7). "Pause project" and the composer are disabled.
+  - A delete button sits in the header until project settings are built (phase 16).
+  - Activity names the kind of thing ("Task", "Run") where the design has a task key; keys come in phase 5.
+- **Setup:** no "Import a setup" step (phase 11). "Continue" leads to Workspaces when there is none yet. Missing git
+  gets its own command, which the design does not show.
+- **Settings:** only theme, path to claude, data folder and telemetry. The data folder has "Copy" instead of "Open"
+  and "Move". An empty path means "find it automatically".
+- **Debug:** health covers Claude Code, sign-in and git. The log is the tiny test's own stream, without a level filter.
+  The test's text says it can use more than 20k tokens, because the user's plugins load too.

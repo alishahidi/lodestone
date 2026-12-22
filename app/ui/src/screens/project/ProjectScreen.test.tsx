@@ -1,32 +1,52 @@
-import { describe, expect, it } from "vitest";
-import type { Event } from "@/bindings";
-import { describeActivity } from "./ProjectScreen";
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { aProject, aSummary } from "@/test/data";
+import { renderWithProviders } from "@/test/render";
+import { ProjectScreen } from "./ProjectScreen";
 
-const ev = (kind: string, payload: Event["payload"] = {}): Event => ({
-  id: "e",
-  project_id: "p",
-  task_id: null,
-  kind,
-  payload,
-  created_at: 0,
-  updated_at: 0,
-});
+const mocks = vi.hoisted(() => ({
+  projectGet: vi.fn(),
+  projectList: vi.fn(),
+  activityList: vi.fn(),
+  projectDelete: vi.fn(),
+}));
+vi.mock("@/bindings", () => ({ commands: mocks }));
 
-describe("describeActivity", () => {
-  it("uses the task title and the new status", () => {
-    const d = describeActivity(ev("task.status_changed", { title: "Theme tokens", to: "needs_human" }));
-    expect(d.text).toBe("Theme tokens");
-    expect(d.detail).toBe("→ Needs human");
-    expect(d.tone).toBe("human");
+const billing = aProject("p1", "w1", "billing-api", "running");
+const show = (route: string) => renderWithProviders(<ProjectScreen />, { route, path: "/p/:id/:tab?" });
+
+describe("ProjectScreen", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mocks.projectGet.mockResolvedValue(billing);
+    mocks.projectList.mockResolvedValue([aSummary(billing, { tasks_done: 31, tasks_total: 48, weighted_tokens: 4_820_000 })]);
+    mocks.activityList.mockResolvedValue([]);
   });
 
-  it("shortens commit hashes", () => {
-    expect(describeActivity(ev("commit.created", { sha: "25d4c9f0123456" })).detail).toBe("25d4c9f");
+  it("shows the header, the numbers and a disabled composer", async () => {
+    show("/p/p1");
+    expect(await screen.findByRole("heading", { name: "billing-api" })).toBeInTheDocument();
+    expect(await screen.findByText("31 of 48")).toBeInTheDocument();
+    expect(screen.getByText("4.82M")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: /What do you want to build/ })).toBeDisabled();
+    expect(await screen.findByText("Nothing has happened here yet.")).toBeInTheDocument();
   });
 
-  it("falls back to a readable kind for unknown events", () => {
-    const d = describeActivity(ev("budget.warned", null));
-    expect(d.text).toBe("Budget warned");
-    expect(d.tone).toBe("muted");
+  it("says when a tab is not built", async () => {
+    show("/p/p1/board");
+    expect(await screen.findByRole("tab", { name: "Board" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("Board is not built yet.")).toBeInTheDocument();
+  });
+
+  it("deletes only after the name is typed", async () => {
+    mocks.projectDelete.mockResolvedValue(null);
+    show("/p/p1");
+    await userEvent.click(await screen.findByRole("button", { name: "Delete project" }));
+    const confirm = screen.getByRole("button", { name: "Delete project" });
+    expect(confirm).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("Type billing-api to confirm"), "billing-api");
+    await userEvent.click(confirm);
+    await waitFor(() => expect(mocks.projectDelete).toHaveBeenCalledWith("p1"));
   });
 });

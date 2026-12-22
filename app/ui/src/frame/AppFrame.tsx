@@ -23,7 +23,7 @@ export function AppFrame() {
       <div className="main">
         <TopBar workspaceId={workspaceId} />
         <Offline />
-        <main id="main" className="view">
+        <main id="main" className="view flex min-w-0 flex-col gap-6">
           <Outlet />
         </main>
       </div>
