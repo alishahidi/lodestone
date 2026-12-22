@@ -301,6 +301,8 @@ export type ResultEvent = {
 	is_error: boolean,
 	/**  Claude's final text, if any. */
 	result?: string | null,
+	/**  The answer in the form of the JSON Schema, when the run was given one. */
+	structured_output?: Value | null,
 	/**  Error messages, if any. */
 	errors: string[],
 	/**  Turns used. */
@@ -359,6 +361,8 @@ export type RunOutcome = {
 	session_id?: string | null,
 	/**  Claude's final text. */
 	result_text?: string | null,
+	/**  The answer in the form of the JSON Schema, when the run was given one. */
+	structured_output?: Value | null,
 	/**  Final usage (authoritative when a result event arrived). */
 	usage: Usage,
 	/**  Turns used. */

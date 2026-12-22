@@ -1,0 +1,21 @@
+# Prompts
+
+What Lodestone asks Claude Code when it plans. A word in double braces is filled in by Lodestone.
+
+| File | Asks for | Placeholders |
+| --- | --- | --- |
+| `size.md` | How big a request is | `request` |
+| `questions.md` | What must be known before planning | `request` |
+| `roadmap.md` | Milestones and tasks | `request`, `size` |
+| `correct.md` | A corrected answer, after a wrong one | `prompt`, `answer`, `problems` |
+
+## Use your own
+
+Copy a file and change it. Lodestone takes the first one it finds:
+
+1. `.lodestone/prompts/` in the project
+2. `prompts/` in Lodestone's data folder, for every project
+3. the built-in file from this folder
+
+Every placeholder in the table must stay in the file. When one is missing or misspelled, Lodestone says so before the
+run starts. The form of the answer is fixed and checked, whatever the prompt says.

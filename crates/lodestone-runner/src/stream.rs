@@ -43,6 +43,8 @@ pub struct ResultEvent {
     pub is_error: bool,
     /// Claude's final text, if any.
     pub result: Option<String>,
+    /// The answer in the form of the JSON Schema, when the run was given one.
+    pub structured_output: Option<Value>,
     /// Error messages, if any.
     pub errors: Vec<String>,
     /// Turns used.
@@ -250,6 +252,7 @@ fn parse_result(v: &Value) -> ResultEvent {
         subtype: str_field(v, "subtype").unwrap_or_default(),
         is_error: v.get("is_error").and_then(Value::as_bool).unwrap_or(false),
         result: str_field(v, "result"),
+        structured_output: v.get("structured_output").filter(|o| !o.is_null()).cloned(),
         errors: v
             .get("errors")
             .and_then(Value::as_array)
@@ -356,5 +359,19 @@ mod tests {
         assert_eq!(r.errors, ["Reached maximum number of turns (1)"]);
         assert_eq!(r.usage.output_tokens, 164);
         assert_eq!(r.total_cost_usd, Some(0.5));
+    }
+
+    #[test]
+    fn a_structured_answer_is_kept() {
+        let line = r#"{"type":"result","subtype":"success","is_error":false,"result":"{\"size\":\"small\"}",
+            "structured_output":{"size":"small"}}"#;
+        let ev = parse_line(line).unwrap();
+        let StreamEvent::Result(r) = &ev[0] else {
+            panic!("not a result")
+        };
+        assert_eq!(
+            r.structured_output,
+            Some(serde_json::json!({"size": "small"}))
+        );
     }
 }

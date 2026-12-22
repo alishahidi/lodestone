@@ -1999,10 +1999,14 @@ name = "lodestone-planner"
 version = "0.1.0"
 dependencies = [
  "lodestone-domain",
+ "lodestone-runner",
+ "lodestone-store",
  "schemars",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]

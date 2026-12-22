@@ -1,0 +1,264 @@
+//! Planning runs: ask Claude Code in plan mode, check the answer, and ask once more when it is wrong.
+
+use std::path::{Path, PathBuf};
+
+use lodestone_domain::plan::{QuestionsAnswer, Roadmap, SizeAnswer};
+use lodestone_domain::{JobSize, Project, Run, RunExitStatus, RunKind};
+use lodestone_runner::{AgentRunner, Canceller, RunOutcome, RunSpec, RunnerError};
+use lodestone_store::{new_id, NewRun, Store, StoreError};
+
+use crate::answer::{
+    questions_schema, read_questions, read_roadmap, read_size, roadmap_schema, size_schema,
+    Rejected,
+};
+use crate::templates::{LoadedTemplate, Template, TemplateError, Templates};
+
+/// Where a project keeps its own prompts.
+const PROJECT_PROMPTS: &str = ".lodestone/prompts";
+
+/// Why planning gave no answer.
+#[derive(Debug, thiserror::Error)]
+pub enum PlanningError {
+    /// The user's own prompt cannot be used. Nothing was run.
+    #[error(transparent)]
+    Template(#[from] TemplateError),
+    /// Claude Code could not be started.
+    #[error(transparent)]
+    Start(#[from] RunnerError),
+    /// The run did not finish: it failed, reached a limit or was cancelled.
+    #[error("{message}")]
+    Run {
+        /// How it ended.
+        status: RunExitStatus,
+        /// Readable reason.
+        message: String,
+    },
+    /// The second answer was wrong too.
+    #[error(transparent)]
+    Rejected(#[from] Rejected),
+    /// The run could not be recorded.
+    #[error(transparent)]
+    Store(#[from] StoreError),
+}
+
+/// What one kind of planning run needs.
+struct Job {
+    kind: RunKind,
+    max_turns: u32,
+    schema: String,
+    template: Template,
+}
+
+/// Asks Claude Code to plan. Every run is recorded in the database with its usage and its log.
+#[derive(Debug, Clone)]
+pub struct Planner<R> {
+    runner: R,
+    store: Store,
+    data_dir: PathBuf,
+}
+
+impl<R: AgentRunner> Planner<R> {
+    /// `data_dir` is the app's data folder: it holds the run logs, and the user's own prompts.
+    pub fn new(runner: R, store: Store, data_dir: impl Into<PathBuf>) -> Self {
+        Self {
+            runner,
+            store,
+            data_dir: data_dir.into(),
+        }
+    }
+
+    /// Sizes a request. `on_start` is called for each run, with the way to cancel it.
+    pub async fn size(
+        &self,
+        project: &Project,
+        request: &str,
+        on_start: impl FnMut(&Run, Canceller) + Send,
+    ) -> Result<SizeAnswer, PlanningError> {
+        let job = Job {
+            kind: RunKind::Route,
+            max_turns: 20,
+            schema: size_schema(),
+            template: Template::Size,
+        };
+        let values = [("request", request)];
+        self.ask(project, &job, &values, read_size, on_start).await
+    }
+
+    /// Asks what must be known before planning. `on_start` as in [`Planner::size`].
+    pub async fn questions(
+        &self,
+        project: &Project,
+        request: &str,
+        on_start: impl FnMut(&Run, Canceller) + Send,
+    ) -> Result<QuestionsAnswer, PlanningError> {
+        let job = Job {
+            kind: RunKind::Plan,
+            max_turns: 40,
+            schema: questions_schema(),
+            template: Template::Questions,
+        };
+        let values = [("request", request)];
+        self.ask(project, &job, &values, read_questions, on_start)
+            .await
+    }
+
+    /// Plans milestones and tasks for a request of this size. `on_start` as in [`Planner::size`].
+    pub async fn roadmap(
+        &self,
+        project: &Project,
+        request: &str,
+        size: JobSize,
+        on_start: impl FnMut(&Run, Canceller) + Send,
+    ) -> Result<Roadmap, PlanningError> {
+        let job = Job {
+            kind: RunKind::Plan,
+            max_turns: 60,
+            schema: roadmap_schema(),
+            template: Template::Roadmap,
+        };
+        let values = [("request", request), ("size", size.as_str())];
+        let read = |json: &str| read_roadmap(json, size);
+        self.ask(project, &job, &values, read, on_start).await
+    }
+
+    /// Runs the job, and once more with every reason when its answer is refused.
+    async fn ask<T: Send>(
+        &self,
+        project: &Project,
+        job: &Job,
+        values: &[(&str, &str)],
+        read: impl Fn(&str) -> Result<T, Rejected> + Send + Sync,
+        mut on_start: impl FnMut(&Run, Canceller) + Send,
+    ) -> Result<T, PlanningError> {
+        let templates = Templates::new([
+            Path::new(&project.root_path).join(PROJECT_PROMPTS),
+            self.data_dir.join("prompts"),
+        ]);
+        // Both are read first, so that a broken one is found before any tokens are spent.
+        let first = templates.load(job.template)?;
+        let correct = templates.load(Template::Correct)?;
+
+        let prompt = first.fill(values);
+        let (answer, result) = self
+            .try_once(project, job, &prompt, &read, &mut on_start)
+            .await?;
+        let rejected = match result {
+            Ok(value) => return Ok(value),
+            Err(rejected) => rejected,
+        };
+        let again = correction(&correct, &prompt, &answer, &rejected);
+        let (_, result) = self
+            .try_once(project, job, &again, &read, &mut on_start)
+            .await?;
+        Ok(result?)
+    }
+
+    /// One recorded run: the answer as text, and what reading it gave.
+    async fn try_once<T: Send>(
+        &self,
+        project: &Project,
+        job: &Job,
+        prompt: &str,
+        read: &(impl Fn(&str) -> Result<T, Rejected> + Send + Sync),
+        on_start: &mut (impl FnMut(&Run, Canceller) + Send),
+    ) -> Result<(String, Result<T, Rejected>), PlanningError> {
+        let spec = self.spec(project, job, prompt);
+        let run = self.record_start(project, job, &spec).await?;
+        let handle = match self.runner.start(spec) {
+            Ok(handle) => handle,
+            Err(e) => {
+                let reason = e.to_string();
+                self.store
+                    .finish_run(&run.id, RunExitStatus::Failed, Some(&reason))
+                    .await?;
+                return Err(e.into());
+            }
+        };
+        on_start(&run, handle.canceller.clone());
+        let outcome = handle.wait().await;
+
+        self.record_usage(&run, &outcome).await?;
+        if outcome.exit_status != RunExitStatus::Success {
+            let status = outcome.exit_status;
+            let message = outcome
+                .error
+                .unwrap_or_else(|| format!("The planning run ended: {status}."));
+            self.store
+                .finish_run(&run.id, status, Some(&message))
+                .await?;
+            return Err(PlanningError::Run { status, message });
+        }
+        let answer = answer_text(outcome);
+        let result = read(&answer);
+        // A run whose answer cannot be used did not succeed, whatever Claude Code reports.
+        let (status, error) = match &result {
+            Ok(_) => (RunExitStatus::Success, None),
+            Err(rejected) => (RunExitStatus::Failed, Some(rejected.to_string())),
+        };
+        self.store
+            .finish_run(&run.id, status, error.as_deref())
+            .await?;
+        Ok((answer, result))
+    }
+
+    fn spec(&self, project: &Project, job: &Job, prompt: &str) -> RunSpec {
+        // Read-only: a new spec is in plan mode.
+        let mut spec = RunSpec::new(&project.root_path, prompt);
+        spec.model = Some(project.settings.model_for(job.kind));
+        spec.max_turns = Some(job.max_turns);
+        spec.setting_sources
+            .clone_from(&project.settings.setting_sources);
+        spec.json_schema = Some(job.schema.clone());
+        let log_name = format!("{}.jsonl", new_id());
+        spec.log_path = Some(self.data_dir.join("runs").join(log_name));
+        spec
+    }
+
+    async fn record_start(
+        &self,
+        project: &Project,
+        job: &Job,
+        spec: &RunSpec,
+    ) -> Result<Run, StoreError> {
+        self.store
+            .create_run(&NewRun {
+                project_id: project.id.clone(),
+                task_id: None,
+                kind: job.kind,
+                model: spec.model.clone().unwrap_or_default(),
+                log_path: spec.log_path.as_ref().map(|p| p.display().to_string()),
+            })
+            .await
+    }
+
+    async fn record_usage(&self, run: &Run, outcome: &RunOutcome) -> Result<(), StoreError> {
+        if let Some(session_id) = &outcome.session_id {
+            self.store.set_run_session(&run.id, session_id).await?;
+        }
+        self.store.set_run_usage(&run.id, &outcome.usage).await
+    }
+}
+
+/// The structured answer, or else the plain text: it may hold the same JSON, and if not, the
+/// reason it is refused says so.
+fn answer_text(outcome: RunOutcome) -> String {
+    outcome
+        .structured_output
+        .map(|answer| answer.to_string())
+        .or(outcome.result_text)
+        .unwrap_or_default()
+}
+
+fn correction(
+    template: &LoadedTemplate,
+    prompt: &str,
+    answer: &str,
+    rejected: &Rejected,
+) -> String {
+    let problems: Vec<_> = rejected.reasons.iter().map(|r| format!("- {r}")).collect();
+    template.fill(&[
+        ("prompt", prompt),
+        ("answer", answer),
+        ("problems", &problems.join("\n")),
+    ])
+}

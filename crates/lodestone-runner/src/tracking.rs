@@ -157,6 +157,7 @@ mod tests {
             subtype: "success".into(),
             is_error: false,
             result: None,
+            structured_output: None,
             errors: vec![],
             num_turns: Some(1),
             session_id: None,

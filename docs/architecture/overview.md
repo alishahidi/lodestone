@@ -10,7 +10,9 @@ lodestone-domain        pure types, state machines, plan checks (no IO, no async
 lodestone-store         SQLite (sqlx), migrations, repositories, event log
    ↑
 lodestone-git  lodestone-runner  lodestone-context  lodestone-budget
-lodestone-guard  lodestone-skills  lodestone-planner  lodestone-mcp
+lodestone-guard  lodestone-skills  lodestone-mcp
+   ↑
+lodestone-planner       planning runs: prompts, checked answers
    ↑
 lodestone-orchestrator  scheduler, task loop, verifier, retries
    ↑

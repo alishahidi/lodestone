@@ -159,3 +159,17 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
 - The size answer has an estimate for each size, as the design shows, and a bigger size never costs less.
 - A scope that covers the whole project (`**`) is refused: it would switch off the scope check. Paths are relative, use
   `/` and never go up. Whether a glob is well formed is checked in phase 6, with the matcher that uses it.
+
+## D23. Planning runs (phase 5-3)
+- `lodestone_planner::run::Planner` sizes a request, asks questions or writes the roadmap. Each is a plan-mode run, so
+  it cannot change files. The planner uses the runner and the store, so it now sits above them.
+- **Asked again once, in a new run.** Only a wrong answer is asked again. The second prompt holds the first one, the
+  wrong answer and every problem, so no session has to be kept on disk. A run that fails, reaches a limit or is
+  cancelled is not repeated: the same would most likely happen again, and it costs tokens.
+- **Every try is a row in `runs`,** with its usage, session and raw log in `runs/` of the data folder. A run whose
+  answer was refused is stored as `failed` with the reasons, although Claude Code reported success.
+- **Prompts** are in `prompts/` and built into the app. A user's own version is taken from `.lodestone/prompts/` in the
+  project first, then from `prompts/` in the data folder. One with a missing or unknown placeholder is refused before
+  any run starts. It can change what is asked, never the form of the answer or its checks.
+- A value is put into a prompt as it is: braces in a request are never read as a placeholder.
+- Turn limits are fixed: 20 to size, 40 for questions, 60 for a roadmap.

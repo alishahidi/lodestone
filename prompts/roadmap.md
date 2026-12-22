@@ -1,0 +1,18 @@
+Plan this request for the project in the current folder. Do not build it and do not change anything.
+
+<request>
+{{request}}
+</request>
+
+The size of the request is `{{size}}`. A `small` plan has exactly 1 task, a `medium` plan has 3 to 8 tasks, and a
+`large` plan has as many as it needs.
+
+Read the project first: its documentation, its layout, and the code the request touches. Plan with what is there.
+
+- Each task is done by a fresh session that sees only that task. Its description says everything that session needs.
+- A task is one finished change that can be checked on its own. The project still works after every task.
+- Tasks that can run at the same time do not edit the same files. When they must, one depends on the other.
+- The scope names the folders or files the task may edit, tests included. It never covers the whole project.
+- Acceptance criteria describe what can be seen or tested, not how the code looks.
+- Dependencies are ids of tasks in this plan, and never form a circle.
+- A milestone's estimate is the exact sum of its tasks, and the plan's estimate is the exact sum of its milestones.

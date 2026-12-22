@@ -40,6 +40,7 @@ bash scripts/sqlx-prepare.sh                         # after any SQL or migratio
 cd app/ui && PLAYWRIGHT_BROWSERS_PATH=0 pnpm exec playwright install chromium   # once
 cd app/ui && SHOTS=1 pnpm exec playwright test screenshots   # every screen, both themes, two sizes
 cargo run -p lodestone-planner --example check_plan crates/lodestone-planner/examples/plans/broken.json   # check a plan
+cargo run -p lodestone-planner --example planning_run -- size "Add a dark theme" /path/to/project   # real claude, spends tokens
 cargo test -p lodestone-runner --test fixtures_test -- --ignored real_claude_hello   # real claude, spends tokens
 ```
 
@@ -52,5 +53,5 @@ cargo test -p lodestone-runner --test fixtures_test -- --ignored real_claude_hel
 | `app/src-tauri` | The Tauri shell: commands and events |
 | `app/ui` | The React UI; `src/mock` is the browser backend, `e2e` the Playwright tests |
 | `migrations/` | SQLite migrations |
-| `prompts/`, `skills-builtin/` | Prompt templates and built-in skills |
+| `prompts/`, `skills-builtin/` | Prompt templates ([how to use your own](../../prompts/README.md)) and built-in skills |
 | `docs/` | Product, architecture, route, development and design |

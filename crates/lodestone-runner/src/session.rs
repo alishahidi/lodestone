@@ -52,6 +52,8 @@ pub struct RunOutcome {
     pub session_id: Option<String>,
     /// Claude's final text.
     pub result_text: Option<String>,
+    /// The answer in the form of the JSON Schema, when the run was given one.
+    pub structured_output: Option<serde_json::Value>,
     /// Final usage (authoritative when a result event arrived).
     pub usage: Usage,
     /// Turns used.
@@ -150,6 +152,7 @@ impl RunHandle {
             exit_status: RunExitStatus::Failed,
             session_id: None,
             result_text: None,
+            structured_output: None,
             usage: Usage::default(),
             num_turns: None,
             error: Some("The run ended without reporting an outcome.".into()),
@@ -397,6 +400,7 @@ fn build_outcome(
 ) -> RunOutcome {
     let usage = st.tracker.total();
     let result_text = st.result.as_ref().and_then(|r| r.result.clone());
+    let structured_output = st.result.as_ref().and_then(|r| r.structured_output.clone());
     let num_turns = st.result.as_ref().and_then(|r| r.num_turns);
     let (exit_status, error) = match (cancelled, &st.result) {
         (Some(reason), _) => (reason.exit_status(), Some(cancel_message(reason))),
@@ -432,6 +436,7 @@ fn build_outcome(
         exit_status,
         session_id: st.session_id,
         result_text,
+        structured_output,
         usage,
         num_turns,
         error,

@@ -1,0 +1,188 @@
+//! Prompt templates: the built-in ones from `prompts/`, and the user's own versions of them.
+
+use std::io::ErrorKind;
+use std::path::PathBuf;
+
+/// What a planning run can be asked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Template {
+    /// How big a request is.
+    Size,
+    /// What must be known before planning.
+    Questions,
+    /// Milestones and tasks.
+    Roadmap,
+    /// The same again, after an answer that could not be used.
+    Correct,
+}
+
+impl Template {
+    /// Every template.
+    pub const ALL: [Self; 4] = [Self::Size, Self::Questions, Self::Roadmap, Self::Correct];
+
+    /// Its file name, also for the user's own version.
+    pub fn file_name(self) -> &'static str {
+        match self {
+            Self::Size => "size.md",
+            Self::Questions => "questions.md",
+            Self::Roadmap => "roadmap.md",
+            Self::Correct => "correct.md",
+        }
+    }
+
+    /// The names it must contain in double braces.
+    pub fn placeholders(self) -> &'static [&'static str] {
+        match self {
+            Self::Size | Self::Questions => &["request"],
+            Self::Roadmap => &["request", "size"],
+            Self::Correct => &["prompt", "answer", "problems"],
+        }
+    }
+
+    fn built_in(self) -> &'static str {
+        match self {
+            Self::Size => include_str!("../../../prompts/size.md"),
+            Self::Questions => include_str!("../../../prompts/questions.md"),
+            Self::Roadmap => include_str!("../../../prompts/roadmap.md"),
+            Self::Correct => include_str!("../../../prompts/correct.md"),
+        }
+    }
+}
+
+/// A user's template that cannot be used.
+#[derive(Debug, thiserror::Error)]
+pub enum TemplateError {
+    /// The file is there but cannot be read.
+    #[error("The prompt {} cannot be read: {source}", .path.display())]
+    Unreadable {
+        /// The file.
+        path: PathBuf,
+        /// Underlying error.
+        source: std::io::Error,
+    },
+    /// A placeholder is not in the text, so the run would not know its task.
+    #[error("The prompt {} does not contain {{{{{name}}}}}.", .path.display())]
+    Missing {
+        /// The file.
+        path: PathBuf,
+        /// The placeholder.
+        name: &'static str,
+    },
+    /// A placeholder that nothing fills in, most often a misspelled one.
+    #[error("The prompt {} contains {{{{{name}}}}}, which Lodestone does not know.", .path.display())]
+    Unknown {
+        /// The file.
+        path: PathBuf,
+        /// The placeholder.
+        name: String,
+    },
+}
+
+/// Finds templates: a user's own version first, then the built-in one.
+#[derive(Debug, Clone)]
+pub struct Templates {
+    folders: Vec<PathBuf>,
+}
+
+impl Templates {
+    /// Looks for the user's versions in `folders`; the first one found wins.
+    pub fn new(folders: impl IntoIterator<Item = PathBuf>) -> Self {
+        Self {
+            folders: folders.into_iter().collect(),
+        }
+    }
+
+    /// Reads a template and checks its placeholders.
+    pub fn load(&self, template: Template) -> Result<LoadedTemplate, TemplateError> {
+        for folder in &self.folders {
+            let path = folder.join(template.file_name());
+            match std::fs::read_to_string(&path) {
+                Ok(text) => return checked(template, path, text),
+                Err(e) if e.kind() == ErrorKind::NotFound => {}
+                Err(source) => return Err(TemplateError::Unreadable { path, source }),
+            }
+        }
+        Ok(LoadedTemplate {
+            text: template.built_in().to_owned(),
+        })
+    }
+}
+
+fn checked(
+    template: Template,
+    path: PathBuf,
+    text: String,
+) -> Result<LoadedTemplate, TemplateError> {
+    let known = template.placeholders();
+    let used: Vec<&str> = parts(&text)
+        .filter_map(|part| match part {
+            Part::Placeholder(name) => Some(name),
+            Part::Text(_) => None,
+        })
+        .collect();
+    if let Some(name) = used.iter().find(|name| !known.contains(name)) {
+        let name = (*name).to_owned();
+        return Err(TemplateError::Unknown { path, name });
+    }
+    if let Some(name) = known.iter().find(|name| !used.contains(name)) {
+        return Err(TemplateError::Missing { path, name });
+    }
+    Ok(LoadedTemplate { text })
+}
+
+/// A template that is ready to be filled in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoadedTemplate {
+    text: String,
+}
+
+impl LoadedTemplate {
+    /// Puts the values in. Braces inside a value stay as they are, so a request can never pull in
+    /// another value. A placeholder without a value stays visible.
+    pub fn fill(&self, values: &[(&str, &str)]) -> String {
+        parts(&self.text)
+            .map(|part| match part {
+                Part::Text(text) => text.to_owned(),
+                Part::Placeholder(name) => values
+                    .iter()
+                    .find(|(n, _)| *n == name)
+                    .map_or_else(|| format!("{{{{{name}}}}}"), |(_, v)| (*v).to_owned()),
+            })
+            .collect()
+    }
+}
+
+enum Part<'a> {
+    Text(&'a str),
+    /// A name of small letters in double braces.
+    Placeholder(&'a str),
+}
+
+/// Splits a template. Braces around anything but a name are ordinary text.
+fn parts(text: &str) -> impl Iterator<Item = Part<'_>> {
+    let mut rest = text;
+    std::iter::from_fn(move || {
+        if rest.is_empty() {
+            return None;
+        }
+        if let Some((name, after)) = placeholder(rest) {
+            rest = after;
+            return Some(Part::Placeholder(name));
+        }
+        let end = rest
+            .match_indices("{{")
+            .map(|(at, _)| at)
+            .find(|at| *at > 0 && placeholder(&rest[*at..]).is_some())
+            .unwrap_or(rest.len());
+        let (plain, after) = rest.split_at(end);
+        rest = after;
+        Some(Part::Text(plain))
+    })
+}
+
+/// The placeholder that `text` starts with, and what follows it.
+fn placeholder(text: &str) -> Option<(&str, &str)> {
+    let (name, after) = text.strip_prefix("{{")?.split_once("}}")?;
+    let is_name = !name.is_empty() && name.chars().all(|c| c.is_ascii_lowercase() || c == '_');
+    is_name.then_some((name, after))
+}
