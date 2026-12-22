@@ -70,7 +70,6 @@ const task = (n: number, change: Partial<Task> = {}): Task => ({
   acceptance_criteria: [],
   depends_on: n > 1 ? [`t${n - 1}`] : [],
   token_estimate: 0,
-  token_budget: 0,
   status: "todo",
   attempts: 0,
   order: n,

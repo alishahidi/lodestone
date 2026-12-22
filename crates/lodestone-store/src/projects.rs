@@ -6,6 +6,7 @@ use sqlx::SqliteConnection;
 
 use crate::events::{event_kinds, insert_event, NewEvent};
 use crate::rows::{from_json, parse, to_json};
+use crate::spent::keep_usage;
 use crate::{new_id, now_ms, valid_name, Store, StoreError, StoreResult};
 
 /// Input for a new project.
@@ -337,13 +338,12 @@ impl Store {
     pub async fn delete_project(&self, id: &str) -> StoreResult<()> {
         let mut tx = self.begin_write().await?;
         sqlx::query!(
-            "DELETE FROM budgets WHERE (scope = 'project' AND scope_id = ?)
-                OR (scope = 'task' AND scope_id IN (SELECT id FROM tasks WHERE project_id = ?))",
-            id,
+            "DELETE FROM budgets WHERE scope IN ('project', 'task') AND scope_id = ?",
             id
         )
         .execute(&mut *tx)
         .await?;
+        keep_usage(&mut tx, None, Some(id)).await?;
         let name = sqlx::query_scalar!("DELETE FROM projects WHERE id = ? RETURNING name", id)
             .fetch_optional(&mut *tx)
             .await?
@@ -411,6 +411,7 @@ impl Store {
 pub(crate) mod tests {
     use super::*;
     use crate::test_util::temp_store;
+    use lodestone_domain::BudgetScope;
 
     /// Creates a workspace + project for tests.
     pub(crate) async fn seed_project(store: &Store) -> Project {
@@ -592,9 +593,10 @@ pub(crate) mod tests {
     async fn delete_removes_budgets_and_leaves_a_trace() {
         let (store, _dir) = temp_store().await;
         let p = seed_project(&store).await;
-        let budget =
-            crate::budgets::tests::budget(lodestone_domain::BudgetScope::Project, Some(&p.id), 5);
-        store.upsert_budget(&budget).await.unwrap();
+        for scope in [BudgetScope::Project, BudgetScope::Task] {
+            let set = store.set_limit(scope, Some(&p.id), Some(5));
+            set.await.unwrap();
+        }
         store.delete_project(&p.id).await.unwrap();
         assert_eq!(store.list_budgets().await.unwrap(), []);
         let last = &store.list_recent_events(1).await.unwrap()[0];

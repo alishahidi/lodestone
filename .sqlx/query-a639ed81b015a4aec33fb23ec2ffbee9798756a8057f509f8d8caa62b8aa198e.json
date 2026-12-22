@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO deleted_usage\n            (at, workspace_id, model, tokens, cache_read_tokens, cache_read_counted, cost_usd)\n         SELECT at, workspace_id, model, uncached_tokens + cache_read_counted, cache_read_tokens,\n            cache_read_counted, cost_usd\n         FROM run_usage WHERE workspace_id = ? OR project_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "a639ed81b015a4aec33fb23ec2ffbee9798756a8057f509f8d8caa62b8aa198e"
+}

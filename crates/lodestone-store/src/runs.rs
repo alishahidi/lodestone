@@ -344,57 +344,6 @@ impl Store {
         .await?;
         Ok(row.into())
     }
-
-    /// Total usage of a task (all its runs).
-    pub async fn usage_for_task(&self, task_id: &str) -> StoreResult<Usage> {
-        let row = sqlx::query_as!(
-            UsageRow,
-            r#"SELECT COALESCE(SUM(input_tokens), 0) AS "input_tokens!: i64",
-                COALESCE(SUM(output_tokens), 0) AS "output_tokens!: i64",
-                COALESCE(SUM(cache_read_tokens), 0) AS "cache_read_tokens!: i64",
-                COALESCE(SUM(cache_write_tokens), 0) AS "cache_write_tokens!: i64",
-                COALESCE(SUM(cost_usd), 0.0) AS "cost_usd!: f64"
-               FROM runs WHERE task_id = ?"#,
-            task_id
-        )
-        .fetch_one(&self.pool)
-        .await?;
-        Ok(row.into())
-    }
-
-    /// Total usage of every project in a workspace.
-    pub async fn usage_for_workspace(&self, workspace_id: &str) -> StoreResult<Usage> {
-        let row = sqlx::query_as!(
-            UsageRow,
-            r#"SELECT COALESCE(SUM(r.input_tokens), 0) AS "input_tokens!: i64",
-                COALESCE(SUM(r.output_tokens), 0) AS "output_tokens!: i64",
-                COALESCE(SUM(r.cache_read_tokens), 0) AS "cache_read_tokens!: i64",
-                COALESCE(SUM(r.cache_write_tokens), 0) AS "cache_write_tokens!: i64",
-                COALESCE(SUM(r.cost_usd), 0.0) AS "cost_usd!: f64"
-               FROM runs r JOIN projects p ON p.id = r.project_id WHERE p.workspace_id = ?"#,
-            workspace_id
-        )
-        .fetch_one(&self.pool)
-        .await?;
-        Ok(row.into())
-    }
-
-    /// Total usage of runs started at or after `since_ms` (daily budget).
-    pub async fn usage_since(&self, since_ms: i64) -> StoreResult<Usage> {
-        let row = sqlx::query_as!(
-            UsageRow,
-            r#"SELECT COALESCE(SUM(input_tokens), 0) AS "input_tokens!: i64",
-                COALESCE(SUM(output_tokens), 0) AS "output_tokens!: i64",
-                COALESCE(SUM(cache_read_tokens), 0) AS "cache_read_tokens!: i64",
-                COALESCE(SUM(cache_write_tokens), 0) AS "cache_write_tokens!: i64",
-                COALESCE(SUM(cost_usd), 0.0) AS "cost_usd!: f64"
-               FROM runs WHERE started_at >= ?"#,
-            since_ms
-        )
-        .fetch_one(&self.pool)
-        .await?;
-        Ok(row.into())
-    }
 }
 
 #[cfg(test)]
@@ -448,16 +397,6 @@ mod tests {
         assert!(done.ended_at.is_some());
 
         assert_eq!(store.usage_for_project(&p.id).await.unwrap(), usage);
-        assert_eq!(
-            store.usage_for_workspace(&p.workspace_id).await.unwrap(),
-            usage
-        );
-        assert_eq!(store.usage_since(0).await.unwrap(), usage);
-        assert_eq!(store.usage_since(i64::MAX).await.unwrap(), Usage::default());
-        assert_eq!(
-            store.usage_for_task("none").await.unwrap(),
-            Usage::default()
-        );
         assert_eq!(store.list_runs(&p.id, 10).await.unwrap().len(), 1);
 
         // A finished run stays as it ended.

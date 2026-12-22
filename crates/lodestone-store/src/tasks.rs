@@ -40,8 +40,6 @@ pub struct NewTask {
     pub model: Option<String>,
     /// Token estimate.
     pub token_estimate: i64,
-    /// Token budget (0 = use the estimate).
-    pub token_budget: i64,
     /// Order within the milestone.
     pub order: i64,
 }
@@ -71,8 +69,6 @@ pub struct TaskPatch {
     pub model: Option<Option<String>>,
     /// New estimate.
     pub token_estimate: Option<i64>,
-    /// New budget.
-    pub token_budget: Option<i64>,
     /// New order.
     pub order: Option<i64>,
 }
@@ -91,7 +87,6 @@ struct TaskRow {
     acceptance_criteria: String,
     model: Option<String>,
     token_estimate: i64,
-    token_budget: i64,
     status: String,
     attempts: i64,
     summary: Option<String>,
@@ -120,7 +115,6 @@ impl TaskRow {
             depends_on,
             model: self.model,
             token_estimate: self.token_estimate,
-            token_budget: self.token_budget,
             status: parse(&self.status)?,
             attempts: self.attempts,
             summary: self.summary,
@@ -183,9 +177,9 @@ pub(crate) async fn insert_task(conn: &mut SqliteConnection, t: &NewTask) -> Sto
     let number = take_task_number(conn, &t.project_id).await?;
     sqlx::query!(
         r#"INSERT INTO tasks (id, project_id, number, milestone_id, title, description, tags, size, scope_paths,
-            context_files, acceptance_criteria, model, token_estimate, token_budget, status, attempts,
+            context_files, acceptance_criteria, model, token_estimate, status, attempts,
             "order", created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)"#,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)"#,
         id,
         t.project_id,
         number,
@@ -199,7 +193,6 @@ pub(crate) async fn insert_task(conn: &mut SqliteConnection, t: &NewTask) -> Sto
         ac,
         t.model,
         t.token_estimate,
-        t.token_budget,
         status,
         t.order,
         now,
@@ -244,7 +237,7 @@ impl Store {
             TaskRow,
             r#"SELECT t.id, k.task_key AS "key!: String", t.project_id, t.milestone_id, t.title,
                 t.description, t.tags, t.size, t.scope_paths, t.context_files,
-                t.acceptance_criteria, t.model, t.token_estimate, t.token_budget, t.status,
+                t.acceptance_criteria, t.model, t.token_estimate, t.status,
                 t.attempts, t.summary, t."order", t.commit_sha, t.status_reason, t.feedback,
                 t.created_at, t.updated_at
                FROM tasks t JOIN task_keys k ON k.task_id = t.id WHERE t.id = ?"#,
@@ -269,7 +262,7 @@ impl Store {
             r#"SELECT t.id, k.task_key AS "key!: String", t.project_id, t.milestone_id, t.title,
                 t.description, t.tags, t.size,
                 t.scope_paths, t.context_files, t.acceptance_criteria, t.model, t.token_estimate,
-                t.token_budget, t.status, t.attempts, t.summary, t."order", t.commit_sha,
+                t.status, t.attempts, t.summary, t."order", t.commit_sha,
                 t.status_reason, t.feedback, t.created_at, t.updated_at
                FROM tasks t JOIN task_keys k ON k.task_id = t.id
                LEFT JOIN milestones m ON m.id = t.milestone_id
@@ -337,7 +330,6 @@ impl Store {
         )?;
         let model = patch.model.clone().unwrap_or(current.model);
         let estimate = patch.token_estimate.unwrap_or(current.token_estimate);
-        let budget = patch.token_budget.unwrap_or(current.token_budget);
         let order = patch.order.unwrap_or(current.order);
         let now = now_ms();
 
@@ -345,7 +337,7 @@ impl Store {
         sqlx::query!(
             r#"UPDATE tasks SET title = ?, description = ?, milestone_id = ?, tags = ?, size = ?,
                 scope_paths = ?, context_files = ?, acceptance_criteria = ?, model = ?,
-                token_estimate = ?, token_budget = ?, "order" = ?, updated_at = ?
+                token_estimate = ?, "order" = ?, updated_at = ?
                WHERE id = ?"#,
             title,
             description,
@@ -357,7 +349,6 @@ impl Store {
             ac,
             model,
             estimate,
-            budget,
             order,
             now,
             id
@@ -537,20 +528,12 @@ impl Store {
 
     /// Deletes a task. Tasks that depend on it lose that dependency.
     pub async fn delete_task(&self, id: &str) -> StoreResult<()> {
-        let mut tx = self.begin_write().await?;
-        sqlx::query!(
-            "DELETE FROM budgets WHERE scope = 'task' AND scope_id = ?",
-            id
-        )
-        .execute(&mut *tx)
-        .await?;
         let done = sqlx::query!("DELETE FROM tasks WHERE id = ?", id)
-            .execute(&mut *tx)
+            .execute(&self.pool)
             .await?;
         if done.rows_affected() == 0 {
             return Err(StoreError::not_found("task", id));
         }
-        tx.commit().await?;
         Ok(())
     }
 }

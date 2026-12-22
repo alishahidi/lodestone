@@ -186,7 +186,6 @@ pub(crate) mod tests {
             depends_on: deps.iter().map(|d| (*d).to_owned()).collect(),
             model: None,
             token_estimate: 1000,
-            token_budget: 0,
             status,
             attempts: 0,
             summary: None,

@@ -1012,8 +1012,6 @@ export type Task = {
 	model?: string | null,
 	/**  Planner's token estimate. */
 	token_estimate: number,
-	/**  Token budget for the task (0 means "use the estimate"). */
-	token_budget: number,
 	/**  Status. */
 	status: TaskStatus,
 	/**  Execute attempts so far. */

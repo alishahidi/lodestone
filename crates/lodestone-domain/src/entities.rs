@@ -145,8 +145,6 @@ pub struct Task {
     pub model: Option<String>,
     /// Planner's token estimate.
     pub token_estimate: i64,
-    /// Token budget for the task (0 means "use the estimate").
-    pub token_budget: i64,
     /// Status.
     pub status: TaskStatus,
     /// Execute attempts so far.
@@ -237,7 +235,7 @@ pub struct Run {
     pub updated_at: Timestamp,
 }
 
-/// A token (and optionally USD) limit at one scope.
+/// A token limit at one scope.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Budget {
@@ -245,18 +243,10 @@ pub struct Budget {
     pub id: Id,
     /// Level the budget applies at.
     pub scope: BudgetScope,
-    /// Workspace, project or task id; `None` for daily.
+    /// Workspace or project id; `None` for daily.
     pub scope_id: Option<Id>,
     /// Token limit.
     pub limit_tokens: i64,
-    /// Optional USD limit.
-    pub limit_usd: Option<f64>,
-    /// Warn and downgrade from this percentage.
-    pub warn_pct: u8,
-    /// Pause after the current run from this percentage.
-    pub pause_pct: u8,
-    /// Cancel the current run at this percentage.
-    pub stop_pct: u8,
     /// Creation time.
     pub created_at: Timestamp,
     /// Last update time.

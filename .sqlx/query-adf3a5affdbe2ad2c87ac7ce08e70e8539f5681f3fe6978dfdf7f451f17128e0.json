@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT task_id AS \"task_id!: String\", SUM(tokens) AS \"tokens!: i64\"\n               FROM spent WHERE project_id = ? AND task_id IS NOT NULL\n               GROUP BY task_id ORDER BY 2 DESC, 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "task_id!: String",
+        "ordinal": 0,
+        "type_info": "Null"
+      },
+      {
+        "name": "tokens!: i64",
+        "ordinal": 1,
+        "type_info": "Null"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "adf3a5affdbe2ad2c87ac7ce08e70e8539f5681f3fe6978dfdf7f451f17128e0"
+}

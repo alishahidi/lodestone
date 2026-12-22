@@ -11,7 +11,46 @@ use crate::enums::{PermissionMode, RunKind, TaskSize};
 
 /// Model aliases in order from cheapest to strongest. The downgrade policy
 /// walks this list towards the start.
-pub const MODEL_LADDER: &[&str] = &["haiku", "sonnet", "opus"];
+pub const MODEL_LADDER: &[&str] = &["haiku", "sonnet", "opus", "fable"];
+
+/// What happens near a limit, the same for every budget. Percentages of the limit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(default)]
+pub struct BudgetRules {
+    /// From here on the user is warned, and new runs use a cheaper model.
+    pub warn_pct: u8,
+    /// From here on nothing new starts.
+    pub pause_pct: u8,
+    /// Here the runs that go on are stopped.
+    pub stop_pct: u8,
+    /// Whether new runs use a cheaper model after the warning.
+    pub step_down: bool,
+}
+
+impl Default for BudgetRules {
+    fn default() -> Self {
+        Self {
+            warn_pct: 70,
+            pause_pct: 90,
+            stop_pct: 100,
+            step_down: true,
+        }
+    }
+}
+
+impl BudgetRules {
+    /// Checks the percentages before they are saved. Returns a readable reason if they make no sense.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.warn_pct == 0 || self.stop_pct > 100 {
+            return Err("Use percentages from 1 to 100.".into());
+        }
+        if self.warn_pct > self.pause_pct || self.pause_pct > self.stop_pct {
+            return Err("Warn comes first, then pause, then stop.".into());
+        }
+        Ok(())
+    }
+}
 
 /// Commands the verifier runs. `None` means that Lodestone finds the command, an empty text that
 /// there is nothing to run.
@@ -235,6 +274,26 @@ mod tests {
             change(&mut s);
             let reason = s.validate().unwrap_err();
             assert!(reason.contains(expected), "{reason}");
+        }
+    }
+
+    #[test]
+    fn thresholds_come_in_order() {
+        let rules = |warn_pct, pause_pct, stop_pct| BudgetRules {
+            warn_pct,
+            pause_pct,
+            stop_pct,
+            step_down: true,
+        };
+        assert_eq!(BudgetRules::default(), rules(70, 90, 100));
+        for good in [rules(70, 90, 100), rules(1, 1, 1), rules(100, 100, 100)] {
+            assert_eq!(good.validate(), Ok(()));
+        }
+        for bad in [rules(0, 90, 100), rules(70, 90, 101)] {
+            assert!(bad.validate().unwrap_err().contains("1 to 100"));
+        }
+        for bad in [rules(91, 90, 100), rules(70, 90, 89)] {
+            assert!(bad.validate().unwrap_err().contains("Warn comes first"));
         }
     }
 

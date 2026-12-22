@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT\n                COALESCE(SUM(CASE WHEN at >= ?1 THEN tokens END), 0) AS \"today!: i64\",\n                COALESCE(SUM(CASE WHEN at >= ?2 AND workspace_id =\n                    (SELECT workspace_id FROM projects WHERE id = ?3) THEN tokens END), 0) AS \"workspace!: i64\",\n                COALESCE(SUM(CASE WHEN at >= ?2 AND project_id = ?3 THEN tokens END), 0) AS \"project!: i64\",\n                COALESCE(SUM(CASE WHEN task_id = ?4 THEN tokens END), 0) AS \"task!: i64\"\n               FROM spent\n               WHERE at >= MIN(?2, COALESCE((SELECT created_at FROM tasks WHERE id = ?4), ?2))",
+  "describe": {
+    "columns": [
+      {
+        "name": "today!: i64",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "workspace!: i64",
+        "ordinal": 1,
+        "type_info": "Integer"
+      },
+      {
+        "name": "project!: i64",
+        "ordinal": 2,
+        "type_info": "Integer"
+      },
+      {
+        "name": "task!: i64",
+        "ordinal": 3,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "5cf3230c75a23f795773474d62d59a58da497ba2f187bc2b2c8f355d6d4934e6"
+}

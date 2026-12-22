@@ -425,3 +425,19 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
 - **A file that may hold secrets is not named either** when the plan tells the session to read it first.
 - **Secrets that a program prints** are hidden before its output is kept or sent: passwords in addresses, private keys, keys
   of well-known services, and `..._PASSWORD=...`. A password in an ordinary sentence cannot be told from other words.
+
+## D42. What budgets count (phase 8-1)
+- **Four limits, in tokens:** a day (everything on this computer, because all workspaces share one Claude account), a
+  workspace and a project for a calendar month, and each task of a project. None is set at the start. The one that is used
+  the most decides. A limit in dollars was in the first schema and is gone: nothing showed or used it, and with a
+  subscription the cost is only a comparison.
+- **One set of thresholds for all limits** (70, 90, 100 %), an app setting. Different ones for each limit would be hard to
+  keep in mind. `tasks.token_budget` is gone too: a task's limit belongs to its project.
+- **Percentages are whole and rounded down,** so what the screen shows and what happens can never differ: 89.9 % is shown
+  as 89 % and does not pause.
+- **Cache reads count with the project's weight** (D9). The view `spent` is the one place in SQL that does this.
+- **A run counts for the day it started,** by the user's clock. One that goes on after midnight still counts for the day
+  before. That is one session at most.
+- **What a deleted project used stays** in `deleted_usage`, without its name: the tokens are spent all the same, and a limit
+  must not grow by deleting.
+- The small test run on the Debug screen is not counted: it belongs to no project.

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO budgets (id, scope, scope_id, limit_tokens, created_at, updated_at)\n             VALUES (?, ?, ?, ?, ?, ?)\n             ON CONFLICT (scope, COALESCE(scope_id, '')) DO UPDATE SET\n                limit_tokens = excluded.limit_tokens, updated_at = excluded.updated_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "596c7a53212b3b8d777cd23d8d3ae3fb81d81eff363456685b0c73134e774ac0"
+}

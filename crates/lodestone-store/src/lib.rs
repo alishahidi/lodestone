@@ -19,6 +19,7 @@ mod rows;
 mod runs;
 mod settings;
 mod skills;
+mod spent;
 mod tasks;
 mod workspaces;
 
@@ -37,6 +38,7 @@ pub use milestones::{NewMilestone, TASKS_BRANCH};
 pub use projects::{NewProject, ProjectStats};
 pub use runs::NewRun;
 pub use skills::NewSkill;
+pub use spent::{SpentRun, Used};
 pub use tasks::{NewTask, TaskPatch};
 
 /// Database file name inside the app data directory.

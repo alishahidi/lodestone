@@ -197,13 +197,13 @@ string_enum! {
 string_enum! {
     /// Level a budget applies at.
     pub enum BudgetScope {
-        /// All usage on a calendar day.
+        /// Everything on this computer in one calendar day.
         Daily => "daily",
-        /// All projects in a workspace.
+        /// All projects in a workspace, in one calendar month.
         Workspace => "workspace",
-        /// One project.
+        /// One project, in one calendar month.
         Project => "project",
-        /// One task.
+        /// Each task of a project, however long it takes.
         Task => "task",
     }
 }

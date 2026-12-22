@@ -169,12 +169,6 @@ impl Store {
     /// Deletes every milestone and task of a project (re-planning).
     pub async fn clear_plan(&self, project_id: &str) -> StoreResult<()> {
         let mut tx = self.begin_write().await?;
-        sqlx::query!(
-            "DELETE FROM budgets WHERE scope = 'task' AND scope_id IN (SELECT id FROM tasks WHERE project_id = ?)",
-            project_id
-        )
-        .execute(&mut *tx)
-        .await?;
         sqlx::query!("DELETE FROM tasks WHERE project_id = ?", project_id)
             .execute(&mut *tx)
             .await?;

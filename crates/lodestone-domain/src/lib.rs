@@ -19,5 +19,5 @@ pub mod verify;
 
 pub use entities::*;
 pub use enums::*;
-pub use settings::{ProjectSettings, VerifyCommands, MODEL_LADDER};
+pub use settings::{BudgetRules, ProjectSettings, VerifyCommands, MODEL_LADDER};
 pub use state::TransitionError;

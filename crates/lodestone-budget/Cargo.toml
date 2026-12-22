@@ -7,6 +7,20 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+chrono.workspace = true
+lodestone-domain.workspace = true
+lodestone-store.workspace = true
+serde.workspace = true
+specta = { workspace = true, optional = true }
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+tokio.workspace = true
+
+[features]
+## Derives `specta::Type` for TypeScript bindings.
+specta = ["dep:specta", "lodestone-domain/specta"]
 
 [lints]
 workspace = true

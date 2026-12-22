@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id, scope, scope_id, limit_tokens, limit_usd, warn_pct, pause_pct, stop_pct, created_at, updated_at\n             FROM budgets ORDER BY scope, scope_id",
+  "query": "SELECT id, scope, scope_id, limit_tokens, created_at, updated_at\n             FROM budgets ORDER BY scope, scope_id",
   "describe": {
     "columns": [
       {
@@ -24,33 +24,13 @@
         "type_info": "Integer"
       },
       {
-        "name": "limit_usd",
-        "ordinal": 4,
-        "type_info": "Float"
-      },
-      {
-        "name": "warn_pct",
-        "ordinal": 5,
-        "type_info": "Integer"
-      },
-      {
-        "name": "pause_pct",
-        "ordinal": 6,
-        "type_info": "Integer"
-      },
-      {
-        "name": "stop_pct",
-        "ordinal": 7,
-        "type_info": "Integer"
-      },
-      {
         "name": "created_at",
-        "ordinal": 8,
+        "ordinal": 4,
         "type_info": "Integer"
       },
       {
         "name": "updated_at",
-        "ordinal": 9,
+        "ordinal": 5,
         "type_info": "Integer"
       }
     ],
@@ -62,13 +42,9 @@
       false,
       true,
       false,
-      true,
-      false,
-      false,
-      false,
       false,
       false
     ]
   },
-  "hash": "7776d7d579761a4d1056fe53d1f4e742ab87a13c3e85f16ccdf504cc6fa39054"
+  "hash": "0eeda5f5eef0c126c68ea87d59564fd10c6afd7213f2f2df28f9138983db2229"
 }

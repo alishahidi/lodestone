@@ -1,25 +1,23 @@
-//! Budget repository. One budget per scope (and scope id).
+//! Budget repository. At most one limit per scope (and scope id).
 
-use lodestone_domain::{Budget, BudgetScope};
+use lodestone_domain::{Budget, BudgetRules, BudgetScope};
 
 use crate::rows::parse;
 use crate::{new_id, now_ms, Store, StoreError, StoreResult};
+
+/// The app setting that holds the [`BudgetRules`].
+const RULES_KEY: &str = "budget_rules";
+
+/// The highest limit. Far more than anyone uses, and exact in the user interface.
+const MAX_LIMIT: i64 = 1_000_000_000_000;
 
 struct BudgetRow {
     id: String,
     scope: String,
     scope_id: Option<String>,
     limit_tokens: i64,
-    limit_usd: Option<f64>,
-    warn_pct: i64,
-    pause_pct: i64,
-    stop_pct: i64,
     created_at: i64,
     updated_at: i64,
-}
-
-fn pct(v: i64) -> u8 {
-    u8::try_from(v.clamp(0, 255)).unwrap_or(u8::MAX)
 }
 
 impl TryFrom<BudgetRow> for Budget {
@@ -31,97 +29,72 @@ impl TryFrom<BudgetRow> for Budget {
             scope: parse(&r.scope)?,
             scope_id: r.scope_id,
             limit_tokens: r.limit_tokens,
-            limit_usd: r.limit_usd,
-            warn_pct: pct(r.warn_pct),
-            pause_pct: pct(r.pause_pct),
-            stop_pct: pct(r.stop_pct),
             created_at: r.created_at,
             updated_at: r.updated_at,
         })
     }
 }
 
-/// Checks budget fields before saving.
-fn validate(b: &Budget) -> StoreResult<()> {
-    if b.limit_tokens <= 0 {
-        return Err(StoreError::Invalid(
-            "A budget limit must be above zero.".into(),
-        ));
-    }
-    if !(b.warn_pct <= b.pause_pct && b.pause_pct <= b.stop_pct) {
-        return Err(StoreError::Invalid(
-            "Thresholds must satisfy warn ≤ pause ≤ stop.".into(),
-        ));
-    }
-    if (b.scope == BudgetScope::Daily) != b.scope_id.is_none() {
-        return Err(StoreError::Invalid(
-            "Daily budgets have no scope id; every other scope needs one.".into(),
-        ));
-    }
-    Ok(())
-}
-
 impl Store {
-    /// Creates or replaces the budget for `budget.scope` / `budget.scope_id`.
-    /// `id`, `created_at` and `updated_at` of the input are ignored.
-    pub async fn upsert_budget(&self, budget: &Budget) -> StoreResult<Budget> {
-        validate(budget)?;
-        let now = now_ms();
-        let id = new_id();
-        let scope = budget.scope.as_str();
-        let warn = i64::from(budget.warn_pct);
-        let pause = i64::from(budget.pause_pct);
-        let stop = i64::from(budget.stop_pct);
+    /// Sets a limit in tokens, or takes it away with `None`. `scope_id` is the workspace, or the
+    /// project, also for the limit of each of its tasks. The daily limit has none.
+    pub async fn set_limit(
+        &self,
+        scope: BudgetScope,
+        scope_id: Option<&str>,
+        tokens: Option<i64>,
+    ) -> StoreResult<()> {
+        // The place must exist: nothing would ever delete a limit for one that does not.
+        match (scope, scope_id) {
+            (BudgetScope::Daily, None) => {}
+            (BudgetScope::Workspace, Some(id)) => drop(self.get_workspace(id).await?),
+            (BudgetScope::Project | BudgetScope::Task, Some(id)) => {
+                drop(self.get_project(id).await?);
+            }
+            _ => {
+                let why = "The daily limit has no scope id; every other limit needs one.";
+                return Err(StoreError::Invalid(why.into()));
+            }
+        }
+        let name = scope.as_str();
+        let Some(tokens) = tokens else {
+            let key = scope_id.unwrap_or_default();
+            sqlx::query!(
+                "DELETE FROM budgets WHERE scope = ? AND COALESCE(scope_id, '') = ?",
+                name,
+                key
+            )
+            .execute(&self.pool)
+            .await?;
+            return Ok(());
+        };
+        if !(1..=MAX_LIMIT).contains(&tokens) {
+            let why = "A limit must be above zero, and at most a million million tokens.";
+            return Err(StoreError::Invalid(why.into()));
+        }
+        let (id, now) = (new_id(), now_ms());
         sqlx::query!(
-            "INSERT INTO budgets (id, scope, scope_id, limit_tokens, limit_usd, warn_pct, pause_pct, stop_pct, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            "INSERT INTO budgets (id, scope, scope_id, limit_tokens, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?)
              ON CONFLICT (scope, COALESCE(scope_id, '')) DO UPDATE SET
-                limit_tokens = excluded.limit_tokens, limit_usd = excluded.limit_usd,
-                warn_pct = excluded.warn_pct, pause_pct = excluded.pause_pct,
-                stop_pct = excluded.stop_pct, updated_at = excluded.updated_at",
+                limit_tokens = excluded.limit_tokens, updated_at = excluded.updated_at",
             id,
-            scope,
-            budget.scope_id,
-            budget.limit_tokens,
-            budget.limit_usd,
-            warn,
-            pause,
-            stop,
+            name,
+            scope_id,
+            tokens,
             now,
             now
         )
         .execute(&self.pool)
         .await?;
-        self.get_budget(budget.scope, budget.scope_id.as_deref())
-            .await?
-            .ok_or_else(|| StoreError::not_found("budget", scope))
+        Ok(())
     }
 
-    /// The budget for a scope, if one is set.
-    pub async fn get_budget(
-        &self,
-        scope: BudgetScope,
-        scope_id: Option<&str>,
-    ) -> StoreResult<Option<Budget>> {
-        let scope = scope.as_str();
-        let key = scope_id.unwrap_or("");
-        let row = sqlx::query_as!(
-            BudgetRow,
-            "SELECT id, scope, scope_id, limit_tokens, limit_usd, warn_pct, pause_pct, stop_pct, created_at, updated_at
-             FROM budgets WHERE scope = ? AND COALESCE(scope_id, '') = ?",
-            scope,
-            key
-        )
-        .fetch_optional(&self.pool)
-        .await?;
-        row.map(Budget::try_from).transpose()
-    }
-
-    /// Every budget.
+    /// Every limit that is set.
     pub async fn list_budgets(&self) -> StoreResult<Vec<Budget>> {
         let rows = sqlx::query_as!(
             BudgetRow,
-            "SELECT id, scope, scope_id, limit_tokens, limit_usd, warn_pct, pause_pct, stop_pct, created_at, updated_at
+            "SELECT id, scope, scope_id, limit_tokens, created_at, updated_at
              FROM budgets ORDER BY scope, scope_id"
         )
         .fetch_all(&self.pool)
@@ -129,87 +102,78 @@ impl Store {
         rows.into_iter().map(Budget::try_from).collect()
     }
 
-    /// Removes the budget for a scope.
-    pub async fn delete_budget(
-        &self,
-        scope: BudgetScope,
-        scope_id: Option<&str>,
-    ) -> StoreResult<()> {
-        let scope = scope.as_str();
-        let key = scope_id.unwrap_or("");
-        sqlx::query!(
-            "DELETE FROM budgets WHERE scope = ? AND COALESCE(scope_id, '') = ?",
-            scope,
-            key
-        )
-        .execute(&self.pool)
-        .await?;
-        Ok(())
+    /// What happens near a limit.
+    pub async fn budget_rules(&self) -> StoreResult<BudgetRules> {
+        Ok(self.get_setting(RULES_KEY).await?.unwrap_or_default())
+    }
+
+    /// Changes what happens near a limit.
+    pub async fn set_budget_rules(&self, rules: &BudgetRules) -> StoreResult<()> {
+        rules.validate().map_err(StoreError::Invalid)?;
+        self.set_setting(RULES_KEY, rules).await
     }
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
+    use crate::projects::tests::seed_project;
     use crate::test_util::temp_store;
 
-    pub(crate) fn budget(scope: BudgetScope, scope_id: Option<&str>, limit: i64) -> Budget {
-        Budget {
-            id: String::new(),
-            scope,
-            scope_id: scope_id.map(Into::into),
-            limit_tokens: limit,
-            limit_usd: None,
-            warn_pct: 70,
-            pause_pct: 90,
-            stop_pct: 100,
-            created_at: 0,
-            updated_at: 0,
+    #[tokio::test]
+    async fn a_limit_is_set_changed_and_taken_away() {
+        let (store, _dir) = temp_store().await;
+        let p = seed_project(&store).await;
+        let daily = BudgetScope::Daily;
+        store.set_limit(daily, None, Some(1000)).await.unwrap();
+        store.set_limit(daily, None, Some(2000)).await.unwrap();
+        for scope in [BudgetScope::Project, BudgetScope::Task] {
+            let set = store.set_limit(scope, Some(&p.id), Some(5));
+            set.await.unwrap();
         }
-    }
+        let all = store.list_budgets().await.unwrap();
+        let found: Vec<_> = all.iter().map(|b| (b.scope, b.limit_tokens)).collect();
+        let expected = [
+            (daily, 2000),
+            (BudgetScope::Project, 5),
+            (BudgetScope::Task, 5),
+        ];
+        assert_eq!(found, expected);
 
-    #[tokio::test]
-    async fn upsert_replaces_same_scope() {
-        let (store, _dir) = temp_store().await;
-        let a = store
-            .upsert_budget(&budget(BudgetScope::Daily, None, 1000))
-            .await
-            .unwrap();
-        let b = store
-            .upsert_budget(&budget(BudgetScope::Daily, None, 2000))
-            .await
-            .unwrap();
-        assert_eq!(a.id, b.id);
-        assert_eq!(b.limit_tokens, 2000);
-        store
-            .upsert_budget(&budget(BudgetScope::Project, Some("p1"), 5))
-            .await
-            .unwrap();
+        store.set_limit(daily, None, None).await.unwrap();
         assert_eq!(store.list_budgets().await.unwrap().len(), 2);
-        store.delete_budget(BudgetScope::Daily, None).await.unwrap();
-        assert!(store
-            .get_budget(BudgetScope::Daily, None)
-            .await
-            .unwrap()
-            .is_none());
     }
 
     #[tokio::test]
-    async fn invalid_budgets_rejected() {
+    async fn a_limit_that_makes_no_sense_is_refused() {
         let (store, _dir) = temp_store().await;
-        let mut b = budget(BudgetScope::Project, Some("p"), 10);
-        b.warn_pct = 95;
-        assert!(matches!(
-            store.upsert_budget(&b).await,
-            Err(StoreError::Invalid(_))
-        ));
-        assert!(store
-            .upsert_budget(&budget(BudgetScope::Project, None, 10))
-            .await
-            .is_err());
-        assert!(store
-            .upsert_budget(&budget(BudgetScope::Daily, None, 0))
-            .await
-            .is_err());
+        let (daily, project) = (BudgetScope::Daily, BudgetScope::Project);
+        for tokens in [0, -5, MAX_LIMIT + 1] {
+            let set = store.set_limit(daily, None, Some(tokens)).await;
+            assert!(matches!(set, Err(StoreError::Invalid(_))), "{tokens}");
+        }
+        for (scope, id) in [(daily, Some("p")), (project, None)] {
+            let set = store.set_limit(scope, id, Some(5)).await;
+            assert!(matches!(set, Err(StoreError::Invalid(_))));
+        }
+        let gone = store.set_limit(project, Some("gone"), Some(5)).await;
+        assert!(matches!(gone, Err(StoreError::NotFound { .. })));
+        assert_eq!(store.list_budgets().await.unwrap(), []);
+    }
+
+    #[tokio::test]
+    async fn rules_are_kept_when_they_make_sense() {
+        let (store, _dir) = temp_store().await;
+        assert_eq!(store.budget_rules().await.unwrap(), BudgetRules::default());
+        let mut rules = BudgetRules {
+            warn_pct: 50,
+            step_down: false,
+            ..Default::default()
+        };
+        store.set_budget_rules(&rules).await.unwrap();
+        assert_eq!(store.budget_rules().await.unwrap(), rules);
+        rules.warn_pct = 95;
+        assert!(store.set_budget_rules(&rules).await.is_err());
+        assert_eq!(store.budget_rules().await.unwrap().warn_pct, 50);
     }
 }

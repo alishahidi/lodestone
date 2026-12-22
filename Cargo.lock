@@ -1958,6 +1958,16 @@ dependencies = [
 [[package]]
 name = "lodestone-budget"
 version = "0.1.0"
+dependencies = [
+ "chrono",
+ "lodestone-domain",
+ "lodestone-store",
+ "serde",
+ "specta",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+]
 
 [[package]]
 name = "lodestone-context"

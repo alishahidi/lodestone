@@ -97,7 +97,6 @@ const aTask = (key: string, title: string, status: Task["status"]): Task => ({
   acceptance_criteria: [],
   depends_on: [],
   token_estimate: 250_000,
-  token_budget: 0,
   status,
   attempts: 0,
   order: 0,

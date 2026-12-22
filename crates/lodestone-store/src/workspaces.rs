@@ -5,6 +5,7 @@ use serde_json::json;
 
 use crate::events::{event_kinds, insert_event, NewEvent};
 use crate::rows::{from_json, to_json};
+use crate::spent::keep_usage;
 use crate::{new_id, now_ms, valid_name, Store, StoreError, StoreResult};
 
 struct WorkspaceRow {
@@ -141,15 +142,14 @@ impl Store {
         let mut tx = self.begin_write().await?;
         sqlx::query!(
             "DELETE FROM budgets WHERE (scope = 'workspace' AND scope_id = ?)
-                OR (scope = 'project' AND scope_id IN (SELECT id FROM projects WHERE workspace_id = ?))
-                OR (scope = 'task' AND scope_id IN (SELECT t.id FROM tasks t
-                    JOIN projects p ON p.id = t.project_id WHERE p.workspace_id = ?))",
-            id,
+                OR (scope IN ('project', 'task')
+                    AND scope_id IN (SELECT id FROM projects WHERE workspace_id = ?))",
             id,
             id
         )
         .execute(&mut *tx)
         .await?;
+        keep_usage(&mut tx, Some(id), None).await?;
         let done = sqlx::query!("DELETE FROM workspaces WHERE id = ?", id)
             .execute(&mut *tx)
             .await?;
@@ -208,22 +208,12 @@ mod tests {
     async fn delete_removes_every_budget_below_it() {
         let (store, _dir) = temp_store().await;
         let p = crate::projects::tests::seed_project(&store).await;
-        store
-            .create_task(&crate::NewTask {
-                id: Some("t".into()),
-                project_id: p.id.clone(),
-                title: "t".into(),
-                ..Default::default()
-            })
-            .await
-            .unwrap();
         for (scope, id) in [
             (BudgetScope::Workspace, p.workspace_id.as_str()),
             (BudgetScope::Project, p.id.as_str()),
-            (BudgetScope::Task, "t"),
+            (BudgetScope::Task, p.id.as_str()),
         ] {
-            let budget = crate::budgets::tests::budget(scope, Some(id), 5);
-            store.upsert_budget(&budget).await.unwrap();
+            store.set_limit(scope, Some(id), Some(5)).await.unwrap();
         }
         store.delete_workspace(&p.workspace_id).await.unwrap();
         assert_eq!(store.list_budgets().await.unwrap(), []);
