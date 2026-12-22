@@ -59,6 +59,15 @@ jobs:
       - name: UI tests
         run: pnpm test
 
+      - name: UI browser tests
+        if: runner.os == 'Linux'
+        working-directory: app/ui
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: "0"
+        run: |
+          pnpm exec playwright install --with-deps chromium
+          pnpm test:browser
+
       - name: cargo fmt
         run: cargo fmt --all -- --check
 

@@ -113,6 +113,41 @@ impl Default for ProjectSettings {
 }
 
 impl ProjectSettings {
+    /// Checks that the settings make sense before they are saved. Returns a readable reason if not.
+    pub fn validate(&self) -> Result<(), String> {
+        if !(1..=3).contains(&self.concurrency) {
+            return Err("Tasks at once must be 1, 2 or 3.".into());
+        }
+        if self.max_attempts == 0 {
+            return Err("A task needs at least one attempt.".into());
+        }
+        if self.max_turns.values().any(|t| *t == 0) {
+            return Err("A run needs at least one turn.".into());
+        }
+        if !(0.0..=1.0).contains(&self.cache_read_weight) {
+            return Err("The weight of cache reads must be between 0 and 1.".into());
+        }
+        let model_name = |m: &String| {
+            m.starts_with(|c: char| c.is_ascii_alphanumeric()) && !m.contains(char::is_whitespace)
+        };
+        // A value that starts with "-" would be read by `claude` as an option.
+        if let Some(bad) = self.models.values().find(|m| !model_name(m)) {
+            return Err(format!("\"{bad}\" is not a model name."));
+        }
+        if self
+            .setting_sources
+            .iter()
+            .any(|s| s.starts_with('-') || s.is_empty())
+            || self
+                .allowed_tools
+                .iter()
+                .any(|t| t.starts_with('-') || t.is_empty())
+        {
+            return Err("Tools and setting sources need a name.".into());
+        }
+        Ok(())
+    }
+
     /// Model for a run kind, falling back to the default table.
     pub fn model_for(&self, kind: RunKind) -> String {
         self.models
@@ -174,6 +209,32 @@ mod tests {
     fn missing_map_entry_falls_back() {
         let s: ProjectSettings = serde_json::from_str(r#"{"models": {}}"#).unwrap();
         assert_eq!(s.model_for(RunKind::Review), "opus");
+    }
+
+    #[test]
+    fn validation_names_the_problem() {
+        assert_eq!(ProjectSettings::default().validate(), Ok(()));
+        type Change = fn(&mut ProjectSettings);
+        let broken: [(Change, &str); 6] = [
+            (|s| s.concurrency = 200, "at once"),
+            (|s| s.max_attempts = 0, "attempt"),
+            (|s| s.cache_read_weight = -1000.0, "weight"),
+            (|s| s.cache_read_weight = f64::NAN, "weight"),
+            (
+                |s| {
+                    let model = "--dangerously-skip-permissions".to_owned();
+                    s.models.insert(RunKind::Execute, model);
+                },
+                "not a model name",
+            ),
+            (|s| s.allowed_tools.push("--verbose".into()), "need a name"),
+        ];
+        for (change, expected) in broken {
+            let mut s = ProjectSettings::default();
+            change(&mut s);
+            let reason = s.validate().unwrap_err();
+            assert!(reason.contains(expected), "{reason}");
+        }
     }
 
     #[test]

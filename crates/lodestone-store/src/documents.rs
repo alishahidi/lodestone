@@ -70,7 +70,7 @@ impl Store {
         content: &str,
     ) -> StoreResult<Document> {
         let now = now_ms();
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin_write().await?;
         let existing = sqlx::query!(
             "SELECT id, version FROM documents WHERE project_id = ? AND path = ?",
             input.project_id,

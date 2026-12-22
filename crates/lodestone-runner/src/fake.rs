@@ -168,7 +168,7 @@ impl Terminator for FakeTerminator {
         }
     }
 
-    fn stderr_tail(&self) -> String {
+    async fn stderr_tail(&mut self) -> String {
         String::new()
     }
 }

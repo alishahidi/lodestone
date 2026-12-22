@@ -1,0 +1,105 @@
+import { expect, test, type Page } from "@playwright/test";
+
+// What only a real browser can show: sizes, scrolling, focus and motion. Runs on the mock backend.
+
+async function open(page: Page, route: string, size = { width: 1280, height: 820 }) {
+  await page.setViewportSize(size);
+  await page.addInitScript(() => localStorage.setItem("lodestone.lastWorkspace", "ws0001"));
+  await page.goto(`/#${route}`);
+}
+
+async function addWorkspace(page: Page, name: string) {
+  await page.getByRole("button", { name: "New workspace" }).click();
+  await page.getByLabel("Name", { exact: true }).fill(name);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog")).toBeHidden();
+}
+
+/** How far the content of an element sticks out of it sideways. */
+const overflow = (page: Page, selector: string) =>
+  page.locator(selector).evaluate((el) => el.scrollWidth - el.clientWidth);
+
+test("the smallest window shows the whole frame", async ({ page }) => {
+  await open(page, "/w/ws0001", { width: 960, height: 600 });
+  await expect(page.getByRole("button", { name: "Collapse", exact: true })).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(0);
+});
+
+test("a dialog scrolls when the window is shorter than it", async ({ page }) => {
+  await open(page, "/w/ws0001", { width: 640, height: 410 }); // 1280x820 at 200% zoom
+  await page.getByRole("button", { name: "Add project" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.hover();
+  await page.mouse.wheel(0, 1000);
+  await expect(dialog.getByRole("button", { name: "Add project" })).toBeInViewport({ ratio: 1 });
+});
+
+test("a long workspace menu stays on the screen", async ({ page }) => {
+  await open(page, "/workspaces", { width: 960, height: 600 });
+  await expect(page.getByRole("table")).toBeVisible();
+  await page.evaluate(async () => {
+    const tauri = (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args: object) => Promise<unknown> } })
+      .__TAURI_INTERNALS__;
+    await Promise.all(
+      Array.from({ length: 30 }, (_, i) => tauri.invoke("workspace_create", { name: `Team ${i}`, description: "" })),
+    );
+  });
+  await addWorkspace(page, "Zed");
+  await page.getByRole("button", { name: /Switch workspace/ }).click();
+  const box = await page.getByRole("menu").boundingBox();
+  expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(600);
+  await page.keyboard.press("End");
+  await expect(page.getByRole("menuitem", { name: "All workspaces" })).toBeInViewport({ ratio: 1 });
+});
+
+test("the longest name stays inside dialogs and screens", async ({ page }) => {
+  await open(page, "/workspaces");
+  const name = "w".repeat(120);
+  await addWorkspace(page, `${name}too long`);
+  await page.getByRole("button", { name: `Delete ${name}`, exact: true }).click();
+  expect(await overflow(page, "[role=dialog]")).toBeLessThanOrEqual(0);
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 960, height: 600 });
+  await page.getByRole("table").getByRole("link", { name }).click();
+  await expect(page.getByText(/has no projects yet/)).toBeVisible();
+  expect(await overflow(page, "#main")).toBeLessThanOrEqual(0);
+});
+
+test("focus is never lost when a dialog closes", async ({ page }) => {
+  await open(page, "/workspaces");
+  const opener = page.getByRole("button", { name: "New workspace" });
+  await opener.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByLabel("Name", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(opener).toBeFocused();
+  await addWorkspace(page, "Zed");
+  await expect(opener).toBeFocused();
+
+  // The button that opened these is gone afterwards: focus moves to the start of the screen.
+  const main = page.locator("#main");
+  await page.getByRole("button", { name: "Delete Zed" }).click();
+  await page.keyboard.type("Zed");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(main).toBeFocused();
+  await page.goto("/#/p/pr0004");
+  await page.getByRole("button", { name: "Delete project" }).click();
+  await page.keyboard.type("billing-api");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "Acme Platform" })).toBeVisible();
+  await expect(main).toBeFocused();
+});
+
+test("nothing slides when the user turned motion off", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(page, "/w/ws0001");
+  await page.getByRole("button", { name: "Collapse", exact: true }).waitFor();
+  const width = await page.evaluate(async () => {
+    const side = document.querySelector<HTMLElement>("nav.side");
+    side?.querySelector<HTMLElement>(".logobtn")?.click();
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return side?.getBoundingClientRect().width;
+  });
+  expect(width).toBe(48);
+});

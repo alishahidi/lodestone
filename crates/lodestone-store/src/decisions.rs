@@ -48,7 +48,7 @@ impl Store {
         let id = new_id();
         let now = now_ms();
         let by = created_by.as_str();
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin_write().await?;
         sqlx::query!(
             "INSERT INTO decisions (id, project_id, task_id, title, rationale, created_by, created_at, updated_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?)",

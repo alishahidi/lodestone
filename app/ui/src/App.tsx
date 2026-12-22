@@ -3,7 +3,7 @@ import { Navigate, Route, Routes, useNavigate } from "react-router";
 import { LoadingState } from "@/components/Feedback";
 import { AppFrame } from "@/frame/AppFrame";
 import { readLastWorkspace } from "@/lib/lastWorkspace";
-import { applyTheme } from "@/lib/theme";
+import { followTheme } from "@/lib/theme";
 import { useAppSettings, useHealth, useWorkspaces } from "@/queries/hooks";
 import { AppSettingsScreen } from "@/screens/AppSettingsScreen";
 import { DebugScreen } from "@/screens/DebugScreen";
@@ -13,20 +13,24 @@ import { ProjectScreen } from "@/screens/project/ProjectScreen";
 import { SetupScreen } from "@/screens/SetupScreen";
 import { WorkspacesScreen } from "@/screens/WorkspacesScreen";
 
-/** Where the app opens: Setup until requirements are met, then the last workspace, the first one, or the list. */
-export function startPath(ready: boolean, workspaceIds: string[], last: string | null): string {
-  if (!ready) return "/setup";
+/**
+ * Where the app opens: the last workspace, or the first one. Without any: Setup until requirements are met, then the
+ * list.
+ */
+export function startPath(workspaceIds: string[], last: string | null, ready: boolean): string {
   if (last && workspaceIds.includes(last)) return `/w/${last}`;
   const first = workspaceIds[0];
-  return first ? `/w/${first}` : "/workspaces";
+  if (first) return `/w/${first}`;
+  return ready ? "/workspaces" : "/setup";
 }
 
 function Start() {
   const health = useHealth();
   const workspaces = useWorkspaces();
-  if (health.isPending || workspaces.isPending) return <LoadingState label="Opening Lodestone" />;
   const ids = workspaces.data?.map((w) => w.id) ?? [];
-  return <Navigate to={startPath(Boolean(health.data?.ready), ids, readLastWorkspace())} replace />;
+  // The check can take many seconds, so it holds up only a first start. Later the frame shows what is wrong.
+  if (workspaces.isPending || (ids.length === 0 && health.isPending)) return <LoadingState label="Opening Lodestone" />;
+  return <Navigate to={startPath(ids, readLastWorkspace(), Boolean(health.data?.ready))} replace />;
 }
 
 function SetupRoute() {
@@ -39,7 +43,7 @@ export function App() {
   const settings = useAppSettings();
   const theme = settings.data?.theme;
   useEffect(() => {
-    if (theme) applyTheme(theme);
+    if (theme) return followTheme(theme);
   }, [theme]);
 
   return (

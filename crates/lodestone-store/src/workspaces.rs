@@ -5,7 +5,7 @@ use serde_json::json;
 
 use crate::events::{event_kinds, insert_event, NewEvent};
 use crate::rows::{from_json, to_json};
-use crate::{new_id, now_ms, Store, StoreError, StoreResult};
+use crate::{new_id, now_ms, valid_name, Store, StoreError, StoreResult};
 
 struct WorkspaceRow {
     id: String,
@@ -31,23 +31,13 @@ impl TryFrom<WorkspaceRow> for Workspace {
     }
 }
 
-fn validate_name(name: &str) -> StoreResult<String> {
-    let name = name.trim();
-    if name.is_empty() {
-        return Err(StoreError::Invalid(
-            "Workspace name cannot be empty.".into(),
-        ));
-    }
-    Ok(name.to_owned())
-}
-
 impl Store {
     /// Creates a workspace.
     pub async fn create_workspace(&self, name: &str, description: &str) -> StoreResult<Workspace> {
-        let name = validate_name(name)?;
+        let name = valid_name("Workspace", name)?;
         let id = new_id();
         let now = now_ms();
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin_write().await?;
         sqlx::query!(
             "INSERT INTO workspaces (id, name, description, default_settings, created_at, updated_at)
              VALUES (?, ?, ?, '{}', ?, ?)",
@@ -106,7 +96,7 @@ impl Store {
         name: &str,
         description: &str,
     ) -> StoreResult<Workspace> {
-        let name = validate_name(name)?;
+        let name = valid_name("Workspace", name)?;
         let now = now_ms();
         let done = sqlx::query!(
             "UPDATE workspaces SET name = ?, description = ?, updated_at = ? WHERE id = ?",
@@ -148,19 +138,24 @@ impl Store {
     /// Deletes a workspace and (by cascade) its projects' records. Files on
     /// disk are never touched.
     pub async fn delete_workspace(&self, id: &str) -> StoreResult<()> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin_write().await?;
+        sqlx::query!(
+            "DELETE FROM budgets WHERE (scope = 'workspace' AND scope_id = ?)
+                OR (scope = 'project' AND scope_id IN (SELECT id FROM projects WHERE workspace_id = ?))
+                OR (scope = 'task' AND scope_id IN (SELECT t.id FROM tasks t
+                    JOIN projects p ON p.id = t.project_id WHERE p.workspace_id = ?))",
+            id,
+            id,
+            id
+        )
+        .execute(&mut *tx)
+        .await?;
         let done = sqlx::query!("DELETE FROM workspaces WHERE id = ?", id)
             .execute(&mut *tx)
             .await?;
         if done.rows_affected() == 0 {
             return Err(StoreError::not_found("workspace", id));
         }
-        sqlx::query!(
-            "DELETE FROM budgets WHERE scope = 'workspace' AND scope_id = ?",
-            id
-        )
-        .execute(&mut *tx)
-        .await?;
         insert_event(
             &mut tx,
             &NewEvent::new(
@@ -178,6 +173,8 @@ impl Store {
 
 #[cfg(test)]
 mod tests {
+    use lodestone_domain::BudgetScope;
+
     use crate::test_util::temp_store;
     use crate::StoreError;
 
@@ -205,6 +202,41 @@ mod tests {
             Err(StoreError::NotFound { .. })
         ));
         assert_eq!(store.list_recent_events(10).await.unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn delete_removes_every_budget_below_it() {
+        let (store, _dir) = temp_store().await;
+        let p = crate::projects::tests::seed_project(&store).await;
+        store
+            .create_task(&crate::NewTask {
+                id: Some("t".into()),
+                project_id: p.id.clone(),
+                title: "t".into(),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        for (scope, id) in [
+            (BudgetScope::Workspace, p.workspace_id.as_str()),
+            (BudgetScope::Project, p.id.as_str()),
+            (BudgetScope::Task, "t"),
+        ] {
+            let budget = crate::budgets::tests::budget(scope, Some(id), 5);
+            store.upsert_budget(&budget).await.unwrap();
+        }
+        store.delete_workspace(&p.workspace_id).await.unwrap();
+        assert_eq!(store.list_budgets().await.unwrap(), []);
+    }
+
+    #[tokio::test]
+    async fn very_long_name_rejected() {
+        let (store, _dir) = temp_store().await;
+        assert!(store.create_workspace(&"é".repeat(120), "").await.is_ok());
+        assert!(matches!(
+            store.create_workspace(&"é".repeat(121), "").await,
+            Err(StoreError::Invalid(_))
+        ));
     }
 
     #[tokio::test]

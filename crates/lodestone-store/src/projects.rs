@@ -5,7 +5,7 @@ use serde_json::json;
 
 use crate::events::{event_kinds, insert_event, NewEvent};
 use crate::rows::{from_json, parse, to_json};
-use crate::{new_id, now_ms, Store, StoreError, StoreResult};
+use crate::{new_id, now_ms, valid_name, Store, StoreError, StoreResult};
 
 /// Input for a new project.
 #[derive(Debug, Clone)]
@@ -53,12 +53,12 @@ impl TryFrom<ProjectRow> for Project {
 }
 
 impl Store {
-    /// Creates a project in `draft` status.
+    /// Creates a project in `draft` status. A folder can belong to one project only: two would
+    /// share its branches and worktrees. `root_path` must already be resolved, so that one
+    /// folder has one spelling.
     pub async fn create_project(&self, input: &NewProject) -> StoreResult<Project> {
-        let name = input.name.trim();
-        if name.is_empty() {
-            return Err(StoreError::Invalid("Project name cannot be empty.".into()));
-        }
+        let name = valid_name("Project", &input.name)?;
+        input.settings.validate().map_err(StoreError::Invalid)?;
         if input.root_path.trim().is_empty() {
             return Err(StoreError::Invalid(
                 "Choose a folder for the project.".into(),
@@ -69,7 +69,18 @@ impl Store {
         let now = now_ms();
         let settings = to_json("projects.settings", &input.settings)?;
         let status = ProjectStatus::Draft.as_str();
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin_write().await?;
+        let owner = sqlx::query_scalar!(
+            "SELECT name FROM projects WHERE root_path = ?",
+            input.root_path
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some(owner) = owner {
+            return Err(StoreError::Invalid(format!(
+                "That folder already belongs to the project {owner}."
+            )));
+        }
         sqlx::query!(
             "INSERT INTO projects (id, workspace_id, name, root_path, stack_hint, status, settings, created_at, updated_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -150,10 +161,7 @@ impl Store {
         name: &str,
         stack_hint: &str,
     ) -> StoreResult<Project> {
-        let name = name.trim();
-        if name.is_empty() {
-            return Err(StoreError::Invalid("Project name cannot be empty.".into()));
-        }
+        let name = valid_name("Project", name)?;
         let now = now_ms();
         let done = sqlx::query!(
             "UPDATE projects SET name = ?, stack_hint = ?, updated_at = ? WHERE id = ?",
@@ -176,6 +184,7 @@ impl Store {
         id: &str,
         settings: &ProjectSettings,
     ) -> StoreResult<Project> {
+        settings.validate().map_err(StoreError::Invalid)?;
         let raw = to_json("projects.settings", settings)?;
         let now = now_ms();
         let done = sqlx::query!(
@@ -199,7 +208,7 @@ impl Store {
         to: ProjectStatus,
         reason: Option<&str>,
     ) -> StoreResult<Project> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin_write().await?;
         let current = sqlx::query_scalar!("SELECT status FROM projects WHERE id = ?", id)
             .fetch_optional(&mut *tx)
             .await?
@@ -234,7 +243,7 @@ impl Store {
 
     /// Deletes a project's records (not its files).
     pub async fn delete_project(&self, id: &str) -> StoreResult<()> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin_write().await?;
         sqlx::query!(
             "DELETE FROM budgets WHERE (scope = 'project' AND scope_id = ?)
                 OR (scope = 'task' AND scope_id IN (SELECT id FROM tasks WHERE project_id = ?))",
@@ -243,12 +252,21 @@ impl Store {
         )
         .execute(&mut *tx)
         .await?;
-        let done = sqlx::query!("DELETE FROM projects WHERE id = ?", id)
-            .execute(&mut *tx)
-            .await?;
-        if done.rows_affected() == 0 {
-            return Err(StoreError::not_found("project", id));
-        }
+        let name = sqlx::query_scalar!("DELETE FROM projects WHERE id = ? RETURNING name", id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or_else(|| StoreError::not_found("project", id))?;
+        // Not linked to the project: its own events are deleted with it.
+        insert_event(
+            &mut tx,
+            &NewEvent::new(
+                event_kinds::PROJECT_CHANGED,
+                None,
+                None,
+                json!({ "project_id": id, "action": "deleted", "name": name }),
+            ),
+        )
+        .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -380,6 +398,55 @@ pub(crate) mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err, StoreError::NotFound { .. }));
+    }
+
+    #[tokio::test]
+    async fn a_folder_belongs_to_one_project() {
+        let (store, _dir) = temp_store().await;
+        let p = seed_project(&store).await;
+        let other = store.create_workspace("Other", "").await.unwrap();
+        let mut again = NewProject {
+            workspace_id: other.id,
+            name: "Again".into(),
+            root_path: p.root_path,
+            stack_hint: String::new(),
+            settings: ProjectSettings::default(),
+        };
+        let err = store.create_project(&again).await.unwrap_err();
+        assert!(
+            matches!(&err, StoreError::Invalid(m) if m.contains("Gym")),
+            "{err}"
+        );
+        again.root_path = "/tmp/other".into();
+        store.create_project(&again).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn impossible_settings_rejected() {
+        let (store, _dir) = temp_store().await;
+        let p = seed_project(&store).await;
+        let settings = ProjectSettings {
+            concurrency: 200,
+            ..Default::default()
+        };
+        assert!(matches!(
+            store.update_project_settings(&p.id, &settings).await,
+            Err(StoreError::Invalid(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn delete_removes_budgets_and_leaves_a_trace() {
+        let (store, _dir) = temp_store().await;
+        let p = seed_project(&store).await;
+        let budget =
+            crate::budgets::tests::budget(lodestone_domain::BudgetScope::Project, Some(&p.id), 5);
+        store.upsert_budget(&budget).await.unwrap();
+        store.delete_project(&p.id).await.unwrap();
+        assert_eq!(store.list_budgets().await.unwrap(), []);
+        let last = &store.list_recent_events(1).await.unwrap()[0];
+        assert_eq!(last.payload["action"], "deleted");
+        assert_eq!(last.payload["name"], "Gym");
     }
 
     #[tokio::test]

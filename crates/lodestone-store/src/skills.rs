@@ -174,7 +174,7 @@ impl Store {
     ) -> StoreResult<ProjectSkill> {
         let id = new_id();
         let now = now_ms();
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin_write().await?;
         let inserted = sqlx::query!(
             "INSERT OR IGNORE INTO project_skills (id, project_id, skill_id, installed_at, reason, created_at, updated_at)
              VALUES (?, ?, ?, ?, ?, ?, ?)",

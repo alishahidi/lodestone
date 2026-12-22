@@ -34,8 +34,9 @@ export function Menu({
         <M.Content
           align={align}
           sideOffset={4}
+          collisionPadding={8}
           aria-label={label}
-          className={cn("dlg z-50 min-w-[200px] p-1", className)}
+          className={cn("dlg scroll z-50 max-h-(--radix-dropdown-menu-content-available-height) max-w-[min(360px,90vw)] min-w-[200px] p-1", className)}
         >
           {items.map((i) => (
             <M.Item

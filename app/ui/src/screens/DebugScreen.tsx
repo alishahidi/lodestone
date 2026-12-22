@@ -1,37 +1,17 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { commands, events, type DebugRunResult, type HealthReport, type RunnerEvent, type Usage } from "@/bindings";
+import type { CSSProperties, ReactNode } from "react";
+import type { DebugRunResult, HealthReport, Usage } from "@/bindings";
 import { Button } from "@/components/Button";
 import { CopyButton } from "@/components/CopyButton";
 import { ErrorState, LoadingState } from "@/components/Feedback";
-import { LogStream, type LogLine } from "@/components/LogStream";
+import { LogStream } from "@/components/LogStream";
 import { PageHeader } from "@/components/PageHeader";
 import { Section, SectionEmpty } from "@/components/Section";
 import { StatusDot, StatusLabel } from "@/components/Status";
-import { formatClock, formatTokens, formatUsd } from "@/lib/format";
+import { formatTokens, formatUsd } from "@/lib/format";
 import { toolChecks } from "@/lib/health";
 import { shortPath } from "@/lib/path";
 import { useHealth, useHomeDir } from "@/queries/hooks";
-
-/** Kind and readable text for one runner event, or null to leave it out of the log. */
-export function describeEvent(ev: RunnerEvent): Pick<LogLine, "kind" | "text" | "tone"> | null {
-  if (ev.kind === "warning") return { kind: "warn", text: ev.message };
-  if (ev.kind !== "stream") return null;
-  const e = ev.event;
-  switch (e.type) {
-    case "init":
-      return { kind: "start", text: `session started, model ${e.model ?? "unknown"}` };
-    case "text":
-      return { kind: "text", text: e.text, tone: "say" };
-    case "tool_use":
-      return { kind: "tool", text: e.name };
-    case "tool_result":
-      return e.is_error ? { kind: "error", text: e.content.slice(0, 200) } : { kind: "tool", text: "finished" };
-    case "result":
-      return { kind: "end", text: e.subtype.replaceAll("_", " ") };
-    default:
-      return null;
-  }
-}
+import { useTinyTest, type TestRun } from "@/stores/tinyTest";
 
 /** Every token of a run, cached ones included. */
 function allTokens(u: Usage): number {
@@ -54,45 +34,6 @@ export function diagnostics(h: HealthReport, home: string | null): string {
     if (problem) lines.push(`Problem: ${home ? problem.replaceAll(home, "~") : problem}`);
   }
   return lines.join("\n");
-}
-
-type TestRun =
-  | { state: "idle" }
-  | { state: "running" }
-  | { state: "finished"; result: DebugRunResult; seconds: number }
-  | { state: "error"; error: unknown };
-
-/** Starts the tiny test and collects its stream. */
-function useTinyTest() {
-  const [run, setRun] = useState<TestRun>({ state: "idle" });
-  const [lines, setLines] = useState<LogLine[]>([]);
-  const runId = useRef<string | null>(null);
-
-  useEffect(() => {
-    const unlisten = events.runOutput.listen(({ payload }) => {
-      if (payload.run_id !== runId.current) return;
-      const time = formatClock(Date.now());
-      const described = payload.events.map(describeEvent).filter((l) => l !== null);
-      setLines((old) => [...old, ...described.map((l, i) => ({ ...l, time, id: `${old.length + i}` }))]);
-    });
-    return () => void unlisten.then((stop) => stop());
-  }, []);
-
-  async function start() {
-    const id = `debug-${Date.now()}`;
-    const started = performance.now();
-    runId.current = id;
-    setLines([]);
-    setRun({ state: "running" });
-    try {
-      const result = await commands.debugHelloRun(id);
-      setRun({ state: "finished", result, seconds: (performance.now() - started) / 1000 });
-    } catch (error) {
-      setRun({ state: "error", error });
-    }
-  }
-
-  return { run, lines, start };
 }
 
 /** One check. `ok` is null when it could not be made. */
@@ -160,8 +101,8 @@ function TestStatus({ run, onRetry }: { run: TestRun; onRetry: () => void }) {
     case "idle":
       return (
         <SectionEmpty>
-          Asks Claude Code to reply with one word in an empty folder, on the cheapest model. Your own plugins and hooks
-          load too, so it can use more than 20k tokens.
+          Asks Claude Code to reply with one word in an empty folder, on the cheapest model. Claude Code's own
+          instructions and tools count too, so it can use more than 20k tokens.
         </SectionEmpty>
       );
     case "running":

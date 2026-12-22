@@ -23,6 +23,11 @@ pub struct DebugRunResult {
     pub log_path: String,
 }
 
+/// The id becomes a file name, so it may hold nothing that means something in a path.
+fn is_run_id(id: &str) -> bool {
+    (1..=64).contains(&id.len()) && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
 /// Runs `claude -p` with a one-word prompt on the cheapest model, read-only,
 /// in a scratch folder. Streams events as `run:output` with the returned id.
 #[tauri::command]
@@ -31,6 +36,13 @@ pub async fn debug_hello_run(
     state: State<'_, AppState>,
     run_id: String,
 ) -> AppResult<DebugRunResult> {
+    if !is_run_id(&run_id) {
+        return Err(AppError::new("invalid", "That isn't a valid run id."));
+    }
+    let ticket = state
+        .runs
+        .reserve(&run_id)
+        .ok_or_else(|| AppError::new("invalid", "That run is already in progress."))?;
     let claude = state
         .claude_path()
         .await
@@ -49,6 +61,7 @@ pub async fn debug_hello_run(
 
     tracing::info!(run_id, "debug hello run started");
     let handle = ClaudeRunner::new(claude).start(spec)?;
+    ticket.started(handle.canceller.clone());
     let forward = spawn_output_forwarder(app, run_id.clone());
     let outcome = handle
         .wait_with(|ev| {
@@ -62,4 +75,24 @@ pub async fn debug_hello_run(
         outcome,
         log_path: log_path.display().to_string(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_run_id_is_never_a_path() {
+        assert!(is_run_id("0b9c1c3e-6a53-4d0e-9f0a-1f2e3d4c5b6a"));
+        for bad in [
+            "",
+            "../../victim",
+            "/tmp/victim",
+            "a.b",
+            r"c:\x",
+            &"a".repeat(65),
+        ] {
+            assert!(!is_run_id(bad), "{bad}");
+        }
+    }
 }

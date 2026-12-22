@@ -85,17 +85,18 @@ export function useProjects(workspaceId: string) {
   return useQuery({ queryKey: qk.projects(workspaceId), queryFn: () => commands.projectList(workspaceId) });
 }
 
-/** Projects of several workspaces, by workspace id. A workspace is missing until its projects are loaded. */
-export function useProjectsByWorkspace(workspaceIds: string[]): Map<string, ProjectSummary[]> {
+/** The projects of one workspace among several. */
+export interface WorkspaceProjects {
+  /** Missing while they load, or when they could not be read. */
+  projects: ProjectSummary[] | undefined;
+  error: unknown;
+}
+
+/** Projects of several workspaces, in the order of `workspaceIds`. */
+export function useProjectsByWorkspace(workspaceIds: string[]): WorkspaceProjects[] {
   return useQueries({
     queries: workspaceIds.map((id) => ({ queryKey: qk.projects(id), queryFn: () => commands.projectList(id) })),
-    combine: (results) =>
-      new Map(
-        results.flatMap((r, i) => {
-          const id = workspaceIds[i];
-          return id && r.data ? [[id, r.data] as const] : [];
-        }),
-      ),
+    combine: (results) => results.map((r) => ({ projects: r.data, error: r.error })),
   });
 }
 
@@ -110,19 +111,6 @@ export function useCreateProject() {
   return useMutation({
     mutationFn: (input: CreateProjectInput) => commands.projectCreate(input),
     onSuccess: (p) => qc.invalidateQueries({ queryKey: qk.projects(p.workspace_id) }),
-  });
-}
-
-/** Renames a project. */
-export function useUpdateProject() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (v: { id: string; name: string; stackHint: string }) =>
-      commands.projectUpdate(v.id, v.name, v.stackHint),
-    onSuccess: (p) => {
-      qc.setQueryData(qk.project(p.id), p);
-      qc.invalidateQueries({ queryKey: qk.projects(p.workspace_id) });
-    },
   });
 }
 

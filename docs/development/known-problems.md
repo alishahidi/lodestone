@@ -7,8 +7,10 @@ Surprises that cost time once. Add one when it happens; remove it when it is gon
 - `--max-turns` is not in `--help` but works.
 - `-p --output-format stream-json` needs `--verbose`.
 - Without `--permission-prompts none`, a headless run can hang on a permission prompt.
-- The user's own hooks and plugins load into headless runs (about 26k tokens each). `--setting-sources project,local`
-  keeps them out.
+- The user's own hooks and plugins load into headless runs (about 26k tokens for a "hello"). The runner passes
+  `--setting-sources project,local` to keep them out. A run still uses about 20k tokens, nearly all cached: Claude
+  Code's own instructions and tools.
+- Some failures are a `result` with `subtype: "success"` and `is_error: true`, with the reason only in `result`.
 - One assistant message spans several stream lines that repeat its usage: count usage once per message id. Live
   counts run low; the final `result` event is authoritative and has the cost.
 - The model that answers is not always the alias passed: count usage by the model names in the stream.
@@ -19,6 +21,12 @@ Surprises that cost time once. Add one when it happens; remove it when it is gon
   - Commands need only `#[tauri::command]`.
   - The specta feature for `serde_json::Value` is `serde_json1`.
 - sqlx 0.8: there is no sqlx-cli here. `scripts/sqlx-prepare.sh` writes `.sqlx/` instead.
+- SQLite: a transaction that reads first and writes later fails at once with "database is locked" when another one
+  wrote in between; the busy timeout does not help. Every writing transaction in the store starts with
+  `Store::begin_write`.
+- Tauri ends the process without dropping anything: work for the end belongs in `clean_up` (`RunEvent::Exit`).
+- If Lodestone itself is killed hard (`kill -9`, a crash), a run in progress is not stopped. Preventing that needs
+  `unsafe` or a helper process; phase 6 decides, together with recovery.
 - `ulid` 3 uses `Ulid::generate()`.
 - TypeScript is pinned to `~6.0` because typescript-eslint 8 supports `<6.1`.
 - Do not run `pnpm tauri dev` behind a SOCKS wrapper : it breaks the localhost dev server.

@@ -1,6 +1,8 @@
-//! Daily database backups (keep the last 7).
+//! Database backups: one a day (the last 7 are kept), and one before each update of the schema.
 
 use std::path::{Path, PathBuf};
+
+use sqlx::migrate::Migrator;
 
 use crate::{Store, StoreError, StoreResult};
 
@@ -10,11 +12,12 @@ pub const BACKUPS_KEPT: usize = 7;
 const PREFIX: &str = "lodestone-";
 const SUFFIX: &str = ".db";
 
+/// Ending of a backup that is still being written.
+const PARTIAL: &str = ".partial";
+
 /// Writes `backup_dir/lodestone-<day>.db` unless today's backup exists, then
 /// deletes the oldest backups beyond [`BACKUPS_KEPT`]. `day` is a sortable
 /// date string such as `2026-12-21`. Returns the path when a backup was made.
-///
-/// Uses `VACUUM INTO`, which produces a consistent copy while the app runs.
 pub async fn backup_daily(
     store: &Store,
     backup_dir: &Path,
@@ -25,30 +28,90 @@ pub async fn backup_daily(
     }
     std::fs::create_dir_all(backup_dir)?;
     let target = backup_dir.join(format!("{PREFIX}{day}{SUFFIX}"));
-    let made = if target.exists() {
+    let made = if target.exists() && is_complete(&target).await {
         None
     } else {
-        let target_str = target.to_string_lossy().into_owned();
-        sqlx::query("VACUUM INTO ?")
-            .bind(&target_str)
-            .execute(store.pool())
-            .await?;
+        write_backup(store, &target).await?;
         Some(target)
     };
     prune(backup_dir)?;
     Ok(made)
 }
 
+/// Copies an existing database that `migrations` is about to change to
+/// `backup_dir/before-update-<its last migration>.db`.
+pub(crate) async fn backup_before_update(
+    store: &Store,
+    migrations: &Migrator,
+    backup_dir: &Path,
+) -> StoreResult<()> {
+    let tables: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM sqlite_master WHERE name = '_sqlx_migrations'")
+            .fetch_one(store.pool())
+            .await?;
+    if tables == 0 {
+        return Ok(()); // A new, empty database.
+    }
+    let applied: i64 = sqlx::query_scalar("SELECT COALESCE(MAX(version), 0) FROM _sqlx_migrations")
+        .fetch_one(store.pool())
+        .await?;
+    if migrations.iter().all(|m| m.version <= applied) {
+        return Ok(());
+    }
+    std::fs::create_dir_all(backup_dir)?;
+    write_backup(
+        store,
+        &backup_dir.join(format!("before-update-{applied}{SUFFIX}")),
+    )
+    .await
+}
+
+/// Writes a consistent copy of the database while the app runs (`VACUUM INTO`). The copy gets
+/// its final name only when it is complete, so a kill or a full disk never leaves a broken backup.
+async fn write_backup(store: &Store, target: &Path) -> StoreResult<()> {
+    let mut partial = target.as_os_str().to_owned();
+    partial.push(PARTIAL);
+    let partial = PathBuf::from(partial);
+    if partial.exists() {
+        std::fs::remove_file(&partial)?;
+    }
+    sqlx::query("VACUUM INTO ?")
+        .bind(partial.to_string_lossy().into_owned())
+        .execute(store.pool())
+        .await?;
+    std::fs::rename(&partial, target)?;
+    Ok(())
+}
+
+/// Whether a backup holds a database with tables. Older versions could leave a broken one.
+async fn is_complete(backup: &Path) -> bool {
+    match Store::open_read_only(backup).await {
+        Ok(copy) => {
+            let ok = copy.list_workspaces().await.is_ok();
+            copy.close().await;
+            ok
+        }
+        Err(_) => false,
+    }
+}
+
+/// Deletes the oldest daily backups and what interrupted ones left behind.
 fn prune(dir: &Path) -> StoreResult<()> {
-    let mut backups: Vec<PathBuf> = std::fs::read_dir(dir)?
+    let mut backups = Vec::new();
+    for path in std::fs::read_dir(dir)?
         .filter_map(Result::ok)
         .map(|e| e.path())
-        .filter(|p| {
-            p.file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| n.starts_with(PREFIX) && n.ends_with(SUFFIX))
-        })
-        .collect();
+    {
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default();
+        if name.starts_with(PREFIX) && name.ends_with(PARTIAL) {
+            std::fs::remove_file(path)?;
+        } else if name.starts_with(PREFIX) && name.ends_with(SUFFIX) {
+            backups.push(path);
+        }
+    }
     backups.sort();
     let excess = backups.len().saturating_sub(BACKUPS_KEPT);
     for old in backups.into_iter().take(excess) {
@@ -90,6 +153,59 @@ mod tests {
             .await
             .unwrap();
         assert!(copy.list_workspaces().await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_interrupted_backup_is_made_again() {
+        let (store, dir) = temp_store().await;
+        store.create_workspace("Acme", "").await.unwrap();
+        let backups = dir.path().join("backups");
+        std::fs::create_dir_all(&backups).unwrap();
+        // What a full disk or a kill leaves: under the final name (older versions) or the partial one.
+        let target = backups.join("lodestone-2026-12-22.db");
+        std::fs::write(&target, b"").unwrap();
+        std::fs::write(backups.join("lodestone-2026-12-21.db.partial"), b"half").unwrap();
+
+        let made = backup_daily(&store, &backups, "2026-12-22").await.unwrap();
+        assert_eq!(made.as_deref(), Some(target.as_path()));
+        let restored = Store::open(&target).await.unwrap();
+        assert_eq!(restored.list_workspaces().await.unwrap()[0].name, "Acme");
+        restored.close().await;
+        assert!(!backups.join("lodestone-2026-12-21.db.partial").exists());
+    }
+
+    #[tokio::test]
+    async fn an_update_backs_up_the_old_database_first() {
+        let (store, dir) = temp_store().await;
+        store.create_workspace("Acme", "").await.unwrap();
+        // An older database: its last migration has not run yet.
+        sqlx::query("DELETE FROM _sqlx_migrations")
+            .execute(store.pool())
+            .await
+            .unwrap();
+        store.close().await;
+
+        // The migration then fails, because its tables exist. The backup must be there anyway.
+        let backups = dir.path().join("backups");
+        let path = dir.path().join(crate::DB_FILE_NAME);
+        assert!(Store::open_with_backup(&path, &backups).await.is_err());
+        let copy = Store::open_read_only(&backups.join("before-update-0.db"))
+            .await
+            .unwrap();
+        assert_eq!(copy.list_workspaces().await.unwrap()[0].name, "Acme");
+    }
+
+    #[tokio::test]
+    async fn a_new_or_current_database_needs_no_update_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let backups = dir.path().join("backups");
+        for _ in 0..2 {
+            let store = Store::open_with_backup(&dir.path().join("l.db"), &backups)
+                .await
+                .unwrap();
+            store.close().await;
+        }
+        assert!(!backups.exists());
     }
 
     #[tokio::test]

@@ -1,7 +1,6 @@
 //! Logging: JSON lines in `<data_dir>/logs/lodestone.log.<date>`, one file per day.
 //!
-//! Info level never includes prompts or secrets; full prompts are logged at
-//! debug level only.
+//! Prompts and secrets are never logged.
 
 use std::path::Path;
 

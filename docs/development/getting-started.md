@@ -28,7 +28,10 @@ cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace            # also regenerates app/ui/src/bindings.ts
 pnpm lint && pnpm typecheck && pnpm test && pnpm build
+pnpm --filter @lodestone/ui test:browser     # sizes, scrolling, focus and motion in a real browser
 ```
+
+The browser tests need Chromium, installed once inside `node_modules` (see below).
 
 ## Other commands
 

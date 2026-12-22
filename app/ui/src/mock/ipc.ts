@@ -27,6 +27,8 @@ import type {
   Usage,
   Workspace,
 } from "@/bindings";
+import { MAX_NAME_LENGTH } from "@/lib/names";
+import { folderName } from "@/lib/path";
 
 type Args = Record<string, unknown>;
 
@@ -65,6 +67,10 @@ interface Db {
   events: Event[];
   settings: AppSettings;
   health: HealthReport;
+  /** What the tool check finds without a path set by the user. */
+  foundHealth: HealthReport;
+  /** Tiny tests in progress. */
+  running: Set<string>;
   /** Makes reading projects fail, to show error states. */
   broken: boolean;
 }
@@ -139,13 +145,20 @@ function event(projectId: string, kind: string, agoH: number, payload: Event["pa
   return { id: id("ev"), project_id: projectId, task_id: null, kind, payload, created_at: t, updated_at: t };
 }
 
+/** The claude programs that exist on the mock's computer. */
+const claudePrograms = ["/home/you/.local/bin/claude", "/opt/tools/bin/claude"];
+
 function seed(mode: string | null): Db {
+  seq = 0;
+  const foundHealth = mode === "setup" ? missingHealth() : readyHealth();
   const db: Db = {
     workspaces: [],
     projects: [],
     events: [],
     settings: { theme: "dark", data_dir: "/home/you/.local/share/dev.lodestone.app", claude_path: null },
-    health: mode === "setup" ? missingHealth() : readyHealth(),
+    health: foundHealth,
+    foundHealth,
+    running: new Set(),
     broken: mode === "error",
   };
   if (mode === "empty") return db;
@@ -212,12 +225,16 @@ function findProject(db: Db, pid: unknown): ProjectRow {
 
 function requireName(name: unknown): string {
   const n = String(name ?? "").trim();
-  if (!n) throw err("invalid_input", "A name is required.");
+  if (!n) throw err("invalid", "A name is required.");
+  if (n.length > MAX_NAME_LENGTH) throw err("invalid", `Use a name of at most ${MAX_NAME_LENGTH} characters.`);
   return n;
 }
 
 /** Plays a short recorded-looking test run, with the same events as the backend. */
-async function helloRun(runId: string): Promise<DebugRunResult> {
+async function helloRun(db: Db, runId: string): Promise<DebugRunResult> {
+  if (!/^[A-Za-z0-9-]+$/.test(runId)) throw err("invalid", "That run id is not valid.");
+  if (db.running.has(runId)) throw err("invalid", "That run is already going.");
+  db.running.add(runId);
   const usage: Usage = {
     input_tokens: 10,
     output_tokens: 5,
@@ -237,6 +254,7 @@ async function helloRun(runId: string): Promise<DebugRunResult> {
     await new Promise((resolve) => setTimeout(resolve, 250));
     await events.runOutput.emit({ run_id: runId, events: [event] });
   }
+  db.running.delete(runId);
   return {
     run_id: runId,
     outcome: { exit_status: "success", session_id: "s1", result_text: "hello", usage, stderr_tail: "" },
@@ -249,9 +267,13 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "health_check":
       return db.health;
     case "settings_set_claude_path": {
-      const path = (a.path as string | null) || null;
+      const path = String(a.path ?? "").trim() || null;
+      if (path && !claudePrograms.includes(path)) {
+        throw err("invalid", "That path isn't a program. Enter the full path to claude itself.");
+      }
+      const found = readyHealth();
       db.settings.claude_path = path;
-      db.health = path ? { ...readyHealth(), claude_override: path } : db.health;
+      db.health = path ? { ...found, claude: { ...found.claude, path }, claude_override: path } : db.foundHealth;
       return null;
     }
     case "settings_get_app":
@@ -301,17 +323,17 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "project_create": {
       const input = a.input as CreateProjectInput;
       findWorkspace(db, input.workspace_id);
-      const root = input.root_path.trim();
-      if (!root.startsWith("/")) throw err("invalid_input", "Choose an absolute folder path.");
+      const root = input.root_path.trim().replace(/(.)\/+$/, "$1");
+      if (!root.startsWith("/")) throw err("invalid", "Choose an existing folder for the project.");
       if (db.projects.some((p) => p.project.root_path === root)) {
-        throw err("conflict", "Another project already uses this folder.");
+        throw err("invalid", "Another project already uses this folder.");
       }
       const t = now();
       const row: ProjectRow = {
         project: {
           id: id("pr"),
           workspace_id: input.workspace_id,
-          name: input.name.trim() || root.split("/").filter(Boolean).pop() || "project",
+          name: requireName(input.name.trim() || folderName(root) || "Project"),
           root_path: root,
           stack_hint: input.stack_hint,
           status: "draft",
@@ -352,7 +374,7 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     }
 
     case "debug_hello_run":
-      return helloRun(String(a.runId));
+      return helloRun(db, String(a.runId));
 
     case "plugin:path|resolve_directory":
       return "/home/you";

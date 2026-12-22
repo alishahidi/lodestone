@@ -1,6 +1,7 @@
 //! The real runner: spawns `claude` in its own process group.
 
-use std::path::PathBuf;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -8,6 +9,7 @@ use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
 
 use crate::session::{drive, Canceller, DriveOptions, RunHandle, TailBuffer, Terminator};
 use crate::{AgentRunner, RunSpec, RunnerError};
@@ -51,6 +53,9 @@ impl ClaudeRunner {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
+        if let Some(path) = path_with_program_dir(&self.program) {
+            cmd.env("PATH", path);
+        }
         for (k, v) in &spec.env {
             cmd.env(k, v);
         }
@@ -59,15 +64,23 @@ impl ClaudeRunner {
     }
 }
 
+/// `PATH` with the program's own folder added at the end. A `claude` installed with npm is a
+/// script that needs `node`, which sits next to it but not on a desktop app's `PATH`.
+pub(crate) fn path_with_program_dir(program: &Path) -> Option<OsString> {
+    let dir = program.parent().filter(|d| d.is_absolute())?;
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::join_paths(std::env::split_paths(&path).chain([dir.to_path_buf()])).ok()
+}
+
 #[cfg(unix)]
-fn isolate_process_group(cmd: &mut Command) {
+pub(crate) fn isolate_process_group(cmd: &mut Command) {
     // New process group with the child as leader, so cancel reaches every
     // process Claude Code started.
     cmd.process_group(0);
 }
 
 #[cfg(windows)]
-fn isolate_process_group(cmd: &mut Command) {
+pub(crate) fn isolate_process_group(cmd: &mut Command) {
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     cmd.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
@@ -106,12 +119,18 @@ impl AgentRunner for ClaudeRunner {
 
         let tail = Arc::new(Mutex::new(TailBuffer::new(50)));
         let tail_w = Arc::clone(&tail);
-        tokio::spawn(async move {
-            let mut lines = BufReader::new(stderr).lines();
-            while let Ok(Some(line)) = lines.next_line().await {
+        let stderr_reader = tokio::spawn(async move {
+            let mut reader = BufReader::new(stderr);
+            let mut line = Vec::new();
+            while reader
+                .read_until(b'\n', &mut line)
+                .await
+                .is_ok_and(|n| n > 0)
+            {
                 if let Ok(mut t) = tail_w.lock() {
-                    t.push(line);
+                    t.push(String::from_utf8_lossy(&line).trim_end().to_owned());
                 }
+                line.clear();
             }
         });
 
@@ -122,7 +141,12 @@ impl AgentRunner for ClaudeRunner {
             loop_threshold: spec.loop_threshold,
             grace: self.grace,
         };
-        let term = ProcessTerminator { child, tail };
+        let term = ProcessTerminator {
+            group: child.id(),
+            child,
+            tail,
+            stderr_reader,
+        };
         let c = canceller.clone();
         tokio::spawn(drive(stdout, term, opts, tx, c, cancel_rx));
         Ok(RunHandle {
@@ -134,41 +158,40 @@ impl AgentRunner for ClaudeRunner {
 
 struct ProcessTerminator {
     child: Child,
+    /// The child's process group. Kept, because helpers can outlive the child.
+    group: Option<u32>,
     tail: Arc<Mutex<TailBuffer>>,
+    stderr_reader: JoinHandle<()>,
 }
 
 impl Terminator for ProcessTerminator {
     async fn terminate(&mut self) {
-        if let Some(pid) = self.child.id() {
+        if let Some(pid) = self.group {
             signal_tree(pid, false).await;
         }
     }
 
     async fn kill(&mut self) {
-        if let Some(pid) = self.child.id() {
+        if let Some(pid) = self.group {
             signal_tree(pid, true).await;
         }
         let _ = self.child.start_kill();
     }
 
     async fn wait(&mut self) -> Option<i32> {
-        match tokio::time::timeout(Duration::from_secs(10), self.child.wait()).await {
-            Ok(Ok(status)) => status.code(),
-            _ => {
-                let _ = self.child.start_kill();
-                None
-            }
-        }
+        self.child.wait().await.ok().and_then(|s| s.code())
     }
 
-    fn stderr_tail(&self) -> String {
+    async fn stderr_tail(&mut self) -> String {
+        // The last lines can still be on their way when the process is gone.
+        let _ = tokio::time::timeout(Duration::from_millis(500), &mut self.stderr_reader).await;
         self.tail.lock().map(|t| t.joined()).unwrap_or_default()
     }
 }
 
 /// Signals the whole process tree rooted at `pid`.
 #[cfg(unix)]
-async fn signal_tree(pid: u32, force: bool) {
+pub(crate) async fn signal_tree(pid: u32, force: bool) {
     let sig = if force { "-KILL" } else { "-TERM" };
     // A negative pid addresses the process group (the child is its leader).
     let status = Command::new("kill")
@@ -184,7 +207,7 @@ async fn signal_tree(pid: u32, force: bool) {
 
 /// Ends the whole process tree rooted at `pid`.
 #[cfg(windows)]
-async fn signal_tree(pid: u32, force: bool) {
+pub(crate) async fn signal_tree(pid: u32, force: bool) {
     let pid = pid.to_string();
     let mut args = vec!["/PID", pid.as_str(), "/T"];
     if force {

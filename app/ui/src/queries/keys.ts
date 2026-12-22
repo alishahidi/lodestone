@@ -5,6 +5,7 @@ export const qk = {
   appSettings: ["app-settings"] as const,
   workspaces: ["workspaces"] as const,
   workspace: (id: string) => ["workspace", id] as const,
+  allProjects: ["projects"] as const,
   projects: (workspaceId: string) => ["projects", workspaceId] as const,
   project: (id: string) => ["project", id] as const,
   activity: (projectId: string | null) => ["activity", projectId] as const,

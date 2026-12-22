@@ -9,9 +9,9 @@ use crate::{new_id, now_ms, Store, StoreResult};
 /// Well-known event kinds. Other kinds are allowed; these are the ones the
 /// app writes itself.
 pub mod event_kinds {
-    /// A workspace was created, renamed or deleted.
+    /// A workspace was created or deleted. Payload: `{workspace_id, action, name?}`.
     pub const WORKSPACE_CHANGED: &str = "workspace.changed";
-    /// A project was created or its fields changed.
+    /// A project was created or deleted. Payload: `{action, name, project_id?}`.
     pub const PROJECT_CHANGED: &str = "project.changed";
     /// A project's status changed. Payload: `{from, to, reason?}`.
     pub const PROJECT_STATUS: &str = "project.status_changed";

@@ -140,6 +140,15 @@ mod tests {
     }
 
     #[test]
+    fn an_interrupted_task_can_start_again() {
+        use TaskStatus::*;
+        assert!(InProgress.can_transition_to(Ready));
+        assert!(Verifying.can_transition_to(Ready));
+        assert!(!InProgress.can_transition_to(Done), "not without a check");
+        assert!(!Blocked.can_transition_to(Done));
+    }
+
+    #[test]
     fn cannot_skip_execution() {
         assert!(!TaskStatus::Todo.can_transition_to(TaskStatus::InProgress));
         assert!(!TaskStatus::Done.can_transition_to(TaskStatus::Ready));

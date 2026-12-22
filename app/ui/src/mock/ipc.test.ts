@@ -21,7 +21,43 @@ describe("mock IPC", () => {
     const p = await commands.projectCreate(input);
     expect(p.name).toBe("lab");
     expect(p.status).toBe("draft");
-    await expect(commands.projectCreate(input)).rejects.toMatchObject({ code: "conflict" });
+    const other = (await commands.workspaceList())[0]?.id ?? "";
+    for (const again of [input, { ...input, root_path: "/tmp/lab/" }, { ...input, workspace_id: other }]) {
+      await expect(commands.projectCreate(again)).rejects.toMatchObject({ code: "invalid" });
+    }
+  });
+
+  it("refuses names, folders and claude paths the backend refuses", async () => {
+    const invalid = { code: "invalid" };
+    const project = { workspace_id: "ws0001", name: "", root_path: "/tmp/x", stack_hint: "" };
+    await expect(commands.workspaceCreate("  ", "")).rejects.toMatchObject(invalid);
+    await expect(commands.workspaceCreate("a".repeat(121), "")).rejects.toMatchObject(invalid);
+    expect((await commands.workspaceCreate(` ${"a".repeat(120)} `, "")).name).toHaveLength(120);
+    await expect(commands.workspaceUpdate("ws0001", "a".repeat(121), "")).rejects.toMatchObject(invalid);
+    await expect(commands.projectCreate({ ...project, name: "a".repeat(121) })).rejects.toMatchObject(invalid);
+    await expect(commands.projectCreate({ ...project, root_path: "tmp/x" })).rejects.toMatchObject(invalid);
+    await expect(commands.settingsSetClaudePath("bin/claude")).rejects.toMatchObject(invalid);
+    await expect(commands.settingsSetClaudePath("/not/there")).rejects.toMatchObject(invalid);
+  });
+
+  it("goes back to the automatic claude when the path is cleared", async () => {
+    await commands.settingsSetClaudePath("/opt/tools/bin/claude");
+    expect(await commands.healthCheck()).toMatchObject({
+      claude_override: "/opt/tools/bin/claude",
+      claude: { path: "/opt/tools/bin/claude" },
+    });
+    await commands.settingsSetClaudePath(null);
+    expect(await commands.healthCheck()).toMatchObject({
+      claude_override: null,
+      claude: { path: "/home/you/.local/bin/claude" },
+    });
+  });
+
+  it("refuses a run id that is unsafe or already running", async () => {
+    await expect(commands.debugHelloRun("../../x")).rejects.toMatchObject({ code: "invalid" });
+    const first = commands.debugHelloRun("t2");
+    await expect(commands.debugHelloRun("t2")).rejects.toMatchObject({ code: "invalid" });
+    expect((await first).run_id).toBe("t2");
   });
 
   it("streams the tiny test run", async () => {
@@ -35,5 +71,6 @@ describe("mock IPC", () => {
 
   it("returns structured errors for missing records", async () => {
     await expect(commands.workspaceGet("nope")).rejects.toMatchObject({ code: "not_found" });
+    await expect(commands.projectList("nope")).rejects.toMatchObject({ code: "not_found" });
   });
 });

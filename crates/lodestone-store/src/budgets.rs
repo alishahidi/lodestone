@@ -149,11 +149,11 @@ impl Store {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::test_util::temp_store;
 
-    fn budget(scope: BudgetScope, scope_id: Option<&str>, limit: i64) -> Budget {
+    pub(crate) fn budget(scope: BudgetScope, scope_id: Option<&str>, limit: i64) -> Budget {
         Budget {
             id: String::new(),
             scope,

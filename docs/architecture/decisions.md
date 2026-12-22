@@ -74,7 +74,7 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
 - Motion is 150 ms ease-out on hover and focus, plus a skeleton shimmer and dialog pop-in. All of it is disabled under `prefers-reduced-motion`.
 
 ## D15. Mock IPC for the browser
-`app/ui/src/mock/ipc.ts` implements every command in memory with `mockIPC(..., { shouldMockEvents: true })`. `main.tsx` loads it through a dynamic import only when `VITE_LODESTONE_MOCK=1` (`pnpm --filter @lodestone/ui dev:mock`), so production bundles don't contain it (checked: the built JS has no mock strings). It seeds two workspaces and six projects across all statuses. `?mock=empty` starts with no data and `?mock=setup` simulates a missing `claude`. The mock answers with a 60 ms delay so loading states show, and returns the same structured `AppError` shapes as the backend. A unit test covers it so it doesn't drift from the bindings.
+`app/ui/src/mock/ipc.ts` implements every command in memory with `mockIPC(..., { shouldMockEvents: true })`. `main.tsx` loads it through a dynamic import only when `VITE_LODESTONE_MOCK=1` (`pnpm --filter @lodestone/ui dev:mock`), so production bundles don't contain it (checked: the built JS has no mock strings). It seeds three workspaces and ten projects across all statuses. `?mock=empty` starts with no data and `?mock=setup` simulates a missing `claude`. The mock answers with a 60 ms delay so loading states show, and returns the same structured `AppError` shapes as the backend. It refuses what the backend refuses, with the same codes; a unit test covers those rules. Nothing compares the two automatically, so a new backend rule must be added here too.
 
 ## D16. Playwright with project-local browsers
 `@playwright/test` is a dev dependency of `app/ui`. Browsers are installed inside `node_modules` (`PLAYWRIGHT_BROWSERS_PATH=0 pnpm exec playwright install chromium`; the config sets the variable too), so nothing goes into the user's home. `playwright.config.ts` starts `dev:mock` itself. `e2e/screenshots.spec.ts` is a design-review helper, skipped unless `SHOTS=1`. It writes every screen at 1280×820 in both themes to `test-results/shots/`. The spec's smoke test (phase 12) goes in the same folder.
@@ -116,3 +116,19 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
 - Paths are shortened with the real home folder from Tauri, never by guessing, and the whole path is in the tooltip.
 - Copied diagnostics have the home folder replaced by `~`, so a pasted bug report does not name the user.
 - The mock returns copies, as real IPC does. A shared object hid a theme change from the query cache.
+
+## D20. After the review of phases 1–4
+- **A run leaves nothing behind.** When Claude Code exits, is cancelled, or stays 10 s after its result, its whole
+  process group is killed. A dev server that a task starts therefore ends with the task.
+- **Quitting ends every run.** `ActiveRuns` in the app state holds the canceller of each run. A run id is used once at
+  a time and may hold only letters, digits and `-`, because it becomes a file name.
+- **One folder, one project,** in all workspaces: two projects would share branches and worktrees. The folder is
+  resolved first (links, `..`, a slash at the end), so one folder has one spelling.
+- **A chosen `claude` path is the only one tried.** If it is gone, the app says so instead of running another program.
+- **Backups:** one a day, and one before an update changes the database (`before-update-<version>.db`, kept). A backup
+  gets its final name only when it is complete. If the copy before an update fails, the update does not run.
+- **If the database cannot be opened,** a system message gives the reason and where the backups are. The window is
+  made in code (`"create": false`), so it never opens without a database.
+- Names have at most 120 characters. Project settings are checked in the domain before they are saved.
+- The design system keeps its parts that later phases use (`Drawer`, `DiffView`, `Switch`, `Tape` and their styles),
+  although no screen uses them yet. Other unused code was removed.

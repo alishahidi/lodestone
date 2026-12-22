@@ -36,11 +36,12 @@ export function DeleteDialog({
     <Dialog
       open
       onOpenChange={(open) => !open && onClose()}
+      busy={busy}
       title={`Delete ${name}?`}
       description={<span className="text-fg">{children}</span>}
       footer={
         <>
-          <Button variant="quiet" onClick={onClose}>
+          <Button variant="quiet" onClick={onClose} disabled={busy}>
             Keep it
           </Button>
           <Button variant="danger" type="submit" form={formId} disabled={!matches || busy}>

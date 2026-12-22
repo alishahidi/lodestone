@@ -168,12 +168,13 @@ impl RunHandle {
 pub(crate) trait Terminator: Send {
     /// Asks the process tree to stop (SIGTERM or equivalent).
     fn terminate(&mut self) -> impl std::future::Future<Output = ()> + Send;
-    /// Kills the process tree (SIGKILL or equivalent).
+    /// Kills the process tree (SIGKILL or equivalent), also when its leader is already gone.
     fn kill(&mut self) -> impl std::future::Future<Output = ()> + Send;
-    /// Waits for exit and returns the exit code (None when killed by a signal).
+    /// Waits for exit and returns the exit code (None when killed by a signal). Safe to drop and
+    /// call again; not called again once it returned.
     fn wait(&mut self) -> impl std::future::Future<Output = Option<i32>> + Send;
     /// The last stderr lines.
-    fn stderr_tail(&self) -> String;
+    fn stderr_tail(&mut self) -> impl std::future::Future<Output = String> + Send;
 }
 
 /// Options for the driver.
@@ -193,7 +194,22 @@ struct State {
     result: Option<ResultEvent>,
 }
 
-/// Reads `stdout` to the end, emitting events, then sends `Finished`.
+/// How long Claude Code may stay after its result, or after it closed stdout, before it is ended.
+const LINGER: Duration = Duration::from_secs(10);
+/// How long to wait for more output once the process is gone, or was killed.
+const DRAIN: Duration = Duration::from_secs(1);
+
+/// What the driver does next, unless output, an exit or a cancel comes first.
+#[derive(Clone, Copy, PartialEq)]
+enum Next {
+    /// End the process tree: the grace period, or [`LINGER`], is over.
+    Kill,
+    /// Stop reading: whatever still holds stdout is not Claude Code.
+    GiveUp,
+}
+
+/// Emits the events on `stdout` until the process is gone and its output is read, then sends
+/// `Finished`. Nothing the run started stays behind, however it ended.
 pub(crate) async fn drive<R, T>(
     stdout: R,
     mut term: T,
@@ -209,7 +225,8 @@ pub(crate) async fn drive<R, T>(
         Some(p) => open_log(p).await,
         None => None,
     };
-    let mut lines = BufReader::new(stdout).lines();
+    let mut reader = BufReader::new(stdout);
+    let mut line = Vec::new();
     let mut st = State {
         tracker: UsageTracker::default(),
         loops: opts.loop_threshold.map(LoopDetector::new),
@@ -218,49 +235,68 @@ pub(crate) async fn drive<R, T>(
         result: None,
     };
 
-    // Set once cancellation starts: when to escalate to kill, and when to give up reading.
-    let mut kill_at: Option<Instant> = None;
-    let mut give_up_at: Option<Instant> = None;
-    let far = Instant::now() + Duration::from_secs(365 * 24 * 3600);
+    let mut stdout_open = true;
+    let mut cancelling = false;
+    // Set when the process exits; the inner value is its exit code.
+    let mut exited: Option<Option<i32>> = None;
+    let mut next: Option<(Next, Instant)> = None;
 
-    loop {
+    while stdout_open || exited.is_none() {
+        let deadline = next.map_or_else(Instant::now, |(_, at)| at);
         tokio::select! {
-            line = lines.next_line() => match line {
-                Ok(Some(line)) => {
+            // Safe to interrupt: a half-read line stays in `line` and is completed next time.
+            read = reader.read_until(b'\n', &mut line), if stdout_open => {
+                if let Err(e) = &read {
+                    let _ = tx.send(RunnerEvent::Warning { message: format!("stream read error: {e}") }).await;
+                }
+                if line.is_empty() || read.is_err() {
+                    stdout_open = false;
+                } else {
                     if let Some(f) = log.as_mut() {
-                        let _ = f.write_all(line.as_bytes()).await;
-                        let _ = f.write_all(b"\n").await;
+                        let _ = f.write_all(&line).await;
                     }
+                    // Tools can print any bytes; one bad byte must not cost the whole run.
+                    let text = String::from_utf8_lossy(&line);
                     let quiet = canceller.reason().is_some();
-                    if let Some(reason) = handle_line(&line, &mut st, &tx, quiet).await {
+                    if let Some(reason) = handle_line(text.trim_end(), &mut st, &tx, quiet).await {
                         canceller.cancel(reason);
                     }
+                    line.clear();
                 }
-                Ok(None) => break,
-                Err(e) => {
-                    let _ = tx.send(RunnerEvent::Warning { message: format!("stream read error: {e}") }).await;
+                if exited.is_some() {
+                    next = Some((Next::GiveUp, Instant::now() + DRAIN));
+                } else if next.is_none() && (st.result.is_some() || !stdout_open) {
+                    next = Some((Next::Kill, Instant::now() + LINGER));
+                }
+            },
+            code = term.wait(), if exited.is_none() => {
+                exited = Some(code);
+                // Helpers it left behind would keep running, and can keep stdout open for ever.
+                term.kill().await;
+                next = Some((Next::GiveUp, Instant::now() + DRAIN));
+            },
+            changed = cancel_rx.changed(), if !cancelling => {
+                cancelling = true;
+                if changed.is_ok() && exited.is_none() {
+                    term.terminate().await;
+                    next = Some((Next::Kill, Instant::now() + opts.grace));
+                }
+            },
+            _ = tokio::time::sleep_until(deadline), if next.is_some() => {
+                if next.is_some_and(|(action, _)| action == Next::GiveUp) {
                     break;
                 }
-            },
-            changed = cancel_rx.changed(), if kill_at.is_none() => {
-                if changed.is_ok() && cancel_rx.borrow().is_some() {
-                    term.terminate().await;
-                    kill_at = Some(Instant::now() + opts.grace);
-                }
-            },
-            _ = tokio::time::sleep_until(kill_at.unwrap_or(far)), if kill_at.is_some() && give_up_at.is_none() => {
                 term.kill().await;
-                give_up_at = Some(Instant::now() + Duration::from_secs(2));
+                next = Some((Next::GiveUp, Instant::now() + DRAIN));
             },
-            _ = tokio::time::sleep_until(give_up_at.unwrap_or(far)), if give_up_at.is_some() => break,
         }
     }
 
     if let Some(f) = log.as_mut() {
         let _ = f.flush().await;
     }
-    let exit_code = term.wait().await;
-    let outcome = build_outcome(st, canceller.reason(), exit_code, term.stderr_tail());
+    let stderr_tail = term.stderr_tail().await;
+    let outcome = build_outcome(st, canceller.reason(), exited.flatten(), stderr_tail);
     let _ = tx.send(RunnerEvent::Finished { outcome }).await;
 }
 
@@ -373,7 +409,11 @@ fn build_outcome(
             RunExitStatus::Failed,
             Some(first_or(
                 &r.errors,
-                &format!("Claude reported an error ({}).", r.subtype),
+                // Some failures, such as a bad key, give their reason only as the result text.
+                &match r.result.as_deref().map(str::trim) {
+                    Some(text) if !text.is_empty() => text.to_owned(),
+                    _ => format!("Claude reported an error ({}).", r.subtype),
+                },
             )),
         ),
         (None, None) => {

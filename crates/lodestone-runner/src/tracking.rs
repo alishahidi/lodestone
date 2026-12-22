@@ -28,8 +28,16 @@ impl UsageTracker {
         prev != Some(usage)
     }
 
-    /// Applies the final result's usage and cost.
+    /// Applies the final result's usage and cost. A result without usage keeps the live totals.
     pub fn record_result(&mut self, result: &ResultEvent) {
+        if result.usage == MessageUsage::default() {
+            let live = self.total();
+            self.final_usage = Some(Usage {
+                cost_usd: result.total_cost_usd.unwrap_or(live.cost_usd),
+                ..live
+            });
+            return;
+        }
         let u = result.usage;
         self.final_usage = Some(Usage {
             input_tokens: u.input_tokens,

@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useId, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
@@ -12,6 +13,7 @@ import { Icon } from "@/components/Icon";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusLabel } from "@/components/Status";
 import { errorMessage } from "@/lib/errors";
+import { MAX_NAME_LENGTH } from "@/lib/names";
 import { formatMillions, formatRelative, plural } from "@/lib/format";
 import {
   useCreateWorkspace,
@@ -19,7 +21,9 @@ import {
   useProjectsByWorkspace,
   useUpdateWorkspace,
   useWorkspaces,
+  type WorkspaceProjects,
 } from "@/queries/hooks";
+import { qk } from "@/queries/keys";
 
 /** The open dialog, if any. */
 type Open = { kind: "create" } | { kind: "rename" | "delete"; workspace: Workspace } | null;
@@ -31,6 +35,7 @@ function NameDialog({ workspace, onClose }: { workspace?: Workspace; onClose: ()
   const update = useUpdateWorkspace();
   const formId = useId();
   const error = create.error ?? update.error;
+  const busy = create.isPending || update.isPending;
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -46,18 +51,14 @@ function NameDialog({ workspace, onClose }: { workspace?: Workspace; onClose: ()
     <Dialog
       open
       onOpenChange={(open) => !open && onClose()}
+      busy={busy}
       title={workspace ? "Rename workspace" : "New workspace"}
       footer={
         <>
-          <Button variant="quiet" onClick={onClose}>
+          <Button variant="quiet" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          <Button
-            variant="primary"
-            type="submit"
-            form={formId}
-            disabled={create.isPending || update.isPending || !name.trim()}
-          >
+          <Button variant="primary" type="submit" form={formId} disabled={busy || !name.trim()}>
             {workspace ? "Rename" : "Create workspace"}
           </Button>
         </>
@@ -71,6 +72,7 @@ function NameDialog({ workspace, onClose }: { workspace?: Workspace; onClose: ()
               aria-describedby={describedBy}
               aria-invalid={invalid}
               value={name}
+              maxLength={MAX_NAME_LENGTH}
               onChange={(e) => setName(e.target.value)}
               placeholder="Acme Platform"
             />
@@ -124,10 +126,8 @@ function totals(projects: ProjectSummary[]) {
   };
 }
 
-interface Row {
+interface Row extends WorkspaceProjects {
   workspace: Workspace;
-  /** Missing while its projects load. */
-  projects: ProjectSummary[] | undefined;
 }
 
 function columns(open: (dialog: Open) => void): Column<Row>[] {
@@ -148,8 +148,10 @@ function columns(open: (dialog: Open) => void): Column<Row>[] {
       header: "Now",
       width: "18%",
       className: "pl-8",
-      cell: ({ projects }) => {
-        const running = projects ? totals(projects).running : 0;
+      cell: ({ projects, error }) => {
+        if (!projects && error) return <StatusLabel status="failed">unknown</StatusLabel>;
+        if (!projects) return <span className="text-fg3">loading</span>;
+        const { running } = totals(projects);
         return running ? (
           <StatusLabel status="running">{running} running</StatusLabel>
         ) : (
@@ -170,7 +172,8 @@ function columns(open: (dialog: Open) => void): Column<Row>[] {
       width: "14%",
       align: "right",
       cell: ({ projects }) => {
-        const last = projects && totals(projects).lastActivity;
+        if (!projects) return null;
+        const last = totals(projects).lastActivity;
         return <span className="text-fg2">{last ? formatRelative(last) : "never"}</span>;
       },
     },
@@ -207,6 +210,7 @@ function columns(open: (dialog: Open) => void): Column<Row>[] {
 export function WorkspacesScreen() {
   const workspaces = useWorkspaces();
   const projects = useProjectsByWorkspace(workspaces.data?.map((w) => w.id) ?? []);
+  const qc = useQueryClient();
   const [dialog, setDialog] = useState<Open>(null);
   const close = () => setDialog(null);
 
@@ -217,7 +221,12 @@ export function WorkspacesScreen() {
   }
   if (!workspaces.data) return <LoadingState label="Loading workspaces" rows={5} />;
 
-  const rows = workspaces.data.map((workspace) => ({ workspace, projects: projects.get(workspace.id) }));
+  const rows: Row[] = workspaces.data.map((workspace, i) => ({
+    workspace,
+    projects: projects[i]?.projects,
+    error: projects[i]?.error,
+  }));
+  const unread = rows.find((r) => r.error);
   return (
     <>
       {rows.length === 0 ? (
@@ -238,6 +247,13 @@ export function WorkspacesScreen() {
             </Button>
           </PageHeader>
           <DataTable label="Workspaces" columns={columns(setDialog)} rows={rows} rowKey={(r) => r.workspace.id} />
+          {unread && (
+            <ErrorState
+              title={`Could not read the projects of ${unread.workspace.name}`}
+              error={unread.error}
+              onRetry={() => qc.invalidateQueries({ queryKey: qk.allProjects })}
+            />
+          )}
           <p className="text-fg2">Workspaces live in Lodestone. Your project folders stay where they are.</p>
         </>
       )}
@@ -246,7 +262,7 @@ export function WorkspacesScreen() {
       {dialog?.kind === "delete" && (
         <DeleteWorkspace
           workspace={dialog.workspace}
-          projects={projects.get(dialog.workspace.id)}
+          projects={rows.find((r) => r.workspace.id === dialog.workspace.id)?.projects}
           onClose={close}
         />
       )}

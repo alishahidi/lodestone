@@ -198,7 +198,7 @@ impl Store {
         if input.title.trim().is_empty() {
             return Err(StoreError::Invalid("Task title cannot be empty.".into()));
         }
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin_write().await?;
         let id = insert_task(&mut tx, input).await?;
         replace_dependencies(&mut tx, &id, &input.depends_on).await?;
         tx.commit().await?;
@@ -208,7 +208,7 @@ impl Store {
     /// Creates many tasks atomically. Dependencies may point at tasks in the
     /// same batch (give them explicit ids), so links are added after all rows.
     pub async fn create_tasks(&self, inputs: &[NewTask]) -> StoreResult<Vec<String>> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin_write().await?;
         let mut ids = Vec::with_capacity(inputs.len());
         for t in inputs {
             ids.push(insert_task(&mut tx, t).await?);
@@ -319,7 +319,7 @@ impl Store {
         let order = patch.order.unwrap_or(current.order);
         let now = now_ms();
 
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin_write().await?;
         sqlx::query!(
             r#"UPDATE tasks SET title = ?, description = ?, milestone_id = ?, tags = ?, size = ?,
                 scope_paths = ?, context_files = ?, acceptance_criteria = ?, model = ?,
@@ -368,7 +368,7 @@ impl Store {
         to: TaskStatus,
         reason: Option<&str>,
     ) -> StoreResult<Task> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin_write().await?;
         let row = sqlx::query!("SELECT status, project_id FROM tasks WHERE id = ?", id)
             .fetch_optional(&mut *tx)
             .await?
@@ -454,7 +454,7 @@ impl Store {
 
     /// Reorders `todo`/`ready` tasks: `ids` in the new order get `order` 0, 1, 2, …
     pub async fn reorder_tasks(&self, ids: &[String]) -> StoreResult<()> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin_write().await?;
         let now = now_ms();
         for (i, id) in ids.iter().enumerate() {
             let order = i64::try_from(i).unwrap_or(i64::MAX);
@@ -473,7 +473,7 @@ impl Store {
 
     /// Deletes a task. Tasks that depend on it lose that dependency.
     pub async fn delete_task(&self, id: &str) -> StoreResult<()> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin_write().await?;
         sqlx::query!(
             "DELETE FROM budgets WHERE scope = 'task' AND scope_id = ?",
             id
@@ -528,6 +528,26 @@ mod tests {
         let all = store.list_tasks(&p.id).await.unwrap();
         assert_eq!(all.len(), 2);
         assert_eq!(all.iter().find(|t| t.id == "b").unwrap().depends_on, ["a"]);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn parallel_status_changes_all_succeed() {
+        let (store, _dir) = temp_store().await;
+        let p = seed_project(&store).await;
+        let mut workers = Vec::new();
+        for id in ["a", "b", "c"] {
+            store.create_task(&new_task(&p.id, id, &[])).await.unwrap();
+            let store = store.clone();
+            workers.push(tokio::spawn(async move {
+                for n in 0..100 {
+                    let to = [TaskStatus::Ready, TaskStatus::Todo][n % 2];
+                    store.set_task_status(id, to, None).await.unwrap();
+                }
+            }));
+        }
+        for w in workers {
+            w.await.unwrap();
+        }
     }
 
     #[tokio::test]

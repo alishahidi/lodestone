@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 use lodestone_runner::discovery::find_claude;
 use lodestone_store::Store;
 
+use crate::active_runs::ActiveRuns;
+
 /// App-settings key for a user-chosen `claude` path.
 pub const CLAUDE_PATH_KEY: &str = "claude_path";
 
@@ -15,12 +17,18 @@ pub struct AppState {
     pub store: Store,
     /// The OS app-data directory (database, logs, backups).
     pub data_dir: PathBuf,
+    /// Claude Code runs in progress.
+    pub runs: ActiveRuns,
 }
 
 impl AppState {
     /// Creates the state.
     pub fn new(store: Store, data_dir: PathBuf) -> Self {
-        Self { store, data_dir }
+        Self {
+            store,
+            data_dir,
+            runs: ActiveRuns::default(),
+        }
     }
 
     /// The user's `claude` path override, if set.
@@ -34,7 +42,7 @@ impl AppState {
             .map(PathBuf::from)
     }
 
-    /// Resolves the `claude` binary (override, PATH, common locations).
+    /// Resolves the `claude` binary: the path the user chose, or else PATH and common locations.
     pub async fn claude_path(&self) -> Option<PathBuf> {
         let o = self.claude_override().await;
         find_claude(o.as_deref())

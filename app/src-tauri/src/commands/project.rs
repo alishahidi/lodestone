@@ -1,6 +1,6 @@
 //! `project_*` commands.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use lodestone_domain::{Event, Project, ProjectSettings, Usage};
 use lodestone_store::NewProject;
@@ -46,6 +46,7 @@ pub async fn project_list(
     state: State<'_, AppState>,
     workspace_id: String,
 ) -> AppResult<Vec<ProjectSummary>> {
+    state.store.get_workspace(&workspace_id).await?;
     let projects = state.store.list_projects(&workspace_id).await?;
     let stats = state.store.project_stats(&workspace_id).await?;
     Ok(projects
@@ -72,6 +73,33 @@ pub async fn project_get(state: State<'_, AppState>, id: String) -> AppResult<Pr
     Ok(state.store.get_project(&id).await?)
 }
 
+/// Resolves a chosen folder to its one real path: no links, no `..`, no slash at the end.
+fn resolve_folder(chosen: &str) -> AppResult<PathBuf> {
+    let not_a_folder = || AppError::new("invalid", "Choose an existing folder for the project.");
+    let path = Path::new(chosen.trim());
+    if !path.is_absolute() || !path.is_dir() {
+        return Err(not_a_folder());
+    }
+    let real = path
+        .canonicalize()
+        .map_err(|e| not_a_folder().with_details(e.to_string()))?;
+    if real.parent().is_none() {
+        return Err(AppError::new(
+            "invalid",
+            "Choose the project's own folder, not the whole disk.",
+        ));
+    }
+    Ok(without_verbatim_prefix(real))
+}
+
+/// Windows resolves `C:\code` to `\\?\C:\code`, which many programs do not understand.
+fn without_verbatim_prefix(path: PathBuf) -> PathBuf {
+    match path.to_str().and_then(|p| p.strip_prefix(r"\\?\")) {
+        Some(rest) if !rest.starts_with("UNC") => PathBuf::from(rest),
+        _ => path,
+    }
+}
+
 /// The folder name of a path, used as the default project name.
 fn folder_name(path: &Path) -> String {
     path.file_name()
@@ -86,18 +114,12 @@ pub async fn project_create(
     state: State<'_, AppState>,
     input: CreateProjectInput,
 ) -> AppResult<Project> {
-    let root = Path::new(input.root_path.trim());
-    if !root.is_absolute() || !root.is_dir() {
-        return Err(AppError::new(
-            "invalid",
-            "Choose an existing folder for the project.",
-        ));
-    }
+    let root = resolve_folder(&input.root_path)?;
     let ws = state.store.get_workspace(&input.workspace_id).await?;
     let settings: ProjectSettings =
         serde_json::from_value(ws.default_settings.clone()).unwrap_or_default();
     let name = if input.name.trim().is_empty() {
-        folder_name(root)
+        folder_name(&root)
     } else {
         input.name.trim().to_owned()
     };
@@ -161,6 +183,14 @@ pub async fn activity_list(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_windows_path_keeps_its_usual_form() {
+        let plain = |p: &str| without_verbatim_prefix(PathBuf::from(p));
+        assert_eq!(plain(r"\\?\C:\code"), PathBuf::from(r"C:\code"));
+        assert_eq!(plain(r"\\?\UNC\srv\x"), PathBuf::from(r"\\?\UNC\srv\x"));
+        assert_eq!(plain("/home/me/code"), PathBuf::from("/home/me/code"));
+    }
 
     #[test]
     fn default_name_is_folder_name() {

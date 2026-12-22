@@ -99,7 +99,7 @@ impl Store {
         let now = now_ms();
         let kind = input.kind.as_str();
         let status = RunExitStatus::Running.as_str();
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin_write().await?;
         sqlx::query!(
             "INSERT INTO runs (id, project_id, task_id, kind, model, started_at, exit_status, log_path, created_at, updated_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -210,7 +210,7 @@ impl Store {
         Ok(())
     }
 
-    /// Marks a run finished and records `run.ended`.
+    /// Marks a running run finished and records `run.ended`. A run ends once: a second call is refused.
     pub async fn finish_run(
         &self,
         id: &str,
@@ -220,9 +220,10 @@ impl Store {
         let run = self.get_run(id).await?;
         let now = now_ms();
         let s = status.as_str();
-        let mut tx = self.pool.begin().await?;
-        sqlx::query!(
-            "UPDATE runs SET exit_status = ?, error = ?, ended_at = ?, updated_at = ? WHERE id = ?",
+        let mut tx = self.begin_write().await?;
+        let done = sqlx::query!(
+            "UPDATE runs SET exit_status = ?, error = ?, ended_at = ?, updated_at = ?
+             WHERE id = ? AND exit_status = 'running'",
             s,
             error,
             now,
@@ -231,6 +232,9 @@ impl Store {
         )
         .execute(&mut *tx)
         .await?;
+        if done.rows_affected() == 0 {
+            return Err(StoreError::Invalid("This run has already ended.".into()));
+        }
         insert_event(
             &mut tx,
             &NewEvent::new(
@@ -392,6 +396,17 @@ mod tests {
             Usage::default()
         );
         assert_eq!(store.list_runs(&p.id, 10).await.unwrap().len(), 1);
+
+        // A finished run stays as it ended.
+        let late = store
+            .finish_run(&run.id, RunExitStatus::Failed, Some("late"))
+            .await;
+        assert!(matches!(late, Err(StoreError::Invalid(_))));
+        let kept = store.get_run(&run.id).await.unwrap();
+        assert_eq!(
+            (kept.exit_status, kept.error),
+            (RunExitStatus::Success, None)
+        );
     }
 
     #[tokio::test]

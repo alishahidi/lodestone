@@ -1,6 +1,7 @@
 //! Tauri shell for Lodestone. Thin: maps commands to orchestrator and store calls
 //! and forwards events to the UI.
 
+pub mod active_runs;
 pub mod commands;
 pub mod error;
 pub mod events;
@@ -8,12 +9,21 @@ mod logging;
 pub mod state;
 
 use std::path::Path;
+use std::sync::Mutex;
+use std::time::Duration;
 
+use lodestone_runner::CANCEL_GRACE;
 use lodestone_store::{backup_daily, Store, DB_FILE_NAME};
-use tauri::Manager;
+use tauri::{AppHandle, Manager, RunEvent};
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use tauri_specta::{collect_commands, collect_events, Builder};
 
+use tracing_appender::non_blocking::WorkerGuard;
+
 use crate::state::AppState;
+
+/// Folder for backups inside the app data directory.
+const BACKUPS_DIR: &str = "backups";
 
 /// Where debug builds write the TypeScript bindings (relative to `src-tauri`).
 pub const BINDINGS_PATH: &str = "../ui/src/bindings.ts";
@@ -63,17 +73,94 @@ pub fn export_bindings(path: &Path) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// Opens the database, applies migrations and makes today's backup.
+/// Opens the database (with a copy first when an update changes it) and makes today's backup.
 async fn open_store(data_dir: &Path) -> Result<Store, String> {
     std::fs::create_dir_all(data_dir).map_err(|e| e.to_string())?;
-    let store = Store::open(&data_dir.join(DB_FILE_NAME))
+    let backups = data_dir.join(BACKUPS_DIR);
+    let store = Store::open_with_backup(&data_dir.join(DB_FILE_NAME), &backups)
         .await
         .map_err(|e| e.to_string())?;
     let today = chrono::Local::now().format("%Y-%m-%d").to_string();
-    if let Err(e) = backup_daily(&store, &data_dir.join("backups"), &today).await {
+    if let Err(e) = backup_daily(&store, &backups, &today).await {
         tracing::warn!(error = %e, "daily backup failed");
     }
     Ok(store)
+}
+
+/// What the user reads when the database cannot be opened.
+fn start_problem(data_dir: &Path, reason: &str) -> String {
+    format!(
+        "Lodestone couldn't open its database.\n\n{reason}\n\nThe database: {}\nBackups: {}\n\n\
+         To go back to a backup, move the database away and copy a backup to its place.",
+        data_dir.join(DB_FILE_NAME).display(),
+        data_dir.join(BACKUPS_DIR).display(),
+    )
+}
+
+/// Opens the database, then the window. When the database cannot be opened, a message says why
+/// and the app closes after it.
+fn set_up(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let data_dir = app.path().app_data_dir()?;
+    app.manage(LogGuard(Mutex::new(logging::init(&data_dir))));
+    tracing::info!(version = env!("CARGO_PKG_VERSION"), "Lodestone starting");
+    match tauri::async_runtime::block_on(open_store(&data_dir)) {
+        Ok(store) => {
+            app.manage(AppState::new(store, data_dir));
+            for window in &app.config().app.windows {
+                tauri::WebviewWindowBuilder::from_config(app.handle(), window)?.build()?;
+            }
+        }
+        Err(reason) => {
+            tracing::error!(reason, "cannot open the database");
+            let handle = app.handle().clone();
+            app.dialog()
+                .message(start_problem(&data_dir, &reason))
+                .title("Lodestone can't start")
+                .kind(MessageDialogKind::Error)
+                .show(move |_| handle.exit(1));
+        }
+    }
+    Ok(())
+}
+
+/// Keeps the log writer alive; dropped on exit so the last lines are written.
+struct LogGuard(Mutex<Option<WorkerGuard>>);
+
+/// Ends every Claude Code run, then writes the last log lines.
+fn clean_up(app: &AppHandle) {
+    if let Some(state) = app.try_state::<AppState>() {
+        // A little longer than a run needs to be stopped the hard way.
+        let limit = CANCEL_GRACE + Duration::from_secs(3);
+        if !tauri::async_runtime::block_on(state.runs.shut_down(limit)) {
+            tracing::error!("some Claude Code runs did not end");
+        }
+    }
+    tracing::info!("Lodestone closed");
+    if let Some(log) = app.try_state::<LogGuard>() {
+        drop(log.0.lock().ok().and_then(|mut guard| guard.take()));
+    }
+}
+
+/// Closes the app in order when the system or a terminal asks it to stop.
+#[cfg(unix)]
+fn exit_on_signals(app: AppHandle) {
+    use tokio::signal::unix::{signal, SignalKind};
+    tauri::async_runtime::spawn(async move {
+        let (Ok(mut term), Ok(mut int), Ok(mut hup)) = (
+            signal(SignalKind::terminate()),
+            signal(SignalKind::interrupt()),
+            signal(SignalKind::hangup()),
+        ) else {
+            tracing::warn!("cannot listen for stop signals");
+            return;
+        };
+        tokio::select! {
+            _ = term.recv() => {}
+            _ = int.recv() => {}
+            _ = hup.recv() => {}
+        }
+        app.exit(0);
+    });
 }
 
 /// Builds and runs the Tauri application.
@@ -85,29 +172,43 @@ pub fn run() {
         eprintln!("Lodestone: failed to export TypeScript bindings: {e}");
     }
 
-    let result = tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
             builder.mount_events(app)?;
-            let data_dir = app.path().app_data_dir()?;
-            if let Some(guard) = logging::init(&data_dir) {
-                app.manage(guard);
-            }
-            tracing::info!(version = env!("CARGO_PKG_VERSION"), "Lodestone starting");
-            let store = tauri::async_runtime::block_on(open_store(&data_dir))?;
-            app.manage(AppState::new(store, data_dir));
-            Ok(())
+            #[cfg(unix)]
+            exit_on_signals(app.handle().clone());
+            set_up(app)
         })
-        .run(tauri::generate_context!());
-    if let Err(err) = result {
-        eprintln!("Lodestone failed to start: {err}");
-        std::process::exit(1);
+        .build(tauri::generate_context!());
+    match app {
+        Ok(app) => app.run(|app, event| {
+            if matches!(event, RunEvent::Exit) {
+                clean_up(app);
+            }
+        }),
+        Err(err) => {
+            eprintln!("Lodestone failed to start: {err}");
+            std::process::exit(1);
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_broken_database_is_explained() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(DB_FILE_NAME), "not a database at all").unwrap();
+        let reason = open_store(dir.path()).await.unwrap_err();
+        let text = start_problem(dir.path(), &reason);
+        assert!(text.contains("not a database"), "{text}");
+        assert!(text.contains("backups"), "{text}");
+    }
+
     /// Regenerates `app/ui/src/bindings.ts`. The file is committed; CI runs
     /// this test, so a stale file shows up as a diff.
     #[test]

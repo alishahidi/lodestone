@@ -10,6 +10,8 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tokio::process::Command;
 
+use crate::process::{isolate_process_group, path_with_program_dir, signal_tree};
+
 /// Sign-in status reported by `claude auth status`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
@@ -119,15 +121,29 @@ pub fn find_program(name: &str, extra_dirs: &[PathBuf]) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-/// Finds `claude`: the user's override first (if it exists), then `PATH`,
-/// then common install locations.
+/// Finds `claude`. A path the user chose is the only one tried: running another program than the
+/// one shown in Settings would be wrong. Without it, `PATH` and the usual install locations.
 pub fn find_claude(override_path: Option<&Path>) -> Option<PathBuf> {
-    if let Some(p) = override_path {
-        if p.is_file() {
-            return Some(p.to_path_buf());
-        }
+    match override_path {
+        Some(p) => is_program(p).then(|| p.to_path_buf()),
+        None => find_program("claude", &common_claude_dirs()),
     }
-    find_program("claude", &common_claude_dirs())
+}
+
+/// Whether `path` is an absolute path to a file that can be run.
+pub fn is_program(path: &Path) -> bool {
+    path.is_absolute() && path.is_file() && is_executable(path)
+}
+
+#[cfg(unix)]
+fn is_executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(not(unix))]
+fn is_executable(_path: &Path) -> bool {
+    true // Windows decides by the file's extension.
 }
 
 /// Finds `git`.
@@ -155,17 +171,29 @@ async fn run_capture(program: &Path, args: &[&str], secs: u64) -> Result<String,
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    let fut = cmd.output();
-    let out = tokio::time::timeout(Duration::from_secs(secs), fut)
-        .await
-        .map_err(|_| ProbeError::Timeout {
-            program: name.clone(),
-            secs,
-        })?
-        .map_err(|source| ProbeError::Spawn {
-            program: name.clone(),
-            source,
-        })?;
+    if let Some(path) = path_with_program_dir(program) {
+        cmd.env("PATH", path);
+    }
+    isolate_process_group(&mut cmd);
+    let spawn_error = |source| ProbeError::Spawn {
+        program: name.clone(),
+        source,
+    };
+    let child = cmd.spawn().map_err(spawn_error)?;
+    let group = child.id();
+    let answer = tokio::time::timeout(Duration::from_secs(secs), child.wait_with_output()).await;
+    let out = match answer {
+        Ok(out) => out.map_err(spawn_error)?,
+        Err(_) => {
+            if let Some(pid) = group {
+                signal_tree(pid, true).await;
+            }
+            return Err(ProbeError::Timeout {
+                program: name,
+                secs,
+            });
+        }
+    };
     let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
     if !out.status.success() && stdout.trim().is_empty() {
         return Err(ProbeError::BadOutput {
@@ -257,11 +285,55 @@ mod tests {
         assert!(parse_auth_status("Not logged in").is_none());
     }
 
+    #[cfg(unix)]
+    fn program(dir: &Path, text: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join("claude");
+        std::fs::write(&path, text).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    #[cfg(unix)]
     #[test]
-    fn override_must_exist() {
+    fn only_the_chosen_program_is_used() {
         let dir = tempfile::tempdir().unwrap();
-        let fake = dir.path().join("claude");
-        std::fs::write(&fake, "").unwrap();
-        assert_eq!(find_claude(Some(&fake)), Some(fake));
+        let chosen = program(dir.path(), "#!/bin/sh\n");
+        assert_eq!(find_claude(Some(&chosen)), Some(chosen));
+        assert_eq!(find_claude(Some(Path::new("/gone/claude"))), None);
+        assert_eq!(find_claude(Some(Path::new("Cargo.toml"))), None);
+        let text = dir.path().join("notes.txt");
+        std::fs::write(&text, "").unwrap();
+        assert_eq!(find_claude(Some(&text)), None);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_check_that_hangs_leaves_nothing_running() {
+        let dir = tempfile::tempdir().unwrap();
+        let pid_file = dir.path().join("pid");
+        let hangs = program(
+            dir.path(),
+            &format!(
+                "#!/bin/bash\nsleep 60 & echo $! > {}\nwait\n",
+                pid_file.display()
+            ),
+        );
+        let err = run_capture(&hangs, &["--version"], 1).await.unwrap_err();
+        assert!(matches!(err, ProbeError::Timeout { .. }));
+        let pid = std::fs::read_to_string(&pid_file).unwrap();
+        let running = || {
+            let kill = std::process::Command::new("kill")
+                .args(["-0", pid.trim()])
+                .output();
+            kill.unwrap().status.success()
+        };
+        for _ in 0..20 {
+            if !running() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("its child is still running");
     }
 }

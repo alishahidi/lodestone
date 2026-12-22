@@ -22,8 +22,9 @@ mod workspaces;
 use std::path::Path;
 use std::time::Duration;
 
+use sqlx::migrate::Migrator;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
-use sqlx::SqlitePool;
+use sqlx::{Sqlite, SqlitePool, Transaction};
 
 pub use backup::{backup_daily, BACKUPS_KEPT};
 pub use documents::{DocumentVersion, NewDocument};
@@ -38,6 +39,27 @@ pub use tasks::{NewTask, TaskPatch};
 /// Database file name inside the app data directory.
 pub const DB_FILE_NAME: &str = "lodestone.db";
 
+static MIGRATIONS: Migrator = sqlx::migrate!("../../migrations");
+
+/// Longest workspace or project name, in characters.
+pub const MAX_NAME_CHARS: usize = 120;
+
+/// Trims a name and checks that it is usable. `entity` starts the message, e.g. `Project`.
+fn valid_name(entity: &str, name: &str) -> StoreResult<String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(StoreError::Invalid(format!(
+            "{entity} name cannot be empty."
+        )));
+    }
+    if name.chars().count() > MAX_NAME_CHARS {
+        return Err(StoreError::Invalid(format!(
+            "{entity} name can have at most {MAX_NAME_CHARS} characters."
+        )));
+    }
+    Ok(name.to_owned())
+}
+
 /// Handle to the Lodestone database. Cheap to clone.
 #[derive(Debug, Clone)]
 pub struct Store {
@@ -48,6 +70,21 @@ impl Store {
     /// Opens (creating if needed) the database at `path`, enables WAL and
     /// foreign keys, and applies pending migrations.
     pub async fn open(path: &Path) -> StoreResult<Self> {
+        let store = Self::connect(path).await?;
+        store.migrate().await?;
+        Ok(store)
+    }
+
+    /// Like [`Store::open`], but when an update is about to change an existing
+    /// database, first copies it to `backup_dir`. Without that copy it does not migrate.
+    pub async fn open_with_backup(path: &Path, backup_dir: &Path) -> StoreResult<Self> {
+        let store = Self::connect(path).await?;
+        backup::backup_before_update(&store, &MIGRATIONS, backup_dir).await?;
+        store.migrate().await?;
+        Ok(store)
+    }
+
+    async fn connect(path: &Path) -> StoreResult<Self> {
         let options = SqliteConnectOptions::new()
             .filename(path)
             .create_if_missing(true)
@@ -59,8 +96,17 @@ impl Store {
             .max_connections(8)
             .connect_with(options)
             .await?;
-        sqlx::migrate!("../../migrations").run(&pool).await?;
         Ok(Self { pool })
+    }
+
+    async fn migrate(&self) -> StoreResult<()> {
+        Ok(MIGRATIONS.run(&self.pool).await?)
+    }
+
+    /// Starts a transaction that will write. It takes the write lock at once and waits its
+    /// turn: a transaction that reads first and writes later fails when another one wrote in between.
+    pub(crate) async fn begin_write(&self) -> StoreResult<Transaction<'static, Sqlite>> {
+        Ok(self.pool.begin_with("BEGIN IMMEDIATE").await?)
     }
 
     /// Opens an existing database read-only, without migrating. Used by the

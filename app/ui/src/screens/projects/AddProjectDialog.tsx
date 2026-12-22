@@ -7,6 +7,7 @@ import { Dialog } from "@/components/Dialog";
 import { Field, Input } from "@/components/Field";
 import { Icon } from "@/components/Icon";
 import { errorMessage } from "@/lib/errors";
+import { MAX_NAME_LENGTH } from "@/lib/names";
 import { folderName } from "@/lib/path";
 import { useCreateProject } from "@/queries/hooks";
 
@@ -46,11 +47,12 @@ export function AddProjectDialog({ workspaceId, onClose }: { workspaceId: string
     <Dialog
       open
       onOpenChange={(open) => !open && onClose()}
+      busy={create.isPending}
       title="Add a project"
       description="Pick the folder Lodestone will work in. Adding it changes nothing on disk."
       footer={
         <>
-          <Button variant="quiet" onClick={onClose}>
+          <Button variant="quiet" onClick={onClose} disabled={create.isPending}>
             Cancel
           </Button>
           <Button variant="primary" type="submit" form={formId} disabled={create.isPending || !rootPath.trim()}>
@@ -83,6 +85,7 @@ export function AddProjectDialog({ workspaceId, onClose }: { workspaceId: string
             <Input
               id={id}
               value={name}
+              maxLength={MAX_NAME_LENGTH}
               onChange={(e) => setName(e.target.value)}
               placeholder={folderName(rootPath) || "The folder's name"}
             />

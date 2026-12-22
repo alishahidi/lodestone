@@ -78,6 +78,49 @@ describe("WorkspacesScreen", () => {
     await waitFor(() => expect(mocks.workspaceDelete).toHaveBeenCalledWith("1"));
   });
 
+  it("gives focus back to the button that opened a dialog", async () => {
+    mocks.workspaceList.mockResolvedValue([aWorkspace("1", "Acme")]);
+    renderWithProviders(<WorkspacesScreen />);
+    const opener = await screen.findByRole("button", { name: "New workspace" });
+    await userEvent.click(opener);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(opener).toHaveFocus());
+  });
+
+  it("does not close a dialog while its change is being saved", async () => {
+    mocks.workspaceList.mockResolvedValue([aWorkspace("1", "Acme")]);
+    mocks.workspaceDelete.mockReturnValue(new Promise(() => undefined));
+    renderWithProviders(<WorkspacesScreen />);
+    await userEvent.click(await screen.findByRole("button", { name: "Delete Acme" }));
+    await userEvent.type(screen.getByLabelText("Type Acme to confirm"), "Acme{Enter}{Escape}");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Keep it" })).toBeDisabled();
+  });
+
+  it("says that projects are loading, not that the workspace is idle", async () => {
+    mocks.workspaceList.mockResolvedValue([aWorkspace("1", "Acme")]);
+    mocks.projectList.mockReturnValue(new Promise(() => undefined));
+    renderWithProviders(<WorkspacesScreen />);
+    await screen.findByRole("link", { name: "Acme" });
+    expect(screen.getByText("loading")).toBeInTheDocument();
+    expect(screen.queryByText("idle")).toBeNull();
+    expect(screen.queryByText("never")).toBeNull();
+  });
+
+  it("says when projects could not be read, and tries again", async () => {
+    mocks.workspaceList.mockResolvedValue([aWorkspace("1", "Acme")]);
+    mocks.projectList.mockRejectedValueOnce({ code: "storage", message: "Cannot read.", details: null });
+    renderWithProviders(<WorkspacesScreen />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Cannot read.");
+    expect(screen.getByText("unknown")).toBeInTheDocument();
+    expect(screen.queryByText("idle")).toBeNull();
+    expect(screen.queryByText("never")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("idle")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("shows a readable error", async () => {
     mocks.workspaceList.mockRejectedValue({ code: "storage", message: "Lodestone couldn't read its database.", details: "disk I/O" });
     renderWithProviders(<WorkspacesScreen />);

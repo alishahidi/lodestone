@@ -1,6 +1,10 @@
 //! `health_check` and the `claude` path setting.
 
-use lodestone_runner::discovery::{claude_auth_status, find_git, program_version, AuthStatus};
+use std::path::{Path, PathBuf};
+
+use lodestone_runner::discovery::{
+    claude_auth_status, find_git, is_program, program_version, AuthStatus,
+};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
@@ -55,72 +59,76 @@ pub fn version_at_least(version: &str, min: &str) -> bool {
     parse(version) >= parse(min)
 }
 
-/// Checks Claude Code (installed, version, signed in) and git.
-#[tauri::command]
-pub async fn health_check(state: State<'_, AppState>) -> AppResult<HealthReport> {
-    let claude_override = state.claude_override().await;
-    let mut claude = ToolHealth {
-        found: false,
-        path: None,
+/// Checks Claude Code: found, starts, new enough, signed in.
+async fn check_claude(
+    path: Option<PathBuf>,
+    chosen: Option<&Path>,
+) -> (ToolHealth, Option<AuthStatus>) {
+    let mut health = ToolHealth {
+        found: path.is_some(),
+        path: path.as_ref().map(|p| p.display().to_string()),
         version: None,
         problem: None,
     };
-    let mut claude_auth = None;
-    match state.claude_path().await {
-        None => {
-            claude.problem = Some(match &claude_override {
-                Some(p) => format!("No program at {}. Check the path or clear it.", p.display()),
-                None => "Claude Code was not found on this computer.".into(),
-            });
+    let Some(path) = path else {
+        health.problem = Some(match chosen {
+            Some(p) => format!("No program at {}. Check the path or clear it.", p.display()),
+            None => "Claude Code was not found on this computer.".into(),
+        });
+        return (health, None);
+    };
+    // Together, so a slow start is waited for once.
+    let (version, auth) = tokio::join!(program_version(&path), claude_auth_status(&path));
+    match version {
+        Ok(v) => {
+            if !version_at_least(&v, MIN_CLAUDE_VERSION) {
+                health.problem = Some(format!(
+                    "Claude Code {v} is older than {MIN_CLAUDE_VERSION}. Update it with `claude update`."
+                ));
+            }
+            health.version = Some(v);
         }
-        Some(path) => {
-            claude.found = true;
-            claude.path = Some(path.display().to_string());
-            match program_version(&path).await {
-                Ok(v) => {
-                    if !version_at_least(&v, MIN_CLAUDE_VERSION) {
-                        claude.problem = Some(format!(
-                            "Claude Code {v} is older than {MIN_CLAUDE_VERSION}. Update it with `claude update`."
-                        ));
-                    }
-                    claude.version = Some(v);
-                }
-                Err(e) => claude.problem = Some(format!("Claude Code didn't start: {e}")),
-            }
-            match claude_auth_status(&path).await {
-                // Not being signed in is reported in `claude_auth`, not as a problem of the program.
-                Ok(a) => claude_auth = Some(a),
-                Err(e) => {
-                    tracing::warn!(error = %e, "claude auth status failed");
-                    if claude.problem.is_none() {
-                        claude.problem = Some("Couldn't check the Claude Code sign-in.".into());
-                    }
-                }
-            }
+        Err(e) => health.problem = Some(format!("Claude Code didn't start: {e}")),
+    }
+    if let Err(e) = &auth {
+        tracing::warn!(error = %e, "claude auth status failed");
+        if health.problem.is_none() {
+            health.problem = Some("Couldn't check the Claude Code sign-in.".into());
         }
     }
+    // Not being signed in is reported in `claude_auth`, not as a problem of the program.
+    (health, auth.ok())
+}
 
-    let git = match find_git() {
-        None => ToolHealth {
+/// Checks git: found and starts.
+async fn check_git() -> ToolHealth {
+    let Some(path) = find_git() else {
+        return ToolHealth {
             found: false,
             path: None,
             version: None,
             problem: Some("git was not found on this computer.".into()),
-        },
-        Some(path) => {
-            let version = program_version(&path).await;
-            ToolHealth {
-                found: true,
-                path: Some(path.display().to_string()),
-                problem: version
-                    .as_ref()
-                    .err()
-                    .map(|e| format!("git didn't start: {e}")),
-                version: version.ok(),
-            }
-        }
+        };
     };
+    let version = program_version(&path).await;
+    ToolHealth {
+        found: true,
+        path: Some(path.display().to_string()),
+        problem: version
+            .as_ref()
+            .err()
+            .map(|e| format!("git didn't start: {e}")),
+        version: version.ok(),
+    }
+}
 
+/// Checks Claude Code (installed, version, signed in) and git.
+#[tauri::command]
+pub async fn health_check(state: State<'_, AppState>) -> AppResult<HealthReport> {
+    let claude_override = state.claude_override().await;
+    let path = state.claude_path().await;
+    let ((claude, claude_auth), git) =
+        tokio::join!(check_claude(path, claude_override.as_deref()), check_git());
     let ready = claude.found
         && claude.problem.is_none()
         && claude_auth.as_ref().is_some_and(|a| a.logged_in)
@@ -143,10 +151,10 @@ pub async fn settings_set_claude_path(
     path: Option<String>,
 ) -> AppResult<()> {
     let value = path.map(|p| p.trim().to_owned()).unwrap_or_default();
-    if !value.is_empty() && !std::path::Path::new(&value).is_file() {
+    if !value.is_empty() && !is_program(Path::new(&value)) {
         return Err(AppError::new(
             "invalid",
-            "That path isn't a file. Choose the claude program itself.",
+            "That isn't a program. Enter the full path to the claude program itself.",
         ));
     }
     state.store.set_setting(CLAUDE_PATH_KEY, &value).await?;

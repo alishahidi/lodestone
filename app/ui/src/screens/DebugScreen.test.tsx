@@ -1,15 +1,32 @@
-import { screen } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { RunnerEvent } from "@/bindings";
 import { healthy, missing } from "@/test/data";
 import { renderWithProviders } from "@/test/render";
-import { DebugScreen, describeEvent, diagnostics } from "./DebugScreen";
+import { describeEvent, useTinyTest } from "@/stores/tinyTest";
+import { DebugScreen, diagnostics } from "./DebugScreen";
 
 const mocks = vi.hoisted(() => ({ healthCheck: vi.fn(), debugHelloRun: vi.fn() }));
+type OnOutput = (event: { payload: { run_id: string; events: RunnerEvent[] } }) => void;
+const output = vi.hoisted(() => ({ listeners: new Set<OnOutput>() }));
 vi.mock("@/bindings", () => ({
   commands: mocks,
-  events: { runOutput: { listen: () => Promise.resolve(() => undefined) } },
+  events: {
+    runOutput: {
+      listen: (onOutput: OnOutput) => {
+        output.listeners.add(onOutput);
+        return Promise.resolve(() => output.listeners.delete(onOutput));
+      },
+    },
+  },
 }));
+
+/** Sends one line of a run, as the backend does. */
+function say(run_id: string, text: string) {
+  const events: RunnerEvent[] = [{ kind: "stream", event: { type: "text", message_id: "m", text } }];
+  act(() => output.listeners.forEach((listener) => listener({ payload: { run_id, events } })));
+}
 
 const usage = { input_tokens: 10, output_tokens: 5, cache_read_tokens: 14_000, cache_write_tokens: 0, cost_usd: 0.0053 };
 
@@ -40,7 +57,29 @@ describe("diagnostics", () => {
 });
 
 describe("DebugScreen", () => {
-  beforeEach(() => vi.resetAllMocks());
+  beforeEach(() => {
+    vi.resetAllMocks();
+    useTinyTest.setState(useTinyTest.getInitialState());
+  });
+
+  it("logs its own run only, and keeps it while another screen is open", async () => {
+    mocks.healthCheck.mockResolvedValue(healthy);
+    mocks.debugHelloRun.mockReturnValue(new Promise(() => undefined));
+    const { unmount } = renderWithProviders(<DebugScreen />);
+    await screen.findByText(/2\.1\.353/);
+    await userEvent.click(screen.getByRole("button", { name: "Run a tiny test" }));
+    await waitFor(() => expect(mocks.debugHelloRun).toHaveBeenCalledOnce());
+    const id = mocks.debugHelloRun.mock.calls[0]?.[0] as string;
+    unmount();
+    say(id, "hello");
+    say("another-run", "not mine");
+
+    renderWithProviders(<DebugScreen />);
+    await screen.findByText(/2\.1\.353/);
+    expect(screen.getByText("Waiting for a reply")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run a tiny test" })).toBeDisabled();
+    expect(useTinyTest.getState().lines.map((l) => l.text)).toEqual(["hello"]);
+  });
 
   it("runs the tiny test and shows its result", async () => {
     mocks.healthCheck.mockResolvedValue(healthy);
