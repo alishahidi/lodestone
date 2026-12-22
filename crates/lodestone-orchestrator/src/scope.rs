@@ -4,17 +4,6 @@ use lodestone_domain::scope::{GlobError, Scope};
 use lodestone_domain::verify::{Check, CheckKind, CheckStatus};
 use lodestone_git::Change;
 
-/// Files that a package manager writes when a file of the other name changes.
-const LOCK_FILES: [(&str, &str); 7] = [
-    ("Cargo.lock", "Cargo.toml"),
-    ("package-lock.json", "package.json"),
-    ("pnpm-lock.yaml", "package.json"),
-    ("yarn.lock", "package.json"),
-    ("go.sum", "go.mod"),
-    ("poetry.lock", "pyproject.toml"),
-    ("uv.lock", "pyproject.toml"),
-];
-
 /// Compares the changes with a task's globs.
 pub fn check_scope(globs: &[String], changes: &[Change]) -> Result<Check, GlobError> {
     let scope = Scope::new(globs)?;
@@ -22,11 +11,8 @@ pub fn check_scope(globs: &[String], changes: &[Change]) -> Result<Check, GlobEr
         let why = "Nothing was changed.";
         return Ok(Check::new(CheckKind::Scope, CheckStatus::Failed, why));
     }
-    let allowed: Vec<&str> = changes
-        .iter()
-        .map(|c| c.path.as_str())
-        .filter(|p| scope.allows(p))
-        .collect();
+    let paths: Vec<&str> = changes.iter().map(|c| c.path.as_str()).collect();
+    let outside = scope.outside(&paths);
     let mut problems = Vec::new();
     for change in changes {
         let path = change.path.as_str();
@@ -34,7 +20,7 @@ pub fn check_scope(globs: &[String], changes: &[Change]) -> Result<Check, GlobEr
             problems.push(format!(
                 "{path} is a git repository of its own. Its files would be lost."
             ));
-        } else if !allowed.contains(&path) && !is_due(path, &allowed) {
+        } else if outside.contains(&path) {
             problems.push(format!("{path} is outside the task's paths. Undo it."));
         }
     }
@@ -50,14 +36,6 @@ pub fn check_scope(globs: &[String], changes: &[Change]) -> Result<Check, GlobEr
         let detail = format!("{} of {files} must not change.", problems.len());
         let lines = format!("{}\nThe task's paths: {globs}", problems.join("\n"));
         Check::new(CheckKind::Scope, CheckStatus::Failed, detail).with_output(lines)
-    })
-}
-
-/// True for a lock file whose cause the task was allowed to change, and did.
-fn is_due(path: &str, allowed: &[&str]) -> bool {
-    let name = |path: &str| path.rsplit('/').next().unwrap_or_default().to_owned();
-    LOCK_FILES.iter().any(|(lock, cause)| {
-        name(path) == *lock && allowed.iter().any(|other| name(other) == *cause)
     })
 }
 

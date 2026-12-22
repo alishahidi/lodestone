@@ -14,6 +14,7 @@ use lodestone_domain::{
     readiness, BudgetScope, PermissionMode, Project, Run, RunExitStatus, RunKind, Task, TaskStatus,
 };
 use lodestone_git::{GitError, Merged, PlanBranch, Vcs, Worktree};
+use lodestone_guard::GIT_FORBIDDEN;
 use lodestone_planner::documents::DocumentError;
 use lodestone_planner::recorded::run_recorded;
 use lodestone_planner::run::{numbered, task_text, Planner, PlanningError, PlanningEvent};
@@ -25,6 +26,7 @@ use tokio::sync::Mutex;
 
 use crate::commands::{environment, COMMAND_LIMIT};
 use crate::context::{dependencies, documents, Asking, Mapper};
+use crate::guard::Programs;
 use crate::stop::Stop;
 use crate::verify::{verify, Before, Unverified, Work};
 
@@ -34,21 +36,6 @@ const MAX_SUMMARY: usize = 1_000;
 const MAX_NAMED: usize = 5;
 /// How often a commit may have to be checked again because the plan's branch moved on.
 pub(crate) const MAX_MOVES: u32 = 5;
-
-/// What Claude Code must leave to Lodestone and the person. A guard against accidents, not a wall:
-/// the project's own programs can do anything, which is what the user's trust is for.
-const FORBIDDEN: [&str; 9] = [
-    "Bash(git push:*)",
-    "Bash(git commit:*)",
-    "Bash(git checkout:*)",
-    "Bash(git switch:*)",
-    "Bash(git branch:*)",
-    "Bash(git config:*)",
-    // All worktrees share these with the person's own folder.
-    "Bash(git stash:*)",
-    "Bash(git tag:*)",
-    "Bash(git worktree:*)",
-];
 
 /// Why a task could not be worked on. It says nothing about the task, which is ready again.
 #[derive(Debug, thiserror::Error)]
@@ -62,6 +49,9 @@ pub enum TaskError {
     /// The project cannot be checked on this computer.
     #[error("The project cannot be checked: {0}")]
     Checks(String),
+    /// The guard of a session could not be set up, and none runs without it.
+    #[error("The guard of a session cannot be set up: {0}")]
+    Guard(#[from] std::io::Error),
     /// Git could not do something.
     #[error(transparent)]
     Git(#[from] GitError),
@@ -114,6 +104,8 @@ pub struct TaskLoop<R, V> {
     repository: Arc<Mutex<()>>,
     /// Held while Claude Code is asked what the files are for.
     asking: Arc<Asking>,
+    /// What each session is watched with.
+    programs: Option<Programs>,
 }
 
 /// How the reason begins of a task whose work is there and waits only for its review. While a task
@@ -178,7 +170,14 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             limit: COMMAND_LIMIT,
             repository: Arc::default(),
             asking: Arc::default(),
+            programs: None,
         }
+    }
+
+    /// The same, with each session kept inside its task by these programs.
+    pub fn guarded(mut self, programs: Programs) -> Self {
+        self.programs = Some(programs);
+        self
     }
 
     /// The same with another time limit for each of the project's commands.
@@ -541,20 +540,20 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         let (run, summary) = match worked {
             Ok(done) => done,
             // The session itself went wrong, and a new one may do better.
-            Err(PlanningError::Run {
+            Err(TaskError::Run(PlanningError::Run {
                 status: RunExitStatus::MaxTurns | RunExitStatus::LoopDetected,
                 message,
-            }) => {
+            })) => {
                 return Ok(Attempt::Refused {
                     problems: stopped_early(&message),
                     reason: message,
                 })
             }
             // Only this task used too much. The others can go on.
-            Err(PlanningError::Budget(why)) if why.scope == BudgetScope::Task => {
+            Err(TaskError::Run(PlanningError::Budget(why))) if why.scope == BudgetScope::Task => {
                 return Ok(Attempt::Stuck(why.to_string()))
             }
-            Err(e) => return Err(e.into()),
+            Err(e) => return Err(e),
         };
         self.set(&job.task.id, TaskStatus::Verifying, None).await?;
         self.check(job, tree, &run, summary, number, on_event).await
@@ -566,10 +565,17 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         tree: &Worktree,
         told: Packet,
         on_event: &mut (impl FnMut(TaskEvent) + Send),
-    ) -> Result<(Run, String), PlanningError> {
+    ) -> Result<(Run, String), TaskError> {
         let mut spec = work_spec(job.project, &job.task, &tree.path, told.prompt.clone());
         spec.env = job.before.env.clone();
-        spec.log_path = Some(self.planner.new_log_path());
+        let log = self.planner.new_log_path();
+        let watched = self
+            .programs
+            .as_ref()
+            .map(|p| p.watch(&mut spec, job.project, &job.task, &log));
+        // Its files are there as long as the session runs.
+        let _watched = watched.transpose()?;
+        spec.log_path = Some(log);
         let new_run = NewRun {
             project_id: job.project.id.clone(),
             task_id: Some(job.task.id.clone()),
@@ -810,8 +816,10 @@ fn work_spec(project: &Project, task: &Task, folder: &Path, prompt: String) -> R
     };
     let allowed = settings.allowed_tools.iter().filter(|t| !by_mode(t));
     spec.allowed_tools = allowed.cloned().collect();
+    // The guard says the same with a reason, and also finds these inside other commands.
+    let git = GIT_FORBIDDEN.iter().map(|c| format!("Bash(git {c}:*)"));
     let own = settings.bash_denylist.iter().map(|p| format!("Bash({p})"));
-    spec.disallowed_tools = FORBIDDEN.map(String::from).into_iter().chain(own).collect();
+    spec.disallowed_tools = git.chain(own).collect();
     spec.setting_sources = settings.setting_sources.clone();
     spec
 }

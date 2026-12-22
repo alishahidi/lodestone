@@ -4,7 +4,7 @@
 
 mod common;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -12,12 +12,14 @@ use common::{ends_with, git, review, works, write, Setup, LIMIT};
 use lodestone_domain::verify::{CheckKind, CheckStatus};
 use lodestone_domain::{RunExitStatus, RunKind, Task, TaskStatus};
 use lodestone_git::Git;
+use lodestone_guard::Rules;
+use lodestone_orchestrator::guard::Programs;
 use lodestone_orchestrator::run::{TaskError, TaskEvent, TaskLoop, TaskStep};
 use lodestone_orchestrator::stop::Stop;
 use lodestone_planner::run::PlanningEvent;
 use lodestone_runner::fake::{FakeRunner, FakeScript};
 use lodestone_store::NewTask;
-use serde_json::json;
+use serde_json::{json, Value};
 
 const BRANCH: &str = "lodestone/tasks";
 
@@ -133,6 +135,43 @@ async fn the_session_may_change_only_its_folder_and_push_nothing() {
     assert!(!output.status.success());
     let said = String::from_utf8_lossy(&output.stderr).into_owned();
     assert!(said.contains("lodestone-does-not-push"), "{said}");
+}
+
+/// What Claude Code does with these settings is checked in `lodestone-hook`.
+#[tokio::test]
+async fn a_session_is_watched_with_the_rules_of_its_task() {
+    let setup = trusted().await;
+    let task = setup.task().await;
+    write(setup.dir.path(), "bin/lodestone-hook", "");
+    let programs = Programs::in_folder(&setup.dir.path().join("bin")).unwrap();
+    let seen = Arc::new(Mutex::new(None));
+    let keep = Arc::clone(&seen);
+    let session = works(|p| write(p, "invoice.txt", "total, rate\n"));
+    let change = session.on_start.clone().unwrap();
+    let session = session.on_start(move |spec| {
+        change(spec);
+        let settings: Value = serde_json::from_str(spec.settings.as_ref().unwrap()).unwrap();
+        let hook = &settings["hooks"]["PreToolUse"][0]["hooks"][0];
+        assert_eq!(hook["onFailure"], "block");
+        assert_eq!(settings["disableAllHooks"], false);
+        let file = PathBuf::from(hook["args"][0].as_str().unwrap());
+        *keep.lock().unwrap() = Some((Rules::load(&file).unwrap(), file, spec.cwd.clone()));
+    });
+    let runner = FakeRunner::new([session, review(true, "Yes.")]);
+    let all = TaskLoop::new(setup.planner(&runner), Git).guarded(programs);
+    let done = all.run(&task.id, &Stop::default(), |_| {}).await.unwrap();
+    assert_eq!(done.status, TaskStatus::Done);
+    let (rules, file, folder) = seen.lock().unwrap().take().unwrap();
+    assert_eq!(rules.scope, task.scope_paths);
+    // The folder is gone by now, so only its end can be compared.
+    assert_eq!(rules.folder.file_name(), folder.file_name());
+    assert_eq!(rules.own, setup.root().canonicalize().unwrap());
+    assert!(!file.exists());
+    // The review only reads, and needs no guard.
+    assert_eq!(runner.specs()[1].settings, None);
+
+    let missing = Programs::in_folder(setup.dir.path()).unwrap_err();
+    assert!(missing.contains("lodestone-hook"), "{missing}");
 }
 
 #[tokio::test]

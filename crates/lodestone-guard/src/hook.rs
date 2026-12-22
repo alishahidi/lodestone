@@ -1,0 +1,140 @@
+//! The answers to Claude Code's hooks (checked with 2.1.355).
+
+use std::path::{Path, PathBuf};
+
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use crate::bash::{judge, Verdict};
+use crate::files::{changed_outside, refuse_change};
+use crate::{Rules, Unsure};
+
+/// What Claude Code says about what it is going to do.
+#[derive(Debug, Deserialize)]
+struct Input {
+    hook_event_name: String,
+    cwd: PathBuf,
+    #[serde(default)]
+    tool_name: String,
+    #[serde(default)]
+    tool_input: Value,
+    /// It goes on only because it was sent back before.
+    #[serde(default)]
+    stop_hook_active: bool,
+}
+
+/// Answers one question of Claude Code. `None` means that nothing speaks against it. An error means
+/// that there is no answer, and then it must not go ahead.
+pub fn answer(input: &str, rules: &Rules) -> Result<Option<Value>, String> {
+    let input: Input = serde_json::from_str(input)
+        .map_err(|e| format!("Lodestone does not understand this call: {e}"))?;
+    match input.hook_event_name.as_str() {
+        "PreToolUse" => Ok(decision(before_tool(&input, rules)?, rules.unsure)),
+        "Stop" | "SubagentStop" if !input.stop_hook_active => before_end(rules),
+        _ => Ok(None),
+    }
+}
+
+fn before_tool(input: &Input, rules: &Rules) -> Result<Verdict, String> {
+    let text = |key: &str| input.tool_input.get(key).and_then(Value::as_str);
+    if input.tool_name == "Bash" {
+        let command = text("command").ok_or("The command is missing.")?;
+        return Ok(judge(command, &input.cwd, rules));
+    }
+    let path = text("file_path").or_else(|| text("notebook_path"));
+    let path = path.ok_or("The path of the file is missing.")?;
+    let refused = refuse_change(Path::new(path), &input.cwd, rules);
+    Ok(refused.map_or_else(Verdict::Refused, |()| Verdict::Fine))
+}
+
+fn decision(verdict: Verdict, unsure: Unsure) -> Option<Value> {
+    let (decision, why) = match (verdict, unsure) {
+        (Verdict::Fine, _) | (Verdict::Unsure(_), Unsure::Allow) => return None,
+        (Verdict::Refused(why), _) => ("deny", why),
+        (Verdict::Unsure(why), Unsure::Ask) => ("ask", why),
+        (Verdict::Unsure(why), Unsure::Refuse) => (
+            "deny",
+            format!("{why} Nobody can be asked about it. Do without it."),
+        ),
+    };
+    Some(json!({ "hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "permissionDecision": decision,
+        "permissionDecisionReason": why,
+    }}))
+}
+
+/// Before a session ends, it puts right what it changed outside its paths, for example with a
+/// command. That is cheaper than another attempt. It is told once: the verifier has the last word.
+fn before_end(rules: &Rules) -> Result<Option<Value>, String> {
+    let outside = changed_outside(rules)?;
+    if outside.is_empty() {
+        return Ok(None);
+    }
+    let reason = format!(
+        "These files changed, and they are outside the task's paths ({}):\n{}\nUndo these changes, \
+         for example with `git restore`, and delete new files there. Then end with the summary of \
+         the whole task.",
+        rules.scope.join(", "),
+        outside.join("\n")
+    );
+    Ok(Some(json!({ "decision": "block", "reason": reason })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rules(unsure: Unsure) -> Rules {
+        Rules {
+            folder: "/data/T".into(),
+            own: "/work/billing-api".into(),
+            scope: vec!["src/**".into()],
+            unsure,
+            ..Rules::default()
+        }
+    }
+
+    fn ask(tool: &str, input: Value, unsure: Unsure) -> Option<String> {
+        let input = json!({
+            "hook_event_name": "PreToolUse", "cwd": "/data/T",
+            "tool_name": tool, "tool_input": input,
+        });
+        let answer = answer(&input.to_string(), &rules(unsure)).unwrap()?;
+        let decision = &answer["hookSpecificOutput"]["permissionDecision"];
+        Some(decision.as_str().unwrap().to_owned())
+    }
+
+    #[test]
+    fn each_tool_gets_its_answer() {
+        let bash = |command: &str, unsure| ask("Bash", json!({ "command": command }), unsure);
+        assert_eq!(bash("cargo test", Unsure::Ask), None);
+        assert_eq!(bash("docker ps", Unsure::Ask).as_deref(), Some("ask"));
+        assert_eq!(bash("docker ps", Unsure::Refuse).as_deref(), Some("deny"));
+        assert_eq!(bash("docker ps", Unsure::Allow), None);
+        assert_eq!(bash("git push", Unsure::Allow).as_deref(), Some("deny"));
+        let edit = |tool, path: &str| ask(tool, json!({ "file_path": path }), Unsure::Allow);
+        assert_eq!(edit("Edit", "/data/T/src/a.rs"), None);
+        assert_eq!(edit("Write", "/data/T/a.rs").as_deref(), Some("deny"));
+        let notebook = json!({ "notebook_path": "/data/T/a.ipynb" });
+        let answer = ask("NotebookEdit", notebook, Unsure::Allow);
+        assert_eq!(answer.as_deref(), Some("deny"));
+    }
+
+    #[test]
+    fn what_is_not_understood_does_not_go_ahead() {
+        let rules = rules(Unsure::Allow);
+        for input in [
+            "",
+            "{}",
+            r#"{"hook_event_name": "PreToolUse", "cwd": "/", "tool_name": "Bash"}"#,
+            r#"{"hook_event_name": "PreToolUse", "cwd": "/", "tool_name": "Write", "tool_input": {}}"#,
+            // Its folder is not there, so nobody knows what changed.
+            r#"{"hook_event_name": "Stop", "cwd": "/"}"#,
+        ] {
+            assert!(answer(input, &rules).is_err(), "{input}");
+        }
+        let again = r#"{"hook_event_name": "Stop", "cwd": "/", "stop_hook_active": true}"#;
+        assert_eq!(answer(again, &rules), Ok(None));
+    }
+}

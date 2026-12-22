@@ -106,6 +106,10 @@ impl From<TaskError> for AppError {
                     .with_details(why.clone())
             }
             TaskError::Broken => AppError::new("internal", e.to_string()),
+            TaskError::Guard(e) => {
+                AppError::new("incomplete", "The guard of a session cannot be set up.")
+                    .with_details(e.to_string())
+            }
             TaskError::Git(e) => AppError::new("git", e.to_string()),
             TaskError::Run(e) => e.into(),
             TaskError::Template(e) => AppError::new("invalid", e.to_string()),

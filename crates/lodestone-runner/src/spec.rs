@@ -42,6 +42,11 @@ pub struct RunSpec {
     pub strict_mcp_config: bool,
     /// `--setting-sources` (empty means Claude Code's default).
     pub setting_sources: Vec<String>,
+    /// `--settings`: settings for this session alone, as JSON.
+    pub settings: Option<String>,
+    /// `--permission-prompt-tool`: the MCP tool that is asked about what is not allowed already.
+    /// Without one, that is refused.
+    pub permission_tool: Option<String>,
     /// `--json-schema` for structured output.
     pub json_schema: Option<String>,
     /// Keep the session on disk (off: `--no-session-persistence`).
@@ -71,6 +76,8 @@ impl RunSpec {
             mcp_config: None,
             strict_mcp_config: true,
             setting_sources: vec!["project".into(), "local".into()],
+            settings: None,
+            permission_tool: None,
             json_schema: None,
             persist_session: false,
             env: Vec::new(),
@@ -87,10 +94,12 @@ impl RunSpec {
             "stream-json".into(),
             // Required by Claude Code for stream-json in print mode.
             "--verbose".into(),
-            // Headless: anything that would prompt is denied, never hangs.
-            "--permission-prompts".into(),
-            "none".into(),
         ];
+        match &self.permission_tool {
+            Some(tool) => a.extend(["--permission-prompt-tool".into(), tool.into()]),
+            // Headless: anything that would prompt is denied, never hangs.
+            None => a.extend(["--permission-prompts".into(), "none".into()]),
+        }
         if let Some(m) = &self.model {
             a.push("--model".into());
             a.push(m.into());
@@ -129,6 +138,10 @@ impl RunSpec {
         if !self.setting_sources.is_empty() {
             a.push("--setting-sources".into());
             a.push(self.setting_sources.join(",").into());
+        }
+        if let Some(s) = &self.settings {
+            a.push("--settings".into());
+            a.push(s.into());
         }
         if let Some(s) = &self.json_schema {
             a.push("--json-schema".into());
@@ -184,6 +197,8 @@ mod tests {
         s.disallowed_tools = vec!["WebFetch".into()];
         s.permission_mode = Some(PermissionMode::AcceptEdits);
         s.mcp_config = Some(PathBuf::from("/p/.lodestone/runs/r.mcp.json"));
+        s.settings = Some("{\"a\":1}".into());
+        s.permission_tool = Some("mcp__a__b".into());
         s.json_schema = Some("{}".into());
         s.persist_session = true;
         let args = strs(&s.to_args());
@@ -195,10 +210,14 @@ mod tests {
             ["--disallowedTools", "WebFetch"],
             ["--permission-mode", "acceptEdits"],
             ["--mcp-config", "/p/.lodestone/runs/r.mcp.json"],
+            ["--settings", "{\"a\":1}"],
+            ["--permission-prompt-tool", "mcp__a__b"],
             ["--json-schema", "{}"],
         ] {
             assert!(args.windows(2).any(|w| w == pair), "missing {pair:?}");
         }
         assert!(!args.contains(&"--no-session-persistence".to_owned()));
+        // With "none" the tool would never be asked.
+        assert!(!args.contains(&"--permission-prompts".to_owned()));
     }
 }

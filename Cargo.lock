@@ -2009,10 +2009,21 @@ dependencies = [
 [[package]]
 name = "lodestone-guard"
 version = "0.1.0"
+dependencies = [
+ "lodestone-domain",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
 
 [[package]]
 name = "lodestone-hook"
 version = "0.1.0"
+dependencies = [
+ "lodestone-guard",
+ "serde_json",
+ "tempfile",
+]
 
 [[package]]
 name = "lodestone-mcp"
@@ -2030,6 +2041,7 @@ dependencies = [
  "lodestone-context",
  "lodestone-domain",
  "lodestone-git",
+ "lodestone-guard",
  "lodestone-planner",
  "lodestone-runner",
  "lodestone-store",

@@ -466,3 +466,20 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
   the most tokens.
 - **The check before approval counts the project's open tasks too** (their estimate, less what they used). What other
   projects plan is not counted: nobody knows when they go on.
+
+## D44. The guard of a session (phase 9-1)
+- **Claude Code asks `lodestone-hook` before each change, before each command, and before it ends.** The rules are pure
+  code in `lodestone-guard`. Checked with 2.1.355: a refusal holds in every mode, also in `bypassPermissions`.
+- **Nothing is written into the project.** The hooks are given to one session with `--settings`. The roadmap wanted them
+  merged into `.claude/settings.json`: in a worktree that would be a change of the task, and in the user's folder it would
+  watch the user's own sessions too. Merging that file belongs to the library (phase 11).
+- **The hook reads one small file, not the database:** the session's folder, paths and blocked commands. It is written
+  before the session and removed after it. An answer takes a few milliseconds.
+- **Without an answer nothing goes ahead.** Claude Code lets a call through when a hook fails, unless the hook ends with
+  code 2 or has `onFailure: "block"`; ours has both. When the program is missing, no task starts. And
+  `"disableAllHooks": false` is set, because a project's own `true` would turn the guard off (tried).
+- **Three answers for a command:** fine; never (what belongs to Lodestone in git, other users' rights, publishing, another
+  `claude`, the user's own folder); and only the user can know (other computers, installing for the whole computer,
+  changes outside the folder, running what was just downloaded). Commands are read inside `sh -c`, `$(...)` and `xargs` too.
+- **Before a session ends** it is told once which files it changed outside its paths. That is cheaper than a new attempt.
+- It stays a guard against accidents, not a wall (D32): a script of the project can do anything.

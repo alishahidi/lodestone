@@ -10,6 +10,7 @@ use lodestone_domain::{Milestone, Project, Run, Task, TaskStatus};
 use lodestone_git::Git;
 use lodestone_orchestrator::decide::patch_of;
 use lodestone_orchestrator::detect;
+use lodestone_orchestrator::guard::Programs;
 use lodestone_orchestrator::recover::remove_worktrees;
 use lodestone_orchestrator::run::TaskLoop;
 use lodestone_orchestrator::schedule::WorkEvent;
@@ -129,7 +130,8 @@ pub async fn start_work(
         .ok_or_else(AppError::claude_missing)?;
     let runner = ClaudeRunner::new(claude);
     let planner = Planner::new(runner, state.store.clone(), state.data_dir());
-    let tasks = TaskLoop::new(planner, Git);
+    let programs = Programs::find().map_err(|why| AppError::new("incomplete", why))?;
+    let tasks = TaskLoop::new(planner, Git).guarded(programs);
     Ok(state.work.start(tasks, project_id, on_event).await?)
 }
 

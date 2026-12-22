@@ -18,6 +18,11 @@ Surprises that cost time once. Add one when it happens; remove it when it is gon
   `result`. It takes a second turn, so `--max-turns 1` is too low.
 - The model that answers is not always the alias passed: count usage by the model names in the stream.
 
+- Hooks (checked with 2.1.355): one that fails, or takes too long, lets the call through, unless it ends with code 2 or has
+  `onFailure: "block"`. `disableAllHooks` in a project's settings also turns off hooks given with `--settings`, unless
+  those say `false`.
+- `--permission-prompts none` keeps `--permission-prompt-tool` from being asked.
+
 ## Git
 
 - `git worktree prune` also forgets the user's own worktrees when their drive is not there. Lodestone never calls it.

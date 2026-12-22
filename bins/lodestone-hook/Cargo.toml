@@ -6,6 +6,11 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+lodestone-guard.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile = "3"
 
 [lints]
 workspace = true

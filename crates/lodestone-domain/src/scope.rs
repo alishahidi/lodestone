@@ -8,6 +8,17 @@ const MAX_CHOICES: usize = 256;
 /// Folders no task may touch, whatever its scope says.
 const RESERVED: [&str; 2] = [".git", ".lodestone"];
 
+/// Files that a package manager writes when a file of the other name changes.
+const LOCK_FILES: [(&str, &str); 7] = [
+    ("Cargo.lock", "Cargo.toml"),
+    ("package-lock.json", "package.json"),
+    ("pnpm-lock.yaml", "package.json"),
+    ("yarn.lock", "package.json"),
+    ("go.sum", "go.mod"),
+    ("poetry.lock", "pyproject.toml"),
+    ("uv.lock", "pyproject.toml"),
+];
+
 /// A glob that cannot be read.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("\"{glob}\" is not a valid glob: {reason}.")]
@@ -71,6 +82,24 @@ impl Scope {
         };
         !is_reserved(path) && self.patterns.iter().any(|p| p.matches_with(path, options))
     }
+
+    /// Those of the changed files that the task may not change. A lock file is fine together with
+    /// its cause, such as `Cargo.lock` with a `Cargo.toml` that the task may change.
+    pub fn outside<'a>(&self, changed: &[&'a str]) -> Vec<&'a str> {
+        let allowed = |p: &&&str| self.allows(p);
+        let allowed: Vec<&str> = changed.iter().filter(allowed).copied().collect();
+        let mut outside = changed.to_vec();
+        outside.retain(|p| !allowed.contains(p) && !is_due(p, &allowed));
+        outside
+    }
+}
+
+/// True for a lock file whose cause the task was allowed to change, and did.
+fn is_due(path: &str, allowed: &[&str]) -> bool {
+    let name = |path: &str| path.rsplit('/').next().unwrap_or_default().to_owned();
+    LOCK_FILES.iter().any(|(lock, cause)| {
+        name(path) == *lock && allowed.iter().any(|other| name(other) == *cause)
+    })
 }
 
 /// Whether a path is a file by its look, such as `src/a.rs`, and not a folder, such as `api/v1.2`.

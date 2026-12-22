@@ -4,6 +4,7 @@ pub mod commands;
 pub mod context;
 pub mod decide;
 pub mod detect;
+pub mod guard;
 pub mod recover;
 pub mod run;
 pub mod schedule;
