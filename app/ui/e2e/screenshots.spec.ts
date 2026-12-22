@@ -151,6 +151,22 @@ for (const { suffix, theme, width, height } of looks) {
     await shot(page, "Overview-running");
   });
 
+  test(`a message to a session${suffix}`, async ({ page }) => {
+    await open(page, "/w/ws0001/live");
+    const pane = page.getByRole("article", { name: "BIL-32 live" });
+    const box = pane.getByRole("textbox");
+    const waiting = pane.getByRole("list", { name: "Messages that wait" });
+    await box.fill("Keep the old header too.");
+    await box.press("Enter");
+    await expect(waiting).toBeVisible();
+    await expect(waiting).toHaveCount(0, { timeout: 10_000 });
+    await expect(pane.locator(".ln.you")).toBeVisible();
+    await box.fill("And say so in the README.");
+    await box.press("Enter");
+    await expect(waiting).toBeVisible();
+    await shot(page, "Live-message");
+  });
+
   test(`a session asks${suffix}`, async ({ page }) => {
     await open(page, "/w/ws0001/live", "ask");
     const ask = page.getByRole("region", { name: /asks$/ });

@@ -3,7 +3,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { LogPage, Packet, Run, Task, TaskDetail } from "@/bindings";
-import { anAsk, aRun as run, aTask } from "@/test/data";
+import { aMessage, anAsk, aRun as run, aTask } from "@/test/data";
 import { renderWithProviders } from "@/test/render";
 import { TaskDrawer } from "./TaskDrawer";
 
@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   taskAccept: vi.fn(),
   projectStart: vi.fn(),
   permissionAnswer: vi.fn(),
+  taskMessage: vi.fn(),
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/bindings", () => ({ commands: mocks, events: {} }));
@@ -38,7 +39,7 @@ const report = {
     { number: 2, met: false, reason: "No test." },
   ],
 };
-const detail = (t: Task, ...runs: Run[]): TaskDetail => ({ task: t, runs, branch: "lodestone/rates-7k2q", max_attempts: 2, tokens: 0, over_estimate: false, asks: [] });
+const detail = (t: Task, ...runs: Run[]): TaskDetail => ({ task: t, runs, branch: "lodestone/rates-7k2q", max_attempts: 2, tokens: 0, over_estimate: false, asks: [], messages: [] });
 const page = (text: string, change: Partial<LogPage> = {}): LogPage => ({
   lines: [{ kind: "said", nested: false, text }], next: 10, cut: false, more: false, ...change,
 });
@@ -85,6 +86,17 @@ describe("Task drawer", () => {
     await waitFor(() => expect(mocks.runLog).toHaveBeenCalledWith("r2", 20), { timeout: 3000 });
     await tab("Verifier");
     expect(await screen.findByText(/This attempt is not checked yet/)).toBeInTheDocument();
+  });
+
+  it("shows only the messages that wait, below the log of a task that runs", async () => {
+    const now = task({ status: "in_progress" });
+    const messages = [aMessage("Use cents.", { heard_at: 5 }), aMessage("Also the README.")];
+    mocks.taskDetail.mockResolvedValue({ ...detail(now, run("r1", { exit_status: "running", ended_at: null })), messages });
+    show(now);
+    const waiting = await screen.findByRole("list", { name: "Messages that wait" });
+    expect(waiting).toHaveTextContent("Also the README.");
+    expect(waiting).not.toHaveTextContent("Use cents.");
+    expect(screen.getByRole("textbox", { name: "Message to BIL-1" })).toBeInTheDocument();
   });
 
   it("shows the change file by file, and says when there is none", async () => {

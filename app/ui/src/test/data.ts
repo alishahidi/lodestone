@@ -1,4 +1,4 @@
-import type { HealthReport, Level, LimitRow, Permission, Project, ProjectBudget, ProjectStatus, ProjectSummary, Run, Task, Workspace, WorkspaceBudget } from "@/bindings";
+import type { HealthReport, Level, LimitRow, Permission, Project, ProjectBudget, ProjectStatus, ProjectSummary, Run, Task, TaskMessage, Workspace, WorkspaceBudget } from "@/bindings";
 
 /** A workspace with only the fields a test cares about. */
 export function aWorkspace(id: string, name: string): Workspace {
@@ -94,6 +94,11 @@ export function anAsk(change: Partial<Permission> = {}): Permission {
     until: Date.now() + 60_000,
     ...change,
   };
+}
+
+/** Something the user said to task `t1` that no session has read. */
+export function aMessage(text: string, change: Partial<TaskMessage> = {}): TaskMessage {
+  return { id: `m-${text}`, task_id: "t1", text, sent_at: 0, ...change };
 }
 
 /** Everything found and signed in. */

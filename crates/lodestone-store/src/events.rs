@@ -39,6 +39,8 @@ pub mod event_kinds {
     pub const BLOCKER_REPORTED: &str = "blocker.reported";
     /// A session did not work on its task any more: it was told so, or stopped. Payload: `{why, stopped}`.
     pub const RUN_DRIFTED: &str = "run.drifted";
+    /// The user said something to a session. Payload: `{text}`.
+    pub const MESSAGE_SENT: &str = "message.sent";
     /// A session left a note. Payload: `{run_id, text}`.
     pub const NOTE_ADDED: &str = "note.added";
 }

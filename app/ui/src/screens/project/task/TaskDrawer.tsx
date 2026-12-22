@@ -15,6 +15,7 @@ import { Decide } from "./Decide";
 import { History } from "./History";
 import { PacketView } from "./PacketView";
 import { RunLog } from "./RunLog";
+import { Say } from "./Say";
 import { Verifier } from "./Verifier";
 import { lastShown, lastWork } from "./runs";
 
@@ -121,7 +122,15 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
       return <ErrorState title="Could not load this task" error={detail.error} onRetry={() => detail.refetch()} />;
     }
     if (!detail.data) return <LoadingState label="Loading the task" rows={6} />;
-    if (tab === "log") return <RunLog task={task} run={runs.find((r) => r.id === chosen) ?? lastShown(runs)} />;
+    if (tab === "log") {
+      const unread = detail.data.messages.filter((m) => !m.heard_at);
+      return (
+        <>
+          <RunLog task={task} run={runs.find((r) => r.id === chosen) ?? lastShown(runs)} />
+          {isActive(task) && <Say task={task} unread={unread} className="mt-2 border-t-0 px-0" />}
+        </>
+      );
+    }
     if (tab === "packet") return <PacketView task={task} runs={runs} chosen={packetOf} />;
     if (tab === "diff") return <Changes task={task} />;
     if (tab === "verifier") return <Verifier task={task} runs={runs} />;

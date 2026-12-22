@@ -18,6 +18,7 @@ import { useRunLog, useWorkNow } from "@/queries/hooks";
 import { useTaskRuns } from "@/stores/tasks";
 import { Elapsed } from "../project/plan/Progress";
 import { Asks } from "../project/task/Asks";
+import { Say } from "../project/task/Say";
 import { tokensOf } from "../project/task/runs";
 import { runWord } from "../project/task/runWord";
 import { useStepText } from "./WorkRows";
@@ -52,7 +53,7 @@ function Stream({ task, run }: { task: Task; run: Run }) {
 }
 
 /** One task that runs: what it is, what it used, and its log. */
-function Pane({ item: { task, project, run: newest, over_estimate }, asks }: { item: WorkItem; asks: Permission[] }) {
+function Pane({ item: { task, project, run: newest, over_estimate, unread }, asks }: { item: WorkItem; asks: Permission[] }) {
   const progress = useTaskRuns((s) => s.runs[task.id]);
   const overview = newest?.kind === "summarize" && newest.exit_status === "running";
   // While a try is prepared, the newest run is one of the last try, or it looks at the files for this one.
@@ -86,6 +87,7 @@ function Pane({ item: { task, project, run: newest, over_estimate }, asks }: { i
       </div>
       {run ? <Stream key={run.id} task={task} run={run} /> : quiet("The project is checked as it is, before Claude Code starts.")}
       <Asks asks={asks} />
+      <Say task={task} unread={unread} />
     </article>
   );
 }

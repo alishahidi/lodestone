@@ -24,6 +24,8 @@ const MAX_SAID: usize = 4_000;
 pub enum LogKind {
     /// Claude Code said something.
     Said,
+    /// The user said something to it.
+    You,
     /// It used a tool.
     Tool,
     /// What the tool gave back.
@@ -134,6 +136,7 @@ fn line_of(event: StreamEvent) -> Option<LogLine> {
     };
     let line = match event {
         StreamEvent::Text { text, .. } => line(LogKind::Said, short(&text, MAX_SAID)),
+        StreamEvent::Heard { text, .. } => line(LogKind::You, short(&text, MAX_SAID)),
         StreamEvent::ToolUse {
             id,
             name,

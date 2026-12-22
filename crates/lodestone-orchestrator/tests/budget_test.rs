@@ -375,7 +375,7 @@ async fn a_limit_raised_while_a_session_ends_lets_the_project_go_on() {
     // It reports 500 tokens, and needs a second to end when it is asked to.
     let program = work.setup.dir.path().join("claude");
     let text = r#"#!/bin/sh
-cat > /dev/null
+read -r prompt
 trap 'sleep 1; exit 143' TERM
 echo '{"type":"assistant","message":{"id":"m1","model":"claude-sonnet-5-5","content":[],"usage":{"input_tokens":500,"output_tokens":0}}}'
 while :; do sleep 0.1; done

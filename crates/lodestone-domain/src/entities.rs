@@ -235,6 +235,22 @@ pub struct Run {
     pub updated_at: Timestamp,
 }
 
+/// Something the user says to the sessions that work on a task.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct TaskMessage {
+    /// Entity id.
+    pub id: Id,
+    /// The task.
+    pub task_id: Id,
+    /// The words.
+    pub text: String,
+    /// When the user sent it.
+    pub sent_at: Timestamp,
+    /// When a session first read it. `None` while it waits.
+    pub heard_at: Option<Timestamp>,
+}
+
 /// A token limit at one scope.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]

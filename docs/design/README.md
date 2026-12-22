@@ -158,7 +158,9 @@ Screens of phase 5:
     from History.
   - Checkpoints come in phase 10. "Edit", "Revert commit", and "Stage" and "Revert" for one
     file are left out: a task is one commit, whole or not at all.
-- **Live** only shows (phase 6): no messages, pause or checkpoints before phase 10. A question about a command
+- **Live:** checkpoints come later in phase 10. A message that the session has not read yet stands above the box as
+  "Waits for the end of its step"; read, it is a "You" line in the log. While the work is checked nobody reads messages,
+  and the box says so. The drawer has the same box below its log. A question about a command
   (phase 9) also says why it is asked and until when it waits, and shows in the drawer; Home links to it. One shows at a time. A pane says
   which attempt it is and what happens now, instead of "step 4 of 6". Its key opens the drawer.
 - **Home:** "Running now" has no tape, so that Home does not read the log of every run. "Needs you" has plans to approve

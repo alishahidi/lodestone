@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE task_messages SET heard_at = ? WHERE id = ? AND heard_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "f39d87b4e71b39f7edd10b371b632cc44649987c739bea33f0e466b9956e8902"
+}

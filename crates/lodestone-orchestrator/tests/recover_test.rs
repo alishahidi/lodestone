@@ -313,7 +313,7 @@ async fn a_lodestone_to_kill() {
 /// Changes the file of its task. The second task takes for ever while `slow` exists.
 const CLAUDE: &str = r##"#!/bin/bash
 here=$(dirname "$0")
-prompt=$(cat)
+case "$*" in *--input-format*) read -r prompt ;; *) prompt=$(cat) ;; esac
 end='"type":"result","subtype":"success","is_error":false,"session_id":"s","total_cost_usd":0.01,"usage":{"input_tokens":10,"output_tokens":5}'
 case "$*" in *json-schema*)
   echo "{$end,\"structured_output\":{\"criteria\":[{\"number\":1,\"met\":true,\"reason\":\"Yes.\"}]}}"; exit ;;

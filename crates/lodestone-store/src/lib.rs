@@ -11,6 +11,7 @@ mod decisions;
 mod documents;
 mod error;
 mod events;
+mod messages;
 mod milestones;
 mod permissions;
 mod plan_drafts;

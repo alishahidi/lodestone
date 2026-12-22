@@ -1,0 +1,123 @@
+//! What the user says to the sessions that work on a task.
+
+use lodestone_domain::TaskMessage;
+use serde_json::json;
+
+use crate::events::{event_kinds, insert_event, NewEvent};
+use crate::{new_id, now_ms, Store, StoreError, StoreResult};
+
+impl Store {
+    /// Keeps something the user says to the session of a task. It is refused when no session works on the
+    /// task or can go on with it.
+    pub async fn add_message(&self, task_id: &str, text: &str) -> StoreResult<TaskMessage> {
+        let task = self.get_task(task_id).await?;
+        let (id, now) = (new_id(), now_ms());
+        let mut tx = self.begin_write().await?;
+        let added = sqlx::query!(
+            "INSERT INTO task_messages (id, task_id, text, sent_at)
+             SELECT ?, id, ?, ? FROM tasks WHERE id = ? AND status IN ('in_progress', 'paused')",
+            id,
+            text,
+            now,
+            task_id
+        )
+        .execute(&mut *tx)
+        .await?;
+        if added.rows_affected() == 0 {
+            let why = format!(
+                "No session works on {} now, so nobody would read it.",
+                task.key
+            );
+            return Err(StoreError::Invalid(why));
+        }
+        let payload = json!({ "text": text });
+        let (project, task) = (Some(task.project_id.as_str()), Some(task_id));
+        let event = NewEvent::new(event_kinds::MESSAGE_SENT, project, task, payload);
+        insert_event(&mut tx, &event).await?;
+        tx.commit().await?;
+        Ok(TaskMessage {
+            id,
+            task_id: task_id.to_owned(),
+            text: text.to_owned(),
+            sent_at: now,
+            heard_at: None,
+        })
+    }
+
+    /// Everything the user said to the sessions of a task, the oldest first.
+    pub async fn list_messages(&self, task_id: &str) -> StoreResult<Vec<TaskMessage>> {
+        let rows = sqlx::query_as!(
+            TaskMessage,
+            "SELECT id, task_id, text, sent_at, heard_at FROM task_messages
+             WHERE task_id = ? ORDER BY sent_at, id",
+            task_id
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows)
+    }
+
+    /// Notes that a session has read a message. The first time counts.
+    pub async fn message_heard(&self, id: &str) -> StoreResult<()> {
+        let now = now_ms();
+        sqlx::query!(
+            "UPDATE task_messages SET heard_at = ? WHERE id = ? AND heard_at IS NULL",
+            now,
+            id
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Forgets what was said to the sessions of a task. The activity still has it.
+    pub async fn forget_messages(&self, task_id: &str) -> StoreResult<()> {
+        sqlx::query!("DELETE FROM task_messages WHERE task_id = ?", task_id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::projects::tests::seed_project;
+    use crate::test_util::temp_store;
+    use crate::NewTask;
+    use lodestone_domain::TaskStatus;
+
+    #[tokio::test]
+    async fn a_message_is_kept_until_a_session_has_read_it() {
+        let (store, _dir) = temp_store().await;
+        let project = seed_project(&store).await;
+        let new = NewTask {
+            project_id: project.id.clone(),
+            title: "Add a rate".into(),
+            ..Default::default()
+        };
+        let task = store.create_task(&new).await.unwrap();
+        let refused = store.add_message(&task.id, "Hello").await.unwrap_err();
+        assert!(refused.to_string().contains(&task.key), "{refused}");
+        assert!(store.list_messages(&task.id).await.unwrap().is_empty());
+
+        for to in [TaskStatus::Ready, TaskStatus::InProgress] {
+            store.set_task_status(&task.id, to, None).await.unwrap();
+        }
+        let one = store
+            .add_message(&task.id, "Also the README")
+            .await
+            .unwrap();
+        let two = store.add_message(&task.id, "And the notes").await.unwrap();
+        store.message_heard(&one.id).await.unwrap();
+        let first = store.list_messages(&task.id).await.unwrap();
+        assert_eq!((&first[0].id, &first[1].id), (&one.id, &two.id));
+        assert!(first[0].heard_at.is_some() && first[1].heard_at.is_none());
+        store.message_heard(&one.id).await.unwrap();
+        assert_eq!(store.list_messages(&task.id).await.unwrap(), first);
+        let events = store.list_task_events(&task.id).await.unwrap();
+        assert_eq!(events.last().unwrap().payload["text"], "And the notes");
+
+        store.forget_messages(&task.id).await.unwrap();
+        assert!(store.list_messages(&task.id).await.unwrap().is_empty());
+    }
+}

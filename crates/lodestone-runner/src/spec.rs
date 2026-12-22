@@ -51,6 +51,13 @@ pub struct RunSpec {
     pub json_schema: Option<String>,
     /// Keep the session on disk (off: `--no-session-persistence`).
     pub persist_session: bool,
+    /// Take messages while it works (`--input-format stream-json`): see
+    /// [`Steering`](crate::Steering).
+    pub steerable: bool,
+    /// `--resume`: go on with this session. `prompt` is what it is told then.
+    pub resume: Option<String>,
+    /// What that session has cost so far, in dollars. Claude Code counts it again.
+    pub cost_before: f64,
     /// Extra environment variables for the process.
     pub env: Vec<(String, String)>,
     /// File that receives the raw stream (one JSON object per line).
@@ -80,6 +87,9 @@ impl RunSpec {
             permission_tool: None,
             json_schema: None,
             persist_session: false,
+            steerable: false,
+            resume: None,
+            cost_before: 0.0,
             env: Vec::new(),
             log_path: None,
             loop_threshold: Some(DEFAULT_LOOP_THRESHOLD),
@@ -147,6 +157,13 @@ impl RunSpec {
             a.push("--json-schema".into());
             a.push(s.into());
         }
+        if self.steerable {
+            a.extend(["--input-format", "stream-json", "--replay-user-messages"].map(Into::into));
+        }
+        if let Some(session) = &self.resume {
+            a.push("--resume".into());
+            a.push(session.into());
+        }
         if !self.persist_session {
             a.push("--no-session-persistence".into());
         }
@@ -201,6 +218,8 @@ mod tests {
         s.permission_tool = Some("mcp__a__b".into());
         s.json_schema = Some("{}".into());
         s.persist_session = true;
+        s.steerable = true;
+        s.resume = Some("6f1c".into());
         let args = strs(&s.to_args());
         for pair in [
             ["--model", "sonnet"],
@@ -213,6 +232,8 @@ mod tests {
             ["--settings", "{\"a\":1}"],
             ["--permission-prompt-tool", "mcp__a__b"],
             ["--json-schema", "{}"],
+            ["--input-format", "stream-json"],
+            ["--resume", "6f1c"],
         ] {
             assert!(args.windows(2).any(|w| w == pair), "missing {pair:?}");
         }

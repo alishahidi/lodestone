@@ -56,6 +56,7 @@ import type {
   RunKind,
   RunnerEvent,
   Task,
+  TaskMessage,
   TaskStatus,
   TaskStep,
   Theme,
@@ -125,6 +126,8 @@ interface Db {
   planning: Map<string, () => void>;
   /** Projects that are worked on, and the way to stop each. */
   working: Map<string, () => void>;
+  /** What the user said to the sessions. */
+  messages: TaskMessage[];
   /** The commands that the first task that runs waits to be allowed. */
   asking: string[];
   /** When it began to ask. */
@@ -245,6 +248,7 @@ function seed(mode: string | null): Db {
     documents: new Map(),
     planning: new Map(),
     working: new Map(),
+    messages: [],
     asking: mode === "ask" ? ["docker compose run --rm db ./gradlew flywayMigrate -Penv=local", "docker compose down"] : [],
     asked_at: now(),
     endless: mode === "working",
@@ -1038,6 +1042,23 @@ function asksOf(db: Db, task: Task): Permission[] {
   }));
 }
 
+const messagesOf = (db: Db, task: Task) => db.messages.filter((m) => m.task_id === task.id);
+
+/** The step that runs ends after a few seconds. Then the session reads the message. */
+function sayTo(db: Db, taskId: string, text: string): TaskMessage {
+  const task = findTask(db, taskId);
+  if (!text) throw err("invalid", "Write a message first.");
+  if (task.status !== "in_progress") throw err("invalid", `No session works on ${task.key} now, so nobody would read it.`);
+  const message: TaskMessage = { id: id("me"), task_id: taskId, text, sent_at: now() };
+  db.messages.push(message);
+  db.events.push({ ...event(task.project_id, "message.sent", 0, { text }), task_id: task.id, task_key: task.key });
+  setTimeout(() => {
+    message.heard_at = now();
+    void events.workChanged.emit({ project_id: task.project_id });
+  }, 2500);
+  return message;
+}
+
 /** Only what still waits can be answered. */
 function answerPermission(db: Db, id: string, allow: boolean): null {
   const what = db.asking.find((w) => `ask-${w}` === id);
@@ -1052,7 +1073,7 @@ function answerPermission(db: Db, id: string, allow: boolean): null {
 function workNow(db: Db, workspaceId: string): WorkNow {
   const items = db.projects
     .filter(({ project }) => project.workspace_id === workspaceId)
-    .flatMap(({ project }) => boardOf(db, project.id).tasks.map((task): WorkItem => ({ task, project: project.name, run: runsOf(task).at(-1) ?? null, over_estimate: isOverEstimate(task) })));
+    .flatMap(({ project }) => boardOf(db, project.id).tasks.map((task): WorkItem => ({ task, project: project.name, run: runsOf(task).at(-1) ?? null, over_estimate: isOverEstimate(task), unread: messagesOf(db, task).filter((m) => !m.heard_at) })));
   const having = (...statuses: TaskStatus[]) => items.filter(({ task }) => statuses.includes(task.status));
   const plans = db.projects.map(({ project }) => project).filter(({ id, workspace_id }) => {
     const draft = db.plans.get(id);
@@ -1082,7 +1103,11 @@ function logOf(db: Db, runId: string, from: number | null): LogPage {
     nested: false,
     text: review ? "I compare the change with each criterion." : text,
   }));
-  return { lines: lines.slice(from ?? 0), next: length, cut: false, more: false };
+  // What the session has read comes after everything else. `next` counts it too.
+  const heard = run.exit_status === "running" && !review ? messagesOf(db, task).filter((m) => m.heard_at) : [];
+  const said = heard.map((m) => ({ at: new Date(m.sent_at).toISOString(), kind: "you" as const, tool: null, call: null, nested: false, text: m.text }));
+  const all = [...lines, ...said];
+  return { lines: all.slice(from ?? 0), next: all.length, cut: false, more: false };
 }
 
 /** Drafts, approves and starts the one task of a small request. */
@@ -1407,6 +1432,8 @@ function handle(db: Db, cmd: string, a: Args): unknown {
       return reorderTasks(db, String(a.projectId), a.taskIds as string[]);
     case "task_retry":
       return retryTask(db, String(a.taskId), String(a.feedback ?? ""));
+    case "task_message":
+      return sayTo(db, String(a.taskId), String(a.text).trim());
     case "task_skip":
       return decideTask(db, a.taskId, "skipped");
     case "task_accept":
@@ -1414,7 +1441,7 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "task_detail": {
       const task = findTask(db, a.taskId);
       const branch = boardOf(db, task.project_id).milestones.find((m) => m.id === task.milestone_id)?.branch;
-      return { task, asks: asksOf(db, task), runs: runsOf(task), branch: branch ?? "lodestone/tasks", max_attempts: 2, tokens: isOverEstimate(task) ? 182_000 : 41_000, over_estimate: isOverEstimate(task) };
+      return { task, messages: messagesOf(db, task), asks: asksOf(db, task), runs: runsOf(task), branch: branch ?? "lodestone/tasks", max_attempts: 2, tokens: isOverEstimate(task) ? 182_000 : 41_000, over_estimate: isOverEstimate(task) };
     }
     case "task_diff": {
       const patch = patchOf(findTask(db, a.taskId));

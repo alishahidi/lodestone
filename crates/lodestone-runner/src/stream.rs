@@ -100,6 +100,13 @@ pub enum StreamEvent {
         /// Result text (joined when the result has several parts).
         content: String,
     },
+    /// The session has read a message that came on stdin.
+    Heard {
+        /// The name it was written under.
+        uuid: String,
+        /// Its text.
+        text: String,
+    },
     /// Usage reported on an assistant message (latest value for that message).
     MessageUsage {
         /// Message id.
@@ -237,6 +244,13 @@ fn parse_assistant(v: &Value) -> Vec<StreamEvent> {
 }
 
 fn parse_user(v: &Value) -> Vec<StreamEvent> {
+    if v.get("isReplay").and_then(Value::as_bool) == Some(true) {
+        let content = v.get("message").and_then(|m| m.get("content"));
+        return vec![StreamEvent::Heard {
+            uuid: str_field(v, "uuid").unwrap_or_default(),
+            text: content_text(content),
+        }];
+    }
     let blocks = v
         .get("message")
         .and_then(|m| m.get("content"))

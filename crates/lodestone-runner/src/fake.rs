@@ -8,11 +8,13 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use tokio::io::AsyncWriteExt;
+use serde_json::{json, Value};
+use tokio::io::{AsyncWriteExt, DuplexStream};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use crate::session::{drive, Canceller, DriveOptions, RunHandle, Terminator};
+use crate::steering::Talk;
 use crate::{AgentRunner, RunSpec, RunnerError};
 
 /// Hook called with the spec when a fake run starts.
@@ -132,18 +134,18 @@ impl AgentRunner for FakeRunner {
             f(&spec);
         }
 
-        let (mut writer, reader) = tokio::io::duplex(64 * 1024);
+        let (writer, reader) = tokio::io::duplex(64 * 1024);
+        let (input, said) = mpsc::unbounded_channel();
+        let (steering, talk) = Talk::start(input, &spec);
+        let session = FakeSession {
+            writer,
+            said,
+            steerable: spec.steerable,
+            waiting: Vec::new(),
+        };
         let feeder = tokio::spawn(async move {
-            for line in script.lines {
-                if !script.delay.is_zero() {
-                    tokio::time::sleep(script.delay).await;
-                }
-                if writer.write_all(line.as_bytes()).await.is_err()
-                    || writer.write_all(b"\n").await.is_err()
-                {
-                    return;
-                }
-            }
+            // It fails when nobody reads any more.
+            let _ = session.play(script).await;
         });
 
         let (tx, rx) = mpsc::channel(1024);
@@ -151,6 +153,7 @@ impl AgentRunner for FakeRunner {
         let opts = DriveOptions {
             log_path: spec.log_path.clone(),
             loop_threshold: spec.loop_threshold,
+            cost_before: spec.cost_before,
             grace: Duration::from_millis(50),
         };
         tokio::spawn(drive(
@@ -160,11 +163,107 @@ impl AgentRunner for FakeRunner {
             tx,
             canceller.clone(),
             cancel_rx,
+            talk,
         ));
         Ok(RunHandle {
             events: rx,
             canceller,
+            steering,
         })
+    }
+}
+
+/// A session that takes messages as the real one does (see decision D49).
+struct FakeSession {
+    writer: DuplexStream,
+    said: mpsc::UnboundedReceiver<String>,
+    steerable: bool,
+    /// What was said and not read yet.
+    waiting: Vec<Value>,
+}
+
+impl FakeSession {
+    async fn play(mut self, script: FakeScript) -> std::io::Result<()> {
+        if self.steerable {
+            // The prompt is read at once.
+            let prompt = self.said.recv().await.unwrap_or_default();
+            self.take(&prompt);
+            self.read_messages().await?;
+        }
+        for line in script.lines {
+            if self.is_interrupted_within(script.delay).await {
+                let usage = json!({"input_tokens": 3, "output_tokens": 2});
+                let result = json!({"type": "result", "subtype": "error_during_execution",
+                    "is_error": true, "usage": usage, "total_cost_usd": 0.004});
+                self.write(&result.to_string()).await?;
+                // The messages that still wait start a new round.
+                return self.last_rounds(script.delay).await;
+            }
+            self.write(&line).await?;
+            if line.contains("tool_result") {
+                self.read_messages().await?;
+            }
+        }
+        self.last_rounds(script.delay).await
+    }
+
+    /// Waits before the next line. True when the session is told to stop meanwhile.
+    async fn is_interrupted_within(&mut self, delay: Duration) -> bool {
+        if delay.is_zero() {
+            return false;
+        }
+        let wait = tokio::time::sleep(delay);
+        tokio::pin!(wait);
+        loop {
+            tokio::select! {
+                () = &mut wait => return false,
+                Some(line) = self.said.recv() => {
+                    if self.take(&line) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Takes in a line of stdin. True for an interrupt.
+    fn take(&mut self, line: &str) -> bool {
+        let Ok(line) = serde_json::from_str::<Value>(line) else {
+            return false;
+        };
+        if line["type"] == "control_request" {
+            return true;
+        }
+        self.waiting.push(line);
+        false
+    }
+
+    async fn read_messages(&mut self) -> std::io::Result<()> {
+        for mut message in std::mem::take(&mut self.waiting) {
+            message["isReplay"] = json!(true);
+            self.write(&message.to_string()).await?;
+        }
+        Ok(())
+    }
+
+    /// Messages that were not read when the session was done get a round of their own.
+    async fn last_rounds(&mut self, delay: Duration) -> std::io::Result<()> {
+        while !self.waiting.is_empty() {
+            tokio::time::sleep(delay).await;
+            let init = json!({"type": "system", "subtype": "init", "session_id": "s"});
+            self.write(&init.to_string()).await?;
+            self.read_messages().await?;
+            let usage = json!({"input_tokens": 10, "output_tokens": 5});
+            let result = json!({"type": "result", "subtype": "success", "is_error": false,
+                "result": "Done, with what you said.", "usage": usage, "total_cost_usd": 0.03});
+            self.write(&result.to_string()).await?;
+        }
+        Ok(())
+    }
+
+    async fn write(&mut self, line: &str) -> std::io::Result<()> {
+        self.writer.write_all(line.as_bytes()).await?;
+        self.writer.write_all(b"\n").await
     }
 }
 

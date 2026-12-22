@@ -554,3 +554,13 @@ The owner decided on 22 December 2026:
 - **"Pause" lets the step that runs finish,** then the session stops and uses nothing. "Resume" goes on with the same session, also
   after Lodestone was closed.
 - **"Pause all" pauses every task that runs after its step, and starts no new one.** "Resume all" goes on with what it paused.
+
+## D50. Messages to a session (phase 10-2)
+- **A message is kept first, then sent.** So none is lost when a session ends in that moment: the same session goes on once more
+  and reads it before its work is checked.
+- **Every new attempt is told all of them again,** because it knows nothing of the one before. The reviewer and the check
+  whether a session left its task know what a session has read: what the user asked for is part of the task.
+- **When the user tries a task again, the messages become part of the feedback,** before the new words. The newest words count.
+- **While the work is checked nobody reads messages,** so none can be sent then.
+- Each message has its own random name for Claude Code. It joins the texts of messages that it reads together, so only the name
+  says which ones it has read.

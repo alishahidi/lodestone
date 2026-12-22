@@ -10,6 +10,7 @@ const ends: Record<RunExitStatus, { status: Status; word: string }> = {
   success: { status: "done", word: "ended" },
   failed: { status: "failed", word: "failed" },
   cancelled: { status: "skipped", word: "was stopped" },
+  paused: { status: "paused", word: "paused" },
   interrupted: { status: "failed", word: "ended with Lodestone" },
   loop_detected: { status: "failed", word: "went in circles" },
   budget_stopped: { status: "failed", word: "reached the budget" },

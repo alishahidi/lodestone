@@ -1,0 +1,44 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id, task_id, text, sent_at, heard_at FROM task_messages\n             WHERE task_id = ? ORDER BY sent_at, id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "task_id",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "text",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "sent_at",
+        "ordinal": 3,
+        "type_info": "Integer"
+      },
+      {
+        "name": "heard_at",
+        "ordinal": 4,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "b7e5583ff43fa588afdf5cd4e1d4b227844a61c61ee9c34454ce853c296f3aa0"
+}

@@ -758,7 +758,8 @@ async fn a_task_runs_after_the_user_trusts_the_project() {
     // The reviewer is the run with a schema.
     use_claude(
         &t,
-        r#"cat > /dev/null
+        r#"# One that takes messages gets lines, and its stdin stays open.
+case "$*" in *--input-format*) read -r prompt ;; *) cat > /dev/null ;; esac
 criterion() { echo "{\"number\":$1,\"met\":true,\"reason\":\"See test_invoice.py.\"}"; }
 end='"is_error":false,"session_id":"s","total_cost_usd":0.01,"usage":{"input_tokens":10,"output_tokens":5}'
 case "$*" in
@@ -937,7 +938,8 @@ async fn a_small_request_runs_at_once_when_the_project_is_trusted() {
     use_claude(
         &t,
         &format!(
-            r#"cat > /dev/null
+            r#"# One that takes messages gets lines, and its stdin stays open.
+case "$*" in *--input-format*) read -r prompt ;; *) cat > /dev/null ;; esac
 case "$*" in
   *token_estimates*) {} ;;
   *depends_on*) {} ;;

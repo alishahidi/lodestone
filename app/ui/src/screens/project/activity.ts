@@ -34,7 +34,7 @@ function statusChange(subject: string, p: Payload): ActivityLine {
 function runEnded(p: Payload): ActivityLine {
   const exit = text(p, "exit_status") ?? "ended";
   if (exit === "success") return { status: "done", subject: "Run", text: "finished" };
-  const stopped = exit === "cancelled" || exit === "interrupted" || exit === "budget_stopped";
+  const stopped = exit === "cancelled" || exit === "paused" || exit === "interrupted" || exit === "budget_stopped";
   if (exit === "drifted") return { status: "failed", subject: "Run", text: because("was stopped", text(p, "error")) };
   const what = `ended, ${exit.replaceAll("_", " ")}`;
   return { status: stopped ? "paused" : "failed", subject: "Run", text: because(what, text(p, "error")) };
@@ -85,6 +85,8 @@ export function describeActivity(e: Event): ActivityLine {
       const what = p.stopped === true ? "was stopped, because it left its task" : "was told to go back to its task";
       return { status: "blocked", subject: e.task_key ?? "Task", text: because(what, text(p, "why")) };
     }
+    case "message.sent":
+      return { status: "running", subject: e.task_key ?? "Task", text: because("you said", text(p, "text")) };
     case "note.added":
       return { status: "done", subject: e.task_key ?? "Note", text: because("left a note", text(p, "text")) };
     case "blocker.reported":

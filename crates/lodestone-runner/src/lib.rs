@@ -11,6 +11,7 @@ mod process;
 mod session;
 mod shell;
 mod spec;
+mod steering;
 pub mod stream;
 mod tracking;
 mod watcher;
@@ -21,6 +22,7 @@ pub use process::{ClaudeRunner, CANCEL_GRACE};
 pub use session::{CancelReason, Canceller, RunHandle, RunOutcome, RunnerEvent};
 pub use shell::{run_shell, ShellOutcome};
 pub use spec::{RunSpec, DEFAULT_LOOP_THRESHOLD};
+pub use steering::{Message, Steering};
 pub use tracking::{normalize_error, LoopDetector, UsageTracker};
 
 /// Errors starting a run.

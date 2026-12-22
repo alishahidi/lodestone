@@ -10,5 +10,6 @@ pub mod recover;
 pub mod run;
 pub mod schedule;
 pub mod scope;
+mod steer;
 pub mod stop;
 pub mod verify;

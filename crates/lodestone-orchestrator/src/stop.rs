@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use lodestone_domain::RunExitStatus;
 use lodestone_planner::run::{PlanningError, PlanningEvent};
-use lodestone_runner::{CancelReason, Canceller};
+use lodestone_runner::{CancelReason, Canceller, Message, Steering};
 use tokio::sync::watch;
 
 /// Stops one task, once. Clones belong to the same task.
@@ -16,7 +16,17 @@ pub struct Stop(Arc<Inner>);
 struct Inner {
     asked: watch::Sender<bool>,
     /// The latest run of Claude Code for the task.
-    run: Mutex<Option<Canceller>>,
+    run: Mutex<Current>,
+}
+
+/// The way to reach the latest run.
+#[derive(Debug, Default)]
+struct Current {
+    canceller: Option<Canceller>,
+    /// Only for a run that takes messages.
+    steering: Option<Steering>,
+    /// What was said while nobody could hear it. The next session is told.
+    unsaid: Vec<Message>,
 }
 
 impl Stop {
@@ -24,8 +34,17 @@ impl Stop {
     pub fn ask(&self) {
         self.0.asked.send_replace(true);
         let run = self.0.run.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(run) = &*run {
-            run.cancel(CancelReason::User);
+        if let Some(canceller) = &run.canceller {
+            canceller.cancel(CancelReason::User);
+        }
+    }
+
+    /// Says something to the session that works on the task, or to the next one.
+    pub(crate) fn say(&self, message: Message) {
+        let mut run = self.0.run.lock().unwrap_or_else(PoisonError::into_inner);
+        let steering = run.steering.as_ref();
+        if !steering.is_some_and(|s| s.say(message.clone())) {
+            run.unsaid.push(message);
         }
     }
 
@@ -36,11 +55,21 @@ impl Stop {
 
     /// Hears about the task's runs, so that asking also ends the one that goes on.
     pub fn follow(&self, event: &PlanningEvent) {
-        let PlanningEvent::Started { canceller } = event else {
+        let PlanningEvent::Started {
+            canceller,
+            steering,
+        } = event
+        else {
             return;
         };
         let mut run = self.0.run.lock().unwrap_or_else(PoisonError::into_inner);
-        *run = Some(canceller.clone());
+        run.canceller = Some(canceller.clone());
+        run.steering.clone_from(steering);
+        if let Some(steering) = steering {
+            for message in run.unsaid.drain(..) {
+                steering.say(message);
+            }
+        }
         if self.is_asked() {
             canceller.cancel(CancelReason::User);
         }

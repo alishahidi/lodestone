@@ -233,7 +233,7 @@ async fn a_cancelled_run_is_not_asked_again() {
     let error = setup
         .planner(&runner)
         .size(&setup.project, "Add a dark theme", |event| {
-            if let PlanningEvent::Started { canceller } = event {
+            if let PlanningEvent::Started { canceller, .. } = event {
                 canceller.cancel(CancelReason::User);
             }
         })

@@ -20,7 +20,7 @@ use lodestone_planner::documents::DocumentError;
 use lodestone_planner::recorded::run_recorded;
 use lodestone_planner::run::{numbered, task_text, Planner, PlanningError, PlanningEvent};
 use lodestone_planner::templates::{LoadedTemplate, Template, TemplateError};
-use lodestone_runner::{AgentRunner, RunSpec};
+use lodestone_runner::{AgentRunner, Message, RunOutcome, RunSpec};
 use lodestone_store::{event_kinds, NewRun, Store, StoreError};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, watch, Mutex};
@@ -34,6 +34,11 @@ use crate::verify::{verify, Before, Unverified, Work};
 
 /// Most characters of a summary that are kept.
 const MAX_SUMMARY: usize = 1_000;
+/// What a session is told that goes on. Messages of the user come after it.
+const GO_ON: &str = "Go on with the task where you stopped, and finish it as you were told at the \
+    beginning. When the user says something more, that counts too. End with the summary of the whole task.";
+/// How often a session may have missed a message and goes on for it.
+const MAX_ROUNDS: u32 = 5;
 /// Most ignored files that a check names.
 const MAX_NAMED: usize = 5;
 /// How often a commit may have to be checked again because the plan's branch moved on.
@@ -586,14 +591,51 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         Ok(said.and_then(|e| e.payload["what"].as_str().map(str::to_owned)))
     }
 
+    /// Works on the task until its session is done and has read everything that the user said.
     async fn work(
         &self,
         job: &Job<'_>,
         tree: &Worktree,
-        told: Packet,
+        mut told: Packet,
         on_event: &mut (impl FnMut(TaskEvent) + Send),
     ) -> Result<(Run, String), TaskError> {
+        let mut resume = None;
+        for _ in 0..MAX_ROUNDS {
+            let session = self.session(job, tree, told.clone(), resume.take(), &mut *on_event);
+            let (run, outcome) = session.await?;
+            let messages = self.store().list_messages(&job.task.id).await?;
+            let missed = messages.iter().any(|m| m.heard_at.is_none());
+            resume = outcome.session_id.filter(|_| missed);
+            if resume.is_none() {
+                let said = outcome.result_text.unwrap_or_default();
+                return Ok((run, start_of(said.trim(), MAX_SUMMARY)));
+            }
+            told = packet(GO_ON.to_owned(), &[]);
+        }
+        Err(TaskError::Broken)
+    }
+
+    /// One session of Claude Code for the task. With `resume` an earlier one goes on.
+    async fn session(
+        &self,
+        job: &Job<'_>,
+        tree: &Worktree,
+        told: Packet,
+        resume: Option<String>,
+        on_event: &mut (impl FnMut(TaskEvent) + Send),
+    ) -> Result<(Run, RunOutcome), TaskError> {
+        // A new session knows nothing yet, so it is told everything that was said.
+        let mut messages = self.store().list_messages(&job.task.id).await?;
+        messages.retain(|m| resume.is_none() || m.heard_at.is_none());
         let mut spec = work_spec(job.project, &job.task, &tree.path, told.prompt.clone());
+        if let Some(session) = resume {
+            let runs = self.store().list_task_runs(&job.task.id).await?;
+            let own = runs
+                .iter()
+                .filter(|r| r.session_id.as_ref() == Some(&session));
+            spec.cost_before = own.map(|r| r.usage.cost_usd).sum();
+            spec.resume = Some(session);
+        }
         spec.env = job.before.env.clone();
         let log = self.planner.new_log_path();
         let watched = match &self.programs {
@@ -615,15 +657,31 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         let (session, canceller) = watch::channel(None);
         let (end, ended) = watch::channel(false);
         let (tell, heard) = mpsc::unbounded_channel();
-        let mut pass_on = |event| {
+        let (read, mut reads) = mpsc::unbounded_channel();
+        let pass_on = move |event| {
+            if let PlanningEvent::Started {
+                steering: Some(steering),
+                ..
+            } = &event
+            {
+                for m in messages.drain(..) {
+                    let (id, text) = (m.id, m.text);
+                    steering.say(Message { id, text });
+                }
+            }
             job.stop.follow(&event);
             match event {
+                PlanningEvent::Heard(message) => {
+                    // Its end is waited for as long as the run goes on.
+                    let _ = read.send(message);
+                    return;
+                }
                 PlanningEvent::Step(step) => {
                     // Nobody listens when the session is not watched.
                     let _ = tell.send(step);
                     return;
                 }
-                PlanningEvent::Started { ref canceller } => {
+                PlanningEvent::Started { ref canceller, .. } => {
                     session.send_replace(Some(canceller.clone()));
                 }
                 PlanningEvent::Doing(_) => {}
@@ -632,9 +690,18 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         };
         let runner = self.planner.runner();
         let worked = async {
+            // Dropped with the run, and `note` ends with it.
+            let mut pass_on = pass_on;
             let worked = run_recorded(runner, self.store(), new_run, spec, &mut pass_on).await;
             end.send_replace(true);
             worked
+        };
+        let note = async {
+            while let Some(message) = reads.recv().await {
+                if let Err(e) = self.store().message_heard(&message).await {
+                    tracing::warn!(error = %e, "it was not kept that a message was read");
+                }
+            }
         };
         // Its files are there as long as the session runs.
         let looks = async {
@@ -650,13 +717,12 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             };
             watch.look(heard).await
         };
-        let (worked, left) = tokio::join!(worked, looks);
+        let (worked, left, ()) = tokio::join!(worked, looks, note);
         let (run, outcome) = worked.map_err(|e| with_reason(e, left))?;
         self.store()
             .finish_run(&run.id, RunExitStatus::Success, None)
             .await?;
-        let said = outcome.result_text.unwrap_or_default();
-        Ok((run, start_of(said.trim(), MAX_SUMMARY)))
+        Ok((run, outcome))
     }
 
     /// Verifies the work and brings it into the plan's branch. When that moved on meanwhile, the
@@ -903,5 +969,8 @@ fn work_spec(project: &Project, task: &Task, folder: &Path, prompt: String) -> R
     let own = settings.bash_denylist.iter().map(|p| format!("Bash({p})"));
     spec.disallowed_tools = git.chain(own).collect();
     spec.setting_sources = settings.setting_sources.clone();
+    // The user can talk to it, and it can go on after a pause.
+    spec.steerable = true;
+    spec.persist_session = true;
     spec
 }

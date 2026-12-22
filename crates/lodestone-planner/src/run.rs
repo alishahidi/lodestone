@@ -201,7 +201,7 @@ impl<R: AgentRunner> Planner<R> {
             schema: review_schema(),
             template: Template::Review,
         };
-        let text = task_text(task);
+        let text = self.task_as_it_is_now(task).await?;
         let values = [
             ("task", text.as_str()),
             ("criteria", &numbered(&task.acceptance_criteria)),
@@ -253,7 +253,7 @@ impl<R: AgentRunner> Planner<R> {
             schema: watch_schema(),
             template: Template::Watch,
         };
-        let text = task_text(task);
+        let text = self.task_as_it_is_now(task).await?;
         let paths = task.scope_paths.iter().map(|p| format!("- {p}"));
         let values = [
             ("task", text.as_str()),
@@ -262,6 +262,20 @@ impl<R: AgentRunner> Planner<R> {
             ("steps", steps),
         ];
         self.ask(project, &job, &values, read_watch, on_event).await
+    }
+
+    /// What a task asks for, with what the user said while it was worked on.
+    async fn task_as_it_is_now(&self, task: &Task) -> Result<String, StoreError> {
+        let messages = self.store.list_messages(&task.id).await?;
+        let heard = messages.iter().filter(|m| m.heard_at.is_some());
+        let said: Vec<_> = heard.map(|m| format!("- {}", m.text)).collect();
+        let text = task_text(task);
+        Ok(if said.is_empty() {
+            text
+        } else {
+            let said = said.join("\n");
+            format!("{text}\n\nWhile it was worked on, the user also said:\n\n{said}")
+        })
     }
 
     /// The prompts for a project: its own, the user's, or the built-in ones.

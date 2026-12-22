@@ -12,6 +12,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use crate::session::{drive, Canceller, DriveOptions, RunHandle, TailBuffer, Terminator};
+use crate::steering::Talk;
 use crate::watcher::Watcher;
 use crate::{AgentRunner, RunSpec, RunnerError};
 
@@ -109,14 +110,18 @@ impl AgentRunner for ClaudeRunner {
             .take()
             .ok_or(RunnerError::MissingPipe("stdin"))?;
 
-        let prompt = spec.prompt.clone();
+        // Everything goes in from a task of its own: a program that does not read must not hold up
+        // the one that reads its output. Stdin closes with the last sender.
+        let (input, mut lines) = mpsc::unbounded_channel::<String>();
         tokio::spawn(async move {
-            // Write the prompt, then close stdin so Claude Code starts.
-            if let Err(e) = stdin.write_all(prompt.as_bytes()).await {
-                tracing::warn!(error = %e, "failed to write prompt to claude");
+            while let Some(text) = lines.recv().await {
+                if let Err(e) = stdin.write_all(text.as_bytes()).await {
+                    tracing::warn!(error = %e, "failed to write to claude");
+                    return;
+                }
             }
-            drop(stdin);
         });
+        let (steering, talk) = Talk::start(input, &spec);
 
         let tail = Arc::new(Mutex::new(TailBuffer::new(50)));
         let tail_w = Arc::clone(&tail);
@@ -140,6 +145,7 @@ impl AgentRunner for ClaudeRunner {
         let opts = DriveOptions {
             log_path: spec.log_path.clone(),
             loop_threshold: spec.loop_threshold,
+            cost_before: spec.cost_before,
             grace: self.grace,
         };
         let term = ProcessTerminator {
@@ -150,10 +156,11 @@ impl AgentRunner for ClaudeRunner {
             stderr_reader,
         };
         let c = canceller.clone();
-        tokio::spawn(drive(stdout, term, opts, tx, c, cancel_rx));
+        tokio::spawn(drive(stdout, term, opts, tx, c, cancel_rx, talk));
         Ok(RunHandle {
             events: rx,
             canceller,
+            steering,
         })
     }
 }

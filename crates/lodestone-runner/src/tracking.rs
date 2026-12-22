@@ -1,6 +1,6 @@
 //! Live usage tracking and the loop detector.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use lodestone_domain::Usage;
 
@@ -15,12 +15,35 @@ use crate::stream::{MessageUsage, ResultEvent};
 #[derive(Debug, Default, Clone)]
 pub struct UsageTracker {
     per_message: HashMap<String, MessageUsage>,
+    /// The messages of the rounds before.
+    counted: HashSet<String>,
     final_usage: Option<Usage>,
+    /// The rounds before this one. A message in the last moment starts another round.
+    before: Usage,
     /// The model of each message.
     models: HashMap<String, String>,
+    /// What the session had cost before this run.
+    cost_before: f64,
 }
 
 impl UsageTracker {
+    /// A tracker for a session that has cost this much already.
+    pub fn going_on(cost_before: f64) -> Self {
+        Self {
+            cost_before,
+            ..Self::default()
+        }
+    }
+
+    /// Another round begins after a result.
+    pub fn next_round(&mut self) {
+        if self.final_usage.is_some() {
+            self.before = self.total();
+            self.final_usage = None;
+            self.counted.extend(self.per_message.keys().cloned());
+        }
+    }
+
     /// Records the latest usage of one message. Returns true when the total changed.
     pub fn record_message(&mut self, message_id: &str, usage: MessageUsage) -> bool {
         if self.final_usage.is_some() {
@@ -53,21 +76,25 @@ impl UsageTracker {
 
     /// Applies the final result's usage and cost. A result without usage keeps the live totals.
     pub fn record_result(&mut self, result: &ResultEvent) {
+        // Of all rounds, and of what the session did before this run.
+        let cost = result.total_cost_usd;
+        let cost = cost.map(|all| (all - self.cost_before).max(0.0));
         if result.usage == MessageUsage::default() {
             let live = self.total();
             self.final_usage = Some(Usage {
-                cost_usd: result.total_cost_usd.unwrap_or(live.cost_usd),
+                cost_usd: cost.unwrap_or(live.cost_usd),
                 ..live
             });
             return;
         }
         let u = result.usage;
+        let before = self.before;
         self.final_usage = Some(Usage {
-            input_tokens: u.input_tokens,
-            output_tokens: u.output_tokens,
-            cache_read_tokens: u.cache_read_tokens,
-            cache_write_tokens: u.cache_write_tokens,
-            cost_usd: result.total_cost_usd.unwrap_or(0.0),
+            input_tokens: before.input_tokens + u.input_tokens,
+            output_tokens: before.output_tokens + u.output_tokens,
+            cache_read_tokens: before.cache_read_tokens + u.cache_read_tokens,
+            cache_write_tokens: before.cache_write_tokens + u.cache_write_tokens,
+            cost_usd: cost.unwrap_or(before.cost_usd),
         });
     }
 
@@ -76,9 +103,9 @@ impl UsageTracker {
         if let Some(u) = self.final_usage {
             return u;
         }
-        self.per_message
-            .values()
-            .fold(Usage::default(), |mut acc, m| {
+        let now = self.per_message.iter();
+        now.filter(|(id, _)| !self.counted.contains(*id))
+            .fold(self.before, |mut acc, (_, m)| {
                 acc.input_tokens += m.input_tokens;
                 acc.output_tokens += m.output_tokens;
                 acc.cache_read_tokens += m.cache_read_tokens;

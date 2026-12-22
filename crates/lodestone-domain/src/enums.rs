@@ -183,6 +183,8 @@ string_enum! {
         Failed => "failed",
         /// Cancelled by the user or by pause.
         Cancelled => "cancelled",
+        /// Stopped between two steps by the user. Its session can go on.
+        Paused => "paused",
         /// The app stopped while the run was live (found at startup).
         Interrupted => "interrupted",
         /// The same tool error repeated three times.

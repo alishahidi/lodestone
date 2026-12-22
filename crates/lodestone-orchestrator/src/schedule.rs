@@ -23,8 +23,8 @@ use crate::stop::Stop;
 /// How often a wait looks whether the work has ended.
 const LOOK_AGAIN: Duration = Duration::from_millis(20);
 
-/// Most characters a person can say about a task.
-const MAX_FEEDBACK: usize = 4_000;
+/// Most characters a person can say at once about a task, or to its session.
+pub(crate) const MAX_FEEDBACK: usize = 4_000;
 
 /// Why a project is paused that was worked on when Lodestone ended.
 pub(crate) const CLOSED: &str = "Lodestone was closed while it worked on this project.";
@@ -76,6 +76,11 @@ impl Desk {
     pub(crate) fn works_on(&self, task: &Task) -> bool {
         let session = self.projects.get(&task.project_id);
         task.status.is_active() || session.is_some_and(|s| s.tasks.contains_key(&task.id))
+    }
+
+    /// The way to reach the work on a task, while somebody works on it.
+    pub(crate) fn stop_of(&self, task_id: &str) -> Option<&Stop> {
+        self.projects.values().find_map(|s| s.tasks.get(task_id))
     }
 }
 
@@ -195,8 +200,16 @@ impl Scheduler {
             let why = format!("Use at most {MAX_FEEDBACK} characters.");
             return Err(TaskError::NotReady(why));
         }
+        // What was said to the sessions so far comes first: the newest words count.
+        let messages = self.store.list_messages(task_id).await?;
+        let mut words: Vec<&str> = messages.iter().map(|m| m.text.as_str()).collect();
+        words.extend(feedback);
+        let words = Some(words.join("\n\n")).filter(|words| !words.is_empty());
         self.store.reset_task_attempts(task_id).await?;
-        self.store.set_task_feedback(task_id, feedback).await?;
+        self.store
+            .set_task_feedback(task_id, words.as_deref())
+            .await?;
+        self.store.forget_messages(task_id).await?;
         // Work that only waits for its review goes on there. With new words it is done again.
         let waits = task
             .status_reason
@@ -495,7 +508,7 @@ impl<R: AgentRunner, V: Vcs + 'static> Work<R, V> {
                     TaskEvent::Run(PlanningEvent::Doing(activity)) => {
                         progress.activity = Some(activity);
                     }
-                    TaskEvent::Run(PlanningEvent::Step(_)) => return,
+                    TaskEvent::Run(PlanningEvent::Step(_) | PlanningEvent::Heard(_)) => return,
                 }
                 tell(WorkEvent::Progress {
                     task_id: task_id.clone(),

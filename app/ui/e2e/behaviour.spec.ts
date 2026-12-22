@@ -533,3 +533,24 @@ test("a double click answers one question, and the thin sidebar shows that one w
   if (!rail || !mark) throw new Error("no mark");
   expect(mark.x + mark.width).toBeLessThanOrEqual(rail.x + rail.width + 1);
 });
+
+test("a message waits until the session has read it, and is in the log after that", async ({ page }) => {
+  await open(page, "/w/ws0001/live", { width: 1024, height: 700 });
+  const pane = page.getByRole("article", { name: "BIL-32 live" });
+  const box = pane.getByRole("textbox", { name: "Message to BIL-32" });
+  await box.fill("Keep the old header too.");
+  await box.press("Enter");
+  const waiting = pane.getByRole("list", { name: "Messages that wait" });
+  await expect(waiting).toContainText("Keep the old header too.");
+  await expect(box).toBeFocused();
+  await expect(waiting).toHaveCount(0, { timeout: 10_000 });
+  await expect(pane.locator(".ln.you")).toContainText("Keep the old header too.");
+
+  // One that waits takes room from the log, whose newest line stays in view. The log is at rest before.
+  await page.waitForTimeout(1500);
+  await box.fill("And say so in the README.");
+  await box.press("Enter");
+  await expect(waiting).toBeVisible();
+  const hidden = () => pane.getByRole("log").evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+  await expect.poll(hidden, { timeout: 1500 }).toBeLessThan(2);
+});

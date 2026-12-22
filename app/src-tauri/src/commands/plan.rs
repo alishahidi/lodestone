@@ -120,13 +120,13 @@ impl Planning {
         let mut attempt = 0;
         move |event| {
             let activity = match event {
-                PlanningEvent::Started { canceller } => {
+                PlanningEvent::Started { canceller, .. } => {
                     self.ticket.started(canceller);
                     attempt += 1;
                     Activity::Thinking
                 }
                 PlanningEvent::Doing(activity) => activity,
-                PlanningEvent::Step(_) => return,
+                PlanningEvent::Step(_) | PlanningEvent::Heard(_) => return,
             };
             on_progress(Progress { attempt, activity });
         }

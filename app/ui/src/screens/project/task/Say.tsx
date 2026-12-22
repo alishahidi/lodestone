@@ -1,0 +1,70 @@
+import { useId, useRef, useState, type FormEvent } from "react";
+import type { Task, TaskMessage } from "@/bindings";
+import { Button } from "@/components/Button";
+import { Input } from "@/components/Field";
+import { Icon } from "@/components/Icon";
+import { cn } from "@/lib/cn";
+import { errorMessage } from "@/lib/errors";
+import { useSayToTask } from "@/queries/hooks";
+
+/** Most characters the backend takes. */
+const MAX_MESSAGE = 4000;
+
+/** Says something to the session that works on a task, and shows what it has not read yet. */
+export function Say({ task, unread, className }: { task: Task; unread: TaskMessage[]; className?: string }) {
+  const [words, setWords] = useState("");
+  const note = useId();
+  const box = useRef<HTMLInputElement>(null);
+  const say = useSayToTask(task.id);
+  const checking = task.status === "verifying";
+  const cannot = checking || say.isPending;
+
+  function send(e: FormEvent) {
+    e.preventDefault();
+    // Also after a click on the button: the next message is written in the same place.
+    box.current?.focus();
+    if (cannot || !words.trim()) return;
+    say.mutate(words, { onSuccess: () => setWords("") });
+  }
+
+  return (
+    <div className={cn("flex min-w-0 shrink-0 flex-col gap-2 border-t border-line p-2", className)}>
+      {unread.length > 0 && (
+        <ul className="scroll max-h-24 text-xs" tabIndex={0} aria-label="Messages that wait">
+          {unread.map((m) => (
+            <li key={m.id} className="whitespace-pre-wrap text-fg2 [overflow-wrap:anywhere]">
+              <span className="text-fg3">Waits for the end of its step: </span>
+              {m.text}
+            </li>
+          ))}
+        </ul>
+      )}
+      <form className="flex min-w-0 items-center gap-2" onSubmit={send}>
+        <Input
+          ref={box}
+          value={words}
+          maxLength={MAX_MESSAGE}
+          // Not `disabled`: that would lose the focus and hide what was written.
+          readOnly={cannot}
+          onChange={(e) => setWords(e.target.value)}
+          aria-label={`Message to ${task.key}`}
+          aria-describedby={checking || say.error ? note : undefined}
+          placeholder="Add a message to this run"
+        />
+        <Button iconOnly type="submit" aria-label={`Send to ${task.key}`} aria-disabled={cannot || !words.trim()}>
+          <Icon name="send" />
+        </Button>
+      </form>
+      {checking && (
+        <p id={note} className="text-xs text-fg3">
+          The work is checked now, so nobody reads messages.
+        </p>
+      )}
+      {!checking && say.error && (
+        <p id={note} role="alert" className="text-xs text-failed">
+          {errorMessage(say.error)}
+        </p>
+      )}
+    </div>
+  );
+}

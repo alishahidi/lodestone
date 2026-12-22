@@ -4,7 +4,7 @@ use lodestone_budget::{family, standing, Blocked, Period, Standing};
 use lodestone_domain::{Run, RunExitStatus, Usage};
 use lodestone_runner::stream::StreamEvent;
 use lodestone_runner::{
-    Activity, AgentRunner, CancelReason, Canceller, RunOutcome, RunSpec, RunnerEvent,
+    Activity, AgentRunner, CancelReason, Canceller, RunOutcome, RunSpec, RunnerEvent, Steering,
 };
 use lodestone_store::{event_kinds, NewEvent, NewRun, Store, StoreError};
 use serde_json::json;
@@ -19,7 +19,11 @@ pub enum PlanningEvent {
     Started {
         /// The way to stop it.
         canceller: Canceller,
+        /// The way to talk to it, when it takes messages.
+        steering: Option<Steering>,
     },
+    /// The session has read a message of the user, with this id.
+    Heard(String),
     /// Claude Code does something else than before.
     Doing(Activity),
     /// It said something, used a tool, or has the result of one.
@@ -91,6 +95,7 @@ pub async fn run_recorded<R: AgentRunner>(
     };
     on_event(PlanningEvent::Started {
         canceller: handle.canceller.clone(),
+        steering: handle.steering.clone(),
     });
     let (used, mut newest) = watch::channel(Usage::default());
     let canceller = handle.canceller.clone();
@@ -123,6 +128,10 @@ pub async fn run_recorded<R: AgentRunner>(
                 RunnerEvent::Stream { event } => event,
                 RunnerEvent::Usage { usage } => {
                     used.send_replace(*usage);
+                    return;
+                }
+                RunnerEvent::Heard { message_id } => {
+                    on_event(PlanningEvent::Heard(message_id.clone()));
                     return;
                 }
                 _ => return,

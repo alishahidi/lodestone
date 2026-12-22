@@ -13,6 +13,7 @@ it("shows what commands gave back, and of other tools only what failed", () => {
     line({ kind: "tool", tool: "Bash", call: "2", text: "./gradlew test", nested: true }),
     line({ kind: "output", call: "2", text: "BUILD SUCCESSFUL" }),
     line({ kind: "error", call: "3", text: "File does not exist." }),
+    line({ kind: "you", text: "Also the README." }),
   ]);
   expect(lines.map((l) => [l.time, l.kind, l.text, l.tone])).toEqual([
     ["14:41", "Claude", "I read it first.", "say"],
@@ -20,5 +21,6 @@ it("shows what commands gave back, and of other tools only what failed", () => {
     ["", "Bash", "./gradlew test", "sub"],
     ["", "out", "BUILD SUCCESSFUL", undefined],
     ["", "failed", "File does not exist.", undefined],
+    ["", "You", "Also the README.", "you"],
   ]);
 });

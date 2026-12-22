@@ -6,7 +6,9 @@ use std::time::Duration;
 
 use lodestone_budget::is_over_estimate;
 use lodestone_domain::packet::Packet;
-use lodestone_domain::{Answer, Milestone, Permission, Project, Run, RunKind, Task, TaskStatus};
+use lodestone_domain::{
+    Answer, Milestone, Permission, Project, Run, RunKind, Task, TaskMessage, TaskStatus,
+};
 use lodestone_git::Git;
 use lodestone_orchestrator::decide::patch_of;
 use lodestone_orchestrator::detect;
@@ -159,6 +161,16 @@ pub async fn task_retry(
     Ok(state.work.retry(&task_id, &feedback).await?)
 }
 
+/// Says something to the session that works on a task. It reads it after the step that runs now.
+#[tauri::command]
+pub async fn task_message(
+    state: State<'_, AppState>,
+    task_id: String,
+    text: String,
+) -> AppResult<TaskMessage> {
+    Ok(state.work.say(&task_id, &text).await?)
+}
+
 /// Leaves a task out. What waits for it can start without it.
 #[tauri::command]
 pub async fn task_skip(state: State<'_, AppState>, task_id: String) -> AppResult<Task> {
@@ -188,6 +200,8 @@ pub struct TaskDetail {
     pub over_estimate: bool,
     /// What its session wants to do and waits to be allowed.
     pub asks: Vec<Permission>,
+    /// What the user said to its sessions, the oldest first.
+    pub messages: Vec<TaskMessage>,
 }
 
 /// One task, for its drawer.
@@ -203,6 +217,7 @@ pub async fn task_detail(state: State<'_, AppState>, task_id: String) -> AppResu
     let mut asks = state.store.open_permissions().await?;
     asks.retain(|a| a.task_id == task_id);
     Ok(TaskDetail {
+        messages: state.store.list_messages(&task_id).await?,
         asks,
         runs,
         tokens,
@@ -294,6 +309,8 @@ pub struct WorkItem {
     pub run: Option<Run>,
     /// Whether it used far more than planned.
     pub over_estimate: bool,
+    /// What the user said to it and no session has read yet, the oldest first.
+    pub unread: Vec<TaskMessage>,
 }
 
 /// What happens in a workspace.
@@ -364,7 +381,10 @@ async fn with_runs(store: &Store, tasks: Vec<(String, Task)>) -> AppResult<Vec<W
             used.insert(task.project_id.clone(), by_task.into_iter().collect());
         }
         let own = used.get(&task.project_id).and_then(|u| u.get(&task.id));
+        let mut unread = store.list_messages(&task.id).await?;
+        unread.retain(|m| m.heard_at.is_none());
         items.push(WorkItem {
+            unread,
             over_estimate: is_over_estimate(own.copied().unwrap_or(0), task.token_estimate),
             task,
             project,

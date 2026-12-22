@@ -99,6 +99,8 @@ export const commands = {
 	 * Its project has to run for it to start.
 	 */
 	taskRetry: (taskId: string, feedback: string, options?: InvokeOptions) => __TAURI_INVOKE<Task>("task_retry", { taskId, feedback }, options),
+	/** Says something to the session that works on a task. It reads it after the step that runs now. */
+	taskMessage: (taskId: string, text: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskMessage>("task_message", { taskId, text }, options),
 	/** Leaves a task out. What waits for it can start without it. */
 	taskSkip: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<Task>("task_skip", { taskId }, options),
 	/** Takes a task as done. What is in its folder becomes its commit. */
@@ -481,6 +483,8 @@ export type LimitUse = {
 export type LogKind = 
 /**  Claude Code said something. */
 "said" | 
+/**  The user said something to it. */
+"you" | 
 /**  It used a tool. */
 "tool" | 
 /**  What the tool gave back. */
@@ -959,6 +963,8 @@ export type RunExitStatus =
 "failed" | 
 /**  Cancelled by the user or by pause. */
 "cancelled" | 
+/**  Stopped between two steps by the user. Its session can go on. */
+"paused" | 
 /**  The app stopped while the run was live (found at startup). */
 "interrupted" | 
 /**  The same tool error repeated three times. */
@@ -1038,6 +1044,10 @@ export type RunnerEvent =
 { kind: "stream"; 
 /**  The event. */
 event: StreamEvent } | 
+/**  The session has read a message of the user. */
+{ kind: "heard"; 
+/**  The message. */
+message_id: string } | 
 /**  Running usage totals changed. */
 { kind: "usage"; 
 /**  Totals so far. */
@@ -1092,13 +1102,13 @@ session_id?: string | null;
 /**  Model that will answer. */
 model?: string | null; 
 /**  Tools available in the session. */
-tools: string[] }) & { attempt?: never; content?: never; id?: never; input?: never; is_error?: never; kind?: never; max?: never; message_id?: never; name?: never; parent_tool_use_id?: never; status?: never; text?: never; tool_use_id?: never; usage?: never } | 
+tools: string[] }) & { attempt?: never; content?: never; id?: never; input?: never; is_error?: never; kind?: never; max?: never; message_id?: never; name?: never; parent_tool_use_id?: never; status?: never; text?: never; tool_use_id?: never; usage?: never; uuid?: never } | 
 /**  Assistant text. */
 ({ type: "text"; 
 /**  Message id (several events can share it). */
 message_id?: string | null; 
 /**  The text. */
-text: string }) & { attempt?: never; content?: never; id?: never; input?: never; is_error?: never; kind?: never; max?: never; model?: never; name?: never; parent_tool_use_id?: never; session_id?: never; status?: never; tool_use_id?: never; tools?: never; usage?: never } | 
+text: string }) & { attempt?: never; content?: never; id?: never; input?: never; is_error?: never; kind?: never; max?: never; model?: never; name?: never; parent_tool_use_id?: never; session_id?: never; status?: never; tool_use_id?: never; tools?: never; usage?: never; uuid?: never } | 
 /**  The assistant called a tool. */
 ({ type: "tool_use"; 
 /**  Message id. */
@@ -1110,7 +1120,7 @@ name: string;
 /**  Tool input. */
 input: Value; 
 /**  Set when the call came from a subagent. */
-parent_tool_use_id?: string | null }) & { attempt?: never; content?: never; is_error?: never; kind?: never; max?: never; model?: never; session_id?: never; status?: never; text?: never; tool_use_id?: never; tools?: never; usage?: never } | 
+parent_tool_use_id?: string | null }) & { attempt?: never; content?: never; is_error?: never; kind?: never; max?: never; model?: never; session_id?: never; status?: never; text?: never; tool_use_id?: never; tools?: never; usage?: never; uuid?: never } | 
 /**  A tool returned. */
 ({ type: "tool_result"; 
 /**  Tool call id. */
@@ -1118,7 +1128,13 @@ tool_use_id: string;
 /**  True when the tool reported an error. */
 is_error: boolean; 
 /**  Result text (joined when the result has several parts). */
-content: string }) & { attempt?: never; id?: never; input?: never; kind?: never; max?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; session_id?: never; status?: never; text?: never; tools?: never; usage?: never } | 
+content: string }) & { attempt?: never; id?: never; input?: never; kind?: never; max?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; session_id?: never; status?: never; text?: never; tools?: never; usage?: never; uuid?: never } | 
+/**  The session has read a message that came on stdin. */
+({ type: "heard"; 
+/**  The name it was written under. */
+uuid: string; 
+/**  Its text. */
+text: string }) & { attempt?: never; content?: never; id?: never; input?: never; is_error?: never; kind?: never; max?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; session_id?: never; status?: never; tool_use_id?: never; tools?: never; usage?: never } | 
 /**  Usage reported on an assistant message (latest value for that message). */
 ({ type: "message_usage"; 
 /**  Message id. */
@@ -1126,9 +1142,9 @@ message_id: string;
 /**  Model that produced the message. */
 model?: string | null; 
 /**  Usage of that message. */
-usage: MessageUsage }) & { attempt?: never; content?: never; id?: never; input?: never; is_error?: never; kind?: never; max?: never; name?: never; parent_tool_use_id?: never; session_id?: never; status?: never; text?: never; tool_use_id?: never; tools?: never } | 
+usage: MessageUsage }) & { attempt?: never; content?: never; id?: never; input?: never; is_error?: never; kind?: never; max?: never; name?: never; parent_tool_use_id?: never; session_id?: never; status?: never; text?: never; tool_use_id?: never; tools?: never; uuid?: never } | 
 /**  The model is thinking. Its thoughts are not passed on. */
-({ type: "thinking" }) & { attempt?: never; content?: never; id?: never; input?: never; is_error?: never; kind?: never; max?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; session_id?: never; status?: never; text?: never; tool_use_id?: never; tools?: never; usage?: never } | 
+({ type: "thinking" }) & { attempt?: never; content?: never; id?: never; input?: never; is_error?: never; kind?: never; max?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; session_id?: never; status?: never; text?: never; tool_use_id?: never; tools?: never; usage?: never; uuid?: never } | 
 /**  A request to Anthropic failed and is sent again after a pause. */
 ({ type: "retry"; 
 /**  Which try this is, from 1. */
@@ -1136,7 +1152,7 @@ attempt: number;
 /**  How many there are before the run fails. */
 max: number; 
 /**  The HTTP status of the failure. `None` when there was no connection. */
-status?: number | null }) & { content?: never; id?: never; input?: never; is_error?: never; kind?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; session_id?: never; text?: never; tool_use_id?: never; tools?: never; usage?: never } | 
+status?: number | null }) & { content?: never; id?: never; input?: never; is_error?: never; kind?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; session_id?: never; text?: never; tool_use_id?: never; tools?: never; usage?: never; uuid?: never } | 
 /**  The run finished. */
 {
 	type: "result",
@@ -1144,7 +1160,7 @@ status?: number | null }) & { content?: never; id?: never; input?: never; is_err
 /**  Anything else: hook events, rate limit notices, new event types. */
 ({ type: "other"; 
 /**  The `type` (and `subtype`, if any) of the raw event. */
-kind: string }) & { attempt?: never; content?: never; id?: never; input?: never; is_error?: never; max?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; session_id?: never; status?: never; text?: never; tool_use_id?: never; tools?: never; usage?: never };
+kind: string }) & { attempt?: never; content?: never; id?: never; input?: never; is_error?: never; max?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; session_id?: never; status?: never; text?: never; tool_use_id?: never; tools?: never; usage?: never; uuid?: never };
 
 /**  One unit of work for one fresh Claude Code session. */
 export type Task = {
@@ -1212,6 +1228,8 @@ export type TaskDetail = {
 	over_estimate: boolean,
 	/**  What its session wants to do and waits to be allowed. */
 	asks: Permission[],
+	/**  What the user said to its sessions, the oldest first. */
+	messages: TaskMessage[],
 };
 
 /**  The change of a task. */
@@ -1220,6 +1238,20 @@ export type TaskDiff = {
 	patch: string,
 	/**  The end is missing, because it is too long to show. */
 	cut: boolean,
+};
+
+/**  Something the user says to the sessions that work on a task. */
+export type TaskMessage = {
+	/**  Entity id. */
+	id: string,
+	/**  The task. */
+	task_id: string,
+	/**  The words. */
+	text: string,
+	/**  When the user sent it. */
+	sent_at: number,
+	/**  When a session first read it. `None` while it waits. */
+	heard_at?: number | null,
 };
 
 /**  How the work on a task goes. Sent when a part of it begins and when what is done changes. */
@@ -1388,6 +1420,8 @@ export type WorkItem = {
 	run?: Run | null,
 	/**  Whether it used far more than planned. */
 	over_estimate: boolean,
+	/**  What the user said to it and no session has read yet, the oldest first. */
+	unread: TaskMessage[],
 };
 
 /**  What happens in a workspace. */

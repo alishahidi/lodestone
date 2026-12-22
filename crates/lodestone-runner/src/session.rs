@@ -12,6 +12,7 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 
+use crate::steering::{heard_line, Order, Orders, Steering, Talk};
 use crate::stream::{parse_line, ResultEvent, StreamEvent};
 use crate::tracking::{LoopDetector, UsageTracker};
 
@@ -79,6 +80,11 @@ pub enum RunnerEvent {
         /// The event.
         event: StreamEvent,
     },
+    /// The session has read a message of the user.
+    Heard {
+        /// The message.
+        message_id: String,
+    },
     /// Running usage totals changed.
     Usage {
         /// Totals so far.
@@ -138,6 +144,8 @@ pub struct RunHandle {
     pub events: mpsc::Receiver<RunnerEvent>,
     /// Cancels the run.
     pub canceller: Canceller,
+    /// Talks to the session, when it takes messages.
+    pub steering: Option<Steering>,
 }
 
 impl RunHandle {
@@ -187,6 +195,8 @@ pub(crate) trait Terminator: Send {
 pub(crate) struct DriveOptions {
     pub log_path: Option<PathBuf>,
     pub loop_threshold: Option<u32>,
+    /// What the session had cost before.
+    pub cost_before: f64,
     /// Time between terminate and kill.
     pub grace: Duration,
 }
@@ -198,6 +208,8 @@ struct State {
     tool_names: HashMap<String, String>,
     session_id: Option<String>,
     result: Option<ResultEvent>,
+    /// The conversation, when the session takes messages.
+    talk: Option<Talk>,
 }
 
 /// How long Claude Code may stay after its result, or after it closed stdout, before it is ended.
@@ -223,6 +235,7 @@ pub(crate) async fn drive<R, T>(
     tx: mpsc::Sender<RunnerEvent>,
     canceller: Canceller,
     mut cancel_rx: watch::Receiver<Option<CancelReason>>,
+    talk: Option<(Talk, Orders)>,
 ) where
     R: AsyncRead + Unpin + Send,
     T: Terminator,
@@ -233,8 +246,10 @@ pub(crate) async fn drive<R, T>(
     };
     let mut reader = BufReader::new(stdout);
     let mut line = Vec::new();
+    let (talk, mut orders) = talk.unzip();
     let mut st = State {
-        tracker: UsageTracker::default(),
+        talk,
+        tracker: UsageTracker::going_on(opts.cost_before),
         loops: opts.loop_threshold.map(LoopDetector::new),
         tool_names: HashMap::new(),
         session_id: None,
@@ -243,6 +258,8 @@ pub(crate) async fn drive<R, T>(
 
     let mut stdout_open = true;
     let mut cancelling = false;
+    // A paused session was told to end.
+    let mut ended = false;
     // Set when the process exits; the inner value is its exit code.
     let mut exited: Option<Option<i32>> = None;
     let mut next: Option<(Next, Instant)> = None;
@@ -258,14 +275,22 @@ pub(crate) async fn drive<R, T>(
                 if line.is_empty() || read.is_err() {
                     stdout_open = false;
                 } else {
-                    if let Some(f) = log.as_mut() {
-                        let _ = f.write_all(&line).await;
-                    }
                     // Tools can print any bytes; one bad byte must not cost the whole run.
                     let text = String::from_utf8_lossy(&line);
                     let quiet = canceller.reason().is_some();
-                    if let Some(reason) = handle_line(text.trim_end(), &mut st, &tx, quiet).await {
+                    let handled = handle_line(text.trim_end(), &mut st, &tx, quiet).await;
+                    if let Some(f) = log.as_mut() {
+                        let raw: &[u8] = match &handled.log {
+                            Some(other) => other.as_bytes(),
+                            None => &line,
+                        };
+                        let _ = f.write_all(raw).await;
+                    }
+                    if let Some(reason) = handled.cancel {
                         canceller.cancel(reason);
+                    }
+                    if handled.new_round {
+                        next = None;
                     }
                     line.clear();
                 }
@@ -273,6 +298,24 @@ pub(crate) async fn drive<R, T>(
                     next = Some((Next::GiveUp, Instant::now() + DRAIN));
                 } else if next.is_none() && (st.result.is_some() || !stdout_open) {
                     next = Some((Next::Kill, Instant::now() + LINGER));
+                }
+                let paused = st.talk.as_ref().is_some_and(Talk::is_interrupted);
+                if paused && st.result.is_some() && exited.is_none() && !cancelling && !ended {
+                    // Messages that still wait would start another round.
+                    ended = true;
+                    term.terminate().await;
+                    next = Some((Next::Kill, Instant::now() + opts.grace));
+                }
+                if st.talk.as_mut().is_some_and(Talk::interrupt_if_due) {
+                    next = Some((Next::Kill, Instant::now() + LINGER));
+                }
+            },
+            order = next_order(&mut orders) => {
+                if let Some(talk) = &mut st.talk {
+                    talk.follow(order);
+                    if talk.interrupt_if_due() {
+                        next = Some((Next::Kill, Instant::now() + LINGER));
+                    }
                 }
             },
             code = term.wait(), if exited.is_none() => {
@@ -306,6 +349,17 @@ pub(crate) async fn drive<R, T>(
     let _ = tx.send(RunnerEvent::Finished { outcome }).await;
 }
 
+/// The next order. Waits for ever when there can be none.
+async fn next_order(orders: &mut Option<Orders>) -> Order {
+    if let Some(taken) = orders {
+        if let Some(order) = taken.recv().await {
+            return order;
+        }
+    }
+    *orders = None;
+    std::future::pending().await
+}
+
 async fn open_log(path: &PathBuf) -> Option<tokio::fs::File> {
     if let Some(dir) = path.parent() {
         let _ = tokio::fs::create_dir_all(dir).await;
@@ -319,7 +373,18 @@ async fn open_log(path: &PathBuf) -> Option<tokio::fs::File> {
     }
 }
 
-/// Processes one line; returns a cancel reason if the line tripped a guard.
+/// What follows from a line.
+#[derive(Debug, Default)]
+struct Handled {
+    /// The line tripped a guard.
+    cancel: Option<CancelReason>,
+    /// What the log gets instead of the line. Nothing, when it is empty.
+    log: Option<String>,
+    /// A message made the session go on after its result.
+    new_round: bool,
+}
+
+/// Processes one line.
 /// After a cancel (`quiet`), usage is still counted (those tokens were
 /// spent) but no stream events are emitted and the guards are off.
 async fn handle_line(
@@ -327,7 +392,8 @@ async fn handle_line(
     st: &mut State,
     tx: &mpsc::Sender<RunnerEvent>,
     quiet: bool,
-) -> Option<CancelReason> {
+) -> Handled {
+    let mut handled = Handled::default();
     let events = match parse_line(line) {
         Ok(ev) => ev,
         Err(e) => {
@@ -337,29 +403,55 @@ async fn handle_line(
                     message: e.to_string(),
                 })
                 .await;
-            return None;
+            return handled;
         }
     };
-    let mut cancel = None;
     for event in events {
         match &event {
-            StreamEvent::Init { session_id, .. } => st.session_id.clone_from(session_id),
+            StreamEvent::Init { session_id, .. } => {
+                st.session_id.clone_from(session_id);
+                handled.new_round = st.result.take().is_some();
+                st.tracker.next_round();
+            }
+            StreamEvent::Heard { uuid, .. } => {
+                let Some(talk) = &mut st.talk else { continue };
+                if talk.is_known_prompt(uuid) {
+                    handled.log = Some(String::new());
+                } else if let Some(message) = talk.heard(uuid) {
+                    handled.log = heard_line(line, &message.text);
+                    let message_id = message.id;
+                    let _ = tx.send(RunnerEvent::Heard { message_id }).await;
+                }
+                continue;
+            }
             StreamEvent::ToolUse { id, name, .. } => {
+                if let Some(talk) = &mut st.talk {
+                    talk.tool_starts(id);
+                }
                 st.tool_names.insert(id.clone(), name.clone());
             }
             StreamEvent::ToolResult {
                 tool_use_id,
-                is_error: true,
+                is_error,
                 content,
             } => {
+                if let Some(talk) = &mut st.talk {
+                    talk.tool_ends(tool_use_id);
+                }
                 let tool = st.tool_names.get(tool_use_id).map_or("", String::as_str);
-                if !quiet
+                if *is_error
+                    && !quiet
                     && st
                         .loops
                         .as_mut()
                         .is_some_and(|d| d.record_error(tool, content))
                 {
-                    cancel = Some(CancelReason::LoopDetected);
+                    handled.cancel = Some(CancelReason::LoopDetected);
+                }
+            }
+            StreamEvent::Text { .. } => {
+                if let Some(talk) = &mut st.talk {
+                    talk.has_answered();
                 }
             }
             StreamEvent::MessageUsage {
@@ -384,6 +476,9 @@ async fn handle_line(
                     st.session_id.clone_from(&r.session_id);
                 }
                 st.result = Some(r.clone());
+                if let Some(talk) = &mut st.talk {
+                    talk.round_ends();
+                }
                 let _ = tx
                     .send(RunnerEvent::Usage {
                         usage: st.tracker.total(),
@@ -397,7 +492,7 @@ async fn handle_line(
             let _ = tx.send(RunnerEvent::Stream { event }).await;
         }
     }
-    cancel
+    handled
 }
 
 fn build_outcome(
@@ -411,6 +506,7 @@ fn build_outcome(
     let result_text = st.result.as_ref().and_then(|r| r.result.clone());
     let structured_output = st.result.as_ref().and_then(|r| r.structured_output.clone());
     let num_turns = st.result.as_ref().and_then(|r| r.num_turns);
+    let paused = st.talk.as_ref().is_some_and(Talk::is_interrupted);
     let (exit_status, error) = match (cancelled, &st.result) {
         // It was done when the limit was reached. What is paid for is not thrown away.
         (None | Some(CancelReason::BudgetStop), Some(r))
@@ -419,6 +515,7 @@ fn build_outcome(
             (RunExitStatus::Success, None)
         }
         (Some(reason), _) => (reason.exit_status(), Some(cancel_message(reason))),
+        (None, _) if paused => (RunExitStatus::Paused, Some("Paused.".into())),
         (None, Some(r)) if r.subtype == "error_max_turns" => (
             RunExitStatus::MaxTurns,
             Some(first_or(&r.errors, "Reached the maximum number of turns.")),

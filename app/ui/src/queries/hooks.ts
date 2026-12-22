@@ -573,6 +573,18 @@ export function useAnswerPermission() {
   });
 }
 
+/** Says something to the session that works on a task. */
+export function useSayToTask(taskId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (text: string) => commands.taskMessage(taskId, text),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: qk.allWorkNow });
+      qc.invalidateQueries({ queryKey: qk.tasks });
+    },
+  });
+}
+
 /** Leaves a task out, or takes it as done. */
 export function useDecideTask(projectId: string) {
   const qc = useQueryClient();

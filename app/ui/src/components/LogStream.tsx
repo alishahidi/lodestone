@@ -29,6 +29,17 @@ export function LogStream({ lines, label = "Log", style }: { lines: LogLine[]; l
     if (follow.current && lines.length) v.scrollToIndex(lines.length - 1, { align: "end" });
   }, [lines.length, v]);
 
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    // What stands below the log can take room from it. The end stays in view then too.
+    const observer = new ResizeObserver(() => {
+      if (follow.current) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
   return (
     <div
       ref={box}
