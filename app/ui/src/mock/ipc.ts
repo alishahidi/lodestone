@@ -22,6 +22,7 @@ import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { events } from "@/bindings";
 import type {
   Activity,
+  AllWork,
   AppSettings,
   ApprovedMilestone,
   Board,
@@ -808,7 +809,7 @@ async function runTask(db: Db, task: Task, stopped: Promise<"stopped">): Promise
     if (goesOn) task.attempts = attempt;
   }
   if (!goesOn) {
-    if (task.status !== "paused") task.status = "ready";
+    if (task.status !== "paused" && task.status !== "needs_human") task.status = "ready";
     return false;
   }
   const reason = "Tests: ./gradlew test ended with code 1 after 21.4 s.";
@@ -842,7 +843,8 @@ async function workOn(db: Db, projectId: string): Promise<void> {
       break;
     }
     if (!(await runTask(db, next, stopped))) {
-      if (next.status === "paused") Object.assign(project, { status: "paused", status_reason: `${next.key} is paused.` });
+      const why = { paused: "is paused", needs_human: "needs you" }[next.status as string];
+      if (why && project.status === "running") Object.assign(project, { status: "paused", status_reason: `${next.key} ${why}.` });
       break;
     }
     if (isOver(next)) row.tasks_done += 1;
@@ -1069,18 +1071,53 @@ function hearAll(db: Db, task: Task): void {
 }
 
 /** The step that runs ends after a moment. Then the task is paused. */
-function pauseTask(db: Db, taskId: string): null {
+function pauseTask(db: Db, taskId: string, reason: string | null = null): null {
   const task = findTask(db, taskId);
   if (task.status !== "in_progress") throw err("invalid", `${task.key} cannot be paused: it is ${task.status}.`);
   db.pausing.add(task.id);
   setTimeout(() => {
     db.pausing.delete(task.id);
     if (task.status === "in_progress") {
-      Object.assign(task, { status: "paused", status_reason: null, updated_at: now() });
+      Object.assign(task, { status: "paused", status_reason: reason, updated_at: now() });
       db.working.get(task.project_id)?.();
     }
     void events.workChanged.emit({ project_id: task.project_id });
   }, 1500);
+  return null;
+}
+
+const pausedAll = "You paused everything.";
+const pausedWithAll = "It was paused with everything else.";
+const pausedByAll = (db: Db) => db.projects.map((r) => r.project).filter((p) => p.status === "paused" && p.status_reason === pausedAll);
+
+function allWork(db: Db): AllWork {
+  return { running: db.projects.filter((r) => r.project.status === "running").length, paused: pausedByAll(db).length };
+}
+
+function pauseEverything(db: Db): null {
+  for (const { project } of db.projects.filter((r) => r.project.status === "running")) {
+    // The samples run without the user's trust. In the real app nothing does, so it is not asked on "Resume all".
+    project.trusted_at ??= now();
+    Object.assign(project, { status: "paused", status_reason: pausedAll });
+    boardOf(db, project.id).tasks.filter((t) => t.status === "in_progress").forEach((t) => pauseTask(db, t.id, pausedWithAll));
+  }
+  return null;
+}
+
+function resumeEverything(db: Db): null {
+  for (const project of pausedByAll(db)) {
+    boardOf(db, project.id).tasks.filter((t) => t.status_reason === pausedWithAll).forEach((t) => resumeTask(db, t.id));
+    startProject(db, project.id);
+  }
+  return null;
+}
+
+function cancelTask(db: Db, taskId: string, reason: string): null {
+  const task = findTask(db, taskId);
+  if (!["in_progress", "verifying", "paused"].includes(task.status)) throw err("invalid", `${task.key} cannot be cancelled: it is ${task.status}.`);
+  const status_reason = reason.trim() ? `You cancelled it: ${reason.trim()}` : "You cancelled it.";
+  Object.assign(task, { status: "needs_human", status_reason, updated_at: now() });
+  db.working.get(task.project_id)?.();
   return null;
 }
 
@@ -1089,7 +1126,7 @@ function resumeTask(db: Db, taskId: string): Task {
   if (task.status !== "paused") throw err("invalid", `${task.key} is not paused: it is ${task.status}.`);
   // Nobody works on what a project has from the start, so it only looks as if it goes on.
   const real = (db.approved.get(task.project_id) ?? []).some((m) => m.tasks.includes(task));
-  Object.assign(task, { status: real ? "ready" : "in_progress", updated_at: now() });
+  Object.assign(task, { status: real ? "ready" : "in_progress", status_reason: null, updated_at: now() });
   if (!real) setTimeout(() => hearAll(db, task), 1500);
   return task;
 }
@@ -1474,6 +1511,14 @@ function handle(db: Db, cmd: string, a: Args): unknown {
       return pauseTask(db, String(a.taskId));
     case "task_resume":
       return resumeTask(db, String(a.taskId));
+    case "task_cancel":
+      return cancelTask(db, String(a.taskId), String(a.reason));
+    case "work_all":
+      return allWork(db);
+    case "work_pause_all":
+      return pauseEverything(db);
+    case "work_resume_all":
+      return resumeEverything(db);
     case "task_skip":
       return decideTask(db, a.taskId, "skipped");
     case "task_accept":

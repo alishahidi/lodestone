@@ -7,7 +7,8 @@ use std::time::Duration;
 use lodestone_budget::is_over_estimate;
 use lodestone_domain::packet::Packet;
 use lodestone_domain::{
-    Answer, Milestone, Permission, Project, Run, RunKind, Task, TaskMessage, TaskStatus,
+    Answer, Milestone, Permission, Project, ProjectStatus, Run, RunKind, Task, TaskMessage,
+    TaskStatus,
 };
 use lodestone_git::Git;
 use lodestone_orchestrator::decide::patch_of;
@@ -180,6 +181,56 @@ pub async fn task_pause(state: State<'_, AppState>, task_id: String) -> AppResul
 #[tauri::command]
 pub async fn task_resume(state: State<'_, AppState>, task_id: String) -> AppResult<Task> {
     Ok(state.work.resume_task(&task_id).await?)
+}
+
+/// Ends the work on a task at once. It needs a person then, with `reason` as what they said.
+#[tauri::command]
+pub async fn task_cancel(
+    state: State<'_, AppState>,
+    task_id: String,
+    reason: String,
+) -> AppResult<()> {
+    Ok(state.work.cancel_task(&task_id, &reason).await?)
+}
+
+/// Whether anything runs, or was paused with everything else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
+pub struct AllWork {
+    /// How many projects are worked on, in all workspaces.
+    pub running: usize,
+    /// How many projects wait because everything was paused.
+    pub paused: usize,
+}
+
+/// What "Pause all" and "Resume all" would change.
+#[tauri::command]
+pub async fn work_all(state: State<'_, AppState>) -> AppResult<AllWork> {
+    let running = ProjectStatus::Running;
+    Ok(AllWork {
+        running: state.store.list_projects_by_status(running).await?.len(),
+        paused: state.work.paused_with_all().await?.len(),
+    })
+}
+
+/// Pauses every project, and each task after its step.
+#[tauri::command]
+pub async fn work_pause_all(state: State<'_, AppState>) -> AppResult<()> {
+    state.work.pause_all().await?;
+    Ok(())
+}
+
+/// Goes on with what [`work_pause_all`] paused. One project that cannot start does not hold up the
+/// others; it stays paused, and the first reason is given.
+#[tauri::command]
+pub async fn work_resume_all(app: AppHandle, state: State<'_, AppState>) -> AppResult<()> {
+    let mut trouble = None;
+    for id in state.work.paused_with_all().await? {
+        let tell = announce(app.clone(), id.clone());
+        if let Err(e) = start_work(&state, &id, tell).await {
+            trouble.get_or_insert(e);
+        }
+    }
+    trouble.map_or(Ok(()), Err)
 }
 
 /// Leaves a task out. What waits for it can start without it.

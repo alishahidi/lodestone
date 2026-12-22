@@ -598,6 +598,34 @@ export function useResumeTask({ id, key, project_id }: Task) {
   });
 }
 
+/** Ends the session of a task at once. The task needs a person then. */
+export function useCancelTask(taskId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (reason: string) => commands.taskCancel(taskId, reason),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: qk.allWorkNow });
+      qc.invalidateQueries({ queryKey: qk.tasks });
+    },
+  });
+}
+
+/** How many projects run in all workspaces, and how many wait because everything was paused. */
+export function useAllWork() {
+  return useQuery({ queryKey: qk.allWork, queryFn: () => commands.workAll() });
+}
+
+/** Pauses everything, or goes on with it. Every screen may show something of it. */
+export function useChangeAllWork() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (to: "pause" | "resume") => (to === "pause" ? commands.workPauseAll() : commands.workResumeAll()),
+    onError: (error, to) =>
+      toast.error(to === "pause" ? "Not everything was paused" : "Not everything goes on", { description: errorMessage(error) }),
+    onSettled: () => qc.invalidateQueries(),
+  });
+}
+
 /** Says something to the session that works on a task. */
 export function useSayToTask(taskId: string) {
   const qc = useQueryClient();

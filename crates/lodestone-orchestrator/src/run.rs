@@ -29,7 +29,7 @@ use crate::commands::{environment, COMMAND_LIMIT};
 use crate::context::{dependencies, documents, Asking, Mapper};
 use crate::drift::Watch;
 use crate::guard::Programs;
-use crate::steer::{is_resumed, RESUMED};
+use crate::steer::{is_resumed, PAUSED_WITH_ALL, RESUMED};
 use crate::stop::Stop;
 use crate::verify::{verify, Before, Unverified, Work};
 
@@ -249,8 +249,13 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             .await;
         if let Err(e) = &ended {
             let status = self.store().get_task(task_id).await?.status;
+            if let Some(why) = stop.cancelled().filter(|_| status.is_active()) {
+                let to = TaskStatus::NeedsHuman;
+                return Ok(self.set(task_id, to, Some(why)).await?);
+            }
             if status.is_active() && is_pause(e) {
-                return Ok(self.set(task_id, TaskStatus::Paused, None).await?);
+                let why = stop.is_with_all().then_some(PAUSED_WITH_ALL);
+                return Ok(self.set(task_id, TaskStatus::Paused, why).await?);
             }
             if status.is_active() {
                 let mut reason = e.to_string();

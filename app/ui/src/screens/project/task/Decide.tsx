@@ -116,7 +116,7 @@ export function Decide({ task, branch }: { task: Task; branch: string | undefine
   const [open, setOpen] = useState<"retry" | "skipped" | "done" | null>(null);
   const close = () => setOpen(null);
   const active = isActive(task);
-  const why = active ? "Lodestone works on it. Pause the project and stop it first." : undefined;
+  const why = active ? "Lodestone works on it. Pause or cancel it first." : undefined;
   return (
     <>
       <Button

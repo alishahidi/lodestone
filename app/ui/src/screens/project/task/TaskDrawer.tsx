@@ -10,6 +10,7 @@ import { hasSession, isActive, needsPerson } from "@/lib/tasks";
 import { useTask } from "@/queries/hooks";
 import { useTaskRuns } from "@/stores/tasks";
 import { Asks } from "./Asks";
+import { CancelTask } from "./CancelTask";
 import { Changes } from "./Changes";
 import { Decide } from "./Decide";
 import { History } from "./History";
@@ -168,6 +169,7 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
           <>
             {hasSession(task) && <PauseTask task={task} pausing={detail.data?.pausing ?? false} />}
             <Decide task={task} branch={detail.data?.branch} />
+            {hasSession(task) && <CancelTask task={task} />}
           </>
         )}
     >

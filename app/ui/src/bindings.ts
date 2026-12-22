@@ -105,6 +105,17 @@ export const commands = {
 	taskPause: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("task_pause", { taskId }, options),
 	/** Makes a paused task ready to go on where it was. Its project has to run for it to start. */
 	taskResume: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<Task>("task_resume", { taskId }, options),
+	/** Ends the work on a task at once. It needs a person then, with `reason` as what they said. */
+	taskCancel: (taskId: string, reason: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("task_cancel", { taskId, reason }, options),
+	/** What "Pause all" and "Resume all" would change. */
+	workAll: (options?: InvokeOptions) => __TAURI_INVOKE<AllWork>("work_all", undefined, options),
+	/** Pauses every project, and each task after its step. */
+	workPauseAll: (options?: InvokeOptions) => __TAURI_INVOKE<null>("work_pause_all", undefined, options),
+	/**
+	 * Goes on with what [`work_pause_all`] paused. One project that cannot start does not hold up the
+	 * others; it stays paused, and the first reason is given.
+	 */
+	workResumeAll: (options?: InvokeOptions) => __TAURI_INVOKE<null>("work_resume_all", undefined, options),
 	/** Leaves a task out. What waits for it can start without it. */
 	taskSkip: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<Task>("task_skip", { taskId }, options),
 	/** Takes a task as done. What is in its folder becomes its commit. */
@@ -226,6 +237,14 @@ attempt: number;
 max: number; 
 /**  The HTTP status of the failure. `None` when there was no connection. */
 status?: number | null };
+
+/**  Whether anything runs, or was paused with everything else. */
+export type AllWork = {
+	/**  How many projects are worked on, in all workspaces. */
+	running: number,
+	/**  How many projects wait because everything was paused. */
+	paused: number,
+};
 
 /**  Error returned by every Tauri command. */
 export type AppError = {

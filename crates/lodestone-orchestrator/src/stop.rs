@@ -2,7 +2,7 @@
 
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use lodestone_domain::RunExitStatus;
 use lodestone_planner::run::{PlanningError, PlanningEvent};
@@ -18,6 +18,10 @@ struct Inner {
     asked: watch::Sender<bool>,
     /// The session is to stop after its step, and no other one may start.
     pausing: AtomicBool,
+    /// It pauses only because everything does.
+    with_all: AtomicBool,
+    /// What the user said when they cancelled the task.
+    cancelled: OnceLock<String>,
     /// The latest run of Claude Code for the task.
     run: Mutex<Current>,
 }
@@ -49,6 +53,31 @@ impl Stop {
         if let Some(steering) = &run.steering {
             steering.pause();
         }
+    }
+
+    /// The same, because everything pauses. A task that the user paused alone stays so.
+    pub(crate) fn pause_with_all(&self) {
+        if !self.is_pausing() {
+            self.0.with_all.store(true, Ordering::SeqCst);
+            self.pause();
+        }
+    }
+
+    /// True when it pauses only because everything does.
+    pub(crate) fn is_with_all(&self) -> bool {
+        self.0.with_all.load(Ordering::SeqCst)
+    }
+
+    /// Ends the work at once, for good: a person has to decide how it goes on.
+    pub(crate) fn cancel(&self, why: String) {
+        // The first reason counts.
+        let _ = self.0.cancelled.set(why);
+        self.ask();
+    }
+
+    /// Why the user cancelled the task, if they did.
+    pub(crate) fn cancelled(&self) -> Option<&str> {
+        self.0.cancelled.get().map(String::as_str)
     }
 
     /// True once the task was asked to pause.

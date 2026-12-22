@@ -18,6 +18,7 @@ use tokio::sync::{Mutex, Notify};
 use tokio::task::JoinSet;
 
 use crate::run::{waits_for_review, TaskError, TaskEvent, TaskLoop, TaskStep};
+use crate::steer::{goes_on_with_all, why_cancelled};
 use crate::stop::Stop;
 
 /// How often a wait looks whether the work has ended.
@@ -81,6 +82,14 @@ impl Desk {
     /// The way to reach the work on a task, while somebody works on it.
     pub(crate) fn stop_of(&self, task_id: &str) -> Option<&Stop> {
         self.projects.values().find_map(|s| s.tasks.get(task_id))
+    }
+
+    /// Lets every task finish its step, then pauses it.
+    pub(crate) fn pause_all(&self) {
+        for session in self.projects.values() {
+            session.tasks.values().for_each(Stop::pause_with_all);
+            session.wake.notify_one();
+        }
     }
 
     /// Makes the work on a project look at the database again, while somebody works on it.
@@ -225,6 +234,7 @@ impl Scheduler {
         // What was said to the sessions so far comes first: the newest words count.
         let messages = self.store.list_messages(task_id).await?;
         let mut words: Vec<&str> = messages.iter().map(|m| m.text.as_str()).collect();
+        words.extend(why_cancelled(&task));
         words.extend(feedback);
         let words = Some(words.join("\n\n")).filter(|words| !words.is_empty());
         self.store.reset_task_attempts(task_id).await?;
@@ -286,7 +296,7 @@ impl Scheduler {
     }
 
     /// Pauses a project that runs, and leaves any other as it is: the first reason counts.
-    async fn pause_now(
+    pub(crate) async fn pause_now(
         &self,
         project_id: &str,
         reason: Option<&str>,
@@ -348,7 +358,13 @@ impl Scheduler {
         if desk.closing {
             self.pause_now(project_id, Some(CLOSED)).await?;
         }
-        let (tasks, milestones) = self.refresh(project_id).await?;
+        let (mut tasks, milestones) = self.refresh(project_id).await?;
+        let project = self.store.get_project(project_id).await?;
+        if project.status == ProjectStatus::Running {
+            for task in tasks.iter_mut().filter(|t| goes_on_with_all(t)) {
+                *task = self.resume(task).await?;
+            }
+        }
         // Tasks that run go on until they are done, or until the limit itself is reached.
         if !readiness::all_finished(&tasks) {
             if let Err(why) = self.budget(project_id).await? {

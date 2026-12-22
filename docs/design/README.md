@@ -161,12 +161,12 @@ Screens of phase 5:
 - **Live:** checkpoints come later in phase 10. A message that the session has not read yet stands above the box as
   "Waits for the end of its step"; read, it is a "You" line in the log. While the work is checked nobody reads messages,
   and the box says so. The drawer has the same box below its log. "Pause" says "Pausing" until the step ends. A paused task
-  keeps its pane in its place, stands in "In progress" on the board, and among what runs on Home. A question about a command
+  keeps its pane in its place, stands in "In progress" on the board, and among what runs on Home. "Cancel" asks why in a dialog. A question about a command
   (phase 9) also says why it is asked and until when it waits, and shows in the drawer; Home links to it. One shows at a time. A pane says
   which attempt it is and what happens now, instead of "step 4 of 6". Its key opens the drawer.
 - **Home:** "Running now" has no tape, so that Home does not read the log of every run. "Needs you" has plans to approve
   and tasks that got stuck.
-- **"Pause project"** in the header becomes "Resume project". "Pause all" comes later.
+- **"Pause project"** in the header becomes "Resume project". "Pause all" is for all workspaces, and becomes "Resume all".
 - **Trust:** the design has no question about trust. Ours is a dialog before a project's first task.
 - **Overview:** "Attach" stays disabled: a request is text only so far. While a request is being planned, the line under
   the box says that a new one replaces it.

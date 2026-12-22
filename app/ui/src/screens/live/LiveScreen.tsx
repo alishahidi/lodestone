@@ -18,6 +18,7 @@ import { useRunLog, useWorkNow } from "@/queries/hooks";
 import { useTaskRuns } from "@/stores/tasks";
 import { Elapsed } from "../project/plan/Progress";
 import { Asks } from "../project/task/Asks";
+import { CancelTask } from "../project/task/CancelTask";
 import { PauseTask } from "../project/task/PauseTask";
 import { Say } from "../project/task/Say";
 import { tokensOf } from "../project/task/runs";
@@ -89,6 +90,7 @@ function Pane({ item: { task, project, run: newest, over_estimate, unread, pausi
         <Elapsed run={progress} className="truncate text-xs text-fg3" />
         <div className="-mx-2 flex min-w-0 items-center gap-2">
           <PauseTask task={task} pausing={pausing} />
+          <CancelTask task={task} />
         </div>
       </div>
       {run ? <Stream key={run.id} task={task} run={run} /> : quiet("The project is checked as it is, before Claude Code starts.")}

@@ -356,3 +356,108 @@ async fn only_what_runs_is_paused_and_only_what_is_paused_resumed() {
     let refused = work.scheduler.resume_task(&work.task.id).await;
     assert!(refused.unwrap_err().to_string().contains("not paused"));
 }
+
+#[tokio::test]
+async fn everything_pauses_and_goes_on_where_it_was() {
+    let work = Work::new().await;
+    let runner = all_well();
+    work.start(&runner).await;
+    work.sessions(1).await;
+    let id = &work.setup.project.id;
+    assert_eq!(work.scheduler.pause_all().await.unwrap(), 1);
+    assert_eq!(work.project().await.status, ProjectStatus::Paused);
+    assert_eq!(work.ended().await.status, TaskStatus::Paused);
+    // Also after Lodestone was closed.
+    let (store, dir) = (&work.setup.store, work.setup.dir.path());
+    recover(store, &Git, dir).await.unwrap();
+    let paused = work.scheduler.paused_with_all().await.unwrap();
+    assert_eq!(paused, std::slice::from_ref(id));
+
+    work.start(&runner).await;
+    assert_eq!(work.ended().await.status, TaskStatus::Done);
+    assert_eq!(runner.specs()[1].resume.as_deref(), Some("s"));
+    assert!(work.scheduler.paused_with_all().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn resuming_everything_at_once_does_not_leave_a_task_behind() {
+    let work = Work::new().await;
+    let runner = all_well();
+    work.start(&runner).await;
+    work.sessions(1).await;
+    work.scheduler.pause_all().await.unwrap();
+    // The step still runs, so the session pauses after the project goes on.
+    work.start(&runner).await;
+    assert_eq!(work.ended().await.status, TaskStatus::Done);
+    assert_eq!(runner.specs()[1].resume.as_deref(), Some("s"));
+}
+
+#[tokio::test]
+async fn what_the_user_paused_alone_stays_paused_when_everything_goes_on() {
+    let work = Work::new().await;
+    let new = lodestone_store::NewTask {
+        project_id: work.setup.project.id.clone(),
+        title: "Write the notes".into(),
+        scope_paths: vec!["notes/**".into()],
+        acceptance_criteria: vec!["They are there".into()],
+        ..Default::default()
+    };
+    let other = work.setup.store.create_task(&new).await.unwrap();
+    let runner = FakeRunner::answering(|spec| {
+        if is_review(spec) {
+            return review(true, "Yes.");
+        }
+        let notes = spec.prompt.contains("Write the notes");
+        let file = if notes { "notes/a.md" } else { "invoice.txt" };
+        session().on_start(move |spec| write(&spec.cwd, file, "rate\n"))
+    });
+    work.start(&runner).await;
+    work.sessions(1).await;
+    work.scheduler.pause_task(&work.task.id).await.unwrap();
+    work.scheduler.pause_all().await.unwrap();
+    assert_eq!(work.ended().await.status, TaskStatus::Paused);
+    work.start(&runner).await;
+    assert_eq!(work.ended().await.status, TaskStatus::Paused);
+    let other = work.setup.store.get_task(&other.id).await.unwrap();
+    assert_eq!(other.status, TaskStatus::Done);
+}
+
+#[tokio::test]
+async fn a_cancelled_task_needs_a_person_and_keeps_why_and_its_work() {
+    let work = Work::new().await;
+    let runner = all_well();
+    work.start(&runner).await;
+    work.sessions(1).await;
+    let cancelled = work.scheduler.cancel_task(&work.task.id, " Wrong file. ");
+    cancelled.await.unwrap();
+    let task = work.ended().await;
+    assert_eq!(task.status, TaskStatus::NeedsHuman);
+    let why = "You cancelled it: Wrong file.";
+    assert_eq!(task.status_reason.as_deref(), Some(why));
+    assert_eq!(task.attempts, 0);
+    assert!(runner.specs()[0].cwd.exists(), "its folder stays");
+    let why = format!("{} needs you.", work.task.key);
+    assert_eq!(work.project().await.status_reason, Some(why));
+    // The next try is told why, and starts from nothing.
+    let ready = work.scheduler.retry(&task.id, "Use cents.").await.unwrap();
+    let feedback = ready.feedback.unwrap();
+    assert!(feedback.starts_with("Wrong file."), "{feedback}");
+    assert!(feedback.ends_with("Use cents."), "{feedback}");
+    work.start(&runner).await;
+    assert_eq!(work.ended().await.status, TaskStatus::Done);
+    assert_eq!(runner.specs()[1].resume, None);
+}
+
+#[tokio::test]
+async fn a_paused_task_can_be_cancelled_but_not_one_that_waits() {
+    let work = Work::paused(&all_well()).await;
+    let cancel = |why: &'static str| work.scheduler.cancel_task(&work.task.id, why);
+    assert!(cancel(Box::leak("a".repeat(4_001).into())).await.is_err());
+    cancel("").await.unwrap();
+    let task = work.task().await;
+    assert_eq!(task.status, TaskStatus::NeedsHuman);
+    assert_eq!(task.status_reason.as_deref(), Some("You cancelled it."));
+    let why = format!("{} needs you.", work.task.key);
+    assert_eq!(work.project().await.status_reason, Some(why));
+    assert!(cancel("Again").await.is_err());
+}

@@ -8,7 +8,7 @@ import { renderWithProviders } from "@/test/render";
 import { useTaskRuns } from "@/stores/tasks";
 import { LiveScreen } from "./LiveScreen";
 
-const mocks = vi.hoisted(() => ({ workNow: vi.fn(), runLog: vi.fn(), permissionAnswer: vi.fn(), taskMessage: vi.fn(), taskPause: vi.fn(), taskResume: vi.fn(), projectStart: vi.fn() }));
+const mocks = vi.hoisted(() => ({ workNow: vi.fn(), runLog: vi.fn(), permissionAnswer: vi.fn(), taskMessage: vi.fn(), taskPause: vi.fn(), taskResume: vi.fn(), taskCancel: vi.fn(), projectStart: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
 vi.mock("@/bindings", () => ({ commands: mocks, events: {} }));
 
@@ -113,6 +113,19 @@ describe("Live", () => {
     await userEvent.click(within(pane).getByRole("button", { name: "Resume BIL-1" }));
     await waitFor(() => expect(mocks.projectStart).toHaveBeenCalledWith("billing-api"));
     expect(mocks.taskResume).toHaveBeenCalledWith("t1");
+  });
+
+  it("asks why a task is cancelled before it ends its session", async () => {
+    now(item(1, "billing-api"));
+    mocks.taskCancel.mockResolvedValue(null);
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "Cancel BIL-1" }));
+    expect(mocks.taskCancel).not.toHaveBeenCalled();
+    const dialog = screen.getByRole("dialog", { name: "Cancel BIL-1?" });
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Why?" }), "Wrong file.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel the task" }));
+    expect(mocks.taskCancel).toHaveBeenCalledExactlyOnceWith("t1", "Wrong file.");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("leaves a pane in its place when its task pauses", async () => {

@@ -21,6 +21,8 @@ export const qk = {
   runLog: (taskId: string, runId: string) => ["task", taskId, "log", runId] as const,
   runPacket: (taskId: string, runId: string) => ["task", taskId, "packet", runId] as const,
   allWorkNow: ["work-now"] as const,
+  /** What runs in all workspaces, in numbers. */
+  allWork: ["work-now", "all"] as const,
   workNow: (workspaceId: string) => ["work-now", workspaceId] as const,
   /** Everything that budgets show. */
   budget: ["budget"] as const,

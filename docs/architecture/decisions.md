@@ -576,3 +576,13 @@ The owner decided on 22 December 2026:
   otherwise the user paused just that one, and it stays paused.
 - A task over its own budget stays paused, and says why. It can go on when the limit is raised.
 - A paused task can be skipped, or marked as done with what it did so far.
+
+## D52. "Pause all" and cancel (phase 10-4)
+- **"Pause all" is for all workspaces,** because one daily budget counts for all. Projects that run are paused, and each task
+  after its step. Work that is being checked is finished.
+- **"Resume all" goes on only with what it paused.** Projects and tasks remember why they were paused, also when Lodestone is
+  closed. A task that the user paused alone stays paused. Resuming one of the projects by itself goes on with its tasks too.
+- **Planning is not paused.** Its runs are short and have their own "Stop".
+- **"Cancel" ends a session at once,** also in the middle of a step. The task needs a person then, with what they said as the reason.
+  Its folder stays. A reason is not required, but it is asked for: the next try reads it.
+- A task that is finished in the moment it is cancelled stays done: its commit is on the branch already.

@@ -15,6 +15,9 @@ const mocks = vi.hoisted(() => ({
   healthCheck: vi.fn(),
   workNow: vi.fn(),
   budgetToday: vi.fn(),
+  workAll: vi.fn(),
+  workPauseAll: vi.fn(),
+  workResumeAll: vi.fn(),
 }));
 vi.mock("@/bindings", () => ({ commands: mocks }));
 
@@ -50,6 +53,7 @@ describe("AppFrame", () => {
     mocks.projectGet.mockResolvedValue(billing);
     mocks.healthCheck.mockResolvedValue(healthy);
     mocks.budgetToday.mockResolvedValue({ used: 1_240_000, limit: null, rules });
+    mocks.workAll.mockResolvedValue({ running: 0, paused: 0 });
     mocks.workNow.mockResolvedValue({ running: [{}, {}], paused: [], plans: [], needs_you: [], commits: [], asks: [] });
   });
 
@@ -68,6 +72,29 @@ describe("AppFrame", () => {
     expect(billingLink).toHaveTextContent("running");
     expect(within(nav).getByRole("link", { name: /mobile/ })).toHaveTextContent("planning");
     expect(mocks.projectList).toHaveBeenCalledWith("w1");
+  });
+
+  it("pauses everything that runs, and goes on with it", async () => {
+    mocks.workAll.mockResolvedValue({ running: 2, paused: 0 });
+    mocks.workPauseAll.mockImplementation(async () => {
+      mocks.workAll.mockResolvedValue({ running: 0, paused: 2 });
+      return null;
+    });
+    mocks.workResumeAll.mockImplementation(async () => {
+      mocks.workAll.mockResolvedValue({ running: 2, paused: 0 });
+      return null;
+    });
+    renderAt("/w/w1");
+    const pause = await screen.findByRole("button", { name: "Pause all" });
+    await waitFor(() => expect(pause).toHaveAttribute("aria-disabled", "false"));
+    expect(pause).toHaveAttribute("title", "2 projects run, in all workspaces. Each task finishes its step first.");
+    await userEvent.click(pause);
+    const resume = await screen.findByRole("button", { name: "Resume all" });
+    expect(mocks.workPauseAll).toHaveBeenCalledOnce();
+    expect(resume).toHaveFocus();
+    await userEvent.click(resume);
+    expect(await screen.findByRole("button", { name: "Pause all" })).toHaveFocus();
+    expect(mocks.workResumeAll).toHaveBeenCalledOnce();
   });
 
   it("builds the breadcrumb from the route", async () => {
@@ -138,7 +165,7 @@ describe("AppFrame", () => {
   it("keeps unbuilt controls disabled", async () => {
     renderAt("/w/w1");
     expect(screen.getByRole("button", { name: /Search or run/ })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Pause all" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Pause all" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("shows the offline band when Claude Code is missing, but not on Setup", async () => {

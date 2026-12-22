@@ -4,8 +4,8 @@ import { Button, LinkButton } from "@/components/Button";
 import { Icon } from "@/components/Icon";
 import { Gauge } from "@/components/Meters";
 import { StatusLabel } from "@/components/Status";
-import { formatPercent, formatTokens, formatUsed } from "@/lib/format";
-import { useBudgetToday, useProject, useWorkNow, useWorkspaces } from "@/queries/hooks";
+import { formatPercent, formatTokens, formatUsed, plural } from "@/lib/format";
+import { useAllWork, useBudgetToday, useChangeAllWork, useHealth, useProject, useWorkNow, useWorkspaces } from "@/queries/hooks";
 
 /** One step of the breadcrumb; the last one has no link. */
 export interface Crumb {
@@ -126,10 +126,31 @@ function DailyBudget({ workspaceId }: { workspaceId: string | null }) {
   );
 }
 
-/**
- * The bar above every screen. Search and the notification tray arrive with their phases; until then search and
- * Pause all are disabled.
- */
+/** Pauses what runs in all workspaces, or goes on with it. One button for both, so the keyboard stays on it. */
+function PauseAll() {
+  const { data: all } = useAllWork();
+  const change = useChangeAllWork();
+  const claudeMissing = useHealth().data?.claude.found === false;
+  const running = all?.running ?? 0;
+  const paused = running === 0 && (all?.paused ?? 0) > 0;
+  const missing = paused && claudeMissing;
+  const runs = `${plural(running, "project")} ${running === 1 ? "runs" : "run"}, in all workspaces. Each task finishes its step first.`;
+  const goesOn = missing ? "Claude Code is not found" : `Goes on with ${plural(all?.paused ?? 0, "project")}`;
+  const busy = change.isPending || missing || (running === 0 && !paused);
+  return (
+    <Button
+      // Not `disabled`: that would lose the focus.
+      aria-disabled={busy}
+      title={running > 0 ? runs : paused ? goesOn : "Nothing is running"}
+      onClick={() => busy || change.mutate(paused ? "resume" : "pause")}
+    >
+      <Icon name={paused ? "play" : "pause"} />
+      {paused ? "Resume all" : "Pause all"}
+    </Button>
+  );
+}
+
+/** The bar above every screen. Search and the notification tray arrive with their phases; until then search is disabled. */
 export function TopBar({ workspaceId }: { workspaceId: string | null }) {
   const crumbs = useCrumbs(workspaceId);
   return (
@@ -141,10 +162,7 @@ export function TopBar({ workspaceId }: { workspaceId: string | null }) {
       </Button>
       {workspaceId && <RunningCount workspaceId={workspaceId} />}
       <DailyBudget workspaceId={workspaceId} />
-      <Button disabled title="Not available yet. Pause a project on its own page.">
-        <Icon name="pause" />
-        Pause all
-      </Button>
+      <PauseAll />
     </header>
   );
 }

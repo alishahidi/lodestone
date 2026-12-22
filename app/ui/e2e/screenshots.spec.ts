@@ -171,6 +171,15 @@ for (const { suffix, theme, width, height } of looks) {
     await pane.getByRole("link", { name: "BIL-32" }).click();
     await expect(page.getByRole("dialog").getByRole("button", { name: /^Resume/ })).toBeVisible();
     await shot(page, "Drawer-paused");
+    await page.keyboard.press("Escape");
+    await page.getByRole("link", { name: /^Live/ }).click();
+    await page.getByRole("button", { name: "Cancel BIL-32" }).click();
+    await page.getByRole("textbox", { name: "Why?" }).fill("It changes the wrong filter.");
+    await shot(page, "Live-cancel");
+    await page.getByRole("button", { name: "Keep it" }).click();
+    await page.getByRole("button", { name: "Pause all" }).click();
+    await expect(page.getByRole("button", { name: /^Resume SHA/ })).toBeVisible({ timeout: 10_000 });
+    await shot(page, "Live-all-paused");
   });
 
   test(`a session asks${suffix}`, async ({ page }) => {

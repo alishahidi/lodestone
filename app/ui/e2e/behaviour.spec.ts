@@ -574,3 +574,26 @@ test("a task pauses after its step, waits on the board and on Live, and goes on"
   await pane.getByRole("button", { name: "Resume BIL-32" }).click();
   await expect(pane.getByRole("button", { name: "Pause BIL-32" })).toBeVisible();
 });
+
+test("everything pauses, and only that goes on", async ({ page }) => {
+  await open(page, "/w/ws0001/live");
+  await page.getByRole("button", { name: "Pause all" }).press("Enter");
+  const all = page.getByRole("button", { name: "Resume all" });
+  await expect(all).toBeFocused();
+  // One is checked, which ends by itself.
+  await expect(page.getByRole("button", { name: /^Resume [A-Z]/ })).toHaveCount(2, { timeout: 10_000 });
+  await all.press("Enter");
+  await expect(page.getByRole("button", { name: "Pause all" })).toBeFocused();
+  await expect(page.getByRole("button", { name: /^Resume/ })).toHaveCount(0);
+});
+
+test("a cancelled task goes from Live to what needs the user, with the reason", async ({ page }) => {
+  await open(page, "/w/ws0001/live");
+  await page.getByRole("button", { name: "Cancel BIL-32" }).click();
+  const dialog = page.getByRole("dialog", { name: "Cancel BIL-32?" });
+  await dialog.getByRole("textbox", { name: "Why?" }).fill("It changes the wrong filter.");
+  await dialog.getByRole("button", { name: "Cancel the task" }).click();
+  await expect(page.getByRole("article", { name: "BIL-32 live" })).toHaveCount(0);
+  await page.getByRole("link", { name: "Home" }).click();
+  await expect(page.getByText(/You cancelled it: It changes the wrong filter\./)).toBeVisible();
+});
