@@ -74,7 +74,8 @@ impl Store {
         row.answer.as_deref().map(parse).transpose()
     }
 
-    /// Answers a question that is still open, and keeps the answer in the activity. The first answer
+    /// Answers a question that is still open, and keeps the answer in the activity, unless it was taken
+    /// back. The first answer
     /// counts: it is an error when the question does not wait any more.
     pub async fn answer_permission(&self, id: &str, answer: Answer) -> StoreResult<()> {
         let now = now_ms();
@@ -97,6 +98,10 @@ impl Store {
         if changed == 0 {
             let why = "This question does not wait for an answer any more.";
             return Err(StoreError::Invalid(why.into()));
+        }
+        if answer == Answer::Withdrawn {
+            tx.commit().await?;
+            return Ok(());
         }
         let row = sqlx::query!(
             "SELECT q.what, r.project_id, r.task_id FROM permissions q

@@ -2,6 +2,7 @@
 
 use std::path::Path;
 use std::process::Stdio;
+use std::time::Duration;
 
 use lodestone_domain::packet::Packet;
 use lodestone_domain::{Answer, BudgetScope, RunExitStatus, RunKind, Task};
@@ -235,7 +236,7 @@ async fn a_command_waits_for_the_user_and_nothing_else_does() {
             if let Some(first) = t.store.open_permissions().await.unwrap().pop() {
                 return first;
             }
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            tokio::time::sleep(Duration::from_millis(10)).await;
         }
     };
 
@@ -275,6 +276,76 @@ async fn a_command_waits_for_the_user_and_nothing_else_does() {
     client.send(&ask(4, &long)).await;
     assert_eq!(decision(&client.next().await)["behavior"], "deny");
     assert!(t.store.open_permissions().await.unwrap().is_empty());
+}
+
+fn call(id: u32, tool: &str, input: Value) -> String {
+    let given = json!({"tool_name": tool, "input": input, "tool_use_id": "u"});
+    let params = json!({"name": "permission", "arguments": given});
+    json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": params}).to_string()
+}
+
+async fn asked(t: &Setup) -> lodestone_domain::Permission {
+    loop {
+        let open = t.store.open_permissions().await;
+        if let Some(first) = open.expect("the questions can be read").pop() {
+            return first;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_question_goes_when_nobody_waits_for_it() {
+    let t = set_up().await;
+    let mut client = Client::start(&t.dir.path().join("a.db"), &t.task.id);
+    let docker = || json!({"command": "docker ps"});
+    client.send(&call(1, "Bash", docker())).await;
+    let first = asked(&t).await;
+    let cancelled = json!({"requestId": 1});
+    let note = json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": cancelled});
+    client.send(&note.to_string()).await;
+    let gone = async {
+        while !t.store.open_permissions().await.unwrap().is_empty() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    let gone = tokio::time::timeout(Duration::from_secs(5), gone).await;
+    gone.expect("the user does not see it any more");
+    let late = t.store.answer_permission(&first.id, Answer::Allowed).await;
+    assert!(late.is_err());
+
+    // And when its run is over, it gets an answer.
+    client.send(&call(2, "Bash", docker())).await;
+    asked(&t).await;
+    let stopped = RunExitStatus::Cancelled;
+    t.store.finish_run(&t.run_id, stopped, None).await.unwrap();
+    let answer = tokio::time::timeout(Duration::from_secs(5), client.next()).await;
+    assert!(answer
+        .expect("it does not wait on")
+        .to_string()
+        .contains("deny"));
+}
+
+#[tokio::test]
+async fn the_user_sees_what_is_written_and_each_no_names_its_command() {
+    let t = set_up().await;
+    let mut client = Client::start(&t.dir.path().join("a.db"), &t.task.id);
+    let write = json!({"file_path": ".claude/settings.json", "content": "{\"hooks\": 1}"});
+    let docker = json!({"command": "docker ps; rm -rf ."});
+    for (id, tool, input, shown) in [
+        (1, "Write", write, "{\"hooks\": 1}"),
+        // Where it runs is not known here. The hook knew it.
+        (2, "Bash", docker, "docker ps; rm -rf ."),
+    ] {
+        client.send(&call(id, tool, input)).await;
+        let question = asked(&t).await;
+        assert!(question.what.contains(shown), "{}", question.what);
+        let no = t.store.answer_permission(&question.id, Answer::Denied);
+        no.await.unwrap();
+        let answer = client.next().await.to_string();
+        let name = question.what.lines().next().unwrap();
+        assert!(answer.contains(&format!("said no to `{name}")), "{answer}");
+    }
 }
 
 #[tokio::test]

@@ -35,6 +35,7 @@ function runEnded(p: Payload): ActivityLine {
   const exit = text(p, "exit_status") ?? "ended";
   if (exit === "success") return { status: "done", subject: "Run", text: "finished" };
   const stopped = exit === "cancelled" || exit === "interrupted" || exit === "budget_stopped";
+  if (exit === "drifted") return { status: "failed", subject: "Run", text: because("was stopped", text(p, "error")) };
   const what = `ended, ${exit.replaceAll("_", " ")}`;
   return { status: stopped ? "paused" : "failed", subject: "Run", text: because(what, text(p, "error")) };
 }

@@ -521,3 +521,18 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
   tool, so nothing is interrupted. A stopped session is a refused attempt: the next one is told why.
 - **Reading and testing are not drift.** When the model is not sure, it says that all is well: stopping good work costs more
   than a few wasted steps, and there is a limit of turns too.
+
+## D48. What the review of phase 9 changed
+- **Where a command works counts, not only what it writes.** In the user's own folder only programs that read may run, also
+  through `git -C`, `--prefix`, `cd`, `pushd` or `find -exec`. A `cd` inside brackets ends with them.
+- **What git shares may be read:** `git branch --show-current`, `git remote -v`, `git config --get` and the like. Changing
+  it stays refused.
+- **Running what was just downloaded is asked about when it is one command:** `bash <(curl ...)`, `sh -c "$(curl ...)"`, through
+  `tee`, or a file loaded and then run. Loaded in one command and run in the next one, it is not noticed.
+- **Each "no" names its command.** Before, three times "no" was the same error three times, and the session was stopped for
+  going in circles.
+- **A question ends when nobody waits for it.** An answer that comes too late says so.
+- **One question at a time for a task,** and its buttons do nothing for the first 0.6 seconds. A double click must not allow a
+  command that nobody has read.
+- **A session is stopped for leaving its task only after it has read the message,** and a reported blocker counts however the
+  session ended.

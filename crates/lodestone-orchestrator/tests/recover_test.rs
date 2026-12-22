@@ -24,6 +24,19 @@ use lodestone_store::{NewRun, NewTask, Store, DB_FILE_NAME};
 
 const BRANCH: &str = "lodestone/tasks";
 
+#[tokio::test]
+async fn what_a_session_was_watched_with_goes_and_its_log_stays() {
+    let setup = Setup::new().await;
+    for file in ["a.jsonl", "a.rules.json", "a.mcp.json", "a.advice.txt"] {
+        write(&setup.dir.path().join("runs"), file, "x");
+    }
+    let done = recover(&setup.store, &Git, setup.dir.path()).await;
+    done.unwrap();
+    let left = std::fs::read_dir(setup.dir.path().join("runs")).unwrap();
+    let left: Vec<_> = left.map(|f| f.unwrap().file_name()).collect();
+    assert_eq!(left, ["a.jsonl"]);
+}
+
 fn folder(setup: &Setup, task: &Task) -> std::path::PathBuf {
     let all = setup.dir.path().join("worktrees");
     all.join(&setup.project.id).join(&task.id)

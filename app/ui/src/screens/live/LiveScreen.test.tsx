@@ -1,13 +1,15 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Task } from "@/bindings";
+import { toast } from "sonner";
+import type { Permission, Task } from "@/bindings";
 import { anAsk, aRun, aTask } from "@/test/data";
 import { renderWithProviders } from "@/test/render";
 import { useTaskRuns } from "@/stores/tasks";
 import { LiveScreen } from "./LiveScreen";
 
 const mocks = vi.hoisted(() => ({ workNow: vi.fn(), runLog: vi.fn(), permissionAnswer: vi.fn() }));
+vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
 vi.mock("@/bindings", () => ({ commands: mocks, events: {} }));
 
 const going = { exit_status: "running" as const, ended_at: null };
@@ -42,27 +44,50 @@ describe("Live", () => {
     expect(screen.getAllByRole("article")).toHaveLength(2);
   });
 
-  it("shows what a session asks in its own pane, and answers it once", async () => {
-    const work = { running: [item(1, "billing-api"), item(2, "web-app")], plans: [], needs_you: [], commits: [] };
-    mocks.workNow.mockResolvedValue({ ...work, asks: [anAsk()] });
+  /** The button, when it does something: right after a question appears it does not. */
+  const ready = async (name: string) => {
+    await waitFor(() => expect(screen.getByRole("button", { name })).not.toHaveAttribute("aria-disabled", "true"), { timeout: 2000 });
+    return screen.getByRole("button", { name });
+  };
+  const asking = (...asks: Permission[]) =>
+    mocks.workNow.mockResolvedValue({ running: [item(1, "billing-api"), item(2, "web-app")], plans: [], needs_you: [], commits: [], asks });
+
+  it("shows what a session asks in its own pane, one at a time, and answers it once", async () => {
+    asking(anAsk(), anAsk({ id: "a2", what: "docker compose down" }));
+    mocks.permissionAnswer.mockResolvedValue(null);
     show();
     const ask = await screen.findByRole("region", { name: "BIL-1 asks" });
     expect(screen.getByRole("article", { name: "BIL-1 live" })).toContainElement(ask);
     expect(ask).toHaveTextContent("Asks to run a command");
     expect(ask).toHaveTextContent("docker compose up -d");
     expect(ask).toHaveTextContent("It would work outside this folder.");
-    mocks.permissionAnswer.mockRejectedValueOnce({ code: "invalid", message: "This question does not wait any more.", details: null });
-    await userEvent.click(within(ask).getByRole("button", { name: "Deny" }));
-    expect(await within(ask).findByRole("alert")).toHaveTextContent("does not wait any more");
-    expect(mocks.permissionAnswer).toHaveBeenLastCalledWith("a1", false);
-    mocks.permissionAnswer.mockResolvedValue(null);
-    await userEvent.click(within(ask).getByRole("button", { name: "Allow once" }));
-    expect(mocks.permissionAnswer).toHaveBeenLastCalledWith("a1", true);
-    // Until the next look at the work, nothing can be answered twice.
-    await waitFor(() => expect(screen.getByRole("article", { name: "BIL-1 live" })).toHaveFocus());
-    expect(within(ask).getByRole("button", { name: "Deny" })).toBeDisabled();
-    mocks.workNow.mockResolvedValue({ ...work, asks: [] });
-    await waitFor(() => expect(screen.queryByRole("region", { name: "BIL-1 asks" })).toBeNull(), { timeout: 4000 });
+    expect(ask).toHaveTextContent("1 more question after this");
+    expect(ask).not.toHaveTextContent("docker compose down");
+    asking(anAsk({ id: "a2", what: "docker compose down" }));
+    // The second click hits the next question, which nobody has read yet.
+    await userEvent.dblClick(await ready("Allow once"));
+    expect(await screen.findByText("docker compose down")).toBeInTheDocument();
+    expect(screen.getByRole("article", { name: "BIL-1 live" })).toHaveFocus();
+    await userEvent.click(screen.getByRole("button", { name: "Allow once" }));
+    expect(mocks.permissionAnswer.mock.calls).toEqual([["a1", true]]);
+    asking();
+    await userEvent.click(await ready("Deny"));
+    expect(mocks.permissionAnswer).toHaveBeenLastCalledWith("a2", false);
+    await waitFor(() => expect(screen.queryByRole("region", { name: "BIL-1 asks" })).toBeNull());
+  });
+
+  it("says so when an answer came too late, and keeps the keyboard", async () => {
+    asking(anAsk());
+    show();
+    const allow = await ready("Allow once");
+    mocks.permissionAnswer.mockImplementation(() => {
+      asking();
+      return Promise.reject({ code: "invalid", message: "This question does not wait any more.", details: null });
+    });
+    await userEvent.click(allow);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Allow once" })).toBeNull());
+    expect(toast.error).toHaveBeenCalledWith("The answer did not reach the session", { description: "This question does not wait any more." });
+    expect(screen.getByRole("article", { name: "BIL-1 live" })).toHaveFocus();
   });
 
   it("says what happens before Claude Code starts, and what is wrong with one log", async () => {

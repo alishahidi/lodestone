@@ -207,7 +207,8 @@ async fn tasks_run_side_by_side_but_not_on_the_same_files() {
             let before = std::fs::read_to_string(file).unwrap_or_default();
             write(p, &format!("{folder}/a.txt"), &format!("{before}x\n"));
         })
-        .with_delay(Duration::from_millis(400))
+        // Long enough to meet: their folders are made one after the other.
+        .with_delay(Duration::from_millis(1_500))
     });
     work.start(&runner).await.unwrap();
     let project = work.ended().await;

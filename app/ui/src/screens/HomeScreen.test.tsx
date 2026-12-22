@@ -47,7 +47,7 @@ describe("HomeScreen", () => {
     expect(needs).toHaveTextContent("Tests: 1 failed");
     expect(needs).toHaveTextContent("BIL-1 asks to run a command");
     expect(needs).toHaveTextContent("docker compose up -d");
-    expect(within(needs).getByRole("link", { name: "Answer BIL-1" })).toHaveAttribute("href", "/p/p1/board?task=t1");
+    expect(within(needs).getByRole("link", { name: "Answer BIL-1: docker compose up -d" })).toHaveAttribute("href", "/p/p1/board?task=t1");
     expect(screen.getByRole("link", { name: /e41f0a9/ })).toHaveTextContent("Task 3");
   });
 
@@ -111,6 +111,7 @@ describe("homeSummary", () => {
   it("counts projects that run or wait", () => {
     const work = { running: [], plans: [web.project], needs_you: [], commits: [], asks: [] };
     expect(homeSummary([billing, web], work)).toBe("1 project running, 1 awaiting approval");
+    expect(homeSummary([billing], { ...work, asks: [anAsk()] })).toBe("1 project running, 1 question for you, 1 awaiting approval");
     expect(homeSummary([], undefined)).toBe("Nothing running");
     const finishing = { ...work, plans: [], running: [{ task: aTask(1), project: "web-app", run: null, over_estimate: false }] };
     expect(homeSummary([web], finishing)).toBe("1 task running");

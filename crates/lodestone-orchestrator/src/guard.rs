@@ -14,6 +14,9 @@ pub struct Programs {
     server: PathBuf,
 }
 
+/// How the files end that a session is watched with. They stand beside its log.
+pub(crate) const WATCH_FILES: [&str; 3] = ["rules.json", "mcp.json", "advice.txt"];
+
 /// The files that one session is watched with. They go when it ends.
 #[derive(Debug)]
 pub(crate) struct Watched {
@@ -84,7 +87,7 @@ impl Programs {
         db: &Path,
     ) -> std::io::Result<Watched> {
         let watched = Watched {
-            files: ["rules.json", "mcp.json", "advice.txt"].map(|end| log.with_extension(end)),
+            files: WATCH_FILES.map(|end| log.with_extension(end)),
         };
         let [path, tools, advice] = &watched.files;
         let rules = Rules {

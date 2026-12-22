@@ -12,6 +12,7 @@
  * - `?mock=retry`     the first answer of a planning run is wrong, so Claude Code is asked again
  * - `?mock=wait`      a planning run goes on until it is cancelled
  * - `?mock=working`   the work on a task goes on until it is stopped
+ * - `?mock=ask`       the session of the first task asks two questions
  * - `?mock=lost`      the same, without a connection
  * - `?mock=human`     a task is refused twice, so it needs a person
  * - `?mock=many`      twenty more tasks wait on the first board
@@ -124,8 +125,10 @@ interface Db {
   planning: Map<string, () => void>;
   /** Projects that are worked on, and the way to stop each. */
   working: Map<string, () => void>;
-  /** Whether the first task that runs asks the user something. */
-  asking: boolean;
+  /** The commands that the first task that runs waits to be allowed. */
+  asking: string[];
+  /** When it began to ask. */
+  asked_at: number;
   /** Whether the work on a task goes on until it is stopped. */
   endless: boolean;
   /** Whether the work on a task is refused. */
@@ -242,7 +245,8 @@ function seed(mode: string | null): Db {
     documents: new Map(),
     planning: new Map(),
     working: new Map(),
-    asking: mode === "ask",
+    asking: mode === "ask" ? ["docker compose run --rm db ./gradlew flywayMigrate -Penv=local", "docker compose down"] : [],
+    asked_at: now(),
     endless: mode === "working",
     refused: mode === "human",
     tries: mode === "retry" ? 2 : 1,
@@ -1016,11 +1020,10 @@ const mockLog: [LogKind, string | null, string][] = [
 
 /** What the session of a task waits to be allowed. */
 function asksOf(db: Db, task: Task): Permission[] {
-  if (!db.asking || task.id !== db.projects.flatMap(({ project }) => boardOf(db, project.id).tasks).find((t) => t.status === "in_progress")?.id) return [];
+  if (task.id !== db.projects.flatMap(({ project }) => boardOf(db, project.id).tasks).find((t) => t.status === "in_progress")?.id) return [];
   const { project } = findProject(db, task.project_id);
-  return [
-    {
-      id: `ask-${task.id}`,
+  return db.asking.map((what) => ({
+      id: `ask-${what}`,
       run_id: `${task.id}-${task.attempts + 1}-execute`,
       task_id: task.id,
       task_key: task.key,
@@ -1028,12 +1031,21 @@ function asksOf(db: Db, task: Task): Permission[] {
       project: project.name,
       workspace_id: project.workspace_id,
       tool: "Bash",
-      what: "docker compose run --rm db ./gradlew flywayMigrate -Penv=local",
+      what,
       why: "It would work outside this folder, maybe on another computer.",
-      asked_at: Date.now() - 60_000,
-      until: Date.now() + 19 * 60_000,
-    },
-  ];
+      asked_at: db.asked_at,
+      until: db.asked_at + 20 * 60_000,
+  }));
+}
+
+/** Only what still waits can be answered. */
+function answerPermission(db: Db, id: string, allow: boolean): null {
+  const what = db.asking.find((w) => `ask-${w}` === id);
+  if (!what) throw err("invalid", "This question does not wait for an answer any more.");
+  const task = db.projects.flatMap(({ project }) => boardOf(db, project.id).tasks).find((t) => asksOf(db, t).length > 0);
+  db.asking = db.asking.filter((w) => w !== what);
+  if (task) db.events.push({ ...event(task.project_id, "permission.answered", 0, { what, answer: allow ? "allowed" : "denied" }), task_id: task.id, task_key: task.key });
+  return null;
 }
 
 /** What runs, waits and was finished in a workspace. */
@@ -1388,9 +1400,7 @@ function handle(db: Db, cmd: string, a: Args): unknown {
       return workNow(db, String(a.workspaceId));
     }
     case "permission_answer":
-      if (!db.asking) throw err("invalid", "This question does not wait for an answer any more.");
-      db.asking = false;
-      return null;
+      return answerPermission(db, String(a.permissionId), a.allow === true);
     case "task_board":
       return boardOf(db, String(a.projectId));
     case "task_reorder":

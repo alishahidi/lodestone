@@ -87,16 +87,26 @@ function Sections({ workspaceId }: { workspaceId: string }) {
     // Nothing is nothing to look at.
     running: work?.running.length || undefined,
   };
-  return sections.map((s) => (
-    <NavItem key={s.label} to={s.path(workspaceId)} end title={s.label}>
+  const said = asks === 1 ? "1 question for you" : `${asks} questions for you`;
+  const links = sections.map((s) => (
+    <NavItem key={s.label} to={s.path(workspaceId)} end title={s.count === "running" && asks > 0 ? `${s.label}, ${said}` : s.label}>
       <Icon name={s.icon} />
       {s.label}
       {s.count && counts[s.count] !== undefined && (
         <span className={cn("n", s.count === "running" && "text-run!")}>{counts[s.count]}</span>
       )}
-      {s.count === "running" && asks > 0 && <StatusDot status="needs_human">{asks === 1 ? "1 asks you something" : `${asks} ask you something`}</StatusDot>}
+      {s.count === "running" && asks > 0 && <StatusDot status="needs_human" className="asks">{said}</StatusDot>}
     </NavItem>
   ));
+  return (
+    <>
+      {links}
+      {/* On every screen, and there before the first question, so that a screen reader hears of it. */}
+      <p role="status" className="sr-only">
+        {asks > 0 && `${said} on Live`}
+      </p>
+    </>
+  );
 }
 
 /** The workspace's projects, each with its status glyph. */

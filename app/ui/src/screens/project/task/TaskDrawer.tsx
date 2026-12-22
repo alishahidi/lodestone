@@ -157,7 +157,7 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
       footer={task.status === "done" || task.status === "skipped" ? undefined : <Decide task={task} branch={detail.data?.branch} />}
     >
       <div ref={body} className="flex min-w-0 flex-col gap-4">
-        <Asks asks={detail.data?.asks ?? []} />
+        <Asks asks={detail.data?.asks ?? []} announce />
         {task.status_reason && (
           <p className={needsPerson(task) ? "whitespace-pre-wrap text-human [overflow-wrap:anywhere]" : "whitespace-pre-wrap text-fg2 [overflow-wrap:anywhere]"}>
             {task.status_reason}

@@ -156,6 +156,16 @@
   .side .fade {
     transition: opacity 0.2s ease;
   }
+  .side.mini .nav {
+    position: relative;
+  }
+  /* A session waits for the user, so this shows also when only the icons do. */
+  .side.mini .nav .asks {
+    position: absolute;
+    top: 1px;
+    right: 1px;
+    transform: scale(0.75);
+  }
   .side.mini .fade {
     opacity: 0;
   }

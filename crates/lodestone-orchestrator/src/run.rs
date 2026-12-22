@@ -549,10 +549,18 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
                     RunExitStatus::MaxTurns | RunExitStatus::LoopDetected | RunExitStatus::Drifted,
                 message,
             })) => {
+                // A new one would only find the same in its way.
+                let runs = self.store().list_task_runs(&job.task.id).await?;
+                let run = runs.into_iter().find(|r| r.kind == RunKind::Execute);
+                if let Some(run) = run {
+                    if let Some(what) = self.blocker(&run).await? {
+                        return Ok(Attempt::Stuck(cannot_go_on(&what)));
+                    }
+                }
                 return Ok(Attempt::Refused {
                     problems: stopped_early(&message),
                     reason: message,
-                })
+                });
             }
             // Only this task used too much. The others can go on.
             Err(TaskError::Run(PlanningError::Budget(why))) if why.scope == BudgetScope::Task => {
@@ -561,7 +569,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             Err(e) => return Err(e),
         };
         if let Some(what) = self.blocker(&run).await? {
-            return Ok(Attempt::Stuck(format!("Claude Code cannot go on: {what}")));
+            return Ok(Attempt::Stuck(cannot_go_on(&what)));
         }
         self.set(&job.task.id, TaskStatus::Verifying, None).await?;
         self.check(job, tree, &run, summary, number, on_event).await
@@ -762,6 +770,10 @@ fn again(job: &Job<'_>, tree: &Worktree, problems: &str, attempt: i64) -> Packet
         ("problems", &problems.text),
     ]);
     packet(prompt, &[job.pieces.as_slice(), &[problems]].concat())
+}
+
+fn cannot_go_on(what: &str) -> String {
+    format!("Claude Code cannot go on: {what}")
 }
 
 /// Says also what a session did that left its task.

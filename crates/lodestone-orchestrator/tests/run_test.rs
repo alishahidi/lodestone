@@ -143,6 +143,21 @@ fn programs(setup: &Setup) -> Programs {
     Programs::in_folder(&setup.dir.path().join("bin")).expect("the test can be set up")
 }
 
+/// Reports a blocker as soon as a session runs: its tools write to the same database.
+async fn says_blocker(setup: &Setup, task: &Task) {
+    loop {
+        let runs = setup.store.list_task_runs(&task.id).await;
+        if let Some(run) = runs.expect("the runs can be read").first() {
+            let payload = json!({"run_id": run.id, "what": "rates.txt is missing"});
+            let (project, id) = (Some(task.project_id.as_str()), Some(task.id.as_str()));
+            let event = NewEvent::new(event_kinds::BLOCKER_REPORTED, project, id, payload);
+            let kept = setup.store.append_event(&event).await;
+            return kept.expect("it can be reported");
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
 #[tokio::test]
 async fn a_session_that_reports_a_blocker_leaves_the_task_to_a_person() {
     let setup = trusted().await;
@@ -150,20 +165,7 @@ async fn a_session_that_reports_a_blocker_leaves_the_task_to_a_person() {
     let session = works(|p| write(p, "invoice.txt", "half done\n"));
     let session = session.with_delay(Duration::from_millis(300));
     let runner = FakeRunner::new([session, names_the_rate(), review(true, "Yes.")]);
-    let says = async {
-        // While the session goes on, its tools write to the same database.
-        loop {
-            let runs = setup.store.list_task_runs(&task.id).await.unwrap();
-            if let Some(run) = runs.first() {
-                let payload = json!({"run_id": run.id, "what": "rates.txt is missing"});
-                let kind = event_kinds::BLOCKER_REPORTED;
-                let (project, id) = (Some(task.project_id.as_str()), Some(task.id.as_str()));
-                let event = NewEvent::new(kind, project, id, payload);
-                return setup.store.append_event(&event).await.unwrap();
-            }
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    };
+    let says = says_blocker(&setup, &task);
     let (stuck, ()) = tokio::join!(run(&setup, &runner, &task), says);
     let stuck = stuck.unwrap();
     assert_eq!(stuck.status, TaskStatus::NeedsHuman);
@@ -284,7 +286,9 @@ async fn a_session_that_leaves_its_task_is_told_once_and_then_stopped() {
         // As the hook does: it takes the message away.
         std::thread::spawn(move || {
             for _ in 0..500 {
-                if let Ok(text) = std::fs::read_to_string(log.with_extension("advice.txt")) {
+                let file = log.with_extension("advice.txt");
+                if let Ok(text) = std::fs::read_to_string(&file) {
+                    std::fs::remove_file(&file).unwrap();
                     *keep.lock().unwrap() = text;
                     return;
                 }
@@ -315,6 +319,37 @@ async fn a_session_that_leaves_its_task_is_told_once_and_then_stopped() {
     let drifted = events.iter().filter(|e| e.kind == event_kinds::RUN_DRIFTED);
     let stopped: Vec<_> = drifted.map(|e| e.payload["stopped"].clone()).collect();
     assert_eq!(stopped, [false, true]);
+}
+
+#[tokio::test]
+async fn a_session_is_not_stopped_before_it_was_told() {
+    let setup = trusted().await;
+    let task = setup.task().await;
+    // Nothing takes the message away, as when each of its tools fails.
+    let runner = watched(vec![wanders(30)], false);
+    let done = run_watched(&setup, &runner, &task).await;
+    assert_eq!((done.status, done.attempts), (TaskStatus::Done, 1));
+    let events = setup.store.list_task_events(&task.id).await.unwrap();
+    let drifted = events.iter().filter(|e| e.kind == event_kinds::RUN_DRIFTED);
+    assert_eq!(drifted.count(), 1);
+}
+
+#[tokio::test]
+async fn a_blocker_counts_also_when_the_session_ran_out_of_turns() {
+    let setup = trusted().await;
+    let task = setup.task().await;
+    let out = json!({"subtype": "error_max_turns", "is_error": true});
+    let out = ends_with(out).with_delay(Duration::from_millis(300));
+    let runner = FakeRunner::new([out, names_the_rate(), review(true, "Yes.")]);
+    let says = says_blocker(&setup, &task);
+    let (ended, ()) = tokio::join!(run(&setup, &runner, &task), says);
+    let ended = ended.unwrap();
+    assert_eq!(ended.status, TaskStatus::NeedsHuman);
+    assert!(ended
+        .status_reason
+        .unwrap()
+        .contains("rates.txt is missing"));
+    assert_eq!(runner.specs().len(), 1);
 }
 
 #[tokio::test]

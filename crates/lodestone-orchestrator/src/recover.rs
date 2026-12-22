@@ -9,6 +9,7 @@ use lodestone_domain::{readiness, Project, ProjectStatus, Task, TaskStatus};
 use lodestone_git::Vcs;
 use lodestone_store::{Store, StoreError};
 
+use crate::guard::WATCH_FILES;
 use crate::run::{waits_for_review, worktrees_of};
 use crate::schedule::CLOSED;
 
@@ -16,6 +17,7 @@ use crate::schedule::CLOSED;
 /// branch, and removes their folders; what was in those is kept in git. Projects that were worked
 /// on are paused: nothing is spent until the user resumes them.
 pub async fn recover(store: &Store, vcs: &impl Vcs, data_dir: &Path) -> Result<(), StoreError> {
+    remove_watch_files(&data_dir.join("runs"));
     let interrupted = store.mark_interrupted_runs().await?;
     if !interrupted.is_empty() {
         tracing::warn!(runs = interrupted.len(), "Lodestone was closed during runs");
@@ -26,6 +28,22 @@ pub async fn recover(store: &Store, vcs: &impl Vcs, data_dir: &Path) -> Result<(
         }
     }
     Ok(())
+}
+
+/// Removes what sessions were watched with. The logs beside it stay.
+fn remove_watch_files(folder: &Path) {
+    let Ok(files) = std::fs::read_dir(folder) else {
+        return;
+    };
+    for file in files.flatten().map(|entry| entry.path()) {
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        if !WATCH_FILES.iter().any(|end| name.ends_with(end)) {
+            continue;
+        }
+        if let Err(e) = std::fs::remove_file(&file) {
+            tracing::warn!(file = %file.display(), error = %e, "a file of a session was not removed");
+        }
+    }
 }
 
 async fn recover_project(

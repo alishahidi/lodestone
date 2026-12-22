@@ -154,15 +154,21 @@ for (const { suffix, theme, width, height } of looks) {
   test(`a session asks${suffix}`, async ({ page }) => {
     await open(page, "/w/ws0001/live", "ask");
     const ask = page.getByRole("region", { name: /asks$/ });
+    const settled = () => expect(page.getByRole("button", { name: "Allow once" })).toHaveAttribute("aria-disabled", "false");
     await expect(ask).toBeVisible();
+    await settled();
     await shot(page, "Live-ask");
     await open(page, "/w/ws0001", "ask");
-    await expect(page.getByText(/asks to run a command/)).toBeVisible();
+    await expect(page.getByText(/asks to run a command/)).toHaveCount(2);
     await shot(page, "Home-ask");
-    await page.getByRole("link", { name: /^Answer/ }).click();
+    await page.getByRole("link", { name: /^Answer/ }).first().click();
     await expect(page.getByRole("dialog").getByRole("button", { name: "Allow once" })).toBeVisible();
+    await settled();
     await shot(page, "Drawer-ask");
-    await page.getByRole("button", { name: "Deny" }).click();
+    for (const allowed of [1, 2]) {
+      await expect(page.getByRole("button", { name: "Deny" }), `question ${allowed}`).toHaveAttribute("aria-disabled", "false");
+      await page.getByRole("button", { name: "Deny" }).click();
+    }
     await expect(ask).toHaveCount(0);
   });
 

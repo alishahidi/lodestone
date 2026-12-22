@@ -27,6 +27,8 @@ const MAX_REASON: usize = 500;
 #[derive(Debug)]
 struct Steps {
     folder: PathBuf,
+    /// The same without links: Claude Code may name either.
+    real: PathBuf,
     scope: Scope,
     every: usize,
     calls: usize,
@@ -47,6 +49,7 @@ impl Steps {
     fn new(folder: &Path, scope: Scope, every: usize) -> Self {
         Self {
             folder: folder.to_owned(),
+            real: folder.canonicalize().unwrap_or_else(|_| folder.to_owned()),
             scope,
             every,
             calls: 0,
@@ -94,7 +97,9 @@ impl Steps {
             return false;
         };
         let path = Path::new(path);
-        let inside = path.strip_prefix(&self.folder).unwrap_or(path);
+        let inside = path.strip_prefix(&self.folder);
+        let inside = inside.or_else(|_| path.strip_prefix(&self.real));
+        let inside = inside.unwrap_or(path);
         self.scope
             .allows(&inside.to_string_lossy().replace('\\', "/"))
     }
@@ -171,6 +176,10 @@ impl<R: AgentRunner> Watch<'_, R> {
             };
             if *self.ended.borrow() {
                 return None;
+            }
+            if was_told && self.advice.exists() {
+                // It cannot read a message while each of its tools fails.
+                continue;
             }
             if let Err(e) = self.keep(&why, was_told).await {
                 tracing::warn!(error = %e, "it was not kept that a session left its task");
@@ -281,6 +290,23 @@ mod tests {
         // Reading a file of the task is not yet work on it.
         let read = uses("Read", json!({ "file_path": "/data/T/src/a.rs" }));
         assert!(matches!(both(read, bash()), Some(Seen::Unclear(_))));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_behind_a_link_is_the_same_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().canonicalize().unwrap().join("real");
+        std::fs::create_dir_all(real.join("T/src")).unwrap();
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let scope = Scope::new(&["src/**".into()]).unwrap();
+        let mut steps = Steps::new(&link.join("T"), scope, 1);
+        steps.hear(&uses(
+            "Edit",
+            json!({ "file_path": real.join("T/src/a.rs") }),
+        ));
+        assert_eq!(steps.hear(&done()), Some(Seen::Work));
     }
 
     #[test]

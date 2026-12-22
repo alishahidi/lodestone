@@ -231,6 +231,8 @@ string_enum! {
         Denied => "denied",
         /// Nobody answered in time.
         Expired => "expired",
+        /// The session does not wait for it any more.
+        Withdrawn => "withdrawn",
     }
 }
 

@@ -73,9 +73,9 @@ export function NeedsYou({ work }: { work: WorkNow | undefined }) {
             key={a.id}
             status="needs_human"
             title={a.tool === "Bash" ? `${a.task_key} asks to run a command` : `${a.task_key} asks to use ${a.tool}`}
-            note={a.what}
+            note={`${a.project}: ${a.what}`}
             action={
-              <LinkButton to={taskPath({ id: a.task_id, project_id: a.project_id })} aria-label={`Answer ${a.task_key}`}>
+              <LinkButton to={taskPath({ id: a.task_id, project_id: a.project_id })} aria-label={`Answer ${a.task_key}: ${a.what}`}>
                 Answer
               </LinkButton>
             }

@@ -24,7 +24,7 @@ const views: Segment<View>[] = [
   { value: "tiles", label: "Tiles", icon: "tiles" },
 ];
 
-/** "2 projects running, 1 awaiting approval", or "Nothing running". */
+/** "2 projects running, 1 awaiting approval", or "Nothing running". Questions of sessions come first. */
 export function homeSummary(projects: ProjectSummary[], work: WorkNow | undefined): string {
   const running = projects.filter((s) => s.project.status === "running").length;
   // A paused project lets its tasks finish.
@@ -32,7 +32,9 @@ export function homeSummary(projects: ProjectSummary[], work: WorkNow | undefine
   const waiting = work?.plans.length ?? 0;
   const paused = finishing ? `${plural(finishing, "task")} running` : "Nothing running";
   const first = running ? `${plural(running, "project")} running` : paused;
-  return waiting ? `${first}, ${waiting} awaiting approval` : first;
+  const asks = work?.asks.length ?? 0;
+  const rest = [asks && `${plural(asks, "question")} for you`, waiting && `${waiting} awaiting approval`];
+  return [first, ...rest].filter(Boolean).join(", ");
 }
 
 /** One limit of the workspace, or what was used where none is set. */

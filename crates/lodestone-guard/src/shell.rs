@@ -6,6 +6,9 @@
 /// How deep commands inside commands are read.
 const MAX_DEPTH: usize = 6;
 
+/// Most folders of one `find` that are looked at.
+const MAX_ROOTS: usize = 20;
+
 /// One program with its arguments.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Call {
@@ -15,6 +18,14 @@ pub(crate) struct Call {
     pub writes: Vec<String>,
     /// It reads what the call before it prints.
     pub piped: bool,
+    /// `xargs` starts it, with what the call before it prints.
+    pub xargs: bool,
+    /// Another command inside it gives it a word or a file: `$(...)` or `<(...)`.
+    pub has_inner: bool,
+    /// The text that is given to it (`<<END`), when its line ends with that.
+    pub text: Option<String>,
+    /// The brackets it stands in, the outermost first. A `cd` counts only inside its own.
+    pub brackets: Vec<usize>,
 }
 
 /// Keywords that stand before a command.
@@ -28,39 +39,105 @@ pub(crate) const SHELLS: [&str; 5] = ["sh", "bash", "zsh", "dash", "ksh"];
 /// The programs that a command starts, in order, also those inside `$(...)`, `sh -c`, `xargs` and
 /// the like.
 pub(crate) fn calls(command: &str) -> Vec<Call> {
-    let mut all = Vec::new();
-    read(command, 0, &mut all);
-    all
+    let mut all = All::default();
+    all.read(command, 0, &[]);
+    all.calls
 }
 
-fn read(command: &str, depth: usize, all: &mut Vec<Call>) {
-    if depth > MAX_DEPTH {
-        return;
-    }
-    let mut reader = Reader::new(command);
-    while let Some(call) = reader.next_call() {
-        for inner in std::mem::take(&mut reader.inner) {
-            read(&inner, depth + 1, all);
+#[derive(Default)]
+struct All {
+    calls: Vec<Call>,
+    /// How many brackets there were.
+    brackets: usize,
+}
+
+impl All {
+    fn read(&mut self, command: &str, depth: usize, outer: &[usize]) {
+        if depth > MAX_DEPTH {
+            return;
         }
-        let words = unwrapped(&call.words);
-        if let Some(script) = script_of(words) {
-            read(&script, depth + 1, all);
-        }
-        for (at, word) in words.iter().enumerate() {
-            let runs = matches!(word.as_str(), "-exec" | "-execdir" | "-ok");
-            if runs && name(words) == "find" {
-                let words = unwrapped(&words[at + 1..]).to_vec();
-                all.push(Call {
+        let mut reader = Reader::new(command, self.brackets);
+        let mut printed: Option<String> = None;
+        while let Some(mut call) = reader.next_call() {
+            self.brackets = self.brackets.max(reader.seen);
+            call.brackets.splice(0..0, outer.iter().copied());
+            for inner in std::mem::take(&mut reader.inner) {
+                self.read_apart(&inner, depth, &call.brackets);
+            }
+            reader.seen = reader.seen.max(self.brackets);
+            let words = unwrapped(&call.words);
+            let is_shell = SHELLS.contains(&name(words));
+            if name(words) == "eval" {
+                self.read(&words[1..].join(" "), depth + 1, &call.brackets);
+            } else if let Some(script) = script_of(words) {
+                self.read_apart(&script, depth, &call.brackets);
+            } else if is_shell {
+                let text = call.text.take().or(printed.take().filter(|_| call.piped));
+                self.read_apart(&text.unwrap_or_default(), depth, &call.brackets);
+            }
+            let prints = matches!(name(words), "echo" | "printf");
+            printed = prints.then(|| words[1..].join(" "));
+            for words in started_by_find(words) {
+                self.calls.push(Call {
                     words,
+                    brackets: call.brackets.clone(),
                     ..Call::default()
                 });
             }
+            let started = &call.words[..call.words.len() - words.len()];
+            self.calls.push(Call {
+                xargs: started
+                    .iter()
+                    .any(|w| name(std::slice::from_ref(w)) == "xargs"),
+                words: words.to_vec(),
+                ..call
+            });
+            reader.seen = reader.seen.max(self.brackets);
         }
-        all.push(Call {
-            words: words.to_vec(),
-            ..call
-        });
+        self.brackets = self.brackets.max(reader.seen);
     }
+
+    /// Reads what runs in a shell of its own.
+    fn read_apart(&mut self, command: &str, depth: usize, outer: &[usize]) {
+        self.brackets += 1;
+        let own = [outer, &[self.brackets]].concat();
+        self.read(command, depth + 1, &own);
+    }
+}
+
+/// What `find -exec` starts. `{}` becomes something in each folder that it looks in.
+fn started_by_find(words: &[String]) -> Vec<Vec<String>> {
+    let is_exec = |w: &String| matches!(w.as_str(), "-exec" | "-execdir" | "-ok" | "-okdir");
+    if name(words) != "find" || !words.iter().any(is_exec) {
+        return Vec::new();
+    }
+    let roots = roots_of_find(words);
+    let mut found = Vec::new();
+    for part in words.split(is_exec).skip(1) {
+        let end = part.iter().position(|w| w == ";" || w == "+");
+        let part = unwrapped(&part[..end.unwrap_or(part.len())]);
+        let filled = part.iter().flat_map(|word| match word.contains("{}") {
+            true => roots
+                .iter()
+                .map(|r| word.replace("{}", &format!("{r}/{{}}")))
+                .collect(),
+            false => vec![word.clone()],
+        });
+        found.push(filled.collect());
+    }
+    found
+}
+
+/// The folders that `find` looks in.
+pub(crate) fn roots_of_find(words: &[String]) -> Vec<String> {
+    let args = words.iter().skip(1);
+    let args = args.skip_while(|w| matches!(w.as_str(), "-H" | "-L" | "-P"));
+    let roots = args.take_while(|w| !w.starts_with('-') && *w != "!" && *w != "(");
+    let roots: Vec<String> = roots.take(MAX_ROOTS).cloned().collect();
+    if roots.is_empty() {
+        return vec![".".into()];
+    }
+    roots
 }
 
 /// The name of the program, without its folder.
@@ -69,13 +146,9 @@ pub(crate) fn name(words: &[String]) -> &str {
     first.rsplit(['/', '\\']).next().unwrap_or_default()
 }
 
-/// The text that a shell or `eval` is told to run.
+/// The text that a shell is told to run.
 fn script_of(words: &[String]) -> Option<String> {
-    let program = name(words);
-    if program == "eval" {
-        return Some(words[1..].join(" "));
-    }
-    if !SHELLS.contains(&program) {
+    if !SHELLS.contains(&name(words)) {
         return None;
     }
     let is_c = |w: &String| w.starts_with('-') && !w.starts_with("--") && w.contains('c');
@@ -99,6 +172,8 @@ fn unwrapped(mut words: &[String]) -> &[String] {
             "timeout" => &["-k", "-s", "--kill-after", "--signal"],
             "xargs" => &["-I", "-n", "-P", "-L", "-d", "-a", "-s", "-E"],
             "stdbuf" => &["-i", "-o", "-e"],
+            // It only says where the program is.
+            "command" if words.get(1).is_some_and(|w| w == "-v" || w == "-V") => return words,
             "command" | "exec" | "nohup" | "setsid" | "builtin" => &[],
             _ => return words,
         };
@@ -131,6 +206,9 @@ struct Reader {
     inner: Vec<String>,
     /// The ends of the texts (`<<END`) that begin after this line.
     texts: Vec<String>,
+    /// The brackets that are open, and how many there were.
+    brackets: Vec<usize>,
+    seen: usize,
 }
 
 /// What a word is for.
@@ -145,13 +223,15 @@ enum Role {
 }
 
 impl Reader {
-    fn new(command: &str) -> Self {
+    fn new(command: &str, seen: usize) -> Self {
         Self {
             chars: command.chars().collect(),
             at: 0,
             piped: false,
             inner: Vec::new(),
             texts: Vec::new(),
+            brackets: Vec::new(),
+            seen,
         }
     }
 
@@ -190,7 +270,17 @@ impl Reader {
                         self.eat("&");
                     }
                     if c == '\n' {
-                        self.skip_texts();
+                        call.text = self.take_texts();
+                    }
+                    call.brackets.clone_from(&self.brackets);
+                    match c {
+                        '(' => {
+                            self.seen += 1;
+                            self.brackets.push(self.seen);
+                        }
+                        // The one of `case` closes nothing.
+                        ')' => drop(self.brackets.pop()),
+                        _ => {}
                     }
                     self.piped = is_pipe;
                     if !is_empty(&call) {
@@ -202,12 +292,18 @@ impl Reader {
                     self.at += 1;
                     self.eat("&");
                     if !is_empty(&call) {
+                        call.brackets.clone_from(&self.brackets);
                         return Some(call);
                     }
                 }
-                '&' | '<' | '>' => role = self.redirect(),
+                '&' | '<' | '>' => {
+                    role = self.redirect();
+                    call.has_inner |= self.peek(0) == Some('(');
+                }
                 _ => {
+                    let inner = self.inner.len();
                     let word = self.word();
+                    call.has_inner |= self.inner.len() > inner;
                     // `2>` names an open file, not an argument.
                     let is_number = word.chars().all(|c| c.is_ascii_digit());
                     let is_open_file =
@@ -222,6 +318,7 @@ impl Reader {
                 }
             }
         }
+        call.brackets.clone_from(&self.brackets);
         (!is_empty(&call)).then_some(call)
     }
 
@@ -262,8 +359,10 @@ impl Reader {
         }
     }
 
-    /// Skips the texts whose ends were named on the line before. They are data, not commands.
-    fn skip_texts(&mut self) {
+    /// Takes the texts whose ends were named on the line before. They are data, not commands, unless
+    /// a shell reads them.
+    fn take_texts(&mut self) -> Option<String> {
+        let mut text = None;
         for end in std::mem::take(&mut self.texts) {
             while self.at < self.chars.len() {
                 let start = self.at;
@@ -273,8 +372,12 @@ impl Reader {
                 if line.trim() == end {
                     break;
                 }
+                let text = text.get_or_insert_with(String::new);
+                text.push_str(&line);
+                text.push('\n');
             }
         }
+        text
     }
 
     /// One word, without its quotes.
@@ -333,22 +436,31 @@ impl Reader {
     /// The text up to the bracket that closes the one before it.
     fn until_closed(&mut self) -> String {
         let start = self.at;
-        let mut open = 1;
+        // What is open: brackets, and double quotes, in which only `$(` opens one.
+        let mut open = vec!['('];
         while let Some(c) = self.peek(0) {
+            let quoted = open.last() == Some(&'"');
             match c {
                 '\\' => self.at += 1,
+                '"' if quoted => drop(open.pop()),
+                '"' => open.push('"'),
+                '$' if quoted && self.peek(1) == Some('(') => {
+                    self.at += 1;
+                    open.push('(');
+                }
+                _ if quoted => {}
                 '\'' => {
                     self.at += 1;
                     while self.peek(0).is_some_and(|c| c != '\'') {
                         self.at += 1;
                     }
                 }
-                '(' => open += 1,
-                ')' => open -= 1,
+                '(' => open.push('('),
+                ')' => drop(open.pop()),
                 _ => {}
             }
             self.at += 1;
-            if open == 0 {
+            if open.is_empty() {
                 return self.chars[start..self.at - 1].iter().collect();
             }
         }
@@ -389,10 +501,17 @@ mod tests {
             ),
             (
                 "find . -exec rm {} \\;",
-                &["rm {} ;", "find . -exec rm {} ;"],
+                &["rm ./{}", "find . -exec rm {} ;"],
             ),
             ("echo 'git push' # git push", &["echo git push"]),
             ("echo \"a\\\"b\" 'c'd", &["echo a\"b cd"]),
+            (
+                "echo \"$(printf \"it's done\")\" && git push",
+                &["printf it's done", "echo $", "git push"],
+            ),
+            ("bash <<'END'\ngit push\nEND", &["git push", "bash"]),
+            ("echo git push | sh", &["echo git push", "git push", "sh"]),
+            ("command -v sudo", &["command -v sudo"]),
             ("diff <(git push) b", &["diff", "git push", "b"]),
         ] {
             assert_eq!(lines(command), expected, "{command}");
@@ -426,6 +545,8 @@ mod tests {
         ] {
             calls(command);
         }
+        calls(&format!("find . {}", "-exec x ".repeat(50_000)));
+        calls(&"(a;".repeat(5_000));
         calls(&"$(".repeat(50_000));
         calls(&"sh -c '".repeat(10_000));
     }

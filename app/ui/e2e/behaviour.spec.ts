@@ -160,7 +160,7 @@ test("the keyboard alone sizes a request, and focus is never lost", async ({ pag
   await page.keyboard.press("Space");
   await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("radio", { name: "Any ISO 4217 code" })).toBeChecked();
-  await expect(page.getByRole("status")).toHaveText("1 of 5 answered");
+  await expect(page.getByRole("main").getByRole("status")).toHaveText("1 of 5 answered");
   await page.getByRole("button", { name: "Back" }).press("Enter");
   await expect(box).toBeFocused();
 
@@ -496,4 +496,40 @@ test("the gauge in the top bar says what it is", async ({ page }) => {
   await open(page, "/w/ws0001/budget");
   const link = page.getByRole("link").filter({ has: page.getByRole("meter", { name: "Daily budget used" }) });
   await expect(link).toHaveAccessibleName(/budget/i);
+});
+
+// The review of phase 9 found the next ones.
+for (const [width, height] of [[1024, 700], [640, 410]] as const)
+  test(`a question can be answered with the mouse in a window of ${width} x ${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto("/?mock=ask#/w/ws0001/live");
+    const deny = page.getByRole("button", { name: "Deny" });
+    await expect(deny).toBeAttached();
+    const pane = await page.getByRole("article").filter({ has: deny }).boundingBox();
+    if (!pane) throw new Error("no pane");
+    await page.mouse.move(pane.x + 40, pane.y + 20);
+    const isOnTop = () =>
+      deny.evaluate((el) => {
+        const { x, y, width: w, height: h } = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(x + w / 2, y + h / 2));
+      });
+    await expect(async () => {
+      await page.mouse.wheel(0, 200);
+      expect(await isOnTop()).toBe(true);
+    }).toPass({ timeout: 5000 });
+  });
+
+test("a double click answers one question, and the thin sidebar shows that one waits", async ({ page }) => {
+  await page.goto("/?mock=ask#/w/ws0001/live");
+  const allow = page.getByRole("button", { name: "Allow once" });
+  await expect(allow).toHaveAttribute("aria-disabled", "false");
+  await allow.click({ clickCount: 2, delay: 60 });
+  await expect(page.getByText("docker compose down")).toBeVisible();
+  await page.waitForTimeout(700);
+  await expect(allow).toHaveAttribute("aria-disabled", "false");
+  await page.getByRole("button", { name: /collapse sidebar/ }).click();
+  const link = page.getByRole("link", { name: /^Live/ });
+  const [rail, mark] = [await link.boundingBox(), await link.locator(".asks").boundingBox()];
+  if (!rail || !mark) throw new Error("no mark");
+  expect(mark.x + mark.width).toBeLessThanOrEqual(rail.x + rail.width + 1);
 });

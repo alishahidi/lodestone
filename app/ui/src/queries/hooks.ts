@@ -563,6 +563,8 @@ export function useAnswerPermission() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, allow }: { id: string; allow: boolean }) => commands.permissionAnswer(id, allow),
+    // Not beside the question: one that ended meanwhile takes its place on the screen with it.
+    onError: (error) => toast.error("The answer did not reach the session", { description: errorMessage(error) }),
     // Also after an error: it may not wait any more.
     onSettled: () => {
       qc.invalidateQueries({ queryKey: qk.allWorkNow });

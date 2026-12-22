@@ -6,7 +6,7 @@ use std::time::Duration;
 use lodestone_context::secrets::mask;
 use lodestone_domain::Answer;
 use lodestone_guard::{judge, Verdict};
-use lodestone_store::{NewPermission, StoreError};
+use lodestone_store::{NewPermission, Store, StoreError};
 use serde_json::{json, Value};
 
 use crate::tools::Tools;
@@ -22,6 +22,9 @@ const LOOK_AGAIN: Duration = Duration::from_millis(250);
 
 /// Most characters of what is shown to the user. They must see all of what they allow.
 const MAX_SHOWN: usize = 4_000;
+
+/// Most characters of a command in a refusal.
+const MAX_NAMED: usize = 80;
 
 impl Tools {
     /// Answers in the form that Claude Code expects. When something goes wrong, the answer is no.
@@ -40,18 +43,18 @@ impl Tools {
         let tool = given["tool_name"].as_str().unwrap_or_default();
         let input = &given["input"];
         let text = |key: &str| input[key].as_str();
-        let what = text("command").or_else(|| text("file_path"));
-        let what = what.map_or_else(|| input.to_string(), str::to_owned);
-        let shown = plain(&mask(&what));
+        let shown = plain(&mask(&what_of(input)));
         if shown.chars().count() > MAX_SHOWN {
             let why = "This is too long for the user to judge. Take smaller steps.";
             return Ok(Err(why.into()));
         }
-        let why = match text("command").map(|c| judge(c, &self.rules.folder, &self.rules)) {
-            Some(Verdict::Refused(why)) => return Ok(Err(why)),
-            Some(Verdict::Unsure(why)) => why,
+        let why = match text("command").map(|c| self.why(c)) {
+            Some(Err(refused)) => return Ok(Err(refused)),
+            Some(Ok(Some(why))) => why,
             _ => "Claude Code asks before it does this.".to_owned(),
         };
+        // Each refusal names its command. Otherwise three would look like one error again and again.
+        let short: String = shown.chars().take(MAX_NAMED).collect();
         let new = NewPermission {
             run_id: self.run().await?.id,
             tool: tool.to_owned(),
@@ -60,6 +63,10 @@ impl Tools {
             wait_ms: i64::try_from(self.wait.as_millis()).unwrap_or(i64::MAX),
         };
         let id = self.store.ask_permission(&new).await?;
+        let waiting = Waiting {
+            store: self.store.clone(),
+            id: Some(id.clone()),
+        };
         let answer = tokio::time::timeout(self.wait, self.answer_to(&id)).await;
         let answer = match answer {
             Ok(answer) => answer?,
@@ -70,15 +77,32 @@ impl Tools {
                 Err(e) => return Err(e),
             },
         };
+        waiting.end();
         Ok(match answer {
             Answer::Allowed => Ok(()),
-            Answer::Denied => {
-                Err("The user said no. Do without it, or call report_blocker.".into())
-            }
-            Answer::Expired => {
-                Err("The user did not answer. Do without it, or call report_blocker.".into())
-            }
+            Answer::Denied => Err(format!(
+                "The user said no to `{short}`. Do without it, or call report_blocker."
+            )),
+            Answer::Expired | Answer::Withdrawn => Err(format!(
+                "The user did not answer about `{short}`. Do without it, or call report_blocker."
+            )),
         })
+    }
+
+    /// Why only the user can know about a command. An error says why it is never allowed. The hook has
+    /// judged it already, in the folder it runs in, which is not known here.
+    fn why(&self, command: &str) -> Result<Option<String>, String> {
+        match judge(command, None, &self.rules) {
+            Verdict::Refused(why) => return Err(why),
+            Verdict::Unsure(why) => return Ok(Some(why)),
+            Verdict::Fine => {}
+        }
+        Ok(
+            match judge(command, Some(&self.rules.folder), &self.rules) {
+                Verdict::Unsure(why) => Some(why),
+                _ => None,
+            },
+        )
     }
 
     async fn answer_to(&self, id: &str) -> Result<Answer, StoreError> {
@@ -86,9 +110,55 @@ impl Tools {
             if let Some(answer) = self.store.permission_answer(id).await? {
                 return Ok(answer);
             }
+            // When the run is over, nobody can answer any more.
+            self.run().await?;
             tokio::time::sleep(LOOK_AGAIN).await;
         }
     }
+}
+
+/// A question that waits. When nobody waits for its answer any more, it is taken back.
+struct Waiting {
+    store: Store,
+    id: Option<String>,
+}
+
+impl Waiting {
+    fn end(mut self) {
+        self.id = None;
+    }
+}
+
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        let Some(id) = self.id.take() else {
+            return;
+        };
+        let store = self.store.clone();
+        tokio::spawn(async move {
+            // It fails when it was answered in this moment.
+            let _ = store.answer_permission(&id, Answer::Withdrawn).await;
+        });
+    }
+}
+
+/// All that a tool would do: the command, or the file with what is written into it.
+fn what_of(input: &Value) -> String {
+    let Some(fields) = input.as_object() else {
+        return input.to_string();
+    };
+    if let Some(command) = input["command"].as_str() {
+        return command.to_owned();
+    }
+    let Some(path) = input["file_path"].as_str() else {
+        return input.to_string();
+    };
+    let rest = fields.iter().filter(|(key, _)| *key != "file_path");
+    let rest = rest.map(|(key, value)| match value.as_str() {
+        Some(text) => format!("\n{key}:\n{text}"),
+        None => format!("\n{key}: {value}"),
+    });
+    std::iter::once(path.to_owned()).chain(rest).collect()
 }
 
 /// The text with every character visible that would hide or turn around a part of it.

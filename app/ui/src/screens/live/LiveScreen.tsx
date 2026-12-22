@@ -58,7 +58,7 @@ function Pane({ item: { task, project, run: newest, over_estimate }, asks }: { i
   // While a try is prepared, the newest run is one of the last try, or it looks at the files for this one.
   const run = progress?.step === "preparing" && !overview ? null : newest;
   return (
-    <article className="pane flex min-h-0 min-w-0 flex-col overflow-hidden" tabIndex={-1} aria-label={`${task.key} live`}>
+    <article className="pane flex min-h-0 min-w-0 flex-col overflow-x-hidden overflow-y-auto" tabIndex={-1} aria-label={`${task.key} live`}>
       <div className="flex min-w-0 flex-col gap-1 p-3">
         <div className="flex min-w-0 items-center gap-2">
           <Link className="lk shrink-0 font-bold" to={taskPath(task)}>

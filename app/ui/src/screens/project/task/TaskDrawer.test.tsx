@@ -295,7 +295,9 @@ describe("Task drawer", () => {
     show(t);
     const ask = await screen.findByRole("region", { name: "BIL-1 asks" });
     expect(ask).toHaveTextContent("Asks to use WebFetch");
+    expect(screen.getByText("BIL-1 asks to use WebFetch")).toHaveAttribute("role", "status");
     mocks.taskDetail.mockResolvedValue(detail(t));
+    await waitFor(() => expect(within(ask).getByRole("button", { name: "Allow once" })).toHaveAttribute("aria-disabled", "false"), { timeout: 2000 });
     await userEvent.click(within(ask).getByRole("button", { name: "Allow once" }));
     expect(mocks.permissionAnswer).toHaveBeenCalledWith("a1", true);
     await waitFor(() => expect(screen.queryByRole("region", { name: "BIL-1 asks" })).toBeNull());

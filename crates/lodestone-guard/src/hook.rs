@@ -40,7 +40,7 @@ fn before_tool(input: &Input, rules: &Rules) -> Result<Verdict, String> {
     let text = |key: &str| input.tool_input.get(key).and_then(Value::as_str);
     if input.tool_name == "Bash" {
         let command = text("command").ok_or("The command is missing.")?;
-        return Ok(judge(command, &input.cwd, rules));
+        return Ok(judge(command, Some(&input.cwd), rules));
     }
     let path = text("file_path").or_else(|| text("notebook_path"));
     let path = path.ok_or("The path of the file is missing.")?;
