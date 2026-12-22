@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use lodestone_budget::Blocked;
 use lodestone_domain::plan::{DocumentsAnswer, QuestionsAnswer, Roadmap, SizeAnswer};
 use lodestone_domain::purposes::PurposesAnswer;
 use lodestone_domain::verify::ReviewAnswer;
@@ -36,6 +37,9 @@ pub enum PlanningError {
         /// Readable reason.
         message: String,
     },
+    /// A limit does not let the run start, or stopped it.
+    #[error(transparent)]
+    Budget(#[from] Blocked),
     /// The second answer was wrong too.
     #[error(transparent)]
     Rejected(#[from] Rejected),
@@ -299,7 +303,7 @@ impl<R: AgentRunner> Planner<R> {
             log_path: spec.log_path.as_ref().map(|p| p.display().to_string()),
             packet: None,
         };
-        let recorded = run_recorded(&self.runner, &self.store, &new_run, spec, on_event);
+        let recorded = run_recorded(&self.runner, &self.store, new_run, spec, on_event);
         let (run, outcome) = recorded.await?;
         let answer = answer_text(outcome);
         let result = read(&answer);

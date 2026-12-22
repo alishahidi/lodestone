@@ -34,6 +34,11 @@ describe("describeActivity", () => {
     expect([run("success"), run("cancelled"), run("max_turns")]).toEqual(["done", "paused", "failed"]);
   });
 
+  it("says why a run got a cheaper model", () => {
+    const line = describeActivity(ev("budget.threshold", { scope: "daily", percent: 71, from: "opus", to: "sonnet" }));
+    expect(line.text).toBe("71% of today's budget is used, so a run uses sonnet instead of opus");
+  });
+
   it("says in words what a run is for", () => {
     const text = (kind: string) => describeActivity(ev("run.started", { kind })).text;
     expect([text("execute"), text("verify"), text("summarize"), text("new_kind")]).toEqual([

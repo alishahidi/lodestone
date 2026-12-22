@@ -441,3 +441,18 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
 - **What a deleted project used stays** in `deleted_usage`, without its name: the tokens are spent all the same, and a limit
   must not grow by deleting.
 - The small test run on the Debug screen is not counted: it belongs to no project.
+
+## D43. What happens at a limit (phase 8-2)
+- **One gate for every run:** `run_recorded`, which each run of Claude Code for a project goes through. It asks before the
+  start, and again each time the run's usage grows. So several runs at once count together.
+- **From 70 % a new run gets the next cheaper model** (`fable`, `opus`, `sonnet`, `haiku`), also when a task names its own.
+  A model that Lodestone does not know stays. The user can turn this off. The activity says it for each run.
+- **From 90 % nothing new starts, and what runs goes on.** The review of work that is done may still start until 100 %:
+  the expensive part is paid for already. A new attempt may not.
+- **At 100 % sessions are stopped.** Claude Code reports its usage message by message, so a run can pass the limit by one
+  message. One that was done at that moment keeps its result.
+- **A limit of the day, the workspace or the project pauses the project;** the stopped task is ready again. A task's own
+  limit is only about that task: it needs a person, and the others go on.
+- **Work that is there but cannot be reviewed waits for "Mark done",** and is not thrown away.
+- **Nothing goes on by itself on the next day.** The user presses "Resume": going on costs tokens (as in D34). While the
+  limit is reached, "Resume" is refused with the reason.

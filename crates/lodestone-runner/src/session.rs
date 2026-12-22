@@ -403,8 +403,13 @@ fn build_outcome(
     let structured_output = st.result.as_ref().and_then(|r| r.structured_output.clone());
     let num_turns = st.result.as_ref().and_then(|r| r.num_turns);
     let (exit_status, error) = match (cancelled, &st.result) {
+        // It was done when the limit was reached. What is paid for is not thrown away.
+        (None | Some(CancelReason::BudgetStop), Some(r))
+            if !r.is_error && r.subtype == "success" =>
+        {
+            (RunExitStatus::Success, None)
+        }
         (Some(reason), _) => (reason.exit_status(), Some(cancel_message(reason))),
-        (None, Some(r)) if !r.is_error && r.subtype == "success" => (RunExitStatus::Success, None),
         (None, Some(r)) if r.subtype == "error_max_turns" => (
             RunExitStatus::MaxTurns,
             Some(first_or(&r.errors, "Reached the maximum number of turns.")),

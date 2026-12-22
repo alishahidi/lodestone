@@ -83,6 +83,7 @@ impl From<PlanningError> for AppError {
                 status: RunExitStatus::Cancelled,
                 message,
             } => AppError::new("cancelled", message),
+            PlanningError::Budget(b) => AppError::new("budget", b.to_string()),
             PlanningError::Run { message, .. } => AppError::new("run_failed", message),
             PlanningError::Rejected(r) => AppError::new(
                 "bad_answer",

@@ -8,9 +8,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use lodestone_budget::{standing, Blocked, Period};
 use lodestone_domain::{readiness, Id, Milestone, Project, ProjectStatus, Task, TaskStatus};
 use lodestone_git::Vcs;
-use lodestone_planner::run::PlanningEvent;
+use lodestone_planner::run::{PlanningError, PlanningEvent};
 use lodestone_runner::{Activity, AgentRunner};
 use lodestone_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify};
@@ -133,6 +134,9 @@ impl Scheduler {
             let why = "This project has no task left to do.";
             return Err(TaskError::NotReady(why.into()));
         }
+        self.budget(project_id)
+            .await?
+            .map_err(PlanningError::from)?;
         let project = self.set(project_id, ProjectStatus::Running, None).await?;
         if let Some(session) = desk.projects.get(project_id) {
             session.wake.notify_one();
@@ -235,6 +239,12 @@ impl Scheduler {
         self.store.set_project_status(project_id, to, reason).await
     }
 
+    /// Whether the budget lets another task of the project start.
+    async fn budget(&self, project_id: &str) -> Result<Result<(), Blocked>, StoreError> {
+        let standing = standing(&self.store, project_id, None, Period::now()).await?;
+        Ok(standing.may_start())
+    }
+
     /// Pauses a project that runs, and leaves any other as it is: the first reason counts.
     async fn pause_now(
         &self,
@@ -298,8 +308,14 @@ impl Scheduler {
         if desk.closing {
             self.pause_now(project_id, Some(CLOSED)).await?;
         }
-        let project = self.store.get_project(project_id).await?;
         let (tasks, milestones) = self.refresh(project_id).await?;
+        // Tasks that run go on until they are done, or until the limit itself is reached.
+        if !readiness::all_finished(&tasks) {
+            if let Err(why) = self.budget(project_id).await? {
+                self.pause_now(project_id, Some(&why.to_string())).await?;
+            }
+        }
+        let project = self.store.get_project(project_id).await?;
         let Some(session) = desk.projects.get_mut(project_id) else {
             return Ok(None);
         };

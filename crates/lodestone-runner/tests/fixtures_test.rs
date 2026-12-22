@@ -285,3 +285,20 @@ async fn real_claude_hello() {
     assert!(live_usage >= 1);
     eprintln!("usage: {:?}", out.usage);
 }
+
+#[tokio::test]
+async fn a_run_that_was_done_at_the_limit_keeps_its_success() {
+    let runner = FakeRunner::new([fixture("budget.jsonl")]);
+    let handle = runner.start(RunSpec::new(".", "x")).unwrap();
+    let canceller = handle.canceller.clone();
+    let out = handle
+        .wait_with(|e| {
+            // The totals of the result are the first that have a cost.
+            if matches!(e, RunnerEvent::Usage { usage } if usage.cost_usd > 0.0) {
+                canceller.cancel(CancelReason::BudgetStop);
+            }
+        })
+        .await;
+    assert_eq!(out.exit_status, RunExitStatus::Success);
+    assert_eq!(out.result_text.as_deref(), Some("done"));
+}

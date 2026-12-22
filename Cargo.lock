@@ -2025,6 +2025,7 @@ version = "0.1.0"
 name = "lodestone-orchestrator"
 version = "0.1.0"
 dependencies = [
+ "lodestone-budget",
  "lodestone-context",
  "lodestone-domain",
  "lodestone-git",
@@ -2044,6 +2045,7 @@ dependencies = [
 name = "lodestone-planner"
 version = "0.1.0"
 dependencies = [
+ "lodestone-budget",
  "lodestone-domain",
  "lodestone-runner",
  "lodestone-store",

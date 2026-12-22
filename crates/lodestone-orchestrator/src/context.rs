@@ -13,7 +13,7 @@ use lodestone_domain::scope::Scope;
 use lodestone_domain::{DocumentKind, Project, Task};
 use lodestone_git::{CommittedFile, GitError, Vcs, Worktree};
 use lodestone_planner::documents::{DocumentError, Documents};
-use lodestone_planner::run::{Planner, PlanningEvent};
+use lodestone_planner::run::{Planner, PlanningError, PlanningEvent};
 use lodestone_runner::AgentRunner;
 use lodestone_store::Store;
 use tokio::sync::Mutex;
@@ -231,6 +231,8 @@ impl<R: AgentRunner, V: Vcs> Mapper<'_, R, V> {
                         tracing::warn!("an answer had none of the files that were asked about");
                     }
                 },
+                // The budget stops the work itself too. It says nothing about the question.
+                Err(PlanningError::Budget(_)) => {}
                 // What is wrong will also stop the work itself, and is told then.
                 Err(e) => {
                     asking.insert(project.id.clone(), Instant::now());

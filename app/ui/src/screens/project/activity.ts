@@ -39,6 +39,14 @@ function runEnded(p: Payload): ActivityLine {
   return { status: stopped ? "paused" : "failed", subject: "Run", text: because(what, text(p, "error")) };
 }
 
+/** Whose budget it is, by its scope. */
+const budgetOf: Record<string, string> = {
+  daily: "today's budget",
+  workspace: "the workspace's budget",
+  project: "the project's budget",
+  task: "the budget for one task",
+};
+
 /** Readable line for an event the store writes. Unknown kinds fall back to their name. */
 export function describeActivity(e: Event): ActivityLine {
   const p = payloadOf(e);
@@ -61,6 +69,10 @@ export function describeActivity(e: Event): ActivityLine {
       return { status: "done", subject: "Document", text: `${text(p, "path") ?? "a document"} saved` };
     case "plan.approved":
       return { status: "done", subject: "Plan", text: `approved, ${plural(Number(p.tasks) || 0, "task")}` };
+    case "budget.threshold": {
+      const what = `${Number(p.percent) || 0}% of ${budgetOf[text(p, "scope") ?? ""] ?? "a budget"} is used`;
+      return { status: "blocked", subject: "Budget", text: `${what}, so a run uses ${text(p, "to")} instead of ${text(p, "from")}` };
+    }
     case "decision.logged":
       return { status: "done", subject: "Decision", text: text(p, "title") ?? "recorded" };
     default: {

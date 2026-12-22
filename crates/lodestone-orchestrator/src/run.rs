@@ -10,7 +10,7 @@ use lodestone_domain::packet::Packet;
 use lodestone_domain::scope::Scope;
 use lodestone_domain::verify::{Check, CheckKind, CheckStatus, Report};
 use lodestone_domain::{
-    readiness, PermissionMode, Project, Run, RunExitStatus, RunKind, Task, TaskStatus,
+    readiness, BudgetScope, PermissionMode, Project, Run, RunExitStatus, RunKind, Task, TaskStatus,
 };
 use lodestone_git::{GitError, Merged, PlanBranch, Vcs, Worktree};
 use lodestone_planner::documents::DocumentError;
@@ -138,7 +138,7 @@ enum Attempt {
     Refused { reason: String, problems: String },
     /// Another attempt would not help.
     Stuck(String),
-    /// The work passed every check, but could not go to the plan's branch.
+    /// The work is there, but only a person can bring it to the plan's branch.
     Waiting { reason: String, summary: String },
 }
 
@@ -416,6 +416,10 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
                     reason: message,
                 })
             }
+            // Only this task used too much. The others can go on.
+            Err(PlanningError::Budget(why)) if why.scope == BudgetScope::Task => {
+                return Ok(Attempt::Stuck(why.to_string()))
+            }
             Err(e) => return Err(e.into()),
         };
         self.set(&job.task.id, TaskStatus::Verifying, None).await?;
@@ -446,7 +450,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         };
         let runner = self.planner.runner();
         let (run, outcome) =
-            run_recorded(runner, self.store(), &new_run, spec, &mut pass_on).await?;
+            run_recorded(runner, self.store(), new_run, spec, &mut pass_on).await?;
         self.store()
             .finish_run(&run.id, RunExitStatus::Success, None)
             .await?;
@@ -503,6 +507,15 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
                     return Ok(Attempt::Stuck(format!(
                         "The review gave no answer that can be used, twice.\n{why}"
                     )))
+                }
+                Err(PlanningError::Budget(why)) => {
+                    return Ok(Attempt::Waiting {
+                        reason: format!(
+                        "The work is there, but it was not reviewed: {why} Or look at the change \
+                             yourself, then choose \"Mark done\"."
+                    ),
+                        summary,
+                    })
                 }
                 report => report?,
             };
