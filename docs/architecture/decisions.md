@@ -336,3 +336,10 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
 - **An interrupted task starts again from nothing.** Half a change without the session that made it is hard to trust. The
   files are kept under `refs/lodestone/left/`.
 - **One Lodestone for each data folder,** by a lock on a file: a second one would take the first one's work for left over.
+
+## D35. Criteria that can be checked (phase 6-6)
+- **A plan may only ask for what the verifier can see:** the changed files, and the project's usual build, tests and lint.
+  The first real plan also asked for another build option and a build of the documentation. The reviewer rightly refused
+  what nobody had shown, and a second attempt could not help.
+- **The reviewer stays strict.** Running commands that a criterion names was not chosen: they are text of a model, and the
+  project's own commands are what the user has seen and trusts.

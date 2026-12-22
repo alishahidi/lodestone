@@ -23,6 +23,9 @@ follow what is decided. The session that does a task gets the project's rules an
 - The scope names the folders or files the task may edit, tests included. It never covers the whole project, `.git` or
   `.lodestone`.
 - Acceptance criteria describe what can be seen or tested, not how the code looks.
+- Acceptance criteria are judged by someone who reads the changed files and knows whether the project's usual build, tests
+  and lint passed. Nothing else is run. So never ask for the result of another command, such as other build options, a
+  build of the documentation, or a manual try. Ask for a test that shows it, or leave it out.
 - Dependencies are ids of tasks in this plan, and never form a circle.
 - A task's estimate counts everything its session reads and writes. A session has used about 20,000 tokens before it
   reads its first file.

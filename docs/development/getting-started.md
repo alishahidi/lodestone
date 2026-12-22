@@ -47,6 +47,8 @@ cargo run -p lodestone-planner --example planning_run -- size "Add a dark theme"
 cargo test -p lodestone-runner --test fixtures_test -- --ignored real_claude_hello   # real claude, spends tokens
 cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude_does   # does one small task in a temporary repository, spends tokens
 cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude_plans   # plans a large request, takes minutes, spends tokens
+# a whole plan on a copy of a project, spends tokens; with LODESTONE_REAL_KILL=2 Lodestone is killed during the second task
+LODESTONE_REAL_PROJECT=/path/to/project LODESTONE_REAL_REQUEST="What to build" cargo test -p lodestone-app --test real_plan_test -- --ignored --nocapture
 ```
 
 ## Where things are
