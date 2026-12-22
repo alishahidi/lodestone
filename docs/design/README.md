@@ -150,8 +150,8 @@ Screens of phase 5:
   - A criterion is met, not met, or not looked at yet: nobody knows before the review.
   - The log says which files were changed, without "+18 -4": Claude Code does not report that. It has no "4 of 6 done".
   - "Retry with feedback" is there only for a task that needs a person. A task that runs must be stopped first.
-  - **Context packet:** the parts stand in the order in which they are sent, so rules and architecture are two rows of one
-    colour. "Messages from other projects" comes in phase 13. Ours: what was wrong before, Lodestone's own instructions, so
+  - **Context packet:** the parts stand in the order of the packet, so rules and architecture are two rows of one colour.
+    Lodestone's instructions are everything around the other parts, so they stand last. "Messages from other projects" comes in phase 13. Ours: what was wrong before, Lodestone's own instructions, so
     that the parts add up to the whole, and a line on what Claude Code adds itself. The packet of an earlier attempt opens
     from History.
   - Checkpoints come in phase 10. "Edit", "Revert commit", and "Stage" and "Revert" for one

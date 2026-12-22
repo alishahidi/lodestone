@@ -344,6 +344,8 @@ test("a task opens in a drawer with its log, change and checks, and the user dec
   await expect(drawer.getByText("What was wrong before")).toBeVisible();
   const text = drawer.getByLabel("The whole text");
   await expect(text).toContainText("expires after 24 hours FAILED");
+  await text.evaluate((el) => (el.textContent = "x".repeat(3000)));
+  expect(await text.evaluate((el) => el.scrollWidth - el.clientWidth), "a line without a space breaks").toBeLessThanOrEqual(0);
   const sideways = await drawer.getByRole("tabpanel").evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(sideways, "long lines stay inside").toBeLessThanOrEqual(0);
   await drawer.getByRole("tab", { name: "Diff" }).click();

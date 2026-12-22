@@ -1,6 +1,7 @@
 import type { Event } from "@/bindings";
 import { plural } from "@/lib/format";
 import { isStatus, statusWord, type Status } from "@/components/Status";
+import { runWordOf } from "./task/runWord";
 
 /** One line of a project's activity: a glyph, what it is about, and what happened. */
 export interface ActivityLine {
@@ -50,8 +51,10 @@ export function describeActivity(e: Event): ActivityLine {
       return statusChange("Project", p);
     case "task.status_changed":
       return statusChange(e.task_key ?? "Task", p);
-    case "run.started":
-      return { status: "running", subject: "Run", text: text(p, "kind") ? `started, ${text(p, "kind")}` : "started" };
+    case "run.started": {
+      const word = runWordOf(text(p, "kind"));
+      return { status: "running", subject: "Run", text: word ? `started, ${word.toLowerCase()}` : "started" };
+    }
     case "run.ended":
       return runEnded(p);
     case "document.saved":

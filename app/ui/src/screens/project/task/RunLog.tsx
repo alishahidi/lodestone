@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import type { Run, Task } from "@/bindings";
 import { ErrorState, LoadingState } from "@/components/Feedback";
 import { LogStream } from "@/components/LogStream";
-import { formatWhen } from "@/lib/format";
+import { formatMoment } from "@/lib/format";
 import { readable } from "@/lib/runLog";
 import { isActive } from "@/lib/tasks";
 import { useRunLog } from "@/queries/hooks";
@@ -19,7 +19,7 @@ function Lines({ task, run }: { task: Task; run: Run }) {
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <p className="text-xs text-fg3">
-        {runWord(run)}, started {formatWhen(run.started_at)}
+        {runWord(run)}, started {formatMoment(run.started_at)}
         {log.data.cut && ". The beginning is left out, because it is long"}
       </p>
       {lines.length > 0

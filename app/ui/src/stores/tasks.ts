@@ -19,7 +19,9 @@ export const useTaskRuns = create<Tasks>()((set) => ({
   runs: {},
   setProgress: (taskId, progress) =>
     set((s) => {
-      const before = progress.step === "preparing" ? undefined : s.runs[taskId];
+      // An attempt begins with a step on which Claude Code does nothing yet.
+      const begins = progress.step === "preparing" && !progress.activity;
+      const before = begins ? undefined : s.runs[taskId];
       return { runs: { ...s.runs, [taskId]: { startedAt: before?.startedAt ?? Date.now(), ...progress } } };
     }),
 }));

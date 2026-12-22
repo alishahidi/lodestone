@@ -94,7 +94,7 @@ export function Drawer({ open, onOpenChange, title, description, children, foote
           )}
           <D.Description className="sr-only">{description ?? title}</D.Description>
           <div className="scroll flex-1 px-6 py-4">{children}</div>
-          {footer && <div className="flex gap-2 border-t border-line px-6 py-2">{footer}</div>}
+          {footer && <div className="flex flex-wrap gap-2 border-t border-line px-6 py-2">{footer}</div>}
         </D.Content>
       </D.Portal>
     </D.Root>

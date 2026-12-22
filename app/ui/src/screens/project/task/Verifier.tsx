@@ -42,7 +42,7 @@ function CheckRow({ check, criteria }: { check: Check; criteria: CriterionReview
         </ol>
       ) : (
         output && (
-          <pre className="code" tabIndex={0} aria-label={`Output of ${names[kind]}`}>
+          <pre className="code" tabIndex={0} role="region" aria-label={`Output of ${names[kind]}`}>
             {output}
           </pre>
         )

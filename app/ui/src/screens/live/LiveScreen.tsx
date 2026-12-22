@@ -18,6 +18,7 @@ import { useRunLog, useWorkNow } from "@/queries/hooks";
 import { useTaskRuns } from "@/stores/tasks";
 import { Elapsed } from "../project/plan/Progress";
 import { tokensOf } from "../project/task/runs";
+import { runWord } from "../project/task/runWord";
 import { useStepText } from "./WorkRows";
 
 type Layout = "side" | "list";
@@ -52,8 +53,9 @@ function Stream({ task, run }: { task: Task; run: Run }) {
 /** One task that runs: what it is, what it used, and its log. */
 function Pane({ item: { task, project, run: newest } }: { item: WorkItem }) {
   const progress = useTaskRuns((s) => s.runs[task.id]);
-  // Before a new try begins, the newest run is still one of the last try.
-  const run = progress?.step === "preparing" ? null : newest;
+  const overview = newest?.kind === "summarize" && newest.exit_status === "running";
+  // While a try is prepared, the newest run is one of the last try, or it looks at the files for this one.
+  const run = progress?.step === "preparing" && !overview ? null : newest;
   return (
     <article className="pane flex min-h-0 min-w-0 flex-col overflow-hidden" aria-label={`${task.key} live`}>
       <div className="flex min-w-0 flex-col gap-1 p-3">
@@ -70,6 +72,7 @@ function Pane({ item: { task, project, run: newest } }: { item: WorkItem }) {
         <div className="flex min-w-0 gap-2 text-xs text-fg2">
           {run && (
             <>
+              {overview && <span className="shrink-0">{runWord(run).toLowerCase()}</span>}
               <span>{run.model}</span>
               <span>{formatTokens(tokensOf(run))} tokens</span>
               {run.usage.cost_usd ? <span>{formatUsd(run.usage.cost_usd)}</span> : null}

@@ -1,4 +1,5 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { LogPage, Packet, Run, Task, TaskDetail } from "@/bindings";
@@ -138,7 +139,12 @@ describe("Task drawer", () => {
       "Files to start from12 of 95 files, the closest first900",
       "Lodestone's instructionshow to work200",
     ]);
-    expect(screen.getByLabelText("The whole text")).toHaveTextContent("Add a rate");
+    const text = screen.getByRole("region", { name: "The whole text" });
+    expect(text).toHaveTextContent("Add a rate");
+    expect(text).toHaveAttribute("tabindex", "0");
+    expect(within(panel).getByText(/The sizes are estimates.*CLAUDE\.md/)).toBeInTheDocument();
+    const widths = [...within(panel).getByRole("img", { name: /Share of each part/ }).children].map((part) => (part as HTMLElement).style.flexGrow);
+    expect(widths).toEqual(["1500", "900", "200"]);
 
     await tab("History");
     expect(await screen.findByText("File overview ended")).toBeInTheDocument();
@@ -156,11 +162,76 @@ describe("Task drawer", () => {
     await tab("Context packet");
     expect(await screen.findByText("It is put together when the work on this task starts.")).toBeInTheDocument();
     unmount();
+    const now = task({ status: "in_progress" });
+    mocks.taskDetail.mockResolvedValue(detail(now, run("s", { kind: "summarize" })));
+    const first = show(now);
+    await tab("Context packet");
+    expect(await screen.findByText("It is put together now, before the work starts.")).toBeInTheDocument();
+    first.unmount();
     mocks.taskDetail.mockResolvedValue(detail(task(), run("r1")));
     mocks.runPacket.mockRejectedValue({ code: "storage", message: "The database is locked.", details: null });
     show(task());
     await tab("Context packet");
     expect(await screen.findByText("Could not read the context packet")).toBeInTheDocument();
+    mocks.runPacket.mockResolvedValue({ prompt: "Told", parts: [] });
+    await userEvent.click(await button("Try again"));
+    expect(await screen.findByText("Told")).toBeInTheDocument();
+  });
+
+  it("says that a packet is of an earlier attempt, and goes back to the newest", async () => {
+    const now = task({ status: "in_progress" });
+    const going = { exit_status: "running" as const, ended_at: null };
+    mocks.runPacket.mockImplementation(async (id: string): Promise<Packet> => ({ prompt: `Told ${id}`, parts: [] }));
+    // The next attempt is prepared: its files are looked at, and nobody was told anything yet.
+    mocks.taskDetail.mockResolvedValue(detail(now, run("r1"), run("r2"), run("s", { kind: "summarize", ...going })));
+    const { unmount } = show(now);
+    await tab("Context packet");
+    expect(await screen.findByText("Told r2")).toBeInTheDocument();
+    expect(screen.getByText(/packet of this attempt is put together now/)).toBeInTheDocument();
+    unmount();
+
+    mocks.taskDetail.mockResolvedValue(detail(now, run("r1"), run("r2", going)));
+    show(now);
+    await tab("Context packet");
+    expect(await screen.findByText("Told r2")).toBeInTheDocument();
+    expect(screen.queryByText(/earlier attempt|put together now/)).toBeNull();
+    await tab("History");
+    await userEvent.click((await screen.findAllByRole("button", { name: /Show the context packet/ })).at(-1)!);
+    expect(await screen.findByText("Told r1")).toBeInTheDocument();
+    expect(screen.getByText(/This is an earlier attempt/)).toBeInTheDocument();
+    await tab("Live log");
+    await tab("Context packet");
+    expect(await screen.findByText("Told r2")).toBeInTheDocument();
+  });
+
+  it("keeps the keyboard on what the history opened, and tells attempts of one day apart", async () => {
+    const day = new Date(2026, 1, 3, 9, 5).getTime();
+    mocks.taskDetail.mockResolvedValue(detail(task(), run("r1", { started_at: day }), run("r2", { started_at: day + 600_000 })));
+    mocks.runPacket.mockResolvedValue({ prompt: "Told", parts: [] });
+    show(task());
+    for (const [what, opened] of [["the context packet", "Context packet"], ["the log", "Live log"]] as const) {
+      await tab("History");
+      (await button(`Show ${what} of 3 Feb, 09:05`)).focus();
+      await userEvent.keyboard("{Enter}");
+      expect(await screen.findByText(/started 3 Feb, 09:05/)).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: opened })).toHaveFocus();
+    }
+  });
+
+  it("keeps saying that a packet was not kept when it cannot be read again", async () => {
+    mocks.runPacket.mockResolvedValueOnce(null).mockRejectedValue({ code: "storage", message: "The database is locked.", details: null });
+    let client: QueryClient | undefined;
+    const Client = () => {
+      client = useQueryClient();
+      return null;
+    };
+    renderWithProviders(<><Client /><TaskDrawer task={task()} all={[]} onClose={onClose} /></>);
+    await tab("Context packet");
+    await screen.findByText(/was not kept/);
+    await act(() => client!.invalidateQueries({ queryKey: ["task"] }));
+    await waitFor(() => expect(client!.isFetching()).toBe(0));
+    expect(mocks.runPacket.mock.calls.length).toBeGreaterThan(1);
+    expect(screen.getByText(/was not kept/)).toBeInTheDocument();
   });
 
   it("tries it again with what the user says", async () => {

@@ -61,6 +61,13 @@ export function formatWhen(ms: number, now: number = Date.now()): string {
   return `${d.getDate()} ${d.toLocaleDateString("en", { month: "short" })}`;
 }
 
+/** "14:41" for today, "3 Dec, 14:41" for earlier days. For things that happen more than once a day. */
+export function formatMoment(ms: number, now: number = Date.now()): string {
+  const day = formatWhen(ms, now);
+  const time = formatClock(ms).slice(0, 5);
+  return day === time ? time : `${day}, ${time}`;
+}
+
 /** How long something has been going: "45 s", "1 min 20 s", "1 h 5 min". */
 export function formatDuration(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000));

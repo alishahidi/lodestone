@@ -940,12 +940,13 @@ function runsOf(task: Task): Run[] {
       ...change,
     });
     const open = { ended_at: null, exit_status: "running" as const };
+    const overview = i === 0 ? [run("summarize", started_at - 30_000, { ended_at: started_at - 5_000, model: "haiku" })] : [];
     if (last && task.status === "verifying") {
-      return [run("execute", started_at, {}), run("verify", started_at + 5 * 60_000, { ...open, model: "haiku" })];
+      return [...overview, run("execute", started_at, {}), run("verify", started_at + 5 * 60_000, { ...open, model: "haiku" })];
     }
-    if (last && active) return [run("execute", started_at, open)];
+    if (last && active) return [...overview, run("execute", started_at, open)];
     const report = reportOf(task, last && task.status === "done");
-    return [run("execute", started_at, { report }), run("verify", started_at + 5 * 60_000, { model: "haiku" })];
+    return [...overview, run("execute", started_at, { report }), run("verify", started_at + 5 * 60_000, { model: "haiku" })];
   }).flat();
 }
 
@@ -967,7 +968,8 @@ function packetOf(db: Db, runId: string): Packet | null {
   texts.push(["instructions", "how to work, and the commands that check it", "Make the smallest change that finishes the task. Afterwards these commands are run:\n\n- `./gradlew build`\n- `./gradlew test`"]);
   const parts = texts.filter(([, , text]) => text !== "");
   return {
-    prompt: parts.map(([, , text]) => text).join("\n\n"),
+    // The list has the problems before the instructions, but they are sent after them.
+    prompt: parts.toSorted(([a], [b]) => Number(a === "problems") - Number(b === "problems")).map(([, , text]) => text).join("\n\n"),
     parts: parts.map(([kind, note, text]) => ({ kind, note, tokens: Math.ceil(text.length / 4) })),
   };
 }

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Task, TaskDetail, TaskStatus } from "@/bindings";
 import { Drawer } from "@/components/Dialog";
 import { ErrorState, LoadingState } from "@/components/Feedback";
@@ -89,6 +89,25 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
   /** The run whose packet is shown. The newest work, until the user chooses. */
   const [packetOf, setPacketOf] = useState<string | null>(null);
   const runs = detail.data?.runs ?? [];
+  const body = useRef<HTMLDivElement>(null);
+  /** The button that opened another tab went away with its own, so the keyboard goes on from the tab that opened. */
+  const fromHistory = useRef(false);
+  useEffect(() => {
+    if (fromHistory.current) body.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+    fromHistory.current = false;
+  }, [tab]);
+
+  function openFromHistory(to: "log" | "packet") {
+    fromHistory.current = true;
+    setTab(to);
+  }
+
+  /** A tab that the user opens shows the newest run. */
+  function openTab(to: string) {
+    setChosen(null);
+    setPacketOf(null);
+    setTab(to);
+  }
 
   function panel() {
     if (detail.isError && !detail.data) {
@@ -96,7 +115,7 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
     }
     if (!detail.data) return <LoadingState label="Loading the task" rows={6} />;
     if (tab === "log") return <RunLog task={task} run={runs.find((r) => r.id === chosen) ?? runs.at(-1)} />;
-    if (tab === "packet") return <PacketView task={task} run={runs.find((r) => r.id === packetOf) ?? lastWork(runs)} />;
+    if (tab === "packet") return <PacketView task={task} runs={runs} chosen={packetOf} />;
     if (tab === "diff") return <Changes task={task} />;
     if (tab === "verifier") return <Verifier task={task} runs={runs} />;
     return (
@@ -104,11 +123,11 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
         runs={runs}
         onShowLog={(id) => {
           setChosen(id);
-          setTab("log");
+          openFromHistory("log");
         }}
         onShowPacket={(id) => {
           setPacketOf(id);
-          setTab("packet");
+          openFromHistory("packet");
         }}
       />
     );
@@ -130,7 +149,7 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
       }
       footer={task.status === "done" || task.status === "skipped" ? undefined : <Decide task={task} branch={detail.data?.branch} />}
     >
-      <div className="flex min-w-0 flex-col gap-4">
+      <div ref={body} className="flex min-w-0 flex-col gap-4">
         {task.status_reason && (
           <p className={needsPerson(task) ? "whitespace-pre-wrap text-human [overflow-wrap:anywhere]" : "whitespace-pre-wrap text-fg2 [overflow-wrap:anywhere]"}>
             {task.status_reason}
@@ -148,7 +167,7 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
         <Tabs
           label={task.key}
           value={tab}
-          onValueChange={setTab}
+          onValueChange={openTab}
           items={Object.entries(tabs).map(([value, label]) => ({ value, label, content: value === tab && panel() }))}
         />
       </div>

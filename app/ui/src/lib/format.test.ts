@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatAge, formatDuration, formatEstimate, formatMillions, formatRelative, formatTokens, formatUsd, formatWhen, percent } from "./format";
+import { formatAge, formatDuration, formatEstimate, formatMillions, formatMoment, formatRelative, formatTokens, formatUsd, formatWhen, percent } from "./format";
 
 describe("format", () => {
   it("tokens", () => {
@@ -46,6 +46,8 @@ describe("format", () => {
     const now = new Date(2026, 11, 22, 15, 0).getTime();
     expect(formatWhen(new Date(2026, 11, 22, 9, 5).getTime(), now)).toBe("09:05");
     expect(formatWhen(new Date(2026, 11, 3, 9, 5).getTime(), now)).toBe("3 Dec");
+    expect(formatMoment(new Date(2026, 11, 22, 9, 5).getTime(), now)).toBe("09:05");
+    expect(formatMoment(new Date(2026, 11, 3, 9, 5).getTime(), now)).toBe("3 Dec, 09:05");
   });
   it("percent", () => {
     expect(percent(50, 200)).toBe(25);

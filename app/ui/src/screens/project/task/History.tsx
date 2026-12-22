@@ -1,7 +1,7 @@
 import type { Run, RunExitStatus } from "@/bindings";
 import { Button } from "@/components/Button";
 import { StatusLabel, type Status } from "@/components/Status";
-import { formatDuration, formatTokens, formatWhen } from "@/lib/format";
+import { formatDuration, formatMoment, formatTokens } from "@/lib/format";
 import { tokensOf } from "./runs";
 import { runWord } from "./runWord";
 
@@ -25,7 +25,7 @@ export function History({ runs, onShowLog, onShowPacket }: { runs: Run[]; onShow
       {runs.toReversed().map((run) => {
         const end = ends[run.exit_status];
         const facts = [
-          formatWhen(run.started_at),
+          formatMoment(run.started_at),
           run.ended_at && formatDuration(run.ended_at - run.started_at),
           run.model,
           `${formatTokens(tokensOf(run))} tokens`,
@@ -38,11 +38,11 @@ export function History({ runs, onShowLog, onShowPacket }: { runs: Run[]; onShow
               {run.error && <span className="text-fg2 [overflow-wrap:anywhere]">{run.error}</span>}
             </div>
             {run.kind === "execute" && (
-              <Button variant="quiet" onClick={() => onShowPacket(run.id)} aria-label={`Show the context packet of ${formatWhen(run.started_at)}`}>
+              <Button variant="quiet" onClick={() => onShowPacket(run.id)} aria-label={`Show the context packet of ${formatMoment(run.started_at)}`}>
                 Show packet
               </Button>
             )}
-            <Button variant="quiet" onClick={() => onShowLog(run.id)} aria-label={`Show the log of ${formatWhen(run.started_at)}`}>
+            <Button variant="quiet" onClick={() => onShowLog(run.id)} aria-label={`Show the log of ${formatMoment(run.started_at)}`}>
               Show log
             </Button>
           </li>

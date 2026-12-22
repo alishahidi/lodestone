@@ -34,6 +34,16 @@ describe("describeActivity", () => {
     expect([run("success"), run("cancelled"), run("max_turns")]).toEqual(["done", "paused", "failed"]);
   });
 
+  it("says in words what a run is for", () => {
+    const text = (kind: string) => describeActivity(ev("run.started", { kind })).text;
+    expect([text("execute"), text("verify"), text("summarize"), text("new_kind")]).toEqual([
+      "started, work",
+      "started, review",
+      "started, file overview",
+      "started",
+    ]);
+  });
+
   it("knows a created project", () => {
     expect(describeActivity(ev("project.changed", { action: "created" })).text).toBe("added to Lodestone");
   });

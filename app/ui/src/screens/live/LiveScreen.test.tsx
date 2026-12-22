@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Task } from "@/bindings";
 import { aRun, aTask } from "@/test/data";
 import { renderWithProviders } from "@/test/render";
+import { useTaskRuns } from "@/stores/tasks";
 import { LiveScreen } from "./LiveScreen";
 
 const mocks = vi.hoisted(() => ({ workNow: vi.fn(), runLog: vi.fn() }));
@@ -21,6 +22,7 @@ const show = () => renderWithProviders(<LiveScreen />, { route: "/w/w1/live", pa
 describe("Live", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    useTaskRuns.setState({ runs: {} });
     const lines = [{ kind: "tool", tool: "Edit", call: "1", nested: false, text: "Rate.java" }];
     mocks.runLog.mockResolvedValue({ lines, next: 1, cut: false, more: false });
   });
@@ -46,6 +48,20 @@ describe("Live", () => {
     show();
     expect(await screen.findByText(/checked as it is, before Claude Code starts/)).toBeInTheDocument();
     expect(await screen.findByRole("alert")).toHaveTextContent("cannot be read");
+  });
+
+  it("shows the file overview while a task is prepared, but not the run of the last try", async () => {
+    useTaskRuns.getState().setProgress("t1", { attempt: 2, step: "preparing", activity: { kind: "thinking" } });
+    now({ ...item(1, "billing-api"), run: aRun("s1", { ...going, kind: "summarize", model: "haiku" }) });
+    const { unmount } = show();
+    const pane = await screen.findByRole("article", { name: "BIL-1 live" });
+    expect(pane).toHaveTextContent("file overview");
+    expect(pane).toHaveTextContent("haiku");
+    expect(await within(pane).findByRole("log")).toBeInTheDocument();
+    unmount();
+    now({ ...item(1, "billing-api"), run: aRun("r1", { exit_status: "failed" }) });
+    show();
+    expect(await screen.findByText(/checked as it is, before Claude Code starts/)).toBeInTheDocument();
   });
 
   it("says so when nothing runs, and when it cannot load", async () => {

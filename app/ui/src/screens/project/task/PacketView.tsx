@@ -1,8 +1,9 @@
 import type { Packet, PartKind, Run, Task } from "@/bindings";
 import { ErrorState, LoadingState } from "@/components/Feedback";
-import { formatTokens, formatWhen } from "@/lib/format";
+import { formatMoment, formatTokens } from "@/lib/format";
 import { isActive } from "@/lib/tasks";
 import { useRunPacket } from "@/queries/hooks";
+import { lastWork } from "./runs";
 
 /** The name of each part, and its colour in the bar. The colour only repeats what the list says. */
 const parts: Record<PartKind, { name: string; colour: string }> = {
@@ -39,7 +40,7 @@ function Parts({ packet }: { packet: Packet }) {
           </li>
         ))}
       </ul>
-      <pre className="code max-h-[50vh] overflow-auto" tabIndex={0} aria-label="The whole text">
+      <pre className="code max-h-[50vh] overflow-auto [overflow-wrap:anywhere]" tabIndex={0} role="region" aria-label="The whole text">
         {packet.prompt}
       </pre>
       <p className="text-xs text-fg3">
@@ -49,26 +50,38 @@ function Parts({ packet }: { packet: Packet }) {
   );
 }
 
-function OfRun({ task, run }: { task: Task; run: Run }) {
+function OfRun({ task, run, note }: { task: Task; run: Run; note: string | null }) {
   const packet = useRunPacket(task.id, run.id);
-  if (packet.isError && !packet.data) {
+  if (packet.isError && packet.data === undefined) {
     return <ErrorState title="Could not read the context packet" error={packet.error} onRetry={() => packet.refetch()} />;
   }
   if (packet.data === undefined) return <LoadingState label="Loading the context packet" rows={6} />;
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <p className="text-xs text-fg3">For the work that started {formatWhen(run.started_at)}</p>
+      {note && <p className="text-fg2">{note}</p>}
+      <p className="text-xs text-fg3">For the work that started {formatMoment(run.started_at)}</p>
       {packet.data ? <Parts packet={packet.data} /> : <p className="text-fg2">What this run was told was not kept.</p>}
     </div>
   );
 }
 
-/** What Claude Code was told for a task: the parts with their sizes, and the text itself. */
-export function PacketView({ task, run }: { task: Task; run: Run | undefined }) {
-  if (run) return <OfRun key={run.id} task={task} run={run} />;
+/** What Claude Code was told for a task: the parts with their sizes, and the text itself. The newest work, or the `chosen` run. */
+export function PacketView({ task, runs, chosen }: { task: Task; runs: Run[]; chosen: string | null }) {
+  const newest = lastWork(runs);
+  const run = runs.find((r) => r.id === chosen) ?? newest;
+  if (run) {
+    const preparing = task.status === "in_progress" && newest?.exit_status !== "running";
+    const note =
+      run !== newest
+        ? "This is an earlier attempt. The tab shows the newest one when you open it again."
+        : preparing
+          ? "The packet of this attempt is put together now. This is the one before it."
+          : null;
+    return <OfRun key={run.id} task={task} run={run} note={note} />;
+  }
   return (
     <p className="text-fg2">
-      {isActive(task) ? "It is put together now, before Claude Code starts." : "It is put together when the work on this task starts."}
+      {isActive(task) ? "It is put together now, before the work starts." : "It is put together when the work on this task starts."}
     </p>
   );
 }
