@@ -4,7 +4,8 @@ import { Button, LinkButton } from "@/components/Button";
 import { Icon } from "@/components/Icon";
 import { Gauge } from "@/components/Meters";
 import { StatusLabel } from "@/components/Status";
-import { useProject, useWorkNow, useWorkspaces } from "@/queries/hooks";
+import { formatTokens } from "@/lib/format";
+import { useBudgetToday, useProject, useWorkNow, useWorkspaces } from "@/queries/hooks";
 
 /** One step of the breadcrumb; the last one has no link. */
 export interface Crumb {
@@ -30,6 +31,7 @@ function useCrumbs(workspaceId: string | null): Crumb[] {
   const home = useMatch("/w/:ws");
   const projects = useMatch("/w/:ws/projects");
   const live = useMatch("/w/:ws/live");
+  const budget = useMatch("/w/:ws/budget");
   const projectMatch = useMatch("/p/:id/:tab?");
   const projectId = projectMatch?.params.id ?? "";
   const project = useProject(projectId, { enabled: Boolean(projectId) });
@@ -43,6 +45,7 @@ function useCrumbs(workspaceId: string | null): Crumb[] {
   if (home) return [ws, { label: "Home" }];
   if (projects) return [ws, { label: "Projects" }];
   if (live) return [ws, { label: "Live" }];
+  if (budget) return [ws, { label: "Budget" }];
   if (page && pages[page]) return workspace ? [ws, { label: pages[page] }] : [{ label: pages[page] }];
   return [ws];
 }
@@ -86,9 +89,36 @@ function RunningCount({ workspaceId }: { workspaceId: string }) {
   );
 }
 
+/** How much of the daily limit is used. It opens the workspace's budget. */
+function DailyBudget({ workspaceId }: { workspaceId: string | null }) {
+  const today = useBudgetToday().data;
+  const limit = today?.limit;
+  const title = limit
+    ? `${formatTokens(limit.used)} of ${formatTokens(limit.limit)} tokens today`
+    : today && `${formatTokens(today.used)} tokens today. No daily budget is set.`;
+  const content = (
+    <>
+      <Gauge value={limit?.percent ?? 0} marks={today?.rules} label="Daily budget used" className="w-18" />
+      {limit ? <span>{limit.percent}%</span> : <span className="hide-sm">{today && "no budget"}</span>}
+    </>
+  );
+  if (!workspaceId) {
+    return (
+      <span className="flex h-8 items-center gap-2 px-3 text-fg2" title={title}>
+        {content}
+      </span>
+    );
+  }
+  return (
+    <LinkButton variant="quiet" to={`/w/${workspaceId}/budget`} title={title}>
+      {content}
+    </LinkButton>
+  );
+}
+
 /**
- * The bar above every screen. Search, today's budget and the notification tray arrive with their
- * phases; until then search and Pause all are disabled and the gauge reads "no budget".
+ * The bar above every screen. Search and the notification tray arrive with their phases; until then search and
+ * Pause all are disabled.
  */
 export function TopBar({ workspaceId }: { workspaceId: string | null }) {
   const crumbs = useCrumbs(workspaceId);
@@ -100,10 +130,7 @@ export function TopBar({ workspaceId }: { workspaceId: string | null }) {
         <span className="hide-sm">Search or run</span>
       </Button>
       {workspaceId && <RunningCount workspaceId={workspaceId} />}
-      <span className="flex h-8 items-center gap-2 px-3 text-fg2" title="No daily budget is set yet">
-        <Gauge value={0} label="Daily budget used" className="w-18" />
-        <span className="hide-sm">no budget</span>
-      </span>
+      <DailyBudget workspaceId={workspaceId} />
       <Button disabled title="Not available yet. Pause a project on its own page.">
         <Icon name="pause" />
         Pause all

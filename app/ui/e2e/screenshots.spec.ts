@@ -78,6 +78,25 @@ for (const { suffix, theme, width, height } of looks) {
     await shot(page, "Project-not-built");
   });
 
+  test(`budget screens${suffix}`, async ({ page }) => {
+    await open(page, "/w/ws0001/budget");
+    await expect(page.getByText("1.24M tokens today, about $9.80")).toBeVisible();
+    await shot(page, "Budget");
+    await page.locator("#main").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    await shot(page, "Budget-limits");
+    await page.getByRole("button", { name: "By project" }).click();
+    await page.getByRole("button", { name: "Show table" }).click();
+    await page.locator("#main").evaluate((el) => el.scrollTo(0, 0));
+    await shot(page, "Budget-table");
+    await page.getByRole("button", { name: "Change the limit: billing-api, monthly" }).click();
+    await shot(page, "Budget-change");
+    await page.keyboard.press("Escape");
+    // Without limits, and without anything used.
+    await page.evaluate(() => (window.location.hash = "/w/ws0002/budget"));
+    await expect(page.getByText("Nothing was used in these days.")).toBeVisible();
+    await shot(page, "Budget-new");
+  });
+
   test(`board screens${suffix}`, async ({ page }) => {
     await open(page, "/p/pr0004/board");
     await expect(page.getByText("BIL-35")).toBeVisible();

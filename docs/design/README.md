@@ -81,7 +81,7 @@ Record any change from the design here, with its reason.
 - The workspace switcher is a menu of workspaces plus "All workspaces", instead of a link to the Workspaces screen.
 - The top bar has no running count until runs exist (phase 6) and no notification tray until phase 16. Search and
   Pause all are disabled, and the search button shows no shortcut until the palette exists. Today's gauge reads
-  "no budget" until budgets exist (phase 8).
+  "no budget" while no daily budget is set.
 - Claude Code missing shows the offline band on every screen except Setup, not only on Home.
 - A dialog stays open while its change is being saved, and gives focus back to the button that opened it. It scrolls
   when the window is too short.
@@ -95,10 +95,10 @@ Screens of phase 4b. A part whose feature is not built says so in one line, or i
 - **Home:**
   - The main button is "Add project" until workspace tasks exist (phase 14).
   - The note counts projects, not tasks.
-  - Budget shows tokens and cost so far instead of gauges (phase 8).
+  - Budget shows what was used without a gauge where no limit is set.
 - **Projects and Home tables:** the Status column is wider, so "awaiting approval" fits at 1024 px. Folder and Stack
   are narrower.
-- **Workspaces:** while projects load, or cannot be read, the row says so instead of "idle". "Tokens" is the total, not this week's: usage per week comes with budgets (phase 8).
+- **Workspaces:** while projects load, or cannot be read, the row says so instead of "idle". "Tokens" is the total, not this week's. Days and months are on the Budget screen.
 - **Project:**
   - No branch in the header (phase 7). "Pause project" is disabled.
   - An edit button (name, stack, task prefix) and a delete button sit in the header until project settings are built
@@ -164,3 +164,18 @@ Screens of phase 5:
 - **Trust:** the design has no question about trust. Ours is a dialog before a project's first task.
 - **Overview:** "Attach" stays disabled: a request is text only so far. While a request is being planned, the line under
   the box says that a new one replaces it.
+
+Screens of phase 8:
+
+- **Gauges:** the marks and the colour follow the user's own thresholds. Orange begins at the warning, red where runs pause.
+  Percentages are rounded down, so 90% means that it is really reached: the design's 58% shows as 57%.
+- **Limits:** a button at the end of each row sets or changes the limit in a dialog, which the design does not show. Every
+  project has a row, also one without a limit, so that a limit can be set. The daily limit says "everywhere" when there
+  are more workspaces, because it is for the whole computer and the chart is for one workspace.
+- **Largest task** is the unfinished one that is closest to its limit.
+- **Cache reads** say how many tokens they count as. The design says that they are not counted, but a tenth of them is
+  (the project's setting decides).
+- **The chart** has three colours. Other models, and projects after the first three, are "other" in grey. It is one stop for
+  the Tab key, and the arrow keys go from day to day. The daily limit is not drawn when it is more than four times the
+  highest day, because the bars would be flat.
+- **Settings** has no "Default daily budget": the daily limit is for the whole computer already, and is on the Budget screen.

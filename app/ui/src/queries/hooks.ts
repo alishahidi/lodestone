@@ -2,7 +2,7 @@ import { useMutation, useMutationState, useQueries, useQuery, useQueryClient, ty
 import { homeDir } from "@tauri-apps/api/path";
 import { useEffect } from "react";
 import { toast } from "sonner";
-import { commands, type Board, type CreateProjectInput, type LogPage, type DocumentKind, type JobSize, type PlanDraft, type Project, type ProjectSettings, type ProjectSummary, type Task, type Theme } from "@/bindings";
+import { commands, type Board, type BudgetRules, type BudgetScope, type CreateProjectInput, type LogPage, type DocumentKind, type JobSize, type PlanDraft, type Project, type ProjectSettings, type ProjectSummary, type Task, type Theme } from "@/bindings";
 import { errorMessage, isAppError } from "@/lib/errors";
 import { editKey, listenForProgress, usePlanning } from "@/stores/planning";
 import { followWork } from "@/stores/tasks";
@@ -215,6 +215,7 @@ function usePlanningStep<V>(
       qc.invalidateQueries({ queryKey: qk.activity(projectId) });
       qc.invalidateQueries({ queryKey: qk.allProjects });
       qc.invalidateQueries({ queryKey: qk.allWorkNow });
+      qc.invalidateQueries({ queryKey: qk.budget });
     },
   });
 }
@@ -511,6 +512,7 @@ function refreshWork(qc: QueryClient, projectId: string) {
   qc.invalidateQueries({ queryKey: qk.allWorkNow });
   qc.invalidateQueries({ queryKey: qk.activity(projectId) });
   qc.invalidateQueries({ queryKey: qk.allProjects });
+  qc.invalidateQueries({ queryKey: qk.budget });
 }
 
 /** Keeps every screen up to date while projects are worked on. Used once, by the whole app. */
@@ -570,6 +572,42 @@ export function useWorkNow(workspaceId: string) {
     queryFn: () => commands.workNow(workspaceId),
     enabled: workspaceId !== "",
     refetchInterval: (query) => ((query.state.data?.running.length ?? 0) > 0 ? 3000 : false),
+  });
+}
+
+/** A session uses tokens all the time, and at midnight a new day begins: budgets are read again and again. */
+const BUDGET_REFRESH = 15_000;
+
+/** What was used today on this computer, against the daily limit. */
+export function useBudgetToday() {
+  return useQuery({ queryKey: qk.budgetToday, queryFn: () => commands.budgetToday(), refetchInterval: BUDGET_REFRESH });
+}
+
+/** What a workspace used, and its limits. */
+export function useWorkspaceBudget(workspaceId: string) {
+  return useQuery({
+    queryKey: qk.budgetWorkspace(workspaceId),
+    queryFn: () => commands.budgetWorkspace(workspaceId),
+    refetchInterval: BUDGET_REFRESH,
+  });
+}
+
+/** Sets a limit, or takes it away without tokens. */
+export function useSetLimit() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { scope: BudgetScope; scopeId: string | null; tokens: number | null }) =>
+      commands.budgetSetLimit(v.scope, v.scopeId, v.tokens),
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk.budget }),
+  });
+}
+
+/** Changes what happens near a limit. */
+export function useSetBudgetRules() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (rules: BudgetRules) => commands.budgetSetRules(rules),
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk.budget }),
   });
 }
 

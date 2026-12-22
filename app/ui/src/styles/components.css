@@ -747,10 +747,10 @@
     background: var(--fg3);
   }
   .gauge::before {
-    left: 70%;
+    left: var(--warn, 70%);
   }
   .gauge::after {
-    left: 90%;
+    left: var(--pause, 90%);
   }
 
   /* tape: the flight-recorder trace of a run. Ticks are tool calls, notches are checkpoints. */

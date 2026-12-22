@@ -22,6 +22,10 @@ export const qk = {
   runPacket: (taskId: string, runId: string) => ["task", taskId, "packet", runId] as const,
   allWorkNow: ["work-now"] as const,
   workNow: (workspaceId: string) => ["work-now", workspaceId] as const,
+  /** Everything that budgets show. */
+  budget: ["budget"] as const,
+  budgetToday: ["budget", "today"] as const,
+  budgetWorkspace: (workspaceId: string) => ["budget", "workspace", workspaceId] as const,
   trust: (projectId: string) => ["trust", projectId] as const,
   work: (projectId: string) => ["work", projectId] as const,
   planVersions: (projectId: string, kind: string) => ["plan-documents", projectId, kind] as const,

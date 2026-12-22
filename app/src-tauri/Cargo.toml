@@ -14,6 +14,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2.8", features = [] }
 
 [dependencies]
+lodestone-budget = { workspace = true, features = ["specta"] }
 lodestone-domain = { workspace = true, features = ["specta"] }
 lodestone-git.workspace = true
 lodestone-orchestrator = { workspace = true, features = ["specta"] }

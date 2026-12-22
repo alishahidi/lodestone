@@ -24,11 +24,15 @@ import type {
   AppSettings,
   ApprovedMilestone,
   Board,
+  BudgetRules,
+  BudgetScope,
   CreateProjectInput,
   DebugRunResult,
   Event,
   HealthReport,
   JobSize,
+  LimitRow,
+  LimitUse,
   LogKind,
   LogPage,
   Packet,
@@ -57,6 +61,9 @@ import type {
   Workspace,
   WrittenDocuments,
   WrittenPlan,
+  TodayUse,
+  UsageChart,
+  WorkspaceBudget,
 } from "@/bindings";
 import { MAX_NAME_LENGTH, MAX_PREFIX_LENGTH } from "@/lib/names";
 import { folderName } from "@/lib/path";
@@ -124,6 +131,9 @@ interface Db {
   stuck: Activity | undefined;
   /** Whether requests leave questions open. */
   unclear: boolean;
+  /** Limits in tokens, by scope and its id. */
+  limits: Map<string, number>;
+  rules: Required<BudgetRules>;
   /** Makes reading projects fail, to show error states. */
   broken: boolean;
 }
@@ -233,6 +243,8 @@ function seed(mode: string | null): Db {
     stuck: stuckAt[mode ?? ""],
     unclear: mode !== "clear",
     broken: mode === "error",
+    limits: new Map(),
+    rules: { warn_pct: 70, pause_pct: 90, stop_pct: 100, step_down: true },
   };
   if (mode === "empty") return db;
 
@@ -261,6 +273,11 @@ function seed(mode: string | null): Db {
     roadmap_at: now() - 2 * HOUR, created_at: now() - 2 * HOUR, updated_at: now() - 2 * HOUR,
   });
   const [billing, web, shared] = rows.map((r) => r.project);
+  // The limits of the design.
+  db.limits.set("daily:", 2_000_000);
+  db.limits.set(`workspace:${acme.id}`, 20_000_000);
+  if (billing) db.limits.set(`project:${billing.id}`, 6_800_000).set(`task:${billing.id}`, 400_000);
+  if (web) db.limits.set(`project:${web.id}`, 6_800_000);
   if (billing) db.earlier.set(billing.id, earlierBoard(billing, mode === "many" ? 20 : 0));
   if (web) db.earlier.set(web.id, oneTaskBoard(web, 23, "Virtualise the invoice table", "verifying"));
   if (shared) db.earlier.set(shared.id, oneTaskBoard(shared, 10, "Publish money helpers as an ES module", "in_progress"));
@@ -1040,6 +1057,89 @@ function editDocument(db: Db, projectId: string, kind: TextKind, content: string
   return readDocument(db, projectId, kind);
 }
 
+/** Thousands of tokens on each of the last 14 days, in the design. */
+const daysBefore = [720, 860, 640, 120, 0, 930, 1020, 880, 1310, 760, 90, 40, 1150, 1240];
+
+function limitUse(db: Db, scope: BudgetScope, scopeId: string | null, used: number): LimitUse | null {
+  const limit = db.limits.get(`${scope}:${scopeId ?? ""}`);
+  if (limit === undefined) return null;
+  const percent = Math.floor((used / limit) * 100);
+  const { warn_pct, pause_pct, stop_pct } = db.rules;
+  const near = percent >= warn_pct ? "warn" : "open";
+  return { scope, used, limit, percent, level: percent >= stop_pct ? "stop" : percent >= pause_pct ? "pause" : near };
+}
+
+function limitRow(db: Db, scope: BudgetScope, scope_id: string | null, name: string | null, used: number): LimitRow {
+  return { scope, scope_id, name, used, limit: limitUse(db, scope, scope_id, used) };
+}
+
+/** Days of tokens, split by share. */
+function chartOf(names: string[], shares: number[], scale: number): UsageChart {
+  if (scale === 0) return { series: [], days: [] };
+  const today = new Date();
+  return {
+    series: names.map((name) => ({ name, rest: name === "other" })),
+    days: daysBefore.map((k, i) => ({
+      at: new Date(today.getFullYear(), today.getMonth(), today.getDate() - (daysBefore.length - 1 - i)).getTime(),
+      tokens: shares.map((share) => Math.round(k * 1000 * share * scale)),
+    })),
+  };
+}
+
+/** What a workspace used today: only the first one works today. */
+const usedToday = (db: Db, workspaceId?: string) => {
+  const first = db.projects[0]?.project.workspace_id;
+  return first && (!workspaceId || first === workspaceId) ? 1_240_000 : 0;
+};
+
+function budgetToday(db: Db): TodayUse {
+  const used = usedToday(db);
+  return { used, limit: limitUse(db, "daily", null, used), rules: db.rules };
+}
+
+function workspaceBudget(db: Db, workspaceId: string): WorkspaceBudget {
+  findWorkspace(db, workspaceId);
+  const projects = db.projects
+    .filter((r) => r.project.workspace_id === workspaceId)
+    .map((r) => ({ project: r.project, used: summary(r).weighted_tokens }))
+    .sort((x, y) => x.project.name.localeCompare(y.project.name));
+  const today = usedToday(db, workspaceId);
+  const scale = today / 1_240_000;
+  const limited = projects.find(({ project }) => db.limits.has(`task:${project.id}`));
+  const month = projects.reduce((sum, p) => sum + p.used, 0);
+  return {
+    today,
+    cost_today: 9.8 * scale,
+    cache_reads: 8_600_000 * scale,
+    cache_counted: 860_000 * scale,
+    limits: [
+      limitRow(db, "daily", null, null, usedToday(db)),
+      limitRow(db, "workspace", workspaceId, null, month),
+      ...projects.map(({ project, used }) => limitRow(db, "project", project.id, project.name, used)),
+      ...(limited ? [limitRow(db, "task", limited.project.id, `${limited.project.key_prefix}-32`, 182_000)] : []),
+    ],
+    by_model: chartOf(["sonnet", "opus", "haiku"], [0.6, 0.25, 0.15], scale),
+    by_project: chartOf(["billing-api", "infra", "web-app", "other"], [0.37, 0.1, 0.41, 0.12], scale),
+    rules: db.rules,
+  };
+}
+
+function setLimit(db: Db, scope: BudgetScope, scopeId: string | null, tokens: number | null): null {
+  const key = `${scope}:${scopeId ?? ""}`;
+  if (tokens === null) db.limits.delete(key);
+  else if (tokens < 1 || tokens > 1e12) throw err("invalid", "A limit must be above zero, and at most a million million tokens.");
+  else db.limits.set(key, tokens);
+  return null;
+}
+
+function setRules(db: Db, rules: Required<BudgetRules>): null {
+  if (rules.warn_pct > rules.pause_pct || rules.pause_pct > rules.stop_pct) {
+    throw err("invalid", "Warn comes first, then pause, then stop.");
+  }
+  db.rules = rules;
+  return null;
+}
+
 function handle(db: Db, cmd: string, a: Args): unknown {
   switch (cmd) {
     case "health_check":
@@ -1054,6 +1154,15 @@ function handle(db: Db, cmd: string, a: Args): unknown {
       db.health = path ? { ...found, claude: { ...found.claude, path }, claude_override: path } : db.foundHealth;
       return null;
     }
+    case "budget_today":
+      return budgetToday(db);
+    case "budget_workspace":
+      return workspaceBudget(db, String(a.workspaceId));
+    case "budget_set_limit":
+      return setLimit(db, a.scope as BudgetScope, a.scopeId as string | null, a.tokens as number | null);
+    case "budget_set_rules":
+      return setRules(db, a.rules as Required<BudgetRules>);
+
     case "settings_get_app":
       return db.settings;
     case "settings_set_theme":

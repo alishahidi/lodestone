@@ -6,6 +6,15 @@ export function formatTokens(n: number): string {
   return String(Math.round(n));
 }
 
+/** What a person types for tokens: "2M", "400k", "1.5 M", "2,000,000". Null when it is not a number of tokens. */
+export function parseTokens(text: string): number | null {
+  const match = /^(\d+(?:\.\d+)?|\d{1,3}(?:,\d{3})+)\s*([km]?)$/i.exec(text.trim());
+  if (!match?.[1]) return null;
+  const unit = { "": 1, k: 1_000, m: 1_000_000 }[(match[2] ?? "").toLowerCase()] ?? 1;
+  const tokens = Math.round(Number(match[1].replaceAll(",", "")) * unit);
+  return tokens > 0 ? tokens : null;
+}
+
 /** Tokens for table columns, always in millions so they line up: "0.88M". Zero stays "0". */
 export function formatMillions(n: number): string {
   return n < 5_000 ? formatTokens(n) : `${(n / 1_000_000).toFixed(2)}M`;

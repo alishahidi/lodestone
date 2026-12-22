@@ -1,0 +1,114 @@
+//! What the Budget screens show, read from a real database.
+
+use chrono::Local;
+use lodestone_budget::{today, workspace_budget};
+use lodestone_domain::{BudgetScope, Project, ProjectSettings, RunKind, TaskStatus, Usage};
+use lodestone_store::{NewProject, NewRun, NewTask, Store, DB_FILE_NAME};
+
+async fn project(store: &Store, workspace_id: &str, name: &str) -> Project {
+    let new = NewProject {
+        workspace_id: workspace_id.into(),
+        name: name.into(),
+        root_path: format!("/tmp/{name}"),
+        stack_hint: String::new(),
+        settings: ProjectSettings::default(),
+    };
+    let made = store.create_project(&new).await;
+    made.expect("the test can be set up")
+}
+
+/// A task that used `tokens`, and as many again from the cache.
+async fn task(store: &Store, project: &Project, title: &str, tokens: i64) -> (String, String) {
+    let new = NewTask {
+        project_id: project.id.clone(),
+        title: title.into(),
+        ..Default::default()
+    };
+    let task = store.create_task(&new).await;
+    let task = task.expect("the test can be set up");
+    let new = NewRun {
+        project_id: project.id.clone(),
+        task_id: Some(task.id.clone()),
+        kind: RunKind::Execute,
+        model: "opus".into(),
+        log_path: None,
+        packet: None,
+    };
+    let run = store.create_run(&new).await;
+    let usage = Usage {
+        output_tokens: tokens,
+        cache_read_tokens: tokens,
+        cost_usd: 0.25,
+        ..Default::default()
+    };
+    let run = run.expect("the test can be set up").id;
+    let set = store.set_run_usage(&run, &usage).await;
+    set.expect("the test can be set up");
+    (task.id, task.key)
+}
+
+#[tokio::test]
+async fn a_workspace_shows_its_own_use_and_the_day_of_the_computer() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(&dir.path().join(DB_FILE_NAME)).await.unwrap();
+    let ours = store.create_workspace("Acme", "").await.unwrap().id;
+    let other = store.create_workspace("Side", "").await.unwrap().id;
+    let api = project(&store, &ours, "billing-api").await;
+    let web = project(&store, &ours, "web-app").await;
+    let elsewhere = project(&store, &other, "garden").await;
+    let (finished, _) = task(&store, &api, "Done", 500).await;
+    let (_, small) = task(&store, &api, "Small", 100).await;
+    task(&store, &web, "Big, without a limit", 1_000).await;
+    task(&store, &elsewhere, "Elsewhere", 4_000).await;
+    for status in [
+        TaskStatus::Ready,
+        TaskStatus::InProgress,
+        TaskStatus::Verifying,
+        TaskStatus::Done,
+    ] {
+        let set = store.set_task_status(&finished, status, None).await;
+        set.unwrap();
+    }
+    for (scope, id, tokens) in [
+        (BudgetScope::Daily, None, 12_000),
+        (BudgetScope::Project, Some(&api.id), 1_000),
+        (BudgetScope::Task, Some(&api.id), 200),
+    ] {
+        let set = store.set_limit(scope, id.map(String::as_str), Some(tokens));
+        set.await.unwrap();
+    }
+
+    // Reads from the cache count for a tenth.
+    let budget = workspace_budget(&store, &ours, &Local::now())
+        .await
+        .unwrap();
+    assert_eq!(budget.today, 1_760);
+    assert_eq!((budget.cache_reads, budget.cache_counted), (1_600, 160));
+    assert!((budget.cost_today - 0.75).abs() < 1e-9);
+    let rows: Vec<_> = budget
+        .limits
+        .iter()
+        .map(|r| {
+            let percent = r.limit.as_ref().map(|l| l.percent);
+            (r.scope, r.name.as_deref(), r.used, percent)
+        })
+        .collect();
+    let expected = [
+        (BudgetScope::Daily, None, 6_160, Some(51)),
+        (BudgetScope::Workspace, None, 1_760, None),
+        (BudgetScope::Project, Some("billing-api"), 660, Some(66)),
+        (BudgetScope::Project, Some("web-app"), 1_100, None),
+        (BudgetScope::Task, Some(small.as_str()), 110, Some(55)),
+    ];
+    assert_eq!(rows, expected);
+    assert_eq!(budget.limits[4].scope_id.as_ref(), Some(&api.id));
+    assert_eq!(budget.by_model.days.len(), 14);
+    assert_eq!(budget.by_model.days[13].tokens, [1_760]);
+    assert_eq!(budget.by_project.days[13].tokens, [660, 1_100]);
+
+    let day = today(&store, &Local::now()).await.unwrap();
+    assert_eq!(day.used, 6_160);
+    assert_eq!(day.limit.map(|l| l.percent), Some(51));
+    let gone = workspace_budget(&store, "gone", &Local::now()).await;
+    assert!(gone.is_err());
+}

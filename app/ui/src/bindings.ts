@@ -120,6 +120,14 @@ export const commands = {
 	taskBoard: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<Board>("task_board", { projectId }, options),
 	/** Puts tasks of one milestone in the order of `task_ids`. The first that is ready starts first. */
 	taskReorder: (projectId: string, taskIds: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("task_reorder", { projectId, taskIds }, options),
+	/** What was used today on this computer, against the daily limit. */
+	budgetToday: (options?: InvokeOptions) => __TAURI_INVOKE<TodayUse>("budget_today", undefined, options),
+	/** What a workspace used, and its limits. */
+	budgetWorkspace: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<WorkspaceBudget>("budget_workspace", { workspaceId }, options),
+	/** Sets a limit in tokens, or takes it away without `tokens`. */
+	budgetSetLimit: (scope: BudgetScope, scopeId: string | null, tokens: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("budget_set_limit", { scope, scopeId, tokens }, options),
+	/** Changes what happens near a limit. */
+	budgetSetRules: (rules: BudgetRules, options?: InvokeOptions) => __TAURI_INVOKE<null>("budget_set_rules", { rules }, options),
 	/** Reads the app settings. */
 	settingsGetApp: (options?: InvokeOptions) => __TAURI_INVOKE<AppSettings>("settings_get_app", undefined, options),
 	/** Saves the UI theme. */
@@ -261,6 +269,29 @@ export type Board = {
 	tasks: Task[],
 };
 
+/**  What happens near a limit, the same for every budget. Percentages of the limit. */
+export type BudgetRules = {
+	/**  From here on the user is warned, and new runs use a cheaper model. */
+	warn_pct?: number,
+	/**  From here on nothing new starts. */
+	pause_pct?: number,
+	/**  Here the runs that go on are stopped. */
+	stop_pct?: number,
+	/**  Whether new runs use a cheaper model after the warning. */
+	step_down?: boolean,
+};
+
+/**  Level a budget applies at. */
+export type BudgetScope = 
+/**  Everything on this computer in one calendar day. */
+"daily" | 
+/**  All projects in a workspace, in one calendar month. */
+"workspace" | 
+/**  One project, in one calendar month. */
+"project" | 
+/**  Each task of a project, however long it takes. */
+"task";
+
 /**  One check and what came of it. */
 export type Check = {
 	/**  What was checked. */
@@ -319,6 +350,14 @@ export type CriterionReview = {
 	met: boolean,
 	/**  One short sentence: where it is met, or what is missing. */
 	reason: string,
+};
+
+/**  What was used on one day. */
+export type DayUse = {
+	/**  When it began, on the user's clock. */
+	at: number,
+	/**  Tokens of each part, in the order of the parts. */
+	tokens: number[],
 };
 
 /**  Result of the debug hello run. */
@@ -390,6 +429,45 @@ export type JobSize =
 "medium" | 
 /**  Full planning pipeline; approval required. */
 "large";
+
+/**  How close to a limit the use is. Later ones are stricter. */
+export type Level = 
+/**  Nothing changes. */
+"open" | 
+/**  The user is warned, and new runs use a cheaper model. */
+"warn" | 
+/**  Nothing new starts. */
+"pause" | 
+/**  What runs is stopped. */
+"stop";
+
+/**  One place that can have a limit, with what it used. */
+export type LimitRow = {
+	/**  What the limit is for. */
+	scope: BudgetScope,
+	/**  The workspace, or the project, also for a task. The day has none. */
+	scope_id?: string | null,
+	/**  The name of the project, or the key of the task. */
+	name?: string | null,
+	/**  Tokens used. */
+	used: number,
+	/**  The limit, if one is set. */
+	limit?: LimitUse | null,
+};
+
+/**  A limit, and how much of it is used. */
+export type LimitUse = {
+	/**  What the limit is for. */
+	scope: BudgetScope,
+	/**  Tokens used. */
+	used: number,
+	/**  The limit in tokens. */
+	limit: number,
+	/**  How much of it is used, in whole percent, rounded down. It can be more than 100. */
+	percent: number,
+	/**  What that means. */
+	level: Level,
+};
 
 /**  What a line of the log is. */
 export type LogKind = 
@@ -897,6 +975,14 @@ message: string } |
 /**  The outcome. */
 outcome: RunOutcome };
 
+/**  One part of every day. */
+export type Series = {
+	/**  The model, the project, or "other". */
+	name: string,
+	/**  Everything that has no part of its own. It is the last one. */
+	rest: boolean,
+};
+
 /**  How big a request is, and why. */
 export type SizeAnswer = {
 	/**  The size that fits the request. */
@@ -1116,6 +1202,16 @@ export type Theme =
 /**  Follow the OS. */
 "system";
 
+/**  What was used today on this computer, against the daily limit. */
+export type TodayUse = {
+	/**  Tokens used. */
+	used: number,
+	/**  The daily limit, if one is set. */
+	limit?: LimitUse | null,
+	/**  What happens near it. */
+	rules: BudgetRules,
+};
+
 /**  Status of one external tool. */
 export type ToolHealth = {
 	/**  Found on this machine. */
@@ -1150,6 +1246,14 @@ export type Usage = {
 	cache_write_tokens: number,
 	/**  Cost in USD, when the stream reports it. */
 	cost_usd: number | null,
+};
+
+/**  Tokens of some days, split into a few parts. */
+export type UsageChart = {
+	/**  What each part of a day is. */
+	series: Series[],
+	/**  The days, oldest first. */
+	days: DayUse[],
 };
 
 export type Value = null | boolean | number | string | Value[] | { [key in string]: Value };
@@ -1212,6 +1316,26 @@ export type Workspace = {
 	created_at: number,
 	/**  Last update time. */
 	updated_at: number,
+};
+
+/**  What a workspace used, and its limits. */
+export type WorkspaceBudget = {
+	/**  Tokens the workspace used today. */
+	today: number,
+	/**  What they cost, as Claude Code reports it. */
+	cost_today: number | null,
+	/**  Tokens it read from the cache today. */
+	cache_reads: number,
+	/**  How many of today's tokens stand for them. */
+	cache_counted: number,
+	/**  The day, the workspace, each project, and the unfinished task that is closest to its limit. */
+	limits: LimitRow[],
+	/**  The last days by model. */
+	by_model: UsageChart,
+	/**  The last days by project. */
+	by_project: UsageChart,
+	/**  What happens near a limit. */
+	rules: BudgetRules,
 };
 
 /**  The written plan, as its files are now. */

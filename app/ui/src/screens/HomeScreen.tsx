@@ -1,16 +1,17 @@
 import { useState, type CSSProperties } from "react";
 import { Link, useParams } from "react-router";
-import type { ProjectSummary, WorkNow } from "@/bindings";
+import type { BudgetRules, BudgetScope, LimitRow, ProjectSummary, WorkNow } from "@/bindings";
 import { Button, LinkButton } from "@/components/Button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/Feedback";
 import { Icon } from "@/components/Icon";
-import { ProgressBar } from "@/components/Meters";
+import { Gauge, ProgressBar } from "@/components/Meters";
 import { PageHeader } from "@/components/PageHeader";
 import { Section, SectionEmpty } from "@/components/Section";
 import { Segmented, type Segment } from "@/components/Segmented";
 import { StatusLabel } from "@/components/Status";
-import { formatTokens, formatUsd, percent, plural } from "@/lib/format";
-import { useProjects, useWorkNow, useWorkspace } from "@/queries/hooks";
+import { percent, plural } from "@/lib/format";
+import { useProjects, useWorkNow, useWorkspace, useWorkspaceBudget } from "@/queries/hooks";
+import { LimitNumbers } from "./budget/Limits";
 import { NeedsYou, RecentCommits, RunningRow } from "./live/WorkRows";
 import { AddProjectDialog } from "./projects/AddProjectDialog";
 import { ProjectsTable } from "./projects/ProjectsTable";
@@ -33,23 +34,50 @@ export function homeSummary(projects: ProjectSummary[], work: WorkNow | undefine
   return waiting ? `${first}, ${waiting} awaiting approval` : first;
 }
 
-/** What the workspace has used so far. Limits and gauges join it with budgets. */
-function Usage({ projects }: { projects: ProjectSummary[] }) {
-  const tokens = projects.reduce((n, s) => n + s.weighted_tokens, 0);
-  const cost = projects.reduce((n, s) => n + (s.usage.cost_usd ?? 0), 0);
+/** One limit of the workspace, or what was used where none is set. */
+function BudgetLine({ label, row, rules }: { label: string; row: LimitRow; rules: BudgetRules }) {
   return (
-    <Section title="Budget">
-      <dl>
-        <div className="li">
-          <dt>Tokens so far</dt>
-          <dd className="ml-auto">{formatTokens(tokens)}</dd>
-        </div>
-        <div className="li">
-          <dt>Cost so far</dt>
-          <dd className="ml-auto">{formatUsd(cost)}</dd>
-        </div>
-      </dl>
-      <p className="pt-3 text-xs text-fg3">No budget is set.</p>
+    <div className="flex flex-col gap-3 pt-3 pb-4">
+      <div className="flex min-w-0 items-center gap-2">
+        <span className="truncate">{label}</span>
+        <LimitNumbers row={row} className="ml-auto shrink-0" />
+      </div>
+      {row.limit && <Gauge value={row.limit.percent} marks={rules} label={`${label}, budget used`} />}
+    </div>
+  );
+}
+
+/** What was used today and this month, against the limits. */
+function Usage({ workspaceId }: { workspaceId: string }) {
+  const budget = useWorkspaceBudget(workspaceId);
+  const month = new Date().toLocaleDateString("en", { month: "long" });
+  const row = (scope: BudgetScope) => budget.data?.limits.find((l) => l.scope === scope);
+  const [today, workspace] = [row("daily"), row("workspace")];
+  const rules = budget.data?.rules;
+  return (
+    <Section
+      title="Budget"
+      action={
+        <LinkButton variant="quiet" to={`/w/${workspaceId}/budget`}>
+          Details
+        </LinkButton>
+      }
+    >
+      {budget.isError && !budget.data && (
+        <ErrorState title="Could not load the budget" error={budget.error} onRetry={() => budget.refetch()} />
+      )}
+      {budget.isPending && <LoadingState label="Loading the budget" rows={2} />}
+      {rules && today && workspace && (
+        <>
+          <BudgetLine label="Today" row={today} rules={rules} />
+          <BudgetLine label={`Workspace, ${month}`} row={workspace} rules={rules} />
+          <p className="text-xs text-fg3">
+            {today.limit || workspace.limit
+              ? `Marks show warn at ${rules.warn_pct}% and pause at ${rules.pause_pct}%.`
+              : "No budget is set."}
+          </p>
+        </>
+      )}
     </Section>
   );
 }
@@ -110,7 +138,7 @@ function HomeContent({ workspaceId, projects }: { workspaceId: string; projects:
       </Section>
       <div className="cols grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)]">
         <NeedsYou work={work.data} />
-        <Usage projects={projects} />
+        <Usage workspaceId={workspaceId} />
         <RecentCommits items={work.data?.commits} />
       </div>
       <Section

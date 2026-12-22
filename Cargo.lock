@@ -1932,6 +1932,7 @@ name = "lodestone-app"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "lodestone-budget",
  "lodestone-domain",
  "lodestone-git",
  "lodestone-orchestrator",

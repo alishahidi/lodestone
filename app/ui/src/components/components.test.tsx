@@ -33,16 +33,16 @@ describe("Status", () => {
 
 describe("Meters", () => {
   it("tones the gauge at 70, 90 and 100 %", () => {
-    expect([0, 69, 70, 89, 90, 99, 100, 130].map(gaugeTone)).toEqual([
+    expect([0, 69, 70, 89, 90, 100, 130].map((v) => gaugeTone(v))).toEqual([
       "acc",
       "acc",
-      "human",
-      "human",
       "blocked",
       "blocked",
+      "failed",
       "failed",
       "failed",
     ]);
+    expect([49, 50, 60].map((v) => gaugeTone(v, { warn_pct: 50, pause_pct: 60 }))).toEqual(["acc", "blocked", "failed"]);
   });
 
   it("reports values and clamps the drawn width", () => {

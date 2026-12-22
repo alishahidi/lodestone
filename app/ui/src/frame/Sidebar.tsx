@@ -11,7 +11,7 @@ import { useHealth, useProjects, useWorkNow, useWorkspaces } from "@/queries/hoo
 
 /**
  * The workspace's sections. Only the ones that are built are listed; each later phase adds its own
- * (Budget in 8, Library in 11, Inbox in 12, Links in 13, Reports in 16).
+ * (Library in 11, Inbox in 12, Links in 13, Reports in 16).
  */
 const sections: {
   label: string;
@@ -22,6 +22,7 @@ const sections: {
   { label: "Home", icon: "home", path: (ws) => `/w/${ws}` },
   { label: "Projects", icon: "folder", path: (ws) => `/w/${ws}/projects`, count: "projects" },
   { label: "Live", icon: "activity", path: (ws) => `/w/${ws}/live`, count: "running" },
+  { label: "Budget", icon: "gauge", path: (ws) => `/w/${ws}/budget` },
 ];
 
 function NavItem({ to, end, title, children }: { to: string; end?: boolean; title?: string; children: ReactNode }) {

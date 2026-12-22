@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readLastWorkspace, writeLastWorkspace } from "@/lib/lastWorkspace";
-import { aProject, aSummary, aWorkspace, healthy } from "@/test/data";
+import { aBudget, aProject, aSummary, aWorkspace, healthy } from "@/test/data";
 import { AppFrame } from "./AppFrame";
 import { healthLine } from "./Sidebar";
 
@@ -14,9 +14,11 @@ const mocks = vi.hoisted(() => ({
   projectGet: vi.fn(),
   healthCheck: vi.fn(),
   workNow: vi.fn(),
+  budgetToday: vi.fn(),
 }));
 vi.mock("@/bindings", () => ({ commands: mocks }));
 
+const { rules } = aBudget();
 const billing = aProject("p1", "w1", "billing-api", "running");
 const mobile = aProject("p2", "w1", "mobile", "planning");
 
@@ -47,6 +49,7 @@ describe("AppFrame", () => {
     mocks.projectList.mockResolvedValue([aSummary(billing), aSummary(mobile)]);
     mocks.projectGet.mockResolvedValue(billing);
     mocks.healthCheck.mockResolvedValue(healthy);
+    mocks.budgetToday.mockResolvedValue({ used: 1_240_000, limit: null, rules });
     mocks.workNow.mockResolvedValue({ running: [{}, {}], plans: [], needs_you: [], commits: [] });
   });
 
@@ -117,6 +120,19 @@ describe("AppFrame", () => {
     expect(reopened).toHaveClass("mini");
     await userEvent.click(within(reopened).getByRole("button", { name: "Lodestone, expand sidebar" }));
     expect(reopened).not.toHaveClass("mini");
+  });
+
+  it("shows how much of the daily budget is used, and opens the budget", async () => {
+    const { unmount } = renderAt("/w/w1");
+    expect(await screen.findByText("no budget")).toBeInTheDocument();
+    unmount();
+    const limit = { scope: "daily", used: 1_240_000, limit: 1_500_000, percent: 82, level: "warn" };
+    mocks.budgetToday.mockResolvedValue({ used: 1_240_000, limit, rules });
+    renderAt("/w/w1");
+    const link = await screen.findByRole("link", { name: /82%/ });
+    expect(link).toHaveAttribute("href", "/w/w1/budget");
+    expect(link).toHaveAttribute("title", "1.24M of 1.50M tokens today");
+    expect(screen.getByRole("meter", { name: "Daily budget used" })).toHaveAttribute("aria-valuenow", "82");
   });
 
   it("keeps unbuilt controls disabled", async () => {

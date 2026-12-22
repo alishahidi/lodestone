@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 import { cn } from "@/lib/cn";
 
-type WithBar = CSSProperties & { "--b"?: string };
+type WithBar = CSSProperties & { "--b"?: string; "--warn"?: string; "--pause"?: string };
 
 /** A thin bar for progress, 0–100. */
 export function ProgressBar({ value, label, className }: { value: number; label: string; className?: string }) {
@@ -20,17 +20,33 @@ export function ProgressBar({ value, label, className }: { value: number; label:
   );
 }
 
-/** Colour token for a budget percentage: warn at 70 %, pause at 90 %, stop at 100 %. */
-export function gaugeTone(value: number): "acc" | "human" | "blocked" | "failed" {
-  if (value >= 100) return "failed";
-  if (value >= 90) return "blocked";
-  if (value >= 70) return "human";
-  return "acc";
+/** Where the marks of a gauge are, in percent. */
+export interface GaugeMarks {
+  warn_pct?: number;
+  pause_pct?: number;
 }
 
-/** A budget ruler, 0–100 (may go over). The marks at 70 % and 90 % are the warn and pause lines. */
-export function Gauge({ value, label, className }: { value: number; label: string; className?: string }) {
-  const style: WithBar = { "--b": `var(--${gaugeTone(value)})` };
+/** Colour token for a budget percentage: one from the warning on, another from where runs pause. */
+export function gaugeTone(value: number, { warn_pct = 70, pause_pct = 90 }: GaugeMarks = {}): "acc" | "blocked" | "failed" {
+  if (value >= pause_pct) return "failed";
+  return value >= warn_pct ? "blocked" : "acc";
+}
+
+interface GaugeProps {
+  value: number;
+  label: string;
+  marks?: GaugeMarks;
+  className?: string;
+}
+
+/** A budget ruler, 0–100 (may go over). Its marks are where the user is warned and where runs pause. */
+export function Gauge({ value, label, marks = {}, className }: GaugeProps) {
+  const { warn_pct = 70, pause_pct = 90 } = marks;
+  const style: WithBar = {
+    "--b": `var(--${gaugeTone(value, marks)})`,
+    "--warn": `${warn_pct}%`,
+    "--pause": `${pause_pct}%`,
+  };
   return (
     <span
       role="meter"

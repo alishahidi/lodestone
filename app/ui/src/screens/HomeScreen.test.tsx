@@ -2,11 +2,11 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Task } from "@/bindings";
-import { aProject, aRun, aSummary, aTask, aWorkspace } from "@/test/data";
+import { aBudget, aProject, aRun, aSummary, aTask, aWorkspace } from "@/test/data";
 import { renderWithProviders } from "@/test/render";
 import { HomeScreen, homeSummary } from "./HomeScreen";
 
-const mocks = vi.hoisted(() => ({ workspaceGet: vi.fn(), projectList: vi.fn(), projectCreate: vi.fn(), workNow: vi.fn() }));
+const mocks = vi.hoisted(() => ({ workspaceGet: vi.fn(), projectList: vi.fn(), projectCreate: vi.fn(), workNow: vi.fn(), budgetWorkspace: vi.fn() }));
 vi.mock("@/bindings", () => ({ commands: mocks, events: {} }));
 
 const billing = aSummary(aProject("p1", "w1", "billing-api", "running"), {
@@ -22,6 +22,7 @@ describe("HomeScreen", () => {
     vi.resetAllMocks();
     mocks.workspaceGet.mockResolvedValue(aWorkspace("w1", "Acme Platform"));
     mocks.projectList.mockResolvedValue([billing, web]);
+    mocks.budgetWorkspace.mockResolvedValue(aBudget());
     mocks.workNow.mockResolvedValue({ running: [], plans: [], needs_you: [], commits: [] });
   });
 
@@ -54,16 +55,32 @@ describe("HomeScreen", () => {
     expect(screen.queryByText(/will be listed here/)).toBeNull();
   });
 
-  it("lists projects as a table or as tiles, and adds up usage", async () => {
+  it("lists projects as a table or as tiles", async () => {
     show();
     const table = await screen.findByRole("table", { name: "Projects" });
     expect(within(table).getByRole("link", { name: "billing-api" })).toHaveAttribute("href", "/p/p1");
     expect(within(table).getByText("31/48")).toBeInTheDocument();
-    expect(screen.getByText("5.00M")).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Tiles" }));
     expect(screen.queryByRole("table")).toBeNull();
     expect(screen.getByRole("progressbar", { name: "billing-api, tasks done" })).toHaveAttribute("aria-valuenow", "65");
+  });
+
+  it("shows today and this month against their limits", async () => {
+    const { unmount } = show();
+    const budget = await screen.findByRole("region", { name: "Budget" });
+    expect(await within(budget).findByText(/150k/)).toHaveTextContent("150k, no limit");
+    expect(within(budget).getByText("No budget is set.")).toBeInTheDocument();
+    expect(within(budget).getByRole("link", { name: "Details" })).toHaveAttribute("href", "/w/w1/budget");
+    unmount();
+
+    const base = aBudget();
+    const limit = { scope: "daily" as const, used: 150_000, limit: 200_000, percent: 75, level: "warn" as const };
+    const limits = base.limits.map((l) => (l.scope === "daily" ? { ...l, limit } : l));
+    mocks.budgetWorkspace.mockResolvedValue({ ...base, limits });
+    show();
+    expect(await screen.findByRole("meter", { name: "Today, budget used" })).toHaveAttribute("aria-valuenow", "75");
+    expect(screen.getByText("Marks show warn at 70% and pause at 90%.")).toBeInTheDocument();
   });
 
   it("offers to add the first project, and sends what was typed", async () => {

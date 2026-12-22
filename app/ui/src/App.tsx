@@ -6,6 +6,7 @@ import { readLastWorkspace } from "@/lib/lastWorkspace";
 import { followTheme } from "@/lib/theme";
 import { useAppSettings, useFollowWork, useHealth, useWorkspaces } from "@/queries/hooks";
 import { AppSettingsScreen } from "@/screens/AppSettingsScreen";
+import { BudgetScreen } from "@/screens/budget/BudgetScreen";
 import { DebugScreen } from "@/screens/DebugScreen";
 import { HomeScreen } from "@/screens/HomeScreen";
 import { LiveScreen } from "@/screens/live/LiveScreen";
@@ -55,6 +56,7 @@ export function App() {
         <Route path="w/:ws" element={<HomeScreen />} />
         <Route path="w/:ws/projects" element={<ProjectsScreen />} />
         <Route path="w/:ws/live" element={<LiveScreen />} />
+        <Route path="w/:ws/budget" element={<BudgetScreen />} />
         <Route path="p/:id/:tab?" element={<ProjectScreen />} />
         <Route path="workspaces" element={<WorkspacesScreen />} />
         <Route path="setup" element={<SetupRoute />} />

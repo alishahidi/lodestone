@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatAge, formatDuration, formatEstimate, formatMillions, formatMoment, formatRelative, formatTokens, formatUsd, formatWhen, percent } from "./format";
+import { parseTokens, formatAge, formatDuration, formatEstimate, formatMillions, formatMoment, formatRelative, formatTokens, formatUsd, formatWhen, percent } from "./format";
 
 describe("format", () => {
   it("tokens", () => {
@@ -52,5 +52,18 @@ describe("format", () => {
   it("percent", () => {
     expect(percent(50, 200)).toBe(25);
     expect(percent(5, 0)).toBe(0);
+  });
+});
+
+describe("parseTokens", () => {
+  it("reads what people type", () => {
+    const typed = ["2M", " 400k ", "1.5 m", "2,000,000", "950", "0.5k"];
+    expect(typed.map(parseTokens)).toEqual([2_000_000, 400_000, 1_500_000, 2_000_000, 950, 500]);
+  });
+
+  it("refuses what could mean something else", () => {
+    // "1,5M" is one and a half million in some countries, never fifteen.
+    const typed = ["", "0", "-2M", "1,5M", "2 000 000", "2MM", "lots", "1e6", "0.0001k"];
+    expect(typed.map(parseTokens)).toEqual(typed.map(() => null));
   });
 });
