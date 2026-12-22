@@ -4,13 +4,16 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use lodestone_context::packet::{packet, Piece};
+use lodestone_context::secrets::is_secret;
+use lodestone_domain::packet::Packet;
 use lodestone_domain::scope::Scope;
 use lodestone_domain::verify::{Check, CheckKind, CheckStatus, Report};
 use lodestone_domain::{
-    readiness, DocumentKind, PermissionMode, Project, Run, RunExitStatus, RunKind, Task, TaskStatus,
+    readiness, PermissionMode, Project, Run, RunExitStatus, RunKind, Task, TaskStatus,
 };
 use lodestone_git::{GitError, Merged, PlanBranch, Vcs, Worktree};
-use lodestone_planner::documents::{DocumentError, Documents};
+use lodestone_planner::documents::DocumentError;
 use lodestone_planner::recorded::run_recorded;
 use lodestone_planner::run::{numbered, task_text, Planner, PlanningError, PlanningEvent};
 use lodestone_planner::templates::{LoadedTemplate, Template, TemplateError};
@@ -20,12 +23,10 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
 use crate::commands::{environment, COMMAND_LIMIT};
-use crate::context::Mapper;
+use crate::context::{dependencies, documents, Mapper};
 use crate::stop::Stop;
 use crate::verify::{verify, Before, Work};
 
-/// Most characters of a document that a task is given.
-const MAX_DOCUMENT: usize = 12_000;
 /// Most characters of a summary that are kept.
 const MAX_SUMMARY: usize = 1_000;
 /// Most ignored files that a check names.
@@ -122,7 +123,9 @@ struct Job<'a> {
     before: Before,
     /// What git ignores in the folder, from before the first attempt.
     ignored: Vec<String>,
+    /// What the first attempt is told, and what that is made of.
     prompt: String,
+    pieces: Vec<Piece>,
     retry: LoadedTemplate,
     stop: &'a Stop,
 }
@@ -294,16 +297,28 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         let mut pass_on = |event| on_event(TaskEvent::Run(event));
         let map = mapper.map(project, &task, &tree, &mut pass_on).await?;
 
-        let background = self.background(project, &task, &all).await?;
+        let (rules, architecture) = documents(self.store(), project).await?;
+        let done = dependencies(&task, &all);
+        let (text, criteria) = (task_text(&task), numbered(&task.acceptance_criteria));
+        let scope = listed(&task.scope_paths);
+        // Not even the name of a file with secrets: it would be read first.
+        let mut files = task.context_files.clone();
+        files.retain(|f| !is_secret(f));
+        let files = listed(&files);
         let prompt = first.fill(&[
-            ("task", task_text(&task).as_str()),
-            ("criteria", &numbered(&task.acceptance_criteria)),
-            ("scope", &listed(&task.scope_paths)),
-            ("files", &listed(&task.context_files)),
+            ("rules", rules.text.as_str()),
+            ("architecture", &architecture.text),
+            ("task", &text),
+            ("criteria", &criteria),
+            ("scope", &scope),
+            ("files", &files),
+            ("dependencies", &done.text),
             ("map", &map.text),
-            ("background", &background),
             ("checks", &before.for_prompt()),
         ]);
+        let whole = [text, criteria, scope, files].join("\n");
+        let own = Piece::task(whole, task.feedback.is_some());
+        let pieces = vec![rules, architecture, own, done, map];
         let job = Job {
             project,
             task,
@@ -311,35 +326,11 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             before,
             ignored,
             prompt,
+            pieces,
             retry,
             stop,
         };
         Ok((job, tree))
-    }
-
-    /// The rules, the architecture, and what the tasks it depends on did.
-    async fn background(
-        &self,
-        project: &Project,
-        task: &Task,
-        all: &[Task],
-    ) -> Result<String, TaskError> {
-        let documents = Documents::new(self.store(), project);
-        let mut parts = Vec::new();
-        for kind in [DocumentKind::Rules, DocumentKind::Architecture] {
-            let text = documents.open(kind).await?.and_then(|d| d.content);
-            parts.extend(text.map(|t| start_of(&t, MAX_DOCUMENT)));
-        }
-        for needed in all.iter().filter(|t| task.depends_on.contains(&t.id)) {
-            if let Some(summary) = &needed.summary {
-                parts.push(format!("Done before, {}:\n{summary}", needed.title));
-            }
-        }
-        Ok(if parts.is_empty() {
-            "Nothing yet.".to_owned()
-        } else {
-            parts.join("\n\n")
-        })
     }
 
     async fn attempts(
@@ -351,11 +342,9 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         let id = job.task.id.clone();
         let root = Path::new(&job.project.root_path);
         let max = i64::from(job.project.settings.max_attempts);
-        let mut prompt = job.prompt.clone();
+        let mut told = packet(job.prompt.clone(), &job.pieces);
         loop {
-            let attempt = self
-                .attempt(&job, &mut tree, prompt, &mut *on_event)
-                .await?;
+            let attempt = self.attempt(&job, &mut tree, told, &mut *on_event).await?;
             let used = self.store().increment_task_attempts(&id).await?;
             if !matches!(attempt, Attempt::Done { .. }) {
                 self.store().set_task_result(&id, None, None).await?;
@@ -392,11 +381,13 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             }
             self.set(&id, TaskStatus::Ready, Some(&reason)).await?;
             job.task = self.set(&id, TaskStatus::InProgress, Some(&reason)).await?;
-            prompt = job.retry.fill(&[
+            let problems = Piece::problems(&problems, used);
+            let prompt = job.retry.fill(&[
                 ("prompt", &job.prompt),
                 ("base", &tree.base),
-                ("problems", &problems),
+                ("problems", &problems.text),
             ]);
+            told = packet(prompt, &[job.pieces.as_slice(), &[problems]].concat());
         }
     }
 
@@ -405,13 +396,13 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         &self,
         job: &Job<'_>,
         tree: &mut Worktree,
-        prompt: String,
+        told: Packet,
         on_event: &mut (impl FnMut(TaskEvent) + Send),
     ) -> Result<Attempt, TaskError> {
         job.stop.check()?;
         let number = job.task.attempts + 1;
         on_event(TaskEvent::Step(TaskStep::Working, number));
-        let worked = self.work(job, tree, prompt, &mut *on_event).await;
+        let worked = self.work(job, tree, told, &mut *on_event).await;
         let (run, summary) = match worked {
             Ok(done) => done,
             // The session itself went wrong, and a new one may do better.
@@ -434,10 +425,10 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         &self,
         job: &Job<'_>,
         tree: &Worktree,
-        prompt: String,
+        told: Packet,
         on_event: &mut (impl FnMut(TaskEvent) + Send),
     ) -> Result<(Run, String), PlanningError> {
-        let mut spec = work_spec(job.project, &job.task, &tree.path, prompt);
+        let mut spec = work_spec(job.project, &job.task, &tree.path, told.prompt.clone());
         spec.env = job.before.env.clone();
         spec.log_path = Some(self.planner.new_log_path());
         let new_run = NewRun {
@@ -446,6 +437,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             kind: RunKind::Execute,
             model: spec.model.clone().unwrap_or_default(),
             log_path: spec.log_path.as_ref().map(|p| p.display().to_string()),
+            packet: Some(told),
         };
         let mut pass_on = |event| {
             job.stop.follow(&event);

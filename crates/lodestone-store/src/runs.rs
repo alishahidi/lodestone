@@ -1,5 +1,6 @@
 //! Run repository and usage aggregation.
 
+use lodestone_domain::packet::Packet;
 use lodestone_domain::verify::Report;
 use lodestone_domain::{Run, RunExitStatus, RunKind, Usage};
 use serde_json::json;
@@ -21,6 +22,8 @@ pub struct NewRun {
     pub model: String,
     /// Raw stream log path.
     pub log_path: Option<String>,
+    /// What the session is told, when that is worth keeping.
+    pub packet: Option<Packet>,
 }
 
 struct RunRow {
@@ -122,6 +125,17 @@ impl Store {
         )
         .execute(&mut *tx)
         .await?;
+        if let Some(packet) = &input.packet {
+            let parts = to_json("run_packets.parts", &packet.parts)?;
+            sqlx::query!(
+                "INSERT INTO run_packets (run_id, prompt, parts) VALUES (?, ?, ?)",
+                id,
+                packet.prompt,
+                parts
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
         insert_event(
             &mut tx,
             &NewEvent::new(
@@ -150,6 +164,23 @@ impl Store {
         .await?
         .ok_or_else(|| StoreError::not_found("run", id))?;
         row.try_into()
+    }
+
+    /// What the session of a run was told. `None` for a run whose packet was not kept.
+    pub async fn run_packet(&self, run_id: &str) -> StoreResult<Option<Packet>> {
+        let row = sqlx::query!(
+            "SELECT prompt, parts FROM run_packets WHERE run_id = ?",
+            run_id
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+        row.map(|r| {
+            Ok(Packet {
+                parts: from_json("run_packets.parts", &r.parts)?,
+                prompt: r.prompt,
+            })
+        })
+        .transpose()
     }
 
     /// Runs of a project, newest first.
@@ -371,6 +402,7 @@ mod tests {
     use super::*;
     use crate::projects::tests::seed_project;
     use crate::test_util::temp_store;
+    use lodestone_domain::packet::{PacketPart, PartKind};
     use lodestone_domain::verify::{Check, CheckKind, CheckStatus};
 
     #[tokio::test]
@@ -384,6 +416,7 @@ mod tests {
                 kind: RunKind::Route,
                 model: "haiku".into(),
                 log_path: None,
+                packet: None,
             })
             .await
             .unwrap();
@@ -440,6 +473,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_run_can_keep_what_its_session_was_told() {
+        let (store, _dir) = temp_store().await;
+        let p = seed_project(&store).await;
+        let packet = Packet {
+            prompt: "Add a rate".into(),
+            parts: vec![PacketPart {
+                kind: PartKind::Task,
+                tokens: 3,
+                note: "from the plan".into(),
+            }],
+        };
+        let mut input = NewRun {
+            project_id: p.id.clone(),
+            task_id: None,
+            kind: RunKind::Execute,
+            model: "sonnet".into(),
+            log_path: None,
+            packet: Some(packet.clone()),
+        };
+        let with = store.create_run(&input).await.unwrap();
+        input.packet = None;
+        let without = store.create_run(&input).await.unwrap();
+        assert_eq!(store.run_packet(&with.id).await.unwrap(), Some(packet));
+        assert_eq!(store.run_packet(&without.id).await.unwrap(), None);
+        // It goes with its run.
+        store.delete_project(&p.id).await.unwrap();
+        assert_eq!(store.run_packet(&with.id).await.unwrap(), None);
+    }
+
+    #[tokio::test]
     async fn crash_recovery_marks_running_runs() {
         let (store, _dir) = temp_store().await;
         let p = seed_project(&store).await;
@@ -449,6 +512,7 @@ mod tests {
             kind: RunKind::Execute,
             model: "sonnet".into(),
             log_path: None,
+            packet: None,
         };
         let a = store.create_run(&input).await.unwrap();
         let b = store.create_run(&input).await.unwrap();

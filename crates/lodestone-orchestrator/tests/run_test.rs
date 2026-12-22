@@ -317,7 +317,7 @@ async fn a_task_waits_for_what_it_needs_and_gets_its_summary() {
     assert_eq!(done.status, TaskStatus::Done);
     assert!(runner.specs()[0]
         .prompt
-        .contains("Done before, Add a rate:\nAdded the rate."));
+        .contains(", Add a rate:\nAdded the rate."));
     assert_eq!(commits(&setup), 3);
 }
 

@@ -405,3 +405,15 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
   stays: another run costs more than it is worth.
 - A project's work never waits for these lines: when nobody can answer, the map goes without them.
 - Tokens are estimated: one for four characters. The exact number needs the network.
+
+## D41. The context packet (phase 7-3)
+- **A fixed order:** rules (up to 1,500 tokens), architecture (up to 800), the task, what the tasks it depends on did (up
+  to 1,500 together), the map (up to 2,000), and after a refused attempt what was wrong (up to 4,000). What is the same for
+  every task of a project comes first, so Claude Code can take it from its cache.
+- **What is too long is cut after a whole line,** and the prompt says so. From long problems the middle goes: programs
+  say at the end what went wrong. The task itself is never cut.
+- **The packet is kept with its run, word for word** (`run_packets`), before the session starts. So what the user reads
+  later is what was sent, not a new guess. The size of each part is an estimate; together they are the whole prompt.
+- `task.md` has a placeholder for each part instead of `background`. A project's own version that still says `background`
+  is refused with the reason.
+- **A file that may hold secrets is not named either** when the plan tells the session to read it first.

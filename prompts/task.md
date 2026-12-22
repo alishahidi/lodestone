@@ -1,4 +1,18 @@
-Do this task in the current folder. It is one step of a larger plan, and you see only this step.
+Do the task below in the current folder. It is one step of a larger plan, and you see only this step.
+
+The rules of the project:
+
+<rules>
+{{rules}}
+</rules>
+
+Its architecture:
+
+<architecture>
+{{architecture}}
+</architecture>
+
+The task:
 
 <task>
 {{task}}
@@ -16,17 +30,17 @@ Read these first, when there are any:
 
 {{files}}
 
-The project's files, the closest to this task first, with what the closest ones declare:
+What the tasks before this one did:
+
+<done>
+{{dependencies}}
+</done>
+
+The files of the project, the closest to this task first, with what those declare. Use it to open the right files at once:
 
 <map>
 {{map}}
 </map>
-
-What the project has decided, and what the tasks before this one did:
-
-<background>
-{{background}}
-</background>
 
 - Make the smallest change that finishes the task, in the style of the code around it. Add or change the tests that show
   each criterion.

@@ -295,6 +295,7 @@ impl<R: AgentRunner> Planner<R> {
             kind: job.kind,
             model: spec.model.clone().unwrap_or_default(),
             log_path: spec.log_path.as_ref().map(|p| p.display().to_string()),
+            packet: None,
         };
         let recorded = run_recorded(&self.runner, &self.store, &new_run, spec, on_event);
         let (run, outcome) = recorded.await?;

@@ -45,6 +45,7 @@ async fn in_the_middle(setup: &Setup) -> (Task, Worktree) {
         kind: RunKind::Execute,
         model: String::new(),
         log_path: None,
+        packet: None,
     };
     store
         .create_run(&run)

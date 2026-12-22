@@ -3,6 +3,7 @@
 use std::path::Path;
 use std::time::Duration;
 
+use lodestone_domain::packet::Packet;
 use lodestone_domain::{Milestone, Project, Run, Task, TaskStatus};
 use lodestone_git::Git;
 use lodestone_orchestrator::decide::patch_of;
@@ -238,6 +239,12 @@ pub async fn run_log(
     page.map_err(|e| {
         AppError::new("log", "The log of this run cannot be read.").with_details(e.to_string())
     })
+}
+
+/// What the session of a run was told. `None` when it was not kept, as for a review.
+#[tauri::command]
+pub async fn run_packet(state: State<'_, AppState>, run_id: String) -> AppResult<Option<Packet>> {
+    Ok(state.store.run_packet(&run_id).await?)
 }
 
 /// A task with what one needs to know about it outside its project.

@@ -112,6 +112,8 @@ export const commands = {
 	 * the log. A run without a log has an empty one.
 	 */
 	runLog: (runId: string, from: number | null, options?: InvokeOptions) => __TAURI_INVOKE<LogPage>("run_log", { runId, from }, options),
+	/** What the session of a run was told. `None` when it was not kept, as for a review. */
+	runPacket: (runId: string, options?: InvokeOptions) => __TAURI_INVOKE<Packet | null>("run_packet", { runId }, options),
 	/** What runs, waits for the user and was finished in the projects of a workspace. */
 	workNow: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<WorkNow>("work_now", { workspaceId }, options),
 	/** The project's board as it is now. */
@@ -470,6 +472,41 @@ export type MilestoneStatus =
 "in_progress" | 
 /**  Every task finished. */
 "done";
+
+/**  What a session was told. */
+export type Packet = {
+	/**  The whole prompt. */
+	prompt: string,
+	/**  What it is made of. Together the parts have the size of the prompt. */
+	parts: PacketPart[],
+};
+
+/**  One part of a packet, for people. */
+export type PacketPart = {
+	/**  What it is. */
+	kind: PartKind,
+	/**  About how many tokens it has. */
+	tokens: number,
+	/**  Where it comes from, in a few words. Empty when there is nothing to add. */
+	note: string,
+};
+
+/**  What a part of a packet is. The parts come in this order. */
+export type PartKind = 
+/**  The project's rules. */
+"rules" | 
+/**  The project's architecture. */
+"architecture" | 
+/**  The task, its criteria and its paths. */
+"task" | 
+/**  What the tasks it depends on did. */
+"dependencies" | 
+/**  The project's files, and what is in the closest ones. */
+"map" | 
+/**  What was wrong with the attempt before. */
+"problems" | 
+/**  Everything else: how to work, and the commands that check it. */
+"instructions";
 
 /**  Claude Code permission mode for a run. */
 export type PermissionMode = 

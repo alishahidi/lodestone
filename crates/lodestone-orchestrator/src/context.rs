@@ -5,13 +5,16 @@ use std::path::Path;
 
 use lodestone_context::map::{draw, rank, Closeness, Entry, Map, Ranked};
 use lodestone_context::outline::outline;
+use lodestone_context::packet::Piece;
 use lodestone_context::purpose::{one_line, own_purpose};
 use lodestone_domain::purposes::{FilePurpose, PurposesAnswer};
 use lodestone_domain::scope::Scope;
-use lodestone_domain::{Project, Task};
+use lodestone_domain::{DocumentKind, Project, Task};
 use lodestone_git::{CommittedFile, GitError, Vcs, Worktree};
+use lodestone_planner::documents::{DocumentError, Documents};
 use lodestone_planner::run::{Planner, PlanningEvent};
 use lodestone_runner::AgentRunner;
+use lodestone_store::Store;
 use tokio::sync::Mutex;
 
 use crate::run::TaskError;
@@ -132,6 +135,30 @@ fn look_at(file: Ranked, id: String, text: &str) -> LookedAt {
     }
 }
 
+/// The rules and the architecture of a project.
+pub(crate) async fn documents(
+    store: &Store,
+    project: &Project,
+) -> Result<(Piece, Piece), DocumentError> {
+    let documents = Documents::new(store, project);
+    let rules = documents.open(DocumentKind::Rules).await?;
+    let rules = rules.and_then(|d| d.content);
+    let architecture = documents.open(DocumentKind::Architecture).await?;
+    let architecture = architecture.and_then(|d| d.content);
+    let rules = Piece::rules(rules.as_deref());
+    Ok((rules, Piece::architecture(architecture.as_deref())))
+}
+
+/// What the tasks that this one depends on did.
+pub(crate) fn dependencies(task: &Task, all: &[Task]) -> Piece {
+    let needed = all.iter().filter(|t| task.depends_on.contains(&t.id));
+    let done = needed.filter_map(|t| {
+        let summary = t.summary.as_deref()?;
+        Some((t.key.as_str(), t.title.as_str(), summary))
+    });
+    Piece::dependencies(&done.collect::<Vec<_>>())
+}
+
 /// Draws the maps of tasks. Clones share the lock.
 pub(crate) struct Mapper<'a, R, V> {
     pub planner: &'a Planner<R>,
@@ -142,7 +169,7 @@ pub(crate) struct Mapper<'a, R, V> {
 }
 
 impl<R: AgentRunner, V: Vcs> Mapper<'_, R, V> {
-    /// The map for a task that starts in `tree`. When many files do not say themselves what they are
+    /// The map for a task that starts in `tree`, as a part of its packet. When many files do not say themselves what they are
     /// for, a cheap model is asked, once for each content. Without its answer the map has less.
     pub async fn map(
         &self,
@@ -150,7 +177,7 @@ impl<R: AgentRunner, V: Vcs> Mapper<'_, R, V> {
         task: &Task,
         tree: &Worktree,
         on_event: &mut (impl FnMut(PlanningEvent) + Send),
-    ) -> Result<Map, TaskError> {
+    ) -> Result<Piece, TaskError> {
         let root = Path::new(&project.root_path);
         // It was read when the task started. Without a scope the map only has another order.
         let scope = Scope::new(&task.scope_paths)
@@ -184,7 +211,7 @@ impl<R: AgentRunner, V: Vcs> Mapper<'_, R, V> {
                 Err(e) => tracing::warn!(error = %e, "nobody could say what the files are for"),
             }
         }
-        Ok(files.map(MAX_MAP))
+        Ok(Piece::map(&files.map(MAX_MAP), files.all))
     }
 }
 

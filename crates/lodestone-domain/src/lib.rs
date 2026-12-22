@@ -7,6 +7,7 @@
 pub mod entities;
 pub mod enums;
 pub mod keys;
+pub mod packet;
 pub mod plan;
 pub mod purposes;
 pub mod readiness;

@@ -1,0 +1,230 @@
+//! Puts the context packet of a task together, each part in at most its size.
+
+use lodestone_domain::packet::{Packet, PacketPart, PartKind};
+use lodestone_domain::tokens::estimate_tokens;
+
+use crate::map::Map;
+
+/// Most tokens of the project's rules.
+pub const MAX_RULES: usize = 1_500;
+/// Most tokens of the project's architecture.
+pub const MAX_ARCHITECTURE: usize = 800;
+/// Most tokens of what the tasks before did.
+const MAX_DEPENDENCIES: usize = 1_500;
+/// Most tokens of what was wrong with an attempt.
+const MAX_PROBLEMS: usize = 4_000;
+
+/// What a prompt says in the place of a part that is empty.
+const NOTHING: &str = "None.";
+/// The last line of a text that was cut.
+const CUT: &str = "[Shortened: the rest was left out.]";
+
+/// The text of one part, ready for the prompt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Piece {
+    kind: PartKind,
+    /// What the prompt says.
+    pub text: String,
+    note: String,
+}
+
+impl Piece {
+    fn new(kind: PartKind, text: String, note: impl Into<String>) -> Self {
+        let text = text.trim();
+        Self {
+            kind,
+            text: if text.is_empty() { NOTHING } else { text }.to_owned(),
+            note: note.into(),
+        }
+    }
+
+    fn document(kind: PartKind, name: &str, text: Option<&str>, limit: usize) -> Self {
+        let whole = text.unwrap_or_default().trim();
+        let shown = start_of(whole, limit);
+        let note = if shown == whole {
+            name.to_owned()
+        } else {
+            let all = estimate_tokens(whole);
+            format!("{name}, only its beginning: it has about {all} tokens")
+        };
+        Self::new(kind, shown, note)
+    }
+
+    /// The project's rules.
+    pub fn rules(text: Option<&str>) -> Self {
+        Self::document(PartKind::Rules, "RULES.md", text, MAX_RULES)
+    }
+
+    /// The project's architecture.
+    pub fn architecture(text: Option<&str>) -> Self {
+        let kind = PartKind::Architecture;
+        Self::document(kind, "ARCHITECTURE.md", text, MAX_ARCHITECTURE)
+    }
+
+    /// The task as its texts in the prompt, joined. Never shortened: it is what must be done.
+    pub fn task(text: String, has_feedback: bool) -> Self {
+        let note = if has_feedback {
+            "from the approved plan, and what you said about it"
+        } else {
+            "from the approved plan"
+        };
+        Self::new(PartKind::Task, text, note)
+    }
+
+    /// What earlier tasks did: for each its key, title and summary.
+    pub fn dependencies(done: &[(&str, &str, &str)]) -> Self {
+        let each = MAX_DEPENDENCIES / done.len().max(1);
+        let one = |(key, title, summary): &(&str, &str, &str)| {
+            start_of(&format!("{key}, {title}:\n{summary}"), each)
+        };
+        let texts: Vec<_> = done.iter().map(one).collect();
+        let keys: Vec<_> = done.iter().map(|(key, ..)| *key).collect();
+        let kind = PartKind::Dependencies;
+        Self::new(kind, texts.join("\n\n"), keys.join(", "))
+    }
+
+    /// The map of a project with `all` files.
+    pub fn map(map: &Map, all: usize) -> Self {
+        let note = format!("{} of {all} files, the closest first", map.files);
+        Self::new(PartKind::Map, map.text.clone(), note)
+    }
+
+    /// What was wrong with the attempt before this one.
+    pub fn problems(text: &str, attempt: i64) -> Self {
+        let note = format!("what was found in attempt {attempt}");
+        Self::new(PartKind::Problems, without_middle(text, MAX_PROBLEMS), note)
+    }
+}
+
+/// The packet of a finished prompt that holds these pieces.
+pub fn packet(prompt: String, pieces: &[Piece]) -> Packet {
+    let shown = pieces.iter().filter(|p| p.text != NOTHING);
+    let part = |p: &Piece| PacketPart {
+        kind: p.kind,
+        tokens: estimate_tokens(&p.text),
+        note: p.note.clone(),
+    };
+    let mut parts: Vec<PacketPart> = shown.map(part).collect();
+    parts.sort_by_key(|p| p.kind);
+    let known: usize = parts.iter().map(|p| p.tokens).sum();
+    parts.push(PacketPart {
+        kind: PartKind::Instructions,
+        tokens: estimate_tokens(&prompt).saturating_sub(known),
+        note: "how to work, and the commands that check it".into(),
+    });
+    Packet { prompt, parts }
+}
+
+/// The whole lines at the start of a text that fit into `limit` tokens, and a note when that is not
+/// all of it.
+fn start_of(text: &str, limit: usize) -> String {
+    if estimate_tokens(text) <= limit {
+        return text.to_owned();
+    }
+    let room = characters(limit);
+    format!("{}\n{CUT}", whole_lines(text, room).trim_end())
+}
+
+/// A text without lines from its middle, when it is too long: programs say at the beginning what
+/// they do and at the end what went wrong.
+fn without_middle(text: &str, limit: usize) -> String {
+    if estimate_tokens(text) <= limit {
+        return text.to_owned();
+    }
+    let room = characters(limit);
+    let start = whole_lines(text, room / 3);
+    let skip = text.chars().count().saturating_sub(room - room / 3);
+    let end: String = text.chars().skip(skip).collect();
+    // From the next whole line on, when there is one.
+    let end = end.split_once('\n').map_or(end.as_str(), |(_, rest)| rest);
+    format!("{}\n[...]\n{end}", start.trim_end())
+}
+
+/// The characters that fit into `limit` tokens next to a note that something is missing.
+fn characters(limit: usize) -> usize {
+    (limit * 4).saturating_sub(CUT.len() + 4)
+}
+
+/// The start of a text with at most `most` characters. It ends with a whole line, unless the first
+/// line is too long already.
+fn whole_lines(text: &str, most: usize) -> &str {
+    let end = text
+        .char_indices()
+        .nth(most)
+        .map_or(text.len(), |(at, _)| at);
+    let start = &text[..end];
+    if end == text.len() {
+        return start;
+    }
+    start.rfind('\n').map_or(start, |at| &start[..at])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tokens(piece: &Piece) -> usize {
+        estimate_tokens(&piece.text)
+    }
+
+    #[test]
+    fn a_long_document_is_cut_after_a_whole_line() {
+        let rule = "- Money is a number of cents, never a float. é\n";
+        let long = rule.repeat(400);
+        for (piece, limit) in [
+            (Piece::rules(Some(&long)), MAX_RULES),
+            (Piece::architecture(Some(&long)), MAX_ARCHITECTURE),
+        ] {
+            assert!(tokens(&piece) <= limit && tokens(&piece) > limit - 40);
+            let (text, last) = piece.text.rsplit_once('\n').unwrap();
+            assert_eq!(last, CUT);
+            assert!(text.lines().all(|line| line == rule.trim_end()));
+            assert!(piece.note.contains("only its beginning"), "{}", piece.note);
+        }
+        // Exactly at the limit nothing is cut.
+        let fits = "a".repeat(MAX_RULES * 4);
+        assert_eq!(Piece::rules(Some(&fits)).text, fits);
+        let one_line = Piece::rules(Some(&"a".repeat(MAX_RULES * 4 + 1)));
+        assert!(tokens(&one_line) <= MAX_RULES && tokens(&one_line) > MAX_RULES - 40);
+    }
+
+    #[test]
+    fn many_dependencies_share_their_room() {
+        let summary = "Changed a line.\n".repeat(60);
+        let done: Vec<_> = (0..12)
+            .map(|_| ("BIL-1", "Add a rate", summary.as_str()))
+            .collect();
+        let piece = Piece::dependencies(&done);
+        assert!(tokens(&piece) <= MAX_DEPENDENCIES + 12);
+        assert_eq!(piece.text.matches("BIL-1, Add a rate:").count(), 12);
+    }
+
+    #[test]
+    fn problems_keep_their_beginning_and_their_end() {
+        let lines: Vec<_> = (0..3_000)
+            .map(|n| format!("line {n} of the tests"))
+            .collect();
+        let piece = Piece::problems(&lines.join("\n"), 1);
+        assert!(tokens(&piece) <= MAX_PROBLEMS);
+        assert!(piece.text.starts_with("line 0 of the tests\n"));
+        assert!(piece.text.ends_with("\nline 2999 of the tests"));
+        assert!(piece.text.contains("\n[...]\nline "));
+        assert_eq!(Piece::problems("short", 1).text, "short");
+    }
+
+    #[test]
+    fn the_parts_have_the_size_of_the_prompt() {
+        let task = Piece::task("Add a rate".into(), false);
+        let rules = Piece::rules(Some("Cents only."));
+        let none = Piece::architecture(None);
+        assert_eq!(none.text, NOTHING);
+        let prompt = format!("Do it.\n{}\n{}\n{}", rules.text, none.text, task.text);
+        let packet = packet(prompt.clone(), &[task, none, rules]);
+        let kinds: Vec<_> = packet.parts.iter().map(|p| p.kind).collect();
+        use PartKind::{Instructions, Rules, Task};
+        assert_eq!(kinds, [Rules, Task, Instructions]);
+        let sum: usize = packet.parts.iter().map(|p| p.tokens).sum();
+        assert_eq!(sum, estimate_tokens(&prompt));
+        assert_eq!(packet.prompt, prompt);
+    }
+}

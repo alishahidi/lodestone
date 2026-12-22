@@ -4,11 +4,14 @@
 mod common;
 
 use common::{ends_with, git, review, works, write, Setup, LIMIT};
+use lodestone_domain::packet::{Packet, PartKind};
+use lodestone_domain::tokens::estimate_tokens;
 use lodestone_domain::{RunExitStatus, RunKind, Task, TaskStatus};
 use lodestone_git::Git;
 use lodestone_orchestrator::run::{TaskError, TaskLoop};
 use lodestone_orchestrator::stop::Stop;
 use lodestone_runner::fake::{FakeRunner, FakeScript};
+use lodestone_store::NewTask;
 use serde_json::json;
 
 /// A trusted project with six files that do not say what they are for, and one that does.
@@ -165,4 +168,85 @@ async fn stop_also_ends_the_question_about_the_files() {
     assert!(cancelled, "{done:?}");
     assert_eq!((task.status, task.attempts), (TaskStatus::Ready, 0));
     assert_eq!(runner.specs().len(), 1);
+}
+
+/// What each session that worked on the task was told, the first one first.
+async fn packets(setup: &Setup, task: &Task) -> Vec<Packet> {
+    let mut packets = Vec::new();
+    let runs = setup.store.list_task_runs(&task.id).await;
+    let runs = runs.expect("the runs are there");
+    for run in runs.iter().rev().filter(|r| r.kind == RunKind::Execute) {
+        let packet = setup.store.run_packet(&run.id).await;
+        packets.extend(packet.expect("it can be read"));
+    }
+    packets
+}
+
+fn kinds(packet: &Packet) -> Vec<PartKind> {
+    packet.parts.iter().map(|p| p.kind).collect()
+}
+
+#[tokio::test]
+async fn a_packet_has_its_parts_in_order_and_is_exactly_what_is_sent() {
+    use PartKind::{Architecture, Dependencies, Instructions, Map, Problems, Rules, Task};
+    let setup = Setup::new().await;
+    let id = setup.project.id.clone();
+    setup.store.trust_project(&id).await.unwrap();
+    let rules = format!("# Rules\n{}", "- Money is in cents.\n".repeat(600));
+    write(setup.root(), ".lodestone/docs/RULES.md", &rules);
+    write(
+        setup.root(),
+        ".lodestone/docs/ARCHITECTURE.md",
+        "# Parts\nOne file.\n",
+    );
+    let good = || review(true, "Yes.");
+    let runner = FakeRunner::new([change("one\n"), good()]);
+    let (first, done) = run(&setup, &runner, &Stop::default()).await;
+    done.unwrap();
+
+    let new = NewTask {
+        project_id: id,
+        title: "Name the rate".into(),
+        scope_paths: vec!["invoice.txt".into()],
+        context_files: vec!["check.sh".into(), ".env".into()],
+        acceptance_criteria: vec!["It has a name".into()],
+        depends_on: vec![first.id.clone()],
+        ..Default::default()
+    };
+    let second = setup.store.create_task(&new).await.unwrap();
+    let break_it = works(|folder| {
+        write(folder, "invoice.txt", "two\n");
+        write(folder, "broken", "");
+    });
+    let mend = works(|folder| std::fs::remove_file(folder.join("broken")).unwrap());
+    let runner = FakeRunner::new([break_it, mend, good()]);
+    let all = TaskLoop::new(setup.planner(&runner), Git).with_limit(LIMIT);
+    all.run(&second.id, &Stop::default(), |_| {}).await.unwrap();
+
+    let told = packets(&setup, &second).await;
+    assert_eq!(told.len(), 2);
+    for (packet, spec) in told.iter().zip(runner.specs()) {
+        assert_eq!(packet.prompt, spec.prompt);
+        let sum: usize = packet.parts.iter().map(|p| p.tokens).sum();
+        assert_eq!(sum, estimate_tokens(&packet.prompt));
+        // Each part stands behind the one before.
+        let places = [
+            "# Rules",
+            "# Parts",
+            "Name the rate",
+            "Add a rate:\nAdded the rate.",
+            "<map>\n- check.sh\n",
+        ];
+        let places = places.map(|text| packet.prompt.find(text).unwrap());
+        assert!(places.is_sorted(), "{places:?}");
+        assert!(!packet.prompt.contains(".env"));
+        let rules = &packet.parts[0];
+        assert!(rules.tokens <= 1_500 && rules.note.contains("only its beginning"));
+        assert_eq!(packet.parts[3].note, first.key);
+    }
+    let before = [Rules, Architecture, Task, Dependencies, Map];
+    assert_eq!(kinds(&told[0]), [&before[..], &[Instructions]].concat());
+    let after = [&before[..], &[Problems, Instructions]].concat();
+    assert_eq!(kinds(&told[1]), after);
+    assert!(told[1].prompt.contains("broken is there"));
 }

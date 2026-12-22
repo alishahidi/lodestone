@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO run_packets (run_id, prompt, parts) VALUES (?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "edbcb73599c8a9cd081ba4a0e0fd7e0b9f377da573ece25218143a46173c5f52"
+}
