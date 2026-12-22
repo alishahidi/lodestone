@@ -1242,3 +1242,120 @@ async fn real_claude_does_two_tasks_at_once() {
     println!("Worktrees: {}", git(folder, &["worktree", "list"]));
     assert!(together > 0, "they ran at the same time");
 }
+
+/// Spends tokens: `cargo test -p lodestone-app --test commands_test -- --ignored --nocapture gets_a_packet`.
+/// Two tasks in a project with more files, and what each session was told. With
+/// `LODESTONE_REAL_SEEN=folder`, what the drawer gets from the backend is kept there.
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "runs the real Claude Code"]
+async fn real_claude_gets_a_packet() {
+    let t = TestApp::new().await;
+    let (p, first) = a_task(&t).await;
+    let folder = Path::new(&p.root_path);
+    std::fs::create_dir_all(folder.join("billing")).unwrap();
+    std::fs::create_dir_all(folder.join(".lodestone/docs")).unwrap();
+    for (file, text) in [
+        (".env", "PAYMENT_KEY=sk-never-on-the-map\n"),
+        ("billing/__init__.py", ""),
+        ("billing/tax.py", "RATES = {'NL': 21, 'DE': 19}\n\n\ndef tax(cents, country):\n    return round(cents * RATES[country] / 100)\n"),
+        ("billing/pdf.py", "def render(invoice, currency='EUR'):\n    return f\"Total: {invoice['cents'] / 100:.2f} {currency}\"\n"),
+        ("billing/mail.py", "import smtplib\n\n\ndef send(to, text, host='localhost'):\n    with smtplib.SMTP(host) as smtp:\n        smtp.sendmail('billing@acme.example', to, text)\n"),
+        ("billing/report.py", "def revenue(invoices):\n    return sum(i['cents'] for i in invoices)\n\n\ndef open_invoices(invoices):\n    return [i for i in invoices if not i['paid']]\n"),
+        ("billing/reminder.py", "from datetime import date, timedelta\n\n\ndef due(invoice, today=None):\n    today = today or date.today()\n    return invoice['date'] + timedelta(days=30) < today\n"),
+        ("billing/store.py", "\"\"\"Keeps invoices in SQLite.\"\"\"\nimport sqlite3\n\n\nclass Store:\n    def __init__(self, path):\n        self.db = sqlite3.connect(path)\n"),
+        (".lodestone/docs/RULES.md", "# Rules\n\n- Money is a whole number of cents, never a float.\n- Only the standard library.\n- Tests use unittest, next to the code, as `test_<name>.py`.\n"),
+        (".lodestone/docs/ARCHITECTURE.md", "# Architecture\n\n`invoice.py` adds up lines. The package `billing` has what happens to an invoice after that.\n"),
+    ] {
+        std::fs::write(folder.join(file), text).unwrap();
+    }
+    git(folder, &["add", "--force", ".env", "billing"]);
+    git(folder, &["commit", "--quiet", "-m", "The package billing"]);
+    let new = lodestone_store::NewTask {
+        project_id: p.id.clone(),
+        title: "Show the tax on the PDF".into(),
+        description:
+            "`render` in `billing/pdf.py` takes an optional `country`. With one, a second line \
+                      shows the tax of the total, from `billing/tax.py`."
+                .into(),
+        size: Some(lodestone_domain::TaskSize::Xs),
+        scope_paths: vec!["billing/pdf.py".into(), "test_pdf.py".into()],
+        context_files: vec!["billing/pdf.py".into(), ".env".into()],
+        acceptance_criteria: vec![
+            "Without a country the text is the same as before.".into(),
+            "With the country NL and a total of 10000 cents, the second line is `Tax: 21.00 EUR`."
+                .into(),
+            "Tests cover both.".into(),
+        ],
+        depends_on: vec![first.id.clone()],
+        ..Default::default()
+    };
+    let store = &t.state().store;
+    let second = store.create_task(&new).await.unwrap();
+    task::project_trust(t.state(), p.id.clone()).await.unwrap();
+    let began = std::time::Instant::now();
+    task::start_work(&t.state(), &p.id, |_| {}).await.unwrap();
+    assert!(t.state().work.wait(&p.id, Duration::from_secs(900)).await);
+    println!("Both tasks took {} s", began.elapsed().as_secs());
+    for id in [&first.id, &second.id] {
+        let detail = task::task_detail(t.state(), id.clone()).await.unwrap();
+        println!(
+            "\n===== {} {} {:?}",
+            detail.task.key, detail.task.status, detail.task.status_reason
+        );
+        let mut packets = std::collections::BTreeMap::new();
+        for run in &detail.runs {
+            let (u, took) = (
+                &run.usage,
+                run.ended_at.unwrap_or_default() - run.started_at,
+            );
+            println!(
+                "- {} {} with {}: {} ms, in {} out {} cache read {} write {}, ${:.3}",
+                run.kind,
+                run.exit_status,
+                run.model,
+                took,
+                u.input_tokens,
+                u.output_tokens,
+                u.cache_read_tokens,
+                u.cache_write_tokens,
+                u.cost_usd
+            );
+            let packet = task::run_packet(t.state(), run.id.clone()).await.unwrap();
+            if let Some(packet) = packet {
+                for part in &packet.parts {
+                    println!(
+                        "  {:?}: about {} tokens, {}",
+                        part.kind, part.tokens, part.note
+                    );
+                }
+                println!("-----\n{}\n-----", packet.prompt);
+                assert!(
+                    !packet.prompt.contains("never-on-the-map") && !packet.prompt.contains(".env")
+                );
+                packets.insert(run.id.clone(), packet);
+            }
+            let log = std::fs::read_to_string(run.log_path.as_ref().unwrap()).unwrap();
+            println!("  tools: {}", log.matches("\"type\":\"tool_use\"").count());
+            assert!(!log.contains("never-on-the-map"), "nobody read the secret");
+        }
+        if let Ok(seen) = std::env::var("LODESTONE_REAL_SEEN") {
+            let all = store.list_tasks(&p.id).await.unwrap();
+            let seen_now = serde_json::json!({ "detail": detail, "packets": packets, "all": all });
+            let file = Path::new(&seen).join(format!("{}.json", detail.task.key));
+            std::fs::write(file, seen_now.to_string()).unwrap();
+        }
+        assert_eq!(detail.task.status, TaskStatus::Done);
+    }
+    println!(
+        "{}",
+        git(
+            folder,
+            &["log", "--stat", "--format=%h %s", "lodestone/tasks"]
+        )
+    );
+    println!(
+        "Status: {:?}",
+        git(folder, &["status", "--short", "--branch"])
+    );
+}
