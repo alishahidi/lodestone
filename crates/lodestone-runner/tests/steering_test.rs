@@ -226,6 +226,26 @@ async fn the_log_shows_what_the_user_said_and_not_the_prompt() {
     assert!(you.next().is_none());
 }
 
+#[tokio::test]
+async fn the_log_of_a_paused_session_does_not_end_with_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("run.jsonl");
+    let mut spec = steerable();
+    spec.log_path = Some(path.clone());
+    let handle = FakeRunner::new([two_steps()]).start(spec).unwrap();
+    let steering = handle.steering.clone().unwrap();
+    let (_, outcome) = story(handle, |event| {
+        if starts(event, "a") {
+            steering.pause();
+        }
+    })
+    .await;
+    assert_eq!(outcome.exit_status, RunExitStatus::Paused);
+    let page = read_log(&path, None).await.unwrap();
+    let kinds: Vec<_> = page.lines.iter().map(|l| l.kind).collect();
+    assert_eq!(kinds, [LogKind::Tool, LogKind::Output]);
+}
+
 /// A program that reads its messages as Claude Code does, one line each.
 #[cfg(unix)]
 #[tokio::test]

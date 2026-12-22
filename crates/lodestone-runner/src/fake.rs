@@ -194,7 +194,8 @@ impl FakeSession {
             if self.is_interrupted_within(script.delay).await {
                 let usage = json!({"input_tokens": 3, "output_tokens": 2});
                 let result = json!({"type": "result", "subtype": "error_during_execution",
-                    "is_error": true, "usage": usage, "total_cost_usd": 0.004});
+                    "is_error": true, "usage": usage, "total_cost_usd": 0.004,
+                    "errors": ["[ede_diagnostic] result_type=user"]});
                 self.write(&result.to_string()).await?;
                 // The messages that still wait start a new round.
                 return self.last_rounds(script.delay).await;

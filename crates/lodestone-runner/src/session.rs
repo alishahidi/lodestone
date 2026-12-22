@@ -478,6 +478,10 @@ async fn handle_line(
                 st.result = Some(r.clone());
                 if let Some(talk) = &mut st.talk {
                     talk.round_ends();
+                    if r.is_error && talk.is_interrupted() {
+                        // To Claude Code a pause is an error. To the user who asked for it, it is none.
+                        handled.log = Some(String::new());
+                    }
                 }
                 let _ = tx
                     .send(RunnerEvent::Usage {

@@ -1214,6 +1214,170 @@ async fn real_claude_is_told_that_it_left_its_task() {
     assert_eq!(ended.status, TaskStatus::Done);
 }
 
+/// A session that is told something, paused, told something more, resumed, and a second one that is
+/// cancelled. Spends tokens:
+/// `cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude_is_steered`.
+/// With `LODESTONE_REAL_SEEN=folder`, what the Live view gets at each moment is kept there.
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "runs the real Claude Code"]
+async fn real_claude_is_steered() {
+    let t = TestApp::new().await;
+    let (p, made) = a_task(&t).await;
+    let store = &t.state().store;
+    task::project_trust(t.state(), p.id.clone()).await.unwrap();
+    let latest = async |id: &str| {
+        let detail = task::task_detail(t.state(), id.into()).await.unwrap();
+        (detail.task.clone(), detail)
+    };
+    // What the session of a task wrote, once `is_so` holds for it.
+    let until = async |id: &str, what: &str, is_so: &dyn Fn(&task::TaskDetail, &str) -> bool| {
+        for _ in 0..1200 {
+            let (_, detail) = latest(id).await;
+            let work = detail
+                .runs
+                .iter()
+                .rev()
+                .find(|r| r.kind == RunKind::Execute);
+            let log = match work {
+                Some(run) => said(&t, &run.id).await,
+                None => String::new(),
+            };
+            if is_so(&detail, &log) {
+                println!("===== {what}");
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        panic!("it took too long: {what}");
+    };
+    let keep = async |moment: &str| {
+        let Ok(folder) = std::env::var("LODESTONE_REAL_SEEN") else {
+            return;
+        };
+        let now = task::work_now(t.state(), p.workspace_id.clone())
+            .await
+            .unwrap();
+        let mut logs = serde_json::Map::new();
+        for item in now.running.iter().chain(&now.paused) {
+            if let Some(run) = &item.run {
+                let page = task::run_log(t.state(), run.id.clone(), None)
+                    .await
+                    .unwrap();
+                logs.insert(run.id.clone(), serde_json::json!(page));
+            }
+        }
+        let seen = serde_json::json!({ "work_now": now, "logs": logs });
+        let file = Path::new(&folder).join(format!("{moment}.json"));
+        std::fs::write(file, seen.to_string()).unwrap();
+    };
+    let messages = async |id: &str| latest(id).await.1.messages;
+
+    task::start_work(&t.state(), &p.id, |_| {}).await.unwrap();
+    until(&made.id, "it works", &|_, log| log.contains("Tool ")).await;
+    let more = "Also add a test that a discount of 100 percent gives 0. Name it `test_free`.";
+    task::task_message(t.state(), made.id.clone(), more.into())
+        .await
+        .unwrap();
+    keep("1-message-waits").await;
+    until(&made.id, "it has read the message", &|d, _| {
+        d.messages[0].heard_at.is_some()
+    })
+    .await;
+    keep("2-message-read").await;
+
+    task::task_pause(t.state(), made.id.clone()).await.unwrap();
+    until(&made.id, "it is paused", &|d, _| {
+        d.task.status == TaskStatus::Paused
+    })
+    .await;
+    assert!(t.state().work.wait(&p.id, Duration::from_secs(20)).await);
+    let project = store.get_project(&p.id).await.unwrap();
+    println!("Project: {} {:?}", project.status, project.status_reason);
+    let used = latest(&made.id).await.1.tokens;
+    let more = "Begin the README with the line `<!-- rates -->`? No: leave the README alone, and \
+                add the comment `# Percent, 0 to 100.` above the check of the discount.";
+    task::task_message(t.state(), made.id.clone(), more.into())
+        .await
+        .unwrap();
+    keep("3-paused").await;
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(
+        latest(&made.id).await.1.tokens,
+        used,
+        "a pause uses nothing"
+    );
+
+    task::task_resume(t.state(), made.id.clone()).await.unwrap();
+    task::start_work(&t.state(), &p.id, |_| {}).await.unwrap();
+    until(&made.id, "it goes on", &|d, _| {
+        d.messages.iter().all(|m| m.heard_at.is_some())
+    })
+    .await;
+    keep("4-goes-on").await;
+    assert!(t.state().work.wait(&p.id, Duration::from_secs(600)).await);
+    let (ended, detail) = latest(&made.id).await;
+    println!("{} {}: {:?}", ended.key, ended.status, ended.status_reason);
+    for run in &detail.runs {
+        println!("Run: {} {} {:?}", run.kind, run.exit_status, run.usage);
+        println!("{}", said(&t, &run.id).await);
+    }
+    let folder = Path::new(&p.root_path);
+    println!("{}", git(folder, &["diff", "main", "lodestone/tasks"]));
+    let work: Vec<_> = detail
+        .runs
+        .iter()
+        .filter(|r| r.kind == RunKind::Execute)
+        .collect();
+    assert_eq!(work[0].exit_status, RunExitStatus::Paused);
+    assert_eq!(work[0].session_id, work[1].session_id, "one session");
+    assert!(work.iter().all(|r| r.usage.cost_usd > 0.0));
+    assert_eq!(ended.status, TaskStatus::Done);
+    let file = |name: &str| git(folder, &["show", &format!("lodestone/tasks:{name}")]);
+    assert!(file("test_invoice.py").contains("def test_free"));
+    assert!(file("invoice.py").contains("# Percent, 0 to 100."));
+
+    let new = NewTask {
+        project_id: p.id.clone(),
+        title: "Explain every function in the README".into(),
+        description: "Describe each function of invoice.py in README.md, with an example.".into(),
+        size: Some(lodestone_domain::TaskSize::Xs),
+        scope_paths: vec!["README.md".into()],
+        acceptance_criteria: vec!["README.md has an example for `total`".into()],
+        ..Default::default()
+    };
+    let other = store.create_task(&new).await.unwrap();
+    task::start_work(&t.state(), &p.id, |_| {}).await.unwrap();
+    until(&other.id, "the second one works", &|_, log| {
+        log.contains("Tool ")
+    })
+    .await;
+    let why = "The README should stay short.".to_owned();
+    let began = std::time::Instant::now();
+    task::task_cancel(t.state(), other.id.clone(), why)
+        .await
+        .unwrap();
+    assert!(t.state().work.wait(&p.id, Duration::from_secs(20)).await);
+    let (ended, detail) = latest(&other.id).await;
+    println!(
+        "{} {} after {:?}: {:?}",
+        ended.key,
+        ended.status,
+        began.elapsed(),
+        ended.status_reason
+    );
+    for run in &detail.runs {
+        println!("Run: {} {} {:?}", run.kind, run.exit_status, run.usage);
+    }
+    keep("5-cancelled").await;
+    assert_eq!(ended.status, TaskStatus::NeedsHuman);
+    assert!(messages(&other.id).await.is_empty());
+    println!(
+        "Status: {:?}",
+        git(folder, &["status", "--short", "--branch"])
+    );
+}
+
 /// The log of a run as the window shows it.
 async fn said(t: &TestApp, run_id: &str) -> String {
     let page = task::run_log(t.state(), run_id.into(), None).await;
