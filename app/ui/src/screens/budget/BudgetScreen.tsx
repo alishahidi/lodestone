@@ -6,7 +6,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { Section } from "@/components/Section";
 import { Segmented, type Segment } from "@/components/Segmented";
 import { UsageChart } from "@/components/UsageChart";
-import { formatTokens, formatUsd } from "@/lib/format";
+import { formatTokens, formatUsd, formatUsed } from "@/lib/format";
 import { useWorkspaceBudget } from "@/queries/hooks";
 import { useEverywhere } from "./everywhere";
 import { LimitList, type NamedLimit } from "./Limits";
@@ -42,7 +42,7 @@ function Content({ budget }: { budget: WorkspaceBudget }) {
   const cost = budget.cost_today ? `, about ${formatUsd(budget.cost_today)}` : "";
   return (
     <>
-      <PageHeader title="Budget" note={`${formatTokens(budget.today)} tokens today${cost}`}>
+      <PageHeader title="Budget" note={`${formatUsed(budget.today)} tokens today${cost}`}>
         <Segmented options={splits} value={by} onChange={setBy} label="Split by" />
       </PageHeader>
       <UsageChart
@@ -58,9 +58,9 @@ function Content({ budget }: { budget: WorkspaceBudget }) {
           <Thresholds rules={budget.rules} />
           <Section title="Cache reads today">
             <p className="flex min-w-0 flex-wrap items-center gap-x-2 pt-3">
-              <span className="text-xl font-bold">{formatTokens(budget.cache_reads)}</span>
+              <span className="text-xl font-bold">{formatUsed(budget.cache_reads)}</span>
               <span className="text-fg2">
-                {budget.cache_reads > 0 ? `reads, counted as ${formatTokens(budget.cache_counted)}` : "reads"}
+                {budget.cache_reads > 0 ? `reads, counted as ${formatUsed(budget.cache_counted)}` : "reads"}
               </span>
             </p>
           </Section>

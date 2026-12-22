@@ -7,7 +7,7 @@ import { MarkdownLine } from "@/components/Markdown";
 import { Section, SectionEmpty } from "@/components/Section";
 import { StatusLabel } from "@/components/Status";
 import { UsageChart } from "@/components/UsageChart";
-import { formatPercent, formatTokens } from "@/lib/format";
+import { formatPercent, formatUsed } from "@/lib/format";
 import { taskPath } from "@/lib/tasks";
 import { useProjectBudget } from "@/queries/hooks";
 import { useEverywhere } from "../budget/everywhere";
@@ -76,7 +76,7 @@ function Expensive({ tasks, projectId }: { tasks: TaskUse[]; projectId: string }
                 </span>
                 {task.over_estimate && <span className="block text-xs text-blocked">far over its estimate</span>}
               </span>
-              <span className="shrink-0">{formatTokens(task.tokens)}</span>
+              <span className="shrink-0">{formatUsed(task.tokens)}</span>
             </Link>
           </li>
         ))}

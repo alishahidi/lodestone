@@ -1,7 +1,7 @@
 import { useState, type KeyboardEvent } from "react";
 import type { DayUse, Series, UsageChart as Chart } from "@/bindings";
 import { cn } from "@/lib/cn";
-import { formatTokens } from "@/lib/format";
+import { formatUsed } from "@/lib/format";
 import { Button } from "./Button";
 import { DataTable, type Column } from "./DataTable";
 import { Section } from "./Section";
@@ -51,7 +51,7 @@ function Legend({ series }: { series: Series[] }) {
 
 function parts(series: Series[], day: DayUse): string {
   const used = series.map((s, i) => ({ name: s.name, tokens: day.tokens[i] ?? 0 })).filter((p) => p.tokens > 0);
-  return used.map((p) => `${p.name} ${formatTokens(p.tokens)}`).join(", ");
+  return used.map((p) => `${p.name} ${formatUsed(p.tokens)}`).join(", ");
 }
 
 /** A line across the plot, with what it stands for on the left. */
@@ -60,7 +60,7 @@ function GridLine({ at, bottom }: { at: number; bottom: number }) {
     <>
       <div className="absolute inset-x-0 border-t border-line" style={{ bottom }} />
       <span className="absolute w-10 text-right text-xs text-fg3" style={{ left: -AXIS, bottom: bottom - 8 }}>
-        {at === 0 ? "0" : formatTokens(at).replace(/(\.\d)0M$/, "$1M")}
+        {at === 0 ? "0" : formatUsed(at).replace(/(\.\d)0M$/, "$1M")}
       </span>
     </>
   );
@@ -94,7 +94,7 @@ function Plot({ chart: { series, days }, limit }: PlotProps) {
     <>
       <p className="flex min-h-10 min-w-0 flex-wrap items-center gap-x-4">
         <b>{dayName(day.at)}</b>
-        <span>{formatTokens(total(day))} tokens</span>
+        <span>{formatUsed(total(day))} tokens</span>
         <span className="min-w-0 text-fg2 [overflow-wrap:anywhere]">{parts(series, day)}</span>
       </p>
       <div className="relative" style={{ height: PLOT, marginLeft: AXIS }}>
@@ -108,7 +108,7 @@ function Plot({ chart: { series, days }, limit }: PlotProps) {
               type="button"
               className="daycol"
               tabIndex={i === at ? 0 : -1}
-              aria-label={`${dayName(d.at)}, ${formatTokens(total(d))} tokens. ${parts(series, d)}`}
+              aria-label={`${dayName(d.at)}, ${formatUsed(total(d))} tokens. ${parts(series, d)}`}
               onMouseEnter={() => setChosen(i)}
               onFocus={() => setChosen(i)}
             >
@@ -152,10 +152,10 @@ function DaysTable({ chart: { series, days }, label }: { chart: Chart; label: st
         key: String(i),
         header: s.name,
         align: "right",
-        cell: (d) => formatTokens(d.tokens[i] ?? 0),
+        cell: (d) => formatUsed(d.tokens[i] ?? 0),
       }),
     ),
-    { key: "total", header: "Total", align: "right", cell: (d) => formatTokens(total(d)) },
+    { key: "total", header: "Total", align: "right", cell: (d) => formatUsed(total(d)) },
   ];
   return <DataTable columns={columns} rows={days.toReversed()} rowKey={(d) => String(d.at)} label={label} />;
 }

@@ -3,7 +3,7 @@ import { Button } from "@/components/Button";
 import { Dialog } from "@/components/Dialog";
 import { Field, Input } from "@/components/Field";
 import { errorMessage } from "@/lib/errors";
-import { formatTokens, parseTokens } from "@/lib/format";
+import { formatUsed, parseTokens } from "@/lib/format";
 import { useSetLimit } from "@/queries/hooks";
 import type { NamedLimit } from "./Limits";
 
@@ -30,7 +30,7 @@ export function LimitDialog({ limit: { row, label, about }, onClose }: { limit: 
     if (tokens !== null) set(tokens);
   }
 
-  const example = `For example 2M or 400k. ${formatTokens(row.used)} ${row.used === 1 ? "is" : "are"} used so far.`;
+  const example = `For example 2M or 400k. ${formatUsed(row.used)} ${row.used === 1 ? "is" : "are"} used so far.`;
   const typed = tokens !== null && `${tokens.toLocaleString("en")} tokens. ${Math.floor((row.used * 100) / tokens)}% of that is used so far.`;
   return (
     <Dialog

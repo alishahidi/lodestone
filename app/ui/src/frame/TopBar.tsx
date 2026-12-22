@@ -99,7 +99,7 @@ function DailyBudget({ workspaceId }: { workspaceId: string | null }) {
   const title = limit
     ? `${formatUsed(limit.used)} of ${formatTokens(limit.limit)} tokens today`
     : today
-      ? `${formatTokens(today.used)} tokens today. No daily budget is set.`
+      ? `${formatUsed(today.used)} tokens today. No daily budget is set.`
       : "The budget could not be read.";
   const content = (
     <>

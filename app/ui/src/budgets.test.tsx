@@ -217,6 +217,14 @@ describe("words", () => {
 });
 
 describe("rest", () => {
+  it("writes the same number in the same way everywhere", async () => {
+    const base = aBudget();
+    mocks.budgetWorkspace.mockResolvedValue({ ...base, today: 27_580, limits: [{ ...base.limits[0]!, used: 27_580, limit: null }] });
+    budgetScreen();
+    expect(await screen.findByText(/^27\.5k tokens today/)).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: /^Limits/ })).toHaveTextContent("27.5k");
+  });
+
   it("R1 the top bar does not show an empty gauge when the budget cannot be read", async () => {
     mocks.budgetToday.mockRejectedValue({ code: "storage", message: "locked" });
     show(<TopBar workspaceId="w1" />);

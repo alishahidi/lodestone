@@ -187,5 +187,6 @@ Screens of phase 8:
   only that task.
 - **PlanDocs:** each limit that the plan comes too close to has its own warning, "Close to" below 100% and "Over" from there.
   What is "left" is counted until runs pause, not until the limit. The plan can still be approved.
+  What the project's open tasks still need is a row of its own, and the warnings count it.
 - **A task that used 150% of its estimate** says "far over its estimate" on the board, in its drawer, on Live and in the
   most expensive tasks. The drawer shows its tokens. The design has no such mark.
