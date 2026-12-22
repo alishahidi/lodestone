@@ -34,6 +34,12 @@ Surprises that cost time once. Add one when it happens; remove it when it is gon
 
 ## Toolchain
 
+- tree-sitter can take gigabytes for a file of a few kilobytes, such as `a<a<a<` in Java. Never parse without the progress
+  callback (`outline.rs`), and try such files only under `ulimit -v`.
+- `claude --tools ""` gives a session without tools, and `--json-schema` still works.
+- `pnpm exec` in a folder whose `node_modules` is a link to another checkout installs into that checkout, and its links then
+  point to the wrong folder. `pnpm install --offline --frozen-lockfile` repairs it. In a worktree, call the tools with `node`.
+- Run the UI tests before the compilers, not at the same time: their short waits fail on a busy computer.
 - tauri-specta `=2.0.0-rc.30` needs specta `=2.0.0-rc.29` (exact pins) and rustc 1.95.
   - Commands need only `#[tauri::command]`.
   - The specta feature for `serde_json::Value` is `serde_json1`.

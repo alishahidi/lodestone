@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT path, content_id, purpose FROM file_purposes WHERE project_id = ? ORDER BY path",
+  "query": "SELECT path, content_id, purpose FROM file_purposes WHERE project_id = ?\n             ORDER BY updated_at, rowid",
   "describe": {
     "columns": [
       {
@@ -28,5 +28,5 @@
       false
     ]
   },
-  "hash": "bd613006b1d61cf509eb605a86a0a1e9929ff6c96e2b053a497019e179853f65"
+  "hash": "dee1e6cd541fd59c017b371432b4ebd569816eda6e37fb86fe9a2f151cb0dd45"
 }

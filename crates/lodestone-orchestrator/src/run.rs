@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
 use crate::commands::{environment, COMMAND_LIMIT};
-use crate::context::{dependencies, documents, Mapper};
+use crate::context::{dependencies, documents, Asking, Mapper};
 use crate::stop::Stop;
 use crate::verify::{verify, Before, Work};
 
@@ -112,7 +112,7 @@ pub struct TaskLoop<R, V> {
     /// Held while the repository itself changes. Git refuses two such changes at once.
     repository: Arc<Mutex<()>>,
     /// Held while Claude Code is asked what the files are for.
-    asking: Arc<Mutex<()>>,
+    asking: Arc<Asking>,
 }
 
 /// A task in its worktree, and what every attempt needs.
@@ -252,6 +252,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             templates.load(Template::Retry)?,
         );
         templates.load(Template::Review)?;
+        templates.load(Template::Purposes)?;
 
         let branch = branch_of(self.store(), &task).await?;
         let root = Path::new(&project.root_path);

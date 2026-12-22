@@ -1,9 +1,10 @@
 //! What a source file declares, read with tree-sitter: the names and signatures one needs to find
 //! one's way, without the code in them.
 
-use std::ops::Range;
+use std::ops::{ControlFlow, Range};
+use std::time::{Duration, Instant};
 
-use tree_sitter::{Language, Node, Parser};
+use tree_sitter::{Language, Node, ParseOptions, ParseState, Parser, Tree};
 
 /// A longer file is generated, or not one to read on a map.
 const MAX_BYTES: usize = 300_000;
@@ -15,6 +16,15 @@ const MAX_DECLARATIONS: usize = 40;
 const MAX_DEPTH: usize = 3;
 /// A nested node deeper than this is no signature that a person wrote.
 const MAX_NESTING: usize = 40;
+/// Most nodes around a declaration that say nothing themselves, such as `export` and `declare`.
+const MAX_WRAPPERS: usize = 4;
+/// The parser reports after a fixed amount of work. Code that a person wrote gives 60 bytes and
+/// more for each report. Below this, a file has so many meanings that it would take all memory.
+const MIN_PROGRESS: usize = 30;
+/// Reports before that counts: a file may have a hard beginning.
+const FIRST_REPORTS: usize = 100;
+/// Longest time for one file, whatever is in it.
+const MAX_TIME: Duration = Duration::from_secs(1);
 
 /// One thing a file declares.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -136,7 +146,7 @@ pub fn outline(path: &str, text: &str) -> Vec<Declaration> {
     if parser.set_language(&syntax.language()).is_err() {
         return Vec::new();
     }
-    let Some(tree) = parser.parse(text, None) else {
+    let Some(tree) = parse(&mut parser, text) else {
         return Vec::new();
     };
     let mut found = Vec::new();
@@ -144,17 +154,41 @@ pub fn outline(path: &str, text: &str) -> Vec<Declaration> {
     found
 }
 
+/// Reads a file, unless that takes more work than its length explains.
+fn parse(parser: &mut Parser, text: &str) -> Option<Tree> {
+    let began = Instant::now();
+    let mut reports = 0;
+    let mut watch = |state: &ParseState| {
+        reports += 1;
+        let expected = FIRST_REPORTS + state.current_byte_offset() / MIN_PROGRESS;
+        if reports > expected || began.elapsed() > MAX_TIME {
+            return ControlFlow::Break(());
+        }
+        ControlFlow::Continue(())
+    };
+    let options = ParseOptions::new().progress_callback(&mut watch);
+    let mut rest = |at: usize, _| text.as_bytes().get(at..).unwrap_or_default();
+    parser.parse_with_options(&mut rest, None, Some(options))
+}
+
 fn collect(inside: Node<'_>, text: &str, depth: usize, found: &mut Vec<Declaration>) {
     for node in inside.named_children(&mut inside.walk()) {
-        if found.len() >= MAX_DECLARATIONS {
-            return;
-        }
-        visit(node, node, text, depth, found);
+        visit(node, node, text, (depth, 0), found);
     }
 }
 
-/// Looks at one node. `outer` is what its signature begins with: the `export` around it.
-fn visit(outer: Node<'_>, node: Node<'_>, text: &str, depth: usize, found: &mut Vec<Declaration>) {
+/// Looks at one node. `outer` is what its signature begins with: the `export` around it. `level` is
+/// how many declarations and how many wrappers are around it.
+fn visit(
+    outer: Node<'_>,
+    node: Node<'_>,
+    text: &str,
+    (depth, wrappers): (usize, usize),
+    found: &mut Vec<Declaration>,
+) {
+    if found.len() >= MAX_DECLARATIONS || wrappers > MAX_WRAPPERS {
+        return;
+    }
     let role = role(node.kind());
     match role {
         Role::Other => {}
@@ -163,7 +197,7 @@ fn visit(outer: Node<'_>, node: Node<'_>, text: &str, depth: usize, found: &mut 
             let begins = matches!(node.kind(), "export_statement" | "ambient_declaration");
             for child in node.named_children(&mut node.walk()) {
                 let outer = if begins { outer } else { child };
-                visit(outer, child, text, depth, found);
+                visit(outer, child, text, (depth, wrappers + 1), found);
             }
         }
         Role::Declared | Role::Holder => {
@@ -172,7 +206,9 @@ fn visit(outer: Node<'_>, node: Node<'_>, text: &str, depth: usize, found: &mut 
             if inner_value || is_test_module(node, text) {
                 return;
             }
-            let signature = signature(outer, node, text);
+            let Some(signature) = signature(outer, node, text) else {
+                return;
+            };
             found.push(Declaration { depth, signature });
             let body = node.child_by_field_name("body");
             if let (Role::Holder, Some(body)) = (role, body.filter(|_| depth + 1 < MAX_DEPTH)) {
@@ -189,11 +225,13 @@ fn is_test_module(node: Node<'_>, text: &str) -> bool {
 }
 
 /// The text from `outer` to the body or the value of `node`, on one line. Values are never shown:
-/// one could be a password.
-fn signature(outer: Node<'_>, node: Node<'_>, text: &str) -> String {
+/// one could be a password. `None` when it is not clear what is a value.
+fn signature(outer: Node<'_>, node: Node<'_>, text: &str) -> Option<String> {
     let end = end_of_signature(node, text);
     let mut left_out = Vec::new();
-    leave_out(outer, end, 0, &mut left_out);
+    if !leave_out(outer, end, 0, &mut left_out) {
+        return None;
+    }
     let mut shown = String::new();
     if matches!(node.kind(), "type_spec" | "type_alias") {
         // Go says it once for a whole group.
@@ -211,10 +249,10 @@ fn signature(outer: Node<'_>, node: Node<'_>, text: &str) -> String {
     let line = line.replace("( ", "(").replace(", )", ")");
     let line = line.strip_suffix("=>").unwrap_or(&line);
     let line = line.trim_end_matches(['{', '=', ':', ';', ' ']);
-    match line.char_indices().nth(MAX_SIGNATURE) {
+    Some(match line.char_indices().nth(MAX_SIGNATURE) {
         None => line.to_owned(),
         Some((end, _)) => format!("{}...", line[..end].trim_end()),
-    }
+    })
 }
 
 fn end_of_signature(node: Node<'_>, text: &str) -> usize {
@@ -247,35 +285,80 @@ fn end_of_signature(node: Node<'_>, text: &str) -> usize {
     end.unwrap_or(node.end_byte())
 }
 
-/// Finds what a signature does without, before `end`: comments, annotations, and default values.
+/// Finds what a signature does without, before `end`: comments, annotations, and every value.
+/// `false` when a mistake in the file, or too deep a nesting, hides where a value begins.
 fn leave_out(
     node: Node<'_>,
     end: usize,
     nesting: usize,
     found: &mut Vec<(Range<usize>, &'static str)>,
-) {
+) -> bool {
+    if nesting > MAX_NESTING {
+        return false;
+    }
+    let default = default_of(node).map(|value| value.id());
     for child in node.children(&mut node.walk()) {
-        if child.start_byte() >= end || nesting > MAX_NESTING {
-            return;
+        if child.start_byte() >= end {
+            break;
         }
-        match child.kind() {
-            "attribute_item" | "decorator" | "annotation" | "marker_annotation" | "comment"
-            | "line_comment" | "block_comment" => found.push((child.byte_range(), "")),
-            "default_parameter"
-            | "typed_default_parameter"
-            | "required_parameter"
-            | "optional_parameter"
-            | "assignment_pattern" => {
-                let value = child.child_by_field_name("value");
-                let value = value.or_else(|| child.child_by_field_name("right"));
-                match value {
-                    Some(value) => found.push((value.byte_range(), "...")),
-                    None => leave_out(child, end, nesting + 1, found),
-                }
-            }
-            _ => leave_out(child, end, nesting + 1, found),
+        if child.is_error() || child.is_missing() {
+            return false;
+        }
+        if default == Some(child.id()) || is_literal(child) {
+            found.push((child.byte_range(), "..."));
+        } else if is_remark(child.kind()) {
+            found.push((child.byte_range(), ""));
+        } else if !leave_out(child, end, nesting + 1, found) {
+            return false;
         }
     }
+    true
+}
+
+/// The value that a parameter or a variable has when nobody gives it one.
+fn default_of(node: Node<'_>) -> Option<Node<'_>> {
+    match node.kind() {
+        "default_parameter"
+        | "typed_default_parameter"
+        | "required_parameter"
+        | "optional_parameter" => node.child_by_field_name("value"),
+        "assignment_pattern" | "object_assignment_pattern" => node.child_by_field_name("right"),
+        // A function has a signature of its own.
+        "variable_declarator" => node
+            .child_by_field_name("value")
+            .filter(|v| !matches!(v.kind(), "arrow_function" | "function_expression")),
+        _ => None,
+    }
+}
+
+/// A value that stands in the file itself. `string` as the name of a type is no named node.
+fn is_literal(node: Node<'_>) -> bool {
+    let kind = node.kind();
+    let others = [
+        "string",
+        "concatenated_string",
+        "template_string",
+        "template_literal_type",
+        "number",
+        "integer",
+        "float",
+        "regex",
+    ];
+    node.is_named() && (kind.ends_with("_literal") || others.contains(&kind))
+}
+
+/// Comments and annotations.
+fn is_remark(kind: &str) -> bool {
+    matches!(
+        kind,
+        "attribute_item"
+            | "decorator"
+            | "annotation"
+            | "marker_annotation"
+            | "comment"
+            | "line_comment"
+            | "block_comment"
+    )
 }
 
 #[cfg(test)]
@@ -457,6 +540,59 @@ func New() *Invoice { return nil }
                 "func New() *Invoice",
             ]
         );
+    }
+
+    #[test]
+    fn a_file_made_to_do_harm_ends_early() {
+        // Each `declare` is a level of its own, and a stack has an end.
+        let deep = format!("{}function a(): void;", "declare ".repeat(37_000));
+        assert!(of("a.d.ts", &deep).is_empty());
+        // Every `<` doubles the ways to read this: without an end it takes all memory.
+        let many = "a<".repeat(150_000);
+        assert!(of("A.java", &many).is_empty());
+        let group = format!("package a\ntype (\n{})", "A int\n".repeat(5_000));
+        assert_eq!(of("a.go", &group).len(), 40);
+    }
+
+    #[test]
+    fn no_value_is_shown_wherever_it_stands() {
+        for (path, text) in [
+            ("a.ts", "function connect({ password = 'hunter2' }) {}"),
+            (
+                "a.tsx",
+                "const Login = ({ apiKey = \"hunter2\" }: Props) => <b/>;",
+            ),
+            (
+                "a.ts",
+                "export const { password = \"hunter2\" } = process.env;",
+            ),
+            ("a.ts", "let client, password = \"hunter2\";"),
+            ("a.py", "class A(Base, key='hunter2'): pass"),
+            ("a.py", "def a(key: Literal['hunter2'] = 'hunter2'): pass"),
+            ("a.js", "class A extends Client('hunter2') {}"),
+            ("a.ts", "declare const KEY: \"hunter2\";"),
+            (
+                "a.ts",
+                "export function a<T = \"hunter2\">(b: `hunter2`) {}",
+            ),
+            ("a.go", "package a\nfunc F(a struct{ B int `hunter2` }) {}"),
+            (
+                "a.ts",
+                "export const KEY = \"hunter2\nexport function a() {}",
+            ),
+            ("a.py", "def a(pin=42): pass"),
+        ] {
+            let shown = of(path, text).join("\n");
+            assert!(
+                !shown.contains("hunter2") && !shown.contains("42"),
+                "{text}: {shown}"
+            );
+        }
+        let shown = of(
+            "a.tsx",
+            "const Login = ({ apiKey = \"x\", to }: Props) => <b/>;",
+        );
+        assert_eq!(shown, ["const Login = ({ apiKey = ..., to }: Props)"]);
     }
 
     #[test]

@@ -2,8 +2,9 @@
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
-use lodestone_context::map::{draw, rank, Closeness, Entry, Map, Ranked};
+use lodestone_context::map::{draw, rank, Entry, Map, Ranked};
 use lodestone_context::outline::outline;
 use lodestone_context::packet::Piece;
 use lodestone_context::purpose::{one_line, own_purpose};
@@ -30,8 +31,16 @@ const MAX_MAP: usize = 2_000;
 const MIN_ASKED: usize = 5;
 /// Most files in one question.
 const MAX_ASKED: usize = 40;
-/// Most characters of a file in a question.
-const MAX_START: usize = 1_200;
+/// Most characters of what a file declares in a question.
+const MAX_DECLARED: usize = 1_200;
+/// How long files may take to be read for one map. The rest is only named.
+const MAX_READING: Duration = Duration::from_secs(5);
+/// How long nobody is asked again about a project after a question without a useful answer.
+const PAUSE: Duration = Duration::from_secs(60 * 60);
+
+/// Held while files are asked about, so that two tasks that start together ask only once. By project,
+/// when a question last had no useful answer.
+pub(crate) type Asking = Mutex<HashMap<String, Instant>>;
 
 /// The files of a commit, as a task should know them.
 #[derive(Debug, Clone, Default)]
@@ -49,8 +58,6 @@ pub struct LookedAt {
     pub entry: Entry,
     /// Git's name for its content.
     id: String,
-    /// Its beginning. Empty for a picture and other files without text.
-    start: String,
     /// Its purpose is from the file itself, or from this very content.
     is_known: bool,
 }
@@ -62,13 +69,24 @@ impl Files {
         draw(&entries, self.all, limit)
     }
 
-    /// Takes the purposes that are kept. One of an earlier content is better than none.
+    /// Takes the purposes that are kept, the oldest first. The same content counts wherever it was.
+    /// One of an earlier content is better than none.
     fn take(&mut self, kept: Vec<FilePurpose>) {
-        let mut kept: HashMap<String, FilePurpose> =
-            kept.into_iter().map(|p| (p.path.clone(), p)).collect();
+        let own: HashMap<(&str, &str), &FilePurpose> = kept
+            .iter()
+            .map(|p| ((p.path.as_str(), p.content_id.as_str()), p))
+            .collect();
+        // Later ones take the place of earlier ones.
+        let by_content: HashMap<&str, &FilePurpose> =
+            kept.iter().map(|p| (p.content_id.as_str(), p)).collect();
+        let by_path: HashMap<&str, &FilePurpose> =
+            kept.iter().map(|p| (p.path.as_str(), p)).collect();
         for file in self.looked_at.iter_mut().filter(|f| !f.is_known) {
-            if let Some(p) = kept.remove(&file.entry.file.path) {
-                file.is_known = p.content_id == file.id;
+            let (path, id) = (file.entry.file.path.as_str(), file.id.as_str());
+            // Two files can have the same content, and a line each.
+            let same = own.get(&(path, id)).or_else(|| by_content.get(id));
+            file.is_known = same.is_some();
+            if let Some(p) = same.or_else(|| by_path.get(path)) {
                 file.entry.purpose = one_line(&p.purpose);
             }
         }
@@ -77,7 +95,7 @@ impl Files {
     /// The files on the map that somebody should be asked about.
     fn unknown(&self) -> Vec<&LookedAt> {
         let on_map = self.looked_at.iter().take(self.map(MAX_MAP).files);
-        let asked = on_map.filter(|f| !f.is_known && !f.start.trim().is_empty());
+        let asked = on_map.filter(|f| !f.is_known && !f.entry.declarations.is_empty());
         asked.take(MAX_ASKED).collect()
     }
 }
@@ -91,8 +109,7 @@ pub async fn look_at_files(
     scope: &Scope,
 ) -> Result<Files, GitError> {
     let committed = vcs.files(root, commit).await?;
-    let short = committed.iter().filter(|f| f.bytes <= MAX_BYTES);
-    let paths: Vec<String> = short.map(|f| f.path.clone()).collect();
+    let paths: Vec<String> = committed.iter().map(|f| f.path.clone()).collect();
     let mut ranked = rank(&paths, named, scope);
     let all = ranked.len();
     ranked.truncate(MAX_LOOKED_AT);
@@ -101,12 +118,16 @@ pub async fn look_at_files(
         committed.iter().map(|f| (f.path.as_str(), f)).collect();
     let id = |file: &Ranked| by_path.get(file.path.as_str()).map(|f| f.id.clone());
     let ids: Vec<String> = ranked.iter().filter_map(id).collect();
-    let texts = vcs.texts(root, &ids).await?;
+    let texts = vcs.texts(root, &ids, MAX_BYTES).await?;
     // Reading a few hundred files takes a moment, and must not hold up other work.
     let read = tokio::task::spawn_blocking(move || {
+        let began = Instant::now();
         let all = ranked.into_iter().zip(ids).zip(texts);
-        all.map(|((file, id), text)| look_at(file, id, &text.unwrap_or_default()))
-            .collect()
+        all.map(|((file, id), text)| {
+            let text = text.filter(|_| began.elapsed() < MAX_READING);
+            look_at(file, id, &text.unwrap_or_default())
+        })
+        .collect()
     });
     let looked_at = read.await.unwrap_or_else(|e| {
         tracing::error!(error = %e, "the files of a project could not be read for the map");
@@ -116,21 +137,14 @@ pub async fn look_at_files(
 }
 
 fn look_at(file: Ranked, id: String, text: &str) -> LookedAt {
-    let detailed = file.closeness < Closeness::Other;
-    let declarations = if detailed {
-        outline(&file.path, text)
-    } else {
-        Vec::new()
-    };
     let purpose = own_purpose(&file.path, text);
     LookedAt {
         is_known: purpose.is_some(),
         id,
-        start: text.chars().take(MAX_START).collect(),
         entry: Entry {
+            declarations: outline(&file.path, text),
             file,
             purpose,
-            declarations,
         },
     }
 }
@@ -163,8 +177,7 @@ pub(crate) fn dependencies(task: &Task, all: &[Task]) -> Piece {
 pub(crate) struct Mapper<'a, R, V> {
     pub planner: &'a Planner<R>,
     pub vcs: &'a V,
-    /// Two tasks that start together ask only once.
-    pub asking: &'a Mutex<()>,
+    pub asking: &'a Asking,
     pub stop: &'a Stop,
 }
 
@@ -184,13 +197,19 @@ impl<R: AgentRunner, V: Vcs> Mapper<'_, R, V> {
             .or_else(|_| Scope::new(&[]))
             .map_err(|e| TaskError::NotReady(e.to_string()))?;
         let look = look_at_files(self.vcs, root, &tree.base, &task.context_files, &scope);
-        let mut files = look.await?;
+        // A map only helps: the work goes on without one.
+        let mut files = self.stop.or(look).await?.unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "the files of a project could not be read for the map");
+            Files::default()
+        });
         let store = self.planner.store();
 
-        let _asking = self.stop.or(self.asking.lock()).await?;
+        let mut asking = self.stop.or(self.asking.lock()).await?;
         files.take(store.file_purposes(&project.id).await?);
         let unknown = files.unknown();
-        if unknown.len() >= MIN_ASKED {
+        let in_vain = asking.get(&project.id);
+        let is_open = in_vain.is_none_or(|at| at.elapsed() >= PAUSE);
+        if is_open && unknown.len() >= MIN_ASKED {
             let question = question(&unknown);
             let mut heard = |event| {
                 self.stop.follow(&event);
@@ -202,39 +221,62 @@ impl<R: AgentRunner, V: Vcs> Mapper<'_, R, V> {
             let answer = ask.await;
             self.stop.check()?;
             match answer {
-                Ok(answer) => {
-                    let purposes = purposes(&unknown, &answer);
-                    store.keep_file_purposes(&project.id, &purposes).await?;
-                    files.take(purposes);
-                }
+                Ok(answer) => match purposes(&unknown, &answer) {
+                    Some(purposes) => {
+                        store.keep_file_purposes(&project.id, &purposes).await?;
+                        files.take(purposes);
+                    }
+                    None => {
+                        asking.insert(project.id.clone(), Instant::now());
+                        tracing::warn!("an answer had none of the files that were asked about");
+                    }
+                },
                 // What is wrong will also stop the work itself, and is told then.
-                Err(e) => tracing::warn!(error = %e, "nobody could say what the files are for"),
+                Err(e) => {
+                    asking.insert(project.id.clone(), Instant::now());
+                    tracing::warn!(error = %e, "nobody could say what the files are for");
+                }
             }
         }
         Ok(Piece::map(&files.map(MAX_MAP), files.all))
     }
 }
 
-/// The files with their beginnings, as text for the prompt.
+/// The files with what they declare, as text for the prompt. Never what is in them: a value could be a
+/// password.
 fn question(files: &[&LookedAt]) -> String {
     let one = |f: &&LookedAt| {
+        let mut declared = String::new();
+        for d in &f.entry.declarations {
+            let line = format!("{}{}\n", "  ".repeat(d.depth), d.signature);
+            if declared.len() + line.len() > MAX_DECLARED {
+                break;
+            }
+            declared.push_str(&line);
+        }
         let path = &f.entry.file.path;
-        format!("<file path=\"{path}\">\n{}\n</file>", f.start.trim_end())
+        format!("<file path=\"{path}\">\n{declared}</file>")
     };
     files.iter().map(one).collect::<Vec<_>>().join("\n")
 }
 
-/// What was answered about each file that was asked for. A file that was left out is not asked for
-/// again until it changes.
-fn purposes(asked: &[&LookedAt], answer: &PurposesAnswer) -> Vec<FilePurpose> {
+/// What was answered about each file that was asked for, or `None` when that is nothing. A file that
+/// was left out keeps its old line, and is not asked for again until it changes.
+fn purposes(asked: &[&LookedAt], answer: &PurposesAnswer) -> Option<Vec<FilePurpose>> {
     let said = |path: &str| {
-        let found = answer.files.iter().find(|a| a.path == path);
-        found.and_then(|a| one_line(&a.purpose)).unwrap_or_default()
+        let mut all = answer.files.iter();
+        let found = all.find(|a| a.path.trim_start_matches("./") == path);
+        found.and_then(|a| one_line(&a.purpose))
     };
+    if !asked.iter().any(|f| said(&f.entry.file.path).is_some()) {
+        return None;
+    }
     let one = |f: &&LookedAt| FilePurpose {
         path: f.entry.file.path.clone(),
         content_id: f.id.clone(),
-        purpose: said(&f.entry.file.path),
+        purpose: said(&f.entry.file.path)
+            .or_else(|| f.entry.purpose.clone())
+            .unwrap_or_default(),
     };
-    asked.iter().map(one).collect()
+    Some(asked.iter().map(one).collect())
 }

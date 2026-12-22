@@ -200,7 +200,7 @@ impl<R: AgentRunner> Planner<R> {
         self.ask(project, &job, &values, read, on_event).await
     }
 
-    /// Says what files are for, before the work on a task. `files` are their paths and beginnings, as
+    /// Says what files are for, before the work on a task. `files` are their paths and what they declare, as
     /// text. `on_event` as in [`Planner::size`].
     pub async fn purposes(
         &self,
@@ -270,6 +270,8 @@ impl<R: AgentRunner> Planner<R> {
             .await?;
         let rejected = match result {
             Ok(value) => return Ok(value),
+            // It is only a help, and the work goes on without it.
+            Err(rejected) if job.kind == RunKind::Summarize => return Err(rejected.into()),
             Err(rejected) => rejected,
         };
         let again = correction(&correct, &prompt, &answer, &rejected);
@@ -315,6 +317,10 @@ impl<R: AgentRunner> Planner<R> {
     fn spec(&self, project: &Project, job: &Job, prompt: &str) -> RunSpec {
         // Read-only, as every new spec.
         let mut spec = RunSpec::new(&job.folder, prompt);
+        if job.kind == RunKind::Summarize {
+            // An empty name stands for no tools at all: what it may know is in the prompt.
+            spec.tools = vec![String::new()];
+        }
         spec.model = Some(project.settings.model_for(job.kind));
         spec.max_turns = Some(job.max_turns);
         // An empty name stands for no settings at all. A project's settings can start programs

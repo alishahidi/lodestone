@@ -108,6 +108,21 @@ pub(crate) async fn try_git<S: AsRef<OsStr>>(
     run(folder, args, input, &[("GIT_CEILING_DIRECTORIES", above)]).await
 }
 
+/// Like [`try_git`], but git does not get what is missing from another computer. A clone can leave
+/// contents out until they are needed, and gets them one by one.
+pub(crate) async fn try_git_here<S: AsRef<OsStr>>(
+    folder: &Path,
+    args: &[S],
+    input: &str,
+) -> Result<Output, GitError> {
+    let above = folder.parent().unwrap_or(folder).as_os_str();
+    let env = [
+        ("GIT_CEILING_DIRECTORIES", above),
+        ("GIT_NO_LAZY_FETCH", OsStr::new("1")),
+    ];
+    run(folder, args, input, &env).await
+}
+
 /// Where the repository begins that a folder without one of its own is in.
 pub(crate) async fn repository_around(folder: &Path) -> Result<Output, GitError> {
     run(folder, &["rev-parse", "--show-toplevel"], "", &[]).await

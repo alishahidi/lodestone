@@ -3,6 +3,7 @@
 use std::path::Path;
 use std::time::Duration;
 
+use lodestone_context::secrets::mask;
 use lodestone_domain::verify::{Check, CheckKind, CheckStatus};
 use lodestone_git::PushAddress;
 use lodestone_runner::{run_shell, ShellOutcome};
@@ -122,7 +123,8 @@ fn judge(command: &CheckCommand, outcome: ShellOutcome) -> Check {
     let output = if status == CheckStatus::Passed {
         String::new()
     } else {
-        outcome.output
+        // It is kept, and goes into the next prompt.
+        mask(&outcome.output)
     };
     Check::new(command.kind, status, detail).with_output(output)
 }

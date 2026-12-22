@@ -394,15 +394,21 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
 - **The files come from the commit a task starts from** (`git ls-tree`, `git cat-file`), not from the folder. So
   `.gitignore` counts without reading it, unsaved work is not in it, and no link can lead out of the project.
 - **Tree-sitter reads what a file declares:** names and signatures of Rust, TypeScript, JavaScript, Python, Java and Go.
-  Values are left out, also default values of parameters: one could be a password. All grammars have the MIT licence.
-- **Files that may hold secrets are left out by their name** (`.env*`, keys, certificates, `secrets.yaml`), also when the
-  plan names them. In doubt a file is left out: that costs little.
+  Every value is left out, wherever it stands: one could be a password. A declaration with a mistake in it is left out
+  whole. All grammars have the MIT licence.
+- **A file cannot take the app with it:** the parser stops when it does more work than the length of the file explains, and
+  after 1 second. A small file made for that took 35 GB before.
+- **Files that may hold secrets are left out by their name** (`.env*`, keys, certificates, `secrets.yaml`, and copies of them
+  such as `server.key.bak`), also when the plan names them. In doubt a file is left out: that costs little.
 - **The closest files come first:** those the plan names, those in scope, those in the same folders, then the rest with
-  their names only. When the map is full, what a file declares goes first, then the files at the end.
+  their names only. Every close file is named before the first one is shown in detail.
 - **What a file is for, in one line** (phase 7-2): its own opening comment, or the title of a Markdown file. Only when 5 or
-  more files on the map have none, a cheap model is asked once, with the beginning of each file. The lines are kept by
-  git's name for the content, so an unchanged file is never asked about again. With fewer changed files, their old line
-  stays: another run costs more than it is worth.
+  more files on the map have none, a cheap model is asked once, **with what each file declares and never with what is in
+  it**. It has no tools. So files of other languages, and data files, have only their name on the map. The lines are kept
+  by git's name for the content, so a content that was seen is not asked about again, also after a move or on another
+  branch. With fewer changed files, their old line stays: another run costs more than it is worth.
+- After a question without a useful answer, nobody is asked again about that project for an hour, or until its work is
+  started again.
 - A project's work never waits for these lines: when nobody can answer, the map goes without them.
 - Tokens are estimated: one for four characters. The exact number needs the network.
 
@@ -410,10 +416,12 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
 - **A fixed order:** rules (up to 1,500 tokens), architecture (up to 800), the task, what the tasks it depends on did (up
   to 1,500 together), the map (up to 2,000), and after a refused attempt what was wrong (up to 4,000). What is the same for
   every task of a project comes first, so Claude Code can take it from its cache.
-- **What is too long is cut after a whole line,** and the prompt says so. From long problems the middle goes: programs
+- **What is too long is cut after a whole line,** or after a word when the line is long, and the prompt says so. From long problems the middle goes: programs
   say at the end what went wrong. The task itself is never cut.
 - **The packet is kept with its run, word for word** (`run_packets`), before the session starts. So what the user reads
   later is what was sent, not a new guess. The size of each part is an estimate; together they are the whole prompt.
 - `task.md` has a placeholder for each part instead of `background`. A project's own version that still says `background`
   is refused with the reason.
 - **A file that may hold secrets is not named either** when the plan tells the session to read it first.
+- **Secrets that a program prints** are hidden before its output is kept or sent: passwords in addresses, private keys, keys
+  of well-known services, and `..._PASSWORD=...`. A password in an ordinary sentence cannot be told from other words.

@@ -79,8 +79,6 @@ pub struct CommittedFile {
     pub path: String,
     /// Git's name for its content: another content has another one.
     pub id: String,
-    /// Its size.
-    pub bytes: u64,
 }
 
 /// An address the person's repository pushes to.
@@ -193,11 +191,12 @@ pub trait Vcs: Send + Sync {
     ) -> impl Future<Output = Result<Vec<CommittedFile>, GitError>> + Send;
 
     /// The text of these contents, each named by [`CommittedFile::id`], in the same order. `None`
-    /// for one that is no text.
+    /// for one that is no text, is longer than `most` bytes, or is not on this computer.
     fn texts(
         &self,
         root: &Path,
         ids: &[String],
+        most: u64,
     ) -> impl Future<Output = Result<Vec<Option<String>>, GitError>> + Send;
 
     /// Whether a commit is on one of the repository's branches. A commit nobody knows is on none.

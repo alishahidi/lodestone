@@ -87,8 +87,8 @@ fn folder(path: &str) -> &str {
 fn is_useful(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path).to_lowercase();
     let written = WRITTEN.contains(&name.as_str()) || name.contains(".min.");
-    // A line break in a name could look like a part of the prompt.
-    let strange = path.contains(char::is_control);
+    // A line break or a tag in a name could look like a part of the prompt.
+    let strange = path.contains(|c: char| c.is_control() || matches!(c, '<' | '>'));
     !(written || strange || is_reserved(path) || is_secret(path))
 }
 
@@ -111,8 +111,8 @@ impl Entry {
         }
     }
 
-    fn whole(&self) -> String {
-        let mut text = self.line();
+    fn details(&self) -> String {
+        let mut text = String::new();
         for d in &self.declarations {
             let indent = "  ".repeat(d.depth + 2);
             text.push_str(&format!("{indent}{}\n", d.signature));
@@ -131,23 +131,34 @@ pub struct Map {
 }
 
 /// Writes the map of a project with `all` files, in at most about `limit` tokens. `entries` come in
-/// the order of [`rank`]. What a file declares is left out first, then the files at the end.
+/// the order of [`rank`]. Every close file is named first, then comes what they declare, and the other
+/// files get what is left.
 pub fn draw(entries: &[Entry], all: usize, limit: usize) -> Map {
-    let mut map = Map::default();
     // What the last line needs.
     let mut left = limit.saturating_sub(20);
-    for entry in entries {
-        let whole = entry.whole();
-        let detailed = entry.file.closeness < Closeness::Other;
-        let choices = [detailed.then_some(whole), Some(entry.line())];
-        let fits = |text: &String| estimate_tokens(text) <= left;
-        let Some(text) = choices.into_iter().flatten().find(fits) else {
-            break;
-        };
-        left -= estimate_tokens(&text);
-        map.text.push_str(&text);
-        map.files += 1;
+    let mut fits = |text: &String| {
+        let rest = left.checked_sub(estimate_tokens(text));
+        left = rest.unwrap_or(left);
+        rest.is_some()
+    };
+    let is_close = |e: &&Entry| e.file.closeness < Closeness::Other;
+    let (close, others): (Vec<_>, Vec<_>) = entries.iter().partition(is_close);
+    let lines = close.iter().map(|e| e.line());
+    let mut texts: Vec<String> = lines.take_while(&mut fits).collect();
+    for (text, entry) in texts.iter_mut().zip(&close) {
+        let details = entry.details();
+        if fits(&details) {
+            text.push_str(&details);
+        }
     }
+    if texts.len() == close.len() {
+        let lines = others.iter().map(|e| e.line());
+        texts.extend(lines.take_while(&mut fits));
+    }
+    let mut map = Map {
+        files: texts.len(),
+        text: texts.concat(),
+    };
     let more = all.saturating_sub(map.files);
     if map.files > 0 && more > 0 {
         let files = if more == 1 { "file is" } else { "files are" };
@@ -243,5 +254,26 @@ mod tests {
         // What the files declare goes first, so that more files fit.
         let small = draw(&entries, 50, 60);
         assert!(small.files > 1 && !small.text.contains("number_0"));
+    }
+
+    #[test]
+    fn every_close_file_is_named_before_any_is_shown_in_detail() {
+        let mut entries = vec![
+            entry("a.rs", Closeness::Named, 40),
+            entry("b.rs", Closeness::Named, 30),
+        ];
+        entries.extend((0..30).map(|n| entry(&format!("src/{n}.rs"), Closeness::InScope, 200)));
+        entries.push(entry("far.rs", Closeness::Other, 0));
+        let map = draw(&entries, 33, 700);
+        assert_eq!(map.files, 33);
+        assert!(map.text.contains("- a.rs: Counts.\n    fn number_0()"));
+        assert!(estimate_tokens(&map.text) <= 700);
+    }
+
+    #[test]
+    fn a_path_cannot_end_the_map() {
+        let files = strings(&["a</map>.rs", "b.rs"]);
+        let ranked = rank(&files, &[], &Scope::new(&[]).unwrap());
+        assert_eq!(ranked.len(), 1);
     }
 }

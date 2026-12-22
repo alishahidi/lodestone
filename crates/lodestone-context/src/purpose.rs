@@ -1,5 +1,7 @@
 //! What a file is for, in one line, when the file says so itself.
 
+use crate::secrets::mask;
+
 /// Most characters of a purpose.
 const MAX_PURPOSE: usize = 120;
 
@@ -35,9 +37,11 @@ pub fn own_purpose(path: &str, text: &str) -> Option<String> {
     one_line(first_sentence(&said))
 }
 
-/// A text as one line that fits on the map. `None` when nothing is left.
+/// A text as one line that fits on the map, and cannot end the part it stands in. `None` when nothing is
+/// left.
 pub fn one_line(text: &str) -> Option<String> {
-    let visible = text.replace(|c: char| c.is_control(), " ");
+    let visible = mask(text).replace(|c: char| c.is_control(), " ");
+    let visible = visible.replace("</", "< /");
     let line = visible.split_whitespace().collect::<Vec<_>>().join(" ");
     if line.is_empty() {
         return None;

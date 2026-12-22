@@ -4,7 +4,7 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::command::{failed, git, git_with, repository_around, try_git, GitError};
+use crate::command::{failed, git, git_with, repository_around, try_git, try_git_here, GitError};
 use crate::{Change, ChangeKind, CommittedFile, Merged, PlanBranch, PushAddress, Vcs, Worktree};
 
 /// The mode git gives a repository inside a repository.
@@ -238,22 +238,31 @@ impl Vcs for Git {
     }
 
     async fn files(&self, root: &Path, commit: &str) -> Result<Vec<CommittedFile>, GitError> {
-        let args = ["ls-tree", "-r", "-z", "--long", "--full-tree", commit];
+        let args = ["ls-tree", "-r", "-z", "--full-tree", commit];
         let parts = git(root, &args).await?.parts();
         Ok(parts.iter().filter_map(|p| committed(p)).collect())
     }
 
-    async fn texts(&self, root: &Path, ids: &[String]) -> Result<Vec<Option<String>>, GitError> {
-        if ids.is_empty() {
-            return Ok(Vec::new());
-        }
-        let args = ["cat-file", "--batch"];
-        let output = try_git(root, &args, &format!("{}\n", ids.join("\n"))).await?;
-        if !output.ok {
-            return Err(failed(&args, &output));
-        }
-        let mut rest = output.stdout.as_slice();
-        Ok(ids.iter().map(|_| next_text(&mut rest)).collect())
+    async fn texts(
+        &self,
+        root: &Path,
+        ids: &[String],
+        most: u64,
+    ) -> Result<Vec<Option<String>>, GitError> {
+        let sizes = about(root, "--batch-check", ids.iter()).await?;
+        let sizes = String::from_utf8_lossy(&sizes);
+        // "id blob 12", or "id missing".
+        let is_short = |line: &str| {
+            let size = line.rsplit(' ').next().and_then(|s| s.parse::<u64>().ok());
+            size.is_some_and(|size| size <= most)
+        };
+        let short: Vec<bool> = sizes.lines().map(is_short).collect();
+        let is_read = |n: usize| short.get(n) == Some(&true);
+        let read = ids.iter().enumerate().filter(|(n, _)| is_read(*n));
+        let texts = about(root, "--batch", read.map(|(_, id)| id)).await?;
+        let mut rest = texts.as_slice();
+        let text = |n| is_read(n).then(|| next_text(&mut rest)).flatten();
+        Ok((0..ids.len()).map(text).collect())
     }
 
     async fn is_on_a_branch(&self, root: &Path, commit: &str) -> Result<bool, GitError> {
@@ -418,13 +427,30 @@ async fn keep_what_is_left(root: &Path, path: &Path) -> Result<(), GitError> {
 fn committed(line: &str) -> Option<CommittedFile> {
     let (facts, path) = line.split_once('\t')?;
     let mut facts = facts.split_whitespace();
-    let (mode, _, id, size) = (facts.next()?, facts.next()?, facts.next()?, facts.next()?);
+    let (mode, _, id) = (facts.next()?, facts.next()?, facts.next()?);
     // 120000 is a link, 160000 a repository.
     mode.starts_with("100").then(|| CommittedFile {
         path: path.to_owned(),
         id: id.to_owned(),
-        bytes: size.parse().unwrap_or(u64::MAX),
     })
+}
+
+/// What `git cat-file` says about these objects, as far as they are on this computer.
+async fn about(
+    root: &Path,
+    what: &str,
+    ids: impl Iterator<Item = &String>,
+) -> Result<Vec<u8>, GitError> {
+    let asked: String = ids.map(|id| format!("{id}\n")).collect();
+    if asked.is_empty() {
+        return Ok(Vec::new());
+    }
+    let args = ["cat-file", what];
+    let output = try_git_here(root, &args, &asked).await?;
+    if output.ok {
+        return Ok(output.stdout);
+    }
+    Err(failed(&args, &output))
 }
 
 /// Takes the next object from what `git cat-file --batch` gave: a line that ends with the size,

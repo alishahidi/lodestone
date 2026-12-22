@@ -261,8 +261,13 @@ impl Vcs for NoMerge {
     async fn files(&self, root: &Path, commit: &str) -> Result<Vec<CommittedFile>, GitError> {
         Git.files(root, commit).await
     }
-    async fn texts(&self, root: &Path, ids: &[String]) -> Result<Vec<Option<String>>, GitError> {
-        Git.texts(root, ids).await
+    async fn texts(
+        &self,
+        root: &Path,
+        ids: &[String],
+        most: u64,
+    ) -> Result<Vec<Option<String>>, GitError> {
+        Git.texts(root, ids, most).await
     }
     async fn is_on_a_branch(&self, root: &Path, commit: &str) -> Result<bool, GitError> {
         Git.is_on_a_branch(root, commit).await

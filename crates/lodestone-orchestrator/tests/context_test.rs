@@ -3,11 +3,15 @@
 
 mod common;
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use common::{ends_with, git, review, works, write, Setup, LIMIT};
 use lodestone_domain::packet::{Packet, PartKind};
+use lodestone_domain::scope::Scope;
 use lodestone_domain::tokens::estimate_tokens;
 use lodestone_domain::{RunExitStatus, RunKind, Task, TaskStatus};
 use lodestone_git::Git;
+use lodestone_orchestrator::context::look_at_files;
 use lodestone_orchestrator::run::{TaskError, TaskLoop};
 use lodestone_orchestrator::stop::Stop;
 use lodestone_runner::fake::{FakeRunner, FakeScript};
@@ -112,15 +116,15 @@ async fn a_few_changed_files_keep_their_old_line_and_many_are_asked_about() {
     run(&setup, &runner, &Stop::default()).await.1.unwrap();
     // The next plan starts from here.
     git(setup.root(), &["merge", "--quiet", "lodestone/tasks"]);
-    // With the file of the task before, four are different.
-    for n in 1..=3 {
+    // One fewer than is worth a question.
+    for n in 1..=4 {
         write(
             setup.root(),
             &format!("src/part_{n}.py"),
             "def sub(): ...\n",
         );
     }
-    commit(&setup, "Three");
+    commit(&setup, "Four");
     git(setup.root(), &["branch", "-D", "lodestone/tasks"]);
     let runner = FakeRunner::new([change("two\n"), good()]);
     run(&setup, &runner, &Stop::default()).await.1.unwrap();
@@ -249,4 +253,280 @@ async fn a_packet_has_its_parts_in_order_and_is_exactly_what_is_sent() {
     let after = [&before[..], &[Problems, Instructions]].concat();
     assert_eq!(kinds(&told[1]), after);
     assert!(told[1].prompt.contains("broken is there"));
+}
+
+/// Answers each session by what it is asked: about files with `said`, else with a change of its own.
+fn by_question(said: impl Fn() -> FakeScript + Send + Sync + 'static) -> FakeRunner {
+    let changes = AtomicUsize::new(0);
+    FakeRunner::answering(move |spec| {
+        if spec.prompt.contains("<file path=") {
+            said()
+        } else if spec.prompt.contains("Decide whether") {
+            review(true, "Yes.")
+        } else {
+            let text = format!("{}\n", changes.fetch_add(1, Ordering::Relaxed));
+            works(move |folder| write(folder, "invoice.txt", &text))
+        }
+    })
+}
+
+fn says(files: &[(&str, &str)]) -> FakeScript {
+    let one = |(path, purpose): &(&str, &str)| json!({"path": path, "purpose": purpose});
+    let answer = json!({"files": files.iter().map(one).collect::<Vec<_>>()});
+    ends_with(json!({"subtype": "success", "is_error": false, "structured_output": answer}))
+}
+
+/// How many questions about files there were.
+fn questions(runner: &FakeRunner) -> usize {
+    let specs = runner.specs();
+    let asked = specs.iter().filter(|s| s.prompt.contains("<file path="));
+    asked.count()
+}
+
+/// The next plan starts from what the tasks made.
+fn next_plan(setup: &Setup) {
+    git(setup.root(), &["merge", "--quiet", "lodestone/tasks"]);
+    git(setup.root(), &["branch", "-D", "lodestone/tasks"]);
+}
+
+#[tokio::test]
+async fn a_question_has_what_files_declare_and_never_what_is_in_them() {
+    let setup = project().await;
+    for (file, text) in [
+        (
+            "src/settings.py",
+            "SECRET_KEY = 'hunter2'\ndef load(): ...\n",
+        ),
+        ("src/plain.py", "KEY = 'hunter2'\n"),
+        ("src/database.yml", "password: hunter2\n"),
+        ("src/run.sh", "TOKEN=hunter2\n"),
+        ("src/.env_production", "KEY=hunter2\n"),
+        ("src/server.key.bak", "hunter2\n"),
+    ] {
+        write(setup.root(), file, text);
+    }
+    commit(&setup, "More");
+    let runner = by_question(|| says(&[("src/part_1.py", "Adds.")]));
+    run(&setup, &runner, &Stop::default()).await.1.unwrap();
+    let specs = runner.specs();
+    let asked = &specs[0];
+    assert!(asked
+        .prompt
+        .contains("<file path=\"src/settings.py\">\ndef load()\n</file>"));
+    assert_eq!(asked.tools, [""], "it has nothing to read");
+    for spec in &specs {
+        for secret in ["hunter2", ".env_production", "server.key"] {
+            assert!(!spec.prompt.contains(secret), "{secret}: {}", spec.prompt);
+        }
+    }
+    assert!(specs[1].prompt.contains("- src/database.yml\n"));
+}
+
+#[tokio::test]
+async fn an_answer_without_a_file_takes_nothing_away() {
+    let setup = project().await;
+    let names: Vec<_> = (1..=6).map(|n| format!("src/part_{n}.py")).collect();
+    let dotted: Vec<_> = names.iter().map(|n| format!("./{n}")).collect();
+    let good = move || {
+        says(
+            &dotted
+                .iter()
+                .map(|n| (n.as_str(), "Old good line."))
+                .collect::<Vec<_>>(),
+        )
+    };
+    run(&setup, &by_question(good), &Stop::default())
+        .await
+        .1
+        .unwrap();
+    next_plan(&setup);
+    for name in &names {
+        write(setup.root(), name, "def other(): ...\n");
+    }
+    commit(&setup, "Others");
+    // Nothing that was asked for is in the answer, and then one file is.
+    for (said, line) in [
+        (vec![], "Old good line."),
+        (vec![("src/part_1.py", "New.")], "New."),
+    ] {
+        let runner = by_question(move || says(&said));
+        run(&setup, &runner, &Stop::default()).await.1.unwrap();
+        assert_eq!(questions(&runner), 1);
+        let told = &runner.specs()[1].prompt;
+        assert!(
+            told.contains(&format!("- src/part_1.py: {line}\n")),
+            "{told}"
+        );
+        assert!(told.contains("- src/part_6.py: Old good line.\n"), "{told}");
+    }
+}
+
+#[tokio::test]
+async fn a_content_that_is_known_is_not_asked_about_at_another_place_or_time() {
+    let setup = project().await;
+    let write_all = |text: &str| {
+        for n in 1..=6 {
+            write(
+                setup.root(),
+                &format!("src/part_{n}.py"),
+                &format!("def {text}_{n}(): ...\n"),
+            );
+        }
+    };
+    let answer = || {
+        let names: Vec<_> = (1..=6).map(|n| format!("src/part_{n}.py")).collect();
+        says(
+            &names
+                .iter()
+                .map(|n| (n.as_str(), "Counts."))
+                .collect::<Vec<_>>(),
+        )
+    };
+    write_all("first");
+    commit(&setup, "First");
+    for (step, asks) in [
+        ("first", 1),
+        ("second", 1),
+        ("first again", 0),
+        ("moved", 0),
+    ] {
+        match step {
+            "second" => write_all("second"),
+            "first again" => write_all("first"),
+            "moved" => drop(git(setup.root(), &["mv", "src", "lib"])),
+            _ => {}
+        }
+        if step != "first" {
+            commit(&setup, step);
+        }
+        let runner = by_question(answer);
+        run(&setup, &runner, &Stop::default()).await.1.unwrap();
+        assert_eq!(questions(&runner), asks, "{step}");
+        next_plan(&setup);
+    }
+}
+
+#[tokio::test]
+async fn a_question_nobody_can_answer_is_not_paid_for_again() {
+    let setup = project().await;
+    let bad = json!({"subtype": "success", "is_error": false, "result": "I cannot do that"});
+    let runner = by_question(move || ends_with(bad.clone()));
+    let all = TaskLoop::new(setup.planner(&runner), Git).with_limit(LIMIT);
+    for _ in 0..3 {
+        let task = setup.task().await;
+        all.run(&task.id, &Stop::default(), |_| {}).await.unwrap();
+    }
+    assert_eq!(questions(&runner), 1);
+}
+
+#[tokio::test]
+async fn two_tasks_at_once_ask_once() {
+    let setup = project().await;
+    let slow = || purposes().with_delay(std::time::Duration::from_millis(400));
+    let runner = by_question(slow);
+    let all = TaskLoop::new(setup.planner(&runner), Git).with_limit(LIMIT);
+    let (a, b) = (setup.task().await, setup.task().await);
+    let (one, two) = (Stop::default(), Stop::default());
+    let _ = tokio::join!(all.run(&a.id, &one, |_| {}), all.run(&b.id, &two, |_| {}));
+    assert_eq!(questions(&runner), 1);
+}
+
+#[tokio::test]
+async fn a_question_and_a_map_have_an_end() {
+    let setup = project().await;
+    for n in 0..80 {
+        let text: String = (0..40)
+            .map(|d| format!("def number_{d}_of_{n}(first, second, third): ...\n"))
+            .collect();
+        write(setup.root(), &format!("src/many_{n}.py"), &text);
+    }
+    // Longer than a file that is read. It still has its place on the map.
+    write(
+        setup.root(),
+        "src/a_big.py",
+        &format!("\"\"\"Is read.\"\"\"\n{}", "def a(): ...\n".repeat(30_000)),
+    );
+    commit(&setup, "Many");
+    let runner = by_question(|| says(&[]));
+    let (task, done) = run(&setup, &runner, &Stop::default()).await;
+    done.unwrap();
+    let asked = &runner.specs()[0].prompt;
+    assert_eq!(asked.matches("<file path=").count(), 40);
+    assert!(asked.len() < 40 * 1_400 && !asked.contains("a_big"));
+    let packet = &packets(&setup, &task).await[0];
+    let map = packet
+        .parts
+        .iter()
+        .find(|p| p.kind == PartKind::Map)
+        .unwrap();
+    assert!(map.tokens <= 2_000 && map.tokens > 1_500, "{}", map.tokens);
+    assert!(packet.prompt.contains("- src/a_big.py\n"));
+}
+
+#[tokio::test]
+async fn a_broken_prompt_for_the_files_is_told_before_the_work() {
+    let setup = project().await;
+    write(
+        setup.root(),
+        ".lodestone/prompts/purposes.md",
+        "Say it: {{file}}\n",
+    );
+    let runner = by_question(purposes);
+    let (task, done) = run(&setup, &runner, &Stop::default()).await;
+    assert!(done.is_err());
+    assert!(task.status_reason.unwrap().contains("purposes.md"));
+    assert!(runner.specs().is_empty());
+}
+
+#[tokio::test]
+async fn a_password_that_a_test_prints_is_not_kept() {
+    let setup = Setup::new().await;
+    let check = "test ! -e broken || { echo 'postgres://app:hunter2@db is broken'; exit 1; }\n";
+    write(setup.root(), "check.sh", check);
+    commit(&setup, "Check");
+    setup.store.trust_project(&setup.project.id).await.unwrap();
+    let break_it = works(|folder| {
+        write(folder, "invoice.txt", "1\n");
+        write(folder, "broken", "");
+    });
+    let mend = works(|folder| std::fs::remove_file(folder.join("broken")).unwrap());
+    let runner = FakeRunner::new([break_it, mend, review(true, "Yes.")]);
+    let (task, done) = run(&setup, &runner, &Stop::default()).await;
+    done.unwrap();
+    let told = packets(&setup, &task).await;
+    assert!(
+        told[1]
+            .prompt
+            .contains("postgres://app:[hidden]@db is broken"),
+        "{}",
+        told[1].prompt
+    );
+    let runs = setup.store.list_task_runs(&task.id).await.unwrap();
+    assert!(!serde_json::to_string(&runs).unwrap().contains("hunter2"));
+}
+
+#[tokio::test]
+async fn a_clone_without_all_contents_still_has_a_map() {
+    let setup = project().await;
+    git(setup.root(), &["config", "uploadpack.allowFilter", "true"]);
+    let clone = setup.dir.path().join("clone");
+    let from = format!("file://{}", setup.root().display());
+    let to = clone.display().to_string();
+    git(
+        setup.dir.path(),
+        &[
+            "clone",
+            "--quiet",
+            "--filter=blob:none",
+            "--sparse",
+            &from,
+            &to,
+        ],
+    );
+    std::fs::rename(setup.root(), setup.dir.path().join("gone")).unwrap();
+    let scope = Scope::new(&["src/**".to_owned()]).unwrap();
+    let files = look_at_files(&Git, &clone, "HEAD", &[], &scope)
+        .await
+        .unwrap();
+    assert!(files.map(1_000).text.contains("- src/part_1.py\n"));
 }

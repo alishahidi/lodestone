@@ -5,11 +5,12 @@ use lodestone_domain::purposes::FilePurpose;
 use crate::{now_ms, Store, StoreResult};
 
 impl Store {
-    /// Every purpose that is kept for a project, by path.
+    /// Every purpose that is kept for a project, the oldest first.
     pub async fn file_purposes(&self, project_id: &str) -> StoreResult<Vec<FilePurpose>> {
         let rows = sqlx::query_as!(
             FilePurpose,
-            "SELECT path, content_id, purpose FROM file_purposes WHERE project_id = ? ORDER BY path",
+            "SELECT path, content_id, purpose FROM file_purposes WHERE project_id = ?
+             ORDER BY updated_at, rowid",
             project_id
         )
         .fetch_all(&self.pool)
@@ -17,7 +18,7 @@ impl Store {
         Ok(rows)
     }
 
-    /// Keeps purposes, in place of older ones of the same files.
+    /// Keeps purposes, next to those of other contents of the same files.
     pub async fn keep_file_purposes(
         &self,
         project_id: &str,
@@ -29,8 +30,8 @@ impl Store {
             sqlx::query!(
                 "INSERT INTO file_purposes (project_id, path, content_id, purpose, updated_at)
                  VALUES (?, ?, ?, ?, ?)
-                 ON CONFLICT (project_id, path) DO UPDATE SET content_id = excluded.content_id,
-                    purpose = excluded.purpose, updated_at = excluded.updated_at",
+                 ON CONFLICT (project_id, path, content_id) DO UPDATE SET purpose = excluded.purpose,
+                    updated_at = excluded.updated_at",
                 project_id,
                 p.path,
                 p.content_id,
@@ -61,7 +62,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_newest_purpose_of_a_file_is_kept() {
+    async fn a_purpose_is_kept_for_each_content() {
         let (store, _dir) = temp_store().await;
         let id = seed_project(&store).await.id;
         let first = [purpose("b.rs", "1"), purpose("a.rs", "1")];
@@ -69,7 +70,14 @@ mod tests {
         let second = [purpose("b.rs", "2")];
         store.keep_file_purposes(&id, &second).await.unwrap();
         let kept = store.file_purposes(&id).await.unwrap();
-        assert_eq!(kept, [purpose("a.rs", "1"), purpose("b.rs", "2")]);
+        assert_eq!(
+            kept,
+            [
+                purpose("b.rs", "1"),
+                purpose("a.rs", "1"),
+                purpose("b.rs", "2")
+            ]
+        );
         store.delete_project(&id).await.unwrap();
         assert!(store.file_purposes(&id).await.unwrap().is_empty());
     }

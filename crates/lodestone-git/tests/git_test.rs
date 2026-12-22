@@ -506,11 +506,10 @@ async fn the_files_of_a_commit_are_read_from_git() {
         "logo.png",
     ];
     assert_eq!(paths, expected);
-    assert_eq!(files[1].bytes, 10);
 
     let mut ids: Vec<_> = files.iter().map(|f| f.id.clone()).collect();
     ids.insert(1, "0".repeat(40));
-    let texts = Git.texts(&repo.root, &ids).await.unwrap();
+    let texts = Git.texts(&repo.root, &ids, 100).await.unwrap();
     let texts: Vec<_> = texts.iter().map(Option::as_deref).collect();
     let python = "def total(xs):\n    return sum(xs)\n";
     let expected = [
@@ -522,7 +521,11 @@ async fn the_files_of_a_commit_are_read_from_git() {
         None,
     ];
     assert_eq!(texts, expected);
-    assert!(Git.texts(&repo.root, &[]).await.unwrap().is_empty());
+    assert!(Git.texts(&repo.root, &[], 100).await.unwrap().is_empty());
+    // One that is too long leaves the others in their places.
+    let short = Git.texts(&repo.root, &ids, 10).await.unwrap();
+    let there: Vec<_> = short.iter().map(Option::is_some).collect();
+    assert_eq!(there, [true, false, true, true, false, false]);
 }
 
 #[tokio::test]
@@ -536,7 +539,7 @@ async fn many_long_files_can_be_read_at_once() {
     let files = Git.files(&repo.root, "HEAD").await.unwrap();
     let id = files.iter().find(|f| f.path == "long.txt").unwrap();
     let ids = vec![id.id.clone(); 4_000];
-    let work = Git.texts(&repo.root, &ids);
+    let work = Git.texts(&repo.root, &ids, 20_000);
     let limit = std::time::Duration::from_secs(30);
     let texts = tokio::time::timeout(limit, work).await.unwrap().unwrap();
     assert_eq!(texts.len(), 4_000);
