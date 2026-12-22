@@ -2002,6 +2002,18 @@ version = "0.1.0"
 [[package]]
 name = "lodestone-orchestrator"
 version = "0.1.0"
+dependencies = [
+ "lodestone-domain",
+ "lodestone-git",
+ "lodestone-planner",
+ "lodestone-runner",
+ "lodestone-store",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
 
 [[package]]
 name = "lodestone-planner"

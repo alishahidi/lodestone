@@ -6,7 +6,7 @@ use lodestone_domain::{JobSize, PermissionMode, Project, ProjectSettings, RunExi
 use lodestone_planner::run::{Planner, PlanningError, PlanningEvent};
 use lodestone_runner::fake::{FakeRunner, FakeScript};
 use lodestone_runner::{Activity, CancelReason};
-use lodestone_store::{NewProject, Store, DB_FILE_NAME};
+use lodestone_store::{NewProject, NewTask, Store, DB_FILE_NAME};
 use serde_json::{json, Value};
 
 const GOOD_PLAN: &str = include_str!("../examples/plans/good.json");
@@ -306,4 +306,47 @@ async fn whoever_waits_hears_what_claude_code_does() {
         status: None,
     };
     assert_eq!(heard, [reading, retrying]);
+}
+
+#[tokio::test]
+async fn a_review_judges_every_criterion_of_the_task_in_its_own_folder() {
+    let setup = Setup::new().await;
+    let task = setup
+        .store
+        .create_task(&NewTask {
+            project_id: setup.project.id.clone(),
+            title: "Round the totals".into(),
+            description: "Half up.".into(),
+            acceptance_criteria: vec!["Totals are rounded".into(), "A test shows it".into()],
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let judged = |numbers: &[u32]| {
+        let one = |n| json!({"number": n, "met": true, "reason": "See invoice.py."});
+        answers(&json!({"criteria": numbers.iter().map(one).collect::<Vec<_>>()}))
+    };
+    let runner = FakeRunner::new([judged(&[1]), judged(&[1, 2])]);
+    let folder = setup.dir.path().join("worktree");
+    let planner = setup.planner(&runner);
+    let review = planner.review(&setup.project, &task, &folder, "Build passed", "+x", |_| {});
+    assert_eq!(review.await.unwrap().criteria.len(), 2);
+
+    let specs = runner.specs();
+    assert!(specs[1].prompt.contains("Criterion 2 was not judged."));
+    for part in [
+        "Round the totals",
+        "2. A test shows it",
+        "Build passed",
+        "+x",
+    ] {
+        assert!(specs[0].prompt.contains(part), "{part}");
+    }
+    // It reads what a task changed, so it may start nothing either.
+    assert_eq!(specs[0].cwd, folder);
+    assert_eq!(specs[0].setting_sources, [""]);
+    assert_eq!(specs[0].tools, ["Read", "Glob", "Grep"]);
+    let runs = setup.store.list_task_runs(&task.id).await.unwrap();
+    assert_eq!(runs.len(), 2);
+    assert_eq!(runs[0].kind, RunKind::Verify);
 }

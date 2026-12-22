@@ -1,0 +1,36 @@
+Do this task in the current folder. It is one step of a larger plan, and you see only this step.
+
+<task>
+{{task}}
+</task>
+
+It is done when all of these hold:
+
+{{criteria}}
+
+You may create, change and delete only files that match these paths:
+
+{{scope}}
+
+Read these first, when there are any:
+
+{{files}}
+
+What the project has decided, and what the tasks before this one did:
+
+<background>
+{{background}}
+</background>
+
+- Make the smallest change that finishes the task, in the style of the code around it. Add or change the tests that show
+  each criterion.
+- Afterwards these commands are run. Run them yourself before you finish, and correct what fails:
+
+{{checks}}
+
+- Do not commit, push, switch branches or change git's settings. The change is committed for you when it is right.
+- Leave no files behind that the project does not need, such as notes, logs or copies.
+- When the task cannot be done inside these paths, do not work around it. Change nothing and say what is missing.
+
+End with a summary of at most 5 short lines, in plain text without a heading: what changed, and what the next tasks must
+know. It becomes the description of the commit.

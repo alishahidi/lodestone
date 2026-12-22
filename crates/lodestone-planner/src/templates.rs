@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use crate::files::{self, FileError};
 
-/// What a planning run can be asked.
+/// What Claude Code can be asked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Template {
     /// How big a request is.
@@ -17,16 +17,25 @@ pub enum Template {
     Roadmap,
     /// The same again, after an answer that could not be used.
     Correct,
+    /// One task of the plan.
+    Task,
+    /// The same task again, after an attempt that was refused.
+    Retry,
+    /// Whether a change meets its criteria.
+    Review,
 }
 
 impl Template {
     /// Every template.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 8] = [
         Self::Size,
         Self::Questions,
         Self::Documents,
         Self::Roadmap,
         Self::Correct,
+        Self::Task,
+        Self::Retry,
+        Self::Review,
     ];
 
     /// Its file name, also for the user's own version.
@@ -37,6 +46,9 @@ impl Template {
             Self::Documents => "documents.md",
             Self::Roadmap => "roadmap.md",
             Self::Correct => "correct.md",
+            Self::Task => "task.md",
+            Self::Retry => "retry.md",
+            Self::Review => "review.md",
         }
     }
 
@@ -47,6 +59,9 @@ impl Template {
             Self::Documents => &["request", "answers", "documents"],
             Self::Roadmap => &["request", "size", "background"],
             Self::Correct => &["prompt", "answer", "problems"],
+            Self::Task => &["task", "criteria", "scope", "files", "background", "checks"],
+            Self::Retry => &["prompt", "problems"],
+            Self::Review => &["task", "criteria", "checks", "change"],
         }
     }
 
@@ -57,6 +72,9 @@ impl Template {
             Self::Documents => include_str!("../../../prompts/documents.md"),
             Self::Roadmap => include_str!("../../../prompts/roadmap.md"),
             Self::Correct => include_str!("../../../prompts/correct.md"),
+            Self::Task => include_str!("../../../prompts/task.md"),
+            Self::Retry => include_str!("../../../prompts/retry.md"),
+            Self::Review => include_str!("../../../prompts/review.md"),
         }
     }
 }

@@ -189,6 +189,24 @@ impl Terminator for ProcessTerminator {
     }
 }
 
+/// Kills the whole process tree rooted at `pid` and waits for that, for a `drop`, which cannot be
+/// async.
+pub(crate) fn kill_tree_now(pid: u32) {
+    let mut command = if cfg!(windows) {
+        let mut c = std::process::Command::new("taskkill");
+        c.args(["/PID", &pid.to_string(), "/T", "/F"]);
+        c
+    } else {
+        let mut c = std::process::Command::new("kill");
+        c.args(["-KILL", "--", &format!("-{pid}")]);
+        c
+    };
+    let status = command.stdout(Stdio::null()).stderr(Stdio::null()).status();
+    if let Err(e) = status {
+        tracing::warn!(pid, error = %e, "failed to end a process group");
+    }
+}
+
 /// Signals the whole process tree rooted at `pid`.
 #[cfg(unix)]
 pub(crate) async fn signal_tree(pid: u32, force: bool) {

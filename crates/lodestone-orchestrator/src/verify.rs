@@ -1,0 +1,178 @@
+//! The verifier: decides from the files, the project's own commands and a review whether a task is
+//! done. It never asks the session that did the work.
+
+use std::path::Path;
+use std::time::Duration;
+
+use lodestone_domain::verify::{Check, CheckKind, CheckStatus, Report, ReviewAnswer};
+use lodestone_domain::{Project, Task};
+use lodestone_git::{Change, Worktree};
+use lodestone_planner::run::{Planner, PlanningError, PlanningEvent};
+use lodestone_runner::AgentRunner;
+
+use crate::commands::run_commands;
+use crate::detect::{commands, CheckCommand};
+use crate::scope::check_scope;
+
+/// Most characters of a patch that the reviewer gets. It can read the rest in the folder.
+const MAX_PATCH: usize = 60_000;
+
+/// The project's commands and what they said before the task began.
+#[derive(Debug, Clone, Default)]
+pub struct Before {
+    /// The commands. They are run after the task too, whatever it does to the files they were
+    /// found in.
+    pub commands: Vec<CheckCommand>,
+    /// What came of them.
+    pub checks: Vec<Check>,
+}
+
+impl Before {
+    /// Runs the project's commands in a worktree nobody worked in yet. When its commit is `known`
+    /// to be right, only the dependencies are installed.
+    pub async fn look(project: &Project, folder: &Path, known: bool, limit: Duration) -> Self {
+        let root = Path::new(&project.root_path);
+        let commands = commands(folder, &project.settings.verify, root);
+        let needed = |c: &&CheckCommand| !known || c.kind == CheckKind::Install;
+        let now: Vec<_> = commands.iter().filter(needed).cloned().collect();
+        let checks = run_commands(folder, &now, limit).await;
+        Self { commands, checks }
+    }
+
+    /// Why no attempt can be checked on this computer, if so.
+    pub fn problem(&self) -> Option<&Check> {
+        self.checks.iter().find(|c| {
+            c.status == CheckStatus::Unavailable
+                || (c.kind == CheckKind::Install && c.status == CheckStatus::Failed)
+        })
+    }
+
+    fn failed(&self, command: &CheckCommand) -> bool {
+        let mut pairs = self.commands.iter().zip(&self.checks);
+        pairs.any(|(c, check)| c == command && check.status == CheckStatus::Failed)
+    }
+}
+
+/// What a task did, collected in its worktree.
+#[derive(Debug, Clone, Copy)]
+pub struct Work<'a> {
+    /// The project.
+    pub project: &'a Project,
+    /// The task.
+    pub task: &'a Task,
+    /// Where it was done.
+    pub tree: &'a Worktree,
+    /// The files that changed.
+    pub changes: &'a [Change],
+    /// The same as a patch.
+    pub patch: &'a str,
+}
+
+/// Checks the work. The review costs tokens, so it runs only when nothing else failed. An error
+/// means that the review could not be made, which says nothing about the work.
+pub async fn verify<R: AgentRunner>(
+    planner: &Planner<R>,
+    work: Work<'_>,
+    before: &Before,
+    limit: Duration,
+    on_event: impl FnMut(PlanningEvent) + Send,
+) -> Result<Report, PlanningError> {
+    let scope = check_scope(&work.task.scope_paths, work.changes)
+        .unwrap_or_else(|e| Check::new(CheckKind::Scope, CheckStatus::Unavailable, e.to_string()));
+    let mut checks = vec![scope];
+    if !work.changes.is_empty() {
+        checks.extend(run_again(work, before, limit).await);
+    }
+    let bad = |c: &Check| matches!(c.status, CheckStatus::Failed | CheckStatus::Unavailable);
+    if checks.iter().any(bad) {
+        let why = "waits for the other checks";
+        checks.push(Check::new(CheckKind::Review, CheckStatus::Skipped, why));
+        return Ok(Report { checks });
+    }
+    let known: Vec<String> = checks.iter().map(line).collect();
+    let answer = planner
+        .review(
+            work.project,
+            work.task,
+            &work.tree.path,
+            &known.join("\n"),
+            &shortened(work.patch),
+            on_event,
+        )
+        .await?;
+    checks.push(judged(&answer));
+    Ok(Report { checks })
+}
+
+/// Runs the commands from before the task, and those the task added.
+async fn run_again(work: Work<'_>, before: &Before, limit: Duration) -> Vec<Check> {
+    let root = Path::new(&work.project.root_path);
+    let own = &work.project.settings.verify;
+    let mut all = before.commands.clone();
+    for command in commands(&work.tree.path, own, root) {
+        if !all.contains(&command) {
+            all.push(command);
+        }
+    }
+    all.sort_by_key(|c| c.kind as u8);
+    // A linter that complained already says nothing about this task.
+    let (old, now): (Vec<_>, Vec<_>) = all
+        .into_iter()
+        .partition(|c| c.kind == CheckKind::Lint && before.failed(c));
+
+    let mut checks = run_commands(&work.tree.path, &now, limit).await;
+    for (command, check) in now.iter().zip(&mut checks) {
+        if check.status == CheckStatus::Failed && before.failed(command) {
+            check.detail.push_str(" It failed before this task too.");
+        }
+    }
+    checks.extend(old.iter().map(|c| {
+        let why = format!("{} failed before this task too", c.line);
+        Check::new(CheckKind::Lint, CheckStatus::Skipped, why)
+    }));
+    for kind in [CheckKind::Build, CheckKind::Test, CheckKind::Lint] {
+        if !checks.iter().any(|c| c.kind == kind) {
+            let why = "no command was found for this project";
+            checks.push(Check::new(kind, CheckStatus::Skipped, why));
+        }
+    }
+    checks.sort_by_key(|c| c.kind as u8);
+    checks
+}
+
+fn line(check: &Check) -> String {
+    let word = match check.status {
+        CheckStatus::Passed => "passed",
+        CheckStatus::Failed => "failed",
+        CheckStatus::Skipped => "not checked",
+        CheckStatus::Unavailable => "could not run",
+    };
+    format!("- {}: {word} ({})", check.kind.label(), check.detail)
+}
+
+/// The patch, or its start with a note when it is very long.
+fn shortened(patch: &str) -> String {
+    match patch.char_indices().nth(MAX_PATCH) {
+        None => patch.to_owned(),
+        Some((end, _)) => format!(
+            "{}\n[The change is longer. Read the files in the folder for the rest.]",
+            &patch[..end]
+        ),
+    }
+}
+
+fn judged(answer: &ReviewAnswer) -> Check {
+    let met = answer.criteria.iter().filter(|c| c.met).count();
+    let all = answer.criteria.len();
+    let status = if met == all {
+        CheckStatus::Passed
+    } else {
+        CheckStatus::Failed
+    };
+    let lines = answer.criteria.iter().map(|c| {
+        let word = if c.met { "met" } else { "not met" };
+        format!("{}. {word}: {}", c.number, c.reason)
+    });
+    let detail = format!("{met} of {all} criteria met.");
+    Check::new(CheckKind::Review, status, detail).with_output(lines.collect::<Vec<_>>().join("\n"))
+}

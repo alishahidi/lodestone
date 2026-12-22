@@ -877,7 +877,10 @@ export type Usage = {
 
 export type Value = null | boolean | number | string | Value[] | { [key in string]: Value };
 
-/**  Commands the verifier runs. `None` means "skip this check". */
+/**
+ *  Commands the verifier runs. `None` means that Lodestone finds the command, an empty text that
+ *  there is nothing to run.
+ */
 export type VerifyCommands = {
 	/**  Build command, e.g. `cargo build`. */
 	build?: string | null,

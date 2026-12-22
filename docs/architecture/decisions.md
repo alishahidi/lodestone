@@ -270,3 +270,20 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
   such as `{a,b}` are ours. A folder stands for everything in it, and `app/[id]` also means the folder with that name.
   `.git` and `.lodestone` are never in scope. The plan's checks now use the same reader, so a broken glob is refused
   before approval.
+
+## D31. The verifier (phase 6-2)
+- **Lodestone checks, not the session that did the work.** The order: scope, install, build, tests, lint, and last the
+  review of the acceptance criteria. All problems of the commands and the scope are told at once. The review costs
+  tokens, so it runs only when nothing else failed.
+- **The project's commands are found from its files** (`detect.rs`); what the user chose in the project's settings wins,
+  and an empty text there means "nothing to run". Yarn and Bun are not known yet. A project without commands is judged by
+  scope and review alone, and the report says so.
+- **The commands are looked up before the task starts, and run once then.** So a task cannot remove a check by deleting
+  the file it was found in, and it is known what was broken before. An old lint failure is not held against the task. An
+  old build or test failure is, but the report says that it is old.
+- **A tool that is not installed is not a failure of the task** (`Unavailable`): another attempt would not help.
+- One command may take 15 minutes. It runs in its own process group, which is ended with it (`run_shell`).
+- **The reviewer only reads** (D29), loads no settings of the project, and must give a verdict and a reason for every
+  criterion. A review that could not be made is an error, never a verdict.
+- A lock file may change with its cause: `Cargo.lock` with a `Cargo.toml` of the task.
+- `node_modules` and `__pycache__` are never committed, also when the project forgot to ignore them.

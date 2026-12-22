@@ -4,10 +4,9 @@
 //! Claude Code may enforce, are in [`lodestone_domain::plan::check`] and in the descriptions the
 //! model reads.
 
-use lodestone_domain::plan::check::{
-    check_documents, check_questions, check_roadmap, check_size, PlanProblem,
-};
+use lodestone_domain::plan::check::{check_documents, check_questions, check_roadmap, check_size};
 use lodestone_domain::plan::{DocumentsAnswer, QuestionsAnswer, Roadmap, SizeAnswer};
+use lodestone_domain::verify::{check_review, ReviewAnswer};
 use lodestone_domain::JobSize;
 use schemars::gen::SchemaSettings;
 use schemars::schema::SchemaObject;
@@ -41,6 +40,16 @@ pub fn documents_schema() -> String {
 /// JSON Schema of [`Roadmap`].
 pub fn roadmap_schema() -> String {
     schema_of::<Roadmap>()
+}
+
+/// JSON Schema of [`ReviewAnswer`].
+pub fn review_schema() -> String {
+    schema_of::<ReviewAnswer>()
+}
+
+/// Reads and checks how `count` acceptance criteria were judged.
+pub fn read_review(json: &str, count: usize) -> Result<ReviewAnswer, Rejected> {
+    read(json, |answer| check_review(answer, count))
 }
 
 /// Reads and checks how a request was sized.
@@ -87,9 +96,9 @@ impl Visitor for NoFormats {
     }
 }
 
-fn read<T: DeserializeOwned>(
+fn read<T: DeserializeOwned, P: ToString>(
     json: &str,
-    check: impl FnOnce(&T) -> Vec<PlanProblem>,
+    check: impl FnOnce(&T) -> Vec<P>,
 ) -> Result<T, Rejected> {
     let answer = serde_json::from_str(json).map_err(|e| Rejected {
         reasons: vec![format!("The answer does not have the right form: {e}.")],

@@ -3,17 +3,18 @@
 use std::path::{Path, PathBuf};
 
 use lodestone_domain::plan::{DocumentsAnswer, QuestionsAnswer, Roadmap, SizeAnswer};
-use lodestone_domain::{JobSize, Project, Run, RunExitStatus, RunKind};
-use lodestone_runner::{
-    Activity, AgentRunner, Canceller, RunOutcome, RunSpec, RunnerError, RunnerEvent,
-};
+use lodestone_domain::verify::ReviewAnswer;
+use lodestone_domain::{JobSize, Project, RunExitStatus, RunKind, Task};
+use lodestone_runner::{AgentRunner, RunOutcome, RunSpec, RunnerError};
 use lodestone_store::{new_id, NewRun, Store, StoreError};
 
 use crate::answer::{
-    documents_schema, questions_schema, read_documents, read_questions, read_roadmap, read_size,
-    roadmap_schema, size_schema, Rejected,
+    documents_schema, questions_schema, read_documents, read_questions, read_review, read_roadmap,
+    read_size, review_schema, roadmap_schema, size_schema, Rejected,
 };
 use crate::documents::DocumentError;
+use crate::recorded::run_recorded;
+pub use crate::recorded::PlanningEvent;
 use crate::templates::{LoadedTemplate, Template, TemplateError, Templates};
 
 /// Why planning gave no answer.
@@ -44,20 +45,12 @@ pub enum PlanningError {
     Store(#[from] StoreError),
 }
 
-/// What happens while Claude Code plans.
-#[derive(Debug, Clone)]
-pub enum PlanningEvent {
-    /// A run started. There is a second one when the first answer is refused.
-    Started {
-        /// The way to stop it.
-        canceller: Canceller,
-    },
-    /// Claude Code does something else than before.
-    Doing(Activity),
-}
-
 /// What one kind of planning run needs.
 struct Job {
+    /// The task it is about, for a review.
+    task_id: Option<String>,
+    /// The folder Claude Code reads.
+    folder: PathBuf,
     kind: RunKind,
     max_turns: u32,
     schema: String,
@@ -90,6 +83,8 @@ impl<R: AgentRunner> Planner<R> {
         on_event: impl FnMut(PlanningEvent) + Send,
     ) -> Result<SizeAnswer, PlanningError> {
         let job = Job {
+            task_id: None,
+            folder: project.root_path.clone().into(),
             kind: RunKind::Route,
             max_turns: 20,
             schema: size_schema(),
@@ -107,6 +102,8 @@ impl<R: AgentRunner> Planner<R> {
         on_event: impl FnMut(PlanningEvent) + Send,
     ) -> Result<QuestionsAnswer, PlanningError> {
         let job = Job {
+            task_id: None,
+            folder: project.root_path.clone().into(),
             kind: RunKind::Plan,
             max_turns: 40,
             schema: questions_schema(),
@@ -128,6 +125,8 @@ impl<R: AgentRunner> Planner<R> {
         on_event: impl FnMut(PlanningEvent) + Send,
     ) -> Result<DocumentsAnswer, PlanningError> {
         let job = Job {
+            task_id: None,
+            folder: project.root_path.clone().into(),
             kind: RunKind::Plan,
             max_turns: 60,
             schema: documents_schema(),
@@ -153,6 +152,8 @@ impl<R: AgentRunner> Planner<R> {
         on_event: impl FnMut(PlanningEvent) + Send,
     ) -> Result<Roadmap, PlanningError> {
         let job = Job {
+            task_id: None,
+            folder: project.root_path.clone().into(),
             kind: RunKind::Plan,
             max_turns: 60,
             schema: roadmap_schema(),
@@ -167,6 +168,53 @@ impl<R: AgentRunner> Planner<R> {
         self.ask(project, &job, &values, read, on_event).await
     }
 
+    /// Judges whether a change in `folder` meets a task's criteria. `checks` is what was found
+    /// already, `change` the patch, both as text. `on_event` as in [`Planner::size`].
+    pub async fn review(
+        &self,
+        project: &Project,
+        task: &Task,
+        folder: &Path,
+        checks: &str,
+        change: &str,
+        on_event: impl FnMut(PlanningEvent) + Send,
+    ) -> Result<ReviewAnswer, PlanningError> {
+        let job = Job {
+            task_id: Some(task.id.clone()),
+            folder: folder.to_owned(),
+            kind: RunKind::Verify,
+            max_turns: 30,
+            schema: review_schema(),
+            template: Template::Review,
+        };
+        let text = task_text(task);
+        let values = [
+            ("task", text.as_str()),
+            ("criteria", &numbered(&task.acceptance_criteria)),
+            ("checks", checks),
+            ("change", change),
+        ];
+        let read = |json: &str| read_review(json, task.acceptance_criteria.len());
+        self.ask(project, &job, &values, read, on_event).await
+    }
+
+    /// The prompts for a project: its own, the user's, or the built-in ones.
+    pub fn templates(&self, project: &Project) -> Templates {
+        let own = self.data_dir.join("prompts");
+        Templates::new(Path::new(&project.root_path), own)
+    }
+
+    /// Where the raw log of the next run goes.
+    pub fn new_log_path(&self) -> PathBuf {
+        let name = format!("{}.jsonl", new_id());
+        self.data_dir.join("runs").join(name)
+    }
+
+    /// The database the runs are recorded in.
+    pub fn store(&self) -> &Store {
+        &self.store
+    }
+
     /// Runs the job, and once more with every reason when its answer is refused.
     async fn ask<T: Send>(
         &self,
@@ -176,8 +224,7 @@ impl<R: AgentRunner> Planner<R> {
         read: impl Fn(&str) -> Result<T, Rejected> + Send + Sync,
         mut on_event: impl FnMut(PlanningEvent) + Send,
     ) -> Result<T, PlanningError> {
-        let own = self.data_dir.join("prompts");
-        let templates = Templates::new(Path::new(&project.root_path), own);
+        let templates = self.templates(project);
         // Both are read first, so that a broken one is found before any tokens are spent.
         let first = templates.load(job.template)?;
         let correct = templates.load(Template::Correct)?;
@@ -207,46 +254,15 @@ impl<R: AgentRunner> Planner<R> {
         on_event: &mut (impl FnMut(PlanningEvent) + Send),
     ) -> Result<(String, Result<T, Rejected>), PlanningError> {
         let spec = self.spec(project, job, prompt);
-        let run = self.record_start(project, job, &spec).await?;
-        let handle = match self.runner.start(spec) {
-            Ok(handle) => handle,
-            Err(e) => {
-                let reason = e.to_string();
-                self.store
-                    .finish_run(&run.id, RunExitStatus::Failed, Some(&reason))
-                    .await?;
-                return Err(e.into());
-            }
+        let new_run = NewRun {
+            project_id: project.id.clone(),
+            task_id: job.task_id.clone(),
+            kind: job.kind,
+            model: spec.model.clone().unwrap_or_default(),
+            log_path: spec.log_path.as_ref().map(|p| p.display().to_string()),
         };
-        on_event(PlanningEvent::Started {
-            canceller: handle.canceller.clone(),
-        });
-        let mut last = None;
-        let outcome = handle
-            .wait_with(|event| {
-                let RunnerEvent::Stream { event } = event else {
-                    return;
-                };
-                let now = Activity::after(event);
-                if now.is_some() && now != last {
-                    last.clone_from(&now);
-                    now.into_iter()
-                        .for_each(|a| on_event(PlanningEvent::Doing(a)));
-                }
-            })
-            .await;
-
-        self.record_usage(&run, &outcome).await?;
-        if outcome.exit_status != RunExitStatus::Success {
-            let status = outcome.exit_status;
-            let message = outcome
-                .error
-                .unwrap_or_else(|| format!("The planning run ended: {status}."));
-            self.store
-                .finish_run(&run.id, status, Some(&message))
-                .await?;
-            return Err(PlanningError::Run { status, message });
-        }
+        let recorded = run_recorded(&self.runner, &self.store, &new_run, spec, on_event);
+        let (run, outcome) = recorded.await?;
         let answer = answer_text(outcome);
         let result = read(&answer);
         // A run whose answer cannot be used did not succeed, whatever Claude Code reports.
@@ -262,41 +278,27 @@ impl<R: AgentRunner> Planner<R> {
 
     fn spec(&self, project: &Project, job: &Job, prompt: &str) -> RunSpec {
         // Read-only, as every new spec.
-        let mut spec = RunSpec::new(&project.root_path, prompt);
+        let mut spec = RunSpec::new(&job.folder, prompt);
         spec.model = Some(project.settings.model_for(job.kind));
         spec.max_turns = Some(job.max_turns);
         // An empty name stands for no settings at all. A project's settings can start programs
         // (hooks, `apiKeyHelper`), whatever the tools are, and it may be a stranger's repository.
         spec.setting_sources = vec![String::new()];
         spec.json_schema = Some(job.schema.clone());
-        let log_name = format!("{}.jsonl", new_id());
-        spec.log_path = Some(self.data_dir.join("runs").join(log_name));
+        spec.log_path = Some(self.new_log_path());
         spec
     }
+}
 
-    async fn record_start(
-        &self,
-        project: &Project,
-        job: &Job,
-        spec: &RunSpec,
-    ) -> Result<Run, StoreError> {
-        self.store
-            .create_run(&NewRun {
-                project_id: project.id.clone(),
-                task_id: None,
-                kind: job.kind,
-                model: spec.model.clone().unwrap_or_default(),
-                log_path: spec.log_path.as_ref().map(|p| p.display().to_string()),
-            })
-            .await
-    }
+/// What a task asks for, as text for a prompt.
+pub fn task_text(task: &Task) -> String {
+    format!("{}\n\n{}", task.title, task.description)
+}
 
-    async fn record_usage(&self, run: &Run, outcome: &RunOutcome) -> Result<(), StoreError> {
-        if let Some(session_id) = &outcome.session_id {
-            self.store.set_run_session(&run.id, session_id).await?;
-        }
-        self.store.set_run_usage(&run.id, &outcome.usage).await
-    }
+/// Lines numbered from 1.
+pub fn numbered(lines: &[String]) -> String {
+    let lines = (1..).zip(lines).map(|(n, line)| format!("{n}. {line}"));
+    lines.collect::<Vec<_>>().join("\n")
 }
 
 /// The structured answer, or else the plain text: it may hold the same JSON, and if not, the

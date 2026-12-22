@@ -13,7 +13,8 @@ use crate::enums::{PermissionMode, RunKind, TaskSize};
 /// walks this list towards the start.
 pub const MODEL_LADDER: &[&str] = &["haiku", "sonnet", "opus"];
 
-/// Commands the verifier runs. `None` means "skip this check".
+/// Commands the verifier runs. `None` means that Lodestone finds the command, an empty text that
+/// there is nothing to run.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(default)]

@@ -21,6 +21,8 @@ Surprises that cost time once. Add one when it happens; remove it when it is gon
 
 - `git worktree prune` also forgets the user's own worktrees when their drive is not there. Lodestone never calls it.
 - A repository inside the project is only a commit id for git: the files in it would be lost with the worktree.
+- A new worktree has only what is committed: no `node_modules` and no `.venv`. The verifier installs the first, and uses
+  the Python of the person's own folder.
 
 ## Toolchain
 

@@ -171,6 +171,9 @@ async fn a_repository_inside_is_noticed_and_ignored_files_are_not_listed() {
     repo.git(&["commit", "--quiet", "-m", "Ignore"]);
     let tree = repo.worktree("BIL-1").await;
     write(&tree.path, "target/out", "x");
+    // Not ignored by the project, but never meant for it.
+    write(&tree.path, "web/node_modules/left-pad/index.js", "x");
+    write(&tree.path, "__pycache__/a.pyc", "x");
     write(&tree.path, "vendor/lib/a", "x");
     let inner = tree.path.join("vendor/lib");
     run(&inner, &["init", "--quiet"]);

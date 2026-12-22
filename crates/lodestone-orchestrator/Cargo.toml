@@ -7,6 +7,18 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+lodestone-domain.workspace = true
+lodestone-git.workspace = true
+lodestone-planner.workspace = true
+lodestone-runner.workspace = true
+lodestone-store.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
 
 [lints]
 workspace = true

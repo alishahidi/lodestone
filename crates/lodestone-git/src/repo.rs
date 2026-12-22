@@ -8,6 +8,16 @@ use crate::{Change, ChangeKind, Merged, PlanBranch, Vcs, Worktree};
 /// The mode git gives a repository inside a repository.
 const REPOSITORY_MODE: &str = "160000";
 
+/// Everything that changed, but not what tools install or cache, also when the project forgot to
+/// ignore it.
+const ADD: [&str; 5] = [
+    "add",
+    "--all",
+    ".",
+    ":(exclude,glob)**/node_modules/**",
+    ":(exclude,glob)**/__pycache__/**",
+];
+
 /// The user's own `git`.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Git;
@@ -52,7 +62,7 @@ impl Vcs for Git {
     }
 
     async fn collect(&self, tree: &Worktree) -> Result<Vec<Change>, GitError> {
-        git(&tree.path, &["add", "--all"]).await?;
+        git(&tree.path, &ADD).await?;
         let args = [
             "diff",
             "--cached",
@@ -158,7 +168,7 @@ async fn clean(path: &Path) -> Result<(), GitError> {
 /// Gives the state of a worktree a name, when no branch has it. The name keeps it from being
 /// thrown away by git: a person may have worked in there.
 async fn keep_what_is_left(root: &Path, path: &Path) -> Result<(), GitError> {
-    git(path, &["add", "--all"]).await?;
+    git(path, &ADD).await?;
     let mut commit = head(path).await?;
     let state = git(path, &["write-tree"]).await?.line();
     let committed = git(path, &["rev-parse", "HEAD^{tree}"]).await?.line();
