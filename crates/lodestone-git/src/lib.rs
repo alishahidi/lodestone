@@ -72,6 +72,17 @@ pub struct Change {
     pub is_repository: bool,
 }
 
+/// An ordinary file in a commit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommittedFile {
+    /// Its path in the project, with `/`.
+    pub path: String,
+    /// Git's name for its content: another content has another one.
+    pub id: String,
+    /// Its size.
+    pub bytes: u64,
+}
+
 /// An address the person's repository pushes to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PushAddress {
@@ -173,6 +184,21 @@ pub trait Vcs: Send + Sync {
         root: &Path,
         commit: &str,
     ) -> impl Future<Output = Result<String, GitError>> + Send;
+
+    /// The files of a commit. Links and repositories inside the project are left out.
+    fn files(
+        &self,
+        root: &Path,
+        commit: &str,
+    ) -> impl Future<Output = Result<Vec<CommittedFile>, GitError>> + Send;
+
+    /// The text of these contents, each named by [`CommittedFile::id`], in the same order. `None`
+    /// for one that is no text.
+    fn texts(
+        &self,
+        root: &Path,
+        ids: &[String],
+    ) -> impl Future<Output = Result<Vec<Option<String>>, GitError>> + Send;
 
     /// Whether a commit is on one of the repository's branches. A commit nobody knows is on none.
     fn is_on_a_branch(

@@ -389,3 +389,14 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
 - **"Waits for approval" is read from the plan,** not from the project's status, which nothing sets. A completed project
   is a draft again when its next plan is approved.
 - **A read that fails does not take away what is on the screen.** An error shows only when there is nothing to show.
+
+## D40. The repo map (phase 7-1)
+- **The files come from the commit a task starts from** (`git ls-tree`, `git cat-file`), not from the folder. So
+  `.gitignore` counts without reading it, unsaved work is not in it, and no link can lead out of the project.
+- **Tree-sitter reads what a file declares:** names and signatures of Rust, TypeScript, JavaScript, Python, Java and Go.
+  Values are left out, also default values of parameters: one could be a password. All grammars have the MIT licence.
+- **Files that may hold secrets are left out by their name** (`.env*`, keys, certificates, `secrets.yaml`), also when the
+  plan names them. In doubt a file is left out: that costs little.
+- **The closest files come first:** those the plan names, those in scope, those in the same folders, then the rest with
+  their names only. When the map is full, what a file declares goes first, then the files at the end.
+- Tokens are estimated: one for four characters. The exact number needs the network.

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::command::{failed, git, git_with, repository_around, try_git, GitError};
-use crate::{Change, ChangeKind, Merged, PlanBranch, PushAddress, Vcs, Worktree};
+use crate::{Change, ChangeKind, CommittedFile, Merged, PlanBranch, PushAddress, Vcs, Worktree};
 
 /// The mode git gives a repository inside a repository.
 const REPOSITORY_MODE: &str = "160000";
@@ -237,6 +237,25 @@ impl Vcs for Git {
         patch(root, &args, &[]).await
     }
 
+    async fn files(&self, root: &Path, commit: &str) -> Result<Vec<CommittedFile>, GitError> {
+        let args = ["ls-tree", "-r", "-z", "--long", "--full-tree", commit];
+        let parts = git(root, &args).await?.parts();
+        Ok(parts.iter().filter_map(|p| committed(p)).collect())
+    }
+
+    async fn texts(&self, root: &Path, ids: &[String]) -> Result<Vec<Option<String>>, GitError> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let args = ["cat-file", "--batch"];
+        let output = try_git(root, &args, &format!("{}\n", ids.join("\n"))).await?;
+        if !output.ok {
+            return Err(failed(&args, &output));
+        }
+        let mut rest = output.stdout.as_slice();
+        Ok(ids.iter().map(|_| next_text(&mut rest)).collect())
+    }
+
     async fn is_on_a_branch(&self, root: &Path, commit: &str) -> Result<bool, GitError> {
         if commit_at(root, commit).await?.is_none() {
             // Also when there is no repository any more, and then nobody can tell.
@@ -393,6 +412,32 @@ async fn keep_what_is_left(root: &Path, path: &Path) -> Result<(), GitError> {
     git(root, &["update-ref", &name, &commit]).await?;
     tracing::info!(name, "kept what was left in a worktree");
     Ok(())
+}
+
+/// One line of `git ls-tree --long`: `mode type id size`, a tab, and the path.
+fn committed(line: &str) -> Option<CommittedFile> {
+    let (facts, path) = line.split_once('\t')?;
+    let mut facts = facts.split_whitespace();
+    let (mode, _, id, size) = (facts.next()?, facts.next()?, facts.next()?, facts.next()?);
+    // 120000 is a link, 160000 a repository.
+    mode.starts_with("100").then(|| CommittedFile {
+        path: path.to_owned(),
+        id: id.to_owned(),
+        bytes: size.parse().unwrap_or(u64::MAX),
+    })
+}
+
+/// Takes the next object from what `git cat-file --batch` gave: a line that ends with the size,
+/// then the content and a line break. A missing object has only a line.
+fn next_text(rest: &mut &[u8]) -> Option<String> {
+    let end = rest.iter().position(|b| *b == b'\n')?;
+    let line = String::from_utf8_lossy(&rest[..end]).into_owned();
+    *rest = &rest[end + 1..];
+    let size: usize = line.rsplit(' ').next()?.parse().ok()?;
+    let content = rest.get(..size)?;
+    *rest = rest.get(size + 1..).unwrap_or_default();
+    let text = String::from_utf8(content.to_vec()).ok()?;
+    (!text.contains('\0')).then_some(text)
 }
 
 fn change(raw: &str, path: &str) -> Change {

@@ -479,3 +479,66 @@ async fn no_program_of_the_repositorys_setup_runs() {
         .contains("+one"));
     assert!(!ran.exists());
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_files_of_a_commit_are_read_from_git() {
+    let repo = Repo::new();
+    repo.write(".gitignore", "build/\n");
+    repo.write("build/out.txt", "ignored");
+    repo.write("docs/a b\té.md", "# Größe\n");
+    repo.write("empty.txt", "");
+    std::fs::write(repo.root.join("logo.png"), [0x89, b'P', 0, 0xff]).unwrap();
+    std::os::unix::fs::symlink("/etc/passwd", repo.root.join("link.txt")).unwrap();
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "--quiet", "-m", "Second"]);
+    // The person goes on. The commit counts, not their folder.
+    repo.write("invoice.py", "changed\n");
+    repo.write("new.py", "new\n");
+
+    let files = Git.files(&repo.root, "HEAD").await.unwrap();
+    let paths: Vec<_> = files.iter().map(|f| f.path.as_str()).collect();
+    let expected = [
+        ".gitignore",
+        "docs/a b\té.md",
+        "empty.txt",
+        "invoice.py",
+        "logo.png",
+    ];
+    assert_eq!(paths, expected);
+    assert_eq!(files[1].bytes, 10);
+
+    let mut ids: Vec<_> = files.iter().map(|f| f.id.clone()).collect();
+    ids.insert(1, "0".repeat(40));
+    let texts = Git.texts(&repo.root, &ids).await.unwrap();
+    let texts: Vec<_> = texts.iter().map(Option::as_deref).collect();
+    let python = "def total(xs):\n    return sum(xs)\n";
+    let expected = [
+        Some("build/\n"),
+        None,
+        Some("# Größe\n"),
+        Some(""),
+        Some(python),
+        None,
+    ];
+    assert_eq!(texts, expected);
+    assert!(Git.texts(&repo.root, &[]).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn many_long_files_can_be_read_at_once() {
+    let repo = Repo::new();
+    // More than fits between two programs, in both directions.
+    let long = "x".repeat(20_000);
+    repo.write("long.txt", &long);
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "--quiet", "-m", "Long"]);
+    let files = Git.files(&repo.root, "HEAD").await.unwrap();
+    let id = files.iter().find(|f| f.path == "long.txt").unwrap();
+    let ids = vec![id.id.clone(); 4_000];
+    let work = Git.texts(&repo.root, &ids);
+    let limit = std::time::Duration::from_secs(30);
+    let texts = tokio::time::timeout(limit, work).await.unwrap().unwrap();
+    assert_eq!(texts.len(), 4_000);
+    assert!(texts.iter().all(|t| t.as_deref() == Some(long.as_str())));
+}

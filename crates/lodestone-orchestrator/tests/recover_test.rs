@@ -10,7 +10,9 @@ use std::time::Duration;
 
 use common::{git, review, works, write, Setup, LIMIT};
 use lodestone_domain::{ProjectStatus, RunExitStatus, RunKind, Task, TaskStatus};
-use lodestone_git::{Change, Git, GitError, Merged, PlanBranch, PushAddress, Vcs, Worktree};
+use lodestone_git::{
+    Change, CommittedFile, Git, GitError, Merged, PlanBranch, PushAddress, Vcs, Worktree,
+};
 use lodestone_orchestrator::recover::{recover, remove_worktrees};
 use lodestone_orchestrator::run::TaskLoop;
 use lodestone_orchestrator::schedule::Scheduler;
@@ -254,6 +256,12 @@ impl Vcs for NoMerge {
     }
     async fn push_addresses(&self, root: &Path) -> Result<Vec<PushAddress>, GitError> {
         Git.push_addresses(root).await
+    }
+    async fn files(&self, root: &Path, commit: &str) -> Result<Vec<CommittedFile>, GitError> {
+        Git.files(root, commit).await
+    }
+    async fn texts(&self, root: &Path, ids: &[String]) -> Result<Vec<Option<String>>, GitError> {
+        Git.texts(root, ids).await
     }
     async fn is_on_a_branch(&self, root: &Path, commit: &str) -> Result<bool, GitError> {
         Git.is_on_a_branch(root, commit).await

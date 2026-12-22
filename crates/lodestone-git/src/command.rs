@@ -155,11 +155,16 @@ async fn run<S: AsRef<OsStr>>(
     }
     command.envs(env.iter().copied());
     let mut child = command.spawn()?;
-    if let Some(mut stdin) = child.stdin.take() {
-        // Git may end without reading it. Then its own message says why.
-        let _ = stdin.write_all(input.as_bytes()).await;
-    }
-    let done = tokio::time::timeout(LIMIT, child.wait_with_output()).await;
+    let stdin = child.stdin.take();
+    let write = async {
+        if let Some(mut stdin) = stdin {
+            // Git may end without reading it. Then its own message says why.
+            let _ = stdin.write_all(input.as_bytes()).await;
+        }
+    };
+    // Both at once: git may wait for its output to be read before it reads on.
+    let work = async { tokio::join!(child.wait_with_output(), write).0 };
+    let done = tokio::time::timeout(LIMIT, work).await;
     let output = done.map_err(|_| GitError::TimedOut(name_of(args)))??;
     Ok(Output {
         ok: output.status.success(),

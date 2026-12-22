@@ -43,6 +43,7 @@ bash scripts/sqlx-prepare.sh                         # after any SQL or migratio
 cd app/ui && PLAYWRIGHT_BROWSERS_PATH=0 pnpm exec playwright install chromium   # once
 cd app/ui && SHOTS=1 pnpm exec playwright test screenshots   # every screen, both themes, two sizes
 cargo run -p lodestone-planner --example check_plan crates/lodestone-planner/examples/plans/broken.json   # check a plan
+cargo run -p lodestone-orchestrator --example repo_map -- /path/to/project "src/billing/**"   # the map a task there would get
 cargo run -p lodestone-planner --example planning_run -- size "Add a dark theme" /path/to/project   # real claude, spends tokens
 cargo test -p lodestone-runner --test fixtures_test -- --ignored real_claude_hello   # real claude, spends tokens
 cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude_does   # does one small task in a temporary repository, spends tokens
