@@ -1,6 +1,7 @@
 //! The user's wish to stop a task, in whatever part of the work it is.
 
 use std::future::Future;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use lodestone_domain::RunExitStatus;
@@ -15,6 +16,8 @@ pub struct Stop(Arc<Inner>);
 #[derive(Debug, Default)]
 struct Inner {
     asked: watch::Sender<bool>,
+    /// The session is to stop after its step, and no other one may start.
+    pausing: AtomicBool,
     /// The latest run of Claude Code for the task.
     run: Mutex<Current>,
 }
@@ -37,6 +40,31 @@ impl Stop {
         if let Some(canceller) = &run.canceller {
             canceller.cancel(CancelReason::User);
         }
+    }
+
+    /// Lets the session finish its step, then stops it. Without a session, none starts.
+    pub(crate) fn pause(&self) {
+        let run = self.0.run.lock().unwrap_or_else(PoisonError::into_inner);
+        self.0.pausing.store(true, Ordering::SeqCst);
+        if let Some(steering) = &run.steering {
+            steering.pause();
+        }
+    }
+
+    /// True once the task was asked to pause.
+    pub(crate) fn is_pausing(&self) -> bool {
+        self.0.pausing.load(Ordering::SeqCst)
+    }
+
+    /// Fails when no session may start.
+    pub(crate) fn check_pause(&self) -> Result<(), PlanningError> {
+        if self.is_pausing() {
+            return Err(PlanningError::Run {
+                status: RunExitStatus::Paused,
+                message: "The task was paused.".into(),
+            });
+        }
+        Ok(())
     }
 
     /// Says something to the session that works on the task, or to the next one.
@@ -68,6 +96,9 @@ impl Stop {
         if let Some(steering) = steering {
             for message in run.unsaid.drain(..) {
                 steering.say(message);
+            }
+            if self.is_pausing() {
+                steering.pause();
             }
         }
         if self.is_asked() {

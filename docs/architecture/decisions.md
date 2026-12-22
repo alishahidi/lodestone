@@ -564,3 +564,15 @@ The owner decided on 22 December 2026:
 - **While the work is checked nobody reads messages,** so none can be sent then.
 - Each message has its own random name for Claude Code. It joins the texts of messages that it reads together, so only the name
   says which ones it has read.
+
+## D51. A paused task (phase 10-3)
+- **"Paused" is a status of its own.** The task keeps its folder and its session, also when Lodestone is closed. It does not count as
+  an attempt and it frees its place, but no other task may change its files meanwhile.
+- **A pause waits for the step that runs.** While the project is prepared or the work is checked, that ends first, and then no new
+  session starts. Work that is done by then is checked and committed as usual.
+- **Resuming goes on with the same session in the same folder.** It is told to go on with the task, and then what the user said
+  meanwhile. When the session is gone (Claude Code keeps it 30 days), that try fails, and the next one starts afresh.
+- **A task that is resumed starts its project too.** "Resume project" goes on with paused tasks only when nothing else can start:
+  otherwise the user paused just that one, and it stays paused.
+- A task over its own budget stays paused, and says why. It can go on when the limit is raised.
+- A paused task can be skipped, or marked as done with what it did so far.

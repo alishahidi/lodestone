@@ -29,6 +29,7 @@ use crate::commands::{environment, COMMAND_LIMIT};
 use crate::context::{dependencies, documents, Asking, Mapper};
 use crate::drift::Watch;
 use crate::guard::Programs;
+use crate::steer::{is_resumed, RESUMED};
 use crate::stop::Stop;
 use crate::verify::{verify, Before, Unverified, Work};
 
@@ -133,12 +134,20 @@ fn not_reviewed(why: &impl std::fmt::Display) -> String {
     )
 }
 
-/// Work of an earlier try that was not reviewed.
+/// Work of an earlier try that goes on.
 struct Kept {
     tree: Worktree,
-    /// The session that did it.
-    run: Run,
-    summary: String,
+    from: From,
+}
+
+/// Where the first attempt begins.
+enum From {
+    /// With a new session.
+    Nothing,
+    /// With this session of Claude Code, which was paused.
+    Session(String),
+    /// With the check of what this run did, and its summary.
+    Work(Box<Run>, String),
 }
 
 /// A task in its worktree, and what every attempt needs.
@@ -216,28 +225,41 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         if project.trusted_at.is_none() {
             return Err(TaskError::NotTrusted);
         }
+        let resumed = is_resumed(&task);
         let kept = self.kept(&project, &task).await?;
         let task = self.start(task).await?;
-        if let Err(why) = self.budget(&task, kept.is_some()).await? {
+        let waited = matches!(
+            &kept,
+            Some(Kept {
+                from: From::Work(..),
+                ..
+            })
+        );
+        if let Err(why) = self.budget(&task, waited).await? {
             // Only this task used too much. The others can go on.
-            let reason = match &kept {
-                Some(_) => not_reviewed(&why),
-                None => why.to_string(),
+            let (to, reason) = match kept.map(|k| k.from) {
+                Some(From::Work(..)) => (TaskStatus::NeedsHuman, not_reviewed(&why)),
+                Some(From::Session(_)) => (TaskStatus::Paused, why.to_string()),
+                _ => (TaskStatus::NeedsHuman, why.to_string()),
             };
-            let to = TaskStatus::NeedsHuman;
             return Ok(self.set(task_id, to, Some(&reason)).await?);
         }
-        let waited = kept.is_some();
         let ended = self
             .work_on(&project, task, kept, stop, &mut on_event)
             .await;
         if let Err(e) = &ended {
             let status = self.store().get_task(task_id).await?.status;
+            if status.is_active() && is_pause(e) {
+                return Ok(self.set(task_id, TaskStatus::Paused, None).await?);
+            }
             if status.is_active() {
                 let mut reason = e.to_string();
                 // Nobody touched the work before its first check ended.
                 if waited && self.store().get_task(task_id).await?.attempts == 0 {
                     reason = format!("{NOT_REVIEWED}. {reason}");
+                } else if resumed && self.paused_session(task_id).await?.is_some() {
+                    // Its session did not go on yet, so it still can.
+                    reason = format!("{RESUMED}. {reason}");
                 } else {
                     self.store().set_task_result(task_id, None, None).await?;
                 }
@@ -262,7 +284,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             .await;
         let Some(kept) = kept else {
             let (job, tree) = prepared?;
-            return self.attempts(job, tree, None, on_event).await;
+            return self.attempts(job, tree, From::Nothing, on_event).await;
         };
         let root = Path::new(&project.root_path);
         let changing = self.repository.lock().await;
@@ -273,13 +295,25 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         let (mut job, _) = prepared?;
         let remotes = self.vcs.push_addresses(root).await?;
         job.before.env = environment(&kept.tree.path, &remotes);
-        let (tree, done) = (kept.tree, (kept.run, kept.summary));
-        self.attempts(job, tree, Some(done), on_event).await
+        self.attempts(job, kept.tree, kept.from, on_event).await
     }
 
-    /// The work of an earlier try, when only its review is missing.
+    /// The session of the task's latest work, when that was paused.
+    async fn paused_session(&self, task_id: &str) -> Result<Option<String>, StoreError> {
+        let runs = self.store().list_task_runs(task_id).await?;
+        let last = runs.into_iter().find(|r| r.kind == RunKind::Execute);
+        let paused = last.filter(|r| r.exit_status == RunExitStatus::Paused);
+        Ok(paused.and_then(|r| r.session_id))
+    }
+
+    /// The work of an earlier try that goes on: only its review is missing, or it was paused.
     async fn kept(&self, project: &Project, task: &Task) -> Result<Option<Kept>, TaskError> {
-        if !waits_for_review(task) {
+        let session = if is_resumed(task) {
+            self.paused_session(&task.id).await?
+        } else {
+            None
+        };
+        if session.is_none() && !waits_for_review(task) {
             return Ok(None);
         }
         let folder = worktree_of(self.planner.data_dir(), project, task);
@@ -287,10 +321,15 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         let Some(tree) = self.vcs.open_worktree(root, &folder).await? else {
             return Ok(None);
         };
+        if let Some(session) = session {
+            let from = From::Session(session);
+            return Ok(Some(Kept { tree, from }));
+        }
         let runs = self.store().list_task_runs(&task.id).await?;
         let run = runs.into_iter().find(|r| r.kind == RunKind::Execute);
         let summary = task.summary.clone().unwrap_or_default();
-        Ok(run.map(|run| Kept { tree, run, summary }))
+        let from = run.map(|run| From::Work(Box::new(run), summary));
+        Ok(from.map(|from| Kept { tree, from }))
     }
 
     /// Asks the task's own limit before anything is made or run for it. Work that is there may be
@@ -473,7 +512,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         &self,
         mut job: Job<'_>,
         mut tree: Worktree,
-        mut done: Option<(Run, String)>,
+        mut from: From,
         on_event: &mut (impl FnMut(TaskEvent) + Send),
     ) -> Result<Task, TaskError> {
         let id = job.task.id.clone();
@@ -484,9 +523,9 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             None => packet(job.prompt.clone(), &job.pieces),
         };
         loop {
-            let done = done.take();
+            let from = std::mem::replace(&mut from, From::Nothing);
             let attempt = self
-                .attempt(&job, &mut tree, told, done, &mut *on_event)
+                .attempt(&job, &mut tree, told, from, &mut *on_event)
                 .await?;
             let used = self.store().increment_task_attempts(&id).await?;
             if !matches!(attempt, Attempt::Done { .. }) {
@@ -528,22 +567,27 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         }
     }
 
-    /// One session of Claude Code, and the check of what it did. With `done`, only the check.
+    /// One session of Claude Code, and the check of what it did. With work that is
+    /// there, only the check.
     async fn attempt(
         &self,
         job: &Job<'_>,
         tree: &mut Worktree,
         told: Packet,
-        done: Option<(Run, String)>,
+        from: From,
         on_event: &mut (impl FnMut(TaskEvent) + Send),
     ) -> Result<Attempt, TaskError> {
         job.stop.check()?;
         let number = job.task.attempts + 1;
-        let worked = match done {
-            Some(done) => Ok(done),
-            None => {
+        let worked = match from {
+            From::Work(run, summary) => Ok((*run, summary)),
+            From::Nothing | From::Session(_) => {
                 on_event(TaskEvent::Step(TaskStep::Working, number));
-                self.work(job, tree, told, &mut *on_event).await
+                let (told, resume) = match from {
+                    From::Session(session) => (packet(GO_ON.to_owned(), &[]), Some(session)),
+                    _ => (told, None),
+                };
+                self.work(job, tree, told, resume, &mut *on_event).await
             }
         };
         let (run, summary) = match worked {
@@ -591,15 +635,17 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         Ok(said.and_then(|e| e.payload["what"].as_str().map(str::to_owned)))
     }
 
-    /// Works on the task until its session is done and has read everything that the user said.
+    /// Works on the task until its session is done and has read everything that the user said. With
+    /// `resume` an earlier session goes on.
     async fn work(
         &self,
         job: &Job<'_>,
         tree: &Worktree,
         mut told: Packet,
+        mut resume: Option<String>,
         on_event: &mut (impl FnMut(TaskEvent) + Send),
     ) -> Result<(Run, String), TaskError> {
-        let mut resume = None;
+        job.stop.check_pause()?;
         for _ in 0..MAX_ROUNDS {
             let session = self.session(job, tree, told.clone(), resume.take(), &mut *on_event);
             let (run, outcome) = session.await?;
@@ -836,6 +882,17 @@ fn again(job: &Job<'_>, tree: &Worktree, problems: &str, attempt: i64) -> Packet
         ("problems", &problems.text),
     ]);
     packet(prompt, &[job.pieces.as_slice(), &[problems]].concat())
+}
+
+/// True when the task ended because the user paused it.
+fn is_pause(error: &TaskError) -> bool {
+    matches!(
+        error,
+        TaskError::Run(PlanningError::Run {
+            status: RunExitStatus::Paused,
+            ..
+        })
+    )
 }
 
 fn cannot_go_on(what: &str) -> String {

@@ -554,3 +554,23 @@ test("a message waits until the session has read it, and is in the log after tha
   const hidden = () => pane.getByRole("log").evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
   await expect.poll(hidden, { timeout: 1500 }).toBeLessThan(2);
 });
+
+test("a task pauses after its step, waits on the board and on Live, and goes on", async ({ page }) => {
+  await open(page, "/w/ws0001/live");
+  const pane = page.getByRole("article", { name: "BIL-32 live" });
+  await pane.getByRole("button", { name: "Pause BIL-32" }).press("Enter");
+  await expect(pane.getByRole("button", { name: "Pausing BIL-32" })).toBeFocused();
+  const resume = pane.getByRole("button", { name: "Resume BIL-32" });
+  await expect(resume).toBeVisible({ timeout: 10_000 });
+  await expect(resume).toBeFocused();
+  await expect(pane.getByText("paused", { exact: true })).toBeVisible();
+  await pane.getByRole("link", { name: "BIL-32" }).click();
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Resume BIL-32" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const column = page.getByRole("region", { name: "In progress" });
+  await expect(column.getByRole("link", { name: /BIL-32/ })).toContainText("paused");
+  await page.getByRole("link", { name: /^Live/ }).click();
+  await pane.getByRole("button", { name: "Resume BIL-32" }).click();
+  await expect(pane.getByRole("button", { name: "Pause BIL-32" })).toBeVisible();
+});

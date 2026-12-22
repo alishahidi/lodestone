@@ -137,6 +137,8 @@ string_enum! {
         InProgress => "in_progress",
         /// The verifier is checking the result.
         Verifying => "verifying",
+        /// Stopped by the user between two steps. Its folder and its session wait.
+        Paused => "paused",
         /// Verified and committed.
         Done => "done",
         /// The last attempt failed; may be retried.

@@ -23,7 +23,7 @@ describe("HomeScreen", () => {
     mocks.workspaceGet.mockResolvedValue(aWorkspace("w1", "Acme Platform"));
     mocks.projectList.mockResolvedValue([billing, web]);
     mocks.budgetWorkspace.mockResolvedValue(aBudget());
-    mocks.workNow.mockResolvedValue({ running: [], plans: [], needs_you: [], commits: [], asks: [] });
+    mocks.workNow.mockResolvedValue({ running: [], paused: [], plans: [], needs_you: [], commits: [], asks: [] });
   });
 
   it("shows what runs, what needs the user, and the latest commits", async () => {
@@ -109,11 +109,11 @@ describe("HomeScreen", () => {
 
 describe("homeSummary", () => {
   it("counts projects that run or wait", () => {
-    const work = { running: [], plans: [web.project], needs_you: [], commits: [], asks: [] };
+    const work = { running: [], paused: [], plans: [web.project], needs_you: [], commits: [], asks: [] };
     expect(homeSummary([billing, web], work)).toBe("1 project running, 1 awaiting approval");
     expect(homeSummary([billing], { ...work, asks: [anAsk()] })).toBe("1 project running, 1 question for you, 1 awaiting approval");
     expect(homeSummary([], undefined)).toBe("Nothing running");
-    const finishing = { ...work, plans: [], running: [{ task: aTask(1), project: "web-app", run: null, over_estimate: false, unread: [] }] };
+    const finishing = { ...work, plans: [], running: [{ task: aTask(1), project: "web-app", run: null, over_estimate: false, unread: [], pausing: false }] };
     expect(homeSummary([web], finishing)).toBe("1 task running");
   });
 });

@@ -121,7 +121,7 @@ export function Decide({ task, branch }: { task: Task; branch: string | undefine
     <>
       <Button
         disabled={!needsPerson(task)}
-        title={why ?? (needsPerson(task) ? undefined : "It was not tried yet")}
+        title={why ?? (needsPerson(task) ? undefined : task.status === "paused" ? "It is paused. Send it a message, then resume it." : "It was not tried yet")}
         onClick={() => setOpen("retry")}
       >
         <Icon name="retry" />

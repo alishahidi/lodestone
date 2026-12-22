@@ -101,6 +101,10 @@ export const commands = {
 	taskRetry: (taskId: string, feedback: string, options?: InvokeOptions) => __TAURI_INVOKE<Task>("task_retry", { taskId, feedback }, options),
 	/** Says something to the session that works on a task. It reads it after the step that runs now. */
 	taskMessage: (taskId: string, text: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskMessage>("task_message", { taskId, text }, options),
+	/** Pauses a task: its session finishes the step that runs now, then stops. It can go on later. */
+	taskPause: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("task_pause", { taskId }, options),
+	/** Makes a paused task ready to go on where it was. Its project has to run for it to start. */
+	taskResume: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<Task>("task_resume", { taskId }, options),
 	/** Leaves a task out. What waits for it can start without it. */
 	taskSkip: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<Task>("task_skip", { taskId }, options),
 	/** Takes a task as done. What is in its folder becomes its commit. */
@@ -1230,6 +1234,8 @@ export type TaskDetail = {
 	asks: Permission[],
 	/**  What the user said to its sessions, the oldest first. */
 	messages: TaskMessage[],
+	/**  Whether it was asked to pause and still finishes its step. */
+	pausing: boolean,
 };
 
 /**  The change of a task. */
@@ -1289,6 +1295,8 @@ export type TaskStatus =
 "in_progress" | 
 /**  The verifier is checking the result. */
 "verifying" | 
+/**  Stopped by the user between two steps. Its folder and its session wait. */
+"paused" | 
 /**  Verified and committed. */
 "done" | 
 /**  The last attempt failed; may be retried. */
@@ -1422,12 +1430,16 @@ export type WorkItem = {
 	over_estimate: boolean,
 	/**  What the user said to it and no session has read yet, the oldest first. */
 	unread: TaskMessage[],
+	/**  Whether it was asked to pause and still finishes its step. */
+	pausing: boolean,
 };
 
 /**  What happens in a workspace. */
 export type WorkNow = {
 	/**  Tasks that are worked on or checked. */
 	running: WorkItem[],
+	/**  The tasks that the user paused. */
+	paused: WorkItem[],
 	/**  Projects whose plan waits for approval. */
 	plans: Project[],
 	/**  Tasks that go on only when a person decides, the one that waits longest first. */

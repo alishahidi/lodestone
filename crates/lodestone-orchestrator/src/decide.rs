@@ -43,8 +43,11 @@ async fn work_in_folder(
     project: &Project,
     task: &Task,
 ) -> Result<Option<Worktree>, TaskError> {
-    use TaskStatus::{Failed, InProgress, NeedsHuman, Verifying};
-    if !matches!(task.status, InProgress | Verifying | Failed | NeedsHuman) {
+    use TaskStatus::{Failed, InProgress, NeedsHuman, Paused, Verifying};
+    if !matches!(
+        task.status,
+        InProgress | Verifying | Failed | NeedsHuman | Paused
+    ) {
         return Ok(None);
     }
     let folder = worktree_of(data_dir, project, task);

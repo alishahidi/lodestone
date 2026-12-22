@@ -26,7 +26,8 @@ impl TaskStatus {
             Todo => &[Ready, Blocked, Skipped, Done],
             Ready => &[InProgress, Todo, Blocked, Skipped, Done],
             // Back to Ready: cancelled, interrupted or stopped by a budget.
-            InProgress => &[Verifying, Failed, NeedsHuman, Ready],
+            InProgress => &[Verifying, Failed, NeedsHuman, Ready, Paused],
+            Paused => &[Ready, NeedsHuman, Skipped, Done],
             Verifying => &[Done, Failed, NeedsHuman, Ready],
             Failed => &[Ready, NeedsHuman, Skipped, Todo, Done],
             Blocked => &[Todo, Ready, Skipped],
@@ -147,6 +148,16 @@ mod tests {
         assert!(Verifying.can_transition_to(Ready));
         assert!(!InProgress.can_transition_to(Done), "not without a check");
         assert!(!Blocked.can_transition_to(Done));
+    }
+
+    #[test]
+    fn a_paused_task_goes_on_or_is_decided_about() {
+        assert!(TaskStatus::InProgress.can_transition_to(TaskStatus::Paused));
+        assert!(!TaskStatus::Paused.is_active() && !TaskStatus::Paused.is_terminal());
+        for to in [TaskStatus::Ready, TaskStatus::Skipped, TaskStatus::Done] {
+            assert!(TaskStatus::Paused.can_transition_to(to));
+        }
+        assert!(!TaskStatus::Paused.can_transition_to(TaskStatus::InProgress));
     }
 
     #[test]

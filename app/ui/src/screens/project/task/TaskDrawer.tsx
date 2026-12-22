@@ -6,7 +6,7 @@ import { MarkdownLine } from "@/components/Markdown";
 import { StatusDot, StatusLabel } from "@/components/Status";
 import { Tabs } from "@/components/Tabs";
 import { formatEstimate, formatTokens } from "@/lib/format";
-import { isActive, needsPerson } from "@/lib/tasks";
+import { hasSession, isActive, needsPerson } from "@/lib/tasks";
 import { useTask } from "@/queries/hooks";
 import { useTaskRuns } from "@/stores/tasks";
 import { Asks } from "./Asks";
@@ -14,6 +14,7 @@ import { Changes } from "./Changes";
 import { Decide } from "./Decide";
 import { History } from "./History";
 import { PacketView } from "./PacketView";
+import { PauseTask } from "./PauseTask";
 import { RunLog } from "./RunLog";
 import { Say } from "./Say";
 import { Verifier } from "./Verifier";
@@ -83,7 +84,7 @@ function Facts({ task, all, detail }: { task: Task; all: Task[]; detail: TaskDet
 /** "M, attempt 2 of 3". */
 function Attempt({ task, detail }: { task: Task; detail: TaskDetail | undefined }) {
   const run = useTaskRuns((s) => s.runs[task.id]);
-  const now = isActive(task) ? (run?.attempt ?? task.attempts + 1) : task.attempts;
+  const now = isActive(task) ? (run?.attempt ?? task.attempts + 1) : task.attempts + (task.status === "paused" ? 1 : 0);
   const parts = [task.size.toUpperCase(), now > 0 && `attempt ${now}${detail ? ` of ${detail.max_attempts}` : ""}`];
   return <span className="truncate text-xs text-fg2">{parts.filter(Boolean).join(", ")}</span>;
 }
@@ -127,7 +128,7 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
       return (
         <>
           <RunLog task={task} run={runs.find((r) => r.id === chosen) ?? lastShown(runs)} />
-          {isActive(task) && <Say task={task} unread={unread} className="mt-2 border-t-0 px-0" />}
+          {hasSession(task) && <Say task={task} unread={unread} className="mt-2 border-t-0 px-0" />}
         </>
       );
     }
@@ -163,7 +164,12 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
           <Attempt task={task} detail={detail.data} />
         </>
       }
-      footer={task.status === "done" || task.status === "skipped" ? undefined : <Decide task={task} branch={detail.data?.branch} />}
+      footer={task.status === "done" || task.status === "skipped" ? undefined : (
+          <>
+            {hasSession(task) && <PauseTask task={task} pausing={detail.data?.pausing ?? false} />}
+            <Decide task={task} branch={detail.data?.branch} />
+          </>
+        )}
     >
       <div ref={body} className="flex min-w-0 flex-col gap-4">
         <Asks asks={detail.data?.asks ?? []} announce />

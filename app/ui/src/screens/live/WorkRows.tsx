@@ -15,7 +15,8 @@ import { tokensOf } from "../project/task/runs";
 export function useStepText(task: Task): string {
   const run = useTaskRuns((s) => s.runs[task.id]);
   const attempt = `attempt ${run?.attempt ?? task.attempts + 1}`;
-  return run ? `${attempt}, ${run.step}` : attempt;
+  // Where it was when it was paused says nothing any more.
+  return run && task.status !== "paused" ? `${attempt}, ${run.step}` : attempt;
 }
 
 /** A task that runs, on Home. */

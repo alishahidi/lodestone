@@ -12,6 +12,7 @@ use lodestone_store::{Store, StoreError};
 use crate::guard::WATCH_FILES;
 use crate::run::{waits_for_review, worktrees_of};
 use crate::schedule::CLOSED;
+use crate::steer::is_resumed;
 
 /// Marks interrupted runs, makes their tasks ready again, or done when their commit is on the
 /// branch, and removes their folders; what was in those is kept in git. Projects that were worked
@@ -67,8 +68,12 @@ async fn recover_project(
         };
         store.set_project_status(&project.id, to, reason).await?;
     }
-    // A person may want to look at what is in these.
-    let waits = |t: &&Task| t.status == TaskStatus::NeedsHuman || waits_for_review(t);
+    // A person may want to look at what is in these, or the work goes on there.
+    let waits = |t: &&Task| {
+        matches!(t.status, TaskStatus::NeedsHuman | TaskStatus::Paused)
+            || waits_for_review(t)
+            || is_resumed(t)
+    };
     let keep: Vec<&str> = tasks.iter().filter(waits).map(|t| t.id.as_str()).collect();
     remove_worktrees(vcs, data_dir, project, &keep).await;
     Ok(())

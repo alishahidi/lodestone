@@ -19,7 +19,6 @@ use lodestone_orchestrator::schedule::WorkEvent;
 use lodestone_planner::run::Planner;
 use lodestone_planner::templates::Template;
 use lodestone_runner::{read_log, ClaudeRunner, LogPage, CANCEL_GRACE};
-use lodestone_store::Store;
 use serde::Serialize;
 use tauri::{AppHandle, State};
 use tauri_specta::Event;
@@ -171,6 +170,18 @@ pub async fn task_message(
     Ok(state.work.say(&task_id, &text).await?)
 }
 
+/// Pauses a task: its session finishes the step that runs now, then stops. It can go on later.
+#[tauri::command]
+pub async fn task_pause(state: State<'_, AppState>, task_id: String) -> AppResult<()> {
+    Ok(state.work.pause_task(&task_id).await?)
+}
+
+/// Makes a paused task ready to go on where it was. Its project has to run for it to start.
+#[tauri::command]
+pub async fn task_resume(state: State<'_, AppState>, task_id: String) -> AppResult<Task> {
+    Ok(state.work.resume_task(&task_id).await?)
+}
+
 /// Leaves a task out. What waits for it can start without it.
 #[tauri::command]
 pub async fn task_skip(state: State<'_, AppState>, task_id: String) -> AppResult<Task> {
@@ -202,6 +213,8 @@ pub struct TaskDetail {
     pub asks: Vec<Permission>,
     /// What the user said to its sessions, the oldest first.
     pub messages: Vec<TaskMessage>,
+    /// Whether it was asked to pause and still finishes its step.
+    pub pausing: bool,
 }
 
 /// One task, for its drawer.
@@ -218,6 +231,7 @@ pub async fn task_detail(state: State<'_, AppState>, task_id: String) -> AppResu
     asks.retain(|a| a.task_id == task_id);
     Ok(TaskDetail {
         messages: state.store.list_messages(&task_id).await?,
+        pausing: state.work.is_pausing(&task_id).await,
         asks,
         runs,
         tokens,
@@ -311,6 +325,8 @@ pub struct WorkItem {
     pub over_estimate: bool,
     /// What the user said to it and no session has read yet, the oldest first.
     pub unread: Vec<TaskMessage>,
+    /// Whether it was asked to pause and still finishes its step.
+    pub pausing: bool,
 }
 
 /// What happens in a workspace.
@@ -318,6 +334,8 @@ pub struct WorkItem {
 pub struct WorkNow {
     /// Tasks that are worked on or checked.
     pub running: Vec<WorkItem>,
+    /// The tasks that the user paused.
+    pub paused: Vec<WorkItem>,
     /// Projects whose plan waits for approval.
     pub plans: Vec<Project>,
     /// Tasks that go on only when a person decides, the one that waits longest first.
@@ -334,7 +352,7 @@ const RECENT: usize = 5;
 /// What runs, waits for the user and was finished in the projects of a workspace.
 #[tauri::command]
 pub async fn work_now(state: State<'_, AppState>, workspace_id: String) -> AppResult<WorkNow> {
-    use TaskStatus::{Blocked, Done, Failed, InProgress, NeedsHuman, Verifying};
+    use TaskStatus::{Blocked, Done, Failed, InProgress, NeedsHuman, Paused, Verifying};
     let store = &state.store;
     store.get_workspace(&workspace_id).await?;
     let mut projects = store.list_projects(&workspace_id).await?;
@@ -343,11 +361,13 @@ pub async fn work_now(state: State<'_, AppState>, workspace_id: String) -> AppRe
     let to_approve = store.projects_to_approve().await?;
     let mut plans = projects.clone();
     plans.retain(|p| to_approve.contains(&p.id));
-    let (mut running, mut needs_you, mut commits) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut running, mut paused) = (Vec::new(), Vec::new());
+    let (mut needs_you, mut commits) = (Vec::new(), Vec::new());
     for project in projects {
         for task in store.list_tasks(&project.id).await? {
             let list = match task.status {
                 InProgress | Verifying => &mut running,
+                Paused => &mut paused,
                 NeedsHuman | Failed | Blocked => &mut needs_you,
                 Done if task.commit_sha.is_some() => &mut commits,
                 _ => continue,
@@ -363,13 +383,15 @@ pub async fn work_now(state: State<'_, AppState>, workspace_id: String) -> AppRe
     Ok(WorkNow {
         asks,
         plans,
-        running: with_runs(store, running).await?,
-        needs_you: with_runs(store, needs_you).await?,
-        commits: with_runs(store, commits).await?,
+        running: with_runs(&state, running).await?,
+        paused: with_runs(&state, paused).await?,
+        needs_you: with_runs(&state, needs_you).await?,
+        commits: with_runs(&state, commits).await?,
     })
 }
 
-async fn with_runs(store: &Store, tasks: Vec<(String, Task)>) -> AppResult<Vec<WorkItem>> {
+async fn with_runs(state: &AppState, tasks: Vec<(String, Task)>) -> AppResult<Vec<WorkItem>> {
+    let store = &state.store;
     let mut items = Vec::with_capacity(tasks.len());
     let mut used: HashMap<String, HashMap<String, i64>> = HashMap::new();
     for (project, task) in tasks {
@@ -385,6 +407,7 @@ async fn with_runs(store: &Store, tasks: Vec<(String, Task)>) -> AppResult<Vec<W
         unread.retain(|m| m.heard_at.is_none());
         items.push(WorkItem {
             unread,
+            pausing: state.work.is_pausing(&task.id).await,
             over_estimate: is_over_estimate(own.copied().unwrap_or(0), task.token_estimate),
             task,
             project,

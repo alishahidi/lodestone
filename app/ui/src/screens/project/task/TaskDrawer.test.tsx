@@ -39,7 +39,7 @@ const report = {
     { number: 2, met: false, reason: "No test." },
   ],
 };
-const detail = (t: Task, ...runs: Run[]): TaskDetail => ({ task: t, runs, branch: "lodestone/rates-7k2q", max_attempts: 2, tokens: 0, over_estimate: false, asks: [], messages: [] });
+const detail = (t: Task, ...runs: Run[]): TaskDetail => ({ task: t, runs, branch: "lodestone/rates-7k2q", max_attempts: 2, tokens: 0, over_estimate: false, asks: [], messages: [], pausing: false });
 const page = (text: string, change: Partial<LogPage> = {}): LogPage => ({
   lines: [{ kind: "said", nested: false, text }], next: 10, cut: false, more: false, ...change,
 });
@@ -97,6 +97,20 @@ describe("Task drawer", () => {
     expect(waiting).toHaveTextContent("Also the README.");
     expect(waiting).not.toHaveTextContent("Use cents.");
     expect(screen.getByRole("textbox", { name: "Message to BIL-1" })).toBeInTheDocument();
+  });
+
+  it("lets the user resume a paused task, or decide about it", async () => {
+    const paused = task({ status: "paused", status_reason: null, attempts: 0 });
+    mocks.taskDetail.mockResolvedValue({ ...detail(paused, run("r1", { exit_status: "paused" })), messages: [aMessage("Use cents.")] });
+    show(paused);
+    expect(await button("Resume BIL-1")).toBeEnabled();
+    expect(await button("Skip")).toBeEnabled();
+    expect(await button("Mark done")).toBeEnabled();
+    expect(await button("Retry with feedback")).toBeDisabled();
+    expect(await screen.findByText("M, attempt 1 of 2")).toBeInTheDocument();
+    expect(await screen.findByRole("list", { name: "Messages that wait" })).toHaveTextContent("Waits until it goes on: Use cents.");
+    await tab("History");
+    expect(await screen.findByText(/paused/, { selector: "li *" })).toBeInTheDocument();
   });
 
   it("shows the change file by file, and says when there is none", async () => {

@@ -126,6 +126,8 @@ interface Db {
   planning: Map<string, () => void>;
   /** Projects that are worked on, and the way to stop each. */
   working: Map<string, () => void>;
+  /** The tasks that finish their step before they pause. */
+  pausing: Set<string>;
   /** What the user said to the sessions. */
   messages: TaskMessage[];
   /** The commands that the first task that runs waits to be allowed. */
@@ -248,6 +250,7 @@ function seed(mode: string | null): Db {
     documents: new Map(),
     planning: new Map(),
     working: new Map(),
+    pausing: new Set(),
     messages: [],
     asking: mode === "ask" ? ["docker compose run --rm db ./gradlew flywayMigrate -Penv=local", "docker compose down"] : [],
     asked_at: now(),
@@ -805,7 +808,7 @@ async function runTask(db: Db, task: Task, stopped: Promise<"stopped">): Promise
     if (goesOn) task.attempts = attempt;
   }
   if (!goesOn) {
-    task.status = "ready";
+    if (task.status !== "paused") task.status = "ready";
     return false;
   }
   const reason = "Tests: ./gradlew test ended with code 1 after 21.4 s.";
@@ -838,7 +841,10 @@ async function workOn(db: Db, projectId: string): Promise<void> {
       );
       break;
     }
-    if (!(await runTask(db, next, stopped))) break;
+    if (!(await runTask(db, next, stopped))) {
+      if (next.status === "paused") Object.assign(project, { status: "paused", status_reason: `${next.key} is paused.` });
+      break;
+    }
     if (isOver(next)) row.tasks_done += 1;
     await events.workChanged.emit({ project_id: projectId });
   }
@@ -926,7 +932,7 @@ new file mode 100644
 /** The change of a task that somebody worked on. */
 function patchOf(task: Task): string | null {
   if (task.status_reason?.startsWith("Nothing was changed")) return "";
-  const worked = task.commit_sha || ["in_progress", "verifying", "needs_human", "failed"].includes(task.status);
+  const worked = task.commit_sha || ["in_progress", "verifying", "paused", "needs_human", "failed"].includes(task.status);
   return worked ? mockPatch : null;
 }
 
@@ -952,7 +958,7 @@ function reportOf(task: Task, passed: boolean): Report {
 
 /** The runs a task in this state has had: for each attempt the work, and the review of it. */
 function runsOf(task: Task): Run[] {
-  const active = task.status === "in_progress" || task.status === "verifying";
+  const active = ["in_progress", "verifying", "paused"].includes(task.status);
   const count = task.attempts + (active ? 1 : 0);
   return Array.from({ length: count }, (_, i): Run[] => {
     const started_at = task.updated_at - (count - 1 - i) * 9 * 60_000;
@@ -971,7 +977,7 @@ function runsOf(task: Task): Run[] {
       updated_at: from,
       ...change,
     });
-    const open = { ended_at: null, exit_status: "running" as const };
+    const open = task.status === "paused" ? { exit_status: "paused" as const } : { ended_at: null, exit_status: "running" as const };
     const overview = i === 0 ? [run("summarize", started_at - 30_000, { ended_at: started_at - 5_000, model: "haiku" })] : [];
     if (last && task.status === "verifying") {
       return [...overview, run("execute", started_at, {}), run("verify", started_at + 5 * 60_000, { ...open, model: "haiku" })];
@@ -1048,15 +1054,44 @@ const messagesOf = (db: Db, task: Task) => db.messages.filter((m) => m.task_id =
 function sayTo(db: Db, taskId: string, text: string): TaskMessage {
   const task = findTask(db, taskId);
   if (!text) throw err("invalid", "Write a message first.");
-  if (task.status !== "in_progress") throw err("invalid", `No session works on ${task.key} now, so nobody would read it.`);
+  if (task.status !== "in_progress" && task.status !== "paused") throw err("invalid", `No session works on ${task.key} now, so nobody would read it.`);
   const message: TaskMessage = { id: id("me"), task_id: taskId, text, sent_at: now() };
   db.messages.push(message);
   db.events.push({ ...event(task.project_id, "message.sent", 0, { text }), task_id: task.id, task_key: task.key });
-  setTimeout(() => {
-    message.heard_at = now();
-    void events.workChanged.emit({ project_id: task.project_id });
-  }, 2500);
+  if (task.status === "in_progress") setTimeout(() => hearAll(db, task), 2500);
   return message;
+}
+
+function hearAll(db: Db, task: Task): void {
+  if (task.status !== "in_progress") return;
+  messagesOf(db, task).forEach((m) => (m.heard_at ??= now()));
+  void events.workChanged.emit({ project_id: task.project_id });
+}
+
+/** The step that runs ends after a moment. Then the task is paused. */
+function pauseTask(db: Db, taskId: string): null {
+  const task = findTask(db, taskId);
+  if (task.status !== "in_progress") throw err("invalid", `${task.key} cannot be paused: it is ${task.status}.`);
+  db.pausing.add(task.id);
+  setTimeout(() => {
+    db.pausing.delete(task.id);
+    if (task.status === "in_progress") {
+      Object.assign(task, { status: "paused", status_reason: null, updated_at: now() });
+      db.working.get(task.project_id)?.();
+    }
+    void events.workChanged.emit({ project_id: task.project_id });
+  }, 1500);
+  return null;
+}
+
+function resumeTask(db: Db, taskId: string): Task {
+  const task = findTask(db, taskId);
+  if (task.status !== "paused") throw err("invalid", `${task.key} is not paused: it is ${task.status}.`);
+  // Nobody works on what a project has from the start, so it only looks as if it goes on.
+  const real = (db.approved.get(task.project_id) ?? []).some((m) => m.tasks.includes(task));
+  Object.assign(task, { status: real ? "ready" : "in_progress", updated_at: now() });
+  if (!real) setTimeout(() => hearAll(db, task), 1500);
+  return task;
 }
 
 /** Only what still waits can be answered. */
@@ -1073,7 +1108,7 @@ function answerPermission(db: Db, id: string, allow: boolean): null {
 function workNow(db: Db, workspaceId: string): WorkNow {
   const items = db.projects
     .filter(({ project }) => project.workspace_id === workspaceId)
-    .flatMap(({ project }) => boardOf(db, project.id).tasks.map((task): WorkItem => ({ task, project: project.name, run: runsOf(task).at(-1) ?? null, over_estimate: isOverEstimate(task), unread: messagesOf(db, task).filter((m) => !m.heard_at) })));
+    .flatMap(({ project }) => boardOf(db, project.id).tasks.map((task): WorkItem => ({ task, project: project.name, run: runsOf(task).at(-1) ?? null, over_estimate: isOverEstimate(task), unread: messagesOf(db, task).filter((m) => !m.heard_at), pausing: db.pausing.has(task.id) })));
   const having = (...statuses: TaskStatus[]) => items.filter(({ task }) => statuses.includes(task.status));
   const plans = db.projects.map(({ project }) => project).filter(({ id, workspace_id }) => {
     const draft = db.plans.get(id);
@@ -1083,6 +1118,7 @@ function workNow(db: Db, workspaceId: string): WorkNow {
     plans,
     asks: items.flatMap(({ task }) => asksOf(db, task)),
     running: having("in_progress", "verifying"),
+    paused: having("paused"),
     needs_you: having("needs_human", "failed", "blocked").sort((a, b) => a.task.updated_at - b.task.updated_at),
     commits: having("done").filter(({ task }) => task.commit_sha).sort((a, b) => b.task.updated_at - a.task.updated_at).slice(0, 5),
   };
@@ -1434,6 +1470,10 @@ function handle(db: Db, cmd: string, a: Args): unknown {
       return retryTask(db, String(a.taskId), String(a.feedback ?? ""));
     case "task_message":
       return sayTo(db, String(a.taskId), String(a.text).trim());
+    case "task_pause":
+      return pauseTask(db, String(a.taskId));
+    case "task_resume":
+      return resumeTask(db, String(a.taskId));
     case "task_skip":
       return decideTask(db, a.taskId, "skipped");
     case "task_accept":
@@ -1441,7 +1481,7 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "task_detail": {
       const task = findTask(db, a.taskId);
       const branch = boardOf(db, task.project_id).milestones.find((m) => m.id === task.milestone_id)?.branch;
-      return { task, messages: messagesOf(db, task), asks: asksOf(db, task), runs: runsOf(task), branch: branch ?? "lodestone/tasks", max_attempts: 2, tokens: isOverEstimate(task) ? 182_000 : 41_000, over_estimate: isOverEstimate(task) };
+      return { task, messages: messagesOf(db, task), pausing: db.pausing.has(task.id), asks: asksOf(db, task), runs: runsOf(task), branch: branch ?? "lodestone/tasks", max_attempts: 2, tokens: isOverEstimate(task) ? 182_000 : 41_000, over_estimate: isOverEstimate(task) };
     }
     case "task_diff": {
       const patch = patchOf(findTask(db, a.taskId));

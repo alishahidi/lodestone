@@ -573,6 +573,31 @@ export function useAnswerPermission() {
   });
 }
 
+/** Lets the session of a task finish its step, then stops it. */
+export function usePauseTask({ id, key }: Task) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => commands.taskPause(id),
+    onError: (error) => toast.error(`${key} was not paused`, { description: errorMessage(error) }),
+    // The button waits for it: before, it would offer to pause again.
+    onSettled: () =>
+      Promise.all([qc.invalidateQueries({ queryKey: qk.allWorkNow }), qc.invalidateQueries({ queryKey: qk.task(id), exact: true })]),
+  });
+}
+
+/** Goes on with a paused task, and with its project. */
+export function useResumeTask({ id, key, project_id }: Task) {
+  return useWork(project_id, async () => {
+    try {
+      await commands.taskResume(id);
+      return await commands.projectStart(project_id);
+    } catch (error) {
+      toast.error(`${key} does not go on`, { description: errorMessage(error) });
+      throw error;
+    }
+  });
+}
+
 /** Says something to the session that works on a task. */
 export function useSayToTask(taskId: string) {
   const qc = useQueryClient();

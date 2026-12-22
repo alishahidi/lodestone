@@ -66,8 +66,8 @@ pub(crate) struct Talk {
     waiting: Vec<(String, Message)>,
     /// Every message that was said, by its id.
     said: HashSet<String>,
-    /// The name of the prompt, when its repetition says nothing new.
-    prompt: Option<String>,
+    /// The name of the prompt. It is kept as the packet of its run, so its repetition says nothing new.
+    prompt: String,
     /// The tools that run now.
     open_tools: HashSet<String>,
     /// The session has answered something, so it can be resumed.
@@ -88,12 +88,12 @@ impl Talk {
             return (None, None);
         }
         let (steering, orders) = Steering::new();
-        let talk = Self::new(input, &spec.prompt, spec.resume.is_some());
+        let talk = Self::new(input, &spec.prompt);
         (Some(steering), Some((talk, orders)))
     }
 
-    /// Starts the conversation with the prompt. It goes on with an earlier one when `resumed`.
-    fn new(input: Input, prompt: &str, resumed: bool) -> Self {
+    /// Starts the conversation with the prompt.
+    fn new(input: Input, prompt: &str) -> Self {
         let name = new_uuid();
         // A closed way in shows as a run without a result.
         let _ = input.send(user_line(&name, prompt));
@@ -101,7 +101,7 @@ impl Talk {
             input: Some(input),
             waiting: Vec::new(),
             said: HashSet::new(),
-            prompt: (!resumed).then_some(name),
+            prompt: name,
             open_tools: HashSet::new(),
             has_begun: false,
             pausing: false,
@@ -170,9 +170,9 @@ impl Talk {
         Some(self.waiting.remove(at).1)
     }
 
-    /// True for the repetition of a prompt that is kept already, as the packet of its run.
+    /// True for the repetition of the prompt.
     pub(crate) fn is_known_prompt(&self, uuid: &str) -> bool {
-        self.prompt.as_deref() == Some(uuid)
+        self.prompt == uuid
     }
 }
 

@@ -165,6 +165,12 @@ for (const { suffix, theme, width, height } of looks) {
     await box.press("Enter");
     await expect(waiting).toBeVisible();
     await shot(page, "Live-message");
+    await pane.getByRole("button", { name: /^Pause/ }).click();
+    await expect(pane.getByRole("button", { name: /^Resume/ })).toBeVisible({ timeout: 10_000 });
+    await shot(page, "Live-paused");
+    await pane.getByRole("link", { name: "BIL-32" }).click();
+    await expect(page.getByRole("dialog").getByRole("button", { name: /^Resume/ })).toBeVisible();
+    await shot(page, "Drawer-paused");
   });
 
   test(`a session asks${suffix}`, async ({ page }) => {

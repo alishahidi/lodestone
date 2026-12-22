@@ -82,6 +82,13 @@ impl Desk {
     pub(crate) fn stop_of(&self, task_id: &str) -> Option<&Stop> {
         self.projects.values().find_map(|s| s.tasks.get(task_id))
     }
+
+    /// Makes the work on a project look at the database again, while somebody works on it.
+    pub(crate) fn wake(&self, project_id: &str) {
+        if let Some(session) = self.projects.get(project_id) {
+            session.wake.notify_one();
+        }
+    }
 }
 
 /// The work on one project.
@@ -143,6 +150,9 @@ impl Scheduler {
             .await?
             .map_err(PlanningError::from)?;
         let project = self.set(project_id, ProjectStatus::Running, None).await?;
+        if !desk.projects.contains_key(project_id) {
+            self.resume_when_nothing_else_runs(&project).await?;
+        }
         if let Some(session) = desk.projects.get(project_id) {
             session.wake.notify_one();
             return Ok(project);
@@ -158,6 +168,18 @@ impl Scheduler {
         };
         tokio::spawn(work.run(wake));
         Ok(project)
+    }
+
+    /// When a project has nothing to start but what is paused, that goes on: nothing else can be meant.
+    async fn resume_when_nothing_else_runs(&self, project: &Project) -> Result<(), StoreError> {
+        let (tasks, milestones) = self.refresh(&project.id).await?;
+        if !readiness::next_tasks(&tasks, &milestones, &[], 1).is_empty() {
+            return Ok(());
+        }
+        for task in tasks.iter().filter(|t| t.status == TaskStatus::Paused) {
+            self.resume(task).await?;
+        }
+        Ok(())
     }
 
     /// Starts no other task of the project. Those that run finish.
@@ -311,9 +333,9 @@ impl Scheduler {
         }
         if readiness::all_finished(&tasks) {
             self.set(project_id, ProjectStatus::Completed, None).await?;
-        } else if project.status_reason == who_needs_you(before) {
+        } else if project.status_reason == waits_for_you(before) {
             // It is not true any more. Another reason, such as a missing sign-in, still is.
-            let reason = who_needs_you(&tasks);
+            let reason = waits_for_you(&tasks);
             self.set(project_id, ProjectStatus::Paused, reason.as_deref())
                 .await?;
         }
@@ -393,22 +415,28 @@ impl Scheduler {
 
 /// Why the work ends although tasks are left.
 fn what_is_left(tasks: &[Task]) -> String {
-    who_needs_you(tasks).unwrap_or_else(|| "The tasks that are left wait for each other.".into())
+    waits_for_you(tasks).unwrap_or_else(|| "The tasks that are left wait for each other.".into())
 }
 
-/// The tasks that go on only when a person decides, in words.
-fn who_needs_you(tasks: &[Task]) -> Option<String> {
+/// The tasks that go on only when a person says so, in words.
+fn waits_for_you(tasks: &[Task]) -> Option<String> {
     use TaskStatus::*;
-    let needs_you = tasks
-        .iter()
-        .filter(|t| matches!(t.status, NeedsHuman | Failed | Blocked));
-    let keys: Vec<&str> = needs_you.map(|t| t.key.as_str()).collect();
-    let (last, others) = keys.split_last()?;
-    Some(if others.is_empty() {
-        format!("{last} needs you.")
-    } else {
-        format!("{} and {last} need you.", others.join(", "))
-    })
+    let named = |statuses: &[TaskStatus], one: &str, more: &str| {
+        let those = tasks.iter().filter(|t| statuses.contains(&t.status));
+        let keys: Vec<&str> = those.map(|t| t.key.as_str()).collect();
+        let (last, others) = keys.split_last()?;
+        Some(if others.is_empty() {
+            format!("{last} {one}.")
+        } else {
+            format!("{} and {last} {more}.", others.join(", "))
+        })
+    };
+    let needs = named(&[NeedsHuman, Failed, Blocked], "needs you", "need you");
+    let said: Vec<String> = needs
+        .into_iter()
+        .chain(named(&[Paused], "is paused", "are paused"))
+        .collect();
+    Some(said.join(" ")).filter(|s| !s.is_empty())
 }
 
 /// The work on one project, from its start until nothing is left to do.

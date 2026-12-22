@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 import type { Task } from "@/bindings";
 import { MarkdownLine } from "@/components/Markdown";
+import { StatusLabel } from "@/components/Status";
 import { formatAge, plural } from "@/lib/format";
 import { isActive, needsPerson, taskPath } from "@/lib/tasks";
 import { useTaskRuns } from "@/stores/tasks";
@@ -31,6 +32,7 @@ function Outcome({ task }: { task: Task }) {
     const parts = [task.commit_sha?.slice(0, 7), task.attempts > 0 && plural(task.attempts, "attempt")].filter(Boolean);
     return parts.length > 0 && <span className="text-xs text-fg3">{parts.join(", ")}</span>;
   }
+  if (task.status === "paused") return <StatusLabel status="paused" className="text-xs" />;
   if (!needsPerson(task)) return null;
   const age = formatAge(task.updated_at);
   return <span className="text-xs text-human">{age === "now" ? "Waiting for you" : `Waiting ${age}`}</span>;

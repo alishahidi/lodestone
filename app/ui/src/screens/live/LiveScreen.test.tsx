@@ -3,12 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import type { Permission, Task } from "@/bindings";
-import { aMessage, anAsk, aRun, aTask } from "@/test/data";
+import { aMessage, anAsk, aProject, aRun, aTask } from "@/test/data";
 import { renderWithProviders } from "@/test/render";
 import { useTaskRuns } from "@/stores/tasks";
 import { LiveScreen } from "./LiveScreen";
 
-const mocks = vi.hoisted(() => ({ workNow: vi.fn(), runLog: vi.fn(), permissionAnswer: vi.fn(), taskMessage: vi.fn() }));
+const mocks = vi.hoisted(() => ({ workNow: vi.fn(), runLog: vi.fn(), permissionAnswer: vi.fn(), taskMessage: vi.fn(), taskPause: vi.fn(), taskResume: vi.fn(), projectStart: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
 vi.mock("@/bindings", () => ({ commands: mocks, events: {} }));
 
@@ -17,9 +17,9 @@ const item = (n: number, project: string, change: Partial<Task> = {}) => ({
   task: aTask(n, { status: "in_progress", project_id: project, ...change }),
   project,
   run: aRun(`r${n}`, going),
-  unread: [],
+  unread: [], pausing: false,
 });
-const now = (...running: unknown[]) => mocks.workNow.mockResolvedValue({ running, plans: [], needs_you: [], commits: [], asks: [] });
+const now = (...running: unknown[]) => mocks.workNow.mockResolvedValue({ running, paused: [], plans: [], needs_you: [], commits: [], asks: [] });
 const show = () => renderWithProviders(<LiveScreen />, { route: "/w/w1/live", path: "/w/:ws/live" });
 
 describe("Live", () => {
@@ -83,13 +83,61 @@ describe("Live", () => {
     expect(box).toHaveAccessibleDescription(/checked now/);
   });
 
+  it("pauses one task, and says that its step ends first", async () => {
+    now(item(1, "billing-api"), item(2, "web-app"));
+    mocks.taskPause.mockImplementation(async () => {
+      now({ ...item(1, "billing-api"), pausing: true }, item(2, "web-app"));
+      return null;
+    });
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "Pause BIL-1" }));
+    expect(mocks.taskPause).toHaveBeenCalledExactlyOnceWith("t1");
+    const pausing = await screen.findByRole("button", { name: "Pausing BIL-1" });
+    expect(pausing).toHaveAttribute("aria-disabled", "true");
+    expect(pausing).toHaveAccessibleDescription(/finishes its step/);
+    await userEvent.click(pausing);
+    expect(mocks.taskPause).toHaveBeenCalledOnce();
+    expect(screen.getByRole("button", { name: "Pause BIL-2" })).toBeEnabled();
+  });
+
+  it("keeps a pane for a paused task, and goes on with it and its project", async () => {
+    const paused = { ...item(1, "billing-api", { status: "paused" }), run: aRun("r1", { exit_status: "paused" }) };
+    mocks.workNow.mockResolvedValue({ running: [], paused: [paused], plans: [], needs_you: [], commits: [], asks: [] });
+    mocks.taskResume.mockResolvedValue(aTask(1, { status: "ready" }));
+    mocks.projectStart.mockResolvedValue(aProject("billing-api", "w1", "billing-api", "running"));
+    show();
+    expect(await screen.findByText("Nothing runs, 1 task is paused")).toBeInTheDocument();
+    const pane = screen.getByRole("article", { name: "BIL-1 live" });
+    expect(await within(pane).findByRole("log")).toBeInTheDocument();
+    expect(within(pane).getByRole("textbox", { name: "Message to BIL-1" })).not.toHaveAttribute("readonly");
+    await userEvent.click(within(pane).getByRole("button", { name: "Resume BIL-1" }));
+    await waitFor(() => expect(mocks.projectStart).toHaveBeenCalledWith("billing-api"));
+    expect(mocks.taskResume).toHaveBeenCalledWith("t1");
+  });
+
+  it("leaves a pane in its place when its task pauses", async () => {
+    const [first, second] = [item(1, "billing-api", { status: "paused" }), item(2, "web-app")];
+    mocks.workNow.mockResolvedValue({ running: [second], paused: [first], plans: [], needs_you: [], commits: [], asks: [] });
+    show();
+    const panes = await screen.findAllByRole("article");
+    expect(panes.map((p) => p.getAttribute("aria-label"))).toEqual(["BIL-1 live", "BIL-2 live"]);
+  });
+
+  it("says why a task could not be paused", async () => {
+    now(item(1, "billing-api"));
+    mocks.taskPause.mockRejectedValue(new Error("BIL-1 cannot be paused: it is verifying."));
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "Pause BIL-1" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("BIL-1 was not paused", { description: "BIL-1 cannot be paused: it is verifying." }));
+  });
+
   /** The button, when it does something: right after a question appears it does not. */
   const ready = async (name: string) => {
     await waitFor(() => expect(screen.getByRole("button", { name })).not.toHaveAttribute("aria-disabled", "true"), { timeout: 2000 });
     return screen.getByRole("button", { name });
   };
   const asking = (...asks: Permission[]) =>
-    mocks.workNow.mockResolvedValue({ running: [item(1, "billing-api"), item(2, "web-app")], plans: [], needs_you: [], commits: [], asks });
+    mocks.workNow.mockResolvedValue({ running: [item(1, "billing-api"), item(2, "web-app")], paused: [], plans: [], needs_you: [], commits: [], asks });
 
   it("shows what a session asks in its own pane, one at a time, and answers it once", async () => {
     asking(anAsk(), anAsk({ id: "a2", what: "docker compose down" }));

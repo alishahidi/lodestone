@@ -6,8 +6,9 @@ mod common;
 use std::time::Duration;
 
 use common::{ends_with, review, write, Setup, LIMIT};
-use lodestone_domain::{RunKind, Task, TaskMessage, TaskStatus};
+use lodestone_domain::{ProjectStatus, RunKind, Task, TaskMessage, TaskStatus};
 use lodestone_git::Git;
+use lodestone_orchestrator::recover::recover;
 use lodestone_orchestrator::run::TaskLoop;
 use lodestone_orchestrator::schedule::Scheduler;
 use lodestone_runner::fake::{FakeRunner, FakeScript};
@@ -218,4 +219,140 @@ async fn what_was_said_stays_when_a_person_tries_the_task_again() {
     assert_eq!(ready.status_reason.as_deref(), Some("You said: Use cents."));
     // They are not said a second time on their own.
     assert!(work.messages().await.is_empty());
+}
+
+impl Work {
+    /// Starts, and pauses the task in the middle of its first session.
+    async fn paused(runner: &FakeRunner) -> Self {
+        let work = Self::new().await;
+        work.start(runner).await;
+        work.sessions(1).await;
+        let paused = work.scheduler.pause_task(&work.task.id).await;
+        paused.expect("it can be paused");
+        assert_eq!(work.ended().await.status, TaskStatus::Paused);
+        work
+    }
+
+    async fn project(&self) -> lodestone_domain::Project {
+        let project = self.setup.store.get_project(&self.setup.project.id).await;
+        project.expect("the project is there")
+    }
+
+    /// Resumes the task and its project, until nothing is left to do.
+    async fn goes_on(&self, runner: &FakeRunner) -> Task {
+        let resumed = self.scheduler.resume_task(&self.task.id).await;
+        resumed.expect("it can go on");
+        self.start(runner).await;
+        self.ended().await
+    }
+}
+
+#[tokio::test]
+async fn a_paused_task_goes_on_with_its_session_and_its_folder() {
+    let runner = all_well();
+    let work = Work::paused(&runner).await;
+    let project = work.project().await;
+    assert_eq!(project.status, ProjectStatus::Paused);
+    let why = format!("{} is paused.", work.task.key);
+    assert_eq!(project.status_reason, Some(why));
+    assert_eq!(work.task().await.attempts, 0);
+    // It can be told something meanwhile.
+    work.say("Also the README.").await.unwrap();
+    assert!(work.messages().await[0].heard_at.is_none());
+
+    let done = work.goes_on(&runner).await;
+    assert_eq!((done.status, done.attempts), (TaskStatus::Done, 1));
+    assert!(work.messages().await[0].heard_at.is_some());
+    let specs = runner.specs();
+    assert_eq!(specs.len(), 3, "two parts of one session, and the review");
+    assert_eq!(specs[1].resume.as_deref(), Some("s"));
+    assert_eq!(specs[1].cwd, specs[0].cwd);
+    assert!(specs[1].cost_before > 0.0);
+    assert!(specs[1].prompt.starts_with("Go on"));
+}
+
+#[tokio::test]
+async fn a_paused_task_waits_also_when_lodestone_was_closed() {
+    let runner = all_well();
+    let mut work = Work::paused(&runner).await;
+    let folder = runner.specs()[0].cwd.clone();
+    let (store, dir) = (work.setup.store.clone(), work.setup.dir.path().to_owned());
+    recover(&store, &Git, &dir).await.unwrap();
+    assert_eq!(work.task().await.status, TaskStatus::Paused);
+    assert!(folder.exists(), "its folder stays");
+    work.scheduler = Scheduler::new(store.clone());
+    // Resumed, and closed again before it began.
+    work.scheduler.resume_task(&work.task.id).await.unwrap();
+    recover(&store, &Git, &dir).await.unwrap();
+    work.start(&runner).await;
+    assert_eq!(work.ended().await.status, TaskStatus::Done);
+    assert_eq!(runner.specs()[1].resume.as_deref(), Some("s"));
+}
+
+#[tokio::test]
+async fn a_resumed_task_that_is_stopped_at_once_keeps_its_session() {
+    let runner = all_well();
+    let work = Work::paused(&runner).await;
+    work.scheduler.resume_task(&work.task.id).await.unwrap();
+    work.start(&runner).await;
+    while work.task().await.status != TaskStatus::InProgress {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    work.scheduler.stop(&work.setup.project.id).await.unwrap();
+    assert_eq!(work.ended().await.status, TaskStatus::Ready);
+    assert_eq!(runner.specs().len(), 1, "it was stopped before the session");
+    work.start(&runner).await;
+    assert_eq!(work.ended().await.status, TaskStatus::Done);
+    assert_eq!(runner.specs()[1].resume.as_deref(), Some("s"));
+}
+
+#[tokio::test]
+async fn resuming_the_project_resumes_its_task_when_nothing_else_is_left() {
+    let runner = all_well();
+    let work = Work::paused(&runner).await;
+    work.start(&runner).await;
+    assert_eq!(work.ended().await.status, TaskStatus::Done);
+    assert_eq!(work.project().await.status, ProjectStatus::Completed);
+    assert_eq!(runner.specs()[1].resume.as_deref(), Some("s"));
+}
+
+#[tokio::test]
+async fn a_task_paused_before_its_session_starts_afterwards_as_usual() {
+    let work = Work::new().await;
+    let runner = all_well();
+    work.start(&runner).await;
+    while work.task().await.status != TaskStatus::InProgress {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    work.scheduler.pause_task(&work.task.id).await.unwrap();
+    assert!(work.scheduler.is_pausing(&work.task.id).await);
+    assert_eq!(work.ended().await.status, TaskStatus::Paused);
+    assert!(!work.scheduler.is_pausing(&work.task.id).await);
+    assert!(runner.specs().is_empty(), "nothing was spent");
+    assert_eq!(work.goes_on(&runner).await.status, TaskStatus::Done);
+    assert_eq!(runner.specs()[0].resume, None);
+}
+
+#[tokio::test]
+async fn a_paused_task_can_be_decided_about() {
+    let work = Work::paused(&all_well()).await;
+    let (scheduler, dir) = (&work.scheduler, work.setup.dir.path());
+    let done = scheduler.accept(&Git, dir, &work.task.id).await.unwrap();
+    assert_eq!(done.status, TaskStatus::Done);
+    assert!(done.commit_sha.is_some(), "what it did so far is kept");
+    assert_eq!(work.project().await.status, ProjectStatus::Completed);
+
+    let work = Work::paused(&all_well()).await;
+    let (scheduler, dir) = (&work.scheduler, work.setup.dir.path());
+    let skipped = scheduler.skip(&Git, dir, &work.task.id).await.unwrap();
+    assert_eq!(skipped.status, TaskStatus::Skipped);
+}
+
+#[tokio::test]
+async fn only_what_runs_is_paused_and_only_what_is_paused_resumed() {
+    let work = Work::new().await;
+    let refused = work.scheduler.pause_task(&work.task.id).await;
+    assert!(refused.unwrap_err().to_string().contains(&work.task.key));
+    let refused = work.scheduler.resume_task(&work.task.id).await;
+    assert!(refused.unwrap_err().to_string().contains("not paused"));
 }

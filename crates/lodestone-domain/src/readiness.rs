@@ -92,7 +92,7 @@ pub fn ready_tasks<'a>(tasks: &'a [Task], milestones: &[Milestone]) -> Vec<&'a T
 }
 
 /// The tasks to start now, when those in `running` are being worked on and `places` may be at
-/// once. No two that run together may change the same file.
+/// once. No two that run together may change the same file, and none those of a paused task.
 pub fn next_tasks<'a>(
     tasks: &'a [Task],
     milestones: &[Milestone],
@@ -106,15 +106,24 @@ pub fn next_tasks<'a>(
         (Some(one), Some(other)) => !one.overlaps(other),
         _ => false,
     };
-    let mut taken: Vec<_> = tasks.iter().filter(is_running).map(scope).collect();
+    let is_paused = |t: &&Task| t.status == TaskStatus::Paused;
+    let paused = tasks.iter().filter(is_paused).filter(|t| !is_running(t));
+    let mut free = places.saturating_sub(tasks.iter().filter(is_running).count());
+    let mut taken: Vec<_> = tasks
+        .iter()
+        .filter(is_running)
+        .chain(paused)
+        .map(scope)
+        .collect();
     let mut next = Vec::new();
     for task in ready_tasks(tasks, milestones) {
-        if taken.len() >= places {
+        if free == 0 {
             break;
         }
         let own = scope(task);
         if !is_running(&task) && taken.iter().all(|other| apart(&own, other)) {
             taken.push(own);
+            free -= 1;
             next.push(task);
         }
     }
@@ -162,6 +171,21 @@ pub fn all_finished(tasks: &[Task]) -> bool {
 pub(crate) mod tests {
     use super::*;
     use crate::enums::{MilestoneStatus, TaskSize};
+
+    #[test]
+    fn a_paused_task_keeps_its_files_but_no_place() {
+        let mut tasks = [
+            task("a", None, 0, TaskStatus::Paused, &[]),
+            task("b", None, 1, TaskStatus::Ready, &[]),
+            task("c", None, 2, TaskStatus::Ready, &[]),
+        ];
+        for (task, scope) in tasks.iter_mut().zip(["src/**", "src/a.rs", "docs/**"]) {
+            task.scope_paths = vec![scope.into()];
+        }
+        let next = next_tasks(&tasks, &[], &[], 1);
+        let ids: Vec<_> = next.iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(ids, ["c"]);
+    }
 
     /// Builds a task for tests.
     pub(crate) fn task(

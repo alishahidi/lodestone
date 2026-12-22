@@ -115,7 +115,7 @@ function ProjectTiles({ projects }: { projects: ProjectSummary[] }) {
 function HomeContent({ workspaceId, projects }: { workspaceId: string; projects: ProjectSummary[] }) {
   const [view, setView] = useState<View>("table");
   const work = useWorkNow(workspaceId);
-  const running = work.data?.running ?? [];
+  const running = [...(work.data?.running ?? []), ...(work.data?.paused ?? [])];
   return (
     <>
       <Section

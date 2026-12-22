@@ -10,13 +10,14 @@ import { useSayToTask } from "@/queries/hooks";
 /** Most characters the backend takes. */
 const MAX_MESSAGE = 4000;
 
-/** Says something to the session that works on a task, and shows what it has not read yet. */
+/** Says something to the session of a task, also while it is paused, and shows what it has not read yet. */
 export function Say({ task, unread, className }: { task: Task; unread: TaskMessage[]; className?: string }) {
   const [words, setWords] = useState("");
   const note = useId();
   const box = useRef<HTMLInputElement>(null);
   const say = useSayToTask(task.id);
   const checking = task.status === "verifying";
+  const until = task.status === "paused" ? "Waits until it goes on: " : "Waits for the end of its step: ";
   const cannot = checking || say.isPending;
 
   function send(e: FormEvent) {
@@ -33,7 +34,7 @@ export function Say({ task, unread, className }: { task: Task; unread: TaskMessa
         <ul className="scroll max-h-24 text-xs" tabIndex={0} aria-label="Messages that wait">
           {unread.map((m) => (
             <li key={m.id} className="whitespace-pre-wrap text-fg2 [overflow-wrap:anywhere]">
-              <span className="text-fg3">Waits for the end of its step: </span>
+              <span className="text-fg3">{until}</span>
               {m.text}
             </li>
           ))}

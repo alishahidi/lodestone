@@ -123,7 +123,9 @@ function Columns({ board }: { board: BoardData }) {
     minWidth: widths.reduce((sum, w) => sum + w + GAP, -GAP),
     gap: GAP,
   };
-  const inColumn = (status: TaskStatus) => board.tasks.filter((t) => t.status === status);
+  // A paused task is in the middle of its work, so it stays where it was.
+  const columnOf = (task: Task) => (task.status === "paused" ? "in_progress" : task.status);
+  const inColumn = (status: TaskStatus) => board.tasks.filter((t) => columnOf(t) === status);
   const quiet = (text: string) => <p className="py-2 text-xs text-fg3">{text}</p>;
   return (
     // Wider than the window: only the board scrolls sideways.
