@@ -36,8 +36,8 @@ export const commands = {
 	 * workspace defaults.
 	 */
 	projectCreate: (input: CreateProjectInput, options?: InvokeOptions) => __TAURI_INVOKE<Project>("project_create", { input }, options),
-	/** Updates a project's name and stack hint. */
-	projectUpdate: (id: string, name: string, stackHint: string, options?: InvokeOptions) => __TAURI_INVOKE<Project>("project_update", { id, name, stackHint }, options),
+	/** Updates a project's name, stack hint and the prefix of its task keys. */
+	projectUpdate: (id: string, name: string, stackHint: string, keyPrefix: string, options?: InvokeOptions) => __TAURI_INVOKE<Project>("project_update", { id, name, stackHint, keyPrefix }, options),
 	/** Replaces a project's settings. */
 	projectUpdateSettings: (id: string, settings: ProjectSettings, options?: InvokeOptions) => __TAURI_INVOKE<Project>("project_update_settings", { id, settings }, options),
 	/** Deletes a project's records. Its folder on disk is untouched. */
@@ -153,6 +153,8 @@ export type Event = {
 	project_id?: string | null,
 	/**  Task, if any. */
 	task_id?: string | null,
+	/**  The task's key as it is now, e.g. `BIL-32`. */
+	task_key?: string | null,
 	/**  Event kind, e.g. `task.status_changed`. */
 	kind: string,
 	/**  Kind-specific data. */
@@ -212,6 +214,8 @@ export type Project = {
 	root_path: string,
 	/**  Optional hint about the stack ("Rust + React"). */
 	stack_hint: string,
+	/**  Start of its task keys (`BIL` in `BIL-32`), unique in the workspace. */
+	key_prefix: string,
 	/**  Lifecycle status. */
 	status: ProjectStatus,
 	/**  Settings (models, budgets, permissions, retries). */
@@ -462,6 +466,8 @@ kind: string }) & { content?: never; id?: never; input?: never; is_error?: never
 export type Task = {
 	/**  Entity id. */
 	id: string,
+	/**  Short name shown to the user, e.g. `BIL-32`. */
+	key: string,
 	/**  Owning project. */
 	project_id: string,
 	/**  Owning milestone, if any. */

@@ -2,10 +2,11 @@ import { describe, expect, it } from "vitest";
 import type { Event } from "@/bindings";
 import { describeActivity } from "./activity";
 
-const ev = (kind: string, payload: Event["payload"] = {}): Event => ({
+const ev = (kind: string, payload: Event["payload"] = {}, task_key: string | null = null): Event => ({
   id: "e",
   project_id: "p",
-  task_id: null,
+  task_id: task_key && "t",
+  task_key,
   kind,
   payload,
   created_at: 0,
@@ -20,6 +21,12 @@ describe("describeActivity", () => {
       text: "now needs human: Pick one",
     });
     expect(describeActivity(ev("project.status_changed", { to: "running", reason: null })).text).toBe("now running");
+  });
+
+  it("names a task by its key", () => {
+    expect(describeActivity(ev("task.status_changed", { to: "done" }, "BIL-31")).subject).toBe("BIL-31");
+    expect(describeActivity(ev("task.edited", {}, "BIL-31"))).toMatchObject({ subject: "BIL-31", text: "edited" });
+    expect(describeActivity(ev("task.edited")).subject).toBe("Task");
   });
 
   it("tells finished, stopped and failed runs apart", () => {

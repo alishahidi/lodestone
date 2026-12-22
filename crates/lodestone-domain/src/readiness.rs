@@ -84,6 +84,7 @@ pub(crate) mod tests {
     ) -> Task {
         Task {
             id: id.into(),
+            key: String::new(),
             project_id: "p".into(),
             milestone_id: ms.map(Into::into),
             title: id.into(),

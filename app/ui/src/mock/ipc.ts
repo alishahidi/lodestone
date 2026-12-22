@@ -27,7 +27,7 @@ import type {
   Usage,
   Workspace,
 } from "@/bindings";
-import { MAX_NAME_LENGTH } from "@/lib/names";
+import { MAX_NAME_LENGTH, MAX_PREFIX_LENGTH } from "@/lib/names";
 import { folderName } from "@/lib/path";
 
 type Args = Record<string, unknown>;
@@ -122,6 +122,7 @@ function project(
       name,
       root_path: root,
       stack_hint: stack,
+      key_prefix: prefixFromName(name),
       status,
       settings: {} as ProjectSettings,
       created_at: t,
@@ -140,9 +141,17 @@ function project(
   };
 }
 
-function event(projectId: string, kind: string, agoH: number, payload: Event["payload"] = {}): Event {
+/** `task` is the number of the task it is about. Its key is added when activity is read. */
+function event(
+  projectId: string,
+  kind: string,
+  agoH: number,
+  payload: Event["payload"] = {},
+  task: number | null = null,
+): Event {
   const t = now() - agoH * HOUR;
-  return { id: id("ev"), project_id: projectId, task_id: null, kind, payload, created_at: t, updated_at: t };
+  const task_id = task === null ? null : String(task);
+  return { id: id("ev"), project_id: projectId, task_id, task_key: null, kind, payload, created_at: t, updated_at: t };
 }
 
 /** The claude programs that exist on the mock's computer. */
@@ -187,10 +196,10 @@ function seed(mode: string | null): Db {
   const main = rows[0]?.project.id ?? "";
   db.events.push(
     event(main, "run.started", 0.03, { run_id: "r3", kind: "execute", model: "sonnet" }),
-    event(main, "task.status_changed", 0.04, { from: "ready", to: "in_progress", reason: null }),
-    event(main, "task.status_changed", 0.4, { from: "verifying", to: "done", reason: null }),
+    event(main, "task.status_changed", 0.04, { from: "ready", to: "in_progress", reason: null }, 32),
+    event(main, "task.status_changed", 0.4, { from: "verifying", to: "done", reason: null }, 31),
     event(main, "run.ended", 0.5, { run_id: "r2", exit_status: "success", error: null }),
-    event(main, "task.status_changed", 1.2, { from: "verifying", to: "needs_human", reason: "Which currency rounds first?" }),
+    event(main, "task.status_changed", 1.2, { from: "verifying", to: "needs_human", reason: "Which currency rounds first?" }, 30),
     event(main, "run.ended", 1.3, { run_id: "r1", exit_status: "max_turns", error: "Stopped after 40 turns" }),
     event(main, "document.saved", 26, { document_id: "d1", path: "PRD.md", version: 2 }),
     event(main, "project.status_changed", 27, { from: "awaiting_approval", to: "running", reason: null }),
@@ -228,6 +237,44 @@ function requireName(name: unknown): string {
   if (!n) throw err("invalid", "A name is required.");
   if (n.length > MAX_NAME_LENGTH) throw err("invalid", `Use a name of at most ${MAX_NAME_LENGTH} characters.`);
   return n;
+}
+
+function prefixFromName(name: string): string {
+  const prefix = name.replace(/[^A-Za-z0-9]/g, "").replace(/^\d+/, "").slice(0, 3).toUpperCase();
+  return prefix.length < 2 ? "TASK" : prefix;
+}
+
+/** Another project of the workspace with this task prefix. */
+function prefixOwner(db: Db, wsId: string, prefix: string, except?: string): Project | undefined {
+  return db.projects
+    .map((r) => r.project)
+    .find((p) => p.workspace_id === wsId && p.key_prefix === prefix && p.id !== except);
+}
+
+function freePrefix(db: Db, wsId: string, name: string): string {
+  const base = prefixFromName(name);
+  let prefix = base;
+  for (let n = 2; prefixOwner(db, wsId, prefix); n += 1) prefix = `${base}${n}`;
+  return prefix;
+}
+
+function requirePrefix(db: Db, project: Project, typed: unknown): string {
+  const prefix = String(typed ?? "").trim().toUpperCase();
+  if (!/^[A-Z][A-Z0-9]+$/.test(prefix) || prefix.length > MAX_PREFIX_LENGTH) {
+    throw err(
+      "invalid",
+      `A task prefix has 2 to ${MAX_PREFIX_LENGTH} letters or digits and starts with a letter, like BIL.`,
+    );
+  }
+  const owner = prefixOwner(db, project.workspace_id, prefix, project.id);
+  if (owner) throw err("invalid", `The project ${owner.name} already uses the prefix ${prefix}.`);
+  return prefix;
+}
+
+/** An event with its task's key as it is now, as the store reads it. */
+function withTaskKey(db: Db, e: Event): Event {
+  const owner = db.projects.find((r) => r.project.id === e.project_id);
+  return { ...e, task_key: owner && e.task_id ? `${owner.project.key_prefix}-${e.task_id}` : null };
 }
 
 /** Plays a short recorded-looking test run, with the same events as the backend. */
@@ -336,6 +383,7 @@ function handle(db: Db, cmd: string, a: Args): unknown {
           name: requireName(input.name.trim() || folderName(root) || "Project"),
           root_path: root,
           stack_hint: input.stack_hint,
+          key_prefix: freePrefix(db, input.workspace_id, input.name.trim() || folderName(root)),
           status: "draft",
           settings: {} as ProjectSettings,
           created_at: t,
@@ -352,7 +400,13 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     }
     case "project_update": {
       const row = findProject(db, a.id);
-      row.project = { ...row.project, name: requireName(a.name), stack_hint: String(a.stackHint ?? ""), updated_at: now() };
+      row.project = {
+        ...row.project,
+        name: requireName(a.name),
+        stack_hint: String(a.stackHint ?? ""),
+        key_prefix: requirePrefix(db, row.project, a.keyPrefix),
+        updated_at: now(),
+      };
       return row.project;
     }
     case "project_update_settings": {
@@ -370,7 +424,8 @@ function handle(db: Db, cmd: string, a: Args): unknown {
       return db.events
         .filter((e) => a.projectId == null || e.project_id === a.projectId)
         .sort((x, y) => y.created_at - x.created_at)
-        .slice(0, limit);
+        .slice(0, limit)
+        .map((e) => withTaskKey(db, e));
     }
 
     case "debug_hello_run":

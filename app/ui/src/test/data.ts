@@ -13,6 +13,7 @@ export function aProject(id: string, workspaceId: string, name: string, status: 
     name,
     root_path: `/home/you/code/acme/${name}`,
     stack_hint: "",
+    key_prefix: name.slice(0, 3).toUpperCase(),
     status,
     settings: {},
     created_at: 0,

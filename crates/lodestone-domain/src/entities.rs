@@ -49,6 +49,8 @@ pub struct Project {
     pub root_path: String,
     /// Optional hint about the stack ("Rust + React").
     pub stack_hint: String,
+    /// Start of its task keys (`BIL` in `BIL-32`), unique in the workspace.
+    pub key_prefix: String,
     /// Lifecycle status.
     pub status: ProjectStatus,
     /// Settings (models, budgets, permissions, retries).
@@ -109,6 +111,8 @@ pub struct Milestone {
 pub struct Task {
     /// Entity id.
     pub id: Id,
+    /// Short name shown to the user, e.g. `BIL-32`.
+    pub key: String,
     /// Owning project.
     pub project_id: Id,
     /// Owning milestone, if any.
@@ -327,6 +331,8 @@ pub struct Event {
     pub project_id: Option<Id>,
     /// Task, if any.
     pub task_id: Option<Id>,
+    /// The task's key as it is now, e.g. `BIL-32`.
+    pub task_key: Option<String>,
     /// Event kind, e.g. `task.status_changed`.
     pub kind: String,
     /// Kind-specific data.

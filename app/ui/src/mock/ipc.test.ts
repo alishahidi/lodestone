@@ -40,6 +40,26 @@ describe("mock IPC", () => {
     await expect(commands.settingsSetClaudePath("/not/there")).rejects.toMatchObject(invalid);
   });
 
+  it("gives and checks task prefixes like the backend", async () => {
+    const add = (name: string) =>
+      commands.projectCreate({ workspace_id: "ws0001", name, root_path: `/tmp/${name}`, stack_hint: "" });
+    const p = await add("billing-web");
+    expect([p.key_prefix, (await add("42")).key_prefix]).toEqual(["BIL2", "TASK"]);
+    const edit = (prefix: string) => commands.projectUpdate(p.id, p.name, "", prefix);
+    for (const bad of ["", "A", "ABCDEFGHI", "2PAY", "PA-Y", "bil"]) {
+      await expect(edit(bad)).rejects.toMatchObject({ code: "invalid" });
+    }
+    expect((await edit(" pay ")).key_prefix).toBe("PAY");
+  });
+
+  it("shows activity under today's task key", async () => {
+    const billing = (await commands.projectList("ws0001"))[0]?.project;
+    if (!billing) throw new Error("no seeded project");
+    await commands.projectUpdate(billing.id, billing.name, "", "PAY");
+    const keys = (await commands.activityList(billing.id, 20)).map((e) => e.task_key);
+    expect(keys.filter(Boolean)).toEqual(["PAY-32", "PAY-31", "PAY-30"]);
+  });
+
   it("goes back to the automatic claude when the path is cleared", async () => {
     await commands.settingsSetClaudePath("/opt/tools/bin/claude");
     expect(await commands.healthCheck()).toMatchObject({

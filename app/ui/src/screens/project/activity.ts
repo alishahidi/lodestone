@@ -46,7 +46,7 @@ export function describeActivity(e: Event): ActivityLine {
     case "project.status_changed":
       return statusChange("Project", p);
     case "task.status_changed":
-      return statusChange("Task", p);
+      return statusChange(e.task_key ?? "Task", p);
     case "run.started":
       return { status: "running", subject: "Run", text: text(p, "kind") ? `started, ${text(p, "kind")}` : "started" };
     case "run.ended":
@@ -57,7 +57,8 @@ export function describeActivity(e: Event): ActivityLine {
       return { status: "done", subject: "Decision", text: text(p, "title") ?? "recorded" };
     default: {
       const [area = "", what = ""] = e.kind.split(".");
-      return { status: "todo", subject: area.charAt(0).toUpperCase() + area.slice(1), text: what.replaceAll("_", " ") };
+      const subject = area.charAt(0).toUpperCase() + area.slice(1);
+      return { status: "todo", subject: (area === "task" && e.task_key) || subject, text: what.replaceAll("_", " ") };
     }
   }
 }

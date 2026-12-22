@@ -100,7 +100,8 @@ impl Store {
     }
 
     async fn migrate(&self) -> StoreResult<()> {
-        Ok(MIGRATIONS.run(&self.pool).await?)
+        MIGRATIONS.run(&self.pool).await?;
+        self.fill_key_prefixes().await
     }
 
     /// Starts a transaction that will write. It takes the write lock at once and waits its
@@ -146,6 +147,50 @@ pub fn now_ms() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod migration_tests {
+    use super::*;
+
+    /// What a user of the first version has: projects and tasks without keys.
+    #[tokio::test]
+    async fn an_older_database_gets_task_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(DB_FILE_NAME);
+        let old = Store::connect(&path).await.unwrap();
+        let first = Migrator {
+            migrations: MIGRATIONS.iter().take(1).cloned().collect(),
+            ..Migrator::DEFAULT
+        };
+        first.run(&old.pool).await.unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO workspaces (id, name, created_at, updated_at) VALUES ('w', 'Acme', 1, 1);
+             INSERT INTO projects (id, workspace_id, name, root_path, created_at, updated_at) VALUES
+                ('p2', 'w', 'billing-web', '/b', 2, 2), ('p1', 'w', 'billing-api', '/a', 1, 1);
+             INSERT INTO tasks (id, project_id, title, created_at, updated_at) VALUES
+                ('z', 'p1', 'first', 5, 5), ('x', 'p2', 'other', 5, 5), ('a', 'p1', 'second', 5, 5);",
+        )
+        .execute(&old.pool)
+        .await
+        .unwrap();
+        old.close().await;
+
+        for _ in 0..2 {
+            let store = Store::open(&path).await.unwrap();
+            for (id, key) in [("z", "BIL-1"), ("a", "BIL-2"), ("x", "BIL2-1")] {
+                assert_eq!(store.get_task(id).await.unwrap().key, key);
+            }
+            store.close().await;
+        }
+        let store = Store::open(&path).await.unwrap();
+        let next = NewTask {
+            project_id: "p1".into(),
+            title: "third".into(),
+            ..Default::default()
+        };
+        assert_eq!(store.create_task(&next).await.unwrap().key, "BIL-3");
+    }
 }
 
 #[cfg(test)]

@@ -11,6 +11,7 @@ import { Tabs } from "@/components/Tabs";
 import { errorMessage } from "@/lib/errors";
 import { shortPath } from "@/lib/path";
 import { useDeleteProject, useHomeDir, useProject } from "@/queries/hooks";
+import { EditProjectDialog } from "./EditProjectDialog";
 import { Overview } from "./Overview";
 
 /** Tabs of the project screen, in order. All but Overview are placeholders until their phase. */
@@ -50,7 +51,8 @@ function DeleteProject({ project, onClose }: { project: Project; onClose: () => 
 
 function Header({ project: p }: { project: Project }) {
   const home = useHomeDir();
-  const [deleting, setDeleting] = useState(false);
+  const [open, setOpen] = useState<"edit" | "delete" | null>(null);
+  const close = () => setOpen(null);
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
       <h1 className="truncate text-xl font-bold">{p.name}</h1>
@@ -64,11 +66,15 @@ function Header({ project: p }: { project: Project }) {
           <Icon name="pause" />
           Pause project
         </Button>
-        <Button variant="quiet" iconOnly aria-label="Delete project" onClick={() => setDeleting(true)}>
+        <Button variant="quiet" iconOnly aria-label="Edit project" onClick={() => setOpen("edit")}>
+          <Icon name="edit" />
+        </Button>
+        <Button variant="quiet" iconOnly aria-label="Delete project" onClick={() => setOpen("delete")}>
           <Icon name="trash" />
         </Button>
       </span>
-      {deleting && <DeleteProject project={p} onClose={() => setDeleting(false)} />}
+      {open === "edit" && <EditProjectDialog project={p} onClose={close} />}
+      {open === "delete" && <DeleteProject project={p} onClose={close} />}
     </div>
   );
 }

@@ -251,6 +251,10 @@ pub fn parse_auth_status(text: &str) -> Option<AuthStatus> {
     })
 }
 
+#[cfg(all(test, unix))]
+#[path = "../tests/common/mod.rs"]
+mod common;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -287,10 +291,8 @@ mod tests {
 
     #[cfg(unix)]
     fn program(dir: &Path, text: &str) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
         let path = dir.join("claude");
-        std::fs::write(&path, text).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        common::write_program(&path, text);
         path
     }
 

@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE projects SET next_task_number = next_task_number + 1 WHERE id = ?\n           RETURNING next_task_number - 1 AS \"number!: i64\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "number!: i64",
+        "ordinal": 0,
+        "type_info": "Null"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "87cb04953d961d6a99421b6eaaadf1be0d20bc12b111ae2526b04e8dc3a8984b"
+}

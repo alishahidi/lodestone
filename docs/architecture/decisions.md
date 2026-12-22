@@ -132,3 +132,14 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
 - Names have at most 120 characters. Project settings are checked in the domain before they are saved.
 - The design system keeps its parts that later phases use (`Drawer`, `DiffView`, `Switch`, `Tape` and their styles),
   although no screen uses them yet. Other unused code was removed.
+
+## D21. Task keys (decided by the owner, 22 December 2026)
+- A task key is the project's prefix and the task's number: `BIL-32`.
+- The prefix is made from the project's name (`billing-api` → `BIL`), is unique in its workspace, and can be edited.
+- Numbers count up per project and are never reused, not even after a task is deleted (`projects.next_task_number`).
+- A prefix has 2 to 8 letters or digits. When the first choice is taken, a number follows (`BIL2`). A name without
+  enough Latin letters gives `TASK`.
+- A key is never stored as text. The view `task_keys` puts it together, so a new prefix also renames old tasks and
+  their activity. Nothing outside the database may use a key as an id.
+- Projects from before this get their prefix when the database is opened, right after the migration: the rule is in
+  Rust (`lodestone_domain::keys`), not in SQL.

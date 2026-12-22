@@ -69,6 +69,7 @@ struct EventRow {
     id: String,
     project_id: Option<String>,
     task_id: Option<String>,
+    task_key: Option<String>,
     kind: String,
     payload: String,
     created_at: i64,
@@ -82,6 +83,7 @@ impl TryFrom<EventRow> for Event {
             id: r.id,
             project_id: r.project_id,
             task_id: r.task_id,
+            task_key: r.task_key,
             kind: r.kind,
             payload: from_json("events.payload", &r.payload)?,
             created_at: r.created_at,
@@ -91,7 +93,7 @@ impl TryFrom<EventRow> for Event {
 }
 
 /// Inserts an event on an existing connection or transaction.
-pub(crate) async fn insert_event(conn: &mut SqliteConnection, ev: &NewEvent) -> StoreResult<Event> {
+pub(crate) async fn insert_event(conn: &mut SqliteConnection, ev: &NewEvent) -> StoreResult<()> {
     let id = new_id();
     let now = now_ms();
     let payload = to_json("events.payload", &ev.payload)?;
@@ -108,20 +110,12 @@ pub(crate) async fn insert_event(conn: &mut SqliteConnection, ev: &NewEvent) -> 
     )
     .execute(&mut *conn)
     .await?;
-    Ok(Event {
-        id,
-        project_id: ev.project_id.clone(),
-        task_id: ev.task_id.clone(),
-        kind: ev.kind.clone(),
-        payload: ev.payload.clone(),
-        created_at: now,
-        updated_at: now,
-    })
+    Ok(())
 }
 
 impl Store {
     /// Appends an event.
-    pub async fn append_event(&self, ev: &NewEvent) -> StoreResult<Event> {
+    pub async fn append_event(&self, ev: &NewEvent) -> StoreResult<()> {
         let mut conn = self.pool.acquire().await?;
         insert_event(&mut conn, ev).await
     }
@@ -134,8 +128,10 @@ impl Store {
     ) -> StoreResult<Vec<Event>> {
         let rows = sqlx::query_as!(
             EventRow,
-            "SELECT id, project_id, task_id, kind, payload, created_at
-             FROM events WHERE project_id = ? ORDER BY created_at DESC, id DESC LIMIT ?",
+            r#"SELECT e.id, e.project_id, e.task_id, k.task_key AS "task_key?: String", e.kind,
+                e.payload, e.created_at
+               FROM events e LEFT JOIN task_keys k ON k.task_id = e.task_id
+               WHERE e.project_id = ? ORDER BY e.created_at DESC, e.id DESC LIMIT ?"#,
             project_id,
             limit
         )
@@ -148,8 +144,10 @@ impl Store {
     pub async fn list_recent_events(&self, limit: i64) -> StoreResult<Vec<Event>> {
         let rows = sqlx::query_as!(
             EventRow,
-            "SELECT id, project_id, task_id, kind, payload, created_at
-             FROM events ORDER BY created_at DESC, id DESC LIMIT ?",
+            r#"SELECT e.id, e.project_id, e.task_id, k.task_key AS "task_key?: String", e.kind,
+                e.payload, e.created_at
+               FROM events e LEFT JOIN task_keys k ON k.task_id = e.task_id
+               ORDER BY e.created_at DESC, e.id DESC LIMIT ?"#,
             limit
         )
         .fetch_all(&self.pool)
@@ -161,8 +159,10 @@ impl Store {
     pub async fn list_task_events(&self, task_id: &str) -> StoreResult<Vec<Event>> {
         let rows = sqlx::query_as!(
             EventRow,
-            "SELECT id, project_id, task_id, kind, payload, created_at
-             FROM events WHERE task_id = ? ORDER BY created_at ASC, id ASC",
+            r#"SELECT e.id, e.project_id, e.task_id, k.task_key AS "task_key?: String", e.kind,
+                e.payload, e.created_at
+               FROM events e LEFT JOIN task_keys k ON k.task_id = e.task_id
+               WHERE e.task_id = ? ORDER BY e.created_at ASC, e.id ASC"#,
             task_id
         )
         .fetch_all(&self.pool)

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT t.id, t.project_id, t.milestone_id, t.title, t.description, t.tags, t.size,\n                t.scope_paths, t.context_files, t.acceptance_criteria, t.model, t.token_estimate,\n                t.token_budget, t.status, t.attempts, t.summary, t.\"order\", t.commit_sha,\n                t.status_reason, t.created_at, t.updated_at\n               FROM tasks t LEFT JOIN milestones m ON m.id = t.milestone_id\n               WHERE t.project_id = ?\n               ORDER BY COALESCE(m.\"order\", 9223372036854775807), t.\"order\", t.id",
+  "query": "SELECT t.id, k.task_key AS \"key!: String\", t.project_id, t.milestone_id, t.title,\n                t.description, t.tags, t.size,\n                t.scope_paths, t.context_files, t.acceptance_criteria, t.model, t.token_estimate,\n                t.token_budget, t.status, t.attempts, t.summary, t.\"order\", t.commit_sha,\n                t.status_reason, t.created_at, t.updated_at\n               FROM tasks t JOIN task_keys k ON k.task_id = t.id\n               LEFT JOIN milestones m ON m.id = t.milestone_id\n               WHERE t.project_id = ?\n               ORDER BY COALESCE(m.\"order\", 9223372036854775807), t.\"order\", t.id",
   "describe": {
     "columns": [
       {
@@ -9,103 +9,108 @@
         "type_info": "Text"
       },
       {
-        "name": "project_id",
+        "name": "key!: String",
         "ordinal": 1,
-        "type_info": "Text"
+        "type_info": "Null"
       },
       {
-        "name": "milestone_id",
+        "name": "project_id",
         "ordinal": 2,
         "type_info": "Text"
       },
       {
-        "name": "title",
+        "name": "milestone_id",
         "ordinal": 3,
         "type_info": "Text"
       },
       {
-        "name": "description",
+        "name": "title",
         "ordinal": 4,
         "type_info": "Text"
       },
       {
-        "name": "tags",
+        "name": "description",
         "ordinal": 5,
         "type_info": "Text"
       },
       {
-        "name": "size",
+        "name": "tags",
         "ordinal": 6,
         "type_info": "Text"
       },
       {
-        "name": "scope_paths",
+        "name": "size",
         "ordinal": 7,
         "type_info": "Text"
       },
       {
-        "name": "context_files",
+        "name": "scope_paths",
         "ordinal": 8,
         "type_info": "Text"
       },
       {
-        "name": "acceptance_criteria",
+        "name": "context_files",
         "ordinal": 9,
         "type_info": "Text"
       },
       {
-        "name": "model",
+        "name": "acceptance_criteria",
         "ordinal": 10,
         "type_info": "Text"
       },
       {
-        "name": "token_estimate",
+        "name": "model",
         "ordinal": 11,
-        "type_info": "Integer"
+        "type_info": "Text"
       },
       {
-        "name": "token_budget",
+        "name": "token_estimate",
         "ordinal": 12,
         "type_info": "Integer"
       },
       {
-        "name": "status",
+        "name": "token_budget",
         "ordinal": 13,
+        "type_info": "Integer"
+      },
+      {
+        "name": "status",
+        "ordinal": 14,
         "type_info": "Text"
       },
       {
         "name": "attempts",
-        "ordinal": 14,
+        "ordinal": 15,
         "type_info": "Integer"
       },
       {
         "name": "summary",
-        "ordinal": 15,
+        "ordinal": 16,
         "type_info": "Text"
       },
       {
         "name": "order",
-        "ordinal": 16,
+        "ordinal": 17,
         "type_info": "Integer"
       },
       {
         "name": "commit_sha",
-        "ordinal": 17,
-        "type_info": "Text"
-      },
-      {
-        "name": "status_reason",
         "ordinal": 18,
         "type_info": "Text"
       },
       {
-        "name": "created_at",
+        "name": "status_reason",
         "ordinal": 19,
+        "type_info": "Text"
+      },
+      {
+        "name": "created_at",
+        "ordinal": 20,
         "type_info": "Integer"
       },
       {
         "name": "updated_at",
-        "ordinal": 20,
+        "ordinal": 21,
         "type_info": "Integer"
       }
     ],
@@ -114,6 +119,7 @@
     },
     "nullable": [
       false,
+      null,
       false,
       true,
       false,
@@ -136,5 +142,5 @@
       false
     ]
   },
-  "hash": "bf18d45066eb2103c2e36db6f800eaa502f44567f78193004aaf89588985ac7f"
+  "hash": "3e371c74774f82e69463d0cbb0604bb3414143c4a55bd9009173e642d28e3bcb"
 }

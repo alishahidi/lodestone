@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT key_prefix FROM projects WHERE workspace_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "key_prefix",
+        "ordinal": 0,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7abecee9e2680c56df52f058958c21a4c856caf76e475527599404da262bc1b1"
+}

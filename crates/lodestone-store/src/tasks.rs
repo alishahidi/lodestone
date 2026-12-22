@@ -79,6 +79,7 @@ pub struct TaskPatch {
 
 struct TaskRow {
     id: String,
+    key: String,
     project_id: String,
     milestone_id: Option<String>,
     title: String,
@@ -105,6 +106,7 @@ impl TaskRow {
     fn into_task(self, depends_on: Vec<String>) -> StoreResult<Task> {
         Ok(Task {
             id: self.id,
+            key: self.key,
             project_id: self.project_id,
             milestone_id: self.milestone_id,
             title: self.title,
@@ -155,6 +157,18 @@ async fn replace_dependencies(
     Ok(())
 }
 
+/// Takes the project's next task number. It is never given out again, even if the task is deleted.
+async fn take_task_number(conn: &mut SqliteConnection, project_id: &str) -> StoreResult<i64> {
+    sqlx::query_scalar!(
+        r#"UPDATE projects SET next_task_number = next_task_number + 1 WHERE id = ?
+           RETURNING next_task_number - 1 AS "number!: i64""#,
+        project_id
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or_else(|| StoreError::not_found("project", project_id))
+}
+
 async fn insert_task(conn: &mut SqliteConnection, t: &NewTask) -> StoreResult<String> {
     let id = t.id.clone().unwrap_or_else(new_id);
     let now = now_ms();
@@ -164,13 +178,15 @@ async fn insert_task(conn: &mut SqliteConnection, t: &NewTask) -> StoreResult<St
     let ac = to_json("tasks.acceptance_criteria", &t.acceptance_criteria)?;
     let size = t.size.unwrap_or(TaskSize::S).as_str();
     let status = TaskStatus::Todo.as_str();
+    let number = take_task_number(conn, &t.project_id).await?;
     sqlx::query!(
-        r#"INSERT INTO tasks (id, project_id, milestone_id, title, description, tags, size, scope_paths,
+        r#"INSERT INTO tasks (id, project_id, number, milestone_id, title, description, tags, size, scope_paths,
             context_files, acceptance_criteria, model, token_estimate, token_budget, status, attempts,
             "order", created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)"#,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)"#,
         id,
         t.project_id,
+        number,
         t.milestone_id,
         t.title,
         t.description,
@@ -224,10 +240,12 @@ impl Store {
     pub async fn get_task(&self, id: &str) -> StoreResult<Task> {
         let row = sqlx::query_as!(
             TaskRow,
-            r#"SELECT id, project_id, milestone_id, title, description, tags, size, scope_paths,
-                context_files, acceptance_criteria, model, token_estimate, token_budget, status,
-                attempts, summary, "order", commit_sha, status_reason, created_at, updated_at
-               FROM tasks WHERE id = ?"#,
+            r#"SELECT t.id, k.task_key AS "key!: String", t.project_id, t.milestone_id, t.title,
+                t.description, t.tags, t.size, t.scope_paths, t.context_files,
+                t.acceptance_criteria, t.model, t.token_estimate, t.token_budget, t.status,
+                t.attempts, t.summary, t."order", t.commit_sha, t.status_reason, t.created_at,
+                t.updated_at
+               FROM tasks t JOIN task_keys k ON k.task_id = t.id WHERE t.id = ?"#,
             id
         )
         .fetch_optional(&self.pool)
@@ -246,11 +264,13 @@ impl Store {
     pub async fn list_tasks(&self, project_id: &str) -> StoreResult<Vec<Task>> {
         let rows = sqlx::query_as!(
             TaskRow,
-            r#"SELECT t.id, t.project_id, t.milestone_id, t.title, t.description, t.tags, t.size,
+            r#"SELECT t.id, k.task_key AS "key!: String", t.project_id, t.milestone_id, t.title,
+                t.description, t.tags, t.size,
                 t.scope_paths, t.context_files, t.acceptance_criteria, t.model, t.token_estimate,
                 t.token_budget, t.status, t.attempts, t.summary, t."order", t.commit_sha,
                 t.status_reason, t.created_at, t.updated_at
-               FROM tasks t LEFT JOIN milestones m ON m.id = t.milestone_id
+               FROM tasks t JOIN task_keys k ON k.task_id = t.id
+               LEFT JOIN milestones m ON m.id = t.milestone_id
                WHERE t.project_id = ?
                ORDER BY COALESCE(m."order", 9223372036854775807), t."order", t.id"#,
             project_id
@@ -548,6 +568,43 @@ mod tests {
         for w in workers {
             w.await.unwrap();
         }
+    }
+
+    #[tokio::test]
+    async fn a_task_number_is_never_used_again() {
+        let (store, _dir) = temp_store().await;
+        let p = seed_project(&store).await;
+        store
+            .create_tasks(&[new_task(&p.id, "a", &[]), new_task(&p.id, "b", &[])])
+            .await
+            .unwrap();
+        assert_eq!(store.get_task("b").await.unwrap().key, "GYM-2");
+        store.delete_task("b").await.unwrap();
+        let c = store.create_task(&new_task(&p.id, "c", &[])).await.unwrap();
+        assert_eq!(c.key, "GYM-3");
+        let keys: Vec<_> = store.list_tasks(&p.id).await.unwrap();
+        let keys: Vec<_> = keys.iter().map(|t| t.key.as_str()).collect();
+        assert_eq!(keys, ["GYM-1", "GYM-3"]);
+    }
+
+    #[tokio::test]
+    async fn activity_names_the_task_by_its_key_of_today() {
+        let (store, _dir) = temp_store().await;
+        let p = seed_project(&store).await;
+        store.create_task(&new_task(&p.id, "a", &[])).await.unwrap();
+        store
+            .set_task_status("a", TaskStatus::Ready, None)
+            .await
+            .unwrap();
+        store
+            .update_project_info(&p.id, "Gym", "", "fit")
+            .await
+            .unwrap();
+        let events = store.list_project_events(&p.id, 10).await.unwrap();
+        assert_eq!(events[0].task_key.as_deref(), Some("FIT-1"));
+        assert_eq!(events[1].task_key, None, "the project's own event");
+        assert_eq!(store.list_recent_events(1).await.unwrap()[0], events[0]);
+        assert_eq!(store.list_task_events("a").await.unwrap()[0], events[0]);
     }
 
     #[tokio::test]

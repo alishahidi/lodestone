@@ -27,6 +27,10 @@ Surprises that cost time once. Add one when it happens; remove it when it is gon
 - Tauri ends the process without dropping anything: work for the end belongs in `clean_up` (`RunEvent::Exit`).
 - If Lodestone itself is killed hard (`kill -9`, a crash), a run in progress is not stopped. Preventing that needs
   `unsafe` or a helper process; phase 6 decides, together with recovery.
+- Linux: a test that writes a script and runs it can fail with "Text file busy", because a program started by another
+  test at that moment inherits the open file. Write scripts with `write_program` (`lodestone-runner/tests/common`).
+- user-event does not submit a form on Enter when its button is outside the form, as in our dialogs. A real browser
+  does: click the button in unit tests, and test Enter with Playwright.
 - `ulid` 3 uses `Ulid::generate()`.
 - TypeScript is pinned to `~6.0` because typescript-eslint 8 supports `<6.1`.
 - Do not run `pnpm tauri dev` behind a SOCKS wrapper : it breaks the localhost dev server.

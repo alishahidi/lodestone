@@ -2,7 +2,8 @@
 //! output that is not UTF-8, and pipes that close early or never.
 #![cfg(unix)]
 
-use std::os::unix::fs::PermissionsExt;
+mod common;
+
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -28,10 +29,7 @@ impl FakeClaude {
     }
 
     fn write(&self, name: &str, text: &str) {
-        let path = self.path(name);
-        std::fs::write(&path, text).expect("the test can be set up");
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
-            .expect("the test can be set up");
+        common::write_program(&self.path(name), text);
     }
 
     fn path(&self, name: &str) -> PathBuf {

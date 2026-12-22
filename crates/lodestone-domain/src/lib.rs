@@ -7,6 +7,7 @@
 
 pub mod entities;
 pub mod enums;
+pub mod keys;
 pub mod readiness;
 pub mod settings;
 pub mod state;

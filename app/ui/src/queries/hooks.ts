@@ -114,6 +114,21 @@ export function useCreateProject() {
   });
 }
 
+/** Changes a project's name, stack and task prefix. */
+export function useUpdateProject() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { id: string; name: string; stackHint: string; keyPrefix: string }) =>
+      commands.projectUpdate(v.id, v.name, v.stackHint, v.keyPrefix),
+    onSuccess: (p) => {
+      qc.setQueryData(qk.project(p.id), p);
+      qc.invalidateQueries({ queryKey: qk.projects(p.workspace_id) });
+      // Activity shows task keys, which start with the prefix.
+      qc.invalidateQueries({ queryKey: qk.activity(p.id) });
+    },
+  });
+}
+
 /** Deletes a project's records. */
 export function useDeleteProject() {
   const qc = useQueryClient();

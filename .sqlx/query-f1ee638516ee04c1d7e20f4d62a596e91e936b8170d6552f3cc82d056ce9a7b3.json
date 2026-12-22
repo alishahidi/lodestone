@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id, workspace_id, name, root_path, stack_hint, status, settings, created_at, updated_at\n             FROM projects WHERE workspace_id = ? ORDER BY updated_at DESC, id",
+  "query": "SELECT id, workspace_id, name, root_path, stack_hint, key_prefix, status, settings, created_at, updated_at\n             FROM projects WHERE status = ? ORDER BY updated_at DESC, id",
   "describe": {
     "columns": [
       {
@@ -29,23 +29,28 @@
         "type_info": "Text"
       },
       {
-        "name": "status",
+        "name": "key_prefix",
         "ordinal": 5,
         "type_info": "Text"
       },
       {
-        "name": "settings",
+        "name": "status",
         "ordinal": 6,
         "type_info": "Text"
       },
       {
-        "name": "created_at",
+        "name": "settings",
         "ordinal": 7,
+        "type_info": "Text"
+      },
+      {
+        "name": "created_at",
+        "ordinal": 8,
         "type_info": "Integer"
       },
       {
         "name": "updated_at",
-        "ordinal": 8,
+        "ordinal": 9,
         "type_info": "Integer"
       }
     ],
@@ -61,8 +66,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "5efaa1906e775bed1d4deb397a0143bc49a141bdffd960ca19d733b164f23b99"
+  "hash": "f1ee638516ee04c1d7e20f4d62a596e91e936b8170d6552f3cc82d056ce9a7b3"
 }

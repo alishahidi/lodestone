@@ -68,6 +68,9 @@ for (const { suffix, theme, width, height } of looks) {
     await page.getByRole("table").getByRole("link", { name: "billing-api" }).click();
     await expect(page.getByText("31 of 48")).toBeVisible();
     await shot(page, "Overview");
+    await page.getByRole("button", { name: "Edit project" }).click();
+    await shot(page, "Project-edit");
+    await page.keyboard.press("Escape");
     await page.getByRole("tab", { name: "Board" }).click();
     await shot(page, "Project-not-built");
   });

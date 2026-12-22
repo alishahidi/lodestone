@@ -1,5 +1,9 @@
 //! The commands on a real database, called the way Tauri calls them.
 
+#[cfg(unix)]
+#[path = "../../../crates/lodestone-runner/tests/common/mod.rs"]
+mod common;
+
 use std::path::Path;
 
 use lodestone_app_lib::commands::{health, project, settings, workspace};
@@ -54,11 +58,8 @@ impl TestApp {
 
     #[cfg(unix)]
     fn program(&self, name: &str, body: &str) -> String {
-        use std::os::unix::fs::PermissionsExt;
         let path = self.dir.path().join(name);
-        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).expect("the test can be set up");
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
-            .expect("the test can be set up");
+        common::write_program(&path, &format!("#!/bin/sh\n{body}\n"));
         path.display().to_string()
     }
 }
@@ -137,6 +138,20 @@ async fn deleting_a_project_leaves_its_folder() {
         std::fs::read_to_string(folder.join("precious")).unwrap(),
         "work"
     );
+}
+
+#[tokio::test]
+async fn a_project_gets_a_task_prefix_that_can_be_edited() {
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let p = t.add(&ws, "", &t.folder("billing-api")).await.unwrap();
+    assert_eq!(p.key_prefix, "BIL");
+    let edit = |prefix: &str| {
+        let (name, stack) = (p.name.clone(), p.stack_hint.clone());
+        project::project_update(t.state(), p.id.clone(), name, stack, prefix.into())
+    };
+    assert_eq!(edit("pay").await.unwrap().key_prefix, "PAY");
+    assert_eq!(edit("no good").await.unwrap_err().code, "invalid");
 }
 
 #[tokio::test]

@@ -136,17 +136,18 @@ pub async fn project_create(
     Ok(project)
 }
 
-/// Updates a project's name and stack hint.
+/// Updates a project's name, stack hint and the prefix of its task keys.
 #[tauri::command]
 pub async fn project_update(
     state: State<'_, AppState>,
     id: String,
     name: String,
     stack_hint: String,
+    key_prefix: String,
 ) -> AppResult<Project> {
     Ok(state
         .store
-        .update_project_info(&id, &name, &stack_hint)
+        .update_project_info(&id, &name, &stack_hint, &key_prefix)
         .await?)
 }
 

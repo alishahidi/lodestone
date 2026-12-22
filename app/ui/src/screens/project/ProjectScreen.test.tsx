@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   projectList: vi.fn(),
   activityList: vi.fn(),
   projectDelete: vi.fn(),
+  projectUpdate: vi.fn(),
 }));
 vi.mock("@/bindings", () => ({ commands: mocks }));
 
@@ -37,6 +38,27 @@ describe("ProjectScreen", () => {
     show("/p/p1/board");
     expect(await screen.findByRole("tab", { name: "Board" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("Board is not built yet.")).toBeInTheDocument();
+  });
+
+  it("edits the task prefix, and says why one is refused", async () => {
+    mocks.projectUpdate.mockRejectedValueOnce({ code: "invalid", message: "web-app already uses WEB.", details: null });
+    mocks.projectUpdate.mockResolvedValueOnce({ ...billing, key_prefix: "PAY" });
+    show("/p/p1");
+    await userEvent.click(await screen.findByRole("button", { name: "Edit project" }));
+    const prefix = screen.getByLabelText("Task prefix");
+    expect(prefix).toHaveValue("BIL");
+    await userEvent.clear(prefix);
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+    await userEvent.type(prefix, "web");
+    await userEvent.click(save);
+    expect(await screen.findByRole("alert")).toHaveTextContent("web-app already uses WEB.");
+    expect(prefix).toHaveAccessibleDescription(/web-app already uses WEB/);
+    await userEvent.clear(prefix);
+    await userEvent.type(prefix, "pay");
+    await userEvent.click(save);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(mocks.projectUpdate).toHaveBeenLastCalledWith("p1", "billing-api", "", "PAY");
   });
 
   it("deletes only after the name is typed", async () => {

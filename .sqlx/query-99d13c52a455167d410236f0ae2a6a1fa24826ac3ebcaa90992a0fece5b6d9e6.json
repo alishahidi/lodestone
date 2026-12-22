@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT name FROM projects WHERE key_prefix = ? AND id <> ?\n                AND workspace_id = (SELECT workspace_id FROM projects WHERE id = ?)",
+  "describe": {
+    "columns": [
+      {
+        "name": "name",
+        "ordinal": 0,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "99d13c52a455167d410236f0ae2a6a1fa24826ac3ebcaa90992a0fece5b6d9e6"
+}

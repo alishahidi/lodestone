@@ -61,7 +61,7 @@ function Activity({ projectId }: { projectId: string }) {
               {formatWhen(e.created_at)}
             </time>
             <StatusDot status={line.status} />
-            <b className="w-16 shrink-0">{line.subject}</b>
+            <b className="min-w-16 shrink-0">{line.subject}</b>
             <span className="truncate" title={line.text}>
               {line.text}
             </span>

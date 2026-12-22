@@ -1,5 +1,8 @@
 //! Replays recorded stream-json fixtures through the fake runner.
 
+#[cfg(unix)]
+mod common;
+
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -177,22 +180,19 @@ async fn no_script_is_an_error() {
 #[tokio::test]
 async fn real_process_cancel_kills_group() {
     use lodestone_runner::ClaudeRunner;
-    use std::os::unix::fs::PermissionsExt;
 
     let dir = tempfile::tempdir().unwrap();
     let pidfile = dir.path().join("grandchild.pid");
     let script = dir.path().join("fake-claude");
-    std::fs::write(
+    common::write_program(
         &script,
-        format!(
+        &format!(
             "#!/bin/sh\ncat > /dev/null\n\
              echo '{{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"real\"}}'\n\
              sleep 300 &\necho $! > {pid}\nwait\n",
             pid = pidfile.display()
         ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
 
     let runner = ClaudeRunner::new(&script).with_grace(Duration::from_millis(500));
     let mut spec = RunSpec::new(dir.path(), "prompt on stdin");
@@ -232,12 +232,10 @@ async fn real_process_cancel_kills_group() {
 #[tokio::test]
 async fn real_process_without_result_reports_stderr() {
     use lodestone_runner::ClaudeRunner;
-    use std::os::unix::fs::PermissionsExt;
 
     let dir = tempfile::tempdir().unwrap();
     let script = dir.path().join("fake-claude");
-    std::fs::write(&script, "#!/bin/sh\necho 'not signed in' >&2\nexit 3\n").unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::write_program(&script, "#!/bin/sh\necho 'not signed in' >&2\nexit 3\n");
     let out = ClaudeRunner::new(&script)
         .start(RunSpec::new(dir.path(), "x"))
         .unwrap()

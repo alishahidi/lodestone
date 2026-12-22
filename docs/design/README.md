@@ -101,8 +101,9 @@ Screens of phase 4b. A part whose feature is not built says so in one line, or i
 - **Workspaces:** while projects load, or cannot be read, the row says so instead of "idle". "Tokens" is the total, not this week's: usage per week comes with budgets (phase 8).
 - **Project:**
   - No branch in the header (phase 7). "Pause project" and the composer are disabled.
-  - A delete button sits in the header until project settings are built (phase 16).
-  - Activity names the kind of thing ("Task", "Run") where the design has a task key; keys come in phase 5.
+  - An edit button (name, stack, task prefix) and a delete button sit in the header until project settings are built
+    (phase 16).
+  - Activity names a task by its key. Runs say "Run", and a deleted task says "Task".
 - **Setup:** no "Import a setup" step (phase 11). "Continue" leads to Workspaces when there is none yet. Missing git
   gets its own command, which the design does not show.
 - **Settings:** only theme, path to claude, data folder and telemetry. The data folder has "Copy" instead of "Open"

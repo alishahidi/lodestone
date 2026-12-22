@@ -1,7 +1,8 @@
 //! Project repository.
 
-use lodestone_domain::{Project, ProjectSettings, ProjectStatus};
+use lodestone_domain::{keys, Project, ProjectSettings, ProjectStatus};
 use serde_json::json;
+use sqlx::SqliteConnection;
 
 use crate::events::{event_kinds, insert_event, NewEvent};
 use crate::rows::{from_json, parse, to_json};
@@ -28,6 +29,7 @@ struct ProjectRow {
     name: String,
     root_path: String,
     stack_hint: String,
+    key_prefix: String,
     status: String,
     settings: String,
     created_at: i64,
@@ -44,6 +46,7 @@ impl TryFrom<ProjectRow> for Project {
             name: r.name,
             root_path: r.root_path,
             stack_hint: r.stack_hint,
+            key_prefix: r.key_prefix,
             status: parse(&r.status)?,
             settings: from_json("projects.settings", &r.settings)?,
             created_at: r.created_at,
@@ -52,7 +55,44 @@ impl TryFrom<ProjectRow> for Project {
     }
 }
 
+/// A task key prefix for `name` that no other project of the workspace has.
+async fn free_prefix(
+    conn: &mut SqliteConnection,
+    workspace_id: &str,
+    name: &str,
+) -> StoreResult<String> {
+    let taken = sqlx::query_scalar!(
+        "SELECT key_prefix FROM projects WHERE workspace_id = ?",
+        workspace_id
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(keys::prefix_for(name, |p| taken.iter().any(|t| t == p)))
+}
+
 impl Store {
+    /// Gives a prefix to projects from before task keys existed, oldest first.
+    pub(crate) async fn fill_key_prefixes(&self) -> StoreResult<()> {
+        let mut tx = self.begin_write().await?;
+        let projects = sqlx::query!(
+            "SELECT id, workspace_id, name FROM projects WHERE key_prefix = '' ORDER BY created_at, id"
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        for p in projects {
+            let prefix = free_prefix(&mut tx, &p.workspace_id, &p.name).await?;
+            sqlx::query!(
+                "UPDATE projects SET key_prefix = ? WHERE id = ?",
+                prefix,
+                p.id
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// Creates a project in `draft` status. A folder can belong to one project only: two would
     /// share its branches and worktrees. `root_path` must already be resolved, so that one
     /// folder has one spelling.
@@ -81,14 +121,16 @@ impl Store {
                 "That folder already belongs to the project {owner}."
             )));
         }
+        let key_prefix = free_prefix(&mut tx, &input.workspace_id, &name).await?;
         sqlx::query!(
-            "INSERT INTO projects (id, workspace_id, name, root_path, stack_hint, status, settings, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO projects (id, workspace_id, name, root_path, stack_hint, key_prefix, status, settings, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             id,
             input.workspace_id,
             name,
             input.root_path,
             input.stack_hint,
+            key_prefix,
             status,
             settings,
             now,
@@ -114,7 +156,7 @@ impl Store {
     pub async fn get_project(&self, id: &str) -> StoreResult<Project> {
         let row = sqlx::query_as!(
             ProjectRow,
-            "SELECT id, workspace_id, name, root_path, stack_hint, status, settings, created_at, updated_at
+            "SELECT id, workspace_id, name, root_path, stack_hint, key_prefix, status, settings, created_at, updated_at
              FROM projects WHERE id = ?",
             id
         )
@@ -128,7 +170,7 @@ impl Store {
     pub async fn list_projects(&self, workspace_id: &str) -> StoreResult<Vec<Project>> {
         let rows = sqlx::query_as!(
             ProjectRow,
-            "SELECT id, workspace_id, name, root_path, stack_hint, status, settings, created_at, updated_at
+            "SELECT id, workspace_id, name, root_path, stack_hint, key_prefix, status, settings, created_at, updated_at
              FROM projects WHERE workspace_id = ? ORDER BY updated_at DESC, id",
             workspace_id
         )
@@ -145,7 +187,7 @@ impl Store {
         let status = status.as_str();
         let rows = sqlx::query_as!(
             ProjectRow,
-            "SELECT id, workspace_id, name, root_path, stack_hint, status, settings, created_at, updated_at
+            "SELECT id, workspace_id, name, root_path, stack_hint, key_prefix, status, settings, created_at, updated_at
              FROM projects WHERE status = ? ORDER BY updated_at DESC, id",
             status
         )
@@ -154,27 +196,46 @@ impl Store {
         rows.into_iter().map(Project::try_from).collect()
     }
 
-    /// Updates name and stack hint.
+    /// Updates name, stack hint and the prefix of the task keys.
     pub async fn update_project_info(
         &self,
         id: &str,
         name: &str,
         stack_hint: &str,
+        key_prefix: &str,
     ) -> StoreResult<Project> {
         let name = valid_name("Project", name)?;
+        let key_prefix = keys::parse_prefix(key_prefix).map_err(StoreError::Invalid)?;
         let now = now_ms();
+        let mut tx = self.begin_write().await?;
+        let owner = sqlx::query_scalar!(
+            "SELECT name FROM projects WHERE key_prefix = ? AND id <> ?
+                AND workspace_id = (SELECT workspace_id FROM projects WHERE id = ?)",
+            key_prefix,
+            id,
+            id
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some(owner) = owner {
+            return Err(StoreError::Invalid(format!(
+                "The project {owner} already uses the prefix {key_prefix}."
+            )));
+        }
         let done = sqlx::query!(
-            "UPDATE projects SET name = ?, stack_hint = ?, updated_at = ? WHERE id = ?",
+            "UPDATE projects SET name = ?, stack_hint = ?, key_prefix = ?, updated_at = ? WHERE id = ?",
             name,
             stack_hint,
+            key_prefix,
             now,
             id
         )
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await?;
         if done.rows_affected() == 0 {
             return Err(StoreError::not_found("project", id));
         }
+        tx.commit().await?;
         self.get_project(id).await
     }
 
@@ -351,7 +412,7 @@ pub(crate) mod tests {
         assert_eq!(p2.settings.concurrency, 2);
 
         let p3 = store
-            .update_project_info(&p.id, "Gym 2", "TS")
+            .update_project_info(&p.id, "Gym 2", "TS", "GYM")
             .await
             .unwrap();
         assert_eq!(p3.name, "Gym 2");
@@ -419,6 +480,39 @@ pub(crate) mod tests {
         );
         again.root_path = "/tmp/other".into();
         store.create_project(&again).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_prefix_is_unique_in_its_workspace() {
+        let (store, _dir) = temp_store().await;
+        let gym = seed_project(&store).await;
+        assert_eq!(gym.key_prefix, "GYM");
+        let other = store.create_workspace("Other", "").await.unwrap();
+        let add = |workspace_id: &str, name: &str| {
+            let input = NewProject {
+                workspace_id: workspace_id.into(),
+                name: name.into(),
+                root_path: format!("/tmp/{workspace_id}/{name}"),
+                stack_hint: String::new(),
+                settings: ProjectSettings::default(),
+            };
+            let store = store.clone();
+            async move { store.create_project(&input).await.unwrap() }
+        };
+        let second = add(&gym.workspace_id, "gym-web").await;
+        assert_eq!(second.key_prefix, "GYM2");
+        assert_eq!(add(&other.id, "gym-api").await.key_prefix, "GYM");
+
+        let edit =
+            |prefix: &'static str| store.update_project_info(&second.id, &second.name, "", prefix);
+        let err = edit("gym").await.unwrap_err();
+        assert!(
+            matches!(&err, StoreError::Invalid(m) if m.contains("The project Gym")),
+            "{err}"
+        );
+        assert!(matches!(edit("a b").await, Err(StoreError::Invalid(_))));
+        assert_eq!(edit("web").await.unwrap().key_prefix, "WEB");
+        assert_eq!(edit("web").await.unwrap().key_prefix, "WEB", "its own");
     }
 
     #[tokio::test]

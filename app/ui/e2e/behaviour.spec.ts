@@ -91,6 +91,29 @@ test("focus is never lost when a dialog closes", async ({ page }) => {
   await expect(main).toBeFocused();
 });
 
+test("a new task prefix shows in the activity", async ({ page }) => {
+  await open(page, "/p/pr0004");
+  await expect(page.getByText("BIL-32")).toBeVisible();
+  const opener = page.getByRole("button", { name: "Edit project" });
+  await opener.click();
+  await page.getByLabel("Task prefix").fill("web");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("alert")).toContainText("web-app already uses");
+  await page.getByLabel("Task prefix").fill("pay");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(page.getByText("PAY-32")).toBeVisible();
+  await expect(opener).toBeFocused();
+
+  // The longest key pushes the text aside instead of covering it.
+  await opener.click();
+  await page.getByLabel("Task prefix").fill("WWWWWWWW");
+  await page.keyboard.press("Enter");
+  const key = await page.getByText("WWWWWWWW-32").boundingBox();
+  const text = await page.getByText("now in progress").boundingBox();
+  expect((key?.x ?? 0) + (key?.width ?? 0)).toBeLessThan(text?.x ?? 0);
+});
+
 test("nothing slides when the user turned motion off", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await open(page, "/w/ws0001");
