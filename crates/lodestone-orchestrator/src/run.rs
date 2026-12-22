@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
 use crate::commands::{environment, COMMAND_LIMIT};
+use crate::context::Mapper;
 use crate::stop::Stop;
 use crate::verify::{verify, Before, Work};
 
@@ -109,6 +110,8 @@ pub struct TaskLoop<R, V> {
     limit: Duration,
     /// Held while the repository itself changes. Git refuses two such changes at once.
     repository: Arc<Mutex<()>>,
+    /// Held while Claude Code is asked what the files are for.
+    asking: Arc<Mutex<()>>,
 }
 
 /// A task in its worktree, and what every attempt needs.
@@ -144,6 +147,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             vcs,
             limit: COMMAND_LIMIT,
             repository: Arc::default(),
+            asking: Arc::default(),
         }
     }
 
@@ -281,12 +285,22 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         self.vcs.restore(&tree).await?;
         let ignored = self.vcs.ignored(&tree).await?;
 
+        let mapper = Mapper {
+            planner: &self.planner,
+            vcs: &self.vcs,
+            asking: &self.asking,
+            stop,
+        };
+        let mut pass_on = |event| on_event(TaskEvent::Run(event));
+        let map = mapper.map(project, &task, &tree, &mut pass_on).await?;
+
         let background = self.background(project, &task, &all).await?;
         let prompt = first.fill(&[
             ("task", task_text(&task).as_str()),
             ("criteria", &numbered(&task.acceptance_criteria)),
             ("scope", &listed(&task.scope_paths)),
             ("files", &listed(&task.context_files)),
+            ("map", &map.text),
             ("background", &background),
             ("checks", &before.for_prompt()),
         ]);

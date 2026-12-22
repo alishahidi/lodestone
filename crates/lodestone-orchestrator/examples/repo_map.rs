@@ -3,7 +3,6 @@
 
 use std::path::Path;
 
-use lodestone_context::map::draw;
 use lodestone_domain::scope::Scope;
 use lodestone_domain::tokens::estimate_tokens;
 use lodestone_git::Git;
@@ -17,7 +16,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let scope = Scope::new(&scope)?;
     let started = std::time::Instant::now();
     let files = look_at_files(&Git, Path::new(&root), "HEAD", &[], &scope).await?;
-    let map = draw(&files.entries, files.all, 2_000);
+    let map = files.map(2_000);
     println!("{}", map.text);
     println!(
         "{} of {} files, about {} tokens, in {} ms",

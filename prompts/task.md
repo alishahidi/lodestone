@@ -16,6 +16,12 @@ Read these first, when there are any:
 
 {{files}}
 
+The project's files, the closest to this task first, with what the closest ones declare:
+
+<map>
+{{map}}
+</map>
+
 What the project has decided, and what the tasks before this one did:
 
 <background>

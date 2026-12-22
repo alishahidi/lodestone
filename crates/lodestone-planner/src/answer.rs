@@ -6,6 +6,7 @@
 
 use lodestone_domain::plan::check::{check_documents, check_questions, check_roadmap, check_size};
 use lodestone_domain::plan::{DocumentsAnswer, QuestionsAnswer, Roadmap, SizeAnswer};
+use lodestone_domain::purposes::PurposesAnswer;
 use lodestone_domain::verify::{check_review, ReviewAnswer};
 use lodestone_domain::JobSize;
 use schemars::gen::SchemaSettings;
@@ -45,6 +46,17 @@ pub fn roadmap_schema() -> String {
 /// JSON Schema of [`ReviewAnswer`].
 pub fn review_schema() -> String {
     schema_of::<ReviewAnswer>()
+}
+
+/// JSON Schema of [`PurposesAnswer`].
+pub fn purposes_schema() -> String {
+    schema_of::<PurposesAnswer>()
+}
+
+/// Reads what files are for. A file that is missing or not known is no reason to ask again: the
+/// caller takes what it can use.
+pub fn read_purposes(json: &str) -> Result<PurposesAnswer, Rejected> {
+    read(json, |_| Vec::<String>::new())
 }
 
 /// Reads and checks how `count` acceptance criteria were judged.

@@ -163,7 +163,7 @@ string_enum! {
         Verify => "verify",
         /// Design review of a UI task.
         Review => "review",
-        /// Condenses a finished run to a short summary.
+        /// Says in one line what files of the project are for.
         Summarize => "summarize",
         /// Researches a library or topic before execution.
         Research => "research",

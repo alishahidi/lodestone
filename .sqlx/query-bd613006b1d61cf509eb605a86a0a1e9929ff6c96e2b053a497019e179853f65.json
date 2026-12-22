@@ -1,0 +1,32 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT path, content_id, purpose FROM file_purposes WHERE project_id = ? ORDER BY path",
+  "describe": {
+    "columns": [
+      {
+        "name": "path",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "content_id",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "purpose",
+        "ordinal": 2,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "bd613006b1d61cf509eb605a86a0a1e9929ff6c96e2b053a497019e179853f65"
+}

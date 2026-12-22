@@ -390,7 +390,7 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
   is a draft again when its next plan is approved.
 - **A read that fails does not take away what is on the screen.** An error shows only when there is nothing to show.
 
-## D40. The repo map (phase 7-1)
+## D40. The repo map (phases 7-1 and 7-2)
 - **The files come from the commit a task starts from** (`git ls-tree`, `git cat-file`), not from the folder. So
   `.gitignore` counts without reading it, unsaved work is not in it, and no link can lead out of the project.
 - **Tree-sitter reads what a file declares:** names and signatures of Rust, TypeScript, JavaScript, Python, Java and Go.
@@ -399,4 +399,9 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
   plan names them. In doubt a file is left out: that costs little.
 - **The closest files come first:** those the plan names, those in scope, those in the same folders, then the rest with
   their names only. When the map is full, what a file declares goes first, then the files at the end.
+- **What a file is for, in one line** (phase 7-2): its own opening comment, or the title of a Markdown file. Only when 5 or
+  more files on the map have none, a cheap model is asked once, with the beginning of each file. The lines are kept by
+  git's name for the content, so an unchanged file is never asked about again. With fewer changed files, their old line
+  stays: another run costs more than it is worth.
+- A project's work never waits for these lines: when nobody can answer, the map goes without them.
 - Tokens are estimated: one for four characters. The exact number needs the network.

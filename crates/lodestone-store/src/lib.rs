@@ -14,6 +14,7 @@ mod events;
 mod milestones;
 mod plan_drafts;
 mod projects;
+mod purposes;
 mod rows;
 mod runs;
 mod settings;

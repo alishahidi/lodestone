@@ -3,14 +3,16 @@
 use std::path::{Path, PathBuf};
 
 use lodestone_domain::plan::{DocumentsAnswer, QuestionsAnswer, Roadmap, SizeAnswer};
+use lodestone_domain::purposes::PurposesAnswer;
 use lodestone_domain::verify::ReviewAnswer;
 use lodestone_domain::{JobSize, Project, RunExitStatus, RunKind, Task};
 use lodestone_runner::{AgentRunner, RunOutcome, RunSpec, RunnerError};
 use lodestone_store::{new_id, NewRun, Store, StoreError};
 
 use crate::answer::{
-    documents_schema, questions_schema, read_documents, read_questions, read_review, read_roadmap,
-    read_size, review_schema, roadmap_schema, size_schema, Rejected,
+    documents_schema, purposes_schema, questions_schema, read_documents, read_purposes,
+    read_questions, read_review, read_roadmap, read_size, review_schema, roadmap_schema,
+    size_schema, Rejected,
 };
 use crate::documents::DocumentError;
 use crate::recorded::run_recorded;
@@ -196,6 +198,29 @@ impl<R: AgentRunner> Planner<R> {
         ];
         let read = |json: &str| read_review(json, task.acceptance_criteria.len());
         self.ask(project, &job, &values, read, on_event).await
+    }
+
+    /// Says what files are for, before the work on a task. `files` are their paths and beginnings, as
+    /// text. `on_event` as in [`Planner::size`].
+    pub async fn purposes(
+        &self,
+        project: &Project,
+        task: &Task,
+        folder: &Path,
+        files: &str,
+        on_event: impl FnMut(PlanningEvent) + Send,
+    ) -> Result<PurposesAnswer, PlanningError> {
+        let job = Job {
+            task_id: Some(task.id.clone()),
+            folder: folder.to_owned(),
+            kind: RunKind::Summarize,
+            max_turns: 10,
+            schema: purposes_schema(),
+            template: Template::Purposes,
+        };
+        let values = [("files", files)];
+        self.ask(project, &job, &values, read_purposes, on_event)
+            .await
     }
 
     /// The prompts for a project: its own, the user's, or the built-in ones.

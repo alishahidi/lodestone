@@ -4,4 +4,5 @@
 
 pub mod map;
 pub mod outline;
+pub mod purpose;
 pub mod secrets;

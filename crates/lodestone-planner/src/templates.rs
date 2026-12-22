@@ -23,11 +23,13 @@ pub enum Template {
     Retry,
     /// Whether a change meets its criteria.
     Review,
+    /// What files are for.
+    Purposes,
 }
 
 impl Template {
     /// Every template.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Size,
         Self::Questions,
         Self::Documents,
@@ -36,6 +38,7 @@ impl Template {
         Self::Task,
         Self::Retry,
         Self::Review,
+        Self::Purposes,
     ];
 
     /// Its file name, also for the user's own version.
@@ -49,6 +52,7 @@ impl Template {
             Self::Task => "task.md",
             Self::Retry => "retry.md",
             Self::Review => "review.md",
+            Self::Purposes => "purposes.md",
         }
     }
 
@@ -59,9 +63,18 @@ impl Template {
             Self::Documents => &["request", "answers", "documents"],
             Self::Roadmap => &["request", "size", "background"],
             Self::Correct => &["prompt", "answer", "problems"],
-            Self::Task => &["task", "criteria", "scope", "files", "background", "checks"],
+            Self::Task => &[
+                "task",
+                "criteria",
+                "scope",
+                "files",
+                "map",
+                "background",
+                "checks",
+            ],
             Self::Retry => &["prompt", "base", "problems"],
             Self::Review => &["task", "criteria", "checks", "change"],
+            Self::Purposes => &["files"],
         }
     }
 
@@ -75,6 +88,7 @@ impl Template {
             Self::Task => include_str!("../../../prompts/task.md"),
             Self::Retry => include_str!("../../../prompts/retry.md"),
             Self::Review => include_str!("../../../prompts/review.md"),
+            Self::Purposes => include_str!("../../../prompts/purposes.md"),
         }
     }
 }
