@@ -1,1 +1,263 @@
 @import "tailwindcss";
+
+/* Fantasque Sans Mono (SIL OFL 1.1, see assets/fonts/fantasque/LICENSE-OFL.txt),
+   bundled so the app looks the same on every machine and works offline. */
+@font-face {
+  font-family: "Fantasque Sans Mono";
+  src: url("./assets/fonts/fantasque/FantasqueSansMono-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: "Fantasque Sans Mono";
+  src: url("./assets/fonts/fantasque/FantasqueSansMono-Italic.ttf") format("truetype");
+  font-weight: 400;
+  font-style: italic;
+  font-display: block;
+}
+@font-face {
+  font-family: "Fantasque Sans Mono";
+  src: url("./assets/fonts/fantasque/FantasqueSansMono-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: "Fantasque Sans Mono";
+  src: url("./assets/fonts/fantasque/FantasqueSansMono-BoldItalic.ttf") format("truetype");
+  font-weight: 700;
+  font-style: italic;
+  font-display: block;
+}
+
+/* Dark is the default; `.light` on <html> switches the palette.
+   Every text/background pair below meets WCAG AA (≥ 4.5:1) on bg, surface and raised. */
+@custom-variant light (&:where(.light, .light *));
+
+@theme {
+  --font-sans: "Fantasque Sans Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --font-mono: "Fantasque Sans Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  /* Type scale: 12 / 14 / 16 / 20 / 24 / 32 */
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 1rem;
+  --text-base--line-height: 1.5rem;
+  --text-xl: 1.25rem;
+  --text-xl--line-height: 1.75rem;
+  --text-2xl: 1.5rem;
+  --text-2xl--line-height: 2rem;
+  --text-3xl: 2rem;
+  --text-3xl--line-height: 2.5rem;
+
+  --color-bg: var(--ls-bg);
+  --color-surface: var(--ls-surface);
+  --color-raised: var(--ls-raised);
+  --color-surface-2: var(--ls-surface-2);
+  --color-border: var(--ls-border);
+  --color-line: var(--ls-line);
+  --color-line-strong: var(--ls-line-strong);
+  --color-fg: var(--ls-fg);
+  --color-muted: var(--ls-muted);
+  --color-faint: var(--ls-faint);
+  --color-accent: var(--ls-accent);
+  --color-accent-fg: var(--ls-accent-fg);
+  --color-accent-strong: var(--ls-accent-strong);
+
+  --color-st-ready: var(--ls-st-ready);
+  --color-st-progress: var(--ls-st-progress);
+  --color-st-verifying: var(--ls-st-verifying);
+  --color-st-done: var(--ls-st-done);
+  --color-st-failed: var(--ls-st-failed);
+  --color-st-human: var(--ls-st-human);
+
+  --shadow-card: var(--ls-shadow-card);
+  --shadow-pop: var(--ls-shadow-pop);
+
+  --animate-shimmer: shimmer 1.6s ease-in-out infinite;
+  --animate-pulse-dot: pulse-dot 2s ease-in-out infinite;
+  --animate-pop-in: pop-in 150ms ease-out;
+  --animate-fade-in: fade-in 150ms ease-out;
+
+  @keyframes shimmer {
+    0% {
+      background-position: 100% 0;
+    }
+    100% {
+      background-position: -100% 0;
+    }
+  }
+  @keyframes pulse-dot {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.45;
+    }
+  }
+  @keyframes pop-in {
+    from {
+      opacity: 0;
+      transform: translate(-50%, -48%) scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: translate(-50%, -50%) scale(1);
+    }
+  }
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+}
+
+:root {
+  /* Graphite layers: bg → surface (sidebar, cards) → raised (popovers, hover). */
+  --ls-bg: #0c0e12;
+  --ls-surface: #13161b;
+  --ls-raised: #1a1e25;
+  --ls-surface-2: #222731;
+  --ls-border: #2a2f39;
+  --ls-line: rgb(255 255 255 / 0.07);
+  --ls-line-strong: rgb(255 255 255 / 0.12);
+  --ls-fg: #e8eaee;
+  --ls-muted: #9ba3b0;
+  /* For decoration only (icons, dividers, hints next to readable text). */
+  --ls-faint: #6b7380;
+  /* Magnetic iron blue: text/icon tint, and a stronger fill for buttons. */
+  --ls-accent: #86a9f2;
+  --ls-accent-strong: #3563c8;
+  --ls-accent-fg: #ffffff;
+
+  --ls-st-ready: #a7b0bf;
+  --ls-st-progress: #72a3f6;
+  --ls-st-verifying: #b49cf7;
+  --ls-st-done: #5fcf8a;
+  --ls-st-failed: #f27d7d;
+  --ls-st-human: #e8b44f;
+
+  --ls-shadow-card: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 1px 2px rgb(0 0 0 / 0.4);
+  --ls-shadow-pop: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 24px 48px -12px rgb(0 0 0 / 0.6),
+    0 0 0 1px rgb(255 255 255 / 0.08);
+  --ls-glow: rgb(53 99 200 / 0.16);
+
+  color-scheme: dark;
+}
+
+:root.light {
+  --ls-bg: #f4f5f7;
+  --ls-surface: #ffffff;
+  --ls-raised: #ffffff;
+  --ls-surface-2: #eceef2;
+  --ls-border: #d5d9e0;
+  --ls-line: rgb(15 20 30 / 0.08);
+  --ls-line-strong: rgb(15 20 30 / 0.14);
+  --ls-fg: #15181e;
+  --ls-muted: #545c6a;
+  --ls-faint: #8a919d;
+  --ls-accent: #2a55b3;
+  --ls-accent-strong: #2f5cc0;
+  --ls-accent-fg: #ffffff;
+
+  --ls-st-ready: #4c5565;
+  --ls-st-progress: #1f56c4;
+  --ls-st-verifying: #6a3fd0;
+  --ls-st-done: #1b7642;
+  --ls-st-failed: #bb2d2d;
+  --ls-st-human: #865700;
+
+  --ls-shadow-card: 0 1px 2px rgb(15 20 30 / 0.06), 0 0 0 0 transparent;
+  --ls-shadow-pop: 0 24px 48px -12px rgb(15 20 30 / 0.25), 0 0 0 1px rgb(15 20 30 / 0.08);
+  --ls-glow: rgb(47 92 192 / 0.08);
+
+  color-scheme: light;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--ls-bg);
+  color: var(--ls-fg);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-variant-ligatures: contextual;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--ls-accent-strong) 45%, transparent);
+}
+
+/* Visible focus ring everywhere keyboard focus lands. */
+:focus-visible {
+  outline: 2px solid var(--ls-accent);
+  outline-offset: 2px;
+}
+
+@layer components {
+  /* Small uppercase label: section titles, stat captions, table heads. */
+  .micro {
+    font-size: 0.6875rem;
+    line-height: 1rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--ls-muted);
+  }
+
+  /* Card on the graphite background: hairline border and a soft top highlight. */
+  .card {
+    border: 1px solid var(--ls-line);
+    background: var(--ls-surface);
+    border-radius: 0.625rem;
+    box-shadow: var(--ls-shadow-card);
+  }
+
+  /* Faint accent glow at the top of the main area. */
+  .main-glow {
+    background:
+      radial-gradient(60rem 20rem at 30% -6rem, var(--ls-glow), transparent 70%),
+      var(--ls-bg);
+  }
+
+  /* Loading placeholder. */
+  .skeleton {
+    border-radius: 0.375rem;
+    background: linear-gradient(
+        90deg,
+        var(--ls-surface-2) 0%,
+        color-mix(in srgb, var(--ls-surface-2) 55%, var(--ls-line-strong)) 50%,
+        var(--ls-surface-2) 100%
+      )
+      0 0 / 200% 100%;
+    animation: var(--animate-shimmer);
+  }
+
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: var(--ls-border) transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

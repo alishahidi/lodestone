@@ -2,3 +2,6 @@
 
 pub mod debug;
 pub mod health;
+pub mod project;
+pub mod settings;
+pub mod workspace;

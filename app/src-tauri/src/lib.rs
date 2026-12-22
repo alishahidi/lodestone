@@ -25,7 +25,24 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::health::health_check,
             commands::health::settings_set_claude_path,
             commands::debug::debug_hello_run,
+            commands::workspace::workspace_list,
+            commands::workspace::workspace_get,
+            commands::workspace::workspace_create,
+            commands::workspace::workspace_update,
+            commands::workspace::workspace_delete,
+            commands::project::project_list,
+            commands::project::project_get,
+            commands::project::project_create,
+            commands::project::project_update,
+            commands::project::project_update_settings,
+            commands::project::project_delete,
+            commands::project::activity_list,
+            commands::settings::settings_get_app,
+            commands::settings::settings_set_theme,
         ])
+        // Types the UI needs before any command returns them.
+        .typ::<lodestone_domain::TaskStatus>()
+        .typ::<lodestone_domain::Task>()
         .events(collect_events![
             events::RunOutputEvent,
             events::RunUsageEvent
@@ -69,6 +86,7 @@ pub fn run() {
     }
 
     let result = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
             builder.mount_events(app)?;

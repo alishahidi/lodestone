@@ -30,7 +30,7 @@ pub use documents::{DocumentVersion, NewDocument};
 pub use error::{StoreError, StoreResult};
 pub use events::{event_kinds, NewEvent};
 pub use milestones::NewMilestone;
-pub use projects::NewProject;
+pub use projects::{NewProject, ProjectStats};
 pub use runs::NewRun;
 pub use skills::NewSkill;
 pub use tasks::{NewTask, TaskPatch};

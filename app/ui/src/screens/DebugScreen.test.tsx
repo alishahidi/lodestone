@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeEvent } from "./screens/DebugScreen";
+import { describeEvent } from "./DebugScreen";
 
 describe("describeEvent", () => {
   it("renders tool calls and hides usage", () => {

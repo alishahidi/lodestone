@@ -1,0 +1,169 @@
+//! `project_*` commands.
+
+use std::path::Path;
+
+use lodestone_domain::{Event, Project, ProjectSettings, Usage};
+use lodestone_store::NewProject;
+use serde::{Deserialize, Serialize};
+use tauri::State;
+
+use crate::error::{AppError, AppResult};
+use crate::state::AppState;
+
+/// A project with the numbers shown on its card.
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+pub struct ProjectSummary {
+    /// The project.
+    pub project: Project,
+    /// All tasks.
+    pub tasks_total: i64,
+    /// Tasks done or skipped.
+    pub tasks_done: i64,
+    /// Total usage.
+    pub usage: Usage,
+    /// Tokens counted against budgets (cache reads weighted).
+    pub weighted_tokens: i64,
+    /// Time of the latest activity.
+    pub last_activity: Option<i64>,
+}
+
+/// Input for creating a project.
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+pub struct CreateProjectInput {
+    /// Owning workspace.
+    pub workspace_id: String,
+    /// Display name (defaults to the folder name when empty).
+    pub name: String,
+    /// Absolute folder on disk.
+    pub root_path: String,
+    /// Optional stack hint.
+    pub stack_hint: String,
+}
+
+/// Projects of a workspace with their progress and usage.
+#[tauri::command]
+pub async fn project_list(
+    state: State<'_, AppState>,
+    workspace_id: String,
+) -> AppResult<Vec<ProjectSummary>> {
+    let projects = state.store.list_projects(&workspace_id).await?;
+    let stats = state.store.project_stats(&workspace_id).await?;
+    Ok(projects
+        .into_iter()
+        .map(|p| {
+            let s = stats.iter().find(|s| s.project_id == p.id);
+            let usage = s.map(|s| s.usage).unwrap_or_default();
+            let weighted = usage.weighted_tokens(p.settings.cache_read_weight);
+            ProjectSummary {
+                tasks_total: s.map_or(0, |s| s.tasks_total),
+                tasks_done: s.map_or(0, |s| s.tasks_done),
+                last_activity: s.and_then(|s| s.last_activity),
+                usage,
+                weighted_tokens: weighted,
+                project: p,
+            }
+        })
+        .collect())
+}
+
+/// One project.
+#[tauri::command]
+pub async fn project_get(state: State<'_, AppState>, id: String) -> AppResult<Project> {
+    Ok(state.store.get_project(&id).await?)
+}
+
+/// The folder name of a path, used as the default project name.
+fn folder_name(path: &Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "Project".to_owned())
+}
+
+/// Creates a project for an existing folder. Settings start from the
+/// workspace defaults.
+#[tauri::command]
+pub async fn project_create(
+    state: State<'_, AppState>,
+    input: CreateProjectInput,
+) -> AppResult<Project> {
+    let root = Path::new(input.root_path.trim());
+    if !root.is_absolute() || !root.is_dir() {
+        return Err(AppError::new(
+            "invalid",
+            "Choose an existing folder for the project.",
+        ));
+    }
+    let ws = state.store.get_workspace(&input.workspace_id).await?;
+    let settings: ProjectSettings =
+        serde_json::from_value(ws.default_settings.clone()).unwrap_or_default();
+    let name = if input.name.trim().is_empty() {
+        folder_name(root)
+    } else {
+        input.name.trim().to_owned()
+    };
+    let project = state
+        .store
+        .create_project(&NewProject {
+            workspace_id: input.workspace_id,
+            name,
+            root_path: root.display().to_string(),
+            stack_hint: input.stack_hint,
+            settings,
+        })
+        .await?;
+    Ok(project)
+}
+
+/// Updates a project's name and stack hint.
+#[tauri::command]
+pub async fn project_update(
+    state: State<'_, AppState>,
+    id: String,
+    name: String,
+    stack_hint: String,
+) -> AppResult<Project> {
+    Ok(state
+        .store
+        .update_project_info(&id, &name, &stack_hint)
+        .await?)
+}
+
+/// Replaces a project's settings.
+#[tauri::command]
+pub async fn project_update_settings(
+    state: State<'_, AppState>,
+    id: String,
+    settings: ProjectSettings,
+) -> AppResult<Project> {
+    Ok(state.store.update_project_settings(&id, &settings).await?)
+}
+
+/// Deletes a project's records. Its folder on disk is untouched.
+#[tauri::command]
+pub async fn project_delete(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    Ok(state.store.delete_project(&id).await?)
+}
+
+/// Latest activity of a project (newest first), or across all projects.
+#[tauri::command]
+pub async fn activity_list(
+    state: State<'_, AppState>,
+    project_id: Option<String>,
+    limit: u32,
+) -> AppResult<Vec<Event>> {
+    let limit = i64::from(limit.clamp(1, 500));
+    Ok(match project_id {
+        Some(id) => state.store.list_project_events(&id, limit).await?,
+        None => state.store.list_recent_events(limit).await?,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_name_is_folder_name() {
+        assert_eq!(folder_name(Path::new("/home/me/gym-app")), "gym-app");
+    }
+}

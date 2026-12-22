@@ -17,6 +17,37 @@ export const commands = {
 	 * in a scratch folder. Streams events as `run:output` with the returned id.
 	 */
 	debugHelloRun: (runId: string, options?: InvokeOptions) => __TAURI_INVOKE<DebugRunResult>("debug_hello_run", { runId }, options),
+	/** All workspaces, by name. */
+	workspaceList: (options?: InvokeOptions) => __TAURI_INVOKE<Workspace[]>("workspace_list", undefined, options),
+	/** One workspace. */
+	workspaceGet: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<Workspace>("workspace_get", { id }, options),
+	/** Creates a workspace. */
+	workspaceCreate: (name: string, description: string, options?: InvokeOptions) => __TAURI_INVOKE<Workspace>("workspace_create", { name, description }, options),
+	/** Renames a workspace and updates its description. */
+	workspaceUpdate: (id: string, name: string, description: string, options?: InvokeOptions) => __TAURI_INVOKE<Workspace>("workspace_update", { id, name, description }, options),
+	/** Deletes a workspace's records (project folders on disk are untouched). */
+	workspaceDelete: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("workspace_delete", { id }, options),
+	/** Projects of a workspace with their progress and usage. */
+	projectList: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectSummary[]>("project_list", { workspaceId }, options),
+	/** One project. */
+	projectGet: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<Project>("project_get", { id }, options),
+	/**
+	 * Creates a project for an existing folder. Settings start from the
+	 * workspace defaults.
+	 */
+	projectCreate: (input: CreateProjectInput, options?: InvokeOptions) => __TAURI_INVOKE<Project>("project_create", { input }, options),
+	/** Updates a project's name and stack hint. */
+	projectUpdate: (id: string, name: string, stackHint: string, options?: InvokeOptions) => __TAURI_INVOKE<Project>("project_update", { id, name, stackHint }, options),
+	/** Replaces a project's settings. */
+	projectUpdateSettings: (id: string, settings: ProjectSettings, options?: InvokeOptions) => __TAURI_INVOKE<Project>("project_update_settings", { id, settings }, options),
+	/** Deletes a project's records. Its folder on disk is untouched. */
+	projectDelete: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("project_delete", { id }, options),
+	/** Latest activity of a project (newest first), or across all projects. */
+	activityList: (projectId: string | null, limit: number, options?: InvokeOptions) => __TAURI_INVOKE<Event[]>("activity_list", { projectId, limit }, options),
+	/** Reads the app settings. */
+	settingsGetApp: (options?: InvokeOptions) => __TAURI_INVOKE<AppSettings>("settings_get_app", undefined, options),
+	/** Saves the UI theme. */
+	settingsSetTheme: (theme: Theme, options?: InvokeOptions) => __TAURI_INVOKE<null>("settings_set_theme", { theme }, options),
 };
 
 /** Events */
@@ -72,6 +103,16 @@ export type AppError = {
 	details?: string | null,
 };
 
+/**  App-level settings shown on the App settings screen. */
+export type AppSettings = {
+	/**  UI theme. */
+	theme: Theme,
+	/**  Where Lodestone keeps its database, logs and backups. */
+	data_dir: string,
+	/**  The `claude` path override, if set. */
+	claude_path?: string | null,
+};
+
 /**  Sign-in status reported by `claude auth status`. */
 export type AuthStatus = {
 	/**  True when signed in. */
@@ -82,6 +123,18 @@ export type AuthStatus = {
 	subscription_type?: string | null,
 };
 
+/**  Input for creating a project. */
+export type CreateProjectInput = {
+	/**  Owning workspace. */
+	workspace_id: string,
+	/**  Display name (defaults to the folder name when empty). */
+	name: string,
+	/**  Absolute folder on disk. */
+	root_path: string,
+	/**  Optional stack hint. */
+	stack_hint: string,
+};
+
 /**  Result of the debug hello run. */
 export type DebugRunResult = {
 	/**  Id used for the `run:output` / `run:usage` events. */
@@ -90,6 +143,24 @@ export type DebugRunResult = {
 	outcome: RunOutcome,
 	/**  Raw stream log on disk. */
 	log_path: string,
+};
+
+/**  An append-only activity record. */
+export type Event = {
+	/**  Entity id. */
+	id: string,
+	/**  Project, if any. */
+	project_id?: string | null,
+	/**  Task, if any. */
+	task_id?: string | null,
+	/**  Event kind, e.g. `task.status_changed`. */
+	kind: string,
+	/**  Kind-specific data. */
+	payload: Value,
+	/**  Creation time. */
+	created_at: number,
+	/**  Same as `created_at` (events never change). */
+	updated_at: number,
 };
 
 /**  Result of the requirements check. */
@@ -118,6 +189,104 @@ export type MessageUsage = {
 	cache_read_tokens: number,
 	/**  Tokens written to the prompt cache. */
 	cache_write_tokens: number,
+};
+
+/**  Claude Code permission mode for a run. */
+export type PermissionMode = 
+/**  Read-only planning. */
+"plan" | 
+/**  Edits are accepted; other tools follow the allowlist. */
+"acceptEdits" | 
+/**  Bypass every permission check ("Full autonomy"). */
+"bypassPermissions";
+
+/**  A codebase on disk managed by Lodestone. */
+export type Project = {
+	/**  Entity id. */
+	id: string,
+	/**  Owning workspace. */
+	workspace_id: string,
+	/**  Display name. */
+	name: string,
+	/**  Absolute folder on disk. */
+	root_path: string,
+	/**  Optional hint about the stack ("Rust + React"). */
+	stack_hint: string,
+	/**  Lifecycle status. */
+	status: ProjectStatus,
+	/**  Settings (models, budgets, permissions, retries). */
+	settings: ProjectSettings,
+	/**  Creation time. */
+	created_at: number,
+	/**  Last update time. */
+	updated_at: number,
+};
+
+/**  Per-project settings. */
+export type ProjectSettings = {
+	/**  Model alias or id per run kind. */
+	models?: Partial<{ [key in RunKind]: string }>,
+	/**  `--max-turns` per task size. */
+	max_turns?: Partial<{ [key in TaskSize]: number }>,
+	/**  Tasks run at once (1–3). */
+	concurrency?: number,
+	/**  Attempts before a task goes to `needs_human`. */
+	max_attempts?: number,
+	/**  Permission mode for execute runs. */
+	permission_mode?: PermissionMode,
+	/**  When true, execute runs use `bypassPermissions`. Off by default. */
+	full_autonomy?: boolean,
+	/**  Tools execute runs may use without asking. */
+	allowed_tools?: string[],
+	/**  Verifier commands. */
+	verify?: VerifyCommands,
+	/**  Extra bash patterns the hook refuses (on top of the built-in denylist). */
+	bash_denylist?: string[],
+	/**  Weight applied to cache-read tokens when counting usage (0.0–1.0). */
+	cache_read_weight?: number | null,
+	/**  Run the design review for `ui` tasks. */
+	design_review?: boolean,
+	/**  Take Playwright screenshots during design review (needs `dev_server`). */
+	design_screenshots?: boolean,
+	/**  Dev server command used for screenshots. */
+	dev_server?: string | null,
+	/**  Claude Code settings sources to load (`--setting-sources`). Empty means all. */
+	setting_sources?: string[],
+	/**  Tool calls between drift checks. */
+	drift_check_every?: number,
+};
+
+/**  Lifecycle of a project. */
+export type ProjectStatus = 
+/**  Created, nothing planned yet. */
+"draft" | 
+/**  Planner runs in progress. */
+"planning" | 
+/**  Plan written; waiting for the user to approve. */
+"awaiting_approval" | 
+/**  The orchestrator is executing tasks. */
+"running" | 
+/**  Stopped by the user or a budget threshold; can resume. */
+"paused" | 
+/**  Every task is finished. */
+"completed" | 
+/**  Hidden from the active list. */
+"archived";
+
+/**  A project with the numbers shown on its card. */
+export type ProjectSummary = {
+	/**  The project. */
+	project: Project,
+	/**  All tasks. */
+	tasks_total: number,
+	/**  Tasks done or skipped. */
+	tasks_done: number,
+	/**  Total usage. */
+	usage: Usage,
+	/**  Tokens counted against budgets (cache reads weighted). */
+	weighted_tokens: number,
+	/**  Time of the latest activity. */
+	last_activity?: number | null,
 };
 
 /**  The final `result` event of a run. */
@@ -160,6 +329,23 @@ export type RunExitStatus =
 "drifted" | 
 /**  `--max-turns` was reached. */
 "max_turns";
+
+/**  What a Claude Code run was for. */
+export type RunKind = 
+/**  Sizes the user's prompt. */
+"route" | 
+/**  Produces planning docs and tasks. */
+"plan" | 
+/**  Implements a task. */
+"execute" | 
+/**  Acceptance review of a finished task. */
+"verify" | 
+/**  Design review of a UI task. */
+"review" | 
+/**  Condenses a finished run to a short summary. */
+"summarize" | 
+/**  Researches a library or topic before execution. */
+"research";
 
 /**  Final report of a run. */
 export type RunOutcome = {
@@ -272,6 +458,95 @@ usage: MessageUsage }) & { content?: never; id?: never; input?: never; is_error?
 /**  The `type` (and `subtype`, if any) of the raw event. */
 kind: string }) & { content?: never; id?: never; input?: never; is_error?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; session_id?: never; text?: never; tool_use_id?: never; tools?: never; usage?: never };
 
+/**  One unit of work for one fresh Claude Code session. */
+export type Task = {
+	/**  Entity id. */
+	id: string,
+	/**  Owning project. */
+	project_id: string,
+	/**  Owning milestone, if any. */
+	milestone_id?: string | null,
+	/**  Short title (also the commit message). */
+	title: string,
+	/**  What to build. */
+	description: string,
+	/**  Tags such as `ui`, `auth`, `db`, `research`. */
+	tags: string[],
+	/**  Relative size. */
+	size: TaskSize,
+	/**  Globs the task may edit. */
+	scope_paths: string[],
+	/**  Files the task should read first. */
+	context_files: string[],
+	/**  Checks that decide whether the task is done. */
+	acceptance_criteria: string[],
+	/**  Ids of tasks that must be `done` first. */
+	depends_on: string[],
+	/**  Model override for execute runs. */
+	model?: string | null,
+	/**  Planner's token estimate. */
+	token_estimate: number,
+	/**  Token budget for the task (0 means "use the estimate"). */
+	token_budget: number,
+	/**  Status. */
+	status: TaskStatus,
+	/**  Execute attempts so far. */
+	attempts: number,
+	/**  At most 5 lines written after the task finishes. */
+	summary?: string | null,
+	/**  Position within the milestone. */
+	order: number,
+	/**  Commit created for the task, once done. */
+	commit_sha?: string | null,
+	/**  Why the task needs a person, when `needs_human` or `failed`. */
+	status_reason?: string | null,
+	/**  Creation time. */
+	created_at: number,
+	/**  Last update time. */
+	updated_at: number,
+};
+
+/**  Relative size of a task; drives `--max-turns`. */
+export type TaskSize = 
+/**  Extra small. */
+"xs" | 
+/**  Small. */
+"s" | 
+/**  Medium. */
+"m" | 
+/**  Large. */
+"l";
+
+/**  Status of a task. See [`crate::task_state`] for the allowed transitions. */
+export type TaskStatus = 
+/**  Waiting on dependencies or not yet considered. */
+"todo" | 
+/**  Dependencies done; can be picked by the scheduler. */
+"ready" | 
+/**  An execute run is active. */
+"in_progress" | 
+/**  The verifier is checking the result. */
+"verifying" | 
+/**  Verified and committed. */
+"done" | 
+/**  The last attempt failed; may be retried. */
+"failed" | 
+/**  Cannot proceed because a dependency failed or was skipped. */
+"blocked" | 
+/**  Out of attempts or reported a blocker; a person must decide. */
+"needs_human" | 
+/**  The user chose not to run it. */
+"skipped";
+
+/**  UI theme. */
+export type Theme = 
+/**  Dark (default). */
+"dark" | 
+/**  Light. */
+"light" | 
+/**  Follow the OS. */
+"system";
+
 /**  Status of one external tool. */
 export type ToolHealth = {
 	/**  Found on this machine. */
@@ -299,6 +574,32 @@ export type Usage = {
 };
 
 export type Value = null | boolean | number | string | Value[] | { [key in string]: Value };
+
+/**  Commands the verifier runs. `None` means "skip this check". */
+export type VerifyCommands = {
+	/**  Build command, e.g. `cargo build`. */
+	build?: string | null,
+	/**  Test command, e.g. `pnpm test`. */
+	test?: string | null,
+	/**  Lint command, e.g. `cargo clippy -- -D warnings`. */
+	lint?: string | null,
+};
+
+/**  A group of projects with shared defaults and budget. */
+export type Workspace = {
+	/**  Entity id. */
+	id: string,
+	/**  Display name. */
+	name: string,
+	/**  Free-text description. */
+	description: string,
+	/**  Defaults applied to new projects (JSON object). */
+	default_settings: Value,
+	/**  Creation time. */
+	created_at: number,
+	/**  Last update time. */
+	updated_at: number,
+};
 
 /* Tauri Specta runtime */
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;

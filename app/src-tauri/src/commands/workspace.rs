@@ -1,0 +1,49 @@
+//! `workspace_*` commands.
+
+use lodestone_domain::Workspace;
+use tauri::State;
+
+use crate::error::AppResult;
+use crate::state::AppState;
+
+/// All workspaces, by name.
+#[tauri::command]
+pub async fn workspace_list(state: State<'_, AppState>) -> AppResult<Vec<Workspace>> {
+    Ok(state.store.list_workspaces().await?)
+}
+
+/// One workspace.
+#[tauri::command]
+pub async fn workspace_get(state: State<'_, AppState>, id: String) -> AppResult<Workspace> {
+    Ok(state.store.get_workspace(&id).await?)
+}
+
+/// Creates a workspace.
+#[tauri::command]
+pub async fn workspace_create(
+    state: State<'_, AppState>,
+    name: String,
+    description: String,
+) -> AppResult<Workspace> {
+    Ok(state.store.create_workspace(&name, &description).await?)
+}
+
+/// Renames a workspace and updates its description.
+#[tauri::command]
+pub async fn workspace_update(
+    state: State<'_, AppState>,
+    id: String,
+    name: String,
+    description: String,
+) -> AppResult<Workspace> {
+    Ok(state
+        .store
+        .update_workspace(&id, &name, &description)
+        .await?)
+}
+
+/// Deletes a workspace's records (project folders on disk are untouched).
+#[tauri::command]
+pub async fn workspace_delete(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    Ok(state.store.delete_workspace(&id).await?)
+}

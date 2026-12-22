@@ -254,6 +254,49 @@ impl Store {
     }
 }
 
+/// Progress and usage numbers for a project card.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ProjectStats {
+    /// Project id.
+    pub project_id: String,
+    /// All tasks.
+    pub tasks_total: i64,
+    /// Tasks `done` or `skipped`.
+    pub tasks_done: i64,
+    /// Total usage of every run.
+    pub usage: lodestone_domain::Usage,
+    /// Time of the latest event, if any.
+    pub last_activity: Option<i64>,
+}
+
+impl Store {
+    /// Stats for every project of a workspace.
+    pub async fn project_stats(&self, workspace_id: &str) -> StoreResult<Vec<ProjectStats>> {
+        let rows = sqlx::query!(
+            r#"SELECT p.id AS "id!",
+                (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id) AS "tasks_total!: i64",
+                (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.status IN ('done', 'skipped')) AS "tasks_done!: i64",
+                (SELECT MAX(e.created_at) FROM events e WHERE e.project_id = p.id) AS "last_activity: i64"
+               FROM projects p WHERE p.workspace_id = ?"#,
+            workspace_id
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        let mut out = Vec::with_capacity(rows.len());
+        for r in rows {
+            let usage = self.usage_for_project(&r.id).await?;
+            out.push(ProjectStats {
+                project_id: r.id,
+                tasks_total: r.tasks_total,
+                tasks_done: r.tasks_done,
+                usage,
+                last_activity: r.last_activity,
+            });
+        }
+        Ok(out)
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -350,5 +393,30 @@ pub(crate) mod tests {
             .await
             .unwrap()
             .is_empty());
+    }
+
+    #[tokio::test]
+    async fn stats_count_tasks_and_activity() {
+        let (store, _dir) = temp_store().await;
+        let p = seed_project(&store).await;
+        for title in ["a", "b"] {
+            store
+                .create_task(&crate::NewTask {
+                    id: Some(title.into()),
+                    project_id: p.id.clone(),
+                    title: title.into(),
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
+        }
+        store
+            .set_task_status("a", lodestone_domain::TaskStatus::Skipped, None)
+            .await
+            .unwrap();
+        let stats = store.project_stats(&p.workspace_id).await.unwrap();
+        assert_eq!(stats.len(), 1);
+        assert_eq!((stats[0].tasks_total, stats[0].tasks_done), (2, 1));
+        assert!(stats[0].last_activity.is_some());
     }
 }

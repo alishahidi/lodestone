@@ -18,6 +18,7 @@ lodestone-domain = { workspace = true, features = ["specta"] }
 lodestone-runner = { workspace = true, features = ["specta"] }
 lodestone-store.workspace = true
 tauri = { version = "2.13", features = [] }
+tauri-plugin-dialog = "2.9"
 tauri-specta = { version = "=2.0.0-rc.30", features = ["derive", "typescript"] }
 specta.workspace = true
 specta-typescript = "0.0.16"
