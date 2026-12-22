@@ -5,13 +5,17 @@
 mod common;
 
 use std::path::Path;
+use std::time::Duration;
 
 use lodestone_app_lib::commands::{
     approval, documents, health, plan, project, settings, task, workspace,
 };
 use lodestone_app_lib::error::AppError;
 use lodestone_app_lib::state::AppState;
-use lodestone_domain::{DocumentKind, JobSize, Project, ProjectSettings, RunExitStatus};
+use lodestone_domain::{
+    DocumentKind, JobSize, Project, ProjectSettings, ProjectStatus, RunExitStatus, TaskStatus,
+};
+use lodestone_orchestrator::schedule::WorkEvent;
 use lodestone_runner::Activity;
 use lodestone_store::Store;
 use tauri::test::{mock_app, MockRuntime};
@@ -770,54 +774,155 @@ esac"#,
         .unwrap();
     assert_eq!(info.commands, ["grep -q changed invoice.py || true"]);
     assert!(!info.claude_settings && info.prompts.is_empty());
-    let refused = task::run_task(&t.state(), &made.id, |_| {})
+    let refused = task::start_work(&t.state(), &p.id, |_| {})
         .await
         .unwrap_err();
     assert_eq!(refused.code, "not_trusted");
 
     let trusted = task::project_trust(t.state(), p.id.clone()).await.unwrap();
     assert!(trusted.trusted_at.is_some());
-    let mut heard = Vec::new();
-    let done = task::run_task(&t.state(), &made.id, |p| heard.push(p)).await;
-    let done = done.unwrap();
-    assert_eq!(done.status, lodestone_domain::TaskStatus::Done, "{done:?}");
+    let (tell, mut heard) = tokio::sync::mpsc::unbounded_channel();
+    let hear = move |e| {
+        let _ = tell.send(e);
+    };
+    let started = task::start_work(&t.state(), &p.id, hear).await.unwrap();
+    assert_eq!(started.status, ProjectStatus::Running);
+    assert!(t.state().work.wait(&p.id, Duration::from_secs(30)).await);
+    let done = t.state().store.get_task(&made.id).await.unwrap();
+    assert_eq!(done.status, TaskStatus::Done, "{done:?}");
+    let project = t.state().store.get_project(&p.id).await.unwrap();
+    assert_eq!(project.status, ProjectStatus::Completed);
     let folder = Path::new(&p.root_path);
     let text = git(folder, &["show", "lodestone/tasks:invoice.py"]);
     assert!(text.ends_with("# changed"));
-    assert_eq!(heard[0].activity, None);
-    assert!(heard.iter().any(|p| p.activity == Some(Activity::Thinking)));
+    let mut activities = Vec::new();
+    while let Some(event) = heard.recv().await {
+        if let WorkEvent::Progress { progress, .. } = event {
+            activities.push(progress.activity);
+        }
+    }
+    assert_eq!(activities[0], None);
+    assert!(activities.contains(&Some(Activity::Thinking)));
 }
 
 #[cfg(unix)]
 #[tokio::test]
-async fn one_task_of_a_project_runs_at_a_time_and_can_be_stopped() {
+async fn work_can_be_stopped_and_ends_before_its_project_is_deleted() {
     let t = TestApp::new().await;
     let (p, made) = a_task(&t).await;
-    use_claude(&t, "sleep 60").await;
+    use_claude(&t, "echo $$ > \"$0.pid\"; exec sleep 60").await;
     let mut settings = p.settings.clone();
     settings.verify.test = Some(String::new());
     project::project_update_settings(t.state(), p.id.clone(), settings)
         .await
         .unwrap();
     task::project_trust(t.state(), p.id.clone()).await.unwrap();
-
-    let (tell, mut started) = tokio::sync::mpsc::unbounded_channel();
     let state = t.state();
-    let run = task::run_task(&state, &made.id, move |p| {
-        if p.activity.is_some() {
-            let _ = tell.send(());
+    let pid = t.dir.path().join("claude.pid");
+    let started = || async {
+        let _ = std::fs::remove_file(&pid);
+        task::start_work(&state, &p.id, |_| {}).await.unwrap();
+        for _ in 0..500 {
+            if std::fs::read_to_string(&pid).is_ok_and(|t| t.ends_with('\n')) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
         }
-    });
-    let meanwhile = async {
-        started.recv().await;
-        let second = task::run_task(&state, &made.id, |_| {}).await;
-        assert_eq!(second.unwrap_err().code, "busy");
-        task::task_stop(t.state(), p.id.clone()).await.unwrap();
+        panic!("Claude Code did not start");
     };
-    let (ended, ()) = tokio::join!(run, meanwhile);
-    assert_eq!(ended.unwrap_err().code, "cancelled");
+
+    started().await;
+    let stopped = task::project_stop(t.state(), p.id.clone()).await.unwrap();
+    assert_eq!(stopped.status, ProjectStatus::Paused);
+    assert!(state.work.wait(&p.id, Duration::from_secs(10)).await);
     let task = state.store.get_task(&made.id).await.unwrap();
-    assert_eq!(task.status, lodestone_domain::TaskStatus::Ready);
+    assert_eq!(task.status, TaskStatus::Ready);
+
+    started().await;
+    let ws = p.workspace_id.clone();
+    workspace::workspace_delete(t.state(), ws).await.unwrap();
+    let id = std::fs::read_to_string(&pid).unwrap();
+    let alive = std::process::Command::new("kill")
+        .args(["-0", id.trim()])
+        .stderr(std::process::Stdio::null())
+        .status();
+    assert!(!alive.unwrap().success(), "Claude Code has ended");
+}
+
+/// One task that may change one file, as the answer for a small request.
+#[cfg(unix)]
+const ONE_TASK: &str = r#"{"token_estimate":1000,"milestones":[{"title":"Rates","goal":"A rate.","token_estimate":1000,"tasks":[{"id":"T1","title":"Add a rate","description":"Add it.","tags":[],"size":"xs","scope_paths":["invoice.py"],"context_files":[],"acceptance_criteria":["It is there."],"depends_on":[],"token_estimate":1000}]}]}"#;
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_small_request_runs_at_once_when_the_project_is_trusted() {
+    let t = TestApp::new().await;
+    let (p, _) = a_task(&t).await;
+    // One task is there already. This one goes behind it.
+    let review = r#"{"criteria":[{"number":1,"met":true,"reason":"Yes."}]}"#;
+    let end = r#""is_error":false,"session_id":"s","total_cost_usd":0.01,"usage":{"input_tokens":10,"output_tokens":5}"#;
+    let answer = |json: &str| {
+        format!(
+            r#"echo '{{"type":"result","subtype":"success",{end},"structured_output":{json}}}'"#
+        )
+    };
+    use_claude(
+        &t,
+        &format!(
+            r#"cat > /dev/null
+case "$*" in
+  *token_estimates*) {} ;;
+  *depends_on*) {} ;;
+  *criteria*) {} ;;
+  *) echo '# rate' >> invoice.py; echo '{{"type":"result","subtype":"success",{end},"result":"Added."}}' ;;
+esac"#,
+            answer(SMALL),
+            answer(ONE_TASK),
+            answer(review)
+        ),
+    )
+    .await;
+    let mut settings = p.settings.clone();
+    settings.verify.test = Some(String::new());
+    let state = t.state();
+    project::project_update_settings(t.state(), p.id.clone(), settings)
+        .await
+        .unwrap();
+    for task in state.store.list_tasks(&p.id).await.unwrap() {
+        let to = TaskStatus::Skipped;
+        state
+            .store
+            .set_task_status(&task.id, to, None)
+            .await
+            .unwrap();
+    }
+    plan::size_request(&state, &p.id, "Add a rate", |_| {})
+        .await
+        .unwrap();
+    let run = || approval::run_now(&state, &p.id, |_| {}, |_| {});
+    let runs = state.store.list_runs(&p.id, 10).await.unwrap().len();
+    assert_eq!(run().await.unwrap_err().code, "not_trusted");
+    task::project_trust(t.state(), p.id.clone()).await.unwrap();
+    plan::plan_set_size(t.state(), p.id.clone(), JobSize::Medium)
+        .await
+        .unwrap();
+    assert_eq!(run().await.unwrap_err().code, "invalid");
+    assert_eq!(state.store.list_runs(&p.id, 10).await.unwrap().len(), runs);
+
+    plan::plan_set_size(t.state(), p.id.clone(), JobSize::Small)
+        .await
+        .unwrap();
+    assert!(run().await.unwrap().approved_at.is_some());
+    assert!(state.work.wait(&p.id, Duration::from_secs(30)).await);
+    let project = state.store.get_project(&p.id).await.unwrap();
+    assert_eq!(project.status, ProjectStatus::Completed, "{project:?}");
+    let milestone = &state.store.list_milestones(&p.id).await.unwrap()[0];
+    let folder = Path::new(&p.root_path);
+    let text = git(
+        folder,
+        &["show", &format!("{}:invoice.py", milestone.branch)],
+    );
+    assert!(text.ends_with("# rate"));
 }
 
 #[tokio::test]
@@ -852,7 +957,10 @@ async fn real_claude_does_a_task() {
         task::project_trust_info(t.state(), p.id.clone()).await
     );
     task::project_trust(t.state(), p.id.clone()).await.unwrap();
-    let ended = task::run_task(&t.state(), &made.id, |p| println!("{p:?}")).await;
+    task::start_work(&t.state(), &p.id, |e| println!("{e:?}"))
+        .await
+        .unwrap();
+    assert!(t.state().work.wait(&p.id, Duration::from_secs(900)).await);
     let folder = Path::new(&p.root_path);
     for run in t.state().store.list_task_runs(&made.id).await.unwrap() {
         println!(
@@ -869,7 +977,7 @@ async fn real_claude_does_a_task() {
             println!("{}", check.output.as_deref().unwrap_or_default());
         }
     }
-    let ended = ended.unwrap();
+    let ended = t.state().store.get_task(&made.id).await.unwrap();
     println!(
         "Task: {} {} after {} {:?}",
         ended.key, ended.status, ended.attempts, ended.status_reason
@@ -887,7 +995,7 @@ async fn real_claude_does_a_task() {
         git(folder, &["status", "--short", "--branch"])
     );
     println!("Worktrees: {}", git(folder, &["worktree", "list"]));
-    assert_eq!(ended.status, lodestone_domain::TaskStatus::Done);
+    assert_eq!(ended.status, TaskStatus::Done);
 }
 
 /// Spends tokens: `cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude_plans`.

@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import type { PlanDraft, Roadmap, WrittenDocuments } from "@/bindings";
+import type { PlanDraft, Project, Roadmap, WrittenDocuments } from "@/bindings";
 import { Button } from "@/components/Button";
 import { ErrorState, LoadingState } from "@/components/Feedback";
 import { Section } from "@/components/Section";
@@ -11,6 +11,7 @@ import { editKey, usePlanning } from "@/stores/planning";
 import { DocumentView, type DocumentMode } from "./DocumentView";
 import { Progress, RunError, StepTitle, useFocusAfterRun, useProgressText } from "./Progress";
 import { RoadmapView } from "./RoadmapView";
+import { useTrustFirst } from "./useTrustFirst";
 
 const modes: { value: DocumentMode; label: string }[] = [
   { value: "preview", label: "Preview" },
@@ -61,6 +62,7 @@ function useUnsaved(draft: PlanDraft, plan: WrittenDocuments): string[] {
 }
 
 interface ApproveProps {
+  project: Project;
   draft: PlanDraft;
   plan: WrittenDocuments;
   /** The roadmap's version as it is now. */
@@ -69,14 +71,16 @@ interface ApproveProps {
   visible: boolean;
 }
 
-/** The button that turns the plan into tasks, and why it cannot be used. */
-function Approve({ draft, plan, version, visible }: ApproveProps) {
+/** The buttons that turn the plan into tasks, and why they cannot be used. */
+function Approve({ project, draft, plan, version, visible }: ApproveProps) {
   const approve = useApprovePlan(draft.project_id);
+  const { withTrust, dialog } = useTrustFirst(project);
   const unsaved = useUnsaved(draft, plan);
   // Another program can change the file at any time. What was not looked at is not approved.
   const [seen, setSeen] = useState(version);
   if (visible && seen !== version) setSeen(version);
   const unseen = seen !== version;
+  const disabled = unseen || unsaved.length > 0 || approve.isPending || approve.isSuccess;
   return (
     <>
       {approve.error && !approve.isPending && <ErrorState title="The plan was not approved" error={approve.error} />}
@@ -88,11 +92,18 @@ function Approve({ draft, plan, version, visible }: ApproveProps) {
       {unseen && <p role="status">The roadmap has changed. Look at it again before you approve it.</p>}
       <Button
         variant="primary"
-        disabled={unseen || unsaved.length > 0 || approve.isPending || approve.isSuccess}
-        onClick={() => approve.mutate(version)}
+        disabled={disabled}
+        onClick={() => withTrust(() => approve.mutate({ version, start: true }))}
       >
-        Approve the plan
+        Approve and start
       </Button>
+      {/* A project that is worked on takes the new tasks by itself. */}
+      {project.status !== "running" && (
+        <Button disabled={disabled} onClick={() => approve.mutate({ version, start: false })}>
+          Approve only
+        </Button>
+      )}
+      {dialog}
     </>
   );
 }
@@ -122,7 +133,7 @@ function AlreadyApproved({ projectId }: { projectId: string }) {
 }
 
 /** What the plan comes to, and what is left to do before it can be approved. */
-function BeforeApproval({ draft, plan, visible }: Omit<ApproveProps, "version">) {
+function BeforeApproval({ project, draft, plan, visible }: Omit<ApproveProps, "version">) {
   const projectId = draft.project_id;
   const claudeMissing = useHealth().data?.claude.found === false;
   const writeRoadmap = useWriteRoadmap(projectId);
@@ -153,7 +164,14 @@ function BeforeApproval({ draft, plan, visible }: Omit<ApproveProps, "version">)
           </Button>
         )}
         {!running && roadmap && !old && plan.roadmap_version != null && (
-          <Approve key={draft.roadmap_at} draft={draft} plan={plan} version={plan.roadmap_version} visible={visible} />
+          <Approve
+            key={draft.roadmap_at}
+            project={project}
+            draft={draft}
+            plan={plan}
+            version={plan.roadmap_version}
+            visible={visible}
+          />
         )}
         <Button ref={back} variant="quiet" onClick={() => showView(projectId, hasQuestions ? "questions" : "request")}>
           {hasQuestions ? "Back to questions" : "Back to the request"}
@@ -194,7 +212,7 @@ function PlanTabs({ draft, plan, tab, onTab }: PlanTabsProps) {
 }
 
 /** The written plan: the documents of a large one to read and change, and its milestones and tasks. */
-export function DocumentsStep({ draft }: { draft: PlanDraft }) {
+export function DocumentsStep({ project, draft }: { project: Project; draft: PlanDraft }) {
   const plan = usePlanDocuments(draft.project_id);
   const [tab, setTab] = useState("prd");
   // When only reading it again failed, the plan and an open editor stay.
@@ -220,7 +238,12 @@ export function DocumentsStep({ draft }: { draft: PlanDraft }) {
       {draft.approved_at ? (
         <AlreadyApproved projectId={draft.project_id} />
       ) : (
-        <BeforeApproval draft={draft} plan={plan.data} visible={draft.size !== "large" || tab === "roadmap"} />
+        <BeforeApproval
+          project={project}
+          draft={draft}
+          plan={plan.data}
+          visible={draft.size !== "large" || tab === "roadmap"}
+        />
       )}
     </div>
   );

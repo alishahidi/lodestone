@@ -17,6 +17,8 @@ const mocks = vi.hoisted(() => ({
   planSetSize: vi.fn(),
   planCancel: vi.fn(),
   planAskQuestions: vi.fn(),
+  planRunNow: vi.fn(),
+  planApproved: vi.fn(),
   planAnswer: vi.fn(),
 }));
 type TryListener = (e: { payload: { project_id: string; attempt: number; activity: Activity } }) => void;
@@ -113,6 +115,19 @@ describe("Plan tab", () => {
     await userEvent.click(screen.getByRole("radio", { name: /Medium/ }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Disk full.");
     expect(screen.getByRole("radio", { name: /Small/ })).toBeChecked();
+  });
+
+  it("runs a small request at once, or shows its task first", async () => {
+    const small: PlanDraft = { ...draft, size: "small" };
+    mocks.projectGet.mockResolvedValue({ ...billing, trusted_at: 1 });
+    mocks.planGet.mockResolvedValue(small);
+    mocks.planRunNow.mockResolvedValue({ ...small, roadmap_at: 30, approved_at: 40 });
+    mocks.planApproved.mockResolvedValue([]);
+    show();
+    expect(await screen.findByRole("button", { name: "Draft the task first" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Run it now" }));
+    expect(mocks.planRunNow).toHaveBeenCalledWith("p1");
+    expect(await screen.findByText("Plan approved")).toBeInTheDocument();
   });
 
   it("goes on with the new size at once, but only when it is saved", async () => {

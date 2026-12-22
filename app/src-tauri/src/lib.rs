@@ -60,10 +60,13 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::documents::plan_document_versions,
             commands::approval::plan_approve,
             commands::approval::plan_approved,
+            commands::approval::plan_run_now,
             commands::task::project_trust_info,
             commands::task::project_trust,
-            commands::task::task_run,
-            commands::task::task_stop,
+            commands::task::project_start,
+            commands::task::project_pause,
+            commands::task::project_stop,
+            commands::task::task_retry,
             commands::settings::settings_get_app,
             commands::settings::settings_set_theme,
         ])
@@ -74,7 +77,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             events::RunOutputEvent,
             events::RunUsageEvent,
             events::PlanProgressEvent,
-            events::TaskProgressEvent
+            events::TaskProgressEvent,
+            events::WorkChangedEvent
         ])
         // Every i64 we send (token counts, millisecond timestamps) is far below 2^53.
         .dangerously_cast_bigints_to_number()
@@ -150,7 +154,8 @@ fn clean_up(app: &AppHandle) {
     if let Some(state) = app.try_state::<AppState>() {
         // A little longer than a run needs to be stopped the hard way.
         let limit = CANCEL_GRACE + Duration::from_secs(3);
-        if !tauri::async_runtime::block_on(state.runs.shut_down(limit)) {
+        let all = async { tokio::join!(state.runs.shut_down(limit), state.work.shut_down(limit)) };
+        if tauri::async_runtime::block_on(all) != (true, true) {
             tracing::error!("some Claude Code runs did not end");
         }
     }

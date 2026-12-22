@@ -117,6 +117,12 @@ pub fn ends_with(mut fields: Value) -> FakeScript {
     FakeScript::from_text(&fields.to_string())
 }
 
+/// A session that changes files and ends with a summary.
+pub fn works(change: impl Fn(&Path) + Send + Sync + 'static) -> FakeScript {
+    let result = json!({"subtype": "success", "is_error": false, "result": "Added the rate."});
+    ends_with(result).on_start(move |spec| change(&spec.cwd))
+}
+
 /// A reviewer that judges the one criterion.
 pub fn review(met: bool, reason: &str) -> FakeScript {
     let answer = json!({"criteria": [{"number": 1, "met": met, "reason": reason}]});

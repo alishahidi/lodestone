@@ -1,6 +1,7 @@
 //! The task loop: takes one task from ready to a commit on its plan's branch.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use lodestone_domain::scope::Scope;
@@ -16,6 +17,7 @@ use lodestone_planner::templates::{LoadedTemplate, Template, TemplateError};
 use lodestone_runner::{AgentRunner, RunSpec};
 use lodestone_store::{NewRun, Store, StoreError};
 use serde::{Deserialize, Serialize};
+use tokio::sync::Mutex;
 
 use crate::commands::{COMMAND_LIMIT, ENV};
 use crate::stop::Stop;
@@ -66,6 +68,9 @@ pub enum TaskError {
     /// A document cannot be read.
     #[error(transparent)]
     Document(#[from] DocumentError),
+    /// Lodestone itself has a fault.
+    #[error("Lodestone made a mistake while it worked on a task. Its log says more.")]
+    Broken,
     /// The database failed.
     #[error(transparent)]
     Store(#[from] StoreError),
@@ -93,12 +98,14 @@ pub enum TaskEvent {
     Run(PlanningEvent),
 }
 
-/// Works on tasks, one call for each.
+/// Works on tasks, one call for each. Calls at the same time must share it, as clones.
 #[derive(Debug, Clone)]
 pub struct TaskLoop<R, V> {
     planner: Planner<R>,
     vcs: V,
     limit: Duration,
+    /// Held while the repository itself changes. Git refuses two such changes at once.
+    repository: Arc<Mutex<()>>,
 }
 
 /// A task in its worktree, and what every attempt needs.
@@ -129,6 +136,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             planner,
             vcs,
             limit: COMMAND_LIMIT,
+            repository: Arc::default(),
         }
     }
 
@@ -229,9 +237,11 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             TaskError::NotReady(format!("{name} is not a branch Lodestone may write to."))
         })?;
         let root = Path::new(&project.root_path);
-        let tip = self.vcs.open_branch(root, &branch).await?;
         let folder = self.folder(project, &task);
+        let changing = self.repository.lock().await;
+        let tip = self.vcs.open_branch(root, &branch).await?;
         let tree = self.vcs.add_worktree(root, &folder, &tip).await?;
+        drop(changing);
 
         let all = self.store().list_tasks(&project.id).await?;
         // Every commit of a task was checked before it got there.
@@ -318,6 +328,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
                         .set_task_result(&id, Some(&summary), Some(&commit))
                         .await?;
                     let done = self.set(&id, TaskStatus::Done, None).await?;
+                    let _changing = self.repository.lock().await;
                     if let Err(e) = self.vcs.remove_worktree(root, &tree.path).await {
                         tracing::warn!(error = %e, "a worktree was not removed");
                     }
@@ -391,7 +402,10 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             model: spec.model.clone().unwrap_or_default(),
             log_path: spec.log_path.as_ref().map(|p| p.display().to_string()),
         };
-        let mut pass_on = |event| on_event(TaskEvent::Run(event));
+        let mut pass_on = |event| {
+            job.stop.follow(&event);
+            on_event(TaskEvent::Run(event));
+        };
         let runner = self.planner.runner();
         let (run, outcome) =
             run_recorded(runner, self.store(), &new_run, spec, &mut pass_on).await?;
@@ -428,8 +442,11 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
                 changes: &changes,
                 patch: &patch,
             };
-            let mut pass_on = |event| on_event(TaskEvent::Run(event));
-            let report = verify(
+            let mut pass_on = |event| {
+                job.stop.follow(&event);
+                on_event(TaskEvent::Run(event));
+            };
+            let verified = verify(
                 &self.planner,
                 work,
                 &job.before,
@@ -437,7 +454,16 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
                 job.stop,
                 &mut pass_on,
             )
-            .await?;
+            .await;
+            let report = match verified {
+                // The work may be right. A person can judge it, and it is still in its folder.
+                Err(PlanningError::Rejected(why)) => {
+                    return Ok(Attempt::Stuck(format!(
+                        "The review gave no answer that can be used, twice.\n{why}"
+                    )))
+                }
+                report => report?,
+            };
             self.store().set_run_report(&run.id, &report).await?;
             if let Some(attempt) = refused(&report) {
                 self.vcs.restore(tree).await?;
@@ -446,7 +472,10 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             job.stop.check()?;
             let message = message(&job.task, &summary);
             self.vcs.commit(tree, &message).await?;
-            match self.vcs.merge(root, tree, &job.branch).await? {
+            let changing = self.repository.lock().await;
+            let merged = self.vcs.merge(root, tree, &job.branch).await?;
+            drop(changing);
+            match merged {
                 Merged::Done(commit) => return Ok(Attempt::Done { commit, summary }),
                 Merged::Moved(moved) => *tree = moved,
                 Merged::Conflict(files) => {

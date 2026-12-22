@@ -98,7 +98,7 @@ interface Db {
   documents: Map<string, PlanDocumentVersion[]>;
   /** Projects with a planning run, and the way to stop each. */
   planning: Map<string, () => void>;
-  /** Projects with a task being worked on, and the way to stop each. */
+  /** Projects that are worked on, and the way to stop each. */
   working: Map<string, () => void>;
   /** Whether the work on a task goes on until it is stopped. */
   endless: boolean;
@@ -628,35 +628,26 @@ function approvePlan(db: Db, projectId: string, version: number): PlanDraft {
   return draft;
 }
 
-/** Works on a task with the same steps, statuses and events as the backend, only faster. */
-async function runTask(db: Db, taskId: string): Promise<Task> {
-  const task = [...db.approved.values()].flat().flatMap((m) => m.tasks).find((t) => t.id === taskId);
-  if (!task) throw err("not_found", "That task no longer exists.");
-  const { project } = findProject(db, task.project_id);
-  if (!project.trusted_at) {
-    throw err("not_trusted", "Lodestone needs your trust in this project before it runs anything of it.");
-  }
-  if (db.working.has(project.id)) throw err("busy", "Another task of this project is being worked on.");
-  const stopped = new Promise<never>((_, reject) => {
-    db.working.set(project.id, () => reject(err("cancelled", "The task was stopped.")));
-  });
+const isOver = ({ status }: Task) => status === "done" || status === "skipped";
+
+/** Works on a task with the same steps, statuses and events as the backend, only faster. False when it was stopped. */
+async function runTask(db: Db, task: Task, stopped: Promise<"stopped">): Promise<boolean> {
+  const project_id = task.project_id;
   const step = async (attempt: number, name: TaskStep, activity: Activity | null, stays = false) => {
     task.status = name === "checking" ? "verifying" : "in_progress";
-    await events.taskProgress.emit({ project_id: project.id, task_id: taskId, attempt, step: name, activity });
-    await Promise.race([stopped, new Promise((resolve) => !stays && setTimeout(resolve, 700))]);
+    await events.taskProgress.emit({ project_id, task_id: task.id, attempt, step: name, activity });
+    const end = await Promise.race([stopped, new Promise((resolve) => !stays && setTimeout(resolve, 700))]);
+    return end !== "stopped";
   };
-  try {
-    await step(1, "preparing", null);
-    for (let attempt = 1; attempt <= (db.refused ? 2 : 1); attempt += 1) {
-      await step(attempt, "working", { kind: "editing", file: "Invoice.java" }, db.endless);
-      await step(attempt, "checking", null);
-      task.attempts = attempt;
-    }
-  } catch (e) {
+  let goesOn = await step(1, "preparing", null);
+  for (let attempt = 1; goesOn && attempt <= (db.refused ? 2 : 1); attempt += 1) {
+    goesOn = await step(attempt, "working", { kind: "editing", file: "Invoice.java" }, db.endless);
+    goesOn &&= await step(attempt, "checking", null);
+    if (goesOn) task.attempts = attempt;
+  }
+  if (!goesOn) {
     task.status = "ready";
-    throw e;
-  } finally {
-    db.working.delete(project.id);
+    return false;
   }
   const reason = "Tests: ./gradlew test ended with code 1 after 21.4 s.";
   Object.assign(
@@ -665,7 +656,68 @@ async function runTask(db: Db, taskId: string): Promise<Task> {
       ? { status: "needs_human", status_reason: reason }
       : { status: "done", commit_sha: "4f1c2ab90d3e", summary: "Added the currency." },
   );
-  return task;
+  return true;
+}
+
+/** Works on the tasks of a project one after the other, until none is left or it is paused. */
+async function workOn(db: Db, projectId: string): Promise<void> {
+  const row = findProject(db, projectId);
+  const { project } = row;
+  let stop = () => {};
+  const stopped = new Promise<"stopped">((resolve) => (stop = () => resolve("stopped")));
+  db.working.set(projectId, stop);
+  const tasks = (db.approved.get(projectId) ?? []).flatMap((m) => m.tasks);
+  const waits = (task: Task) => tasks.some((other) => task.depends_on.includes(other.id) && !isOver(other));
+  while (project.status === "running") {
+    tasks.filter((t) => t.status === "todo" && !waits(t)).forEach((t) => (t.status = "ready"));
+    const next = tasks.find((t) => t.status === "ready");
+    if (!next) {
+      const stuck = tasks.find((t) => t.status === "needs_human");
+      Object.assign(
+        project,
+        stuck ? { status: "paused", status_reason: `${stuck.key} needs you.` } : { status: "completed" },
+      );
+      break;
+    }
+    if (!(await runTask(db, next, stopped))) break;
+    if (isOver(next)) row.tasks_done += 1;
+    await events.workChanged.emit({ project_id: projectId });
+  }
+  db.working.delete(projectId);
+  await events.workChanged.emit({ project_id: projectId });
+}
+
+function startProject(db: Db, projectId: string): Project {
+  const { project } = findProject(db, projectId);
+  if (!project.trusted_at) {
+    throw err("not_trusted", "Lodestone needs your trust in this project before it runs anything of it.");
+  }
+  if (!(db.approved.get(projectId) ?? []).some((m) => m.tasks.some((t) => !isOver(t)))) {
+    throw err("invalid", "This project has no task left to do.");
+  }
+  Object.assign(project, { status: "running", status_reason: null });
+  if (!db.working.has(projectId)) void workOn(db, projectId);
+  return project;
+}
+
+function pauseProject(db: Db, projectId: string): Project {
+  const { project } = findProject(db, projectId);
+  if (project.status === "running") Object.assign(project, { status: "paused", status_reason: null });
+  return project;
+}
+
+function retryTask(db: Db, taskId: string): Task {
+  const task = [...db.approved.values()].flat().flatMap((m) => m.tasks).find((t) => t.id === taskId);
+  if (!task) throw err("not_found", "That task no longer exists.");
+  return Object.assign(task, { status: "ready", status_reason: null, attempts: 0 });
+}
+
+/** Drafts, approves and starts the one task of a small request. */
+async function runNow(db: Db, projectId: string): Promise<PlanDraft> {
+  await writeRoadmap(db, projectId);
+  const draft = approvePlan(db, projectId, readPlan(db, projectId).roadmap_version ?? 0);
+  startProject(db, projectId);
+  return draft;
 }
 
 function editDocument(db: Db, projectId: string, kind: TextKind, content: string, version: number): PlanDocument | null {
@@ -809,6 +861,8 @@ function handle(db: Db, cmd: string, a: Args): unknown {
       return versionsOf(db, String(a.projectId), a.kind as TextKind).toReversed();
     case "plan_approve":
       return approvePlan(db, String(a.projectId), Number(a.roadmapVersion));
+    case "plan_run_now":
+      return runNow(db, String(a.projectId));
     case "plan_approved":
       return db.plans.get(String(a.projectId))?.approved_at ? db.approved.get(String(a.projectId)) : [];
     case "plan_cancel":
@@ -827,11 +881,15 @@ function handle(db: Db, cmd: string, a: Args): unknown {
       project.trusted_at ??= now();
       return project;
     }
-    case "task_run":
-      return runTask(db, String(a.taskId));
-    case "task_stop":
+    case "project_start":
+      return startProject(db, String(a.projectId));
+    case "project_pause":
+      return pauseProject(db, String(a.projectId));
+    case "project_stop":
       db.working.get(String(a.projectId))?.();
-      return null;
+      return pauseProject(db, String(a.projectId));
+    case "task_retry":
+      return retryTask(db, String(a.taskId));
 
     case "activity_list": {
       const limit = Number(a.limit ?? 50);

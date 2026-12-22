@@ -10,7 +10,7 @@ import { StatusLabel } from "@/components/Status";
 import { Tabs } from "@/components/Tabs";
 import { errorMessage } from "@/lib/errors";
 import { shortPath } from "@/lib/path";
-import { useDeleteProject, useHomeDir, useProject } from "@/queries/hooks";
+import { useDeleteProject, useHomeDir, usePauseProject, useProject, useStartProject } from "@/queries/hooks";
 import { EditProjectDialog } from "./EditProjectDialog";
 import { Overview } from "./Overview";
 import { Plan } from "./Plan";
@@ -50,6 +50,25 @@ function DeleteProject({ project, onClose }: { project: Project; onClose: () => 
   );
 }
 
+/** One button, so that it keeps the focus when it changes. */
+function PauseOrResume({ project: { id, status } }: { project: Project }) {
+  const start = useStartProject(id);
+  const pause = usePauseProject(id);
+  const paused = status === "paused";
+  const change = paused ? start : pause;
+  const say = { onError: (e: unknown) => void toast.error(errorMessage(e)) };
+  return (
+    <Button
+      disabled={!paused && status !== "running"}
+      title={paused || status === "running" ? undefined : "Nothing is running"}
+      onClick={() => !change.isPending && change.mutate(undefined, say)}
+    >
+      <Icon name={paused ? "play" : "pause"} />
+      {paused ? "Resume project" : "Pause project"}
+    </Button>
+  );
+}
+
 function Header({ project: p }: { project: Project }) {
   const home = useHomeDir();
   const [open, setOpen] = useState<"edit" | "delete" | null>(null);
@@ -63,10 +82,7 @@ function Header({ project: p }: { project: Project }) {
         {shortPath(p.root_path, home)}
       </span>
       <span className="ml-auto flex items-center gap-2">
-        <Button disabled title="Nothing is running">
-          <Icon name="pause" />
-          Pause project
-        </Button>
+        <PauseOrResume project={p} />
         <Button variant="quiet" iconOnly aria-label="Edit project" onClick={() => setOpen("edit")}>
           <Icon name="edit" />
         </Button>

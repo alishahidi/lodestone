@@ -2,13 +2,18 @@
 
 use std::collections::HashMap;
 
-use lodestone_domain::{Milestone, PlanDraft, Task};
+use lodestone_domain::{DocumentKind, JobSize, Milestone, PlanDraft, Task};
+use lodestone_orchestrator::run::TaskError;
+use lodestone_orchestrator::schedule::WorkEvent;
 use lodestone_planner::approve::approve;
+use lodestone_planner::documents::Documents;
 use serde::Serialize;
-use tauri::State;
+use tauri::{AppHandle, State};
 
-use super::plan::{require_draft, reserve_planning};
-use crate::error::AppResult;
+use super::documents::write_roadmap;
+use super::plan::{announce as announce_plan, require_draft, reserve_planning, Progress};
+use super::task::{announce as announce_work, start_work};
+use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 
 /// A milestone of the approved plan, with its tasks as they are now.
@@ -33,6 +38,48 @@ pub async fn plan_approve(
     let _ticket = reserve_planning(&state, &project_id)?;
     let draft = require_draft(&state, &project_id).await?;
     Ok(approve(&state.store, &project, &draft, roadmap_version).await?)
+}
+
+/// Drafts the one task of a small request, and does it at once, without asking for approval.
+#[tauri::command]
+pub async fn plan_run_now(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    project_id: String,
+) -> AppResult<PlanDraft> {
+    let on_progress = announce_plan(app.clone(), project_id.clone());
+    let on_event = announce_work(app, project_id.clone());
+    run_now(&state, &project_id, on_progress, on_event).await
+}
+
+/// [`plan_run_now`] without the window. `on_progress` hears how the drafting goes, `on_event` how
+/// the work does.
+pub async fn run_now(
+    state: &AppState,
+    project_id: &str,
+    on_progress: impl FnMut(Progress) + Send,
+    on_event: impl Fn(WorkEvent) + Send + Sync + 'static,
+) -> AppResult<PlanDraft> {
+    let project = state.store.get_project(project_id).await?;
+    // Known before any tokens are spent.
+    if project.trusted_at.is_none() {
+        return Err(TaskError::NotTrusted.into());
+    }
+    if require_draft(state, project_id).await?.size != JobSize::Small {
+        let why = "Only a small request runs without your approval.";
+        return Err(AppError::new("invalid", why));
+    }
+    write_roadmap(state, project_id, on_progress).await?;
+    let approved = {
+        let _ticket = reserve_planning(state, project_id)?;
+        let draft = require_draft(state, project_id).await?;
+        let documents = Documents::new(&state.store, &project);
+        let roadmap = documents.open(DocumentKind::Roadmap).await?;
+        let version = roadmap.map_or(0, |open| open.document.version);
+        approve(&state.store, &project, &draft, version).await?
+    };
+    start_work(state, project_id, on_event).await?;
+    Ok(approved)
 }
 
 /// The milestones and tasks of the approved plan. Empty when it is not approved.

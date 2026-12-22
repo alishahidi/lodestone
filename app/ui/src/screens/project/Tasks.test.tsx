@@ -1,7 +1,8 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ApprovedMilestone, PlanDraft, Task, TaskProgressEvent } from "@/bindings";
+import type { ApprovedMilestone, PlanDraft, Project, Task, TaskProgressEvent, WorkChangedEvent } from "@/bindings";
+import { useFollowWork } from "@/queries/hooks";
 import { useTaskRuns } from "@/stores/tasks";
 import { aProject, aSummary, healthy } from "@/test/data";
 import { renderWithProviders } from "@/test/render";
@@ -16,10 +17,16 @@ const mocks = vi.hoisted(() => ({
   planApproved: vi.fn(),
   projectTrustInfo: vi.fn(),
   projectTrust: vi.fn(),
-  taskRun: vi.fn(),
-  taskStop: vi.fn(),
+  projectStart: vi.fn(),
+  projectPause: vi.fn(),
+  projectStop: vi.fn(),
+  projectUpdateSettings: vi.fn(),
+  taskRetry: vi.fn(),
 }));
-const heard = vi.hoisted(() => ({ tell: undefined as ((event: { payload: TaskProgressEvent }) => void) | undefined }));
+const heard = vi.hoisted(() => ({
+  tell: undefined as ((event: { payload: TaskProgressEvent }) => void) | undefined,
+  changed: undefined as ((event: { payload: WorkChangedEvent }) => void) | undefined,
+}));
 vi.mock("@/bindings", () => ({
   commands: mocks,
   events: {
@@ -27,6 +34,12 @@ vi.mock("@/bindings", () => ({
     taskProgress: {
       listen: (tell: typeof heard.tell) => {
         heard.tell = tell;
+        return Promise.resolve(() => {});
+      },
+    },
+    workChanged: {
+      listen: (tell: typeof heard.changed) => {
+        heard.changed = tell;
         return Promise.resolve(() => {});
       },
     },
@@ -81,8 +94,15 @@ const plan = (...tasks: Task[]): ApprovedMilestone[] => [
     tasks,
   },
 ];
-const project = { ...aProject("p1", "w1", "billing-api"), trusted_at: 1 };
-const show = () => renderWithProviders(<ProjectScreen />, { route: "/p/p1/plan", path: "/p/:id/:tab?" });
+const project: Project = { ...aProject("p1", "w1", "billing-api"), trusted_at: 1 };
+const running: Project = { ...project, status: "running" };
+const paused: Project = { ...project, status: "paused" };
+/** The project screen in an app that hears of the work. */
+function Screen() {
+  useFollowWork();
+  return <ProjectScreen />;
+}
+const show = () => renderWithProviders(<Screen />, { route: "/p/p1/plan", path: "/p/:id/:tab?" });
 const button = (name: string) => screen.findByRole("button", { name });
 const progress = (step: TaskProgressEvent["step"], attempt = 1, activity: TaskProgressEvent["activity"] = null) =>
   act(() => heard.tell?.({ payload: { project_id: "p1", task_id: "t1", step, attempt, activity } }));
@@ -100,74 +120,108 @@ describe("The tasks of an approved plan", () => {
     mocks.projectTrustInfo.mockResolvedValue({ commands: ["make test"], claude_settings: true, prompts: [] });
   });
 
+  /** A command after which the project is like this. */
+  const changesTo = (now: Project) => () => {
+    mocks.projectGet.mockResolvedValue(now);
+    return Promise.resolve(now);
+  };
+  /** What the backend says from now on, and that it changed. */
+  const becomes = (now: Project, ...tasks: Task[]) => {
+    mocks.projectGet.mockResolvedValue(now);
+    mocks.planApproved.mockResolvedValue(plan(...tasks));
+    act(() => heard.changed?.({ payload: { project_id: "p1" } }));
+  };
+
   it("asks once whether the project is trusted, and says what it runs", async () => {
     mocks.projectGet.mockResolvedValue({ ...project, trusted_at: null });
     show();
-    await userEvent.click(await button("Run BIL-1"));
+    await userEvent.click(await button("Start"));
     const dialog = await screen.findByRole("dialog", { name: "Do you trust billing-api?" });
     expect(await within(dialog).findByText("make test")).toBeInTheDocument();
     expect(within(dialog).getByText(/its own Claude Code settings/)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Not now" }));
     expect(mocks.projectTrust).not.toHaveBeenCalled();
-    expect(mocks.taskRun).not.toHaveBeenCalled();
+    expect(mocks.projectStart).not.toHaveBeenCalled();
 
     mocks.projectTrust.mockResolvedValue(project);
-    mocks.taskRun.mockReturnValue(new Promise(() => {}));
-    await userEvent.click(await button("Run BIL-1"));
+    mocks.projectStart.mockImplementation(changesTo(running));
+    await userEvent.click(await button("Start"));
     await userEvent.click(await button("Trust and run"));
-    await waitFor(() => expect(mocks.taskRun).toHaveBeenCalledWith("t1"));
+    await waitFor(() => expect(mocks.projectStart).toHaveBeenCalledWith("p1"));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("runs only what waits for nothing, one at a time, and shows how it goes", async () => {
-    let end!: (task: Task) => void;
-    mocks.taskRun.mockReturnValue(new Promise((resolve) => (end = resolve)));
+  it("starts the work and shows how each task goes until all are done", async () => {
+    mocks.projectStart.mockImplementation(changesTo(running));
     show();
+    expect(await screen.findByRole("heading", { name: "Your tasks are saved" })).toBeInTheDocument();
     expect(await screen.findByText(/lodestone\/rates-7k2q/)).toBeInTheDocument();
-    const run = await button("Run BIL-1");
-    expect(screen.queryByRole("button", { name: "Run BIL-2" })).not.toBeInTheDocument();
-    await userEvent.click(run);
-    expect(await screen.findByText(/Preparing a folder/)).toBeInTheDocument();
+    await userEvent.click(await button("Start"));
+    expect(await screen.findByRole("heading", { name: "Work has started" })).toHaveFocus();
+    becomes(running, task(1, { status: "in_progress" }), task(2));
     progress("working", 1, { kind: "editing", file: "rates.py" });
-    expect(screen.getByText(/changing rates.py/)).toBeInTheDocument();
+    expect(await screen.findByText(/changing rates.py/)).toBeInTheDocument();
     progress("checking", 2);
-    expect(screen.getByText("Checking the work, attempt 2")).toBeInTheDocument();
+    expect(await screen.findByText("Checking the work, attempt 2")).toBeInTheDocument();
 
-    const done = task(1, { status: "done", commit_sha: "4f1c2ab90d3e" });
-    mocks.planApproved.mockResolvedValue(plan(done, task(2)));
-    act(() => end(done));
+    const done = (n: number) => task(n, { status: "done", commit_sha: "4f1c2ab90d3e" });
+    becomes(running, done(1), task(2, { status: "in_progress" }));
     expect(await screen.findByText("Commit 4f1c2ab")).toBeInTheDocument();
-    expect(await button("Run BIL-2")).toBeInTheDocument();
+    becomes({ ...project, status: "completed" }, done(1), done(2));
+    expect(await screen.findByRole("heading", { name: "All tasks are done" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Start|Resume/ })).not.toBeInTheDocument();
   });
 
-  it("stops a task", async () => {
-    let fail!: (error: object) => void;
-    mocks.taskRun.mockReturnValue(new Promise((_, reject) => (fail = reject)));
-    mocks.taskStop.mockResolvedValue(null);
+  it("says why the work could not start", async () => {
+    mocks.projectStart.mockRejectedValue({ code: "claude_missing", message: "Claude Code was not found.", details: null });
     show();
-    await userEvent.click(await button("Run BIL-1"));
-    await userEvent.click(await button("Stop"));
-    expect(mocks.taskStop).toHaveBeenCalledWith("p1");
+    await userEvent.click(await button("Start"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Claude Code was not found.");
+    expect(await button("Start")).toBeEnabled();
+  });
+
+  it("pauses, lets the running task finish or stops it, and resumes", async () => {
+    const busy = task(1, { status: "in_progress" });
+    mocks.projectGet.mockResolvedValue(running);
+    mocks.planApproved.mockResolvedValue(plan(busy, task(2)));
+    mocks.projectPause.mockImplementation(changesTo(paused));
+    show();
+    await userEvent.click(await button("Pause project"));
+    expect(mocks.projectPause).toHaveBeenCalledWith("p1");
+    expect(await screen.findByText(/BIL-1 finishes first/)).toBeInTheDocument();
+    mocks.projectStop.mockImplementation(changesTo(paused));
+    await userEvent.click(await button("Stop now"));
+    expect(mocks.projectStop).toHaveBeenCalledWith("p1");
     expect(await button("Stopping")).toBeDisabled();
-    act(() => fail({ code: "cancelled", message: "The task was stopped.", details: null }));
-    expect(await button("Run BIL-1")).toBeInTheDocument();
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    becomes(paused, task(1, { status: "ready" }), task(2));
+    await waitFor(() => expect(screen.queryByText(/finishes first/)).not.toBeInTheDocument());
+
+    mocks.projectStart.mockImplementation(changesTo(running));
+    await userEvent.click(await button("Resume project"));
+    expect(mocks.projectStart).toHaveBeenCalledWith("p1");
+    expect(await button("Pause project")).toHaveFocus();
   });
 
-  it("says why a task needs a person and tries it again", async () => {
+  it("says why the project is paused and why a task needs a person, and tries it again", async () => {
+    mocks.projectGet.mockResolvedValue({ ...paused, status_reason: "BIL-1 needs you." });
     const human = task(1, { status: "needs_human", status_reason: "Tests: 1 failed" });
-    mocks.planApproved.mockResolvedValue(plan(human));
-    mocks.taskRun.mockRejectedValue({ code: "git", message: "Set your name in git first.", details: null });
+    mocks.planApproved.mockResolvedValue(plan(human, task(2)));
+    mocks.taskRetry.mockResolvedValue(task(1, { status: "ready" }));
+    mocks.projectStart.mockImplementation(changesTo(running));
     show();
+    expect(await screen.findByText("BIL-1 needs you.")).toBeInTheDocument();
     expect(await screen.findByText("Tests: 1 failed")).toBeInTheDocument();
     await userEvent.click(await button("Try again BIL-1"));
-    expect(await screen.findByText("Set your name in git first.")).toBeInTheDocument();
+    expect(mocks.taskRetry).toHaveBeenCalledWith("t1");
+    await waitFor(() => expect(mocks.projectStart).toHaveBeenCalledWith("p1"));
   });
 
-  it("can stop a task that was started before the window was loaded again", async () => {
-    mocks.planApproved.mockResolvedValue(plan(task(1, { status: "in_progress" }), task(3, { depends_on: [] })));
+  it("chooses how many tasks run at once", async () => {
+    mocks.projectUpdateSettings.mockResolvedValue({ ...project, settings: { concurrency: 3 } });
     show();
-    expect(await button("Stop")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Run/ })).not.toBeInTheDocument();
+    const choice = await screen.findByRole("group", { name: "Tasks at once" });
+    await userEvent.click(within(choice).getByRole("button", { name: "3" }));
+    expect(mocks.projectUpdateSettings).toHaveBeenCalledWith("p1", { concurrency: 3 });
+    await waitFor(() => expect(within(choice).getByRole("button", { name: "3" })).toHaveAttribute("aria-pressed", "true"));
   });
 });

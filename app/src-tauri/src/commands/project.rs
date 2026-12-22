@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::commands::plan::cancel_planning;
-use crate::commands::task::stop_tasks;
+use crate::commands::task::end_work;
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 
@@ -163,12 +163,12 @@ pub async fn project_update_settings(
     Ok(state.store.update_project_settings(&id, &settings).await?)
 }
 
-/// Deletes a project's records and stops its planning. Its folder on disk is untouched.
+/// Deletes a project's records and ends the work on it. Its folder on disk is untouched.
 #[tauri::command]
 pub async fn project_delete(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    end_work(&state, &id).await?;
     state.store.delete_project(&id).await?;
     cancel_planning(&state, &id);
-    stop_tasks(&state, &id);
     Ok(())
 }
 

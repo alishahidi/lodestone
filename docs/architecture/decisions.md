@@ -308,4 +308,18 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
   and `git push`, `commit` and changes of branches are refused. A push to another computer also fails from a script. But
   with `Bash` it can do what the user can. That is why trust is asked.
 - The verifier's report is kept with the run (`runs.report`), one for each attempt, for the task drawer (6-8).
-- Until the scheduler (6-4), the user starts each task, one at a time for a project.
+
+## D33. The scheduler (phase 6-4)
+- **What the user wants is the project's status in the database,** `running` or `paused`. The scheduler reads it before
+  each start. Every command and every look happens under one lock, so "Resume" can never fall between the last look and
+  the end of the work.
+- **A task waits for more than its dependencies:** also for the earlier milestones of its plan, because real plans forget
+  dependencies. And never do two tasks run whose scopes could meet (`Scope::overlaps`). When that is not certain, they
+  count as meeting.
+- **One at a time is the default.** 2 or 3 is the user's choice: it is faster, but uses the limits faster too.
+- **What an error means:** a task that cannot start is `blocked`, and the others go on. Anything else that is not the
+  task's fault (no sign-in, no connection, git) would meet every task, so it pauses the project, with the reason.
+- **A task that needs a person does not stop the others.** The project pauses only when nothing else can start.
+- **Pause lets running tasks finish;** their tokens are spent already. "Stop now" ends them.
+- Worktrees are made, merged and removed one at a time for each project: git locks its own files.
+- A small request runs without approval, but never without trust.

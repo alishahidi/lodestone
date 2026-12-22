@@ -1,81 +1,130 @@
-import { useState } from "react";
-import type { ApprovedMilestone, PlanDraft, Project, Task } from "@/bindings";
+import type { PlanDraft, Project, Task } from "@/bindings";
 import { Button } from "@/components/Button";
 import { ErrorState, LoadingState } from "@/components/Feedback";
 import { Section } from "@/components/Section";
-import { StatusLabel } from "@/components/Status";
-import { useApprovedPlan, useRunTask, useTaskRunState } from "@/queries/hooks";
+import { Segmented } from "@/components/Segmented";
+import { StatusLabel, type Status } from "@/components/Status";
+import { errorMessage } from "@/lib/errors";
+import { isActive, isOver } from "@/lib/tasks";
+import { useApprovedPlan, useProjectSettings, useStartProject, useStopProject, useWorkError } from "@/queries/hooks";
 import { usePlanning } from "@/stores/planning";
 import { StepTitle } from "./Progress";
 import { TaskRow } from "./TaskRow";
-import { TrustDialog } from "./TrustDialog";
+import { useTrustFirst } from "./useTrustFirst";
 
-const isActive = ({ status }: Task) => status === "in_progress" || status === "verifying";
-const isOver = ({ status }: Task) => status === "done" || status === "skipped";
-
-/** True when nothing but a click is missing. */
-function canStart(task: Task, all: Task[]): boolean {
-  if (isActive(task) || isOver(task) || task.status === "blocked") return false;
-  return all.every((other) => !task.depends_on.includes(other.id) || isOver(other));
+interface State {
+  status: Status;
+  word: string;
+  title: string;
+  text: string;
 }
 
-function Milestones({ project, plan }: { project: Project; plan: ApprovedMilestone[] }) {
-  const run = useRunTask(project.id);
-  const latest = useTaskRunState(project.id);
-  /** The task that waits for the user's trust. */
-  const [asking, setAsking] = useState<string | null>(null);
-  const all = plan.flatMap((m) => m.tasks);
-  const started = latest?.status === "pending" ? latest.taskId : null;
-  const busy = started !== null || all.some(isActive);
-  const start = (id: string) => (project.trusted_at ? run.mutate(id) : setAsking(id));
+/** Where the work is, in words. */
+function describe(project: Project, tasks: Task[], branch: string | undefined): State {
+  const commits = `Each task becomes one checked commit${branch ? ` on the branch ${branch}` : ""}.`;
+  const yours = "Your own files and branches stay as they are.";
+  if (project.status === "running") {
+    const text = `${commits} You are only asked when a decision is yours.`;
+    return { status: "running", word: "Running", title: "Work has started", text };
+  }
+  if (tasks.length > 0 && tasks.every(isOver)) {
+    const text = `Look at the commits${branch ? ` on the branch ${branch}` : ""}, and merge them when you like them. ${yours}`;
+    return { status: "done", word: "Plan done", title: "All tasks are done", text };
+  }
+  if (project.status === "paused") {
+    const active = tasks.filter(isActive).map((t) => t.key);
+    const finish = active.length === 1 ? "finishes" : "finish";
+    const rest = active.length > 0 && `${active.join(" and ")} ${finish} first. No other task starts.`;
+    const text = [project.status_reason, rest].filter(Boolean).join(" ") || "No task runs.";
+    return { status: "paused", word: "Paused", title: "Work is paused", text };
+  }
+  return { status: "done", word: "Plan approved", title: "Your tasks are saved", text: `${commits} ${yours}` };
+}
+
+/** Stops the tasks that still run. Mounted only while some do, so "Stopping" is forgotten after it. */
+function StopNow({ projectId }: { projectId: string }) {
+  const stop = useStopProject(projectId);
+  const stopping = stop.isPending || stop.isSuccess;
   return (
-    <>
-      {plan.map((m, i) => (
-        <Section key={m.milestone.id} title={`Milestone ${i + 1}: ${m.milestone.title}`}>
-          <ul>
-            {m.tasks.map((task) => (
-              <TaskRow
-                key={task.id}
-                task={task}
-                running={started === task.id || isActive(task)}
-                onRun={!busy && canStart(task, all) ? () => start(task.id) : undefined}
-              />
-            ))}
-          </ul>
-        </Section>
-      ))}
-      {asking && (
-        <TrustDialog
-          project={project}
-          onClose={() => setAsking(null)}
-          onTrusted={() => {
-            setAsking(null);
-            run.mutate(asking);
-          }}
-        />
-      )}
-    </>
+    <Button disabled={stopping} onClick={() => stop.mutate(undefined)}>
+      {stopping ? "Stopping" : "Stop now"}
+    </Button>
   );
 }
 
-/** The approved plan: its tasks with their keys, one of which can be run at a time. */
+const counts = [1, 2, 3].map((n) => ({ value: String(n), label: String(n) }));
+
+function AtOnce({ project }: { project: Project }) {
+  const save = useProjectSettings(project.id);
+  const now = String(project.settings.concurrency ?? 1);
+  return (
+    <span className="flex min-w-0 flex-wrap items-center gap-2">
+      <span className="text-fg2">Tasks at once</span>
+      <Segmented
+        label="Tasks at once"
+        options={counts}
+        value={now}
+        onChange={(n) => save.mutate({ ...project.settings, concurrency: Number(n) })}
+      />
+      {save.error && <span role="alert">{errorMessage(save.error)}</span>}
+    </span>
+  );
+}
+
+/** What the user can do about the work. "Pause project" is in the header, on every tab. */
+function Controls({ project, tasks }: { project: Project; tasks: Task[] }) {
+  const start = useStartProject(project.id);
+  const { withTrust, dialog } = useTrustFirst(project);
+  const paused = project.status === "paused";
+  if (tasks.every(isOver)) return null;
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-4">
+      {project.status !== "running" && (
+        <Button
+          variant="primary"
+          disabled={start.isPending}
+          onClick={() => withTrust(() => start.mutate(undefined))}
+        >
+          {paused ? "Resume" : "Start"}
+        </Button>
+      )}
+      {paused && tasks.some(isActive) && <StopNow projectId={project.id} />}
+      <AtOnce project={project} />
+      {dialog}
+    </div>
+  );
+}
+
+/** The approved plan: whether it is worked on, and its tasks with their keys. */
 export function ApprovedStep({ project, draft }: { project: Project; draft: PlanDraft }) {
   const showView = usePlanning((s) => s.showView);
   const plan = useApprovedPlan(project.id);
-  const branch = plan.data?.[0]?.milestone.branch;
+  const error = useWorkError(project.id);
+  const tasks = plan.data?.flatMap((m) => m.tasks) ?? [];
+  const state = describe(project, tasks, plan.data?.[0]?.milestone.branch);
   const show = (view: "documents" | "request") => () => showView(project.id, view);
   return (
     <div className="flex max-w-[800px] min-w-0 flex-col gap-6">
       <div className="flex min-w-0 flex-col gap-2">
-        <StatusLabel status="done">Plan approved</StatusLabel>
-        <StepTitle className="text-2xl">Your tasks are saved</StepTitle>
-        <p className="text-fg2">
-          Run them one by one. Each becomes one checked commit{branch && ` on the branch ${branch}`}. Your own files and
-          branches stay as they are.
-        </p>
+        <StatusLabel status={state.status}>{state.word}</StatusLabel>
+        {/* A new title takes the focus of the button that is gone. */}
+        <StepTitle key={state.title} className="text-2xl">
+          {state.title}
+        </StepTitle>
+        <p className="text-fg2 [overflow-wrap:anywhere]">{state.text}</p>
       </div>
+      {error != null && <ErrorState title="That did not work" error={error} />}
+      {plan.data && <Controls project={project} tasks={tasks} />}
       {plan.data ? (
-        <Milestones project={project} plan={plan.data} />
+        plan.data.map(({ milestone, tasks: some }, i) => (
+          <Section key={milestone.id} title={`Milestone ${i + 1}: ${milestone.title}`}>
+            <ul>
+              {some.map((task) => (
+                <TaskRow key={task.id} task={task} />
+              ))}
+            </ul>
+          </Section>
+        ))
       ) : plan.isError ? (
         <ErrorState title="Could not load the tasks" error={plan.error} onRetry={() => plan.refetch()} />
       ) : (

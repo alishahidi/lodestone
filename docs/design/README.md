@@ -117,7 +117,7 @@ Screens of phase 5:
 - **Plan, the request and its size:**
   - Before a request is sized, a button and one line below the text do it; the design starts with a sized request.
     While it is sized, the same row shows what is going on and "Cancel". When the text changes, it offers "Size again".
-  - "Draft the task" for a small request, and "One task, then you approve": nothing can run before phase 6.
+  - A small request has "Run it now", as designed, and "Draft the task first" for who wants to read it.
   - After an approved plan it is empty again, for the next request, with a way back.
   - When nothing is unclear, "Write the plan" is here, because there is no screen of questions.
 - **Every wait for Claude Code** has a second line that the design does not show: how long it takes and what it does now
@@ -130,14 +130,16 @@ Screens of phase 5:
     It also shows the progress of the roadmap, and offers to write it again when a document changed.
   - Edit has "Save" and "Discard". An unsaved text stays while another tab is open, and the preview shows it.
   - A milestone in the roadmap opens to its tasks, with what each does and which files it may change, so the user sees
-    what they approve. When the file changes behind another tab, it must be looked at again before "Approve the plan".
+    what they approve. When the file changes behind another tab, it must be looked at again before it is
+    approved.
     It shows ids such as `T1`: keys such as `BIL-49` exist only after approval.
   - A small or medium plan has no documents: its milestones and tasks are shown open, under "The tasks".
-  - The button says "Approve the plan". It is off while a document has unsaved changes.
-- **Plan started:** says "Your tasks are saved" and lists every milestone. "Work has started", "Watch live" and "Open
-  roadmap" come with their screens. "Read the documents" and "Plan another request" are ours.
-  - Ours too, until the scheduler and the board (6-4, 6-7): a task that can start has "Run", a running one shows its step,
-    the time and "Stop", and a finished one its commit, or why it needs a person and "Try again".
+  - "Approve only" is ours: it keeps the tasks for later. Both buttons are off while a document has unsaved changes.
+- **Plan started:** "Work has started" lists every milestone and task: a running one with its step and time, a finished
+  one with its commit, and one that needs a person with the reason and "Try again". "Watch live" and "Open roadmap" come
+  with their screens. Ours: the same place says "Your tasks are saved", "Work is paused" with the reason, or "All tasks are
+  done"; "Stop now" while a pause waits for a task; and "Tasks at once", until the project's settings have their screen.
+- **"Pause project"** in the header becomes "Resume project". "Pause all" comes later.
 - **Trust:** the design has no question about trust. Ours is a dialog before a project's first task.
 - **Overview:** "Attach" stays disabled: a request is text only so far. While a request is being planned, the line under
   the box says that a new one replaces it.

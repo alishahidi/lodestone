@@ -22,12 +22,15 @@ pub struct GlobError {
 #[derive(Debug, Clone)]
 pub struct Scope {
     patterns: Vec<Pattern>,
+    /// The same as parts between `/`, one list for each choice of a group, in small letters.
+    paths: Vec<Vec<String>>,
 }
 
 impl Scope {
     /// Reads the globs. Paths are relative to the project and use `/`.
     pub fn new(globs: &[String]) -> Result<Self, GlobError> {
         let mut patterns = Vec::new();
+        let mut paths = Vec::new();
         for glob in globs {
             let broken = |reason: String| GlobError {
                 glob: glob.clone(),
@@ -43,9 +46,20 @@ impl Scope {
                         patterns.push(pattern.map_err(|e| broken(e.msg.to_owned()))?);
                     }
                 }
+                let choice = choice.to_lowercase();
+                let below = (!is_file(&choice)).then_some(ANY_DEPTH);
+                let parts = choice.split('/').chain(below);
+                paths.push(parts.map(str::to_owned).collect());
             }
         }
-        Ok(Self { patterns })
+        Ok(Self { patterns, paths })
+    }
+
+    /// Whether one file could be in both scopes. In doubt it says yes: two tasks that wait for each
+    /// other lose time, two that change one file lose work.
+    pub fn overlaps(&self, other: &Self) -> bool {
+        let mut paths = self.paths.iter();
+        paths.any(|one| other.paths.iter().any(|other| paths_meet(one, other)))
     }
 
     /// Whether the task may create, change or delete the file at `path`.
@@ -57,6 +71,64 @@ impl Scope {
         };
         !is_reserved(path) && self.patterns.iter().any(|p| p.matches_with(path, options))
     }
+}
+
+/// Whether a path is a file by its look, such as `src/a.rs`, and not a folder, such as `api/v1.2`.
+fn is_file(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or_default();
+    let ending = name.rsplit_once('.').map(|(_, ending)| ending);
+    ending.is_some_and(|e| e.starts_with(|c: char| c.is_ascii_alphabetic()))
+}
+
+/// The part of a glob that stands for any number of folders.
+const ANY_DEPTH: &str = "**";
+
+/// Whether two globs, as the parts between `/`, can stand for one path.
+fn paths_meet(one: &[String], other: &[String]) -> bool {
+    meet(
+        one,
+        other,
+        |part| part == ANY_DEPTH,
+        |a, b| names_meet(a, b),
+    )
+}
+
+/// Whether two parts of globs can stand for one name.
+fn names_meet(one: &str, other: &str) -> bool {
+    // `[` begins a set of letters or belongs to the name: see [`Scope::new`]. Not worth telling apart.
+    if one.contains('[') || other.contains('[') {
+        return true;
+    }
+    let (one, other): (Vec<_>, Vec<_>) = (one.chars().collect(), other.chars().collect());
+    let same = |a: &char, b: &char| a == b || *a == '?' || *b == '?';
+    meet(&one, &other, |c| *c == '*', same)
+}
+
+/// Whether two patterns can stand for one text. A `many` stands for any number of items, also none.
+fn meet<T>(
+    one: &[T],
+    other: &[T],
+    many: impl Fn(&T) -> bool,
+    same: impl Fn(&T, &T) -> bool,
+) -> bool {
+    // `row[j]`: whether the rest of `one` from the current item on meets `other[j..]`.
+    let mut row: Vec<bool> = vec![false; other.len() + 1];
+    row[other.len()] = true;
+    for j in (0..other.len()).rev() {
+        row[j] = many(&other[j]) && row[j + 1];
+    }
+    for a in one.iter().rev() {
+        let below = row.clone();
+        row[other.len()] = many(a) && below[other.len()];
+        for (j, b) in other.iter().enumerate().rev() {
+            row[j] = if many(a) || many(b) {
+                below[j] || row[j + 1]
+            } else {
+                same(a, b) && below[j + 1]
+            };
+        }
+    }
+    row[0]
 }
 
 /// True for a path in git's own folder or in Lodestone's. Some file systems do not tell capitals
@@ -124,6 +196,42 @@ mod tests {
             assert!(!scope.allows(outside), "{glob} refuses {outside}");
         }
         assert!(!scope(&[]).unwrap().allows("a"));
+    }
+
+    #[test]
+    fn scopes_overlap_when_one_file_could_be_in_both() {
+        for (one, other, expected) in [
+            ("src/a.rs", "src/a.rs", true),
+            ("src/a.rs", "src/b.rs", false),
+            ("src/**", "src/deep/a.rs", true),
+            ("src", "src/deep/*.rs", true),
+            ("src/a", "src/ab", false),
+            ("src/*.rs", "src/deep/a.rs", false),
+            ("src/*.rs", "src/*_test.rs", true),
+            ("src/*.rs", "src/*.sql", false),
+            ("**/*.sql", "db/**", true),
+            ("**/*.sql", "db/*.py", false),
+            ("**/tests/**", "src/**/a.rs", true),
+            ("{docs,src}/**", "{tests,src/a}/**", true),
+            ("{docs,web}/**", "{tests,src}/**", false),
+            ("src/?.rs", "src/a.rs", true),
+            ("src/?.rs", "src/ab.rs", false),
+            ("**/*.test.ts", "src/a.ts", false),
+            ("api/v1.2", "api/v1.2/a.rs", true),
+            // Some file systems do not tell these apart.
+            ("Src/a.rs", "src/A.rs", true),
+            // Not looked at closely, so they count as overlapping.
+            ("app/[id]/*.tsx", "app/users/*.tsx", true),
+            ("app/[id]/*.tsx", "web/users/*.tsx", false),
+        ] {
+            let (one, other) = (scope(&["x.md", one]).unwrap(), scope(&[other]).unwrap());
+            assert_eq!(one.overlaps(&other), expected, "{one:?} {other:?}");
+            assert_eq!(other.overlaps(&one), expected, "{other:?} {one:?}");
+        }
+        assert!(!scope(&[]).unwrap().overlaps(&scope(&["**"]).unwrap()));
+        // Many stars must not take for ever.
+        let stars = scope(&[&format!("d/{}x", "**/*a*b*/".repeat(40))]).unwrap();
+        assert!(!stars.overlaps(&scope(&[&format!("e{}", "/a".repeat(200))]).unwrap()));
     }
 
     #[test]

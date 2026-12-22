@@ -10,6 +10,7 @@ import {
   useAskQuestions,
   useHealth,
   usePlanningRun,
+  useRunNow,
   useSetPlanSize,
   useSizeRequest,
   useWritePlan,
@@ -18,9 +19,10 @@ import {
 import { usePlanning } from "@/stores/planning";
 import { RequestBox } from "../RequestBox";
 import { Progress, RunError, useFocusAfterRun, useProgressText } from "./Progress";
+import { useTrustFirst } from "./useTrustFirst";
 
 const sizes: { size: JobSize; label: string; what: string }[] = [
-  { size: "small", label: "Small", what: "One task, then you approve" },
+  { size: "small", label: "Small", what: "One task, runs now" },
   { size: "medium", label: "Medium", what: "3 to 8 tasks, then you approve" },
   { size: "large", label: "Large", what: "Questions, documents and a roadmap, then you approve" },
 ];
@@ -77,19 +79,43 @@ function Reasons({ draft }: { draft: PlanDraft }) {
   );
 }
 
-/** After the size of a small or medium request: its tasks, without questions and documents. */
-function DraftTasks({ draft, changed, running }: { draft: PlanDraft; changed: boolean; running: boolean }) {
+interface AfterSize {
+  project: Project;
+  draft: PlanDraft;
+  changed: boolean;
+  running: boolean;
+}
+
+/** After the size of a small or medium request: its tasks, without questions and documents. A small one can run at once. */
+function DraftTasks({ project, draft, changed, running }: AfterSize) {
   const claudeMissing = useHealth().data?.claude.found === false;
   const write = useWriteRoadmap(draft.project_id);
+  const runNow = useRunNow(draft.project_id);
+  const { withTrust, dialog } = useTrustFirst(project);
   const showView = usePlanning((s) => s.showView);
   const ready = Boolean(draft.roadmap_at);
   if (running && !ready) return null;
-  const tasks = draft.size === "small" ? "task" : "tasks";
+  const small = draft.size === "small";
+  const disabled = changed || (claudeMissing && !ready);
+  if (small && !ready) {
+    return (
+      <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+        <Button variant="quiet" disabled={disabled} onClick={() => write.mutate(undefined)}>
+          Draft the task first
+        </Button>
+        <Button variant="primary" disabled={disabled} onClick={() => withTrust(() => runNow.mutate(undefined))}>
+          Run it now
+        </Button>
+        {dialog}
+      </div>
+    );
+  }
+  const tasks = small ? "task" : "tasks";
   return (
     <Button
       variant="primary"
       className="self-end"
-      disabled={changed || (claudeMissing && !ready)}
+      disabled={disabled}
       onClick={() => (ready ? showView(draft.project_id, "documents") : write.mutate(undefined))}
     >
       {ready ? `Continue to the ${tasks}` : `Draft the ${tasks}`}
@@ -189,7 +215,7 @@ export function RequestStep({ project, draft: last }: { project: Project; draft:
             {shown.size === "large" ? (
               <NextStep draft={shown} changed={changed} running={running} />
             ) : (
-              <DraftTasks draft={shown} changed={changed} running={running} />
+              <DraftTasks project={project} draft={shown} changed={changed} running={running} />
             )}
           </>
         )}

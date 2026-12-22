@@ -31,6 +31,7 @@ struct ProjectRow {
     stack_hint: String,
     key_prefix: String,
     status: String,
+    status_reason: Option<String>,
     settings: String,
     trusted_at: Option<i64>,
     created_at: i64,
@@ -49,6 +50,7 @@ impl TryFrom<ProjectRow> for Project {
             stack_hint: r.stack_hint,
             key_prefix: r.key_prefix,
             status: parse(&r.status)?,
+            status_reason: r.status_reason,
             settings: from_json("projects.settings", &r.settings)?,
             trusted_at: r.trusted_at,
             created_at: r.created_at,
@@ -158,7 +160,7 @@ impl Store {
     pub async fn get_project(&self, id: &str) -> StoreResult<Project> {
         let row = sqlx::query_as!(
             ProjectRow,
-            "SELECT id, workspace_id, name, root_path, stack_hint, key_prefix, status, settings, trusted_at, created_at, updated_at
+            "SELECT id, workspace_id, name, root_path, stack_hint, key_prefix, status, status_reason, settings, trusted_at, created_at, updated_at
              FROM projects WHERE id = ?",
             id
         )
@@ -172,7 +174,7 @@ impl Store {
     pub async fn list_projects(&self, workspace_id: &str) -> StoreResult<Vec<Project>> {
         let rows = sqlx::query_as!(
             ProjectRow,
-            "SELECT id, workspace_id, name, root_path, stack_hint, key_prefix, status, settings, trusted_at, created_at, updated_at
+            "SELECT id, workspace_id, name, root_path, stack_hint, key_prefix, status, status_reason, settings, trusted_at, created_at, updated_at
              FROM projects WHERE workspace_id = ? ORDER BY updated_at DESC, id",
             workspace_id
         )
@@ -189,7 +191,7 @@ impl Store {
         let status = status.as_str();
         let rows = sqlx::query_as!(
             ProjectRow,
-            "SELECT id, workspace_id, name, root_path, stack_hint, key_prefix, status, settings, trusted_at, created_at, updated_at
+            "SELECT id, workspace_id, name, root_path, stack_hint, key_prefix, status, status_reason, settings, trusted_at, created_at, updated_at
              FROM projects WHERE status = ? ORDER BY updated_at DESC, id",
             status
         )
@@ -289,7 +291,8 @@ impl Store {
         self.get_project(id).await
     }
 
-    /// Moves a project to `to`, enforcing the state machine, and records an event.
+    /// Moves a project to `to`, enforcing the state machine, and records an event. `reason` is
+    /// stored on the project (cleared when `None`).
     pub async fn set_project_status(
         &self,
         id: &str,
@@ -303,17 +306,18 @@ impl Store {
             .ok_or_else(|| StoreError::not_found("project", id))?;
         let from: ProjectStatus = parse(&current)?;
         from.transition(to)?;
+        let to_str = to.as_str();
+        let now = now_ms();
+        sqlx::query!(
+            "UPDATE projects SET status = ?, status_reason = ?, updated_at = ? WHERE id = ?",
+            to_str,
+            reason,
+            now,
+            id
+        )
+        .execute(&mut *tx)
+        .await?;
         if from != to {
-            let now = now_ms();
-            let to_str = to.as_str();
-            sqlx::query!(
-                "UPDATE projects SET status = ?, updated_at = ? WHERE id = ?",
-                to_str,
-                now,
-                id
-            )
-            .execute(&mut *tx)
-            .await?;
             insert_event(
                 &mut tx,
                 &NewEvent::new(
@@ -484,6 +488,20 @@ pub(crate) mod tests {
                 .len(),
             1
         );
+    }
+
+    #[tokio::test]
+    async fn a_status_keeps_its_reason_until_the_next_one() {
+        let (store, _dir) = temp_store().await;
+        let p = seed_project(&store).await;
+        let set = |to, reason| store.set_project_status(&p.id, to, reason);
+        set(ProjectStatus::Running, None).await.unwrap();
+        let paused = set(ProjectStatus::Paused, Some("GYM-1 needs you."))
+            .await
+            .unwrap();
+        assert_eq!(paused.status_reason.as_deref(), Some("GYM-1 needs you."));
+        let resumed = set(ProjectStatus::Running, None).await.unwrap();
+        assert_eq!(resumed.status_reason, None);
     }
 
     #[tokio::test]

@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use lodestone_orchestrator::schedule::Scheduler;
 use lodestone_runner::discovery::find_claude;
 use lodestone_store::Store;
 
@@ -17,14 +18,17 @@ pub struct AppState {
     pub store: Store,
     /// The OS app-data directory (database, logs, backups).
     pub data_dir: PathBuf,
-    /// Claude Code runs in progress.
+    /// Planning runs and other single runs in progress.
     pub runs: ActiveRuns,
+    /// The work on the tasks of every project.
+    pub work: Scheduler,
 }
 
 impl AppState {
     /// Creates the state.
     pub fn new(store: Store, data_dir: PathBuf) -> Self {
         Self {
+            work: Scheduler::new(store.clone()),
             store,
             data_dir,
             runs: ActiveRuns::default(),

@@ -67,9 +67,13 @@ impl std::fmt::Debug for FakeScript {
     }
 }
 
+/// Chooses the script for a run.
+type Answer = Arc<dyn Fn(&RunSpec) -> FakeScript + Send + Sync>;
+
 /// Replays queued scripts, one per `start` call, and records every spec.
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct FakeRunner {
+    answer: Option<Answer>,
     scripts: Arc<Mutex<VecDeque<FakeScript>>>,
     specs: Arc<Mutex<Vec<RunSpec>>>,
 }
@@ -79,7 +83,15 @@ impl FakeRunner {
     pub fn new(scripts: impl IntoIterator<Item = FakeScript>) -> Self {
         Self {
             scripts: Arc::new(Mutex::new(scripts.into_iter().collect())),
-            specs: Arc::default(),
+            ..Self::default()
+        }
+    }
+
+    /// A runner that chooses the script by the spec, for runs that start in no fixed order.
+    pub fn answering(answer: impl Fn(&RunSpec) -> FakeScript + Send + Sync + 'static) -> Self {
+        Self {
+            answer: Some(Arc::new(answer)),
+            ..Self::default()
         }
     }
 
@@ -96,14 +108,23 @@ impl FakeRunner {
     }
 }
 
+impl std::fmt::Debug for FakeRunner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FakeRunner")
+            .field("answer", &self.answer.is_some())
+            .field("scripts", &self.scripts)
+            .field("specs", &self.specs)
+            .finish()
+    }
+}
+
 impl AgentRunner for FakeRunner {
     fn start(&self, spec: RunSpec) -> Result<RunHandle, RunnerError> {
-        let script = self
-            .scripts
-            .lock()
-            .ok()
-            .and_then(|mut q| q.pop_front())
-            .ok_or(RunnerError::NoScript)?;
+        let queued = || self.scripts.lock().ok().and_then(|mut q| q.pop_front());
+        let script = match &self.answer {
+            Some(answer) => answer(&spec),
+            None => queued().ok_or(RunnerError::NoScript)?,
+        };
         if let Ok(mut s) = self.specs.lock() {
             s.push(spec.clone());
         }

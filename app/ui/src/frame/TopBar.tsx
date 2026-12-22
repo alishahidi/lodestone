@@ -89,7 +89,7 @@ export function TopBar({ workspaceId }: { workspaceId: string | null }) {
         <Gauge value={0} label="Daily budget used" className="w-18" />
         <span className="hide-sm">no budget</span>
       </span>
-      <Button disabled title="Nothing is running">
+      <Button disabled title="Not available yet. Pause a project on its own page.">
         <Icon name="pause" />
         Pause all
       </Button>

@@ -4,7 +4,7 @@ import { LoadingState } from "@/components/Feedback";
 import { AppFrame } from "@/frame/AppFrame";
 import { readLastWorkspace } from "@/lib/lastWorkspace";
 import { followTheme } from "@/lib/theme";
-import { useAppSettings, useHealth, useWorkspaces } from "@/queries/hooks";
+import { useAppSettings, useFollowWork, useHealth, useWorkspaces } from "@/queries/hooks";
 import { AppSettingsScreen } from "@/screens/AppSettingsScreen";
 import { DebugScreen } from "@/screens/DebugScreen";
 import { HomeScreen } from "@/screens/HomeScreen";
@@ -40,6 +40,7 @@ function SetupRoute() {
 
 /** Routes and theme. */
 export function App() {
+  useFollowWork();
   const settings = useAppSettings();
   const theme = settings.data?.theme;
   useEffect(() => {

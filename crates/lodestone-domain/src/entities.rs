@@ -55,6 +55,8 @@ pub struct Project {
     pub key_prefix: String,
     /// Lifecycle status.
     pub status: ProjectStatus,
+    /// Why it has this status, when there is something to say.
+    pub status_reason: Option<String>,
     /// Settings (models, budgets, permissions, retries).
     pub settings: ProjectSettings,
     /// When the user allowed the project's own commands to run. Nothing of it runs before that.

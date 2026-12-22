@@ -5,7 +5,6 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use lodestone_runner::{CancelReason, Canceller};
-use tokio::sync::watch;
 
 /// Runs in progress by id. Cheap to clone.
 #[derive(Debug, Clone, Default)]
@@ -23,14 +22,13 @@ struct Inner {
 struct ActiveRun {
     /// `None` while the run is starting.
     canceller: Option<Canceller>,
-    /// Asked to stop. Kept, because Claude Code can start a second time, and heard by what is no
-    /// run of it, such as a project's tests.
-    stop: watch::Sender<bool>,
+    /// Asked to stop. Kept, because Claude Code can start a second time.
+    stopped: bool,
 }
 
 impl ActiveRun {
     fn cancel(&mut self) {
-        self.stop.send_replace(true);
+        self.stopped = true;
         if let Some(canceller) = &self.canceller {
             canceller.cancel(CancelReason::User);
         }
@@ -102,18 +100,9 @@ impl RunTicket {
         let closing = inner.closing;
         let run = inner.runs.entry(self.id.clone()).or_default();
         run.canceller = Some(canceller);
-        if closing || *run.stop.borrow() {
+        if closing || run.stopped {
             run.cancel();
         }
-    }
-}
-
-impl RunTicket {
-    /// Becomes true when the run is asked to stop.
-    pub fn stop_signal(&self) -> watch::Receiver<bool> {
-        let mut inner = self.runs.lock();
-        let run = inner.runs.entry(self.id.clone()).or_default();
-        run.stop.subscribe()
     }
 }
 
@@ -165,10 +154,7 @@ mod tests {
         let runs = ActiveRuns::default();
         assert!(!runs.cancel("a"));
         let ticket = runs.reserve("a").unwrap();
-        let signal = ticket.stop_signal();
-        assert!(!*signal.borrow());
         assert!(runs.cancel("a"));
-        assert!(*signal.borrow());
         let handle = FakeRunner::new([FakeScript::from_text("{}")])
             .start(RunSpec::new("/", "x"))
             .unwrap();

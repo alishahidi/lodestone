@@ -43,7 +43,7 @@ async fn verified(
         work,
         &before,
         LIMIT,
-        &Stop::never(),
+        &Stop::default(),
         |_| {},
     )
     .await

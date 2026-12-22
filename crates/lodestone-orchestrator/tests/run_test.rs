@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use common::{ends_with, git, review, write, Setup, LIMIT};
+use common::{ends_with, git, review, works, write, Setup, LIMIT};
 use lodestone_domain::verify::{CheckKind, CheckStatus};
 use lodestone_domain::{RunExitStatus, RunKind, Task, TaskStatus};
 use lodestone_git::Git;
@@ -16,17 +16,10 @@ use lodestone_orchestrator::run::{TaskError, TaskEvent, TaskLoop, TaskStep};
 use lodestone_orchestrator::stop::Stop;
 use lodestone_planner::run::PlanningEvent;
 use lodestone_runner::fake::{FakeRunner, FakeScript};
-use lodestone_runner::CancelReason;
 use lodestone_store::NewTask;
 use serde_json::json;
 
 const BRANCH: &str = "lodestone/tasks";
-
-/// A session that changes files and ends with a summary.
-fn works(change: impl Fn(&Path) + Send + Sync + 'static) -> FakeScript {
-    let result = json!({"subtype": "success", "is_error": false, "result": "Added the rate."});
-    ends_with(result).on_start(move |spec| change(&spec.cwd))
-}
 
 fn names_the_rate() -> FakeScript {
     works(|p| write(p, "invoice.txt", "total, rate\n"))
@@ -51,7 +44,7 @@ async fn run_with(
 }
 
 async fn run(setup: &Setup, runner: &FakeRunner, task: &Task) -> Result<Task, TaskError> {
-    run_with(setup, runner, task, &Stop::never(), |_| {}).await
+    run_with(setup, runner, task, &Stop::default(), |_| {}).await
 }
 
 async fn now(setup: &Setup, task: &Task) -> Task {
@@ -73,7 +66,7 @@ async fn a_task_becomes_a_checked_commit_on_the_plans_branch() {
     let runner = FakeRunner::new([names_the_rate(), review(true, "invoice.txt names it.")]);
     let steps = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&steps);
-    let done = run_with(&setup, &runner, &task, &Stop::never(), move |event| {
+    let done = run_with(&setup, &runner, &task, &Stop::default(), move |event| {
         if let TaskEvent::Step(step, attempt) = event {
             seen.lock().unwrap().push((step, attempt));
         }
@@ -243,6 +236,21 @@ async fn a_session_that_cannot_work_is_not_the_tasks_fault() {
 }
 
 #[tokio::test]
+async fn a_review_that_cannot_be_read_leaves_the_work_to_a_person() {
+    let setup = trusted().await;
+    let task = setup.task().await;
+    let nonsense = || ends_with(json!({"subtype": "success", "is_error": false, "result": "Hm."}));
+    let runner = FakeRunner::new([names_the_rate(), nonsense(), nonsense()]);
+    let ended = run(&setup, &runner, &task).await.unwrap();
+    assert_eq!(ended.status, TaskStatus::NeedsHuman);
+    let reason = ended.status_reason.unwrap();
+    assert!(reason.contains("The review gave no answer"), "{reason}");
+    let folder = setup.dir.path().join("worktrees").join(&setup.project.id);
+    let text = std::fs::read_to_string(folder.join(&task.key).join("invoice.txt")).unwrap();
+    assert_eq!(text, "total, rate\n", "the work is still there");
+}
+
+#[tokio::test]
 async fn nothing_runs_without_trust() {
     let setup = Setup::new().await;
     let task = setup.task().await;
@@ -403,9 +411,10 @@ async fn a_task_can_be_stopped_in_each_part() {
     // While Claude Code works.
     let slow = names_the_rate().with_delay(Duration::from_secs(60));
     let runner = FakeRunner::new([slow]);
-    let error = run_with(&setup, &runner, &task, &Stop::never(), |event| {
-        if let TaskEvent::Run(PlanningEvent::Started { canceller }) = event {
-            canceller.cancel(CancelReason::User);
+    let stop = Stop::default();
+    let error = run_with(&setup, &runner, &task, &stop, |event| {
+        if let TaskEvent::Run(PlanningEvent::Started { .. }) = event {
+            stop.ask();
         }
     })
     .await
@@ -424,15 +433,15 @@ async fn a_task_can_be_stopped_in_each_part() {
         .await
         .unwrap();
     for wanted in [TaskStep::Preparing, TaskStep::Checking] {
-        let (signal, stop) = tokio::sync::watch::channel(false);
+        let stop = Stop::default();
         let runner = FakeRunner::new([names_the_rate()]);
         let started = std::time::Instant::now();
-        let error = run_with(&setup, &runner, &task, &Stop::new(stop), move |event| {
+        let error = run_with(&setup, &runner, &task, &stop, |event| {
             if matches!(event, TaskEvent::Step(step, _) if step == wanted) {
-                let signal = signal.clone();
+                let stop = stop.clone();
                 tokio::spawn(async move {
                     tokio::time::sleep(Duration::from_millis(300)).await;
-                    signal.send_replace(true);
+                    stop.ask();
                 });
             }
         })

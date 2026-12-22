@@ -61,6 +61,15 @@ pub struct TaskProgressEvent {
     pub activity: Option<Activity>,
 }
 
+/// The status of a project or of one of its tasks may be another one. What it is now is in the
+/// database.
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type, Event)]
+#[tauri_specta(event_name = "work:changed")]
+pub struct WorkChangedEvent {
+    /// The project.
+    pub project_id: String,
+}
+
 /// Forwards runner events to the UI in batches, at most one batch of output
 /// and one usage update per [`OUTPUT_FLUSH_INTERVAL`].
 pub fn spawn_output_forwarder(

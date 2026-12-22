@@ -1,0 +1,410 @@
+//! The scheduler: works on a project's tasks until none is left, one to three at once.
+//!
+//! What the user wants is the project's status in the database: `running` or `paused`. It is read
+//! again before each task starts, and changes only while [`Scheduler`] holds its lock. So a click
+//! on "Resume" can never fall between the last look and the end of the work.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use lodestone_domain::{readiness, Id, Project, ProjectStatus, Task, TaskStatus};
+use lodestone_git::Vcs;
+use lodestone_planner::run::PlanningEvent;
+use lodestone_runner::{Activity, AgentRunner};
+use lodestone_store::{Store, StoreError};
+use tokio::sync::{Mutex, Notify};
+use tokio::task::JoinSet;
+
+use crate::run::{TaskError, TaskEvent, TaskLoop, TaskStep};
+use crate::stop::Stop;
+
+/// How often a wait looks whether the work has ended.
+const LOOK_AGAIN: Duration = Duration::from_millis(20);
+
+/// How the work on a task goes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskProgress {
+    /// The attempt, counted from 1.
+    pub attempt: i64,
+    /// The part of the work.
+    pub step: TaskStep,
+    /// What Claude Code is doing, when it runs.
+    pub activity: Option<Activity>,
+}
+
+/// What happens while a project is worked on.
+#[derive(Debug, Clone)]
+pub enum WorkEvent {
+    /// The status of the project or of a task may be another one.
+    Changed,
+    /// A task is in another part of its work, or does something else.
+    Progress {
+        /// The task.
+        task_id: Id,
+        /// How it goes.
+        progress: TaskProgress,
+    },
+}
+
+/// Works on projects, each by itself. Clones share the work.
+#[derive(Debug, Clone)]
+pub struct Scheduler {
+    store: Store,
+    desk: Arc<Mutex<Desk>>,
+}
+
+#[derive(Debug, Default)]
+struct Desk {
+    /// The projects that are worked on.
+    projects: HashMap<Id, Session>,
+    /// The app is closing: nothing starts any more.
+    closing: bool,
+}
+
+/// The work on one project.
+#[derive(Debug, Default)]
+struct Session {
+    /// Makes it look at the database again.
+    wake: Arc<Notify>,
+    /// The tasks that are worked on, and the way to stop each.
+    tasks: HashMap<Id, Stop>,
+}
+
+impl Session {
+    fn stop(&self) {
+        self.tasks.values().for_each(Stop::ask);
+        self.wake.notify_one();
+    }
+}
+
+/// The tasks to start now.
+type Next = Vec<(Id, Stop)>;
+
+impl Scheduler {
+    /// One that works on nothing yet.
+    pub fn new(store: Store) -> Self {
+        Self {
+            store,
+            desk: Arc::default(),
+        }
+    }
+
+    /// Starts the work on a project, or goes on with it, and returns at once. `on_event` hears how
+    /// it goes. When the project is still worked on, that work goes on as it was started.
+    pub async fn start<R: AgentRunner, V: Vcs + 'static>(
+        &self,
+        tasks: TaskLoop<R, V>,
+        project_id: &str,
+        on_event: impl Fn(WorkEvent) + Send + Sync + 'static,
+    ) -> Result<Project, TaskError> {
+        let mut desk = self.desk.lock().await;
+        if desk.closing {
+            return Err(TaskError::NotReady("Lodestone is closing.".into()));
+        }
+        if self
+            .store
+            .get_project(project_id)
+            .await?
+            .trusted_at
+            .is_none()
+        {
+            return Err(TaskError::NotTrusted);
+        }
+        let all = self.store.list_tasks(project_id).await?;
+        if all.iter().all(|t| t.status.is_terminal()) {
+            let why = "This project has no task left to do.";
+            return Err(TaskError::NotReady(why.into()));
+        }
+        let project = self.set(project_id, ProjectStatus::Running, None).await?;
+        if let Some(session) = desk.projects.get(project_id) {
+            session.wake.notify_one();
+            return Ok(project);
+        }
+        let session = Session::default();
+        let wake = Arc::clone(&session.wake);
+        desk.projects.insert(project.id.clone(), session);
+        let work = Work {
+            scheduler: self.clone(),
+            project_id: project.id.clone(),
+            tasks: Arc::new(tasks),
+            on_event: Arc::new(on_event),
+        };
+        tokio::spawn(work.run(wake));
+        Ok(project)
+    }
+
+    /// Starts no other task of the project. Those that run finish.
+    pub async fn pause(&self, project_id: &str) -> Result<Project, StoreError> {
+        let desk = self.desk.lock().await;
+        let project = self.pause_now(project_id, None).await?;
+        if let Some(session) = desk.projects.get(project_id) {
+            session.wake.notify_one();
+        }
+        Ok(project)
+    }
+
+    /// Like [`Scheduler::pause`], and stops the tasks that run. They are ready again, and their
+    /// work so far is kept in git.
+    pub async fn stop(&self, project_id: &str) -> Result<Project, StoreError> {
+        let desk = self.desk.lock().await;
+        let paused = self.pause_now(project_id, None).await;
+        if let Some(session) = desk.projects.get(project_id) {
+            session.stop();
+        }
+        paused
+    }
+
+    /// Makes a task ready again that needed a person, with all its attempts.
+    pub async fn retry(&self, task_id: &str) -> Result<Task, TaskError> {
+        let _desk = self.desk.lock().await;
+        let task = self.store.get_task(task_id).await?;
+        use TaskStatus::*;
+        if !matches!(task.status, NeedsHuman | Failed | Blocked) {
+            let why = format!("{} cannot be tried again: it is {}.", task.key, task.status);
+            return Err(TaskError::NotReady(why));
+        }
+        self.store.reset_task_attempts(task_id).await?;
+        Ok(self.store.set_task_status(task_id, Ready, None).await?)
+    }
+
+    /// Waits until nothing works on the project, at most `limit`. False when something still does.
+    pub async fn wait(&self, project_id: &str, limit: Duration) -> bool {
+        self.wait_until(limit, |desk| !desk.projects.contains_key(project_id))
+            .await
+    }
+
+    /// Stops the work on every project, starts nothing any more, and waits at most `limit`. False
+    /// when something still went on then.
+    pub async fn shut_down(&self, limit: Duration) -> bool {
+        let mut desk = self.desk.lock().await;
+        desk.closing = true;
+        desk.projects.values().for_each(Session::stop);
+        drop(desk);
+        self.wait_until(limit, |desk| desk.projects.is_empty())
+            .await
+    }
+
+    async fn wait_until(&self, limit: Duration, is_so: impl Fn(&Desk) -> bool) -> bool {
+        let wait = async {
+            while !is_so(&*self.desk.lock().await) {
+                tokio::time::sleep(LOOK_AGAIN).await;
+            }
+        };
+        tokio::time::timeout(limit, wait).await.is_ok()
+    }
+
+    async fn set(
+        &self,
+        project_id: &str,
+        to: ProjectStatus,
+        reason: Option<&str>,
+    ) -> Result<Project, StoreError> {
+        self.store.set_project_status(project_id, to, reason).await
+    }
+
+    /// Pauses a project that runs, and leaves any other as it is: the first reason counts.
+    async fn pause_now(
+        &self,
+        project_id: &str,
+        reason: Option<&str>,
+    ) -> Result<Project, StoreError> {
+        let project = self.store.get_project(project_id).await?;
+        if project.status != ProjectStatus::Running {
+            return Ok(project);
+        }
+        self.set(project_id, ProjectStatus::Paused, reason).await
+    }
+
+    /// Looks what to do now. `None` when the work on the project has ended.
+    async fn look(&self, project_id: &str) -> Result<Option<Next>, StoreError> {
+        let mut desk = self.desk.lock().await;
+        if desk.closing {
+            self.pause_now(project_id, None).await?;
+        }
+        let project = self.store.get_project(project_id).await?;
+        let tasks = self.store.list_tasks(project_id).await?;
+        let milestones = self.store.list_milestones(project_id).await?;
+        for (id, to) in readiness::readiness_updates(&tasks, &milestones) {
+            self.store.set_task_status(&id, to, None).await?;
+        }
+        for milestone in &milestones {
+            let now = readiness::milestone_status(&milestone.id, &tasks);
+            if now != milestone.status {
+                self.store.set_milestone_status(&milestone.id, now).await?;
+            }
+        }
+        let Some(session) = desk.projects.get_mut(project_id) else {
+            return Ok(None);
+        };
+        let mut next = Next::new();
+        if project.status == ProjectStatus::Running {
+            let running: Vec<Id> = session.tasks.keys().cloned().collect();
+            let places = usize::from(project.settings.effective_concurrency());
+            for task in readiness::next_tasks(&tasks, &milestones, &running, places) {
+                next.push((task.id.clone(), Stop::default()));
+            }
+            session.tasks.extend(next.iter().cloned());
+        }
+        if !session.tasks.is_empty() {
+            return Ok(Some(next));
+        }
+        if readiness::all_finished(&tasks) {
+            self.set(project_id, ProjectStatus::Completed, None).await?;
+        } else {
+            self.pause_now(project_id, Some(&what_is_left(&tasks)))
+                .await?;
+        }
+        desk.projects.remove(project_id);
+        Ok(None)
+    }
+
+    /// Takes note that the work on a task has ended, and why, when it was not the task's fault.
+    async fn note_end(
+        &self,
+        project_id: &str,
+        task_id: &str,
+        trouble: Option<TaskError>,
+    ) -> Result<(), StoreError> {
+        let mut desk = self.desk.lock().await;
+        let session = desk.projects.get_mut(project_id);
+        let stop = session.and_then(|s| s.tasks.remove(task_id));
+        let Some(trouble) = trouble.filter(|_| !stop.is_some_and(|s| s.is_asked())) else {
+            return Ok(());
+        };
+        let reason = trouble.to_string();
+        if let TaskError::NotReady(_) = trouble {
+            // Only this task cannot start. The others can.
+            let to = TaskStatus::Blocked;
+            self.store
+                .set_task_status(task_id, to, Some(&reason))
+                .await?;
+            return Ok(());
+        }
+        // The next task would meet the same: no sign-in, no connection, no working git.
+        self.pause_now(project_id, Some(&reason)).await?;
+        Ok(())
+    }
+}
+
+/// Why the work ends although tasks are left.
+fn what_is_left(tasks: &[Task]) -> String {
+    use TaskStatus::*;
+    let needs_you = tasks
+        .iter()
+        .filter(|t| matches!(t.status, NeedsHuman | Failed | Blocked));
+    let keys: Vec<&str> = needs_you.map(|t| t.key.as_str()).collect();
+    match keys.split_last() {
+        None => "The tasks that are left wait for each other.".to_owned(),
+        Some((one, [])) => format!("{one} needs you."),
+        Some((last, others)) => format!("{} and {last} need you.", others.join(", ")),
+    }
+}
+
+/// The work on one project, from its start until nothing is left to do.
+struct Work<R, V> {
+    scheduler: Scheduler,
+    project_id: Id,
+    tasks: Arc<TaskLoop<R, V>>,
+    on_event: Arc<dyn Fn(WorkEvent) + Send + Sync>,
+}
+
+impl<R: AgentRunner, V: Vcs + 'static> Work<R, V> {
+    async fn run(self, wake: Arc<Notify>) {
+        let mut running = JoinSet::new();
+        if let Err(e) = self.go_on(&wake, &mut running).await {
+            // The database failed, or the project was deleted.
+            tracing::error!(project_id = self.project_id, error = %e, "the work on a project ended");
+            let mut desk = self.scheduler.desk.lock().await;
+            if let Some(session) = desk.projects.get(&self.project_id) {
+                session.stop();
+            }
+            drop(desk);
+            while running.join_next().await.is_some() {}
+            desk = self.scheduler.desk.lock().await;
+            desk.projects.remove(&self.project_id);
+        }
+        (self.on_event)(WorkEvent::Changed);
+    }
+
+    async fn go_on(
+        &self,
+        wake: &Notify,
+        running: &mut JoinSet<Result<Task, TaskError>>,
+    ) -> Result<(), StoreError> {
+        let mut ids: HashMap<tokio::task::Id, Id> = HashMap::new();
+        while let Some(next) = self.scheduler.look(&self.project_id).await? {
+            for (id, stop) in next {
+                let handle = running.spawn(self.task(id.clone(), stop));
+                ids.insert(handle.id(), id);
+            }
+            (self.on_event)(WorkEvent::Changed);
+            let (key, ended) = tokio::select! {
+                Some(ended) = running.join_next_with_id() => match ended {
+                    Ok((key, result)) => (key, Ok(result)),
+                    Err(e) => (e.id(), Err(e)),
+                },
+                () = wake.notified() => continue,
+            };
+            let id = ids.remove(&key).unwrap_or_default();
+            let trouble = match ended {
+                Ok(result) => result.err(),
+                Err(e) => Some(self.broken_down(&id, &e.to_string()).await?),
+            };
+            self.scheduler
+                .note_end(&self.project_id, &id, trouble)
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// A fault in Lodestone itself. The task must not stay as if somebody worked on it.
+    async fn broken_down(&self, task_id: &str, what: &str) -> Result<TaskError, StoreError> {
+        tracing::error!(task_id, what, "the work on a task broke down");
+        let store = &self.scheduler.store;
+        let trouble = TaskError::Broken;
+        if store.get_task(task_id).await?.status.is_active() {
+            let (to, reason) = (TaskStatus::Ready, trouble.to_string());
+            store.set_task_status(task_id, to, Some(&reason)).await?;
+        }
+        Ok(trouble)
+    }
+
+    /// Works on one task and passes on how it goes.
+    fn task(
+        &self,
+        task_id: Id,
+        stop: Stop,
+    ) -> impl std::future::Future<Output = Result<Task, TaskError>> + Send + 'static {
+        let (tasks, tell) = (Arc::clone(&self.tasks), Arc::clone(&self.on_event));
+        async move {
+            let mut progress = TaskProgress {
+                attempt: 1,
+                step: TaskStep::Preparing,
+                activity: None,
+            };
+            let on_event = |event| {
+                match event {
+                    TaskEvent::Step(step, attempt) => {
+                        progress = TaskProgress {
+                            attempt,
+                            step,
+                            activity: None,
+                        };
+                    }
+                    TaskEvent::Run(PlanningEvent::Started { .. }) => {
+                        progress.activity = Some(Activity::Thinking);
+                    }
+                    TaskEvent::Run(PlanningEvent::Doing(activity)) => {
+                        progress.activity = Some(activity);
+                    }
+                }
+                tell(WorkEvent::Progress {
+                    task_id: task_id.clone(),
+                    progress: progress.clone(),
+                });
+            };
+            tasks.run(&task_id, &stop, on_event).await
+        }
+    }
+}

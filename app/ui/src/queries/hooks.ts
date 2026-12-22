@@ -1,10 +1,11 @@
-import { useMutation, useMutationState, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useMutationState, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { homeDir } from "@tauri-apps/api/path";
+import { useEffect } from "react";
 import { toast } from "sonner";
-import { commands, type CreateProjectInput, type DocumentKind, type JobSize, type PlanDraft, type Project, type ProjectSummary, type Theme } from "@/bindings";
+import { commands, type CreateProjectInput, type DocumentKind, type JobSize, type PlanDraft, type Project, type ProjectSettings, type ProjectSummary, type Theme } from "@/bindings";
 import { isAppError } from "@/lib/errors";
 import { editKey, listenForProgress, usePlanning } from "@/stores/planning";
-import { listenForTasks, useTaskRuns } from "@/stores/tasks";
+import { followWork } from "@/stores/tasks";
 import { qk } from "./keys";
 
 /** Requirements check (claude, sign-in, git). */
@@ -258,6 +259,28 @@ export function useWriteRoadmap(projectId: string) {
   );
 }
 
+/** Does a small request at once: its one task is drafted, approved and started. */
+export function useRunNow(projectId: string) {
+  const qc = useQueryClient();
+  return usePlanningStep(
+    projectId,
+    "roadmap",
+    async () => {
+      try {
+        return await commands.planRunNow(projectId);
+      } finally {
+        // It may be approved although it could not start.
+        qc.invalidateQueries({ queryKey: qk.plan(projectId) });
+        // Those of the last plan must not show as the tasks of this one.
+        qc.removeQueries({ queryKey: qk.planApproved(projectId) });
+        qc.invalidateQueries({ queryKey: qk.planDocuments(projectId) });
+        qc.invalidateQueries({ queryKey: qk.project(projectId) });
+      }
+    },
+    () => usePlanning.getState().showView(projectId, "approved"),
+  );
+}
+
 /** Lets Claude Code write the documents. They show as soon as they are there, while the roadmap is written. */
 export function useWritePlan(projectId: string) {
   const qc = useQueryClient();
@@ -287,18 +310,23 @@ export function usePlanDocuments(projectId: string) {
   });
 }
 
-/** Approves the plan with the roadmap the user saw. When the file has another one, that is loaded instead. */
+/**
+ * Approves the plan with the roadmap the user saw, and starts it when asked to. When the file has another one, that is
+ * loaded instead.
+ */
 export function useApprovePlan(projectId: string) {
   const qc = useQueryClient();
+  const startWork = useStartProject(projectId);
   return useMutation({
-    mutationFn: (roadmapVersion: number) => commands.planApprove(projectId, roadmapVersion),
-    onSuccess: (draft) => {
+    mutationFn: (v: { version: number; start: boolean }) => commands.planApprove(projectId, v.version),
+    onSuccess: (draft, { start }) => {
       qc.setQueryData(qk.plan(projectId), draft);
       // Those of the last plan must not show as the tasks of this one.
       qc.removeQueries({ queryKey: qk.planApproved(projectId) });
       usePlanning.getState().showView(projectId, "approved");
       qc.invalidateQueries({ queryKey: qk.activity(projectId) });
       qc.invalidateQueries({ queryKey: qk.allProjects });
+      if (start) startWork.mutate(undefined);
     },
     onError: () => qc.invalidateQueries({ queryKey: qk.planDocuments(projectId) }),
   });
@@ -411,43 +439,69 @@ export function useTrustProject(projectId: string) {
   });
 }
 
-/** Works on a task. It goes on when the user leaves the screen: see {@link useTaskRunState}. */
-export function useRunTask(projectId: string) {
+/** Reads again what the work on a project changes. */
+function refreshWork(qc: QueryClient, projectId: string) {
+  qc.invalidateQueries({ queryKey: qk.project(projectId) });
+  qc.invalidateQueries({ queryKey: qk.planApproved(projectId) });
+  qc.invalidateQueries({ queryKey: qk.activity(projectId) });
+  qc.invalidateQueries({ queryKey: qk.allProjects });
+}
+
+/** Keeps every screen up to date while projects are worked on. Used once, by the whole app. */
+export function useFollowWork() {
   const qc = useQueryClient();
-  const refresh = (id: string) => {
-    qc.invalidateQueries({ queryKey: qk.planApproved(id) });
-    qc.invalidateQueries({ queryKey: qk.activity(id) });
-  };
+  useEffect(() => followWork((projectId) => refreshWork(qc, projectId)), [qc]);
+}
+
+/** Changes whether a project is worked on. The last change is known on every screen: see {@link useWorkError}. */
+function useWork<V>(projectId: string, change: (input: V) => Promise<Project>) {
+  const qc = useQueryClient();
   return useMutation({
-    mutationKey: qk.taskRuns(projectId),
-    gcTime: Infinity,
-    mutationFn: async (taskId: string) => {
-      await listenForTasks(refresh);
-      return commands.taskRun(taskId);
-    },
-    onMutate: (taskId) => useTaskRuns.getState().start(taskId),
-    onSettled: () => {
-      refresh(projectId);
-      qc.invalidateQueries({ queryKey: qk.allProjects });
-    },
+    mutationKey: qk.work(projectId),
+    mutationFn: change,
+    onSuccess: (project) => qc.setQueryData(qk.project(projectId), project),
+    onSettled: () => refreshWork(qc, projectId),
   });
 }
 
-/** The project's latest work on a task, whichever screen started it. */
-export function useTaskRunState(projectId: string) {
+/** Works on the project's tasks until none is left, or goes on with it. */
+export function useStartProject(projectId: string) {
+  return useWork(projectId, () => commands.projectStart(projectId));
+}
+
+/** Starts no other task. Those that run finish. */
+export function usePauseProject(projectId: string) {
+  return useWork(projectId, () => commands.projectPause(projectId));
+}
+
+/** Stops the tasks that run. They can be done again later. */
+export function useStopProject(projectId: string) {
+  return useWork(projectId, () => commands.projectStop(projectId));
+}
+
+/** Tries a task again that needed a person, and goes on with its project. */
+export function useRetryTask(projectId: string) {
+  return useWork(projectId, async (taskId: string) => {
+    await commands.taskRetry(taskId);
+    return commands.projectStart(projectId);
+  });
+}
+
+/** Why the last start, pause or stop of a project did not work, whichever screen asked for it. */
+export function useWorkError(projectId: string): unknown {
   return useMutationState({
-    filters: { mutationKey: qk.taskRuns(projectId) },
-    select: (m) => ({
-      taskId: m.state.variables as string,
-      status: m.state.status,
-      error: m.state.error as unknown,
-    }),
+    filters: { mutationKey: qk.work(projectId) },
+    select: (m) => (m.state.status === "error" ? (m.state.error as unknown) : null),
   }).at(-1);
 }
 
-/** Stops the task a project is working on. */
-export function useStopTask(projectId: string) {
-  return useMutation({ mutationFn: () => commands.taskStop(projectId) });
+/** Changes a project's settings. */
+export function useProjectSettings(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (settings: ProjectSettings) => commands.projectUpdateSettings(projectId, settings),
+    onSuccess: (project) => qc.setQueryData(qk.project(projectId), project),
+  });
 }
 
 /** Stops a project's planning run. */

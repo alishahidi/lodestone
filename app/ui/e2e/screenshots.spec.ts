@@ -168,7 +168,8 @@ for (const { suffix, theme, width, height } of looks) {
     await shot(page, "PlanDocs-history");
 
     await page.getByRole("button", { name: "Write the roadmap again" }).click();
-    await page.getByRole("button", { name: "Approve the plan" }).click();
+    await page.getByRole("button", { name: "Pause project" }).click();
+    await page.getByRole("button", { name: "Approve only" }).click();
     await expect(page.getByText("BIL-49")).toBeVisible();
     await shot(page, "Plan-approved");
     await page.getByRole("button", { name: "Read the documents" }).click();
@@ -187,28 +188,55 @@ for (const { suffix, theme, width, height } of looks) {
     await page.getByRole("button", { name: "Draft the tasks" }).click();
     await expect(page.getByRole("button", { name: "Cancel" })).toBeVisible();
     await shot(page, "Plan-drafting");
-    await expect(page.getByRole("button", { name: "Approve the plan" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Approve and start" })).toBeVisible();
     await shot(page, "PlanTasks");
   });
 
-  for (const [mock, name, text] of [
-    ["", "done", "Commit 4f1c2ab"],
-    ["working", "working", /changing Invoice.java/],
-    ["human", "needs-human", /ended with code 1/],
-  ] as const) {
-    test(`a task, ${name}${suffix}`, async ({ page }) => {
-      await sized(page, mock);
-      await page.getByRole("radio", { name: /Medium/ }).click();
-      await page.getByRole("button", { name: "Draft the tasks" }).click();
-      await page.getByRole("button", { name: "Approve the plan" }).click();
-      await page.getByRole("button", { name: "Run BIL-49" }).click();
-      await expect(page.getByText("gradlew").first()).toBeVisible();
-      if (!mock) await shot(page, "Task-trust");
-      await page.getByRole("button", { name: "Trust and run" }).click();
-      await expect(page.getByText(text)).toBeVisible();
-      await shot(page, `Task-${name}`);
-    });
-  }
+  /** A medium plan that was just approved and started. */
+  const started = async (page: Page, mock = "") => {
+    await sized(page, mock);
+    await page.getByRole("radio", { name: /Medium/ }).click();
+    await page.getByRole("button", { name: "Draft the tasks" }).click();
+    await page.getByRole("button", { name: "Approve and start" }).click();
+    await expect(page.getByText("gradlew").first()).toBeVisible();
+    if (!mock) await shot(page, "Plan-trust");
+    await page.getByRole("button", { name: "Trust and run" }).click();
+    await expect(page.getByRole("heading", { name: "Work has started" })).toBeVisible();
+  };
+
+  test(`work goes on${suffix}`, async ({ page }) => {
+    await started(page, "working");
+    await expect(page.getByText(/changing Invoice.java/)).toBeVisible();
+    await shot(page, "Plan-running");
+    await page.getByRole("button", { name: "Pause project" }).click();
+    await expect(page.getByText(/finishes first/)).toBeVisible();
+    await shot(page, "Plan-pausing");
+    await page.getByRole("button", { name: "Stop now" }).click();
+    await expect(page.getByText("No task runs.")).toBeVisible();
+    await shot(page, "Plan-paused");
+  });
+
+  test(`work needs a person${suffix}`, async ({ page }) => {
+    await started(page, "human");
+    await expect(page.getByText("BIL-49 needs you.")).toBeVisible({ timeout: 15_000 });
+    await shot(page, "Plan-needs-human");
+  });
+
+  test(`work is done${suffix}`, async ({ page }) => {
+    test.slow();
+    await started(page);
+    await expect(page.getByText("Commit 4f1c2ab").first()).toBeVisible({ timeout: 15_000 });
+    await shot(page, "Plan-first-commit");
+    await expect(page.getByRole("heading", { name: "All tasks are done" })).toBeVisible({ timeout: 30_000 });
+    await shot(page, "Plan-done");
+  });
+
+  test(`a small request${suffix}`, async ({ page }) => {
+    await sized(page);
+    await page.getByRole("radio", { name: /Small/ }).click();
+    await expect(page.getByRole("button", { name: "Run it now" })).toBeVisible();
+    await shot(page, "Plan-one-task");
+  });
 
   test(`app screens${suffix}`, async ({ page }) => {
     await open(page, "/settings");

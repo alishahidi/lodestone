@@ -104,6 +104,7 @@ impl From<TaskError> for AppError {
                 AppError::new("checks", "This project cannot be checked on this computer.")
                     .with_details(why.clone())
             }
+            TaskError::Broken => AppError::new("internal", e.to_string()),
             TaskError::Git(e) => AppError::new("git", e.to_string()),
             TaskError::Run(e) => e.into(),
             TaskError::Template(e) => AppError::new("invalid", e.to_string()),

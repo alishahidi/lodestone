@@ -40,7 +40,7 @@ export const commands = {
 	projectUpdate: (id: string, name: string, stackHint: string, keyPrefix: string, options?: InvokeOptions) => __TAURI_INVOKE<Project>("project_update", { id, name, stackHint, keyPrefix }, options),
 	/** Replaces a project's settings. */
 	projectUpdateSettings: (id: string, settings: ProjectSettings, options?: InvokeOptions) => __TAURI_INVOKE<Project>("project_update_settings", { id, settings }, options),
-	/** Deletes a project's records and stops its planning. Its folder on disk is untouched. */
+	/** Deletes a project's records and ends the work on it. Its folder on disk is untouched. */
 	projectDelete: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("project_delete", { id }, options),
 	/** Latest activity of a project (newest first), or across all projects. */
 	activityList: (projectId: string | null, limit: number, options?: InvokeOptions) => __TAURI_INVOKE<Event[]>("activity_list", { projectId, limit }, options),
@@ -76,14 +76,26 @@ export const commands = {
 	planApprove: (projectId: string, roadmapVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<PlanDraft>("plan_approve", { projectId, roadmapVersion }, options),
 	/** The milestones and tasks of the approved plan. Empty when it is not approved. */
 	planApproved: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<ApprovedMilestone[]>("plan_approved", { projectId }, options),
+	/** Drafts the one task of a small request, and does it at once, without asking for approval. */
+	planRunNow: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<PlanDraft>("plan_run_now", { projectId }, options),
 	/** Looks up what a project would run. Runs nothing. */
 	projectTrustInfo: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<TrustInfo>("project_trust_info", { projectId }, options),
 	/** Keeps that the user trusts the project, so that its commands may run. */
 	projectTrust: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<Project>("project_trust", { projectId }, options),
-	/** Works on a task until it is done or needs a person. How it goes is sent as `task:progress`. */
-	taskRun: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<Task>("task_run", { taskId }, options),
-	/** Stops the task a project is working on. It is ready again, and its work so far is kept in git. */
-	taskStop: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("task_stop", { projectId }, options),
+	/**
+	 * Works on the project's tasks until none is left, or goes on with it. How it goes is sent as
+	 * `task:progress` and `work:changed`.
+	 */
+	projectStart: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<Project>("project_start", { projectId }, options),
+	/** Starts no other task of the project. Those that run finish. */
+	projectPause: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<Project>("project_pause", { projectId }, options),
+	/**
+	 * Pauses the project and stops the tasks that run. They are ready again, and their work so far is
+	 * kept in git.
+	 */
+	projectStop: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<Project>("project_stop", { projectId }, options),
+	/** Makes a task ready again that needed a person. Its project has to run for it to start. */
+	taskRetry: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<Task>("task_retry", { taskId }, options),
 	/** Reads the app settings. */
 	settingsGetApp: (options?: InvokeOptions) => __TAURI_INVOKE<AppSettings>("settings_get_app", undefined, options),
 	/** Saves the UI theme. */
@@ -96,6 +108,7 @@ export const events = {
 	runOutput: makeEvent<RunOutputEvent, RunOutputEvent>("run:output"),
 	runUsage: makeEvent<RunUsageEvent, RunUsageEvent>("run:usage"),
 	taskProgress: makeEvent<TaskProgressEvent, TaskProgressEvent>("task:progress"),
+	workChanged: makeEvent<WorkChangedEvent, WorkChangedEvent>("work:changed"),
 };
 
 /** Built-in Tauri events */
@@ -471,6 +484,8 @@ export type Project = {
 	key_prefix: string,
 	/**  Lifecycle status. */
 	status: ProjectStatus,
+	/**  Why it has this status, when there is something to say. */
+	status_reason?: string | null,
 	/**  Settings (models, budgets, permissions, retries). */
 	settings: ProjectSettings,
 	/**  When the user allowed the project's own commands to run. Nothing of it runs before that. */
@@ -934,6 +949,15 @@ export type VerifyCommands = {
 	test?: string | null,
 	/**  Lint command, e.g. `cargo clippy -- -D warnings`. */
 	lint?: string | null,
+};
+
+/**
+ *  The status of a project or of one of its tasks may be another one. What it is now is in the
+ *  database.
+ */
+export type WorkChangedEvent = {
+	/**  The project. */
+	project_id: string,
 };
 
 /**  A group of projects with shared defaults and budget. */

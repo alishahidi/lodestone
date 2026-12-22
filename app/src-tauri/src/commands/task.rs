@@ -1,33 +1,35 @@
 //! Commands for working on tasks, and for the trust in a project that this needs.
 
 use std::path::Path;
+use std::time::Duration;
 
 use lodestone_domain::{Project, Task};
 use lodestone_git::Git;
 use lodestone_orchestrator::detect;
-use lodestone_orchestrator::run::{TaskEvent, TaskLoop, TaskStep};
-use lodestone_orchestrator::stop::Stop;
-use lodestone_planner::run::{Planner, PlanningEvent};
+use lodestone_orchestrator::run::TaskLoop;
+use lodestone_orchestrator::schedule::WorkEvent;
+use lodestone_planner::run::Planner;
 use lodestone_planner::templates::Template;
-use lodestone_runner::{Activity, ClaudeRunner};
+use lodestone_runner::{ClaudeRunner, CANCEL_GRACE};
 use serde::Serialize;
 use tauri::{AppHandle, State};
 use tauri_specta::Event;
 
 use crate::error::{AppError, AppResult};
-use crate::events::TaskProgressEvent;
+use crate::events::{TaskProgressEvent, WorkChangedEvent};
 use crate::state::AppState;
 
-/// The id of a project's work in [`crate::active_runs::ActiveRuns`]: one task at a time.
-fn work_id(project_id: &str) -> String {
-    format!("tasks-{project_id}")
-}
+/// A little longer than a task needs to be stopped the hard way.
+const STOP_LIMIT: Duration = CANCEL_GRACE.saturating_add(Duration::from_secs(3));
 
-/// Stops the task a project is working on, if there is one.
-pub(super) fn stop_tasks(state: &AppState, project_id: &str) {
-    if state.runs.cancel(&work_id(project_id)) {
-        tracing::info!(project_id, "task stopped");
+/// Ends the work on a project that is about to be deleted.
+pub(super) async fn end_work(state: &AppState, project_id: &str) -> AppResult<()> {
+    state.work.stop(project_id).await?;
+    if !state.work.wait(project_id, STOP_LIMIT).await {
+        let why = "The work on this project does not stop. Try again in a moment.";
+        return Err(AppError::new("busy", why));
     }
+    Ok(())
 }
 
 /// What a project would run on this computer, for the question whether the user trusts it.
@@ -68,93 +70,73 @@ pub async fn project_trust(state: State<'_, AppState>, project_id: String) -> Ap
     Ok(state.store.trust_project(&project_id).await?)
 }
 
-/// How the work on a task goes.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TaskProgress {
-    /// The attempt, counted from 1.
-    pub attempt: i64,
-    /// The part of the work.
-    pub step: TaskStep,
-    /// What Claude Code is doing, when it runs.
-    pub activity: Option<Activity>,
-}
-
-/// Works on a task until it is done or needs a person. How it goes is sent as `task:progress`.
+/// Works on the project's tasks until none is left, or goes on with it. How it goes is sent as
+/// `task:progress` and `work:changed`.
 #[tauri::command]
-pub async fn task_run(
+pub async fn project_start(
     app: AppHandle,
     state: State<'_, AppState>,
-    task_id: String,
-) -> AppResult<Task> {
-    let project_id = state.store.get_task(&task_id).await?.project_id;
-    let id = task_id.clone();
-    let on_progress = move |progress: TaskProgress| {
-        let event = TaskProgressEvent {
-            project_id: project_id.clone(),
-            task_id: id.clone(),
-            attempt: progress.attempt,
-            step: progress.step,
-            activity: progress.activity,
-        };
-        if let Err(e) = event.emit(&app) {
-            tracing::warn!(error = %e, "failed to emit task:progress");
-        }
-    };
-    run_task(&state, &task_id, on_progress).await
+    project_id: String,
+) -> AppResult<Project> {
+    let tell = announce(app, project_id.clone());
+    start_work(&state, &project_id, tell).await
 }
 
-/// [`task_run`] without the window. `on_progress` hears how it goes.
-pub async fn run_task(
+/// Tells the window how the work on a project goes.
+pub(super) fn announce(
+    app: AppHandle,
+    project_id: String,
+) -> impl Fn(WorkEvent) + Send + Sync + 'static {
+    move |event| {
+        let project_id = project_id.clone();
+        let sent = match event {
+            WorkEvent::Changed => WorkChangedEvent { project_id }.emit(&app),
+            WorkEvent::Progress { task_id, progress } => TaskProgressEvent {
+                project_id,
+                task_id,
+                attempt: progress.attempt,
+                step: progress.step,
+                activity: progress.activity,
+            }
+            .emit(&app),
+        };
+        if let Err(e) = sent {
+            tracing::warn!(error = %e, "failed to tell the window about the work");
+        }
+    }
+}
+
+/// [`project_start`] without the window. `on_event` hears how it goes.
+pub async fn start_work(
     state: &AppState,
-    task_id: &str,
-    mut on_progress: impl FnMut(TaskProgress) + Send,
-) -> AppResult<Task> {
-    let project_id = state.store.get_task(task_id).await?.project_id;
-    let id = work_id(&project_id);
-    let ticket = state
-        .runs
-        .reserve(&id)
-        .ok_or_else(|| AppError::new("busy", "Another task of this project is being worked on."))?;
+    project_id: &str,
+    on_event: impl Fn(WorkEvent) + Send + Sync + 'static,
+) -> AppResult<Project> {
     let claude = state
         .claude_path()
         .await
         .ok_or_else(AppError::claude_missing)?;
-    let planner = Planner::new(
-        ClaudeRunner::new(claude),
-        state.store.clone(),
-        state.data_dir(),
-    );
-    let stop = Stop::new(ticket.stop_signal());
-    let mut now = TaskProgress {
-        attempt: 1,
-        step: TaskStep::Preparing,
-        activity: None,
-    };
-    let on_event = |event| {
-        match event {
-            TaskEvent::Step(step, attempt) => {
-                now = TaskProgress {
-                    attempt,
-                    step,
-                    activity: None,
-                };
-            }
-            TaskEvent::Run(PlanningEvent::Started { canceller }) => {
-                ticket.started(canceller);
-                now.activity = Some(Activity::Thinking);
-            }
-            TaskEvent::Run(PlanningEvent::Doing(activity)) => now.activity = Some(activity),
-        }
-        on_progress(now.clone());
-    };
-    Ok(TaskLoop::new(planner, Git)
-        .run(task_id, &stop, on_event)
-        .await?)
+    let runner = ClaudeRunner::new(claude);
+    let planner = Planner::new(runner, state.store.clone(), state.data_dir());
+    let tasks = TaskLoop::new(planner, Git);
+    Ok(state.work.start(tasks, project_id, on_event).await?)
 }
 
-/// Stops the task a project is working on. It is ready again, and its work so far is kept in git.
+/// Starts no other task of the project. Those that run finish.
 #[tauri::command]
-pub async fn task_stop(state: State<'_, AppState>, project_id: String) -> AppResult<()> {
-    stop_tasks(&state, &project_id);
-    Ok(())
+pub async fn project_pause(state: State<'_, AppState>, project_id: String) -> AppResult<Project> {
+    Ok(state.work.pause(&project_id).await?)
+}
+
+/// Pauses the project and stops the tasks that run. They are ready again, and their work so far is
+/// kept in git.
+#[tauri::command]
+pub async fn project_stop(state: State<'_, AppState>, project_id: String) -> AppResult<Project> {
+    Ok(state.work.stop(&project_id).await?)
+}
+
+/// Makes a task ready again that needed a person. Its project has to run for it to start.
+#[tauri::command]
+pub async fn task_retry(state: State<'_, AppState>, task_id: String) -> AppResult<Task> {
+    Ok(state.work.retry(&task_id).await?)
 }

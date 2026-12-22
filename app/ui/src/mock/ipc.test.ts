@@ -1,5 +1,5 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, events } from "@/bindings";
 import { installMockIpc } from "./ipc";
 
@@ -80,6 +80,24 @@ describe("mock IPC", () => {
     await expect(commands.planApprove(id, roadmap_version ?? 0)).rejects.toMatchObject({ code: "invalid" });
     await expect(commands.planSetSize(id, "large")).rejects.toMatchObject({ code: "invalid" });
   });
+
+  it("works through an approved plan, and can be stopped", async () => {
+    const id = (await commands.projectList("ws0001"))[0]?.project.id ?? "";
+    await commands.planSizeRequest(id, "Dark theme");
+    await commands.planSetSize(id, "small");
+    await commands.projectTrust(id);
+    await commands.projectPause(id);
+    await expect(commands.projectStart(id)).rejects.toMatchObject({ code: "invalid" });
+    const steps: string[] = [];
+    const end = await events.taskProgress.listen((e) => steps.push(e.payload.step));
+    expect(await commands.planRunNow(id)).toMatchObject({ size: "small" });
+    expect(await commands.projectStop(id)).toMatchObject({ status: "paused" });
+    await vi.waitFor(async () => expect((await commands.planApproved(id))[0]?.tasks[0]?.status).toBe("ready"));
+    await commands.projectStart(id);
+    await vi.waitFor(async () => expect(await commands.projectGet(id)).toMatchObject({ status: "completed" }), 4000);
+    end();
+    expect(steps).toEqual(["preparing", "preparing", "working", "checking"]);
+  }, 15_000);
 
   it("stops sizing when asked", async () => {
     const id = (await commands.projectList("ws0001"))[0]?.project.id ?? "";
