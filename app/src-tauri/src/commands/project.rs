@@ -7,6 +7,7 @@ use lodestone_store::NewProject;
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
+use crate::commands::plan::cancel_planning;
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 
@@ -161,10 +162,12 @@ pub async fn project_update_settings(
     Ok(state.store.update_project_settings(&id, &settings).await?)
 }
 
-/// Deletes a project's records. Its folder on disk is untouched.
+/// Deletes a project's records and stops its planning. Its folder on disk is untouched.
 #[tauri::command]
 pub async fn project_delete(state: State<'_, AppState>, id: String) -> AppResult<()> {
-    Ok(state.store.delete_project(&id).await?)
+    state.store.delete_project(&id).await?;
+    cancel_planning(&state, &id);
+    Ok(())
 }
 
 /// Latest activity of a project (newest first), or across all projects.

@@ -75,6 +75,36 @@ for (const { suffix, theme, width, height } of looks) {
     await shot(page, "Project-not-built");
   });
 
+  test(`plan screens${suffix}`, async ({ page }) => {
+    const request =
+      "Customers want to be billed in their own currency. Support multi-currency invoicing across the API, reports and PDFs.";
+    const box = page.getByRole("textbox", { name: /What do you want to build/ });
+    await open(page, "/p/pr0004/plan");
+    await expect(box).toBeVisible();
+    await shot(page, "Plan-empty");
+    await box.fill(request);
+    await page.getByRole("button", { name: "Size this request" }).click();
+    await expect(page.getByRole("button", { name: "Cancel" })).toBeVisible();
+    await shot(page, "Plan-sizing");
+    await expect(page.getByRole("radio", { name: /Large/ })).toBeChecked();
+    await box.blur();
+    await shot(page, "Plan");
+    await page.getByRole("radio", { name: /Medium/ }).click();
+    await box.fill(`${request} Start with EUR and USD.`);
+    await shot(page, "Plan-changed");
+
+    await open(page, "/p/pr0004/plan", "retry");
+    await box.fill(request);
+    await page.getByRole("button", { name: "Size this request" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Asking once more" })).toBeAttached();
+    await shot(page, "Plan-asked-again");
+    await open(page, "/p/pr0004/plan", "error");
+    await box.fill(request);
+    await page.getByRole("button", { name: "Size this request" }).click();
+    await expect(page.getByRole("alert")).toBeVisible();
+    await shot(page, "Plan-error");
+  });
+
   test(`app screens${suffix}`, async ({ page }) => {
     await open(page, "/settings");
     await shot(page, "AppSettings");

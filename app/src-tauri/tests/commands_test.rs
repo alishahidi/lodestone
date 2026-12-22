@@ -6,10 +6,10 @@ mod common;
 
 use std::path::Path;
 
-use lodestone_app_lib::commands::{health, project, settings, workspace};
+use lodestone_app_lib::commands::{health, plan, project, settings, workspace};
 use lodestone_app_lib::error::AppError;
 use lodestone_app_lib::state::AppState;
-use lodestone_domain::{Project, ProjectSettings};
+use lodestone_domain::{JobSize, Project, ProjectSettings, RunExitStatus};
 use lodestone_store::Store;
 use tauri::test::{mock_app, MockRuntime};
 use tauri::{App, Manager, State};
@@ -224,4 +224,226 @@ async fn ready_needs_a_signed_in_claude_at_the_chosen_path() {
     let report = health::health_check(t.state()).await.unwrap();
     assert!(!report.claude.found && !report.ready);
     assert!(report.claude.problem.unwrap().contains(&claude));
+}
+
+/// A `claude` that gives these answers, one per run, and keeps the prompts it got.
+#[cfg(unix)]
+async fn claude_answering(t: &TestApp, answers: &[&str]) {
+    for (n, answer) in answers.iter().enumerate() {
+        let result = format!(
+            r#"{{"type":"result","subtype":"success","is_error":false,"session_id":"s","total_cost_usd":0.01,"usage":{{"input_tokens":10,"output_tokens":5}},"structured_output":{answer}}}"#
+        );
+        std::fs::write(t.dir.path().join(format!("answer{}", n + 1)), result)
+            .expect("the test can be set up");
+    }
+    let dir = t.dir.path().display();
+    use_claude(
+        t,
+        &format!(
+            "cd '{dir}'; n=$(($(ls | grep -c '^prompt') + 1)); cat > prompt$n; cat answer$n; echo"
+        ),
+    )
+    .await;
+}
+
+#[cfg(unix)]
+async fn use_claude(t: &TestApp, body: &str) {
+    let claude = t.program("claude", body);
+    health::settings_set_claude_path(t.state(), Some(claude))
+        .await
+        .expect("the test can be set up");
+}
+
+#[cfg(unix)]
+const SMALL: &str = r#"{"size":"small","reasons":["One button."],"tags":["ui"],"token_estimates":{"small":40000,"medium":90000,"large":300000}}"#;
+/// No reasons: refused.
+#[cfg(unix)]
+const WRONG: &str = r#"{"size":"small","reasons":[],"tags":["ui"],"token_estimates":{"small":40000,"medium":90000,"large":300000}}"#;
+
+#[cfg(unix)]
+async fn a_project(t: &TestApp) -> Project {
+    let ws = t.workspace("Acme").await;
+    t.add(&ws, "", &t.folder("billing-api"))
+        .await
+        .expect("the test can be set up")
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_sized_request_is_kept_and_its_size_can_be_changed() {
+    let t = TestApp::new().await;
+    let p = a_project(&t).await;
+    assert_eq!(plan::plan_get(t.state(), p.id.clone()).await.unwrap(), None);
+    claude_answering(&t, &[SMALL]).await;
+
+    let draft = plan::size_request(&t.state(), &p.id, "  Add a dark theme\n", |_| {})
+        .await
+        .unwrap();
+    assert_eq!(draft.request, "Add a dark theme");
+    assert_eq!(draft.answer.reasons, ["One button."]);
+
+    plan::plan_set_size(t.state(), p.id.clone(), JobSize::Large)
+        .await
+        .unwrap();
+    let kept = plan::plan_get(t.state(), p.id).await.unwrap().unwrap();
+    assert_eq!(
+        (kept.size, kept.answer.size),
+        (JobSize::Large, JobSize::Small)
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn an_empty_request_or_a_missing_project_runs_nothing() {
+    let t = TestApp::new().await;
+    let p = a_project(&t).await;
+    claude_answering(&t, &[SMALL]).await;
+    let empty = plan::size_request(&t.state(), &p.id, " \n ", |_| {}).await;
+    assert_eq!(empty.unwrap_err().code, "invalid");
+    let gone = plan::size_request(&t.state(), "gone", "Add a dark theme", |_| {}).await;
+    assert_eq!(gone.unwrap_err().code, "not_found");
+    let gone = plan::plan_get(t.state(), "gone".into()).await;
+    assert_eq!(gone.unwrap_err().code, "not_found");
+    assert!(t
+        .state()
+        .store
+        .list_runs(&p.id, 10)
+        .await
+        .unwrap()
+        .is_empty());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn each_try_is_announced_and_two_wrong_answers_are_explained() {
+    let t = TestApp::new().await;
+    let p = a_project(&t).await;
+    claude_answering(&t, &[WRONG, WRONG]).await;
+    let mut tries = Vec::new();
+    let err = plan::size_request(&t.state(), &p.id, "Add a dark theme", |n| tries.push(n))
+        .await
+        .unwrap_err();
+    assert_eq!(tries, [1, 2]);
+    assert_eq!(err.code, "bad_answer");
+    assert!(err.details.unwrap().contains("reason"));
+    assert_eq!(plan::plan_get(t.state(), p.id).await.unwrap(), None);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_failed_sizing_keeps_the_last_one() {
+    let t = TestApp::new().await;
+    let p = a_project(&t).await;
+    claude_answering(&t, &[SMALL]).await;
+    plan::size_request(&t.state(), &p.id, "Add a dark theme", |_| {})
+        .await
+        .unwrap();
+    use_claude(
+        &t,
+        r#"cat > /dev/null; echo '{"type":"result","subtype":"success","is_error":true,"result":"Not signed in"}'"#,
+    )
+    .await;
+    let err = plan::size_request(&t.state(), &p.id, "Invoices as PDF", |_| {})
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, "run_failed");
+    assert!(err.message.contains("Not signed in"), "{}", err.message);
+    let kept = plan::plan_get(t.state(), p.id).await.unwrap().unwrap();
+    assert_eq!(kept.request, "Add a dark theme");
+}
+
+/// Starts sizing with a `claude` that never answers, does `then` once it runs, and gives how it ended.
+#[cfg(unix)]
+async fn interrupt_sizing<F>(t: &TestApp, p: &Project, then: impl FnOnce() -> F) -> AppError
+where
+    F: std::future::Future<Output = Result<(), AppError>>,
+{
+    use_claude(t, "sleep 60").await;
+    let (started, mut on_start) = tokio::sync::mpsc::unbounded_channel();
+    let state = t.state();
+    let sizing = plan::size_request(&state, &p.id, "Add a dark theme", |_| {
+        started.send(()).expect("the test can be set up");
+    });
+    let interrupt = async {
+        on_start.recv().await.expect("the test can be set up");
+        // Only one at a time.
+        let second = plan::size_request(&state, &p.id, "Another", |_| {}).await;
+        assert_eq!(second.expect_err("it was interrupted").code, "invalid");
+        then().await.expect("the test can be set up");
+    };
+    let both = async { tokio::join!(sizing, interrupt).0 };
+    let ended = tokio::time::timeout(std::time::Duration::from_secs(20), both).await;
+    ended
+        .expect("the run is stopped")
+        .expect_err("it was interrupted")
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn sizing_can_be_cancelled() {
+    let t = TestApp::new().await;
+    let p = a_project(&t).await;
+    let err = interrupt_sizing(&t, &p, || plan::plan_cancel(t.state(), p.id.clone())).await;
+    assert_eq!(err.code, "cancelled");
+    let runs = t.state().store.list_runs(&p.id, 10).await.unwrap();
+    assert_eq!(runs[0].exit_status, RunExitStatus::Cancelled);
+    // Nothing to cancel is not an error.
+    plan::plan_cancel(t.state(), p.id).await.unwrap();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn deleting_a_project_or_its_workspace_stops_its_sizing() {
+    let t = TestApp::new().await;
+    let p = a_project(&t).await;
+    interrupt_sizing(&t, &p, || project::project_delete(t.state(), p.id.clone())).await;
+    let ws = p.workspace_id;
+    let p = t.add(&ws, "", &t.folder("web-app")).await.unwrap();
+    interrupt_sizing(&t, &p, || workspace::workspace_delete(t.state(), ws)).await;
+}
+
+/// Spends tokens: `cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude`.
+#[tokio::test]
+#[ignore = "runs the real Claude Code"]
+async fn real_claude_sizes_a_request() {
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let folder = t.folder("billing-api");
+    for (file, text) in [
+        (
+            "README.md",
+            "# billing-api\nCreates invoices in EUR and sends them as PDF. Used by web-app.\n",
+        ),
+        (
+            "schema.sql",
+            "CREATE TABLE invoices (id INTEGER PRIMARY KEY, customer TEXT, total_cents INTEGER);\n",
+        ),
+        (
+            "invoice.py",
+            "def total(lines):\n    return sum(l['cents'] * l['count'] for l in lines)\n",
+        ),
+        (
+            "pdf.py",
+            "def render(invoice):\n    return f\"Total: {invoice['total_cents'] / 100:.2f} EUR\"\n",
+        ),
+        (
+            "report.py",
+            "def revenue(invoices):\n    return sum(i['total_cents'] for i in invoices)\n",
+        ),
+    ] {
+        std::fs::write(folder.join(file), text).unwrap();
+    }
+    let p = t.add(&ws, "", &folder).await.unwrap();
+    let request =
+        "Customers want to be billed in their own currency. Support multi-currency invoicing \
+                   across the API, reports and PDFs.";
+    let draft = plan::size_request(&t.state(), &p.id, request, |n| println!("Try {n}"))
+        .await
+        .unwrap();
+    for run in t.state().store.list_runs(&p.id, 10).await.unwrap() {
+        println!("Run: {}, {:?}", run.exit_status, run.usage);
+    }
+    println!("{}", serde_json::to_string(&draft).unwrap());
+    let kept = plan::plan_get(t.state(), p.id).await.unwrap();
+    assert_eq!(kept, Some(draft));
 }

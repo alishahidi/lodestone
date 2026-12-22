@@ -25,7 +25,7 @@ export const commands = {
 	workspaceCreate: (name: string, description: string, options?: InvokeOptions) => __TAURI_INVOKE<Workspace>("workspace_create", { name, description }, options),
 	/** Renames a workspace and updates its description. */
 	workspaceUpdate: (id: string, name: string, description: string, options?: InvokeOptions) => __TAURI_INVOKE<Workspace>("workspace_update", { id, name, description }, options),
-	/** Deletes a workspace's records (project folders on disk are untouched). */
+	/** Deletes a workspace's records and stops its planning (project folders on disk are untouched). */
 	workspaceDelete: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("workspace_delete", { id }, options),
 	/** Projects of a workspace with their progress and usage. */
 	projectList: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectSummary[]>("project_list", { workspaceId }, options),
@@ -40,10 +40,18 @@ export const commands = {
 	projectUpdate: (id: string, name: string, stackHint: string, keyPrefix: string, options?: InvokeOptions) => __TAURI_INVOKE<Project>("project_update", { id, name, stackHint, keyPrefix }, options),
 	/** Replaces a project's settings. */
 	projectUpdateSettings: (id: string, settings: ProjectSettings, options?: InvokeOptions) => __TAURI_INVOKE<Project>("project_update_settings", { id, settings }, options),
-	/** Deletes a project's records. Its folder on disk is untouched. */
+	/** Deletes a project's records and stops its planning. Its folder on disk is untouched. */
 	projectDelete: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("project_delete", { id }, options),
 	/** Latest activity of a project (newest first), or across all projects. */
 	activityList: (projectId: string | null, limit: number, options?: InvokeOptions) => __TAURI_INVOKE<Event[]>("activity_list", { projectId, limit }, options),
+	/** The request a project is planning, once it is sized. */
+	planGet: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<PlanDraft | null>("plan_get", { projectId }, options),
+	/** Asks Claude Code how big a request is and keeps the answer. Each try is sent as `plan:try`. */
+	planSizeRequest: (projectId: string, request: string, options?: InvokeOptions) => __TAURI_INVOKE<PlanDraft>("plan_size_request", { projectId, request }, options),
+	/** Changes the size to plan for. */
+	planSetSize: (projectId: string, size: JobSize, options?: InvokeOptions) => __TAURI_INVOKE<PlanDraft>("plan_set_size", { projectId, size }, options),
+	/** Stops the planning run of a project. Does nothing when there is none. */
+	planCancel: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("plan_cancel", { projectId }, options),
 	/** Reads the app settings. */
 	settingsGetApp: (options?: InvokeOptions) => __TAURI_INVOKE<AppSettings>("settings_get_app", undefined, options),
 	/** Saves the UI theme. */
@@ -52,6 +60,7 @@ export const commands = {
 
 /** Events */
 export const events = {
+	planTry: makeEvent<PlanTryEvent, PlanTryEvent>("plan:try"),
 	runOutput: makeEvent<RunOutputEvent, RunOutputEvent>("run:output"),
 	runUsage: makeEvent<RunUsageEvent, RunUsageEvent>("run:usage"),
 };
@@ -181,6 +190,15 @@ export type HealthReport = {
 	os: string,
 };
 
+/**  Size verdict from the router. */
+export type JobSize = 
+/**  One task, run immediately. */
+"small" | 
+/**  Short plan of 3–8 tasks; approval required. */
+"medium" | 
+/**  Full planning pipeline; approval required. */
+"large";
+
 /**  Token usage reported on one assistant message or on the final result. */
 export type MessageUsage = {
 	/**  Uncached input tokens. */
@@ -201,6 +219,30 @@ export type PermissionMode =
 "acceptEdits" | 
 /**  Bypass every permission check ("Full autonomy"). */
 "bypassPermissions";
+
+/**  The request a project is planning, once it is sized. */
+export type PlanDraft = {
+	/**  The project. It plans one request at a time. */
+	project_id: string,
+	/**  What the user wants to build or change. */
+	request: string,
+	/**  How Claude Code sized it. */
+	answer: SizeAnswer,
+	/**  The size to plan for: the answer's, or the user's own choice. */
+	size: JobSize,
+	/**  When it was sized. */
+	created_at: number,
+	/**  Last update time. */
+	updated_at: number,
+};
+
+/**  Claude Code is asked to size a request: the first time, or again after a wrong answer. */
+export type PlanTryEvent = {
+	/**  The project being planned. */
+	project_id: string,
+	/**  1, or 2 when it is asked again. */
+	attempt: number,
+};
 
 /**  A codebase on disk managed by Lodestone. */
 export type Project = {
@@ -412,6 +454,28 @@ message: string } |
 { kind: "finished"; 
 /**  The outcome. */
 outcome: RunOutcome };
+
+/**  How big a request is, and why. */
+export type SizeAnswer = {
+	/**  The size that fits the request. */
+	size: JobSize,
+	/**  1 to 5 short reasons for the size, one line each. */
+	reasons: string[],
+	/**  Areas the request touches, such as `ui`, `auth`, `db` or `research`. */
+	tags: string[],
+	/**  What the request would cost at each size. */
+	token_estimates: SizeEstimates,
+};
+
+/**  Estimated tokens for the whole request at each size. A bigger size never costs less. */
+export type SizeEstimates = {
+	/**  As one task. */
+	small: number,
+	/**  As a short plan. */
+	medium: number,
+	/**  With questions, documents and a roadmap. */
+	large: number,
+};
 
 /**  One typed event from the stream. */
 export type StreamEvent = 

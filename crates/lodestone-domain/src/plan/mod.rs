@@ -14,6 +14,7 @@ use crate::enums::{JobSize, TaskSize};
 /// How big a request is, and why.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(deny_unknown_fields)]
 pub struct SizeAnswer {
     /// The size that fits the request.
@@ -29,6 +30,7 @@ pub struct SizeAnswer {
 /// Estimated tokens for the whole request at each size. A bigger size never costs less.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(deny_unknown_fields)]
 pub struct SizeEstimates {
     /// As one task.

@@ -47,6 +47,10 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::project::project_update_settings,
             commands::project::project_delete,
             commands::project::activity_list,
+            commands::plan::plan_get,
+            commands::plan::plan_size_request,
+            commands::plan::plan_set_size,
+            commands::plan::plan_cancel,
             commands::settings::settings_get_app,
             commands::settings::settings_set_theme,
         ])
@@ -55,7 +59,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         .typ::<lodestone_domain::Task>()
         .events(collect_events![
             events::RunOutputEvent,
-            events::RunUsageEvent
+            events::RunUsageEvent,
+            events::PlanTryEvent
         ])
         // Every i64 we send (token counts, millisecond timestamps) is far below 2^53.
         .dangerously_cast_bigints_to_number()

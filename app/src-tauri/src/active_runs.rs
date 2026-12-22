@@ -14,9 +14,25 @@ pub struct ActiveRuns {
 
 #[derive(Debug, Default)]
 struct Inner {
-    /// `None` while the run is starting.
-    runs: HashMap<String, Option<Canceller>>,
+    runs: HashMap<String, ActiveRun>,
     closing: bool,
+}
+
+#[derive(Debug, Default)]
+struct ActiveRun {
+    /// `None` while the run is starting.
+    canceller: Option<Canceller>,
+    /// Asked to stop. Kept, because a planning run can start a second time.
+    cancelled: bool,
+}
+
+impl ActiveRun {
+    fn cancel(&mut self) {
+        self.cancelled = true;
+        if let Some(canceller) = &self.canceller {
+            canceller.cancel(CancelReason::User);
+        }
+    }
 }
 
 impl ActiveRuns {
@@ -31,11 +47,20 @@ impl ActiveRuns {
         if inner.closing || inner.runs.contains_key(id) {
             return None;
         }
-        inner.runs.insert(id.to_owned(), None);
+        inner.runs.insert(id.to_owned(), ActiveRun::default());
         Some(RunTicket {
             runs: self.clone(),
             id: id.to_owned(),
         })
+    }
+
+    /// Cancels the run with this id, also when it is only about to start. False when there is none.
+    pub fn cancel(&self, id: &str) -> bool {
+        let mut inner = self.lock();
+        let run = inner.runs.get_mut(id);
+        let found = run.is_some();
+        run.into_iter().for_each(ActiveRun::cancel);
+        found
     }
 
     /// Cancels every run, refuses new ones, and waits until all have ended, at most `limit`.
@@ -44,9 +69,7 @@ impl ActiveRuns {
         {
             let mut inner = self.lock();
             inner.closing = true;
-            for canceller in inner.runs.values().flatten() {
-                canceller.cancel(CancelReason::User);
-            }
+            inner.runs.values_mut().for_each(ActiveRun::cancel);
         }
         let all_ended = async {
             while !self.lock().runs.is_empty() {
@@ -65,13 +88,16 @@ pub struct RunTicket {
 }
 
 impl RunTicket {
-    /// Adds the way to cancel the run, once it started. Cancels at once if the app began to close.
+    /// Adds the way to cancel the run, each time it starts. Cancels at once if that was asked for
+    /// before, or if the app began to close.
     pub fn started(&self, canceller: Canceller) {
         let mut inner = self.runs.lock();
-        if inner.closing {
-            canceller.cancel(CancelReason::User);
+        let closing = inner.closing;
+        let run = inner.runs.entry(self.id.clone()).or_default();
+        run.canceller = Some(canceller);
+        if closing || run.cancelled {
+            run.cancel();
         }
-        inner.runs.insert(self.id.clone(), Some(canceller));
     }
 }
 
@@ -116,6 +142,28 @@ mod tests {
         assert!(runs.shut_down(Duration::from_secs(5)).await);
         assert_eq!(run.await.unwrap().exit_status, RunExitStatus::Cancelled);
         assert!(runs.reserve("b").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_cancel_before_the_run_starts_is_not_lost() {
+        let runs = ActiveRuns::default();
+        assert!(!runs.cancel("a"));
+        let ticket = runs.reserve("a").unwrap();
+        assert!(runs.cancel("a"));
+        let handle = FakeRunner::new([FakeScript::from_text("{}")])
+            .start(RunSpec::new("/", "x"))
+            .unwrap();
+        ticket.started(handle.canceller.clone());
+        assert_eq!(handle.canceller.reason(), Some(CancelReason::User));
+
+        // The next run with this id starts afresh.
+        drop(ticket);
+        let next = runs.reserve("a").unwrap();
+        let handle = FakeRunner::new([FakeScript::from_text("{}")])
+            .start(RunSpec::new("/", "x"))
+            .unwrap();
+        next.started(handle.canceller.clone());
+        assert_eq!(handle.canceller.reason(), None);
     }
 
     #[tokio::test]

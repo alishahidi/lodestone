@@ -8,7 +8,8 @@
  * URL switches (read once at start):
  * - `?mock=empty`     no workspaces or projects
  * - `?mock=setup`     Claude Code missing (Setup screen shows fix steps)
- * - `?mock=error`     reading projects fails
+ * - `?mock=error`     reading projects and sizing a request fail
+ * - `?mock=retry`     the first answer to a sizing is wrong, so Claude Code is asked again
  */
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { events } from "@/bindings";
@@ -18,6 +19,8 @@ import type {
   DebugRunResult,
   Event,
   HealthReport,
+  JobSize,
+  PlanDraft,
   Project,
   ProjectSettings,
   ProjectStatus,
@@ -71,6 +74,12 @@ interface Db {
   foundHealth: HealthReport;
   /** Tiny tests in progress. */
   running: Set<string>;
+  /** The sized request of each project. */
+  plans: Map<string, PlanDraft>;
+  /** Projects being sized, with the way to stop each. */
+  sizing: Map<string, () => void>;
+  /** How often Claude Code is asked to size a request. */
+  tries: number;
   /** Makes reading projects fail, to show error states. */
   broken: boolean;
 }
@@ -168,6 +177,9 @@ function seed(mode: string | null): Db {
     health: foundHealth,
     foundHealth,
     running: new Set(),
+    plans: new Map(),
+    sizing: new Map(),
+    tries: mode === "retry" ? 2 : 1,
     broken: mode === "error",
   };
   if (mode === "empty") return db;
@@ -309,6 +321,49 @@ async function helloRun(db: Db, runId: string): Promise<DebugRunResult> {
   };
 }
 
+const sizeAnswer: PlanDraft["answer"] = {
+  size: "large",
+  reasons: [
+    "Touches invoices, reports and PDFs",
+    "Needs a schema change and a new module",
+    "Changes a contract that web-app and mobile use",
+  ],
+  tags: ["db", "api"],
+  token_estimates: { small: 60_000, medium: 600_000, large: 3_100_000 },
+};
+
+/** Sizes any request the same way, with the same events as the backend. */
+async function sizeRequest(db: Db, projectId: string, typed: unknown): Promise<PlanDraft> {
+  const request = String(typed ?? "").trim();
+  if (!request) throw err("invalid", "Write what you want to build or change first.");
+  findProject(db, projectId);
+  if (db.sizing.has(projectId)) throw err("invalid", "This project is already being planned.");
+  const cancelled = new Promise<never>((_, reject) => {
+    db.sizing.set(projectId, () => reject(err("cancelled", "The run was cancelled.")));
+  });
+  try {
+    for (let attempt = 1; attempt <= db.tries; attempt += 1) {
+      await events.planTry.emit({ project_id: projectId, attempt });
+      await Promise.race([cancelled, new Promise((resolve) => setTimeout(resolve, 1200))]);
+    }
+  } finally {
+    db.sizing.delete(projectId);
+  }
+  if (db.broken) throw err("run_failed", "Claude Code is not signed in.");
+  const t = now();
+  const draft = { project_id: projectId, request, answer: sizeAnswer, size: sizeAnswer.size, created_at: t, updated_at: t };
+  db.plans.set(projectId, draft);
+  return draft;
+}
+
+function setPlanSize(db: Db, projectId: string, size: JobSize): PlanDraft {
+  const draft = db.plans.get(projectId);
+  if (!draft) throw err("not_found", "That plan no longer exists.");
+  const changed = { ...draft, size, updated_at: now() };
+  db.plans.set(projectId, changed);
+  return changed;
+}
+
 function handle(db: Db, cmd: string, a: Args): unknown {
   switch (cmd) {
     case "health_check":
@@ -417,6 +472,16 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "project_delete":
       findProject(db, a.id);
       db.projects = db.projects.filter((p) => p.project.id !== a.id);
+      return null;
+
+    case "plan_get":
+      return db.plans.get(findProject(db, a.projectId).project.id) ?? null;
+    case "plan_size_request":
+      return sizeRequest(db, String(a.projectId), a.request);
+    case "plan_set_size":
+      return setPlanSize(db, String(a.projectId), a.size as JobSize);
+    case "plan_cancel":
+      db.sizing.get(String(a.projectId))?.();
       return null;
 
     case "activity_list": {

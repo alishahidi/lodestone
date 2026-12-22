@@ -11,6 +11,12 @@ export function formatMillions(n: number): string {
   return n < 5_000 ? formatTokens(n) : `${(n / 1_000_000).toFixed(2)}M`;
 }
 
+/** A rough token estimate, with no more digits than it deserves: "60k", "0.6M", "3.1M". */
+export function formatEstimate(n: number): string {
+  if (n >= 450_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  return `${Math.max(1, Number((n / 1_000).toPrecision(2)))}k`;
+}
+
 /** "$0.03", "$12.40". */
 export function formatUsd(n: number): string {
   return `$${n < 1 ? n.toFixed(4).replace(/0{1,2}$/, "") : n.toFixed(2)}`;

@@ -114,6 +114,30 @@ test("a new task prefix shows in the activity", async ({ page }) => {
   expect((key?.x ?? 0) + (key?.width ?? 0)).toBeLessThan(text?.x ?? 0);
 });
 
+test("the keyboard alone sizes a request, and focus is never lost", async ({ page }) => {
+  await open(page, "/p/pr0004");
+  const box = page.getByRole("textbox", { name: /What do you want to build/ });
+  await box.fill("Bill in many currencies");
+  await page.keyboard.press("Tab"); // Attach is disabled, so this is Continue
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("tab", { name: "Plan" })).toHaveAttribute("aria-selected", "true");
+  await expect(box).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: "Size this request" })).toBeEnabled();
+  await expect(box).toBeFocused();
+
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("radio", { name: /Large/ })).toBeChecked();
+  await expect(box).toBeFocused();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("ArrowUp");
+  await expect(page.getByRole("radio", { name: /Medium/ })).toBeChecked();
+  await expect(page.getByRole("radio", { name: /Medium/ })).toBeFocused();
+});
+
 test("nothing slides when the user turned motion off", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await open(page, "/w/ws0001");

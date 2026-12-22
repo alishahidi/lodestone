@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatAge, formatMillions, formatRelative, formatTokens, formatUsd, formatWhen, percent } from "./format";
+import { formatAge, formatEstimate, formatMillions, formatRelative, formatTokens, formatUsd, formatWhen, percent } from "./format";
 
 describe("format", () => {
   it("tokens", () => {
@@ -13,6 +13,14 @@ describe("format", () => {
     expect(formatMillions(880_000)).toBe("0.88M");
     expect(formatMillions(1_200)).toBe("1.2k");
     expect(formatMillions(0)).toBe("0");
+  });
+  it("estimates, no more exact than they are", () => {
+    expect(formatEstimate(850)).toBe("1k");
+    expect(formatEstimate(60_000)).toBe("60k");
+    expect(formatEstimate(123_400)).toBe("120k");
+    expect(formatEstimate(499_000)).toBe("0.5M");
+    expect(formatEstimate(600_000)).toBe("0.6M");
+    expect(formatEstimate(3_140_000)).toBe("3.1M");
   });
   it("usd", () => {
     expect(formatUsd(12.4)).toBe("$12.40");

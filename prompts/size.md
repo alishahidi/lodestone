@@ -13,5 +13,7 @@ Sizes:
 Look at the project only as far as the size depends on it: its layout, and the few files the request touches. When you
 are between two sizes, take the smaller one.
 
-Give reasons a person can check, such as the parts of the project that must change. Estimate the tokens for the whole
-request at each size, counting everything a session reads and writes. A bigger size never costs less.
+Give reasons a person can check, such as the parts of the project that must change. Each reason is one plain sentence of
+at most 12 words, without Markdown: "Needs a schema change and a new module". Estimate the tokens for the whole
+request at each size, counting everything a session reads and writes. Every task is a new session, and a session has
+used about 20,000 tokens before it reads its first file. A bigger size never costs less.

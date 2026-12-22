@@ -1,6 +1,7 @@
-import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useMutationState, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { homeDir } from "@tauri-apps/api/path";
-import { commands, type CreateProjectInput, type ProjectSummary, type Theme } from "@/bindings";
+import { commands, type CreateProjectInput, type JobSize, type ProjectSummary, type Theme } from "@/bindings";
+import { listenForTries, usePlanning } from "@/stores/planning";
 import { qk } from "./keys";
 
 /** Requirements check (claude, sign-in, git). */
@@ -144,4 +145,54 @@ export function useActivity(projectId: string | null, limit = 50) {
     queryKey: qk.activity(projectId),
     queryFn: () => commands.activityList(projectId, limit),
   });
+}
+
+/** The request a project is planning, or null when none is sized yet. */
+export function usePlanDraft(projectId: string) {
+  return useQuery({ queryKey: qk.plan(projectId), queryFn: () => commands.planGet(projectId) });
+}
+
+/** Asks Claude Code how big a request is. It goes on when the user leaves the screen: see {@link useSizing}. */
+export function useSizeRequest(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationKey: qk.sizing(projectId),
+    mutationFn: async (request: string) => {
+      await listenForTries();
+      return commands.planSizeRequest(projectId, request);
+    },
+    onMutate: () => usePlanning.getState().setAttempt(projectId, 1),
+    onSuccess: (draft) => {
+      qc.setQueryData(qk.plan(projectId), draft);
+      usePlanning.getState().clearText(projectId);
+    },
+    // Every try is a run with its usage, also one that failed.
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: qk.activity(projectId) });
+      qc.invalidateQueries({ queryKey: qk.allProjects });
+    },
+  });
+}
+
+/** The project's latest sizing, whichever screen started it. */
+export function useSizing(projectId: string) {
+  return useMutationState({
+    filters: { mutationKey: qk.sizing(projectId) },
+    select: (m) => ({ status: m.state.status, error: m.state.error as unknown }),
+  }).at(-1);
+}
+
+/** Changes the size to plan for. Quick changes are saved one after the other. */
+export function useSetPlanSize(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    scope: { id: `plan-size-${projectId}` },
+    mutationFn: (size: JobSize) => commands.planSetSize(projectId, size),
+    onSuccess: (draft) => qc.setQueryData(qk.plan(projectId), draft),
+  });
+}
+
+/** Stops a project's planning run. */
+export function useCancelPlanning(projectId: string) {
+  return useMutation({ mutationFn: () => commands.planCancel(projectId) });
 }

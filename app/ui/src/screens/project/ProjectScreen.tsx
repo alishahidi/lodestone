@@ -13,8 +13,9 @@ import { shortPath } from "@/lib/path";
 import { useDeleteProject, useHomeDir, useProject } from "@/queries/hooks";
 import { EditProjectDialog } from "./EditProjectDialog";
 import { Overview } from "./Overview";
+import { Plan } from "./Plan";
 
-/** Tabs of the project screen, in order. All but Overview are placeholders until their phase. */
+/** Tabs of the project screen, in order. All but Overview and Plan are placeholders until their phase. */
 const tabs = ["overview", "plan", "roadmap", "board", "graph", "budget", "library", "reports", "settings"];
 
 function tabLabel(tab: string): string {
@@ -79,6 +80,12 @@ function Header({ project: p }: { project: Project }) {
   );
 }
 
+function TabContent({ tab, project }: { tab: string; project: Project }) {
+  if (tab === "overview") return <Overview key={project.id} project={project} />;
+  if (tab === "plan") return <Plan key={project.id} project={project} />;
+  return <EmptyState text={`${tabLabel(tab)} is not built yet.`} />;
+}
+
 /** A project: its header and tabs. The open tab is in the route. */
 export function ProjectScreen() {
   const { id = "", tab = "overview" } = useParams();
@@ -104,7 +111,7 @@ export function ProjectScreen() {
         items={tabs.map((t) => ({
           value: t,
           label: tabLabel(t),
-          content: t === "overview" ? <Overview project={p} /> : <EmptyState text={`${tabLabel(t)} is not built yet.`} />,
+          content: <TabContent tab={t} project={p} />,
         }))}
       />
     </div>

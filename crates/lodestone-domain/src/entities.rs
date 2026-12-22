@@ -6,9 +6,10 @@
 use serde::{Deserialize, Serialize};
 
 use crate::enums::{
-    BudgetScope, DecisionAuthor, DocumentKind, MilestoneStatus, ProjectStatus, RunExitStatus,
-    RunKind, SkillSource, TaskSize, TaskStatus,
+    BudgetScope, DecisionAuthor, DocumentKind, JobSize, MilestoneStatus, ProjectStatus,
+    RunExitStatus, RunKind, SkillSource, TaskSize, TaskStatus,
 };
+use crate::plan::SizeAnswer;
 use crate::settings::ProjectSettings;
 
 /// A ULID string identifying an entity.
@@ -316,6 +317,24 @@ pub struct ProjectSkill {
     /// Why it was installed ("tag ui on task X").
     pub reason: String,
     /// Creation time.
+    pub created_at: Timestamp,
+    /// Last update time.
+    pub updated_at: Timestamp,
+}
+
+/// The request a project is planning, once it is sized.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct PlanDraft {
+    /// The project. It plans one request at a time.
+    pub project_id: Id,
+    /// What the user wants to build or change.
+    pub request: String,
+    /// How Claude Code sized it.
+    pub answer: SizeAnswer,
+    /// The size to plan for: the answer's, or the user's own choice.
+    pub size: JobSize,
+    /// When it was sized.
     pub created_at: Timestamp,
     /// Last update time.
     pub updated_at: Timestamp,

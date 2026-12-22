@@ -3,6 +3,8 @@
 //! `message` is written for people and shown as-is in the UI; `details`
 //! carries technical context for the "Show details" disclosure.
 
+use lodestone_domain::RunExitStatus;
+use lodestone_planner::run::PlanningError;
 use lodestone_store::StoreError;
 use serde::Serialize;
 
@@ -65,6 +67,26 @@ impl From<lodestone_runner::RunnerError> for AppError {
     fn from(e: lodestone_runner::RunnerError) -> Self {
         AppError::new("run_failed", "The Claude Code session could not start.")
             .with_details(e.to_string())
+    }
+}
+
+impl From<PlanningError> for AppError {
+    fn from(e: PlanningError) -> Self {
+        match e {
+            PlanningError::Template(t) => AppError::new("invalid", t.to_string()),
+            PlanningError::Start(e) => e.into(),
+            PlanningError::Run {
+                status: RunExitStatus::Cancelled,
+                message,
+            } => AppError::new("cancelled", message),
+            PlanningError::Run { message, .. } => AppError::new("run_failed", message),
+            PlanningError::Rejected(r) => AppError::new(
+                "bad_answer",
+                "Claude Code answered twice, but not in a way Lodestone can use.",
+            )
+            .with_details(r.to_string()),
+            PlanningError::Store(e) => e.into(),
+        }
     }
 }
 

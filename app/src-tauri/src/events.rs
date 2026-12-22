@@ -32,6 +32,16 @@ pub struct RunUsageEvent {
     pub usage: Usage,
 }
 
+/// Claude Code is asked to size a request: the first time, or again after a wrong answer.
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type, Event)]
+#[tauri_specta(event_name = "plan:try")]
+pub struct PlanTryEvent {
+    /// The project being planned.
+    pub project_id: String,
+    /// 1, or 2 when it is asked again.
+    pub attempt: u32,
+}
+
 /// Forwards runner events to the UI in batches, at most one batch of output
 /// and one usage update per [`OUTPUT_FLUSH_INTERVAL`].
 pub fn spawn_output_forwarder(

@@ -1,7 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { aProject, aSummary } from "@/test/data";
+import { aProject, aSummary, healthy } from "@/test/data";
 import { renderWithProviders } from "@/test/render";
 import { ProjectScreen } from "./ProjectScreen";
 
@@ -11,8 +11,9 @@ const mocks = vi.hoisted(() => ({
   activityList: vi.fn(),
   projectDelete: vi.fn(),
   projectUpdate: vi.fn(),
+  healthCheck: vi.fn(),
 }));
-vi.mock("@/bindings", () => ({ commands: mocks }));
+vi.mock("@/bindings", () => ({ commands: mocks, events: {} }));
 
 const billing = aProject("p1", "w1", "billing-api", "running");
 const show = (route: string) => renderWithProviders(<ProjectScreen />, { route, path: "/p/:id/:tab?" });
@@ -23,14 +24,15 @@ describe("ProjectScreen", () => {
     mocks.projectGet.mockResolvedValue(billing);
     mocks.projectList.mockResolvedValue([aSummary(billing, { tasks_done: 31, tasks_total: 48, weighted_tokens: 4_820_000 })]);
     mocks.activityList.mockResolvedValue([]);
+    mocks.healthCheck.mockResolvedValue(healthy);
   });
 
-  it("shows the header, the numbers and a disabled composer", async () => {
+  it("shows the header, the numbers and a composer", async () => {
     show("/p/p1");
     expect(await screen.findByRole("heading", { name: "billing-api" })).toBeInTheDocument();
     expect(await screen.findByText("31 of 48")).toBeInTheDocument();
     expect(screen.getByText("4.82M")).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: /What do you want to build/ })).toBeDisabled();
+    expect(screen.getByRole("textbox", { name: /What do you want to build/ })).toBeEnabled();
     expect(await screen.findByText("Nothing has happened here yet.")).toBeInTheDocument();
   });
 

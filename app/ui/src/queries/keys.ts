@@ -8,5 +8,7 @@ export const qk = {
   allProjects: ["projects"] as const,
   projects: (workspaceId: string) => ["projects", workspaceId] as const,
   project: (id: string) => ["project", id] as const,
+  plan: (projectId: string) => ["plan", projectId] as const,
+  sizing: (projectId: string) => ["sizing", projectId] as const,
   activity: (projectId: string | null) => ["activity", projectId] as const,
 };

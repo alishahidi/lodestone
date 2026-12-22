@@ -173,3 +173,15 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
   any run starts. It can change what is asked, never the form of the answer or its checks.
 - A value is put into a prompt as it is: braces in a request are never read as a placeholder.
 - Turn limits are fixed: 20 to size, 40 for questions, 60 for a roadmap.
+
+## D24. The request being planned (phase 5-4)
+- **One request per project, kept in `plan_drafts`.** Sizing costs tokens, so the answer survives a restart. Sizing
+  another request replaces it; a sizing that fails or is cancelled leaves the last one as it was.
+- The answer and the size to plan for are kept apart. The user's choice never changes what Claude Code said.
+- Sizing does not change the project's status: a running project may size its next request.
+- **One planning run per project at a time.** Its id in `ActiveRuns` is `plan-<project>`. A cancel is remembered until
+  the planning ends, so it also stops a second try that is only about to start. Deleting the project or its workspace
+  cancels it too.
+- Each try is sent to the window as `plan:try`, so the screen can say that Claude Code is asked again.
+- The prompts tell the model that a session has used about 20,000 tokens before it reads a file, and that a reason has
+  at most 12 words. This is not checked: a longer reason is still a right answer.

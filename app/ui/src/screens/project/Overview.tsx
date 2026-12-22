@@ -1,42 +1,41 @@
+import { useNavigate } from "react-router";
 import type { Project, ProjectSummary } from "@/bindings";
 import { Button } from "@/components/Button";
 import { ErrorState, LoadingState } from "@/components/Feedback";
-import { Textarea } from "@/components/Field";
 import { Icon } from "@/components/Icon";
 import { Section, SectionEmpty } from "@/components/Section";
 import { StatusDot } from "@/components/Status";
 import { formatRelative, formatTokens, formatUsd, formatWhen } from "@/lib/format";
-import { useActivity, useProjects } from "@/queries/hooks";
+import { useActivity, useHealth, useProjects, useSizeRequest, useSizing } from "@/queries/hooks";
+import { usePlanning } from "@/stores/planning";
 import { describeActivity } from "./activity";
+import { RequestBox } from "./RequestBox";
 
-/** Where the user says what to build. Disabled until the planner exists. */
-function Composer() {
+/** Where the user says what to build. It is sized on the Plan tab. */
+function Composer({ projectId }: { projectId: string }) {
+  const navigate = useNavigate();
+  const claudeMissing = useHealth().data?.claude.found === false;
+  const sizeRequest = useSizeRequest(projectId);
+  const running = useSizing(projectId)?.status === "pending";
+  const text = usePlanning((s) => s.texts[projectId] ?? "");
+  const setText = usePlanning((s) => s.setText);
+  const start = () => {
+    sizeRequest.mutate(text);
+    navigate(`/p/${projectId}/plan`, { state: { sizing: true } });
+  };
   return (
-    <section className="flex min-w-0 flex-col gap-2" aria-labelledby="composer-title">
-      <h2 id="composer-title" className="text-base font-bold">
-        What do you want to build or change?
-      </h2>
-      <Textarea
-        rows={4}
-        disabled
-        aria-labelledby="composer-title"
-        aria-describedby="composer-note"
-        className="disabled:cursor-not-allowed disabled:opacity-55"
-        placeholder="Send customers a reminder three days before an invoice is due"
-      />
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <Button variant="quiet" disabled>
-          <Icon name="image" />
-          Attach
-        </Button>
-        <span id="composer-note" className="min-w-0 flex-1 text-fg2">
-          Planning is not available yet.
-        </span>
-        <Button variant="primary" disabled>
-          Continue
-        </Button>
-      </div>
-    </section>
+    <RequestBox text={text} onChange={(t) => setText(projectId, t)} readOnly={running}>
+      <Button variant="quiet" disabled title="Not built yet">
+        <Icon name="image" />
+        Attach
+      </Button>
+      <span className="min-w-0 flex-1 text-fg2">
+        {running ? "This request is being sized. See Plan." : "Lodestone first says how big it is. Nothing is changed."}
+      </span>
+      <Button variant="primary" disabled={running || claudeMissing || !text.trim()} onClick={start}>
+        Continue
+      </Button>
+    </RequestBox>
   );
 }
 
@@ -107,7 +106,7 @@ export function Overview({ project }: { project: Project }) {
   return (
     <div className="cols grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] gap-10">
       <div className="flex min-w-0 flex-col gap-6">
-        <Composer />
+        <Composer projectId={project.id} />
         <Section title="Activity">
           <Activity projectId={project.id} />
         </Section>

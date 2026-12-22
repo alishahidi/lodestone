@@ -52,6 +52,27 @@ describe("mock IPC", () => {
     expect((await edit(" pay ")).key_prefix).toBe("PAY");
   });
 
+  it("sizes a request, keeps it, and announces the try", async () => {
+    const tries: number[] = [];
+    await events.planTry.listen(({ payload }) => tries.push(payload.attempt));
+    const id = (await commands.projectList("ws0001"))[0]?.project.id ?? "";
+    expect(await commands.planGet(id)).toBeNull();
+    await expect(commands.planSizeRequest(id, "  ")).rejects.toMatchObject({ code: "invalid" });
+    await expect(commands.planSetSize(id, "small")).rejects.toMatchObject({ code: "not_found" });
+    const sized = await commands.planSizeRequest(id, " Dark theme ");
+    expect([sized.request, sized.size, tries]).toEqual(["Dark theme", sized.answer.size, [1]]);
+    await commands.planSetSize(id, "small");
+    expect(await commands.planGet(id)).toMatchObject({ size: "small", answer: sized.answer });
+  });
+
+  it("stops sizing when asked", async () => {
+    const id = (await commands.projectList("ws0001"))[0]?.project.id ?? "";
+    const sizing = commands.planSizeRequest(id, "Dark theme").catch((e: unknown) => e);
+    await events.planTry.once(() => void commands.planCancel(id));
+    expect(await sizing).toMatchObject({ code: "cancelled" });
+    expect(await commands.planGet(id)).toBeNull();
+  });
+
   it("shows activity under today's task key", async () => {
     const billing = (await commands.projectList("ws0001"))[0]?.project;
     if (!billing) throw new Error("no seeded project");

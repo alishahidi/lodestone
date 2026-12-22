@@ -15,4 +15,6 @@ Read the project first: its documentation, its layout, and the code the request 
 - The scope names the folders or files the task may edit, tests included. It never covers the whole project.
 - Acceptance criteria describe what can be seen or tested, not how the code looks.
 - Dependencies are ids of tasks in this plan, and never form a circle.
+- A task's estimate counts everything its session reads and writes. A session has used about 20,000 tokens before it
+  reads its first file.
 - A milestone's estimate is the exact sum of its tasks, and the plan's estimate is the exact sum of its milestones.

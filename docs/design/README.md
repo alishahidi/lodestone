@@ -100,7 +100,7 @@ Screens of phase 4b. A part whose feature is not built says so in one line, or i
   are narrower.
 - **Workspaces:** while projects load, or cannot be read, the row says so instead of "idle". "Tokens" is the total, not this week's: usage per week comes with budgets (phase 8).
 - **Project:**
-  - No branch in the header (phase 7). "Pause project" and the composer are disabled.
+  - No branch in the header (phase 7). "Pause project" is disabled.
   - An edit button (name, stack, task prefix) and a delete button sit in the header until project settings are built
     (phase 16).
   - Activity names a task by its key. Runs say "Run", and a deleted task says "Task".
@@ -111,3 +111,11 @@ Screens of phase 4b. A part whose feature is not built says so in one line, or i
 - **Debug:** health covers Claude Code, sign-in and git. The log is the tiny test's own stream, without a level filter.
   The test's text says it can use more than 20k tokens, because Claude Code's own instructions and tools
   count too.
+
+Screens of phase 5:
+
+- **Plan, the request and its size:**
+  - Before a request is sized, a button and one line below the text do it; the design starts with a sized request.
+    While it is sized, the same row shows what is going on and "Cancel". When the text changes, it offers "Size again".
+  - Instead of "Continue to questions" a line says that planning ends here so far. The button comes with step 5-5.
+- **Overview:** "Attach" stays disabled: a request is text only so far.
