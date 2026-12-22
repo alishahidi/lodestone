@@ -8,6 +8,7 @@ rust-version.workspace = true
 
 [dependencies]
 lodestone-budget.workspace = true
+lodestone-context.workspace = true
 lodestone-domain = { workspace = true, features = ["schema"] }
 lodestone-runner.workspace = true
 lodestone-store.workspace = true

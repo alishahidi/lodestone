@@ -1,4 +1,4 @@
-//! Live usage tracking and the loop detector.
+//! Live usage tracking.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -76,9 +76,14 @@ impl UsageTracker {
 
     /// Applies the final result's usage and cost. A result without usage keeps the live totals.
     pub fn record_result(&mut self, result: &ResultEvent) {
-        // Of all rounds, and of what the session did before this run.
-        let cost = result.total_cost_usd;
-        let cost = cost.map(|all| (all - self.cost_before).max(0.0));
+        let of_round = result.round_cost_usd;
+        let cost = of_round
+            .map(|cost| self.before.cost_usd + cost)
+            .or_else(|| {
+                // Of all rounds, and of what the session did before this run.
+                let all = result.total_cost_usd?;
+                Some((all - self.cost_before).max(0.0))
+            });
         if result.usage == MessageUsage::default() {
             let live = self.total();
             self.final_usage = Some(Usage {
@@ -113,67 +118,6 @@ impl UsageTracker {
                 acc
             })
     }
-}
-
-/// Detects a run stuck repeating the same tool error.
-#[derive(Debug, Clone)]
-pub struct LoopDetector {
-    threshold: u32,
-    counts: HashMap<String, u32>,
-}
-
-impl LoopDetector {
-    /// A detector that trips when one normalized error is seen `threshold` times.
-    pub fn new(threshold: u32) -> Self {
-        Self {
-            threshold: threshold.max(1),
-            counts: HashMap::new(),
-        }
-    }
-
-    /// Records a tool error. Returns true when the threshold is reached.
-    pub fn record_error(&mut self, tool_name: &str, content: &str) -> bool {
-        let key = format!("{tool_name}:{}", normalize_error(content));
-        let n = self.counts.entry(key).or_insert(0);
-        *n += 1;
-        *n >= self.threshold
-    }
-}
-
-/// Normalizes an error message so cosmetic differences (numbers, line and
-/// column positions, timings, whitespace, case) don't hide a repeat.
-pub fn normalize_error(content: &str) -> String {
-    let mut out = String::with_capacity(content.len().min(300));
-    let mut last_was_digit = false;
-    let mut last_was_space = false;
-    for c in content.chars().flat_map(char::to_lowercase) {
-        if c.is_ascii_digit() {
-            if !last_was_digit {
-                out.push('#');
-            }
-            last_was_digit = true;
-            last_was_space = false;
-            continue;
-        }
-        if c == '.' && last_was_digit {
-            // "0.31" → "#": the decimal point belongs to the number.
-            continue;
-        }
-        last_was_digit = false;
-        if c.is_whitespace() {
-            if !last_was_space && !out.is_empty() {
-                out.push(' ');
-            }
-            last_was_space = true;
-            continue;
-        }
-        last_was_space = false;
-        out.push(c);
-        if out.len() >= 300 {
-            break;
-        }
-    }
-    out.trim_end().to_owned()
 }
 
 #[cfg(test)]
@@ -229,37 +173,10 @@ mod tests {
             session_id: None,
             usage: mu(4, 164),
             total_cost_usd: Some(0.002),
+            round_cost_usd: None,
         });
         assert_eq!(t.total().output_tokens, 164);
         assert!((t.total().cost_usd - 0.002).abs() < 1e-12);
         assert!(!t.record_message("m3", mu(9, 9)));
-    }
-
-    #[test]
-    fn normalization_hides_numbers_and_spacing() {
-        assert_eq!(
-            normalize_error("Error: test failed at src/lib.rs:12:5 (took 0.31s)"),
-            normalize_error("error:  test failed at src/lib.rs:14:9 (took 0.27s)\n")
-        );
-        assert_ne!(
-            normalize_error("file not found"),
-            normalize_error("permission denied")
-        );
-    }
-
-    #[test]
-    fn loop_trips_on_third_repeat() {
-        let mut d = LoopDetector::new(3);
-        assert!(!d.record_error("Bash", "boom 1"));
-        assert!(!d.record_error("Bash", "other"));
-        assert!(!d.record_error("Bash", "boom 2"));
-        assert!(d.record_error("Bash", "boom 3"));
-    }
-
-    #[test]
-    fn same_error_from_different_tools_is_separate() {
-        let mut d = LoopDetector::new(2);
-        assert!(!d.record_error("Read", "nope"));
-        assert!(!d.record_error("Bash", "nope"));
     }
 }

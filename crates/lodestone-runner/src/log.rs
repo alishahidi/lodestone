@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncSeekExt, BufReader};
 
-use crate::stream::{parse_line, StreamEvent};
+use crate::stream::{content_text, parse_line, StreamEvent};
 
 /// Bytes after which a page ends. Without a place to start, a log is read from this far before its
 /// end: a long one is not worth the wait.
@@ -46,8 +46,8 @@ pub struct LogLine {
     pub tool: Option<String>,
     /// Connects the use of a tool with what it gave back.
     pub call: Option<String>,
-    /// A subagent did it.
-    pub nested: bool,
+    /// The `call` of the subagent that did it. `None` for the session itself.
+    pub parent: Option<String>,
     /// The text.
     pub text: String,
 }
@@ -112,17 +112,32 @@ fn lines_of(raw: &str) -> Vec<LogLine> {
     let Ok(events) = parse_line(raw) else {
         return Vec::new();
     };
-    let at = serde_json::from_str::<Value>(raw).ok().and_then(|v| {
-        let at = v.get("timestamp").or_else(|| v.get("written_at"));
-        at.and_then(Value::as_str).map(str::to_owned)
-    });
+    let raw = serde_json::from_str::<Value>(raw).unwrap_or_default();
+    let at = raw.get("timestamp").or_else(|| raw.get("written_at"));
+    let at = at.and_then(Value::as_str).map(str::to_owned);
+    let answer = answer_of_subagent(&raw);
     let lines = events.into_iter().filter_map(line_of);
     lines
-        .map(|line| LogLine {
-            at: at.clone(),
-            ..line
+        .map(|line| {
+            let text = answer.clone().filter(|_| line.kind == LogKind::Output);
+            LogLine {
+                at: at.clone(),
+                text: text.unwrap_or(line.text),
+                ..line
+            }
         })
         .collect()
+}
+
+/// What a subagent gave back, for people. Claude Code wraps it in notes that are for the model alone.
+fn answer_of_subagent(raw: &Value) -> Option<String> {
+    let result = raw.get("tool_use_result")?;
+    result.get("agentId")?;
+    if result.get("isAsync").and_then(Value::as_bool) == Some(true) {
+        return Some("Works in the background.".into());
+    }
+    let answer = content_text(result.get("content"));
+    (!answer.trim().is_empty()).then(|| short(&answer, MAX_TEXT))
 }
 
 fn line_of(event: StreamEvent) -> Option<LogLine> {
@@ -131,11 +146,18 @@ fn line_of(event: StreamEvent) -> Option<LogLine> {
         kind,
         tool: None,
         call: None,
-        nested: false,
+        parent: None,
         text,
     };
     let line = match event {
-        StreamEvent::Text { text, .. } => line(LogKind::Said, short(&text, MAX_SAID)),
+        StreamEvent::Text {
+            text,
+            parent_tool_use_id,
+            ..
+        } => LogLine {
+            parent: parent_tool_use_id,
+            ..line(LogKind::Said, short(&text, MAX_SAID))
+        },
         StreamEvent::Heard { text, .. } => line(LogKind::You, short(&text, MAX_SAID)),
         StreamEvent::ToolUse {
             id,
@@ -145,8 +167,8 @@ fn line_of(event: StreamEvent) -> Option<LogLine> {
             ..
         } => LogLine {
             call: Some(id),
-            nested: parent_tool_use_id.is_some(),
-            text: given(&input),
+            parent: parent_tool_use_id,
+            text: given(&name, &input),
             tool: Some(name),
             ..line(LogKind::Tool, String::new())
         },
@@ -154,9 +176,11 @@ fn line_of(event: StreamEvent) -> Option<LogLine> {
             tool_use_id,
             is_error,
             content,
+            parent_tool_use_id,
             ..
         } => LogLine {
             call: Some(tool_use_id),
+            parent: parent_tool_use_id,
             ..line(
                 if is_error {
                     LogKind::Error
@@ -165,6 +189,13 @@ fn line_of(event: StreamEvent) -> Option<LogLine> {
                 },
                 short(&content, MAX_TEXT),
             )
+        },
+        StreamEvent::SubagentEnded {
+            call,
+            error: Some(error),
+        } => LogLine {
+            parent: Some(call),
+            ..line(LogKind::Error, short(&error, MAX_TEXT))
         },
         StreamEvent::Retry {
             attempt,
@@ -190,9 +221,19 @@ fn line_of(event: StreamEvent) -> Option<LogLine> {
     (!empty).then_some(line)
 }
 
-/// What a tool works on: the file's name, or the first text that says it.
-fn given(input: &Value) -> String {
+/// What a tool works on: the file's name, or the first text that says it. For a subagent, what it is
+/// there for.
+fn given(tool: &str, input: &Value) -> String {
     let text = |key: &str| input.get(key).and_then(Value::as_str);
+    if matches!(tool, "Agent" | "Task") {
+        let what = text("description").or_else(|| text("prompt"));
+        let what = short(what.unwrap_or_default(), MAX_TEXT);
+        return match text("subagent_type").filter(|kind| !kind.is_empty()) {
+            Some(kind) if what.is_empty() => kind.to_owned(),
+            Some(kind) => format!("{kind}: {what}"),
+            None => what,
+        };
+    }
     if let Some(path) = text("file_path").or_else(|| text("notebook_path")) {
         return path.rsplit(['/', '\\']).next().unwrap_or(path).to_owned();
     }
@@ -305,6 +346,103 @@ mod tests {
             }
         }
         assert_eq!(seen, count);
+    }
+
+    fn fixture(name: &str) -> String {
+        format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"))
+    }
+
+    /// The lines of each subagent and those of the session itself: what it is, and its text.
+    async fn under(name: &str, parent: Option<&str>) -> Vec<(LogKind, String)> {
+        let page = read_log(Path::new(&fixture(name)), None).await.unwrap();
+        let own = page.lines.iter().filter(|l| l.parent.as_deref() == parent);
+        own.map(|l| (l.kind, l.text.clone())).collect()
+    }
+
+    #[tokio::test]
+    async fn the_steps_and_words_of_a_subagent_name_its_call() {
+        let file = "real_subagents_background.jsonl";
+        let main = under(file, None).await;
+        let agent = |text: &str| (LogKind::Tool, format!("general-purpose: {text}"));
+        let begun = (LogKind::Output, "Works in the background.".to_owned());
+        assert_eq!(main[0], agent("Set STOCK to 4"));
+        assert_eq!(main[1], begun);
+        assert_eq!(main[2], agent("Set LIMIT to 6"));
+        assert_eq!(main[3], begun);
+        assert!(main[4..].iter().all(|l| l.0 == LogKind::Said), "{main:?}");
+        for (call, name) in [
+            ("toolu_016wRvYM2difpoCjLWsXU7qv", "inventory.py"),
+            ("toolu_01CSZDgjxdjmB81J2eFw68MQ", "orders.py"),
+        ] {
+            let own = under(file, Some(call)).await;
+            let kinds: Vec<_> = own.iter().map(|l| l.0).collect();
+            use LogKind::{Output, Said, Tool};
+            assert_eq!(kinds, [Tool, Output, Tool, Output, Said]);
+            assert_eq!((own[0].1.as_str(), own[2].1.as_str()), (name, name));
+            assert!(own[4].1.starts_with("I changed"), "{own:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_subagent_that_is_waited_for_gives_back_its_own_words() {
+        let main = under("real_subagents_foreground.jsonl", None).await;
+        let given: Vec<_> = main.iter().filter(|l| l.0 == LogKind::Output).collect();
+        assert_eq!(given.len(), 2);
+        for (_, text) in given {
+            assert!(
+                text.starts_with("I changed `") && !text.contains("agentId"),
+                "{text}"
+            );
+        }
+        // Its prompt is a line of the user in its own conversation.
+        let file = fixture("real_subagents_foreground.jsonl");
+        let lines = read_log(Path::new(&file), None).await.unwrap().lines;
+        assert!(lines.iter().all(|l| l.kind != LogKind::You));
+    }
+
+    #[test]
+    fn a_subagent_is_named_by_what_it_is_there_for() {
+        let text = |input: Value| given("Agent", &input);
+        let what = "cover replay and conflict";
+        let input = json!({"subagent_type": "test-writer", "description": what, "prompt": "Go."});
+        assert_eq!(text(input.clone()), format!("test-writer: {what}"));
+        assert_eq!(given("Task", &input), format!("test-writer: {what}"));
+        assert_eq!(text(json!({"description": what, "prompt": "Go."})), what);
+        assert_eq!(text(json!({"subagent_type": "test-writer"})), "test-writer");
+    }
+
+    #[test]
+    fn a_subagent_that_failed_says_so() {
+        let ended = |status: &str| {
+            let raw = json!({"type": "system", "subtype": "task_notification", "tool_use_id": "sub",
+                "status": status, "summary": "It ran out of turns."});
+            lines_of(&raw.to_string())
+        };
+        let failed = ended("failed");
+        assert_eq!(failed.len(), 1);
+        assert_eq!(failed[0].kind, LogKind::Error);
+        assert_eq!(failed[0].parent.as_deref(), Some("sub"));
+        assert_eq!(failed[0].text, "It ran out of turns.");
+        assert!(ended("completed").is_empty() && ended("stopped").is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_page_can_end_between_a_subagent_and_its_steps() {
+        let file = fixture("real_subagents_background.jsonl");
+        let raw = std::fs::read_to_string(&file).unwrap();
+        let first_step = raw
+            .lines()
+            .position(|l| l.contains("\"name\": \"Read\""))
+            .unwrap();
+        let begin: usize = raw.lines().take(first_step).map(|l| l.len() + 1).sum();
+        let page = read_log(Path::new(&file), Some(begin as u64))
+            .await
+            .unwrap();
+        assert_eq!(page.lines[0].tool.as_deref(), Some("Read"));
+        let parent = page.lines[0].parent.as_deref();
+        assert_eq!(parent, Some("toolu_016wRvYM2difpoCjLWsXU7qv"));
+        let has_it = page.lines.iter().any(|l| l.call.as_deref() == parent);
+        assert!(!has_it, "its call is on the page before");
     }
 
     #[test]

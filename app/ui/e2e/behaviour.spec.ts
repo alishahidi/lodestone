@@ -717,3 +717,83 @@ test("the drawer goes back to a checkpoint, and keeps the focus", async ({ page 
   await expect(drawer.getByText("Only the filter.")).toBeVisible();
   expect(await drawer.evaluate((el) => el.contains(document.activeElement))).toBe(true);
 });
+
+for (const [width, height] of [[1024, 700], [1280, 820]] as const)
+  test(`the band about circles leaves the panes their room at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto("/?mock=circles#/w/ws0001/live");
+    const band = page.getByRole("alert");
+    await expect(band).toContainText("WEB-19 stopped");
+    await expect(band).toContainText("1 more task after this one");
+    expect(await band.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    expect((await band.boundingBox())!.height).toBeLessThan(110);
+    const pane = await page.getByRole("article").first().boundingBox();
+    expect(pane!.height).toBeGreaterThan(400);
+    const back = band.getByRole("button", { name: "Roll back 2 steps" });
+    await expect(back).toHaveAttribute("aria-disabled", "false");
+    await back.press("Enter");
+    // Its place is taken by the next one, whose buttons do nothing at first.
+    await expect(band).toContainText("SHA-8 stopped");
+    expect(await page.evaluate(() => document.activeElement?.id)).toBe("main");
+    await expect(page.getByRole("button", { name: "Resume WEB-19" })).toBeVisible();
+    await expect(band.getByRole("button", { name: /^Roll back/ })).toHaveCount(0);
+    const close = band.getByRole("button", { name: "Dismiss SHA-8" });
+    await expect(close).toHaveAttribute("aria-disabled", "false");
+    await close.press("Enter");
+    await expect(band).toHaveCount(0);
+    // Closed for as long as the app is open.
+    await page.getByRole("link", { name: "Home" }).click();
+    await page.getByRole("link", { name: /^Live/ }).click();
+    await expect(page.getByRole("article").first()).toBeVisible();
+    await expect(band).toHaveCount(0);
+  });
+
+test("lines of two subagents come in below their own line, and the reader keeps the place", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 700 });
+  await page.goto("/?mock=circles#/w/ws0001/live");
+  const log = page.getByRole("article", { name: "BIL-32 live" }).getByRole("log");
+  await expect(log.locator(".ln.sub").first()).toBeVisible();
+  const mainLine = log.locator(".ln", { hasText: "doc-writer: describe" });
+  // A low box, so that the log is longer than it. It follows the end first.
+  await log.evaluate((el) => (el.style.maxHeight = "60px"));
+  await page.waitForTimeout(200);
+  // The reader goes up a little and stays there, with the second subagent's line at the top.
+  await log.evaluate((el) => {
+    const line = [...el.querySelectorAll(".ln")].find((l) => l.textContent?.includes("doc-writer: describe"));
+    if (!line) throw new Error("the line is not on the screen");
+    el.scrollTop += line.getBoundingClientRect().top - el.getBoundingClientRect().top - 4;
+  });
+  await page.waitForTimeout(200);
+  const placeOf = () => mainLine.evaluate((el) => el.getBoundingClientRect().top - el.closest(".log")!.getBoundingClientRect().top);
+  const before = await placeOf();
+  const total = await log.evaluate((el) => el.scrollHeight);
+  // More of the first subagent's lines are put above that line meanwhile.
+  await expect.poll(() => log.evaluate((el) => el.scrollHeight), { timeout: 15_000 }).toBeGreaterThan(total + 40);
+  await page.waitForTimeout(3000);
+  expect(Math.abs((await placeOf()) - before)).toBeLessThan(3);
+  await log.evaluate((el) => el.scrollTo(0, 0));
+  await log.evaluate((el) => (el.style.maxHeight = ""));
+  await log.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await expect(log.locator(".ln").last()).toContainText("Replay and conflict have a test each.", { timeout: 15_000 });
+  const lines = await log.locator(".ln").evaluateAll((all) =>
+    all.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).map((l) => l.lastElementChild?.textContent ?? ""),
+  );
+  const from = lines.findIndex((l) => l.startsWith("doc-writer"));
+  expect(lines.slice(from)).toEqual([
+    "doc-writer: describe the 409 answer", "docs/api/invoices.md", "The 409 answer is not described yet.", "docs/api/invoices.md",
+    "The 409 answer has its own part now.", "Replay and conflict have a test each.",
+  ]);
+});
+
+test("in a tiny window the band and the panes can both be reached", async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 410 });
+  await page.goto("/?mock=circles#/w/ws0001/live");
+  const band = page.getByRole("alert");
+  await expect(band).toBeVisible();
+  expect(await band.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  await expect(band.getByRole("button", { name: "Roll back 2 steps" })).toBeInViewport({ ratio: 1 });
+  const box = page.getByRole("textbox", { name: "Message to BIL-32" });
+  await box.scrollIntoViewIfNeeded();
+  await expect(box).toBeInViewport({ ratio: 1 });
+  await box.click({ trial: true });
+});

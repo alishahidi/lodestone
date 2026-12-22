@@ -57,7 +57,7 @@ specta rc.29 (needed by tauri-specta) requires rustc 1.95. The user chose to ins
 - Default flags: `--permission-prompts none` (headless runs never wait on a prompt), `--strict-mcp-config`, `--setting-sources project,local`, `--no-session-persistence`.
 - Usage: assistant lines repeat the same message id, so live usage is kept per message (latest wins) and summed. Live output counts are low while streaming; the final `result` event replaces the totals (it is authoritative and has the cost).
 - After a cancel, buffered lines still count toward usage (those tokens were spent), but no more stream events are emitted.
-- Loop detection normalizes errors (lowercase, numbers → `#`, whitespace collapsed) per tool. Three identical errors cancel with `loop_detected`.
+- Loop detection normalizes errors (lowercase, numbers → `#`, whitespace collapsed) per tool. Three identical errors cancel with `loop_detected`. (Made more exact in D55.)
 - Sign-in is checked with `claude auth status` (JSON, no tokens spent). Only `loggedIn`, `authMethod` and `subscriptionType` are kept; email and org ids are dropped. The debug screen's hello run is the optional real test prompt.
 - The `real_claude_hello` test is `#[ignore]`d. Run it with `cargo test -p lodestone-runner --test fixtures_test -- --ignored real_claude_hello`.
 
@@ -615,3 +615,19 @@ Tried first with the real Claude Code 2.1.356, in temporary projects.
   the next session uses its first tool. Until then an error or a restart keeps the folder.
 - Files that are ignored in one state and not in the other are kept and come back on the way forward.
 - A task that failed or needs a person can go back too. One that is done cannot: "Revert" does that.
+
+## D55. Circles and subagents (phase 10-8)
+- **What counts as the same error:** the same tool and the same telling line. It stops a session at 3 times for the same command or file,
+  and at 6 for different ones, so that a command that is only worded differently does not hide a circle. An error without words counts
+  only for the same command. Fewer failed tests than before is progress, and not the same.
+- **Known limits:** six different missing files stop a session, because Claude Code's message does not name the file. A flaky test whose
+  number of failures changes each time never does; the limits on turns and budget still hold.
+- **"Roll back N steps"** goes to the last checkpoint before the error came first. It is kept in the event `run.circles`, after the last
+  checkpoint of the run. When nothing changed since the error, there is only "Retry with feedback".
+- **Each subagent counts for itself,** and what it does stands under the call that started it.
+- **`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` for every run:** by default subagents of Claude Code 2.1.356 work in the background, and the
+  session says it is done while they still change files. Should one run there all the same, the session is not over before it ends.
+- **Tokens and cost of subagents count.** The tokens at the end of a run left them out before, and the cost of a session that went on
+  could be wrong. Both come from `model_usage_since_last_result` now.
+- **Subagents stay off by default:** `Agent` is not in a project's allowed tools.
+- The error of a run is stored without secrets: it can repeat what a program printed.

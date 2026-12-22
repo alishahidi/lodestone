@@ -21,7 +21,8 @@ pnpm --filter @lodestone/ui dev:mock         # the UI in a browser, with an in-m
 The browser mock reads `?mock=empty` (no data), `?mock=setup` (Claude Code missing), `?mock=error` (reading projects
 and planning runs fail), `?mock=retry` (Claude Code is asked again), `?mock=wait` (a planning run goes on
 until it is cancelled), `?mock=lost` (the same, without a connection), `?mock=working` (the work on a task goes on until
-it is stopped), `?mock=human` (a task needs a person), `?mock=many` (a long board) and `?mock=clear` (a request leaves no
+it is stopped), `?mock=human` (a task needs a person), `?mock=many` (a long board, and a task with 200 checkpoints),
+`?mock=circles` (sessions that went in circles, and subagents) and `?mock=clear` (a request leaves no
 questions) from the URL.
 
 ## Check (all must pass before a commit)

@@ -140,6 +140,23 @@ describe("mock IPC", () => {
     expect(await commands.taskCheckpoints("task-32")).toHaveLength(kept.length + 1);
   });
 
+  it("offers a checkpoint that exists to a task that went in circles", async () => {
+    clearMocks();
+    window.history.replaceState(null, "", "/?mock=circles");
+    installMockIpc();
+    window.history.replaceState(null, "", "/");
+    const stopped = (await commands.workNow("ws0001")).needs_you.filter((i) => i.circles);
+    expect(stopped.map((i) => [i.task.key, i.circles?.steps])).toEqual([["WEB-19", 2], ["SHA-8", 0]]);
+    const [first] = stopped;
+    const kept = await commands.taskCheckpoints(first?.task.id ?? "");
+    const place = kept.findIndex((c) => c.id === first?.circles?.checkpoint_id);
+    expect(kept.length - 1 - place).toBe(2);
+    await commands.taskGoBack(first?.task.id ?? "", first?.circles?.checkpoint_id ?? "", "files", null);
+    const now = await commands.workNow("ws0001");
+    expect(now.needs_you.filter((i) => i.circles)).toHaveLength(1);
+    expect(now.paused.map((i) => [i.task.key, i.circles])).toEqual([["WEB-19", null]]);
+  });
+
   it("goes back to the automatic claude when the path is cleared", async () => {
     await commands.settingsSetClaudePath("/opt/tools/bin/claude");
     expect(await commands.healthCheck()).toMatchObject({

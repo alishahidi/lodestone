@@ -4,6 +4,7 @@
 //! runs the real CLI, [`fake::FakeRunner`] replays recorded fixtures.
 
 mod activity;
+mod circles;
 pub mod discovery;
 pub mod fake;
 mod log;
@@ -13,17 +14,19 @@ mod shell;
 mod spec;
 mod steering;
 pub mod stream;
+mod telling;
 mod tracking;
 mod watcher;
 
 pub use activity::Activity;
+pub use circles::{normalize_error, LoopDetector, Repeated, ToolUsed};
 pub use log::{read_log, LogKind, LogLine, LogPage};
 pub use process::{ClaudeRunner, CANCEL_GRACE};
 pub use session::{CancelReason, Canceller, RunHandle, RunOutcome, RunnerEvent};
 pub use shell::{run_shell, ShellOutcome};
 pub use spec::{RunSpec, DEFAULT_LOOP_THRESHOLD};
 pub use steering::{Message, Steering};
-pub use tracking::{normalize_error, LoopDetector, UsageTracker};
+pub use tracking::UsageTracker;
 
 /// Errors starting a run.
 #[derive(Debug, thiserror::Error)]

@@ -11,6 +11,7 @@ use lodestone_runner::stream::StreamEvent;
 use lodestone_store::{now_ms, NewCheckpoint, Store, StoreError};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 
+use crate::circles::{note, Round};
 use crate::decide::{open_folder, work_in_folder};
 use crate::goback::Resume;
 use crate::run::{waits_for_review, TaskError};
@@ -63,6 +64,8 @@ enum Told {
     Step(Step),
     /// None runs any more.
     Quiet,
+    /// The same error came back too often.
+    Circles(Round),
 }
 
 /// Hears everything a session does, in order, and tells about the steps that count here.
@@ -71,6 +74,8 @@ pub(crate) struct Listener {
     /// The calls that may change files and have no result yet, each with the subagent it is from.
     open: HashMap<String, Option<String>>,
     message: Option<String>,
+    /// When each failed call has ended.
+    failed: HashMap<String, Timestamp>,
     tell: UnboundedSender<Told>,
 }
 
@@ -96,16 +101,31 @@ impl Listener {
                 tool_use_id,
                 parent_tool_use_id,
                 uuid,
+                is_error,
                 ..
             } => {
                 // The session can go on only from a line of its own, not from one of a subagent.
                 if parent_tool_use_id.is_none() && uuid.is_some() {
                     self.message.clone_from(uuid);
                 }
+                if *is_error {
+                    self.failed.insert(tool_use_id.clone(), now_ms());
+                }
                 self.ends(tool_use_id);
             }
             _ => {}
         }
+    }
+
+    /// The session is stopped, because the same error came back too often.
+    pub(crate) fn circles(&self, error: String, count: u32, first_call: String) {
+        let since = self.failed.get(&first_call).copied();
+        self.say(Told::Circles(Round {
+            error,
+            count,
+            since: since.unwrap_or_else(now_ms),
+            first_call,
+        }));
     }
 
     fn ends(&mut self, call: &str) {
@@ -208,6 +228,7 @@ impl<'a, V: Vcs> Keeper<'a, V> {
         let listener = Listener {
             open: HashMap::new(),
             message: self.message.clone(),
+            failed: HashMap::new(),
             tell,
         };
         (listener, Ended(told))
@@ -234,6 +255,7 @@ impl<'a, V: Vcs> Keeper<'a, V> {
         // Whether a tool ran that may have changed files, one runs now, and the files were not taken
         // since.
         let (mut worked, mut busy, mut due) = (false, false, false);
+        let mut round = None;
         loop {
             tokio::select! {
                 // What the session tells comes first, and drops the files that are not taken yet.
@@ -243,6 +265,7 @@ impl<'a, V: Vcs> Keeper<'a, V> {
                     Some(Told::Busy) => (worked, busy) = (true, true),
                     Some(Told::Quiet) => (busy, due) = (false, true),
                     Some(Told::Step(step)) => newest = Some(step),
+                    Some(Told::Circles(circles)) => round = Some(circles),
                     None => break,
                 },
                 taken = self.files(), if due && !busy => {
@@ -255,6 +278,11 @@ impl<'a, V: Vcs> Keeper<'a, V> {
         if worked {
             let taken = self.files().await;
             self.after(newest.as_ref(), taken, &run).await;
+        }
+        if let Some(round) = round {
+            if let Err(e) = note(self.store, self.task, &run, round).await {
+                tracing::warn!(task = self.task.key, error = %e, "circles were not noted");
+            }
         }
     }
 
@@ -375,6 +403,7 @@ mod tests {
         let (tell, mut told) = unbounded_channel();
         let mut listener = Listener {
             open: HashMap::new(),
+            failed: HashMap::new(),
             message: Some("before".into()),
             tell,
         };
@@ -438,7 +467,7 @@ mod tests {
                 Told::Busy => 'b',
                 Told::Step(_) => 's',
                 Told::Quiet => 'q',
-                Told::Started => '?',
+                Told::Started | Told::Circles(_) => '?',
             };
             told.iter().map(word).collect()
         };

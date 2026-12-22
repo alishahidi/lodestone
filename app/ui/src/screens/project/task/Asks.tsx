@@ -1,23 +1,17 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import type { Permission } from "@/bindings";
 import { Button } from "@/components/Button";
 import { StatusLabel } from "@/components/Status";
 import { cn } from "@/lib/cn";
 import { formatClock, plural } from "@/lib/format";
+import { useSettled } from "@/lib/useSettled";
 import { useAnswerPermission } from "@/queries/hooks";
-
-/** How long the buttons do nothing after a question appears: a click that was meant for what was there before allows nothing. */
-const SETTLE = 600;
 
 const whatOf = (tool: string) => (tool === "Bash" ? "to run a command" : `to use ${tool}`);
 
 function Ask({ ask, more, className }: { ask: Permission; more: number; className?: string }) {
   const answer = useAnswerPermission();
-  const [settled, setSettled] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setSettled(true), SETTLE);
-    return () => clearTimeout(timer);
-  }, []);
+  const settled = useSettled();
   // The buttons go when the next look at the work no longer has the question.
   const busy = !settled || answer.isPending || answer.isSuccess;
   // Not `disabled`: that would lose the focus.

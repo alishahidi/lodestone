@@ -812,6 +812,14 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
                     session.send_replace(Some(canceller.clone()));
                     listener.started();
                 }
+                PlanningEvent::Circles {
+                    error,
+                    count,
+                    first_call,
+                } => {
+                    listener.circles(error, count, first_call);
+                    return;
+                }
                 PlanningEvent::Doing(_) => {}
             }
             on_event(TaskEvent::Run(event));

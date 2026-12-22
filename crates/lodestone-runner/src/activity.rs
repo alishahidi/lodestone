@@ -72,6 +72,8 @@ impl Activity {
             | StreamEvent::ToolResult { .. }
             | StreamEvent::Thinking => Some(Self::Thinking),
             StreamEvent::MessageUsage { .. }
+            | StreamEvent::Subagents { .. }
+            | StreamEvent::SubagentEnded { .. }
             | StreamEvent::Heard { .. }
             | StreamEvent::Result(_)
             | StreamEvent::Other { .. } => None,

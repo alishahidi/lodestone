@@ -53,8 +53,11 @@ pub struct ResultEvent {
     pub session_id: Option<String>,
     /// Authoritative total usage for the run.
     pub usage: MessageUsage,
-    /// Total cost in USD, when reported.
+    /// What the session has cost in USD, when reported. With `--resume` that includes some or all of
+    /// what it cost before.
     pub total_cost_usd: Option<f64>,
+    /// What this round of the session cost in USD, subagents included. Older versions do not say it.
+    pub round_cost_usd: Option<f64>,
 }
 
 /// One typed event from the stream.
@@ -77,6 +80,8 @@ pub enum StreamEvent {
         message_id: Option<String>,
         /// The text.
         text: String,
+        /// Set when a subagent said it: the call that started the subagent.
+        parent_tool_use_id: Option<String>,
     },
     /// The assistant called a tool.
     ToolUse {
@@ -88,7 +93,7 @@ pub enum StreamEvent {
         name: String,
         /// Tool input.
         input: Value,
-        /// Set when the call came from a subagent.
+        /// Set when a subagent made the call: the call that started the subagent.
         parent_tool_use_id: Option<String>,
     },
     /// A tool returned.
@@ -99,9 +104,9 @@ pub enum StreamEvent {
         is_error: bool,
         /// Result text (joined when the result has several parts).
         content: String,
-        /// Set when the tool was called by a subagent.
+        /// Set when a subagent used the tool: the call that started the subagent.
         parent_tool_use_id: Option<String>,
-        /// Claude Code's name for this line of the conversation.
+        /// Claude Code's name for this line of the session.
         uuid: Option<String>,
     },
     /// The session has read a message that came on stdin.
@@ -119,6 +124,20 @@ pub enum StreamEvent {
         model: Option<String>,
         /// Usage of that message.
         usage: MessageUsage,
+        /// Set when a subagent wrote the message: the call that started the subagent.
+        parent_tool_use_id: Option<String>,
+    },
+    /// Subagents that work in the background started or ended.
+    Subagents {
+        /// How many work now.
+        running: u32,
+    },
+    /// A subagent has ended.
+    SubagentEnded {
+        /// The call that started it.
+        call: String,
+        /// What went wrong, when it failed.
+        error: Option<String>,
     },
     /// The model is thinking. Its thoughts are not passed on.
     Thinking,
@@ -180,6 +199,16 @@ pub fn parse_line(line: &str) -> Result<Vec<StreamEvent>, ParseLineError> {
             max: number(&v, "max_retries").unwrap_or(1),
             status: number(&v, "error_status"),
         }],
+        ("system", Some("background_tasks_changed")) => vec![StreamEvent::Subagents {
+            running: running_subagents(&v),
+        }],
+        ("system", Some("task_notification")) if v.get("tool_use_id").is_some() => {
+            let failed = v.get("status").and_then(Value::as_str) == Some("failed");
+            vec![StreamEvent::SubagentEnded {
+                call: str_field(&v, "tool_use_id").unwrap_or_default(),
+                error: failed.then(|| str_field(&v, "summary").unwrap_or_default()),
+            }]
+        }
         ("assistant", _) => parse_assistant(&v),
         ("user", _) => parse_user(&v),
         ("result", _) => vec![StreamEvent::Result(parse_result(&v))],
@@ -194,6 +223,15 @@ pub fn parse_line(line: &str) -> Result<Vec<StreamEvent>, ParseLineError> {
 
 fn str_field(v: &Value, key: &str) -> Option<String> {
     v.get(key).and_then(Value::as_str).map(str::to_owned)
+}
+
+/// The subagents among the tasks that run in the background. The others are commands, such as a server
+/// that never ends by itself.
+fn running_subagents(v: &Value) -> u32 {
+    let tasks = v.get("tasks").and_then(Value::as_array);
+    let is_agent = |t: &&Value| t.get("task_type").and_then(Value::as_str) == Some("local_agent");
+    let count = tasks.map_or(0, |tasks| tasks.iter().filter(is_agent).count());
+    u32::try_from(count).unwrap_or(u32::MAX)
 }
 
 fn number<T: TryFrom<u64>>(v: &Value, key: &str) -> Option<T> {
@@ -218,6 +256,7 @@ fn parse_assistant(v: &Value) -> Vec<StreamEvent> {
                             out.push(StreamEvent::Text {
                                 message_id: message_id.clone(),
                                 text: text.to_owned(),
+                                parent_tool_use_id: parent.clone(),
                             });
                         }
                     }
@@ -242,13 +281,16 @@ fn parse_assistant(v: &Value) -> Vec<StreamEvent> {
             message_id: id,
             model: str_field(msg, "model"),
             usage: MessageUsage::from_json(usage),
+            parent_tool_use_id: parent,
         });
     }
     out
 }
 
 fn parse_user(v: &Value) -> Vec<StreamEvent> {
-    if v.get("isReplay").and_then(Value::as_bool) == Some(true) {
+    let parent = str_field(v, "parent_tool_use_id");
+    // In the conversation of a subagent it is Claude Code that speaks, never the user.
+    if parent.is_none() && v.get("isReplay").and_then(Value::as_bool) == Some(true) {
         let content = v.get("message").and_then(|m| m.get("content"));
         return vec![StreamEvent::Heard {
             uuid: str_field(v, "uuid").unwrap_or_default(),
@@ -269,14 +311,14 @@ fn parse_user(v: &Value) -> Vec<StreamEvent> {
             tool_use_id: str_field(b, "tool_use_id").unwrap_or_default(),
             is_error: b.get("is_error").and_then(Value::as_bool).unwrap_or(false),
             content: content_text(b.get("content")),
-            parent_tool_use_id: str_field(v, "parent_tool_use_id"),
+            parent_tool_use_id: parent.clone(),
             uuid: str_field(v, "uuid"),
         })
         .collect()
 }
 
 /// Flattens a tool result's `content`, which is a string or a list of parts.
-fn content_text(v: Option<&Value>) -> String {
+pub(crate) fn content_text(v: Option<&Value>) -> String {
     match v {
         Some(Value::String(s)) => s.clone(),
         Some(Value::Array(parts)) => parts
@@ -286,6 +328,27 @@ fn content_text(v: Option<&Value>) -> String {
             .join("\n"),
         _ => String::new(),
     }
+}
+
+/// What each model did since the result before.
+fn models_of_round(v: &Value) -> Option<&serde_json::Map<String, Value>> {
+    v.get("model_usage_since_last_result")?.as_object()
+}
+
+/// What the main session and its subagents used since the result before. The result's own `usage`
+/// leaves the subagents out, although its cost has them.
+fn usage_of_all_models(v: &Value) -> Option<MessageUsage> {
+    let models = models_of_round(v).filter(|models| !models.is_empty())?;
+    let sum = |key: &str| {
+        let of_models = models.values().filter_map(|m| m.get(key)?.as_i64());
+        of_models.sum::<i64>()
+    };
+    Some(MessageUsage {
+        input_tokens: sum("inputTokens"),
+        output_tokens: sum("outputTokens"),
+        cache_read_tokens: sum("cacheReadInputTokens"),
+        cache_write_tokens: sum("cacheCreationInputTokens"),
+    })
 }
 
 fn parse_result(v: &Value) -> ResultEvent {
@@ -305,11 +368,14 @@ fn parse_result(v: &Value) -> ResultEvent {
             .unwrap_or_default(),
         num_turns: number(v, "num_turns"),
         session_id: str_field(v, "session_id"),
-        usage: v
-            .get("usage")
-            .map(MessageUsage::from_json)
+        usage: usage_of_all_models(v)
+            .or_else(|| v.get("usage").map(MessageUsage::from_json))
             .unwrap_or_default(),
         total_cost_usd: v.get("total_cost_usd").and_then(Value::as_f64),
+        round_cost_usd: models_of_round(v).map(|models| {
+            let costs = models.values().filter_map(|m| m.get("costUSD")?.as_f64());
+            costs.fold(0.0, |all, cost| all + cost)
+        }),
     }
 }
 
@@ -363,7 +429,8 @@ mod tests {
                     output_tokens: 2,
                     cache_read_tokens: 3,
                     cache_write_tokens: 4
-                }
+                },
+                parent_tool_use_id: None,
             }
         );
     }
@@ -384,6 +451,80 @@ mod tests {
                 uuid: Some("u".into()),
             }]
         );
+    }
+
+    #[test]
+    fn what_a_subagent_does_names_the_call_that_started_it() {
+        let own = |line: serde_json::Value| parse_line(&line.to_string()).unwrap();
+        let said = own(
+            serde_json::json!({"type": "assistant", "parent_tool_use_id": "sub",
+            "message": {"id": "m", "content": [{"type": "text", "text": "hi"}], "usage": {}}}),
+        );
+        assert!(
+            matches!(&said[0], StreamEvent::Text { parent_tool_use_id: Some(p), .. } if p == "sub")
+        );
+        assert!(
+            matches!(&said[1], StreamEvent::MessageUsage { parent_tool_use_id: Some(p), .. } if p == "sub")
+        );
+        let result = serde_json::json!({"type": "tool_result", "tool_use_id": "t", "content": "x"});
+        let got = own(
+            serde_json::json!({"type": "user", "parent_tool_use_id": "sub", "uuid": "u-1",
+            "message": {"content": [result]}}),
+        );
+        assert_eq!(
+            got,
+            vec![StreamEvent::ToolResult {
+                tool_use_id: "t".into(),
+                is_error: false,
+                content: "x".into(),
+                parent_tool_use_id: Some("sub".into()),
+                uuid: Some("u-1".into()),
+            }]
+        );
+    }
+
+    #[test]
+    fn the_prompt_of_a_subagent_is_not_from_the_user() {
+        for replay in [false, true] {
+            for content in [
+                serde_json::json!("Look."),
+                serde_json::json!([{"type": "text", "text": "Look."}]),
+            ] {
+                let line = serde_json::json!({"type": "user", "parent_tool_use_id": "sub",
+                    "isReplay": replay, "message": {"content": content}});
+                assert_eq!(parse_line(&line.to_string()).unwrap(), []);
+            }
+        }
+    }
+
+    #[test]
+    fn a_command_in_the_background_is_no_subagent() {
+        let line = r#"{"type":"system","subtype":"background_tasks_changed","tasks":[
+            {"task_id":"a","task_type":"local_agent"},{"task_id":"b","task_type":"local_bash"}]}"#;
+        assert_eq!(
+            parse_line(line).unwrap(),
+            [StreamEvent::Subagents { running: 1 }]
+        );
+    }
+
+    #[test]
+    fn a_result_counts_every_model() {
+        let line = r#"{"type":"result","subtype":"success","is_error":false,
+            "usage":{"input_tokens":4,"output_tokens":10},
+            "model_usage_since_last_result":{
+                "claude-sonnet-5-6":{"inputTokens":4,"outputTokens":10,"cacheReadInputTokens":100,"cacheCreationInputTokens":7},
+                "claude-haiku-5-5":{"inputTokens":6,"outputTokens":20,"cacheReadInputTokens":300,"cacheCreationInputTokens":1}}}"#;
+        let ev = parse_line(line).unwrap();
+        let StreamEvent::Result(r) = &ev[0] else {
+            panic!("not a result")
+        };
+        let all = MessageUsage {
+            input_tokens: 10,
+            output_tokens: 30,
+            cache_read_tokens: 400,
+            cache_write_tokens: 8,
+        };
+        assert_eq!(r.usage, all);
     }
 
     #[test]

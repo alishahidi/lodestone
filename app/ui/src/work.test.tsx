@@ -37,7 +37,7 @@ const show = (ui: ReactElement, route = "/", path = "/") =>
     </QueryClientProvider>,
   );
 const detail = (task: Task, ...runs: unknown[]) => ({ task, runs, branch: "lodestone/x", max_attempts: 2, tokens: 0, over_estimate: false, asks: [], messages: [], pausing: false });
-const page = (text: string) => ({ lines: [{ kind: "said", nested: false, text }], next: 10, cut: false, more: false });
+const page = (text: string) => ({ lines: [{ kind: "said", parent: null, text }], next: 10, cut: false, more: false });
 
 beforeEach(() => {
   vi.clearAllMocks();

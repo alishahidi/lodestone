@@ -227,6 +227,46 @@ async fn a_run_that_fails_is_not_asked_again() {
 }
 
 #[tokio::test]
+async fn a_run_that_goes_in_circles_says_with_what_and_keeps_secrets() {
+    let setup = Setup::new().await;
+    let fails = |id: &str| {
+        let call =
+            json!({"type": "tool_use", "id": id, "name": "Bash", "input": {"command": "make"}});
+        let error = "Exit code 1\nerror: cannot reach postgres://app:hunter22@db/billing";
+        let result =
+            json!({"type": "tool_result", "tool_use_id": id, "is_error": true, "content": error});
+        [
+            json!({"type": "assistant", "message": {"id": id, "content": [call]}}),
+            json!({"type": "user", "message": {"content": [result]}}),
+        ]
+    };
+    let lines: Vec<_> = ["a", "b", "c"].iter().flat_map(|id| fails(id)).collect();
+    let text: Vec<_> = lines.iter().map(Value::to_string).collect();
+    let mut told = Vec::new();
+    setup
+        .planner(&FakeRunner::new([FakeScript::from_text(&text.join("\n"))]))
+        .size(&setup.project, "Add a dark theme", |event| {
+            if let PlanningEvent::Circles {
+                error,
+                count,
+                first_call,
+            } = event
+            {
+                told.push((error, count, first_call));
+            }
+        })
+        .await
+        .unwrap_err();
+    let shown = "error: cannot reach postgres://app:[hidden]@db/billing";
+    assert_eq!(told, [(shown.to_owned(), 3, "a".to_owned())]);
+    let error = format!("Stopped: the same error came back 3 times: \"{shown}\"");
+    assert_eq!(
+        setup.runs().await,
+        [(RunExitStatus::LoopDetected, Some(error))]
+    );
+}
+
+#[tokio::test]
 async fn a_cancelled_run_is_not_asked_again() {
     let setup = Setup::new().await;
     let runner = FakeRunner::new([answers(&size(&[])), answers(&size(&["Never used."]))]);

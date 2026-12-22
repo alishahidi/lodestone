@@ -85,6 +85,10 @@ export function describeActivity(e: Event): ActivityLine {
       const what = p.stopped === true ? "was stopped, because it left its task" : "was told to go back to its task";
       return { status: "blocked", subject: e.task_key ?? "Task", text: because(what, text(p, "why")) };
     }
+    case "run.circles": {
+      const what = `was stopped, because the same error came back ${plural(Number(p.count) || 0, "time")}`;
+      return { status: "failed", subject: e.task_key ?? "Task", text: because(what, text(p, "error")) };
+    }
     case "message.sent":
       return { status: "running", subject: e.task_key ?? "Task", text: because("you said", text(p, "text")) };
     case "note.added":

@@ -204,6 +204,29 @@ for (const { suffix, theme, width, height } of looks) {
     await shot(page, "Live-went-back");
   });
 
+  test(`circles and subagents${suffix}`, async ({ page }) => {
+    await open(page, "/w/ws0001/live", "circles");
+    await expect(page.getByRole("alert")).toContainText("WEB-19 stopped");
+    await expect(page.getByRole("button", { name: "Roll back 2 steps" })).toHaveAttribute("aria-disabled", "false");
+    await expect(page.getByRole("log").first()).toContainText("The 409 answer has its own part now.", { timeout: 15_000 });
+    await shot(page, "Live-circles");
+    await page.getByRole("button", { name: "Retry with feedback" }).click();
+    await shot(page, "Live-circles-retry");
+    await page.keyboard.press("Escape");
+    await page.getByRole("link", { name: "WEB-19" }).click();
+    await expect(page.getByRole("dialog").getByRole("button", { name: "Roll back 2 steps" })).toBeVisible();
+    await shot(page, "Drawer-circles");
+    // Nothing runs, and it still says so.
+    await page.keyboard.press("Escape");
+    await page.evaluate(async () => {
+      const tauri = (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args: object) => Promise<unknown> } }).__TAURI_INTERNALS__;
+      await Promise.all(["task-32", "task-SHA10", "task-WEB23"].map((taskId) => tauri.invoke("task_cancel", { taskId, reason: "" })));
+    });
+    await page.getByRole("link", { name: /^Live/ }).click();
+    await expect(page.getByRole("link", { name: "Open projects" })).toBeVisible({ timeout: 10_000 });
+    await shot(page, "Live-circles-empty");
+  });
+
   test(`a session asks${suffix}`, async ({ page }) => {
     await open(page, "/w/ws0001/live", "ask");
     const ask = page.getByRole("region", { name: /asks$/ });

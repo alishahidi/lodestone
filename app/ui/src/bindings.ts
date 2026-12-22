@@ -410,6 +410,20 @@ export type CheckpointKind =
 /**  The user was about to go back to an earlier one. */
 "before";
 
+/**  A session that was stopped because the same error came back again and again. */
+export type Circles = {
+	/**  The run that was stopped. */
+	run_id: string,
+	/**  The line that tells what went wrong, without secrets. Empty when the error had no words. */
+	error: string,
+	/**  How often it came. */
+	count: number,
+	/**  The last checkpoint before the error came first. `None` when nothing changed since. */
+	checkpoint_id?: string | null,
+	/**  How many checkpoints going back there undoes. */
+	steps: number,
+};
+
 /**  Input for creating a project. */
 export type CreateProjectInput = {
 	/**  Owning workspace. */
@@ -581,8 +595,8 @@ export type LogLine = {
 	tool?: string | null,
 	/**  Connects the use of a tool with what it gave back. */
 	call?: string | null,
-	/**  A subagent did it. */
-	nested: boolean,
+	/**  The `call` of the subagent that did it. `None` for the session itself. */
+	parent?: string | null,
 	/**  The text. */
 	text: string,
 };
@@ -986,8 +1000,13 @@ export type ResultEvent = {
 	session_id?: string | null,
 	/**  Authoritative total usage for the run. */
 	usage: MessageUsage,
-	/**  Total cost in USD, when reported. */
+	/**
+	 *  What the session has cost in USD, when reported. With `--resume` that includes some or all of
+	 *  what it cost before.
+	 */
 	total_cost_usd?: number | null,
+	/**  What this round of the session cost in USD, subagents included. Older versions do not say it. */
+	round_cost_usd?: number | null,
 };
 
 /**  Milestones and tasks for a request. */
@@ -1127,6 +1146,17 @@ event: StreamEvent } |
 { kind: "heard"; 
 /**  The message. */
 message_id: string } | 
+/**  The same error came back too often. The run is stopped for it. */
+{ kind: "circles"; 
+/**
+ *  The line that tells what went wrong, as it was written: it can hold a secret. Empty when
+ *  the error had no words.
+ */
+error: string; 
+/**  How often it came. */
+count: number; 
+/**  The tool call that failed with it first. */
+first_call: string } | 
 /**  Running usage totals changed. */
 { kind: "usage"; 
 /**  Totals so far. */
@@ -1181,13 +1211,15 @@ session_id?: string | null;
 /**  Model that will answer. */
 model?: string | null; 
 /**  Tools available in the session. */
-tools: string[] }) & { attempt?: never; content?: never; id?: never; input?: never; is_error?: never; kind?: never; max?: never; message_id?: never; name?: never; parent_tool_use_id?: never; status?: never; text?: never; tool_use_id?: never; usage?: never; uuid?: never } | 
+tools: string[] }) & { attempt?: never; call?: never; content?: never; error?: never; id?: never; input?: never; is_error?: never; kind?: never; max?: never; message_id?: never; name?: never; parent_tool_use_id?: never; running?: never; status?: never; text?: never; tool_use_id?: never; usage?: never; uuid?: never } | 
 /**  Assistant text. */
 ({ type: "text"; 
 /**  Message id (several events can share it). */
 message_id?: string | null; 
 /**  The text. */
-text: string }) & { attempt?: never; content?: never; id?: never; input?: never; is_error?: never; kind?: never; max?: never; model?: never; name?: never; parent_tool_use_id?: never; session_id?: never; status?: never; tool_use_id?: never; tools?: never; usage?: never; uuid?: never } | 
+text: string; 
+/**  Set when a subagent said it: the call that started the subagent. */
+parent_tool_use_id?: string | null }) & { attempt?: never; call?: never; content?: never; error?: never; id?: never; input?: never; is_error?: never; kind?: never; max?: never; model?: never; name?: never; running?: never; session_id?: never; status?: never; tool_use_id?: never; tools?: never; usage?: never; uuid?: never } | 
 /**  The assistant called a tool. */
 ({ type: "tool_use"; 
 /**  Message id. */
@@ -1198,8 +1230,8 @@ id: string;
 name: string; 
 /**  Tool input. */
 input: Value; 
-/**  Set when the call came from a subagent. */
-parent_tool_use_id?: string | null }) & { attempt?: never; content?: never; is_error?: never; kind?: never; max?: never; model?: never; session_id?: never; status?: never; text?: never; tool_use_id?: never; tools?: never; usage?: never; uuid?: never } | 
+/**  Set when a subagent made the call: the call that started the subagent. */
+parent_tool_use_id?: string | null }) & { attempt?: never; call?: never; content?: never; error?: never; is_error?: never; kind?: never; max?: never; model?: never; running?: never; session_id?: never; status?: never; text?: never; tool_use_id?: never; tools?: never; usage?: never; uuid?: never } | 
 /**  A tool returned. */
 ({ type: "tool_result"; 
 /**  Tool call id. */
@@ -1208,16 +1240,16 @@ tool_use_id: string;
 is_error: boolean; 
 /**  Result text (joined when the result has several parts). */
 content: string; 
-/**  Set when the tool was called by a subagent. */
+/**  Set when a subagent used the tool: the call that started the subagent. */
 parent_tool_use_id?: string | null; 
-/**  Claude Code's name for this line of the conversation. */
-uuid?: string | null }) & { attempt?: never; id?: never; input?: never; kind?: never; max?: never; message_id?: never; model?: never; name?: never; session_id?: never; status?: never; text?: never; tools?: never; usage?: never } | 
+/**  Claude Code's name for this line of the session. */
+uuid?: string | null }) & { attempt?: never; call?: never; error?: never; id?: never; input?: never; kind?: never; max?: never; message_id?: never; model?: never; name?: never; running?: never; session_id?: never; status?: never; text?: never; tools?: never; usage?: never } | 
 /**  The session has read a message that came on stdin. */
 ({ type: "heard"; 
 /**  The name it was written under. */
 uuid: string; 
 /**  Its text. */
-text: string }) & { attempt?: never; content?: never; id?: never; input?: never; is_error?: never; kind?: never; max?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; session_id?: never; status?: never; tool_use_id?: never; tools?: never; usage?: never } | 
+text: string }) & { attempt?: never; call?: never; content?: never; error?: never; id?: never; input?: never; is_error?: never; kind?: never; max?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; running?: never; session_id?: never; status?: never; tool_use_id?: never; tools?: never; usage?: never } | 
 /**  Usage reported on an assistant message (latest value for that message). */
 ({ type: "message_usage"; 
 /**  Message id. */
@@ -1225,9 +1257,21 @@ message_id: string;
 /**  Model that produced the message. */
 model?: string | null; 
 /**  Usage of that message. */
-usage: MessageUsage }) & { attempt?: never; content?: never; id?: never; input?: never; is_error?: never; kind?: never; max?: never; name?: never; parent_tool_use_id?: never; session_id?: never; status?: never; text?: never; tool_use_id?: never; tools?: never; uuid?: never } | 
+usage: MessageUsage; 
+/**  Set when a subagent wrote the message: the call that started the subagent. */
+parent_tool_use_id?: string | null }) & { attempt?: never; call?: never; content?: never; error?: never; id?: never; input?: never; is_error?: never; kind?: never; max?: never; name?: never; running?: never; session_id?: never; status?: never; text?: never; tool_use_id?: never; tools?: never; uuid?: never } | 
+/**  Subagents that work in the background started or ended. */
+({ type: "subagents"; 
+/**  How many work now. */
+running: number }) & { attempt?: never; call?: never; content?: never; error?: never; id?: never; input?: never; is_error?: never; kind?: never; max?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; session_id?: never; status?: never; text?: never; tool_use_id?: never; tools?: never; usage?: never; uuid?: never } | 
+/**  A subagent has ended. */
+({ type: "subagent_ended"; 
+/**  The call that started it. */
+call: string; 
+/**  What went wrong, when it failed. */
+error?: string | null }) & { attempt?: never; content?: never; id?: never; input?: never; is_error?: never; kind?: never; max?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; running?: never; session_id?: never; status?: never; text?: never; tool_use_id?: never; tools?: never; usage?: never; uuid?: never } | 
 /**  The model is thinking. Its thoughts are not passed on. */
-({ type: "thinking" }) & { attempt?: never; content?: never; id?: never; input?: never; is_error?: never; kind?: never; max?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; session_id?: never; status?: never; text?: never; tool_use_id?: never; tools?: never; usage?: never; uuid?: never } | 
+({ type: "thinking" }) & { attempt?: never; call?: never; content?: never; error?: never; id?: never; input?: never; is_error?: never; kind?: never; max?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; running?: never; session_id?: never; status?: never; text?: never; tool_use_id?: never; tools?: never; usage?: never; uuid?: never } | 
 /**  A request to Anthropic failed and is sent again after a pause. */
 ({ type: "retry"; 
 /**  Which try this is, from 1. */
@@ -1235,7 +1279,7 @@ attempt: number;
 /**  How many there are before the run fails. */
 max: number; 
 /**  The HTTP status of the failure. `None` when there was no connection. */
-status?: number | null }) & { content?: never; id?: never; input?: never; is_error?: never; kind?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; session_id?: never; text?: never; tool_use_id?: never; tools?: never; usage?: never; uuid?: never } | 
+status?: number | null }) & { call?: never; content?: never; error?: never; id?: never; input?: never; is_error?: never; kind?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; running?: never; session_id?: never; text?: never; tool_use_id?: never; tools?: never; usage?: never; uuid?: never } | 
 /**  The run finished. */
 {
 	type: "result",
@@ -1243,7 +1287,7 @@ status?: number | null }) & { content?: never; id?: never; input?: never; is_err
 /**  Anything else: hook events, rate limit notices, new event types. */
 ({ type: "other"; 
 /**  The `type` (and `subtype`, if any) of the raw event. */
-kind: string }) & { attempt?: never; content?: never; id?: never; input?: never; is_error?: never; max?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; session_id?: never; status?: never; text?: never; tool_use_id?: never; tools?: never; usage?: never; uuid?: never };
+kind: string }) & { attempt?: never; call?: never; content?: never; error?: never; id?: never; input?: never; is_error?: never; max?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; running?: never; session_id?: never; status?: never; text?: never; tool_use_id?: never; tools?: never; usage?: never; uuid?: never };
 
 /**  One unit of work for one fresh Claude Code session. */
 export type Task = {
@@ -1511,6 +1555,8 @@ export type WorkItem = {
 	unread: TaskMessage[],
 	/**  Whether it was asked to pause and still finishes its step. */
 	pausing: boolean,
+	/**  How its session went in circles, when it waits for the user because of that. */
+	circles?: Circles | null,
 };
 
 /**  What happens in a workspace. */

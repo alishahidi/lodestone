@@ -9,6 +9,7 @@ use std::time::Duration;
 use common::session::Work;
 use common::{git, write};
 use lodestone_domain::{Checkpoint, CheckpointKind, RunKind, TaskStatus};
+use lodestone_orchestrator::circles::circles_of;
 
 /// What a checkpoint says about itself: kind, call, message, files.
 fn facts(c: &Checkpoint) -> (CheckpointKind, Option<&str>, Option<&str>, Vec<&str>) {
@@ -247,4 +248,48 @@ wait_for two
         runs.iter().filter(|r| r.kind == RunKind::Execute).count(),
         1
     );
+}
+
+/// Fails with the same error after each of its changes, until it is stopped.
+const IN_CIRCLES: &str = r#"
+fails() {
+  tool "$1" Bash
+  echo "{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"$1\",\"is_error\":true,\"content\":\"error: cannot find DateRange, password=hunter2hunter2\"}]},\"parent_tool_use_id\":null,\"uuid\":\"line-$1\"}"
+  sleep 0.15
+}
+for n in 1 2 3; do
+  tool "edit-$n" Edit; echo "rate $n" > invoice.txt; result "edit-$n"; sleep 0.3
+  fails "test-$n"
+done
+sleep 20
+"#;
+
+#[tokio::test]
+async fn circles_name_the_last_checkpoint_before_the_error() {
+    let work = Work::new(IN_CIRCLES).await;
+    work.start().await;
+    let task = work.ended().await;
+    assert_eq!(task.status, TaskStatus::NeedsHuman);
+    let reason = task.status_reason.clone().unwrap();
+    assert!(reason.contains("came back 3 times"), "{reason}");
+    let store = &work.setup.store;
+    let circles = circles_of(store, &task).await.unwrap().unwrap();
+    assert_eq!((circles.count, circles.steps), (3, 2));
+    assert!(circles.error.contains("cannot find DateRange"));
+    assert!(!circles.error.contains("hunter2"), "{}", circles.error);
+    let seen = work.seen().await;
+    let back = seen
+        .iter()
+        .find(|c| Some(&c.id) == circles.checkpoint_id.as_ref());
+    let back = back.expect("it can go back there");
+    assert_eq!(back.call.as_deref(), Some("edit-1"));
+    assert_eq!(
+        back.run_id, circles.run_id,
+        "of the attempt that was the last"
+    );
+
+    // Nobody has to decide about it any more.
+    work.scheduler.retry(&task.id, "Import it.").await.unwrap();
+    let task = work.task().await;
+    assert_eq!(circles_of(store, &task).await.unwrap(), None);
 }

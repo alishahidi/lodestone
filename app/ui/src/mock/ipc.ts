@@ -13,6 +13,7 @@
  * - `?mock=wait`      a planning run goes on until it is cancelled
  * - `?mock=working`   the work on a task goes on until it is stopped
  * - `?mock=ask`       the session of the first task asks two questions
+ * - `?mock=circles`   two tasks were stopped because they went in circles, and two subagents work in one session
  * - `?mock=lost`      the same, without a connection
  * - `?mock=human`     a task is refused twice, so it needs a person
  * - `?mock=many`      twenty more tasks wait on the first board, and the task that runs has 200 checkpoints
@@ -29,6 +30,7 @@ import type {
   BudgetRules,
   BudgetScope,
   Checkpoint,
+  Circles,
   CreateProjectInput,
   DebugRunResult,
   Event,
@@ -147,6 +149,10 @@ interface Db {
   stuck: Activity | undefined;
   /** The checkpoints of tasks that went back, and whether a new session adds others. */
   kept: Map<string, { list: Checkpoint[]; grows: boolean }>;
+  /** What was said about the tasks whose session went in circles. */
+  circles: Map<string, Circles>;
+  /** What the sessions write, and how many lines of it are there from the start. */
+  log: { lines: MockLine[]; begins: number };
   /** Whether a task has many checkpoints. */
   crowded: boolean;
   /** Whether requests leave questions open. */
@@ -266,6 +272,8 @@ function seed(mode: string | null): Db {
     tries: mode === "retry" ? 2 : 1,
     stuck: stuckAt[mode ?? ""],
     kept: new Map(),
+    circles: new Map(),
+    log: mode === "circles" ? { lines: [...mockLog, ...twoSubagents], begins: mockLog.length + 5 } : { lines: mockLog, begins: 8 },
     crowded: mode === "many",
     unclear: mode !== "clear",
     broken: mode === "error",
@@ -307,6 +315,8 @@ function seed(mode: string | null): Db {
   if (billing) db.earlier.set(billing.id, earlierBoard(billing, mode === "many" ? 20 : 0));
   if (web) db.earlier.set(web.id, oneTaskBoard(web, 23, "Virtualise the invoice table", "verifying"));
   if (shared) db.earlier.set(shared.id, oneTaskBoard(shared, 10, "Publish money helpers as an ES module", "in_progress"));
+
+  if (mode === "circles" && web && shared) goInCircles(db, web, shared);
 
   // The same kinds and payloads as the store writes.
   const main = rows[0]?.project.id ?? "";
@@ -399,6 +409,23 @@ function oneTaskBoard(project: Project, number: number, title: string, status: T
   if (!task) return { milestones, tasks: [], over_estimate: [] };
   const own = { id: `task-${project.key_prefix}${number}`, key: `${project.key_prefix}-${number}`, attempts: 0, depends_on: [] };
   return { milestones, over_estimate: [], tasks: [{ ...task, ...own, title, status, description: `${title}.` }] };
+}
+
+/** Two tasks that were stopped because the same error came again and again. In the second nothing was changed since. */
+function goInCircles(db: Db, web: Project, shared: Project): void {
+  const add = (project: Project, number: number, title: string, circles: Pick<Circles, "error" | "count">, minutes: number) => {
+    const board = db.earlier.get(project.id);
+    const [task] = oneTaskBoard(project, number, title, "needs_human").tasks;
+    if (!board || !task) return;
+    const status_reason = `The same error came back ${circles.count} times: ${circles.error}`;
+    Object.assign(task, { status_reason, attempts: 1, order: number, updated_at: now() - minutes * 60_000, milestone_id: board.tasks[0]?.milestone_id });
+    board.tasks.push(task);
+    const edits = checkpointsOf(db, task).filter((c) => c.kind === "edit");
+    const undone = project === web ? 2 : 0;
+    db.circles.set(task.id, { ...circles, run_id: `${task.id}-1-execute`, checkpoint_id: undone ? (edits.at(-1 - undone)?.id ?? null) : null, steps: undone });
+  };
+  add(web, 19, "Pick a range of dates for the reports", { error: "src/DatePicker.tsx(14,9): Cannot find name 'DateRange'.", count: 3 }, 12);
+  add(shared, 8, "Check the types of the published package", { error: "npm error Missing script: \"typecheck\"", count: 3 }, 6);
 }
 
 /** Every milestone and task of a project, as the store lists them. The tasks are the kept ones, not copies. */
@@ -993,6 +1020,8 @@ function runsOf(task: Task): Run[] {
       return [...overview, run("execute", started_at, {}), run("verify", started_at + 5 * 60_000, { ...open, model: "haiku" })];
     }
     if (last && active) return [...overview, run("execute", started_at, open)];
+    // Nobody looks at the work of a session that was stopped.
+    if (last && task.status_reason?.startsWith("The same error")) return [...overview, run("execute", started_at, { exit_status: "loop_detected" })];
     const report = reportOf(task, last && task.status === "done");
     return [...overview, run("execute", started_at, { report }), run("verify", started_at + 5 * 60_000, { model: "haiku" })];
   }).flat();
@@ -1022,8 +1051,10 @@ function packetOf(db: Db, runId: string): Packet | null {
   };
 }
 
-/** [kind, tool, text] */
-const mockLog: [LogKind, string | null, string][] = [
+/** [kind, tool, text, the call of the subagent that did it, its own call] */
+type MockLine = [LogKind, string | null, string, string?, string?];
+
+const mockLog: MockLine[] = [
   ["said", null, "The key table exists. Next I return the stored response when a key repeats."],
   ["tool", "Read", "IdempotencyFilter.java"],
   ["output", null, "package acme;"],
@@ -1036,6 +1067,21 @@ const mockLog: [LogKind, string | null, string][] = [
   ["said", null, "One test fails: old keys are still found. I look at the time they are stored with."],
   ["tool", "Grep", "created_at"],
   ["tool", "Edit", "IdempotencyStore.java"],
+];
+
+/** What comes after that when the session starts two subagents. They work at the same time, so their lines are mixed. */
+const twoSubagents: MockLine[] = [
+  ["tool", "Agent", "test-writer: cover replay and conflict", undefined, "tests"],
+  ["tool", "Agent", "doc-writer: describe the 409 answer", undefined, "docs"],
+  ["tool", "Read", "InvoiceControllerTest.java", "tests"],
+  ["tool", "Read", "docs/api/invoices.md", "docs"],
+  ["tool", "Edit", "IdempotencyTest.java", "tests"],
+  ["said", null, "The 409 answer is not described yet.", "docs"],
+  ["tool", "Edit", "docs/api/invoices.md", "docs"],
+  ["tool", "Bash", "./gradlew test --tests IdempotencyTest", "tests", "run"],
+  ["output", null, "12 passed", "tests", "run"],
+  ["output", null, "The 409 answer has its own part now.", undefined, "docs"],
+  ["output", null, "Replay and conflict have a test each.", undefined, "tests"],
 ];
 
 /** The files that each step of the mock's log changed, by its place in the log. */
@@ -1229,7 +1275,7 @@ function answerPermission(db: Db, id: string, allow: boolean): null {
 function workNow(db: Db, workspaceId: string): WorkNow {
   const items = db.projects
     .filter(({ project }) => project.workspace_id === workspaceId)
-    .flatMap(({ project }) => boardOf(db, project.id).tasks.map((task): WorkItem => ({ task, project: project.name, run: runsOf(task).at(-1) ?? null, over_estimate: isOverEstimate(task), unread: messagesOf(db, task).filter((m) => !m.heard_at), pausing: db.pausing.has(task.id) })));
+    .flatMap(({ project }) => boardOf(db, project.id).tasks.map((task): WorkItem => ({ task, project: project.name, run: runsOf(task).at(-1) ?? null, circles: task.status === "needs_human" ? (db.circles.get(task.id) ?? null) : null, over_estimate: isOverEstimate(task), unread: messagesOf(db, task).filter((m) => !m.heard_at), pausing: db.pausing.has(task.id) })));
   const having = (...statuses: TaskStatus[]) => items.filter(({ task }) => statuses.includes(task.status));
   const plans = db.projects.map(({ project }) => project).filter(({ id, workspace_id }) => {
     const draft = db.plans.get(id);
@@ -1251,18 +1297,19 @@ function logOf(db: Db, runId: string, from: number | null): LogPage {
   const run = runsOf(task).find((r) => r.id === runId);
   if (!run) throw err("not_found", "That run no longer exists.");
   const review = run.kind === "verify";
-  const length = review ? 1 : run.exit_status === "running" ? Math.min(mockLog.length, (from ?? 8) + 1) : mockLog.length;
-  const lines = mockLog.slice(0, length).map(([kind, tool, text], i) => ({
+  const log = db.log.lines;
+  const length = review ? 1 : run.exit_status === "running" ? Math.min(log.length, (from ?? db.log.begins) + 1) : log.length;
+  const lines = log.slice(0, length).map(([kind, tool, text, parent, call], i) => ({
     at: new Date(run.started_at + i * 20_000).toISOString(),
     kind,
     tool,
-    call: String(kind === "tool" ? i : i - 1),
-    nested: false,
+    call: call ?? String(kind === "tool" ? i : i - 1),
+    parent: parent ?? null,
     text: review ? "I compare the change with each criterion." : text,
   }));
   // What the session has read comes after everything else. `next` counts it too.
   const heard = run.exit_status === "running" && !review ? messagesOf(db, task).filter((m) => m.heard_at) : [];
-  const said = heard.map((m) => ({ at: new Date(m.sent_at).toISOString(), kind: "you" as const, tool: null, call: null, nested: false, text: m.text }));
+  const said = heard.map((m) => ({ at: new Date(m.sent_at).toISOString(), kind: "you" as const, tool: null, call: null, parent: null, text: m.text }));
   const all = [...lines, ...said];
   return { lines: all.slice(from ?? 0), next: all.length, cut: false, more: false };
 }

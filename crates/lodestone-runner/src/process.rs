@@ -61,6 +61,9 @@ impl ClaudeRunner {
         for (k, v) in &spec.env {
             cmd.env(k, v);
         }
+        // A session that waits for its subagents ends when all work is done. In the background they
+        // still change files when it has said its last word, and a pause cannot wait for them.
+        cmd.env("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", "1");
         isolate_process_group(&mut cmd);
         cmd
     }

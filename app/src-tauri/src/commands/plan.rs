@@ -126,7 +126,9 @@ impl Planning {
                     Activity::Thinking
                 }
                 PlanningEvent::Doing(activity) => activity,
-                PlanningEvent::Step(_) | PlanningEvent::Heard(_) => return,
+                PlanningEvent::Step(_)
+                | PlanningEvent::Heard(_)
+                | PlanningEvent::Circles { .. } => return,
             };
             on_progress(Progress { attempt, activity });
         }

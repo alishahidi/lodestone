@@ -56,6 +56,11 @@ describe("describeActivity", () => {
     expect(describeActivity(ev("run.drifted", { stopped: true, why: "It writes a game." }, "BIL-31")).text).toBe(
       "was stopped, because it left its task: It writes a game.",
     );
+    expect(describeActivity(ev("run.circles", { error: "Cannot find DateRange", count: 3 }, "WEB-19"))).toEqual({
+      status: "failed",
+      subject: "WEB-19",
+      text: "was stopped, because the same error came back 3 times: Cannot find DateRange",
+    });
     expect(describeActivity(ev("note.added", { text: "The lint was red before." })).text).toBe("left a note: The lint was red before.");
   });
 

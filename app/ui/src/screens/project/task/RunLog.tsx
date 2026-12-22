@@ -13,7 +13,7 @@ const quiet = (text: string) => <p className="text-fg2">{text}</p>;
 function Lines({ task, run }: { task: Task; run: Run }) {
   const live = run.exit_status === "running";
   const log = useRunLog(task.id, run.id, live);
-  const lines = useMemo(() => readable(log.data?.lines ?? []), [log.data]);
+  const lines = useMemo(() => readable(log.data?.lines ?? [], log.data?.dropped), [log.data]);
   if (log.isError && !log.data) return <ErrorState title="Could not read the log" error={log.error} onRetry={() => log.refetch()} />;
   if (!log.data) return <LoadingState label="Loading the log" rows={6} />;
   return (

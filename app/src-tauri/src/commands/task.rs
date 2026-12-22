@@ -12,6 +12,7 @@ use lodestone_domain::{
 };
 use lodestone_git::Git;
 use lodestone_orchestrator::checkpoints::checkpoints_of;
+use lodestone_orchestrator::circles::{circles_of, Circles};
 use lodestone_orchestrator::decide::patch_of;
 use lodestone_orchestrator::detect;
 use lodestone_orchestrator::guard::Programs;
@@ -407,6 +408,8 @@ pub struct WorkItem {
     pub unread: Vec<TaskMessage>,
     /// Whether it was asked to pause and still finishes its step.
     pub pausing: bool,
+    /// How its session went in circles, when it waits for the user because of that.
+    pub circles: Option<Circles>,
 }
 
 /// What happens in a workspace.
@@ -486,6 +489,7 @@ async fn with_runs(state: &AppState, tasks: Vec<(String, Task)>) -> AppResult<Ve
         let mut unread = store.list_messages(&task.id).await?;
         unread.retain(|m| m.heard_at.is_none());
         items.push(WorkItem {
+            circles: circles_of(store, &task).await?,
             unread,
             pausing: state.work.is_pausing(&task.id).await,
             over_estimate: is_over_estimate(own.copied().unwrap_or(0), task.token_estimate),

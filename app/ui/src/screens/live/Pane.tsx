@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import type { Permission, Run, Task, WorkItem } from "@/bindings";
 import { Button } from "@/components/Button";
@@ -12,6 +12,7 @@ import { formatTokens, formatUsd } from "@/lib/format";
 import { readable } from "@/lib/runLog";
 import { tapeOf, tapeText } from "@/lib/tape";
 import { isActive, taskPath } from "@/lib/tasks";
+import { useKeepFocus } from "@/lib/useKeepFocus";
 import { useCheckpoints, useRunLog } from "@/queries/hooks";
 import { useTaskRuns } from "@/stores/tasks";
 import { Elapsed } from "../project/plan/Progress";
@@ -30,7 +31,7 @@ const quiet = (text: string) => <p className="flex-1 border-t border-line p-3 te
 function Stream({ task, run, covered }: { task: Task; run: Run; covered: boolean }) {
   const live = run.exit_status === "running";
   const log = useRunLog(task.id, run.id, live);
-  const lines = useMemo(() => readable(log.data?.lines ?? []), [log.data]);
+  const lines = useMemo(() => readable(log.data?.lines ?? [], log.data?.dropped), [log.data]);
   const kept = useCheckpoints(task.id, isActive(task));
   const ticks = tapeOf(log.data ?? { lines: [], cut: false }, live, kept.data?.filter((c) => c.run_id === run.id));
   if (log.isError && !log.data && !covered) return <ErrorState title="Could not read the log" error={log.error} onRetry={() => log.refetch()} />;
@@ -53,15 +54,8 @@ export function Pane({ item: { task, project, run: newest, over_estimate, unread
   const checkpoints = shows === "checkpoints";
   /** The edited prompt of a retry. It stays while the user looks at the log. */
   const [prompt, setPrompt] = useState<string | null>(null);
-  const pane = useRef<HTMLElement>(null);
+  const pane = useKeepFocus<HTMLElement>();
   const toggle = useRef<HTMLButtonElement>(null);
-  useLayoutEffect(() => {
-    const own = pane.current;
-    // It goes away when the work on its task ends or begins anew, and must not take the keyboard with it.
-    return () => {
-      if (own?.contains(document.activeElement)) document.getElementById("main")?.focus();
-    };
-  }, []);
   const latest = useTaskRuns((s) => s.runs[task.id]);
   // How it went before the pause is over.
   const progress = task.status === "paused" ? undefined : latest;

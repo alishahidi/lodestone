@@ -2079,6 +2079,7 @@ name = "lodestone-planner"
 version = "0.1.0"
 dependencies = [
  "lodestone-budget",
+ "lodestone-context",
  "lodestone-domain",
  "lodestone-runner",
  "lodestone-store",

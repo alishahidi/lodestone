@@ -8,6 +8,7 @@ import { Segmented, type Segment } from "@/components/Segmented";
 import { cn } from "@/lib/cn";
 import { plural } from "@/lib/format";
 import { useWorkNow } from "@/queries/hooks";
+import { CirclesBand } from "./CirclesBand";
 import { Pane } from "./Pane";
 
 type Layout = "side" | "list";
@@ -26,7 +27,7 @@ export function LiveScreen() {
     return <ErrorState title="Could not load what runs" error={work.error} onRetry={() => work.refetch()} />;
   }
   if (!work.data) return <LoadingState label="Loading what runs" rows={8} />;
-  const { running, paused, asks } = work.data;
+  const { running, paused, asks, needs_you } = work.data;
   // Always in the same places: a pane must not go away from the mouse when its task pauses.
   const place = (a: WorkItem, b: WorkItem) => a.project.localeCompare(b.project) || a.task.order - b.task.order;
   const shown = [...running, ...paused].sort(place);
@@ -34,6 +35,7 @@ export function LiveScreen() {
     return (
       <>
         <PageHeader title="Live" note="Nothing runs" />
+        <CirclesBand items={needs_you} />
         <EmptyState
           text="Tasks show up here while Claude Code works on them. Start an approved plan to see one."
           action={
@@ -53,9 +55,11 @@ export function LiveScreen() {
       <PageHeader title="Live" note={[runs, waits].filter(Boolean).join(", ")}>
         <Segmented options={layouts} value={layout} onChange={setLayout} label="Layout" />
       </PageHeader>
+      <CirclesBand items={needs_you} />
       <div
         className={cn(
-          "scroll grid min-h-0 flex-1 gap-4",
+          // Below the height of a pane the whole screen scrolls.
+          "scroll grid min-h-80 flex-1 gap-4",
           layout === "side" ? "auto-cols-[minmax(280px,1fr)] grid-flow-col grid-rows-[minmax(320px,1fr)]" : "auto-rows-[440px]",
         )}
       >

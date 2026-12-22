@@ -254,7 +254,9 @@ async fn a_real_program_gets_each_message_as_a_line_and_the_end_of_them() {
 
     let dir = tempfile::tempdir().unwrap();
     let program = dir.path().join("claude");
-    let script = "#!/bin/bash\necho \"$@\" > args.txt\nread -r prompt; echo \"$prompt\" > lines.txt\n\
+    let script = "#!/bin/bash\necho \"$@\" > args.txt\n\
+        echo \"$CLAUDE_CODE_DISABLE_BACKGROUND_TASKS\" > background.txt\n\
+        read -r prompt; echo \"$prompt\" > lines.txt\n\
         echo '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s\"}'\n\
         echo '{\"type\":\"assistant\",\"message\":{\"id\":\"a\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]}}'\n\
         read -r next; echo \"$next\" >> lines.txt\n\
@@ -291,6 +293,8 @@ async fn a_real_program_gets_each_message_as_a_line_and_the_end_of_them() {
         ["Add a rate\nand \"quotes\"", "Also the README.\nThanks"]
     );
     assert_ne!(said[0]["uuid"], said[1]["uuid"]);
+    let background = std::fs::read_to_string(dir.path().join("background.txt")).unwrap();
+    assert_eq!(background, "1\n", "nothing works on in the background");
     let args = std::fs::read_to_string(dir.path().join("args.txt")).unwrap();
     assert!(
         args.contains("--input-format stream-json --replay-user-messages"),

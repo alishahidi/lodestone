@@ -12,9 +12,10 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 
+use crate::circles::{LoopDetector, Repeated, ToolUsed};
 use crate::steering::{heard_line, Order, Orders, Steering, Talk};
 use crate::stream::{parse_line, ResultEvent, StreamEvent};
-use crate::tracking::{LoopDetector, UsageTracker};
+use crate::tracking::UsageTracker;
 
 /// Why a run was cancelled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -84,6 +85,16 @@ pub enum RunnerEvent {
     Heard {
         /// The message.
         message_id: String,
+    },
+    /// The same error came back too often. The run is stopped for it.
+    Circles {
+        /// The line that tells what went wrong, as it was written: it can hold a secret. Empty when
+        /// the error had no words.
+        error: String,
+        /// How often it came.
+        count: u32,
+        /// The tool call that failed with it first.
+        first_call: String,
     },
     /// Running usage totals changed.
     Usage {
@@ -205,22 +216,45 @@ pub(crate) struct DriveOptions {
 struct State {
     tracker: UsageTracker,
     loops: Option<LoopDetector>,
-    tool_names: HashMap<String, String>,
+    /// The tools that run now, by their calls.
+    tools: HashMap<String, ToolUsed>,
     session_id: Option<String>,
     result: Option<ResultEvent>,
     /// The conversation, when the session takes messages.
     talk: Option<Talk>,
+    /// How many subagents work in the background.
+    subagents: u32,
+    /// The last round was over before the session had read what it was told. Another one follows.
+    was_empty: bool,
+    /// The error that the session was stopped for.
+    circles: Option<Repeated>,
+}
+
+impl State {
+    /// The session has nothing to say until its subagents in the background are done. Then it goes on
+    /// by itself, with another round.
+    fn waits_for_subagents(&self) -> bool {
+        self.subagents > 0 && self.result.as_ref().is_some_and(|r| !r.is_error)
+    }
+
+    /// Nothing more is expected from the session.
+    fn is_done(&self) -> bool {
+        self.result.is_some() && !self.waits_for_subagents()
+    }
 }
 
 /// How long Claude Code may stay after its result, or after it closed stdout, before it is ended.
 const LINGER: Duration = Duration::from_secs(10);
+/// How long subagents in the background may say nothing before the session is ended. The longest
+/// command they can run takes 10 minutes.
+const SILENCE: Duration = Duration::from_secs(15 * 60);
 /// How long to wait for more output once the process is gone, or was killed.
 const DRAIN: Duration = Duration::from_secs(1);
 
 /// What the driver does next, unless output, an exit or a cancel comes first.
 #[derive(Clone, Copy, PartialEq)]
 enum Next {
-    /// End the process tree: the grace period, or [`LINGER`], is over.
+    /// End the process tree: the grace period, [`LINGER`] or [`SILENCE`] is over.
     Kill,
     /// Stop reading: whatever still holds stdout is not Claude Code.
     GiveUp,
@@ -251,9 +285,12 @@ pub(crate) async fn drive<R, T>(
         talk,
         tracker: UsageTracker::going_on(opts.cost_before),
         loops: opts.loop_threshold.map(LoopDetector::new),
-        tool_names: HashMap::new(),
+        tools: HashMap::new(),
         session_id: None,
         result: None,
+        subagents: 0,
+        was_empty: false,
+        circles: None,
     };
 
     let mut stdout_open = true;
@@ -278,6 +315,7 @@ pub(crate) async fn drive<R, T>(
                     // Tools can print any bytes; one bad byte must not cost the whole run.
                     let text = String::from_utf8_lossy(&line);
                     let quiet = canceller.reason().is_some();
+                    let waited = st.waits_for_subagents();
                     let handled = handle_line(text.trim_end(), &mut st, &tx, quiet).await;
                     if let Some(f) = log.as_mut() {
                         let raw: &[u8] = match &handled.log {
@@ -286,36 +324,32 @@ pub(crate) async fn drive<R, T>(
                         };
                         let _ = f.write_all(raw).await;
                     }
-                    if let Some(reason) = handled.cancel {
-                        canceller.cancel(reason);
+                    if let Some(repeated) = handled.circles {
+                        canceller.cancel(CancelReason::LoopDetected);
+                        // Another reason can have been first.
+                        if canceller.reason() == Some(CancelReason::LoopDetected) {
+                            st.circles = Some(repeated.clone());
+                            let Repeated { error, count, first_call } = repeated;
+                            let _ = tx.send(RunnerEvent::Circles { error, count, first_call }).await;
+                        }
                     }
-                    if handled.new_round {
+                    let going_on = handled.new_round || waited;
+                    if going_on && !cancelling && !ended {
                         next = None;
                     }
                     line.clear();
                 }
                 if exited.is_some() {
                     next = Some((Next::GiveUp, Instant::now() + DRAIN));
-                } else if next.is_none() && (st.result.is_some() || !stdout_open) {
+                } else if next.is_none() && (st.is_done() || st.was_empty || !stdout_open) {
                     next = Some((Next::Kill, Instant::now() + LINGER));
-                }
-                let paused = st.talk.as_ref().is_some_and(Talk::is_interrupted);
-                if paused && st.result.is_some() && exited.is_none() && !cancelling && !ended {
-                    // Messages that still wait would start another round.
-                    ended = true;
-                    term.terminate().await;
-                    next = Some((Next::Kill, Instant::now() + opts.grace));
-                }
-                if st.talk.as_mut().is_some_and(Talk::interrupt_if_due) {
-                    next = Some((Next::Kill, Instant::now() + LINGER));
+                } else if next.is_none() && st.waits_for_subagents() {
+                    next = Some((Next::Kill, Instant::now() + SILENCE));
                 }
             },
             order = next_order(&mut orders) => {
                 if let Some(talk) = &mut st.talk {
                     talk.follow(order);
-                    if talk.interrupt_if_due() {
-                        next = Some((Next::Kill, Instant::now() + LINGER));
-                    }
                 }
             },
             code = term.wait(), if exited.is_none() => {
@@ -326,6 +360,10 @@ pub(crate) async fn drive<R, T>(
             },
             changed = cancel_rx.changed(), if !cancelling => {
                 cancelling = true;
+                if st.waits_for_subagents() {
+                    // It said something, but it was not done.
+                    st.result = None;
+                }
                 if changed.is_ok() && exited.is_none() {
                     term.terminate().await;
                     next = Some((Next::Kill, Instant::now() + opts.grace));
@@ -338,6 +376,25 @@ pub(crate) async fn drive<R, T>(
                 term.kill().await;
                 next = Some((Next::GiveUp, Instant::now() + DRAIN));
             },
+        }
+        if exited.is_some() || cancelling || ended {
+            continue;
+        }
+        let was_told = st.talk.as_ref().is_some_and(Talk::is_interrupted);
+        let told_now = st.talk.as_mut().is_some_and(Talk::interrupt_if_due);
+        let waits = st.waits_for_subagents();
+        // Messages that still wait would start another round. And while only subagents work, there
+        // is no round that the interrupt could end.
+        if (was_told && st.result.is_some()) || (told_now && waits) {
+            if waits {
+                // It said something, but it was not done.
+                st.result = None;
+            }
+            ended = true;
+            term.terminate().await;
+            next = Some((Next::Kill, Instant::now() + opts.grace));
+        } else if told_now {
+            next = Some((Next::Kill, Instant::now() + LINGER));
         }
     }
 
@@ -376,8 +433,8 @@ async fn open_log(path: &PathBuf) -> Option<tokio::fs::File> {
 /// What follows from a line.
 #[derive(Debug, Default)]
 struct Handled {
-    /// The line tripped a guard.
-    cancel: Option<CancelReason>,
+    /// The line has an error that came back too often.
+    circles: Option<Repeated>,
     /// What the log gets instead of the line. Nothing, when it is empty.
     log: Option<String>,
     /// A message made the session go on after its result.
@@ -410,7 +467,8 @@ async fn handle_line(
         match &event {
             StreamEvent::Init { session_id, .. } => {
                 st.session_id.clone_from(session_id);
-                handled.new_round = st.result.take().is_some();
+                let was_empty = std::mem::take(&mut st.was_empty);
+                handled.new_round = st.result.take().is_some() || was_empty;
                 st.tracker.next_round();
             }
             StreamEvent::Heard { uuid, .. } => {
@@ -424,30 +482,41 @@ async fn handle_line(
                 }
                 continue;
             }
-            StreamEvent::ToolUse { id, name, .. } => {
+            StreamEvent::ToolUse {
+                id,
+                name,
+                input,
+                parent_tool_use_id,
+                ..
+            } => {
+                let by = parent_tool_use_id.as_deref();
                 if let Some(talk) = &mut st.talk {
-                    talk.tool_starts(id);
+                    talk.tool_starts(id, by);
                 }
-                st.tool_names.insert(id.clone(), name.clone());
+                st.tools.insert(id.clone(), ToolUsed::new(by, name, input));
             }
             StreamEvent::ToolResult {
                 tool_use_id,
                 is_error,
                 content,
+                parent_tool_use_id,
                 ..
             } => {
                 if let Some(talk) = &mut st.talk {
                     talk.tool_ends(tool_use_id);
                 }
-                let tool = st.tool_names.get(tool_use_id).map_or("", String::as_str);
-                if *is_error
-                    && !quiet
-                    && st
-                        .loops
-                        .as_mut()
-                        .is_some_and(|d| d.record_error(tool, content))
-                {
-                    handled.cancel = Some(CancelReason::LoopDetected);
+                let used = st.tools.remove(tool_use_id).unwrap_or_else(|| {
+                    ToolUsed::new(parent_tool_use_id.as_deref(), "", &serde_json::Value::Null)
+                });
+                if let Some(loops) = st.loops.as_mut().filter(|_| *is_error && !quiet) {
+                    let repeated = loops.record_error(tool_use_id, &used, content);
+                    handled.circles = handled.circles.or(repeated);
+                }
+            }
+            StreamEvent::Subagents { running } => st.subagents = *running,
+            StreamEvent::SubagentEnded { call, .. } => {
+                if let Some(talk) = &mut st.talk {
+                    talk.tool_ends(call);
                 }
             }
             StreamEvent::Text { .. } => {
@@ -459,9 +528,18 @@ async fn handle_line(
                 message_id,
                 usage,
                 model,
+                parent_tool_use_id,
             } => {
-                if let Some(model) = model {
-                    st.tracker.record_model(message_id, model);
+                match model {
+                    // The model of the run is that of the session itself.
+                    Some(model) if parent_tool_use_id.is_none() => {
+                        st.tracker.record_model(message_id, model);
+                    }
+                    _ => {}
+                }
+                if parent_tool_use_id.is_some() && st.result.is_some() {
+                    // It works on while the session waits. The next result has its tokens.
+                    st.tracker.next_round();
                 }
                 if st.tracker.record_message(message_id, *usage) {
                     let _ = tx
@@ -476,9 +554,12 @@ async fn handle_line(
                 if st.session_id.is_none() {
                     st.session_id.clone_from(&r.session_id);
                 }
-                st.result = Some(r.clone());
+                // A session that goes on after its subagents were stopped begins like this.
+                st.was_empty = !r.is_error && r.num_turns == Some(0);
+                st.result = (!st.was_empty).then(|| r.clone());
+                let goes_on = st.was_empty || st.waits_for_subagents();
                 if let Some(talk) = &mut st.talk {
-                    talk.round_ends();
+                    talk.round_ends(goes_on);
                     if r.is_error && talk.is_interrupted() {
                         // To Claude Code a pause is an error. To the user who asked for it, it is none.
                         handled.log = Some(String::new());
@@ -512,15 +593,23 @@ fn build_outcome(
     let structured_output = st.result.as_ref().and_then(|r| r.structured_output.clone());
     let num_turns = st.result.as_ref().and_then(|r| r.num_turns);
     let paused = st.talk.as_ref().is_some_and(Talk::is_interrupted);
+    let unfinished = st.waits_for_subagents();
     let (exit_status, error) = match (cancelled, &st.result) {
         // It was done when the limit was reached. What is paid for is not thrown away.
         (None | Some(CancelReason::BudgetStop), Some(r))
-            if !r.is_error && r.subtype == "success" =>
+            if !r.is_error && r.subtype == "success" && !unfinished =>
         {
             (RunExitStatus::Success, None)
         }
-        (Some(reason), _) => (reason.exit_status(), Some(cancel_message(reason))),
+        (Some(reason), _) => (
+            reason.exit_status(),
+            Some(cancel_message(reason, st.circles.as_ref())),
+        ),
         (None, _) if paused => (RunExitStatus::Paused, Some("Paused.".into())),
+        (None, Some(_)) if unfinished => (
+            RunExitStatus::Failed,
+            Some("Claude Code ended before its subagents were done.".into()),
+        ),
         (None, Some(r)) if r.subtype == "error_max_turns" => (
             RunExitStatus::MaxTurns,
             Some(first_or(&r.errors, "Reached the maximum number of turns.")),
@@ -570,13 +659,19 @@ fn first_or(errors: &[String], fallback: &str) -> String {
     }
 }
 
-fn cancel_message(reason: CancelReason) -> String {
+fn cancel_message(reason: CancelReason, circles: Option<&Repeated>) -> String {
     match reason {
         CancelReason::User => "Cancelled.".into(),
         CancelReason::BudgetStop => "Stopped: a budget reached its stop threshold.".into(),
-        CancelReason::LoopDetected => {
-            "Stopped: the same tool error repeated 3 times (loop_detected).".into()
-        }
+        CancelReason::LoopDetected => match circles {
+            None => "Stopped: the same error came back again and again.".into(),
+            Some(Repeated { error, count, .. }) if error.is_empty() => {
+                format!("Stopped: the same error came back {count} times.")
+            }
+            Some(Repeated { error, count, .. }) => {
+                format!("Stopped: the same error came back {count} times: \"{error}\"")
+            }
+        },
         CancelReason::Drift => "Stopped: the session left its task.".into(),
     }
 }

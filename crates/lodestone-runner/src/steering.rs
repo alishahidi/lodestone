@@ -2,7 +2,7 @@
 //!
 //! How Claude Code takes them was tried with 2.1.356, see decision D49.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, RandomState};
 
 use serde_json::{json, Value};
@@ -68,8 +68,8 @@ pub(crate) struct Talk {
     said: HashSet<String>,
     /// The name of the prompt. It is kept as the packet of its run, so its repetition says nothing new.
     prompt: String,
-    /// The tools that run now.
-    open_tools: HashSet<String>,
+    /// The tools that run now, each with the call of the subagent that uses it.
+    open_tools: HashMap<String, Option<String>>,
     /// The session has answered something, so it can be resumed.
     has_begun: bool,
     pausing: bool,
@@ -102,7 +102,7 @@ impl Talk {
             waiting: Vec::new(),
             said: HashSet::new(),
             prompt: name,
-            open_tools: HashSet::new(),
+            open_tools: HashMap::new(),
             has_begun: false,
             pausing: false,
             interrupted: false,
@@ -126,13 +126,27 @@ impl Talk {
         }
     }
 
-    pub(crate) fn tool_starts(&mut self, id: &str) {
+    /// A tool starts, also one of a subagent: `parent` is the call that started that one.
+    pub(crate) fn tool_starts(&mut self, id: &str, parent: Option<&str>) {
         self.has_begun = true;
-        self.open_tools.insert(id.to_owned());
+        self.open_tools
+            .insert(id.to_owned(), parent.map(str::to_owned));
     }
 
+    /// A tool has ended. With a subagent end the tools it still used: one that was stopped never
+    /// says so, and a pause would wait for ever.
     pub(crate) fn tool_ends(&mut self, id: &str) {
-        self.open_tools.remove(id);
+        let mut ended = vec![id.to_owned()];
+        while let Some(id) = ended.pop() {
+            self.open_tools.remove(&id);
+            let of_it = |(_, parent): &(&String, &Option<String>)| parent.as_ref() == Some(&id);
+            ended.extend(
+                self.open_tools
+                    .iter()
+                    .filter(of_it)
+                    .map(|(id, _)| id.clone()),
+            );
+        }
     }
 
     pub(crate) fn has_answered(&mut self) {
@@ -156,10 +170,16 @@ impl Talk {
         self.interrupted
     }
 
-    /// A round has ended. The session is let go, unless a message waits that it reads next.
-    pub(crate) fn round_ends(&mut self) {
-        self.open_tools.clear();
-        if self.waiting.is_empty() || self.interrupted {
+    /// A round has ended. The session is let go, unless it `goes_on` by itself or a message waits
+    /// that it reads next.
+    pub(crate) fn round_ends(&mut self, goes_on: bool) {
+        if goes_on {
+            // Subagents still use theirs.
+            self.open_tools.retain(|_, parent| parent.is_some());
+        } else {
+            self.open_tools.clear();
+        }
+        if self.interrupted || (self.waiting.is_empty() && !goes_on) {
             self.input = None;
         }
     }

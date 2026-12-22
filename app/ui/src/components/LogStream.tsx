@@ -1,5 +1,5 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useEffect, useRef, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, type CSSProperties } from "react";
 
 /** One line of a run's log. */
 export interface LogLine {
@@ -13,7 +13,10 @@ export interface LogLine {
   tone?: "say" | "you" | "sub";
 }
 
-/** A run's log, virtualised so 10,000 lines scroll like ten. It follows the end until the reader scrolls up. */
+/**
+ * A run's log, virtualised so 10,000 lines scroll like ten. It follows the end until the reader scrolls up. After
+ * that the line at the top stays where it is, also when lines are added above it or taken away.
+ */
 export function LogStream({ lines, label = "Log", style }: { lines: LogLine[]; label?: string; style?: CSSProperties }) {
   const box = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
@@ -22,12 +25,14 @@ export function LogStream({ lines, label = "Log", style }: { lines: LogLine[]; l
     count: lines.length,
     getScrollElement: () => box.current,
     estimateSize: () => 20,
+    getItemKey: useCallback((i: number) => lines[i]?.id ?? i, [lines]),
+    anchorTo: "end",
     overscan: 12,
   });
 
   useEffect(() => {
     if (follow.current && lines.length) v.scrollToIndex(lines.length - 1, { align: "end" });
-  }, [lines.length, v]);
+  }, [lines, v]);
 
   useEffect(() => {
     const el = box.current;

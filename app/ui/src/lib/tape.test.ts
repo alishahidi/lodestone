@@ -3,7 +3,7 @@ import type { LogLine } from "@/bindings";
 import { aCheckpoint } from "@/test/data";
 import { tapeOf, tapeText } from "./tape";
 
-const line = (kind: LogLine["kind"], tool?: string, call?: string): LogLine => ({ kind, tool, call, nested: false, text: "" });
+const line = (kind: LogLine["kind"], tool?: string, call?: string): LogLine => ({ kind, tool, call, parent: null, text: "" });
 const log = (lines: LogLine[], cut = false) => ({ lines, cut });
 
 it("draws one tick for each tool and failure, and the end while it runs", () => {

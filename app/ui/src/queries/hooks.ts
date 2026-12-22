@@ -782,7 +782,7 @@ export function useGoBack({ id, key, project_id }: Task) {
   return {
     error,
     /** Does nothing while another one is on its way, also one that another screen started. */
-    goBack: (to: GoBackTo, onSuccess: () => void) => {
+    goBack: (to: GoBackTo, onSuccess?: () => void) => {
       if (qc.isMutating({ mutationKey }) === 0) mutate(to, { onSuccess });
     },
   };
@@ -799,14 +799,20 @@ export function useRunPacket(taskId: string, runId: string) {
 /** Lines of a log that are kept: enough to read back, and few enough for a long night. */
 const MAX_LOG = 5000;
 
+/** What is known of a log so far. */
+interface LogSoFar extends LogPage {
+  /** How many older lines were read once and are not kept any more. */
+  dropped: number;
+}
+
 /** The log of a run. While it runs, only what is new is read each time. */
 export function useRunLog(taskId: string, runId: string, live: boolean) {
   const qc = useQueryClient();
   const queryKey = qk.runLog(taskId, runId);
   return useQuery({
     queryKey,
-    queryFn: async (): Promise<LogPage> => {
-      const before = qc.getQueryData<LogPage>(queryKey);
+    queryFn: async (): Promise<LogSoFar> => {
+      const before = qc.getQueryData<LogSoFar>(queryKey);
       let page = await commands.runLog(runId, before?.next ?? null);
       const lines = [...(before?.lines ?? []), ...page.lines];
       const cut = (before?.cut ?? false) || page.cut;
@@ -814,7 +820,8 @@ export function useRunLog(taskId: string, runId: string, live: boolean) {
         page = await commands.runLog(runId, page.next);
         lines.push(...page.lines);
       }
-      return { ...page, lines: lines.slice(-MAX_LOG), cut: cut || lines.length > MAX_LOG };
+      const over = Math.max(0, lines.length - MAX_LOG);
+      return { ...page, lines: lines.slice(over), cut: cut || over > 0, dropped: (before?.dropped ?? 0) + over };
     },
     refetchInterval: live ? 1000 : false,
   });

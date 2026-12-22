@@ -3,7 +3,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { LogPage, Packet, Run, Task, TaskDetail } from "@/bindings";
-import { aCheckpoint, aMessage, anAsk, aRun as run, aTask } from "@/test/data";
+import { aCheckpoint, aMessage, anAsk, aProject, aRun as run, aTask } from "@/test/data";
 import { renderWithProviders } from "@/test/render";
 import { TaskDrawer } from "./TaskDrawer";
 
@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
   runLog: vi.fn(),
   taskCheckpoints: vi.fn(),
   taskGoBack: vi.fn(),
+  projectGet: vi.fn(),
+  workNow: vi.fn(),
   runPacket: vi.fn(),
   taskRetry: vi.fn(),
   taskSkip: vi.fn(),
@@ -43,7 +45,7 @@ const report = {
 };
 const detail = (t: Task, ...runs: Run[]): TaskDetail => ({ task: t, runs, branch: "lodestone/rates-7k2q", max_attempts: 2, tokens: 0, over_estimate: false, asks: [], messages: [], pausing: false });
 const page = (text: string, change: Partial<LogPage> = {}): LogPage => ({
-  lines: [{ kind: "said", nested: false, text }], next: 10, cut: false, more: false, ...change,
+  lines: [{ kind: "said", parent: null, text }], next: 10, cut: false, more: false, ...change,
 });
 const onClose = vi.fn();
 const show = (t: Task) => renderWithProviders(<TaskDrawer task={t} all={all(t)} onClose={onClose} />);
@@ -103,6 +105,18 @@ describe("Task drawer", () => {
     expect(mocks.taskGoBack).toHaveBeenCalledExactlyOnceWith("t1", "c2", "retry", "Totals need a rate. Half up.");
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Go back in BIL-1" })).toBeNull());
     expect(mocks.projectStart).toHaveBeenCalledWith("p1");
+  });
+
+  it("offers the way back below the reason when the session went in circles", async () => {
+    const circles = { run_id: "r1", error: "No rate", count: 3, checkpoint_id: "c1", steps: 2 };
+    mocks.projectGet.mockResolvedValue(aProject("p1", "w1", "billing-api"));
+    mocks.workNow.mockResolvedValue({ running: [], needs_you: [{ task: other("t7", "BIL-7", {}), circles: null }, { task: task(), circles }] });
+    mocks.taskGoBack.mockResolvedValue(task({ status: "paused" }));
+    show(task());
+    await userEvent.click(await button("Roll back 2 steps"));
+    expect(mocks.workNow).toHaveBeenCalledWith("w1");
+    expect(mocks.taskGoBack).toHaveBeenCalledExactlyOnceWith("t1", "c1", "files", null);
+    expect(screen.getAllByRole("button", { name: "Retry with feedback" })).toHaveLength(1);
   });
 
   it("only lists the checkpoints of a task that waits to go on", async () => {

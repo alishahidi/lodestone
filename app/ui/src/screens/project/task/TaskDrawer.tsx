@@ -7,7 +7,7 @@ import { StatusDot, StatusLabel } from "@/components/Status";
 import { Tabs } from "@/components/Tabs";
 import { formatEstimate, formatTokens } from "@/lib/format";
 import { hasSession, isActive, needsPerson } from "@/lib/tasks";
-import { useTask } from "@/queries/hooks";
+import { useProject, useTask, useWorkNow } from "@/queries/hooks";
 import { useTaskRuns } from "@/stores/tasks";
 import { Asks } from "./Asks";
 import { CancelTask } from "./CancelTask";
@@ -17,6 +17,7 @@ import { Decide } from "./Decide";
 import { History } from "./History";
 import { PacketView } from "./PacketView";
 import { PauseTask } from "./PauseTask";
+import { RollBackSteps } from "./RollBackSteps";
 import { RunLog } from "./RunLog";
 import { Say } from "./Say";
 import { Verifier } from "./Verifier";
@@ -89,6 +90,18 @@ function Attempt({ task, detail }: { task: Task; detail: TaskDetail | undefined 
   const now = isActive(task) ? (run?.attempt ?? task.attempts + 1) : task.attempts + (task.status === "paused" ? 1 : 0);
   const parts = [task.size.toUpperCase(), now > 0 && `attempt ${now}${detail ? ` of ${detail.max_attempts}` : ""}`];
   return <span className="truncate text-xs text-fg2">{parts.filter(Boolean).join(", ")}</span>;
+}
+
+/** The way back for a task whose session went in circles. The reason above it says what happened, and the footer tries it again. */
+function CirclesOffer({ task }: { task: Task }) {
+  const project = useProject(task.project_id);
+  const work = useWorkNow(project.data?.workspace_id ?? "");
+  const circles = work.data?.needs_you.find((i) => i.task.id === task.id)?.circles;
+  return circles ? (
+    <div className="flex flex-wrap items-center gap-2">
+      <RollBackSteps task={task} circles={circles} />
+    </div>
+  ) : null;
 }
 
 /** One task: what it is, how it goes, what it changed, and what the user can decide about it. */
@@ -184,6 +197,7 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
             {task.status_reason}
           </p>
         )}
+        {task.status === "needs_human" && <CirclesOffer task={task} />}
         {task.description && (
           <p className="whitespace-pre-wrap text-fg2 [overflow-wrap:anywhere]">
             <MarkdownLine text={task.description} />

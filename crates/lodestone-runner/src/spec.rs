@@ -103,6 +103,12 @@ impl RunSpec {
         }
     }
 
+    fn has_subagents(&self) -> bool {
+        // The tool is called "Agent". "Task" is its older name.
+        let starts_them = |tool: &String| matches!(tool.as_str(), "Agent" | "Task");
+        self.tools.is_empty() || self.tools.iter().any(starts_them)
+    }
+
     /// The `claude` arguments for this spec (without the program name).
     pub fn to_args(&self) -> Vec<OsString> {
         let mut a: Vec<OsString> = vec![
@@ -163,6 +169,11 @@ impl RunSpec {
         if let Some(s) = &self.json_schema {
             a.push("--json-schema".into());
             a.push(s.into());
+        }
+        if self.has_subagents() {
+            // Otherwise their words are missing in the stream. The session's own model never sees
+            // the stream, so it costs nothing.
+            a.push("--forward-subagent-text".into());
         }
         if self.steerable {
             a.extend(["--input-format", "stream-json", "--replay-user-messages"].map(Into::into));
@@ -240,6 +251,17 @@ mod tests {
             "--fork-session",
         ];
         assert_eq!(of_session(&strs(&s.to_args())).unwrap(), expected);
+    }
+
+    #[test]
+    fn the_words_of_subagents_are_wanted_when_there_can_be_some() {
+        let wants = |tools: &[&str]| {
+            let mut spec = RunSpec::new("/p", "x");
+            spec.tools = tools.iter().map(|t| (*t).to_owned()).collect();
+            strs(&spec.to_args()).contains(&"--forward-subagent-text".to_owned())
+        };
+        assert!(wants(&[]) && wants(&["Read", "Agent"]) && wants(&["Task"]));
+        assert!(!wants(&["Read", "Bash"]));
     }
 
     #[test]

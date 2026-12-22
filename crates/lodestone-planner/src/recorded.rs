@@ -1,6 +1,7 @@
 //! A run of Claude Code that is recorded in the database, with its usage and how it goes.
 
 use lodestone_budget::{family, standing, Blocked, Period, Standing};
+use lodestone_context::secrets::mask;
 use lodestone_domain::{Run, RunExitStatus, Usage};
 use lodestone_runner::stream::StreamEvent;
 use lodestone_runner::{
@@ -24,6 +25,15 @@ pub enum PlanningEvent {
     },
     /// The session has read a message of the user, with this id.
     Heard(String),
+    /// The same error came back too often, and the run is stopped for it.
+    Circles {
+        /// The line that tells what went wrong, without secrets. Empty when the error had no words.
+        error: String,
+        /// How often it came.
+        count: u32,
+        /// The tool call that failed with it first.
+        first_call: String,
+    },
     /// Claude Code does something else than before.
     Doing(Activity),
     /// It said something, used a tool, or has the result of one.
@@ -134,6 +144,18 @@ pub async fn run_recorded<R: AgentRunner>(
                     on_event(PlanningEvent::Heard(message_id.clone()));
                     return;
                 }
+                RunnerEvent::Circles {
+                    error,
+                    count,
+                    first_call,
+                } => {
+                    on_event(PlanningEvent::Circles {
+                        error: mask(error),
+                        count: *count,
+                        first_call: first_call.clone(),
+                    });
+                    return;
+                }
                 _ => return,
             };
             if matches!(
@@ -171,9 +193,10 @@ pub async fn run_recorded<R: AgentRunner>(
         finish(status, why.to_string()).await?;
         return Err(why.into());
     }
+    // It can repeat what a program printed.
     let message = outcome
         .error
-        .unwrap_or_else(|| format!("The run ended: {status}."));
+        .map_or_else(|| format!("The run ended: {status}."), |error| mask(&error));
     finish(status, message.clone()).await?;
     Err(PlanningError::Run { status, message })
 }

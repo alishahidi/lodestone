@@ -14,7 +14,7 @@ import { useDecideTask, useRetryTask, useTaskDiff } from "@/queries/hooks";
 const MAX_FEEDBACK = 4000;
 
 /** Says what should be different, and tries the task again. */
-function Retry({ task, onClose }: { task: Task; onClose: () => void }) {
+export function Retry({ task, onClose }: { task: Task; onClose: () => void }) {
   const [words, setWords] = useState("");
   const retry = useRetryTask(task.project_id);
   return (

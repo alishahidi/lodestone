@@ -73,7 +73,20 @@ async fn failure_fixture() {
 async fn loop_fixture_is_cancelled() {
     let (events, out) = run(fixture("loop.jsonl")).await;
     assert_eq!(out.exit_status, RunExitStatus::LoopDetected);
-    assert!(out.error.unwrap_or_default().contains("loop_detected"));
+    assert_eq!(
+        out.error.as_deref(),
+        Some("Stopped: the same error came back 3 times: \"Error: test failed at src/lib.rs:12:5 (took 0.40s)\"")
+    );
+    let circles = RunnerEvent::Circles {
+        error: "Error: test failed at src/lib.rs:12:5 (took 0.40s)".into(),
+        count: 3,
+        first_call: "t1".into(),
+    };
+    let told: Vec<_> = events
+        .iter()
+        .filter(|e| matches!(e, RunnerEvent::Circles { .. }))
+        .collect();
+    assert_eq!(told, [&circles]);
     // Stopped at the third identical error: the fourth call never ran.
     assert!(tool_names(&events).len() <= 3);
 }
