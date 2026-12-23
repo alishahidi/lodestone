@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM inbox_material WHERE drop_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "f3ea2cc3b86d2e18523c4162fd14cda849abc2451edbf29ec7cb090de2b4f0e4"
+}

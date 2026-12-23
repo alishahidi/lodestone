@@ -1,11 +1,14 @@
 //! What a proposal makes of the library as it is now.
 
+use serde::{Deserialize, Serialize};
+
 use super::{Addition, ItemEdit, ProposalDraft};
 use crate::entities::Id;
 use crate::library::{same_file, ItemBody, LibraryItem};
 
 /// One item that a proposal adds or changes.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Placed {
     /// The item that changes. `None` for a new one.
     pub item_id: Option<Id>,

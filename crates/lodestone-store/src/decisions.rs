@@ -2,6 +2,7 @@
 
 use lodestone_domain::{Decision, DecisionAuthor};
 use serde_json::json;
+use sqlx::SqliteConnection;
 
 use crate::events::{event_kinds, insert_event, NewEvent};
 use crate::rows::parse;
@@ -45,45 +46,11 @@ impl Store {
         rationale: &str,
         created_by: DecisionAuthor,
     ) -> StoreResult<Decision> {
-        let id = new_id();
-        let now = now_ms();
-        let by = created_by.as_str();
         let mut tx = self.begin_write().await?;
-        sqlx::query!(
-            "INSERT INTO decisions (id, project_id, task_id, title, rationale, created_by, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            id,
-            project_id,
-            task_id,
-            title,
-            rationale,
-            by,
-            now,
-            now
-        )
-        .execute(&mut *tx)
-        .await?;
-        insert_event(
-            &mut tx,
-            &NewEvent::new(
-                event_kinds::DECISION_LOGGED,
-                Some(project_id),
-                task_id,
-                json!({ "decision_id": id, "title": title, "by": created_by }),
-            ),
-        )
-        .await?;
+        let new = insert_decision(&mut tx, project_id, task_id, title, rationale, created_by);
+        let decision = new.await?;
         tx.commit().await?;
-        Ok(Decision {
-            id,
-            project_id: project_id.to_owned(),
-            task_id: task_id.map(str::to_owned),
-            title: title.to_owned(),
-            rationale: rationale.to_owned(),
-            created_by,
-            created_at: now,
-            updated_at: now,
-        })
+        Ok(decision)
     }
 
     /// Decisions of a project, oldest first.
@@ -111,6 +78,54 @@ impl Store {
         .await?;
         rows.into_iter().map(Decision::try_from).collect()
     }
+}
+
+/// See [`Store::add_decision`].
+pub(crate) async fn insert_decision(
+    tx: &mut SqliteConnection,
+    project_id: &str,
+    task_id: Option<&str>,
+    title: &str,
+    rationale: &str,
+    created_by: DecisionAuthor,
+) -> StoreResult<Decision> {
+    let id = new_id();
+    let now = now_ms();
+    let by = created_by.as_str();
+    sqlx::query!(
+            "INSERT INTO decisions (id, project_id, task_id, title, rationale, created_by, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            id,
+            project_id,
+            task_id,
+            title,
+            rationale,
+            by,
+            now,
+            now
+        )
+        .execute(&mut *tx)
+        .await?;
+    insert_event(
+        tx,
+        &NewEvent::new(
+            event_kinds::DECISION_LOGGED,
+            Some(project_id),
+            task_id,
+            json!({ "decision_id": id, "title": title, "by": created_by }),
+        ),
+    )
+    .await?;
+    Ok(Decision {
+        id,
+        project_id: project_id.to_owned(),
+        task_id: task_id.map(str::to_owned),
+        title: title.to_owned(),
+        rationale: rationale.to_owned(),
+        created_by,
+        created_at: now,
+        updated_at: now,
+    })
 }
 
 #[cfg(test)]

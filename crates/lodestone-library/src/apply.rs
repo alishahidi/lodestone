@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
+use lodestone_domain::fingerprint::fingerprint;
 use lodestone_domain::{InstructionSource, LibraryItem, Project};
 use lodestone_files::{at, folder, make_executable, read, write, FileError};
 use lodestone_git::{Git, GitError, Vcs};
@@ -14,7 +15,7 @@ use tokio::sync::Mutex;
 
 use crate::files::Content;
 use crate::form::plain;
-use crate::look::{fingerprint, look, place, read_file, FileLook, Known, Look};
+use crate::look::{look, place, read_file, FileLook, Known, Look};
 use crate::merge::FileState;
 
 /// Where the copies stand in a project. Tasks may not touch this folder.

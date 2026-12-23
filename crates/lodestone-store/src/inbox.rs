@@ -233,6 +233,7 @@ impl Store {
             .execute(&mut *tx)
             .await?;
         }
+        settle(&mut tx, drop_id).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -257,22 +258,31 @@ impl Store {
         row.into_proposal()
     }
 
-    /// Accepts or rejects a proposal, or opens it again. One that is applied stays so.
+    /// Accepts or rejects a proposal, or opens it again. One that is applied stays so. When nothing of the drop
+    /// waits any more, its material is deleted.
     pub async fn decide_proposal(&self, id: &str, state: ProposalState) -> StoreResult<()> {
         if state == ProposalState::Applied {
             let why = "A proposal is only applied together with the others.";
             return Err(StoreError::Invalid(why.into()));
         }
+        let drop_id = self.get_proposal(id).await?.drop_id;
         let (state, now) = (state.as_str(), now_ms());
+        let mut tx = self.begin_write().await?;
         let done = sqlx::query!(
             "UPDATE inbox_proposals SET state = ?, updated_at = ? WHERE id = ? AND state != 'applied'",
             state,
             now,
             id
         )
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await?;
-        self.require_changed(id, done.rows_affected()).await
+        if done.rows_affected() > 0 {
+            settle(&mut tx, &drop_id).await?;
+            tx.commit().await?;
+            return Ok(());
+        }
+        drop(tx);
+        self.require_changed(id, 0).await
     }
 
     /// Accepts every proposal of a drop that the user has not decided about.
@@ -323,6 +333,37 @@ impl Store {
         }
         Ok(())
     }
+}
+
+/// Says whether something of a drop still waits for the user. When nothing does, its material goes: a picture
+/// would otherwise stay in every backup.
+pub(crate) async fn settle(tx: &mut SqliteConnection, drop_id: &str) -> StoreResult<()> {
+    let waiting = sqlx::query_scalar!(
+        r#"SELECT COUNT(*) AS "n!: i64" FROM inbox_proposals
+           WHERE drop_id = ? AND state IN ('open', 'accepted')"#,
+        drop_id
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    let state = match waiting {
+        0 => InboxState::Done,
+        _ => InboxState::ToReview,
+    };
+    let (state, now) = (state.as_str(), now_ms());
+    sqlx::query!(
+        "UPDATE inbox_drops SET state = ?, updated_at = ? WHERE id = ?",
+        state,
+        now,
+        drop_id
+    )
+    .execute(&mut *tx)
+    .await?;
+    if waiting == 0 {
+        sqlx::query!("DELETE FROM inbox_material WHERE drop_id = ?", drop_id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    Ok(())
 }
 
 /// See [`Store::list_proposals`].

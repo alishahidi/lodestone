@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use lodestone_domain::fingerprint::fingerprint;
 use lodestone_domain::{InstructionSource, LibraryItem};
 use lodestone_files::{folder, is_executable, read, FileError};
 
@@ -281,11 +282,4 @@ fn stamp(files: &[FileLook]) -> String {
         all.push_str(&format!("{:?}{:?}{parts:?}", file.path, file.state));
     }
     fingerprint(&all)
-}
-
-/// A short name for a text (FNV-1a). It must stay the same in later versions: the database keeps it.
-pub(crate) fn fingerprint(text: &str) -> String {
-    let mix = |hash: u64, byte: u8| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
-    let hash = text.bytes().fold(0xcbf2_9ce4_8422_2325, mix);
-    format!("{hash:016x}-{}", text.len())
 }

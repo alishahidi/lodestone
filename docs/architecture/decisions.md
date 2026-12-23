@@ -821,3 +821,17 @@ Two fresh reviewers tried to break the library and its screens. What they proved
   workspace, in the same views as all others.
 - **The model is `sonnet`.** Half a page of notes or a picture costs about $0.03, a chat of 1,500 lines about $0.19.
 - MCP servers and requests to an API are never proposed: they start programs or need secrets, so the user adds them in the Library.
+
+## D69. Accepting proposals (phase 12-3)
+- **Everything accepted goes in as one transaction, or nothing does.** One proposal that does not fit stops all of them, and the message names it.
+- **Only what the user saw is applied.** The review of a drop has a stamp over the accepted proposals and what they would make of the library. When it is
+  another one at the click, nothing is changed. The review and the applying use the same function.
+- **A proposal is looked at as if the accepted ones before it were in the library already.** So two proposals that add the same file, or change the same
+  words, show it before the click and not after.
+- **A task from the Inbox is a draft, in a table of its own,** and not a task on the board, as the design shows it. Nobody has looked at the code, so it has no
+  files it may change, and the scheduler must not start it. The planner makes a task of it.
+- **Links between projects are rows with a note** in `project_links`. Two projects can have several, one for each thing that was agreed on. Phase 13 builds on them.
+- A decision is kept with each project it names, as decided by the user.
+- The user can change the title, what is added and what is edited. The quoted words and their place stay, because they say where it came from.
+- The material is deleted when no proposal waits any more, also when all were rejected. A decision can still be taken back: the proposals stay.
+- Accepting writes only to Lodestone's library. Writing into the projects is the step after it, as everywhere (D61).

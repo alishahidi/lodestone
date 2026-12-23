@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO project_links (id, from_id, to_id, kind, note, created_at)\n                 VALUES (?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "91058e29bb728a4995ec888c3b22e8aeb4d8616a34bbda41be08e2e134aab461"
+}

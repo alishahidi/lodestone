@@ -13,6 +13,7 @@ mod documents;
 mod error;
 mod events;
 mod inbox;
+mod inbox_apply;
 mod library;
 mod library_files;
 mod library_sources;

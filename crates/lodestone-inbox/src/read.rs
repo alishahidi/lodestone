@@ -4,17 +4,14 @@ use std::path::PathBuf;
 
 use lodestone_context::secrets::mask;
 use lodestone_domain::inbox::{check_proposals, Checked, KnownHere};
-use lodestone_domain::{Addition, InboxDrop, InboxState, ProposalDraft, RunExitStatus};
-use lodestone_library::find_secret;
+use lodestone_domain::{InboxDrop, InboxState, ProposalDraft, RunExitStatus};
 use lodestone_planner::answer::Rejected;
 use lodestone_planner::run::{Planner, PlanningError, PlanningEvent};
 use lodestone_runner::AgentRunner;
 use lodestone_store::{Store, StoreError};
 
 use crate::known::{attachments, library_text, material_text, names_of, projects_text};
-
-/// What stands in the place of a secret that was taken out of the material.
-const HIDDEN: &str = "[hidden]";
+use crate::secret::has_secret;
 
 /// Why something in the Inbox could not be worked on. The texts are for people.
 #[derive(Debug, thiserror::Error)]
@@ -142,25 +139,6 @@ fn usable(mut checked: Checked) -> Result<Checked, Rejected> {
         });
     }
     Ok(checked)
-}
-
-/// Whether something that would be written holds a secret, or the word that stands for one.
-fn has_secret(draft: &ProposalDraft) -> bool {
-    let bad = |text: &str| text.contains(HIDDEN) || mask(text) != text;
-    let adds = match &draft.adds {
-        Addition::Nothing => false,
-        Addition::Item { body, .. } => {
-            find_secret(body).is_some() || body.text().is_some_and(|t| t.contains(HIDDEN))
-        }
-        Addition::Decision { why, .. } => bad(why),
-        Addition::Task {
-            description,
-            done_when,
-            ..
-        } => bad(description) || done_when.iter().any(|line| bad(line)),
-        Addition::Link { note, .. } => bad(note),
-    };
-    adds || draft.edits.iter().any(|e| bad(&e.new))
 }
 
 /// A picture is not checked before Claude Code sees it, so the words that it copies from one are.

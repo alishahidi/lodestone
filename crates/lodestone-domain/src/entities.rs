@@ -9,6 +9,7 @@ use crate::enums::{
     BudgetScope, CheckpointKind, DecisionAuthor, DocumentKind, JobSize, MilestoneStatus,
     ProjectStatus, RunExitStatus, RunKind, TaskSize, TaskStatus,
 };
+use crate::inbox::LinkKind;
 use crate::plan::{Question, SizeAnswer};
 use crate::settings::ProjectSettings;
 use crate::verify::Report;
@@ -65,6 +66,43 @@ pub struct Project {
     pub created_at: Timestamp,
     /// Last update time.
     pub updated_at: Timestamp,
+}
+
+/// One project depends on another.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct ProjectLink {
+    /// ULID.
+    pub id: Id,
+    /// The project that gives something: code, an API, or events.
+    pub from_id: Id,
+    /// The project that uses it.
+    pub to_id: Id,
+    /// How.
+    pub kind: LinkKind,
+    /// What the two agreed on.
+    pub note: String,
+    /// Creation time.
+    pub created_at: Timestamp,
+}
+
+/// Work that a project was asked for and that is not planned yet. Nobody has looked at the code for it, so it
+/// says nothing about files, and nothing starts it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct TaskDraft {
+    /// ULID.
+    pub id: Id,
+    /// The project.
+    pub project_id: Id,
+    /// Title.
+    pub title: String,
+    /// What to do.
+    pub description: String,
+    /// How to see that it is done.
+    pub done_when: Vec<String>,
+    /// Creation time.
+    pub created_at: Timestamp,
 }
 
 /// Metadata for a document file. The file on disk is the source of truth.

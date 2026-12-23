@@ -1,5 +1,6 @@
 //! A source beside the library: what is new, what changed, and whose change it was.
 
+use lodestone_domain::fingerprint::fingerprint;
 use lodestone_domain::library::{same_file, slug};
 use lodestone_domain::{ItemBody, LibraryItem, LibraryKind};
 use lodestone_store::{ItemOrigin, Store, TakenItem, MAX_NAME_CHARS};
@@ -7,7 +8,6 @@ use serde::Serialize;
 
 use super::{Found, SourceLook};
 use crate::apply::{LibraryError, Result};
-use crate::look::fingerprint;
 use crate::secret::find_secret;
 
 /// What an item of a source is for the library.

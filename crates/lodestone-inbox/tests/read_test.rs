@@ -4,7 +4,7 @@ mod common;
 
 use common::{picture, rule, text, Setup};
 use lodestone_domain::{Addition, InboxState, RunKind};
-use lodestone_inbox::{Inbox, InboxError};
+use lodestone_inbox::{edit_proposal, Inbox, InboxError};
 use lodestone_planner::run::PlanningEvent;
 use lodestone_runner::fake::{FakeRunner, FakeScript};
 use serde_json::{json, Value};
@@ -100,6 +100,8 @@ async fn nothing_worth_keeping_is_an_answer() {
     let dropped = setup.dropped(vec![text("notes.md", "lunch?")]).await;
     let read = inbox.read(&dropped.id, |_| {}).await.unwrap();
     assert!(read.notes[1].contains("nothing here"));
+    // Nothing waits for the user, so what was dropped is not kept.
+    assert_eq!(read.state, InboxState::Done);
 }
 
 #[tokio::test]
@@ -228,4 +230,44 @@ async fn projects_with_one_name_and_a_large_library_are_told_apart() {
     };
     assert_eq!(projects, Some(vec![twin]));
     assert_eq!(RunKind::Propose.as_str(), "propose");
+}
+
+#[tokio::test]
+async fn the_user_changes_a_proposal_before_accepting_it() {
+    let setup = Setup::new().await;
+    let (inbox, _) = inbox(&setup, [answers(&[a_rule("Money", "Minor units.")])]);
+    let dropped = setup.dropped(vec![text("notes.md", NOTES)]).await;
+    inbox.read(&dropped.id, |_| {}).await.unwrap();
+    let old = setup
+        .store
+        .list_proposals(&dropped.id)
+        .await
+        .unwrap()
+        .remove(0);
+    let edit = |change: fn(&mut lodestone_domain::ProposalDraft)| {
+        let mut new = old.draft.clone();
+        change(&mut new);
+        edit_proposal(&setup.store, &old.id, new)
+    };
+    let changed = edit(|d| {
+        d.title = "Amounts".into();
+        d.excerpt = "invented".into();
+    });
+    let changed = changed.await.unwrap();
+    assert_eq!(changed.draft.title, "Amounts");
+    assert_eq!(changed.draft.excerpt, old.draft.excerpt);
+    for change in [
+        |d: &mut lodestone_domain::ProposalDraft| d.title = "sk-live-4f9dA81bc7720e".into(),
+        |d: &mut lodestone_domain::ProposalDraft| {
+            d.adds = Addition::Decision {
+                projects: vec!["p".into()],
+                why: "The key is [hidden].".into(),
+            }
+        },
+    ] {
+        let why = edit(change).await.unwrap_err();
+        assert!(why.to_string().contains("${NAME}"), "{why}");
+    }
+    let kept = setup.store.get_proposal(&old.id).await.unwrap();
+    assert_eq!(kept.draft.title, "Amounts");
 }

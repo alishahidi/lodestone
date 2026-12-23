@@ -193,40 +193,9 @@ impl Store {
     /// Every item of a workspace, also those of its projects, by kind and name. For what counts in
     /// one project see [`in_project`](lodestone_domain::library::in_project).
     pub async fn list_library(&self, workspace_id: &str) -> StoreResult<Vec<LibraryItem>> {
-        let mut projects: HashMap<String, Vec<String>> = HashMap::new();
         // One moment for both, so that no item is seen without its projects.
         let mut tx = self.pool.begin().await?;
-        let uses = sqlx::query!(
-            "SELECT p.item_id, p.project_id FROM library_item_projects p
-             JOIN library_items i ON i.id = p.item_id
-             WHERE i.workspace_id = ? ORDER BY p.project_id",
-            workspace_id
-        )
-        .fetch_all(&mut *tx)
-        .await?;
-        for used in uses {
-            projects
-                .entry(used.item_id)
-                .or_default()
-                .push(used.project_id);
-        }
-        let rows = sqlx::query_as!(
-            ItemRow,
-            r#"SELECT id, workspace_id, project_id, overrides_id, o.source_id AS "source_id?", i.name,
-                enabled AS "enabled: bool", everywhere AS "everywhere: bool", i.body, version, created_at,
-                updated_at
-               FROM library_items i LEFT JOIN library_origins o ON o.item_id = i.id
-               WHERE workspace_id = ? ORDER BY kind, i.name COLLATE NOCASE, id"#,
-            workspace_id
-        )
-        .fetch_all(&mut *tx)
-        .await?;
-        rows.into_iter()
-            .map(|row| {
-                let projects = projects.remove(&row.id).unwrap_or_default();
-                row.into_item(projects)
-            })
-            .collect()
+        read_library(&mut tx, workspace_id).await
     }
 
     /// The versions of an item, newest first.
@@ -416,6 +385,45 @@ pub(crate) async fn update(
         insert_event(tx, &changed("changed", id, &place, kind, &name)).await?;
     }
     Ok(())
+}
+
+/// See [`Store::list_library`]. Both of its questions need the same moment, so give it a transaction.
+pub(crate) async fn read_library(
+    connection: &mut SqliteConnection,
+    workspace_id: &str,
+) -> StoreResult<Vec<LibraryItem>> {
+    let mut projects: HashMap<String, Vec<String>> = HashMap::new();
+    let uses = sqlx::query!(
+        "SELECT p.item_id, p.project_id FROM library_item_projects p
+             JOIN library_items i ON i.id = p.item_id
+             WHERE i.workspace_id = ? ORDER BY p.project_id",
+        workspace_id
+    )
+    .fetch_all(&mut *connection)
+    .await?;
+    for used in uses {
+        projects
+            .entry(used.item_id)
+            .or_default()
+            .push(used.project_id);
+    }
+    let rows = sqlx::query_as!(
+            ItemRow,
+            r#"SELECT id, workspace_id, project_id, overrides_id, o.source_id AS "source_id?", i.name,
+                enabled AS "enabled: bool", everywhere AS "everywhere: bool", i.body, version, created_at,
+                updated_at
+               FROM library_items i LEFT JOIN library_origins o ON o.item_id = i.id
+               WHERE workspace_id = ? ORDER BY kind, i.name COLLATE NOCASE, id"#,
+            workspace_id
+        )
+        .fetch_all(&mut *connection)
+        .await?;
+    rows.into_iter()
+        .map(|row| {
+            let projects = projects.remove(&row.id).unwrap_or_default();
+            row.into_item(projects)
+        })
+        .collect()
 }
 
 pub(crate) async fn read_item(
