@@ -24,6 +24,7 @@ const sections: {
   { label: "Home", icon: "home", path: (ws) => `/w/${ws}` },
   { label: "Projects", icon: "folder", path: (ws) => `/w/${ws}/projects`, count: "projects" },
   { label: "Live", icon: "activity", path: (ws) => `/w/${ws}/live`, count: "running" },
+  { label: "Board", icon: "kanban", path: (ws) => `/w/${ws}/board` },
   { label: "Inbox", icon: "inbox", path: (ws) => `/w/${ws}/inbox`, count: "inbox" },
   { label: "Library", icon: "library", path: (ws) => `/w/${ws}/library` },
   { label: "Links", icon: "links", path: (ws) => `/w/${ws}/links` },

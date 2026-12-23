@@ -6,6 +6,7 @@ import { readLastWorkspace } from "@/lib/lastWorkspace";
 import { followTheme } from "@/lib/theme";
 import { useAppSettings, useFollowWork, useHealth, useWorkspaces } from "@/queries/hooks";
 import { AppSettingsScreen } from "@/screens/AppSettingsScreen";
+import { BoardScreen } from "@/screens/board/BoardScreen";
 import { BudgetScreen } from "@/screens/budget/BudgetScreen";
 import { DebugScreen } from "@/screens/DebugScreen";
 import { ChangeScreen, NewChangeScreen } from "@/screens/changes/ChangeScreen";
@@ -64,6 +65,7 @@ export function App() {
         <Route path="w/:ws/changes/:change" element={<ChangeScreen />} />
         <Route path="w/:ws/projects" element={<ProjectsScreen />} />
         <Route path="w/:ws/live" element={<LiveScreen />} />
+        <Route path="w/:ws/board" element={<BoardScreen />} />
         <Route path="w/:ws/inbox" element={<InboxScreen />} />
         <Route path="w/:ws/inbox/:drop" element={<DropScreen />} />
         <Route path="w/:ws/inbox/:drop/apply" element={<ApplyDrop />} />

@@ -1026,3 +1026,9 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - The task counts as skipped then. So its messages are taken back, and those that it had read wait for the next task of that project (D76). The usual rules still forbid to skip a finished task:
   only the review can do this.
 - What is left is checked together again. While some projects have the change and others do not, the screen says so, and calls it a "Contract mismatch" only when a test failed.
+
+## D86. The Board of the workspace (phase 14-7)
+- **It has no command of its own.** It reads the board of each project, which is kept for the project's own screen too. So work on one project reads only that project again, and an order that is
+  changed here is right there as well.
+- **One project that cannot be read does not hide the others.** The board names it, with "Try again".
+- **There is no order between projects.** Each project works through its own list. What makes projects wait for each other are links in a workspace task (D79).

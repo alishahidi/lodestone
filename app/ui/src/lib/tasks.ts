@@ -18,3 +18,6 @@ export const canGoBack = (task: Task) => hasSession(task) || task.status === "fa
 
 /** Where a task is shown: its drawer, over the board. */
 export const taskPath = ({ id, project_id }: Pick<Task, "id" | "project_id">) => `/p/${project_id}/board?task=${id}`;
+
+/** The same, over the board of the whole workspace. */
+export const taskOnWorkspaceBoard = (workspaceId: string, { id }: Pick<Task, "id">) => `/w/${workspaceId}/board?task=${id}`;

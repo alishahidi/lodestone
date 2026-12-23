@@ -32,6 +32,7 @@ function useCrumbs(workspaceId: string | null): Crumb[] {
   const change = useMatch("/w/:ws/changes/:change");
   const projects = useMatch("/w/:ws/projects");
   const live = useMatch("/w/:ws/live");
+  const board = useMatch("/w/:ws/board");
   const links = useMatch("/w/:ws/links");
   const budget = useMatch("/w/:ws/budget");
   const inbox = useMatch("/w/:ws/inbox/*");
@@ -50,6 +51,7 @@ function useCrumbs(workspaceId: string | null): Crumb[] {
   if (change) return [ws, { label: "Home", to: `/w/${workspaceId}` }, { label: change.params.change === "new" ? "New workspace task" : "Workspace task" }];
   if (projects) return [ws, { label: "Projects" }];
   if (live) return [ws, { label: "Live" }];
+  if (board) return [ws, { label: "Board" }];
   if (inbox) return [ws, { label: "Inbox", to: `/w/${workspaceId}/inbox` }, ...(inbox.params["*"] ? [{ label: "Review" }] : [])];
   if (library) return [ws, { label: "Library" }];
   if (links) return [ws, { label: "Links" }];

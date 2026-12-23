@@ -253,6 +253,16 @@ for (const { suffix, theme, width, height } of looks) {
     await shot(page, "Links-empty");
   });
 
+  test(`workspace board${suffix}`, async ({ page }) => {
+    await open(page, "/w/ws0001/board");
+    await expect(page.locator("a.task").first()).toBeVisible();
+    await shot(page, "Board");
+    await page.getByLabel("Filter tasks").fill("bil");
+    await shot(page, "Board-filter");
+    await page.getByLabel("Filter tasks").fill("nothing like this");
+    await shot(page, "Board-none");
+  });
+
   test(`board screens${suffix}`, async ({ page }) => {
     await open(page, "/p/pr0004/board");
     await expect(page.getByText("BIL-35")).toBeVisible();

@@ -362,6 +362,13 @@ export function useBoard(projectId: string) {
   return useQuery({ queryKey: qk.board(projectId), queryFn: () => commands.taskBoard(projectId) });
 }
 
+/** The boards of several projects, in the order of `projectIds`. Work on one project reads only its own again. */
+export function useBoards(projectIds: string[]) {
+  return useQueries({
+    queries: projectIds.map((id) => ({ queryKey: qk.board(id), queryFn: () => commands.taskBoard(id) })),
+  });
+}
+
 /** Puts the named tasks in this order, in the places they have together. */
 function inOrder(board: Board, ids: string[]): Board {
   const moved = ids.flatMap((id) => board.tasks.filter((t) => t.id === id));

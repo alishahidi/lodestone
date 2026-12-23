@@ -3,7 +3,7 @@ import type { Task } from "@/bindings";
 import { MarkdownLine } from "@/components/Markdown";
 import { StatusLabel } from "@/components/Status";
 import { formatAge, plural } from "@/lib/format";
-import { isActive, needsPerson, taskPath } from "@/lib/tasks";
+import { isActive, needsPerson } from "@/lib/tasks";
 import { useTaskRuns } from "@/stores/tasks";
 import { Elapsed } from "../plan/Progress";
 
@@ -40,16 +40,18 @@ function Outcome({ task }: { task: Task }) {
 
 interface Props {
   task: Task;
+  /** The address that opens it. */
+  to: string;
   /** It used far more than planned. */
   overEstimate?: boolean;
   describedBy?: string;
 }
 
 /** A task on the board. */
-export function TaskCard({ task, overEstimate, describedBy }: Props) {
+export function TaskCard({ task, to, overEstimate, describedBy }: Props) {
   const scope = task.scope_paths.join(", ");
   return (
-    <Link className="task" to={taskPath(task)} aria-describedby={describedBy} aria-keyshortcuts={describedBy && "Alt+ArrowUp Alt+ArrowDown"}>
+    <Link className="task" to={to} aria-describedby={describedBy} aria-keyshortcuts={describedBy && "Alt+ArrowUp Alt+ArrowDown"}>
       <span className="flex min-w-0 items-center gap-2">
         <b className="shrink-0">{task.key}</b>
         <span className="ml-auto truncate text-xs text-fg3">{kind(task)}</span>

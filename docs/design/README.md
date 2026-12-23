@@ -284,3 +284,8 @@ Screens of phase 14:
   - "Contract mismatch" stands there only when a test failed. Otherwise it is "May not fit together", with what the projects agreed on.
   - Ours: "Check again", why something cannot be rolled back, and "What comes next" with the command to merge. "Commit 2 projects" and "merged to main" are missing, because Lodestone does not merge.
 - **Main:** "Add project" stands beside "New workspace task", which is there from the second project on. "Workspace tasks" lists them above the projects. What is finished is folded together.
+- **Board:**
+  - "To do" is grouped by project and milestone, and a task changes places only inside its own group: projects do not wait for each other's lists. While words filter the board nothing
+    changes places, because nobody would see where a task goes.
+  - The cards are those of ProjectBoard, with a step and the time in place of "4/6" and "181 of 214 tests".
+  - The words filter by key, title, project, tag and path. The note counts what is left: "3 of 158 tasks". A card opens the drawer over this board.
