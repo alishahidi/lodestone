@@ -9,7 +9,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use lodestone_budget::{standing, Blocked, Period};
-use lodestone_domain::{readiness, Id, Milestone, Project, ProjectStatus, Task, TaskStatus};
+use lodestone_domain::readiness::is_chosen;
+use lodestone_domain::{
+    readiness, ChangeSetState, Id, Milestone, Project, ProjectStatus, Task, TaskStatus,
+};
 use lodestone_git::Vcs;
 use lodestone_planner::run::{PlanningError, PlanningEvent};
 use lodestone_runner::{Activity, AgentRunner};
@@ -29,6 +32,10 @@ pub(crate) const MAX_FEEDBACK: usize = 4_000;
 
 /// Why a project is paused that was worked on when Lodestone ended.
 pub(crate) const CLOSED: &str = "Lodestone was closed while it worked on this project.";
+
+/// Why a project pauses that was started for some of its tasks only.
+const ONLY_CHOSEN: &str =
+    "What you asked for is done here. The other tasks of this project wait until you start it.";
 
 /// How the work on a task goes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -159,11 +166,80 @@ impl Scheduler {
     }
 
     /// Starts the work on a project, or goes on with it, and returns at once. `on_event` hears how
-    /// it goes. When the project is still worked on, that work goes on as it was started.
+    /// it goes. When the project is still worked on, that work goes on as it was started. The project works on all its
+    /// tasks then, also when it was started for some of them.
     pub async fn start<R: AgentRunner, V: Vcs + 'static>(
         &self,
         tasks: TaskLoop<R, V>,
         project_id: &str,
+        on_event: impl Fn(WorkEvent) + Send + Sync + 'static,
+    ) -> Result<Project, TaskError> {
+        self.begin(tasks, project_id, true, on_event).await
+    }
+
+    /// Goes on with a project as it was started: a project that works only on some tasks starts no others. `task_id` is
+    /// one that the user wants done, so it is one of them.
+    pub async fn go_on<R: AgentRunner, V: Vcs + 'static>(
+        &self,
+        tasks: TaskLoop<R, V>,
+        project_id: &str,
+        task_id: Option<&str>,
+        on_event: impl Fn(WorkEvent) + Send + Sync + 'static,
+    ) -> Result<Project, TaskError> {
+        if let Some(task_id) = task_id {
+            self.store.also_choose(task_id).await?;
+        }
+        self.begin(tasks, project_id, false, on_event).await
+    }
+
+    /// Starts the tasks of a change set in all its projects, or goes on with them. Each project works on its part, and one
+    /// that waits for another goes on when that is done. `on_event` makes what hears about one project. One project that
+    /// cannot start does not hold up the others; the first reason is given.
+    pub async fn start_change<R, V, E>(
+        &self,
+        tasks: &TaskLoop<R, V>,
+        change_id: &str,
+        on_event: impl Fn(&str) -> E,
+    ) -> Result<(), TaskError>
+    where
+        R: AgentRunner + Clone,
+        V: Vcs + Clone + 'static,
+        E: Fn(WorkEvent) + Send + Sync + 'static,
+    {
+        let change = self.store.get_change_set(change_id).await?;
+        let mut projects = Vec::new();
+        for task in change.parts.iter().filter_map(|p| p.task.as_ref()) {
+            if task.status.is_terminal() {
+                continue;
+            }
+            let project = self.store.get_project(&task.project_id).await?;
+            // Before anything starts anywhere.
+            if project.trusted_at.is_none() {
+                return Err(TaskError::NotTrusted);
+            }
+            projects.push(project);
+        }
+        if projects.is_empty() && change.state == ChangeSetState::Approved {
+            let why = "This workspace task has nothing left to do.";
+            return Err(TaskError::NotReady(why.into()));
+        }
+        self.store.start_change_set(change_id).await?;
+        let mut trouble = None;
+        for Project { id, name, .. } in projects {
+            let begun = self.begin(tasks.clone(), &id, false, on_event(&id));
+            if let Err(e) = begun.await {
+                let why = format!("{name} did not start. {e}");
+                trouble.get_or_insert(TaskError::NotReady(why));
+            }
+        }
+        trouble.map_or(Ok(()), Err)
+    }
+
+    async fn begin<R: AgentRunner, V: Vcs + 'static>(
+        &self,
+        tasks: TaskLoop<R, V>,
+        project_id: &str,
+        with_all: bool,
         on_event: impl Fn(WorkEvent) + Send + Sync + 'static,
     ) -> Result<Project, TaskError> {
         let mut desk = self.desk.lock().await;
@@ -187,6 +263,9 @@ impl Scheduler {
         self.budget(project_id)
             .await?
             .map_err(PlanningError::from)?;
+        if with_all {
+            self.store.choose_all(project_id).await?;
+        }
         let project = self.set(project_id, ProjectStatus::Running, None).await?;
         if !desk.projects.contains_key(project_id) {
             self.resume_when_nothing_else_runs(&project).await?;
@@ -211,10 +290,12 @@ impl Scheduler {
     /// When a project has nothing to start but what is paused, that goes on: nothing else can be meant.
     async fn resume_when_nothing_else_runs(&self, project: &Project) -> Result<(), StoreError> {
         let (tasks, milestones) = self.refresh(&project.id).await?;
-        if !readiness::next_tasks(&tasks, &milestones, &[], 1).is_empty() {
+        let chosen = self.store.chosen_tasks(&project.id).await?;
+        if !readiness::next_tasks(&tasks, &milestones, &[], 1, &chosen).is_empty() {
             return Ok(());
         }
-        for task in tasks.iter().filter(|t| t.status == TaskStatus::Paused) {
+        let is_paused = |t: &&Task| t.status == TaskStatus::Paused && is_chosen(t, &chosen);
+        for task in tasks.iter().filter(is_paused) {
             self.resume(task).await?;
         }
         Ok(())
@@ -396,15 +477,20 @@ impl Scheduler {
             self.pause_now(project_id, Some(CLOSED)).await?;
         }
         let (mut tasks, milestones) = self.refresh(project_id).await?;
+        let chosen = self.store.chosen_tasks(project_id).await?;
         let project = self.store.get_project(project_id).await?;
         if project.status == ProjectStatus::Running {
-            let goes_on = |t: &&mut Task| goes_on_with_all(t) && !desk.goes_back(&t.id);
+            let goes_on = |t: &&mut Task| {
+                goes_on_with_all(t) && is_chosen(t, &chosen) && !desk.goes_back(&t.id)
+            };
             for task in tasks.iter_mut().filter(goes_on) {
                 *task = self.resume(task).await?;
             }
         }
         // Tasks that run go on until they are done, or until the limit itself is reached.
-        if !readiness::all_finished(&tasks) {
+        let is_left = |t: &Task| !t.status.is_terminal() && is_chosen(t, &chosen);
+        let some_left = tasks.iter().any(is_left);
+        if some_left {
             if let Err(why) = self.budget(project_id).await? {
                 self.pause_now(project_id, Some(&why.to_string())).await?;
             }
@@ -417,22 +503,76 @@ impl Scheduler {
         if project.status == ProjectStatus::Running {
             let running: Vec<Id> = session.tasks.keys().cloned().collect();
             let places = usize::from(project.settings.effective_concurrency());
-            for task in readiness::next_tasks(&tasks, &milestones, &running, places) {
+            for task in readiness::next_tasks(&tasks, &milestones, &running, places, &chosen) {
                 next.push((task.id.clone(), Stop::default()));
             }
             session.tasks.extend(next.iter().cloned());
         }
-        if !session.tasks.is_empty() {
+        let waits = if session.tasks.is_empty() {
+            self.waits_elsewhere(project_id, &chosen).await?
+        } else {
+            None
+        };
+        if project.status == ProjectStatus::Running && project.status_reason != waits {
+            self.set(project_id, ProjectStatus::Running, waits.as_deref())
+                .await?;
+        }
+        let goes_on = project.status == ProjectStatus::Running && waits.is_some();
+        if goes_on || !session.tasks.is_empty() {
             return Ok(Some(next));
         }
         if readiness::all_finished(&tasks) {
             self.set(project_id, ProjectStatus::Completed, None).await?;
-        } else {
+        } else if some_left {
             self.pause_now(project_id, Some(&what_is_left(&tasks)))
                 .await?;
+        } else {
+            self.pause_now(project_id, Some(ONLY_CHOSEN)).await?;
+        }
+        if !some_left {
+            self.store.choose_all(project_id).await?;
         }
         desk.projects.remove(project_id);
         Ok(None)
+    }
+
+    /// What the tasks that are left wait for in projects that are worked on too, in words. Nothing when none does.
+    async fn waits_elsewhere(
+        &self,
+        project_id: &str,
+        chosen: &[Id],
+    ) -> Result<Option<String>, StoreError> {
+        let mut needed = self.store.needed_elsewhere(project_id).await?;
+        needed.retain(|n| chosen.is_empty() || chosen.contains(&n.task_id));
+        let mut names: Vec<String> = needed
+            .into_iter()
+            .map(|n| format!("{} in {}", n.key, n.project))
+            .collect();
+        names.dedup();
+        let Some((last, others)) = names.split_last() else {
+            return Ok(None);
+        };
+        Ok(Some(match others.is_empty() {
+            true => format!("Waits for {last}."),
+            false => format!("Waits for {} and {last}.", others.join(", ")),
+        }))
+    }
+
+    /// Lets the projects look again that wait for a task. Its status may be another one now.
+    pub(crate) async fn wake_waiting(&self, desk: &Desk, task_id: &str) -> Result<(), StoreError> {
+        let (_, waiting) = self.store.tasks_elsewhere(task_id).await?;
+        for task in waiting {
+            desk.wake(&task.project_id);
+        }
+        Ok(())
+    }
+
+    /// Lets every project that is worked on look again what to do: something that they may wait for is gone.
+    pub async fn look_again(&self) {
+        let desk = self.desk.lock().await;
+        for session in desk.projects.values() {
+            session.wake.notify_one();
+        }
     }
 
     /// Takes note that the work on a task has ended, and why, when it was not the task's fault.
@@ -445,6 +585,7 @@ impl Scheduler {
         let mut desk = self.desk.lock().await;
         let session = desk.projects.get_mut(project_id);
         let stop = session.and_then(|s| s.tasks.remove(task_id));
+        self.wake_waiting(&desk, task_id).await?;
         let Some(trouble) = trouble.filter(|_| !stop.is_some_and(|s| s.is_asked())) else {
             return Ok(());
         };

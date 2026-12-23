@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT workspace_id, request, title, contract, problem, version, planned_at, approved_at, created_at, updated_at\n         FROM change_sets WHERE id = ?",
+  "query": "SELECT workspace_id, request, title, contract, problem, version, planned_at, approved_at, started_at, created_at, updated_at\n         FROM change_sets WHERE id = ?",
   "describe": {
     "columns": [
       {
@@ -44,13 +44,18 @@
         "type_info": "Integer"
       },
       {
-        "name": "created_at",
+        "name": "started_at",
         "ordinal": 8,
         "type_info": "Integer"
       },
       {
-        "name": "updated_at",
+        "name": "created_at",
         "ordinal": 9,
+        "type_info": "Integer"
+      },
+      {
+        "name": "updated_at",
+        "ordinal": 10,
         "type_info": "Integer"
       }
     ],
@@ -66,9 +71,10 @@
       false,
       true,
       true,
+      true,
       false,
       false
     ]
   },
-  "hash": "01be0fee517216d547d90527a3519e854f6040be8df504159b0b86e0056721ee"
+  "hash": "c95d9a55a10637d2c357065994f3374969547d8131d1bbc6cc8f7670ff467b47"
 }

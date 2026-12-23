@@ -1,6 +1,6 @@
 import { Link } from "react-router";
 import type { ChangePart, ChangeSet, ProjectSummary } from "@/bindings";
-import { Button } from "@/components/Button";
+import { Button, DecideButton } from "@/components/Button";
 import { ErrorState } from "@/components/Feedback";
 import { Markdown, MarkdownLine } from "@/components/Markdown";
 import { Section } from "@/components/Section";
@@ -11,7 +11,8 @@ import { taskPath } from "@/lib/tasks";
 import { useApproveChange, useChangeCheck } from "@/queries/changes";
 import { LimitsLeft, LimitWarnings } from "../project/plan/PlanBudget";
 import { TaskWords } from "../project/plan/RoadmapView";
-import { changing, nameIn, placeOf } from "./words";
+import { useTrustAll } from "../project/plan/useTrustFirst";
+import { changing, nameIn, placeOf, projectsOf } from "./words";
 
 interface PartProps {
   part: ChangePart;
@@ -89,33 +90,43 @@ function BeforeYouStart({ change, projects }: { change: ChangeSet; projects: Pro
 }
 
 /** What the user can do with the plan. */
-function Approve({ change, onBack }: { change: ChangeSet; onBack: () => void }) {
-  const approve = useApproveChange();
-  const count = changing(change).length;
+function Approve({ change, projects, onBack }: { change: ChangeSet; projects: ProjectSummary[]; onBack?: () => void }) {
+  const approve = useApproveChange(change);
+  const parts = changing(change);
+  const { withTrust, dialog } = useTrustAll(projectsOf(parts, projects));
+  const count = parts.length;
   return (
     <div className="flex min-w-0 flex-col gap-3 pt-4">
-      <div className="flex min-w-0 items-center gap-2">
-        <Button variant="quiet" onClick={onBack}>
-          Back
-        </Button>
-        {count > 0 && (
-          <Button variant="primary" className="ml-auto" aria-disabled={approve.isPending} onClick={() => !approve.isPending && approve.mutate(change)}>
-            {`Approve ${plural(count, "task")}`}
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        {onBack && (
+          <Button variant="quiet" onClick={onBack}>
+            Back
           </Button>
         )}
+        {count > 0 && (
+          <>
+            <DecideButton className="ml-auto" busy={approve.isPending} onDecide={() => approve.mutate({ start: false })}>
+              Approve only
+            </DecideButton>
+            <DecideButton variant="primary" busy={approve.isPending} onDecide={() => withTrust(() => approve.mutate({ start: true }))}>
+              Approve and start
+            </DecideButton>
+          </>
+        )}
       </div>
+      {dialog}
       {approve.error && (
         <p role="alert" className="text-failed">
           Nothing was approved. {errorMessage(approve.error)}
         </p>
       )}
-      {count > 0 && <p className="text-xs text-fg3">Each project gets its task, on a new branch with the same name in all of them. No task starts yet.</p>}
+      {count > 0 && <p className="text-xs text-fg3">Each project gets its task, on a new branch with the same name in all of them. A task starts when those before it are done.</p>}
     </div>
   );
 }
 
 /** A planned change set, or an approved one with its tasks. */
-export function PlanView({ change, projects, onBack }: { change: ChangeSet; projects: ProjectSummary[]; onBack: () => void }) {
+export function PlanView({ change, projects, onBack }: { change: ChangeSet; projects: ProjectSummary[]; onBack?: () => void }) {
   const parts = changing(change);
   const same = change.parts.filter((p) => !p.plan);
   const name = (id: string) => nameIn(projects, id);
@@ -160,13 +171,15 @@ export function PlanView({ change, projects, onBack }: { change: ChangeSet; proj
       <Section title={isApproved ? "What comes next" : "Before you start"}>
         {isApproved ? (
           <div className="flex flex-col gap-3 pt-3 text-fg2">
-            <p>The tasks are on the boards of their projects. Lodestone does not start them together yet, so start each project yourself.</p>
-            {parts.length > 1 && <p>Start them in this order. A project whose task still waits for another one pauses: start it again when that one is done.</p>}
+            <p>The tasks are on the boards of their projects. A task starts when those before it are done.</p>
+            <Link className="lk self-start" to={{ search: "?step=live" }} replace>
+              Open the live view
+            </Link>
           </div>
         ) : (
           <>
             {parts.length > 0 && <BeforeYouStart change={change} projects={projects} />}
-            <Approve change={change} onBack={onBack} />
+            <Approve change={change} projects={projects} onBack={onBack} />
           </>
         )}
       </Section>

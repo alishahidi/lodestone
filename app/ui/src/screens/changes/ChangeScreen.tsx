@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import type { ChangeEntry, ProjectLink, ProjectSummary } from "@/bindings";
 import { Button, LinkButton } from "@/components/Button";
 import { ErrorState, LoadingState, OldData } from "@/components/Feedback";
@@ -13,8 +13,10 @@ import { useLinks } from "@/queries/links";
 import { Elapsed, progressText } from "@/screens/project/plan/Progress";
 import { listenForChanges, useChangeStore } from "@/stores/changes";
 import { Describe } from "./Describe";
+import { LiveView } from "./LiveView";
 import { PlanView } from "./PlanView";
-import { Steps } from "./Steps";
+import { Steps, type ShownStep } from "./Steps";
+import { isFinished } from "./words";
 
 /** While Claude Code plans. Mounted only then, so "Stopping" is forgotten after it. */
 function Planning({ entry: { change } }: { entry: ChangeEntry }) {
@@ -53,38 +55,48 @@ function Content({ entry, projects, links, home }: { entry: ChangeEntry; project
   const run = useChangePlanning(change.id);
   const [isEditing, setIsEditing] = useState(false);
   const isPlanning = run?.status === "pending" || entry.planning;
-  const isPlan = change.state === "approved" || (change.state === "planned" && !isEditing);
-  const view = isPlanning ? "planning" : isPlan ? change.state : "describe";
+  const isApproved = change.state === "approved";
+  const [search] = useSearchParams();
+  const shown: ShownStep = search.get("step") === "plan" ? "plan" : "live";
+  const isPlan = change.state === "planned" && !isEditing;
+  const view = isPlanning ? "planning" : isApproved ? shown : isPlan ? "planned" : "describe";
   useEffect(() => {
     // What had the keyboard is gone with the last view.
     if (document.activeElement === document.body) document.getElementById("main")?.focus();
   }, [view]);
 
   if (isPlanning) return <Planning entry={entry} />;
+  if (isApproved) {
+    return (
+      <>
+        <Steps at={isFinished(change) ? 3 : 2} shown={shown}>
+          <LinkButton to={home}>Back to Home</LinkButton>
+        </Steps>
+        {shown === "live" ? <LiveView change={change} projects={projects} /> : <PlanView change={change} projects={projects} />}
+      </>
+    );
+  }
   const isStopped = isAppError(run?.error) && run.error.code === "cancelled";
   const problem = run?.error && !isStopped ? errorMessage(run.error) : change.problem;
   const planIsThere = change.state === "planned";
   return (
     <>
-      <Steps at={change.state === "approved" ? 2 : isPlan ? 1 : 0}>
-        {change.state !== "approved" && (
-          <SureButton
-            sure="Delete it now"
-            busy={remove.isPending}
-            onConfirm={() => remove.mutate(change, { onSuccess: () => navigate(home, { replace: true }) })}
-          >
-            Delete
-          </SureButton>
-        )}
-        {change.state === "approved" && <LinkButton to={home}>Back to Home</LinkButton>}
+      <Steps at={isPlan ? 1 : 0}>
+        <SureButton
+          sure="Delete it now"
+          busy={remove.isPending}
+          onConfirm={() => remove.mutate(change, { onSuccess: () => navigate(home, { replace: true }) })}
+        >
+          Delete
+        </SureButton>
       </Steps>
-      {problem && change.state !== "approved" && (
+      {problem && (
         <div className="band" role="alert">
           <StatusLabel status="failed">{planIsThere ? "Could not plan it again" : "Could not plan it"}</StatusLabel>
           <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{problem}</span>
         </div>
       )}
-      {isStopped && change.state !== "approved" && (
+      {isStopped && (
         <p className="text-fg2" role="status">
           {planIsThere ? "You stopped it. This is the plan from before." : "You stopped it. Nothing was planned."}
         </p>

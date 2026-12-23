@@ -3212,3 +3212,79 @@ async fn nothing_changes_in_a_change_set_while_it_is_planned() {
         }
     }
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_tasks_of_a_change_run_in_all_its_projects_and_nowhere_before_all_are_trusted() {
+    let t = TestApp::new().await;
+    let (_, both, id) = a_change(&t).await;
+    for p in &both {
+        let folder = Path::new(&p.root_path);
+        std::fs::write(folder.join("README.md"), "# Acme\n").expect("the test can be set up");
+        git(folder, &["init", "--quiet", "--initial-branch=main"]);
+        git(folder, &["config", "user.name", "Acme Developer"]);
+        git(folder, &["config", "user.email", "dev@acme.example"]);
+        git(folder, &["add", "."]);
+        git(folder, &["commit", "--quiet", "-m", "Begin"]);
+    }
+    claude_answering(&t, &[&TWO_PARTS.replace('\n', "")]).await;
+    let planned = changes::plan_change(&t.state(), &id, |_| {}).await.unwrap();
+    let start = || async { changes::start_change(&t.state(), &id, |_| |_| {}).await };
+    assert_eq!(start().await.unwrap_err().code, "invalid", "not approved");
+    changes::change_approve(t.state(), id.clone(), planned.version)
+        .await
+        .unwrap();
+
+    project_trust(&t, &both[0]).await;
+    assert_eq!(start().await.unwrap_err().code, "not_trusted");
+    let work = || async { changes::change_work(t.state(), id.clone()).await.unwrap() };
+    let states =
+        |w: &changes::ChangeWork| w.items.iter().map(|i| i.task.status).collect::<Vec<_>>();
+    assert_eq!(states(&work().await), [TaskStatus::Todo, TaskStatus::Todo]);
+    let change = changes::change_get(t.state(), id.clone()).await.unwrap();
+    assert_eq!(change.change.started_at, None);
+
+    project_trust(&t, &both[1]).await;
+    use_claude(
+        &t,
+        r#"case "$*" in *--input-format*) read -r prompt ;; *) cat > /dev/null ;; esac
+end='"is_error":false,"session_id":"s","total_cost_usd":0.01,"usage":{"input_tokens":10,"output_tokens":5}'
+case "$*" in
+  *--json-schema*) echo "{\"type\":\"result\",\"subtype\":\"success\",$end,\"structured_output\":{\"criteria\":[{\"number\":1,\"met\":true,\"reason\":\"It is renamed.\"}]}}" ;;
+  *) mkdir -p src; echo renamed > src/amount.txt; echo "{\"type\":\"result\",\"subtype\":\"success\",$end,\"result\":\"Renamed it.\"}" ;;
+esac"#,
+    )
+    .await;
+    start().await.unwrap();
+    for p in &both {
+        assert!(t.state().work.wait(&p.id, Duration::from_secs(30)).await);
+    }
+    let done = work().await;
+    assert_eq!(
+        states(&done),
+        [TaskStatus::Done, TaskStatus::Done],
+        "{done:?}"
+    );
+    assert!(done.asks.is_empty() && done.items.iter().all(|i| i.run.is_some()));
+    let names: Vec<_> = done.items.iter().map(|i| i.project.as_str()).collect();
+    assert_eq!(names, ["billing-api", "web-app"], "in the order they run");
+    for p in &both {
+        let folder = Path::new(&p.root_path);
+        assert_eq!(
+            git(folder, &["ls-files", "src"]),
+            "",
+            "main stays as it was"
+        );
+    }
+    assert_eq!(
+        start().await.unwrap_err().code,
+        "invalid",
+        "nothing is left"
+    );
+}
+
+#[cfg(unix)]
+async fn project_trust(t: &TestApp, p: &Project) {
+    let trusted = task::project_trust(t.state(), p.id.clone()).await;
+    trusted.expect("the test can be set up");
+}

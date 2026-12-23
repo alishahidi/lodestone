@@ -9,7 +9,7 @@ import { useDismissed } from "@/stores/circles";
 import { useTaskRuns } from "@/stores/tasks";
 import { LiveScreen } from "./LiveScreen";
 
-const mocks = vi.hoisted(() => ({ workNow: vi.fn(), runLog: vi.fn(), taskCheckpoints: vi.fn(), taskRetry: vi.fn(), taskGoBack: vi.fn(), permissionAnswer: vi.fn(), taskMessage: vi.fn(), taskPause: vi.fn(), taskResume: vi.fn(), taskCancel: vi.fn(), projectStart: vi.fn() }));
+const mocks = vi.hoisted(() => ({ workNow: vi.fn(), runLog: vi.fn(), taskCheckpoints: vi.fn(), taskRetry: vi.fn(), taskGoBack: vi.fn(), permissionAnswer: vi.fn(), taskMessage: vi.fn(), taskPause: vi.fn(), taskResume: vi.fn(), taskCancel: vi.fn(), projectGoOn: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 vi.mock("@/bindings", () => ({ commands: mocks, events: {} }));
 
@@ -67,7 +67,7 @@ describe("Live", () => {
   const opened = async (change: Partial<Task> = {}) => {
     now(item(1, "billing-api", { description: "Round the rate.", ...change }));
     mocks.taskCheckpoints.mockResolvedValue(kept);
-    mocks.projectStart.mockResolvedValue(aProject("billing-api", "w1", "billing-api", "running"));
+    mocks.projectGoOn.mockResolvedValue(aProject("billing-api", "w1", "billing-api", "running"));
     mocks.taskGoBack.mockResolvedValue(aTask(1));
     show();
     await userEvent.click(await screen.findByRole("button", { name: "Checkpoints of BIL-1" }));
@@ -84,7 +84,7 @@ describe("Live", () => {
     await userEvent.click(button);
     expect(mocks.taskGoBack).toHaveBeenCalledExactlyOnceWith("t1", "c1", "files", null);
     expect(await within(pane).findByRole("log")).toBeInTheDocument();
-    expect(mocks.projectStart).not.toHaveBeenCalled();
+    expect(mocks.projectGoOn).not.toHaveBeenCalled();
     expect(toast.success).toHaveBeenCalledWith("The files of BIL-1 went back. Resume it to go on.");
     expect(within(pane).getByRole("button", { name: "Checkpoints of BIL-1" })).toHaveFocus();
   });
@@ -95,7 +95,7 @@ describe("Live", () => {
     expect(fork).toHaveAccessibleDescription(/Does not know what came later/);
     await userEvent.click(fork);
     expect(mocks.taskGoBack).toHaveBeenCalledExactlyOnceWith("t1", "c2", "fork", null);
-    await waitFor(() => expect(mocks.projectStart).toHaveBeenCalledWith("billing-api"));
+    await waitFor(() => expect(mocks.projectGoOn).toHaveBeenCalledWith("billing-api", "t1"));
     // The session had said nothing yet when it began.
     await userEvent.click(within(pane).getByRole("button", { name: "Checkpoints of BIL-1" }));
     await userEvent.click(await within(pane).findByRole("radio", { name: /^Start of attempt 2/ }));
@@ -143,7 +143,7 @@ describe("Live", () => {
 
   it("says so when the files are back and the project does not start", async () => {
     const pane = await opened();
-    mocks.projectStart.mockRejectedValue(new Error("Claude Code was not found."));
+    mocks.projectGoOn.mockRejectedValue(new Error("Claude Code was not found."));
     await userEvent.click(await within(pane).findByRole("button", { name: "Fork a new attempt from here" }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("BIL-1 is ready, but its project did not start", { description: "Claude Code was not found." }));
     expect(toast.success).not.toHaveBeenCalled();
@@ -264,14 +264,14 @@ describe("Live", () => {
     const paused = { ...item(1, "billing-api", { status: "paused" }), run: aRun("r1", { exit_status: "paused" }) };
     mocks.workNow.mockResolvedValue({ running: [], paused: [paused], plans: [], needs_you: [], commits: [], asks: [] });
     mocks.taskResume.mockResolvedValue(aTask(1, { status: "ready" }));
-    mocks.projectStart.mockResolvedValue(aProject("billing-api", "w1", "billing-api", "running"));
+    mocks.projectGoOn.mockResolvedValue(aProject("billing-api", "w1", "billing-api", "running"));
     show();
     expect(await screen.findByText("Nothing runs, 1 task is paused")).toBeInTheDocument();
     const pane = screen.getByRole("article", { name: "BIL-1 live" });
     expect(await within(pane).findByRole("log")).toBeInTheDocument();
     expect(within(pane).getByRole("textbox", { name: "Message to BIL-1" })).not.toHaveAttribute("readonly");
     await userEvent.click(within(pane).getByRole("button", { name: "Resume BIL-1" }));
-    await waitFor(() => expect(mocks.projectStart).toHaveBeenCalledWith("billing-api"));
+    await waitFor(() => expect(mocks.projectGoOn).toHaveBeenCalledWith("billing-api", "t1"));
     expect(mocks.taskResume).toHaveBeenCalledWith("t1");
   });
 
@@ -323,7 +323,7 @@ describe("Live", () => {
     expect(mocks.taskGoBack).not.toHaveBeenCalled();
     await userEvent.click(await ready("Roll back 2 steps"));
     expect(mocks.taskGoBack).toHaveBeenCalledExactlyOnceWith("t19", "c4", "files", null);
-    expect(mocks.projectStart).not.toHaveBeenCalled();
+    expect(mocks.projectGoOn).not.toHaveBeenCalled();
   });
 
   it("tries it again with feedback, in the dialog of the drawer", async () => {
@@ -482,7 +482,7 @@ describe("Review of phase 10", () => {
     work({ running: [other], paused: [paused] });
     // Between the two it is ready, and in neither list.
     mocks.taskResume.mockImplementation(async () => (work({ running: [other] }), aTask(1, { status: "ready" })));
-    mocks.projectStart.mockResolvedValue(aProject("billing-api", "w1", "billing-api", "running"));
+    mocks.projectGoOn.mockResolvedValue(aProject("billing-api", "w1", "billing-api", "running"));
     show();
     await userEvent.type(await screen.findByRole("textbox", { name: "Message to BIL-1" }), "Also the README");
     await userEvent.click(screen.getByRole("button", { name: "Resume BIL-1" }));

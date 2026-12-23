@@ -87,6 +87,11 @@ export const commands = {
 	 * `task:progress` and `work:changed`.
 	 */
 	projectStart: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<Project>("project_start", { projectId }, options),
+	/**
+	 * Goes on with a project after the user decided something about one of its tasks. A project that was started for some
+	 * tasks only starts no others.
+	 */
+	projectGoOn: (projectId: string, taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<Project>("project_go_on", { projectId, taskId }, options),
 	/** Starts no other task of the project. Those that run finish. */
 	projectPause: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<Project>("project_pause", { projectId }, options),
 	/**
@@ -291,9 +296,16 @@ export const commands = {
 	changeDelete: (changeId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("change_delete", { changeId }, options),
 	/**
 	 * Approves a change set, so that every project that changes has its task. `version` is the one that the user saw.
-	 * Nothing is started.
+	 * Nothing is started: see [`change_start`].
 	 */
 	changeApprove: (changeId: string, version: number, options?: InvokeOptions) => __TAURI_INVOKE<ChangeSet>("change_approve", { changeId, version }, options),
+	/**
+	 * Starts the tasks of an approved change set in all its projects, or goes on with them. A project that waits for another
+	 * one goes on when that is done. How it goes is sent as `task:progress` and `work:changed`.
+	 */
+	changeStart: (changeId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("change_start", { changeId }, options),
+	/** How the work on each task of a change set goes. */
+	changeWork: (changeId: string, options?: InvokeOptions) => __TAURI_INVOKE<ChangeWork>("change_work", { changeId }, options),
 	/**
 	 * Compares what the parts of a change set are expected to use with the limits. Nothing when no project changes, or when
 	 * it is approved: its tasks are counted like all others then.
@@ -585,6 +597,8 @@ export type ChangeSet = {
 	parts: ChangePart[],
 	/**  Grows with every change of it, so that nobody approves what they have not seen. */
 	version: number,
+	/**  When the user first started its tasks together. */
+	started_at?: number | null,
 	/**  Creation time. */
 	created_at: number,
 	/**  Last update time. */
@@ -599,6 +613,14 @@ export type ChangeSetState =
 "planned" | 
 /**  Approved. Every part has its task, and nothing in it can be changed any more. */
 "approved";
+
+/**  The work on the tasks of a change set. */
+export type ChangeWork = {
+	/**  Its tasks, in the order they run. One that was deleted is left out. */
+	items: WorkItem[],
+	/**  What their sessions want to do and wait to be allowed, the oldest first. */
+	asks: Permission[],
+};
 
 /**  One check and what came of it. */
 export type Check = {

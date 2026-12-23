@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { trustAll } from "./page";
 
 // Design review helper, not part of CI: `SHOTS=1 pnpm exec playwright test screenshots`.
 // Writes one PNG per screen, theme and window size to $SHOTS_DIR (default: test-results/shots).
@@ -204,9 +205,17 @@ for (const { suffix, theme, width, height } of looks) {
     await shot(page, "ChangeSetPlan");
     await page.getByText("2 criteria, about 100k tokens").click();
     await shot(page, "ChangeSetPlan-details");
-    await page.getByRole("button", { name: "Approve 3 tasks" }).click();
+    await page.getByRole("button", { name: "Approve only" }).click();
+    await page.getByRole("button", { name: "Start", exact: true }).waitFor();
+    await shot(page, "ChangeSetLive-before");
+    await page.getByRole("link", { name: "Plan", exact: true }).click();
     await expect(page.getByText("What comes next")).toBeVisible();
     await shot(page, "ChangeSetPlan-approved");
+    await page.getByRole("link", { name: "Live", exact: true }).last().click();
+    await page.getByRole("button", { name: "Start", exact: true }).click();
+    await trustAll(page);
+    await expect(page.getByRole("article", { name: /^BIL-/ })).toContainText("in progress");
+    await shot(page, "ChangeSetLive");
     await page.getByRole("link", { name: "Back to Home" }).click();
     await page.getByRole("heading", { name: "Workspace tasks" }).scrollIntoViewIfNeeded();
     await shot(page, "Main-workspace-tasks");

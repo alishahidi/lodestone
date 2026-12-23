@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR IGNORE INTO chosen_tasks (task_id, project_id) VALUES (?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "2f47d04d1ac2b09b6c5b4b22668c25d9589720013e1736623d3ba9b38d5712b6"
+}

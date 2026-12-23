@@ -992,3 +992,16 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **Approving starts nothing yet.** The screen says so, and that the user starts each project. "Live" and "Review" are not shown before they work (14-4 to 14-6).
 - **What is written stays while the app runs,** but is not kept on disk before it is planned, like in the Inbox (D70).
 - **The drawer of a task names the tasks of other projects** that it waits for, and those that wait for it.
+
+## D82. Running a change set (phase 14-4)
+- **Lodestone's own scheduler of each project does the work.** Starting a change set starts every project that has a part, so pauses, budgets, questions and retries are the ones that are there.
+- **Only its own tasks start.** A project that was not at work yet keeps which tasks were asked for (`chosen_tasks`) and starts no others. "Start" in the project itself takes all of them.
+- **A project that waits for another one stays at work** and says for what, such as "Waits for LIB-11 in shared-lib.". It is woken when that task is done, skipped, accepted or deleted. This holds
+  only for a change set that was started: before, nobody can say that the other task will ever run.
+- **Every project must be trusted before anything starts anywhere.** The screen asks for one after the other.
+- **A project that cannot start does not hold up the others.** The first reason is shown.
+- **After a decision about one task the project goes on as it was started** (`project_go_on`), so a retry does not start tasks that nobody asked for.
+
+## D83. What the first release supports (owner, 23 December 2026)
+- **Only Claude Code and only Linux.** Other AIs, Windows and macOS are planned [later](../product/later.md). Public texts keep "now" and "planned" apart.
+- The runner interface stays open for other AIs, and code stays portable where that costs nothing.

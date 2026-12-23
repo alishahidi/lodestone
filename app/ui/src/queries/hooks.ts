@@ -509,7 +509,11 @@ export function useTrustProject(projectId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: () => commands.projectTrust(projectId),
-    onSuccess: (project) => qc.setQueryData(qk.project(projectId), project),
+    onSuccess: (project) => {
+      qc.setQueryData(qk.project(projectId), project);
+      // A workspace task asks for several projects, and reads them from the list.
+      qc.invalidateQueries({ queryKey: qk.allProjects });
+    },
   });
 }
 
@@ -564,7 +568,7 @@ export function useStopProject(projectId: string) {
 export function useRetryTask(projectId: string) {
   return useWork(projectId, async ({ taskId, feedback = "" }: { taskId: string; feedback?: string }) => {
     await commands.taskRetry(taskId, feedback);
-    return commands.projectStart(projectId);
+    return commands.projectGoOn(projectId, taskId);
   });
 }
 
@@ -600,7 +604,7 @@ export function useResumeTask({ id, key, project_id }: Task) {
   return useWork(project_id, async () => {
     try {
       await commands.taskResume(id);
-      return await commands.projectStart(project_id);
+      return await commands.projectGoOn(project_id, id);
     } catch (error) {
       toast.error(`${key} does not go on`, { description: errorMessage(error) });
       throw error;
@@ -788,7 +792,7 @@ export function useGoBack({ id, key, project_id }: Task) {
       if (how === "retry") useDrafts.getState().write(id, { prompt: undefined });
       if (how !== "files") {
         try {
-          await commands.projectStart(project_id);
+          await commands.projectGoOn(project_id, id);
         } catch (error) {
           // The files are back all the same, so it must not look as if nothing happened.
           toast.error(`${key} is ready, but its project did not start`, { description: errorMessage(error) });

@@ -1,6 +1,6 @@
 # Vision
 
-Lodestone is an open-source desktop app (Tauri, for Windows, macOS and Linux) that turns your own Claude Code into a
+Lodestone is an open-source desktop app (Tauri; Linux first, Windows and macOS [later](later.md)) that turns your own Claude Code into a
 calm, supervised engineering team. It runs on your computer, with your Claude Code sign-in. Nothing leaves the machine
 except what Claude Code itself sends.
 

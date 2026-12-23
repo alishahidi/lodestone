@@ -166,7 +166,7 @@ impl Store {
 /// Reads one change set as a whole.
 pub(crate) async fn read_change_set(tx: &mut SqliteConnection, id: &str) -> StoreResult<ChangeSet> {
     let row = sqlx::query!(
-        "SELECT workspace_id, request, title, contract, problem, version, planned_at, approved_at, created_at, updated_at
+        "SELECT workspace_id, request, title, contract, problem, version, planned_at, approved_at, started_at, created_at, updated_at
          FROM change_sets WHERE id = ?",
         id
     )
@@ -188,6 +188,7 @@ pub(crate) async fn read_change_set(tx: &mut SqliteConnection, id: &str) -> Stor
         problem: row.problem,
         parts: read_parts(tx, id).await?,
         version: row.version,
+        started_at: row.started_at,
         created_at: row.created_at,
         updated_at: row.updated_at,
     })

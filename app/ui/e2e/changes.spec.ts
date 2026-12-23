@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { contrast, cut, focused, open, showTheme } from "./page";
+import { contrast, cut, focused, open, showTheme, trustAll } from "./page";
 
 const request = "Rename the field amount to amountMinor in billing-api, web-app and shared-lib.";
 const box = (page: Page) => page.getByLabel("What should change across your projects?");
@@ -12,6 +12,12 @@ const plan = async (page: Page) => {
   await page.getByRole("button", { name: "Plan the change set" }).click();
   await expect(page.getByText("about 240k tokens")).toBeVisible();
 };
+/** The projects of the mock are not trusted yet, so each one is asked about. */
+const approveAndStart = async (page: Page) => {
+  await page.getByRole("button", { name: "Approve and start" }).click();
+  await trustAll(page);
+  await expect(page.getByRole("article", { name: /^BIL-/ })).toContainText("Waits for SHA-");
+};
 
 for (const size of [{ width: 1280, height: 820 }, { width: 960, height: 640 }, { width: 640, height: 410 }]) {
   test(`a workspace task fits a window of ${size.width} x ${size.height}`, async ({ page }) => {
@@ -20,7 +26,9 @@ for (const size of [{ width: 1280, height: 820 }, { width: 960, height: 640 }, {
     await plan(page);
     await page.getByText("2 criteria, about 100k tokens").click();
     expect(await cut(page)).toEqual([]);
-    await page.getByRole("button", { name: "Approve 3 tasks" }).click();
+    await approveAndStart(page);
+    expect(await cut(page)).toEqual([]);
+    await page.getByRole("link", { name: "Plan", exact: true }).click();
     await expect(page.getByText("What comes next")).toBeVisible();
     expect(await cut(page)).toEqual([]);
     await page.getByRole("link", { name: "Back to Home" }).click();
@@ -43,7 +51,7 @@ test("the keyboard alone describes, plans and approves, and the focus is never l
   await page.keyboard.press("Enter");
   await expect(page.getByText("Claude Code looks into 3 projects")).toBeVisible();
   await expect.poll(() => focused(page)).not.toContain("BODY");
-  const approve = page.getByRole("button", { name: "Approve 3 tasks" });
+  const approve = page.getByRole("button", { name: "Approve only" });
   await expect(approve).toBeVisible();
   await expect.poll(() => focused(page)).not.toContain("BODY");
   await page.getByRole("button", { name: "Back", exact: true }).focus();
@@ -54,7 +62,12 @@ test("the keyboard alone describes, plans and approves, and the focus is never l
   await page.keyboard.press("Enter");
   await approve.focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByText("What comes next")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start", exact: true })).toBeVisible();
+  await expect.poll(() => focused(page)).not.toContain("BODY");
+  await page.getByRole("button", { name: "Start", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await trustAll(page, "Enter");
+  await expect(page.getByRole("article", { name: /^SHA-/ })).toContainText("in progress");
   await expect.poll(() => focused(page)).not.toContain("BODY");
   // The task is on the board of its project, and knows what it waits for in the other one.
   await page.getByRole("link", { name: /^BIL-/ }).press("Enter");
@@ -74,7 +87,9 @@ for (const theme of ["dark", "light"] as const) {
     await plan(page);
     await page.getByText("2 criteria, about 100k tokens").click();
     await readable();
-    await page.getByRole("button", { name: "Approve 3 tasks" }).click();
+    await approveAndStart(page);
+    await readable();
+    await page.getByRole("link", { name: "Plan", exact: true }).click();
     await expect(page.getByText("What comes next")).toBeVisible();
     await readable();
   });

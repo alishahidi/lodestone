@@ -103,10 +103,13 @@ it("shows the order, the contract and what stays, and approves what was seen", a
   expect(before).toHaveTextContent("Left today560k");
 
   const approve = vi.spyOn(commands, "changeApprove");
-  await userEvent.dblClick(await button("Approve 3 tasks"));
-  expect(await screen.findByRole("region", { name: "What comes next" })).toHaveTextContent("start each project yourself");
-  expect(approve).toHaveBeenCalledTimes(1);
+  const start = vi.spyOn(commands, "changeStart");
+  await userEvent.dblClick(await button("Approve only"));
+  expect(await screen.findByText(/Start them all together here/)).toBeVisible();
+  expect([approve.mock.calls.length, start.mock.calls.length]).toEqual([1, 0]);
   const [change] = await all();
+  await userEvent.click(screen.getByRole("link", { name: "Plan" }));
+  expect(await screen.findByRole("region", { name: "What comes next" })).toHaveTextContent("A task starts when those before it are done.");
   const key = change?.parts[1]?.task?.key ?? "";
   expect(screen.getByRole("link", { name: key })).toHaveAttribute("href", expect.stringMatching(/^\/p\/.+\/board\?task=/));
   expect(screen.queryByRole("button", { name: /Delete|Approve|Back$/ })).toBeNull();
@@ -118,12 +121,12 @@ it("shows the order, the contract and what stays, and approves what was seen", a
 it("says why nothing was approved, and shows the plan as it is now", async () => {
   const change = await planned();
   showIt(change);
-  await button("Approve 3 tasks");
+  await button("Approve only");
   await commands.changePlan(change.id);
-  await click("Approve 3 tasks");
+  await click("Approve only");
   expect(await screen.findByRole("alert")).toHaveTextContent("Nothing was approved. This plan has changed since you read it.");
-  await click("Approve 3 tasks");
-  expect(await screen.findByRole("region", { name: "What comes next" })).toBeVisible();
+  await click("Approve only");
+  expect(await button("Start")).toBeVisible();
 });
 
 it("warns before a plan that is too much, and says in which project", async () => {
@@ -134,7 +137,7 @@ it("warns before a plan that is too much, and says in which project", async () =
   showIt(change);
   expect(await screen.findByText("Close to today's budget")).toBeVisible();
   expect(screen.getByText("Close to the budget for one task in billing-api")).toBeVisible();
-  expect(await button("Approve 3 tasks")).toBeEnabled();
+  expect(await button("Approve and start")).toBeEnabled();
 });
 
 it("goes back to the request, and plans it again only when the user wants that", async () => {
@@ -148,7 +151,7 @@ it("goes back to the request, and plans it again only when the user wants that",
   await userEvent.click(await project("docs-site"));
   expect(screen.getByText(/A new plan takes the place of this one/)).toBeVisible();
   await click("Plan it again");
-  expect(await button(/^Approve 3/)).toBeVisible();
+  expect(await button("Approve and start")).toBeVisible();
   expect(screen.queryByText("docs-site")).toBeNull();
 });
 
@@ -175,7 +178,7 @@ it("says why it could not be planned, also after a restart, and tries again", as
   if (change) showIt(change);
   expect(await screen.findByRole("alert")).toHaveTextContent("Claude Code is not signed in.");
   await click("Plan the change set");
-  expect(await button(/^Approve/)).toBeVisible();
+  expect(await button("Approve only")).toBeVisible();
 });
 
 it("says honestly that nothing has to change", async () => {
@@ -248,4 +251,79 @@ it("lists the change sets on Home, with the finished ones folded together", asyn
   vi.spyOn(commands, "changeList").mockRejectedValue({ code: "storage", message: "The database is locked." });
   list();
   expect(await screen.findByRole("alert")).toHaveTextContent("The database is locked.");
+});
+
+/** The projects of a change set, trusted, so that nothing has to be asked. */
+const trusted = async (change: ChangeSet) => {
+  for (const { project_id, plan } of change.parts) if (plan) await commands.projectTrust(project_id);
+  return change;
+};
+const pane = (key: RegExp) => screen.findByRole("article", { name: key });
+
+it("asks for trust in each project, then approves and starts them in their order", async () => {
+  window.history.replaceState(null, "", "/?mock=working");
+  installMockIpc();
+  const approve = vi.spyOn(commands, "changeApprove");
+  showIt(await planned());
+  await click("Approve and start");
+  for (const name of ["shared-lib", "billing-api"]) {
+    const dialog = await screen.findByRole("dialog", { name: `Do you trust ${name}?` });
+    expect(approve).not.toHaveBeenCalled();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Trust" }));
+  }
+  const last = await screen.findByRole("dialog", { name: "Do you trust web-app?" });
+  await userEvent.click(within(last).getByRole("button", { name: "Trust and run" }));
+  expect(await pane(/^SHA-\d+ live/)).toHaveTextContent("shared-lib");
+  await waitFor(async () => expect(await pane(/^SHA-/)).toHaveTextContent("in progress"));
+  expect(await pane(/^BIL-/)).toHaveTextContent(/Waits for SHA-\d+ in shared-lib\./);
+  expect(await pane(/^WEB-/)).toHaveTextContent(/Waits for SHA-\d+ in shared-lib and BIL-\d+ in billing-api\./);
+  // Only the one that runs can be steered.
+  expect(screen.getAllByRole("textbox")).toHaveLength(1);
+  expect(within(await pane(/^BIL-/)).queryByRole("button")).toBeNull();
+  await waitFor(() => expect(screen.queryByRole("button", { name: /^(Start|Go on)$/ })).toBeNull());
+  expect(approve).toHaveBeenCalledTimes(1);
+});
+
+it("starts nothing when one project is not trusted", async () => {
+  const start = vi.spyOn(commands, "changeStart");
+  const change = await planned();
+  await commands.changeApprove(change.id, change.version);
+  showIt(change);
+  await click("Start");
+  await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Not now" }));
+  expect(start).not.toHaveBeenCalled();
+  expect(await button("Start")).toBeEnabled();
+});
+
+it("shows what is done, what was skipped, what needs the user and what goes on", async () => {
+  const change = await trusted(await planned());
+  const approved = await commands.changeApprove(change.id, change.version);
+  const [lib, billing] = approved.parts.map((p) => p.task?.id ?? "");
+  await commands.taskAccept(lib ?? "");
+  const original = commands.changeWork;
+  vi.spyOn(commands, "changeWork").mockImplementation(async (id) => {
+    const real = await original(id);
+    real.items.forEach(({ task }) => task.id === billing && Object.assign(task, { status: "needs_human", status_reason: "Tests failed." }));
+    return real;
+  });
+  showIt(change);
+  expect(await pane(/^SHA-/)).toHaveTextContent("You marked it as done.");
+  const stuck = await pane(/^BIL-/);
+  expect(stuck).toHaveTextContent("Tests failed.");
+  expect(within(stuck).getByRole("link", { name: /^Decide what to do with BIL-/ })).toHaveAttribute("href", expect.stringContaining("/board?task="));
+  expect(screen.getByRole("status")).toHaveTextContent("A task needs you.");
+  await commands.taskSkip(billing ?? "");
+  expect(await pane(/^WEB-/)).toHaveTextContent("Waits for BIL-");
+});
+
+it("says why it did not start, and can be tried again", async () => {
+  const change = await trusted(await planned());
+  await commands.changeApprove(change.id, change.version);
+  vi.spyOn(commands, "changeStart").mockRejectedValueOnce({ code: "invalid", message: "shared-lib did not start. Its folder is gone." });
+  showIt(change);
+  await click("Start");
+  expect(await screen.findByRole("alert")).toHaveTextContent("shared-lib did not start. Its folder is gone.");
+  await click("Start");
+  await waitFor(async () => expect(await pane(/^SHA-/)).toHaveTextContent("in progress"));
+  expect(screen.queryByRole("alert")).toBeNull();
 });

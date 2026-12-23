@@ -893,10 +893,22 @@ async function workOn(db: Db, projectId: string): Promise<void> {
   const stopped = new Promise<"stopped">((resolve) => (stop = () => resolve("stopped")));
   db.working.set(projectId, stop);
   const tasks = (db.approved.get(projectId) ?? []).flatMap((m) => m.tasks);
-  const waits = (task: Task) => tasks.some((other) => task.depends_on.includes(other.id) && !isOver(other));
+  // A task can need one of another project.
+  const needs = (task: Task) => [...db.approved.values()].flat().flatMap((m) => m.tasks).filter((t) => task.depends_on.includes(t.id) && !isOver(t));
+  const waits = (task: Task) => needs(task).length > 0;
   while (project.status === "running") {
     tasks.filter((t) => t.status === "todo" && !waits(t)).forEach((t) => (t.status = "ready"));
     const next = tasks.find((t) => t.status === "ready");
+    const elsewhere = tasks.flatMap((t) => (t.status === "todo" ? needs(t).filter((n) => n.project_id !== projectId) : []))[0];
+    const status_reason = !next && elsewhere ? `Waits for ${elsewhere.key} in ${findProject(db, elsewhere.project_id).project.name}.` : null;
+    if (project.status_reason !== status_reason) {
+      Object.assign(project, { status_reason });
+      await events.workChanged.emit({ project_id: projectId });
+    }
+    if (status_reason) {
+      if ((await Promise.race([stopped, new Promise((resolve) => setTimeout(resolve, 200))])) === "stopped") break;
+      continue;
+    }
     if (!next) {
       const stuck = tasks.find((t) => t.status === "needs_human");
       Object.assign(
@@ -1351,11 +1363,23 @@ function answerPermission(db: Db, id: string, allow: boolean): null {
   return null;
 }
 
+/** How the work on one task goes. */
+const itemOf = (db: Db, task: Task): WorkItem => ({
+  task,
+  project: findProject(db, task.project_id).project.name,
+  run: runsOf(task).at(-1) ?? null,
+  circles: task.status === "needs_human" ? (db.circles.get(task.id) ?? null) : null,
+  over_estimate: isOverEstimate(task),
+  unread: messagesOf(db, task).filter((m) => !m.heard_at),
+  pausing: db.pausing.has(task.id),
+  cancelling: db.cancelling.has(task.id),
+});
+
 /** What runs, waits and was finished in a workspace. */
 function workNow(db: Db, workspaceId: string): WorkNow {
   const items = db.projects
     .filter(({ project }) => project.workspace_id === workspaceId)
-    .flatMap(({ project }) => boardOf(db, project.id).tasks.map((task): WorkItem => ({ task, project: project.name, run: runsOf(task).at(-1) ?? null, circles: task.status === "needs_human" ? (db.circles.get(task.id) ?? null) : null, over_estimate: isOverEstimate(task), unread: messagesOf(db, task).filter((m) => !m.heard_at), pausing: db.pausing.has(task.id), cancelling: db.cancelling.has(task.id) })));
+    .flatMap(({ project }) => boardOf(db, project.id).tasks.map((task) => itemOf(db, task)));
   const having = (...statuses: TaskStatus[]) => items.filter(({ task }) => statuses.includes(task.status));
   const plans = db.projects.map(({ project }) => project).filter(({ id, workspace_id }) => {
     const draft = db.plans.get(id);
@@ -1708,6 +1732,7 @@ function handle(db: Db, cmd: string, a: Args): unknown {
       return project;
     }
     case "project_start":
+    case "project_go_on":
       return startProject(db, String(a.projectId));
     case "project_pause":
       return pauseProject(db, String(a.projectId));
@@ -1795,6 +1820,8 @@ function handle(db: Db, cmd: string, a: Args): unknown {
             findTask: (taskId: string) => projects.flatMap((p) => boardOf(db, p.id).tasks).find((t) => t.id === taskId),
             addTask: (project: Project, plan: PartPlan, needs: string[]) => addPart(db, project, plan, needs),
             check: (p: string, estimates: number[]) => budgetCheck(db, p, estimates),
+            start: (p: string) => void startProject(db, p),
+            work: (tasks: Task[]) => ({ items: tasks.map((t) => itemOf(db, t)), asks: tasks.flatMap((t) => asksOf(db, t)) }),
           };
           return handleChanges(around, cmd, a);
         }

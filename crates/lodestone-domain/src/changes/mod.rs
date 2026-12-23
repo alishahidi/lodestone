@@ -46,6 +46,8 @@ pub struct ChangeSet {
     pub parts: Vec<ChangePart>,
     /// Grows with every change of it, so that nobody approves what they have not seen.
     pub version: i64,
+    /// When the user first started its tasks together.
+    pub started_at: Option<Timestamp>,
     /// Creation time.
     pub created_at: Timestamp,
     /// Last update time.

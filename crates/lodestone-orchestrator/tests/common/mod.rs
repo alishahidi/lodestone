@@ -2,6 +2,8 @@
 #![allow(dead_code)] // each test file uses its own part
 
 #[cfg(unix)]
+pub mod changes;
+#[cfg(unix)]
 pub mod session;
 
 use std::path::{Path, PathBuf};

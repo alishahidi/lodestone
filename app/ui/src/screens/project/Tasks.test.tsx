@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   projectTrustInfo: vi.fn(),
   projectTrust: vi.fn(),
   projectStart: vi.fn(),
+  projectGoOn: vi.fn(),
   projectPause: vi.fn(),
   projectStop: vi.fn(),
   projectUpdateSettings: vi.fn(),
@@ -206,13 +207,13 @@ describe("The tasks of an approved plan", () => {
     const human = task(1, { status: "needs_human", status_reason: "Tests: 1 failed" });
     mocks.planApproved.mockResolvedValue(plan(human, task(2)));
     mocks.taskRetry.mockResolvedValue(task(1, { status: "ready" }));
-    mocks.projectStart.mockImplementation(changesTo(running));
+    mocks.projectGoOn.mockImplementation(changesTo(running));
     show();
     expect(await screen.findByText("BIL-1 needs you.")).toBeInTheDocument();
     expect(await screen.findByText("Tests: 1 failed")).toBeInTheDocument();
     await userEvent.click(await button("Try again BIL-1"));
     expect(mocks.taskRetry).toHaveBeenCalledWith("t1", "");
-    await waitFor(() => expect(mocks.projectStart).toHaveBeenCalledWith("p1"));
+    await waitFor(() => expect(mocks.projectGoOn).toHaveBeenCalledWith("p1", "t1"));
   });
 
   it("chooses how many tasks run at once", async () => {

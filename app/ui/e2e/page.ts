@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 /** Opens a route of the app on the mock backend. */
 export async function open(page: Page, route: string, size = { width: 1280, height: 820 }) {
@@ -13,6 +13,18 @@ export const invoke = (page: Page, cmd: string, args: object) =>
       (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args: object) => Promise<unknown> } }).__TAURI_INTERNALS__.invoke(c, a),
     [cmd, args] as const,
   );
+/** Says yes for each project of the mock's workspace task, one dialog after the other. */
+export async function trustAll(page: Page, press: "click" | "Enter" = "click") {
+  const projects = ["shared-lib", "billing-api", "web-app"];
+  for (const name of projects) {
+    // By its name: the buttons of two dialogs are called the same.
+    const dialog = page.getByRole("dialog", { name: `Do you trust ${name}?` });
+    const yes = dialog.getByRole("button", { name: /^Trust/ });
+    await expect(yes).toBeVisible();
+    await (press === "click" ? yes.click() : yes.press(press));
+    await expect(dialog).toBeHidden();
+  }
+}
 /** Where the keyboard is. */
 export const focused = (page: Page) => page.evaluate(() => `${document.activeElement?.tagName}#${document.activeElement?.id}`);
 /** What is cut off without a title to read it, and what sticks out. */

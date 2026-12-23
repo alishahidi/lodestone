@@ -94,6 +94,7 @@ impl Scheduler {
         let skipped = skipped.await?;
         self.tidy(vcs, data_dir, &project, &task).await;
         self.settle(&desk, &project.id, &before).await?;
+        self.wake_waiting(&desk, task_id).await?;
         Ok(skipped)
     }
 
@@ -127,6 +128,7 @@ impl Scheduler {
         let done = done.await?;
         self.tidy(vcs, data_dir, &project, &task).await;
         self.settle(&desk, &project.id, &before).await?;
+        self.wake_waiting(&desk, task_id).await?;
         Ok(done)
     }
 

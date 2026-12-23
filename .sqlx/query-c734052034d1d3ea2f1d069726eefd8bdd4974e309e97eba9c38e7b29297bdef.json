@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE change_sets SET started_at = COALESCE(started_at, ?) WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "c734052034d1d3ea2f1d069726eefd8bdd4974e309e97eba9c38e7b29297bdef"
+}

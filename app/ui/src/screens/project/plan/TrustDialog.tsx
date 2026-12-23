@@ -38,10 +38,13 @@ function WhatRuns({ projectId }: { projectId: string }) {
 /** Asks once, before anything of a project runs. Mount it only while it is open. */
 export function TrustDialog({
   project,
+  more = false,
   onTrusted,
   onClose,
 }: {
   project: Project;
+  /** Another project is asked about after this one. */
+  more?: boolean;
   onTrusted: () => void;
   onClose: () => void;
 }) {
@@ -63,7 +66,7 @@ export function TrustDialog({
             disabled={trust.isPending}
             onClick={() => trust.mutateAsync().then(onTrusted, () => {})}
           >
-            Trust and run
+            {more ? "Trust" : "Trust and run"}
           </Button>
         </>
       }

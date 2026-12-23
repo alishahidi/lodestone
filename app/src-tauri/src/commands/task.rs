@@ -128,6 +128,27 @@ pub async fn start_work(
     project_id: &str,
     on_event: impl Fn(WorkEvent) + Send + Sync + 'static,
 ) -> AppResult<Project> {
+    let tasks = task_loop(state).await?;
+    Ok(state.work.start(tasks, project_id, on_event).await?)
+}
+
+/// Goes on with a project after the user decided something about one of its tasks. A project that was started for some
+/// tasks only starts no others.
+#[tauri::command]
+pub async fn project_go_on(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    project_id: String,
+    task_id: String,
+) -> AppResult<Project> {
+    let tell = announce(app, project_id.clone());
+    let tasks = task_loop(&state).await?;
+    let work = &state.work;
+    Ok(work.go_on(tasks, &project_id, Some(&task_id), tell).await?)
+}
+
+/// What works on tasks, with the user's own Claude Code.
+pub(super) async fn task_loop(state: &AppState) -> AppResult<TaskLoop<ClaudeRunner, Git>> {
     let claude = state
         .claude_path()
         .await
@@ -135,8 +156,7 @@ pub async fn start_work(
     let runner = ClaudeRunner::new(claude);
     let planner = Planner::new(runner, state.store.clone(), state.data_dir());
     let programs = Programs::find().map_err(|why| AppError::new("incomplete", why))?;
-    let tasks = TaskLoop::new(planner, Git).guarded(programs);
-    Ok(state.work.start(tasks, project_id, on_event).await?)
+    Ok(TaskLoop::new(planner, Git).guarded(programs))
 }
 
 /// Starts no other task of the project. Those that run finish.
@@ -225,14 +245,15 @@ pub async fn work_pause_all(state: State<'_, AppState>) -> AppResult<()> {
 /// others; it stays paused, and the first reason is given.
 #[tauri::command]
 pub async fn work_resume_all(app: AppHandle, state: State<'_, AppState>) -> AppResult<()> {
+    let tasks = task_loop(&state).await?;
     let mut trouble = None;
     for id in state.work.paused_with_all().await? {
         let tell = announce(app.clone(), id.clone());
-        if let Err(e) = start_work(&state, &id, tell).await {
+        if let Err(e) = state.work.go_on(tasks.clone(), &id, None, tell).await {
             trouble.get_or_insert(e);
         }
     }
-    trouble.map_or(Ok(()), Err)
+    trouble.map_or(Ok(()), |e| Err(e.into()))
 }
 
 /// Leaves a task out. What waits for it can start without it.
@@ -485,7 +506,10 @@ pub async fn work_now(state: State<'_, AppState>, workspace_id: String) -> AppRe
     })
 }
 
-async fn with_runs(state: &AppState, tasks: Vec<(String, Task)>) -> AppResult<Vec<WorkItem>> {
+pub(super) async fn with_runs(
+    state: &AppState,
+    tasks: Vec<(String, Task)>,
+) -> AppResult<Vec<WorkItem>> {
     let store = &state.store;
     let mut items = Vec::with_capacity(tasks.len());
     let mut used: HashMap<String, HashMap<String, i64>> = HashMap::new();

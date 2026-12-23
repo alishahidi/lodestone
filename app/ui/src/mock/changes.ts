@@ -1,5 +1,5 @@
 /** Requests for several projects in the browser's stand-in. */
-import { events, type Activity, type ChangeCheck, type ChangeEntry, type ChangePart, type ChangeSet, type LinkedTask, type PartPlan, type PlanCheck, type Project, type ProjectLink, type Task } from "@/bindings";
+import { events, type Activity, type ChangeCheck, type ChangeEntry, type ChangePart, type ChangeSet, type ChangeWork, type LinkedTask, type PartPlan, type PlanCheck, type Project, type ProjectLink, type Task } from "@/bindings";
 import { err } from "./library";
 
 type Args = Record<string, unknown>;
@@ -24,6 +24,10 @@ export interface AroundChanges {
   findTask: (taskId: string) => Task | undefined;
   addTask: (project: Project, plan: PartPlan, needs: string[]) => Task;
   check: (projectId: string, estimates: number[]) => PlanCheck;
+  /** Works on the task of one project. */
+  start: (projectId: string) => void;
+  /** How the work on tasks goes. */
+  work: (tasks: Task[]) => ChangeWork;
 }
 
 export const seedChanges = (tries: number, stuck: Activity | null): MockChanges => ({ sets: [], planning: new Map(), tries, stuck, seq: 0 });
@@ -128,6 +132,17 @@ function check(around: AroundChanges, set: ChangeSet): ChangeCheck | null {
   };
 }
 
+/** Starts what is left, in every project that has something left. */
+function start({ projects, start: begin }: AroundChanges, set: ChangeSet): null {
+  if (set.state !== "approved") throw err("invalid", "Approve this workspace task before you start it.");
+  const left = projects.filter((p) => set.parts.some(({ task }) => task?.project_id === p.id && task.status !== "done" && task.status !== "skipped"));
+  if (left.length === 0) throw err("invalid", "This workspace task has nothing left to do.");
+  if (left.some((p) => !p.trusted_at)) throw err("not_trusted", "Lodestone needs your trust in this project before it runs anything of it.");
+  set.started_at ??= Date.now();
+  left.forEach((p) => begin(p.id));
+  return null;
+}
+
 /** Answers the `change_*` commands. */
 export function handleChanges(around: AroundChanges, cmd: string, a: Args): unknown {
   const { changes } = around;
@@ -181,6 +196,10 @@ export function handleChanges(around: AroundChanges, cmd: string, a: Args): unkn
       return null;
     case "change_approve":
       return approve(around, free(), Number(a.version));
+    case "change_start":
+      return start(around, entry(find()).change);
+    case "change_work":
+      return around.work(find().parts.flatMap(({ task }) => around.findTask(task?.id ?? "") ?? []));
     case "change_check":
       return check(around, find());
     default:

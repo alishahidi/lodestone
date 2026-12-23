@@ -263,7 +263,7 @@ Screens of phase 13:
 Screens of phase 14:
 
 - **ChangeSet:**
-  - Only the steps "Describe" and "Plan" are shown. "Live" and "Review" come with 14-4 to 14-6.
+  - The step "Review" comes with 14-6. After the approval, "Plan" and "Live" are links.
   - No "Add files" and "Add screenshot": a request is text only.
   - The note beside a project says why it is suggested ("named in the request", "billing-api is an API it calls"). The design says what the project does with the field, which nobody knows
     before the planning.
@@ -272,5 +272,9 @@ Screens of phase 14:
   - A part has a number before the approval and its key after it: the task does not exist before. The branch gets its name then too, so the plan only says that there will be one.
   - The reason why a project changes stands below its task, and the criteria, the scope and the description open below that. "Then: verify together" comes with 14-5.
   - Ours: "What the projects agree on", "Stay as they are", "Delete", the warnings about limits, and the page after the approval with the status of each task.
-  - "Approve 3 tasks" instead of "Approve and start", and no "Runs at once": nothing starts yet.
+  - "Approve only" stands beside "Approve and start", as for one project. No "Runs at once".
+- **ChangeSetLive:**
+  - The panes are those of the Live screen, with attempts and a step in place of "step 2 of 4" and the bar: nobody knows how many steps there will be.
+  - Ours: what a project waits for, the reason when a task needs a person with a link to decide, the summary and the commit of a finished one, and "Start" or "Go on".
+  - The line above says how it goes, in place of the hint to try a message. "Finish and review" comes with 14-6.
 - **Main:** "Add project" stands beside "New workspace task", which is there from the second project on. "Workspace tasks" lists them above the projects. What is finished is folded together.

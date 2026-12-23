@@ -67,7 +67,7 @@ it("a retry whose start failed can be tried again (the backend takes a task that
     task = { ...task, status: "ready" };
     return task;
   });
-  c.projectStart!.mockRejectedValueOnce({ code: "claude_missing", message: "Claude Code was not found.", details: null }).mockResolvedValue(aProject("p1", "w1", "b", "running"));
+  c.projectGoOn!.mockRejectedValueOnce({ code: "claude_missing", message: "Claude Code was not found.", details: null }).mockResolvedValue(aProject("p1", "w1", "b", "running"));
   show(<TaskDrawer task={task} all={[task]} onClose={() => {}} />);
   await userEvent.click(await screen.findByRole("button", { name: /Retry with feedback/ }));
   await userEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -76,7 +76,7 @@ it("a retry whose start failed can be tried again (the backend takes a task that
   await userEvent.click(screen.getByRole("button", { name: "Try again" }));
   await waitFor(() => expect(c.taskRetry).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(screen.queryByRole("alert")?.textContent ?? "").not.toMatch(/cannot be tried again/));
-  await waitFor(() => expect(c.projectStart).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(c.projectGoOn).toHaveBeenCalledTimes(2));
 });
 
 it("what the user typed survives one failed refresh of the board", async () => {

@@ -1,4 +1,4 @@
-import type { ChangeEntry, ChangePart, ChangeSet, ProjectSummary } from "@/bindings";
+import type { ChangeEntry, ChangePart, ChangeSet, Project, ProjectSummary } from "@/bindings";
 import type { Status } from "@/components/Status";
 import { isOver } from "@/lib/tasks";
 
@@ -8,6 +8,10 @@ export const changing = (change: ChangeSet): ChangePart[] => change.parts.filter
 /** "billing-api", also for a project that is gone. */
 export const nameIn = (projects: ProjectSummary[], id: string): string =>
   projects.find(({ project }) => project.id === id)?.project.name ?? "a deleted project";
+
+/** The projects of these parts, in the same order. Without those that are gone. */
+export const projectsOf = (parts: ChangePart[], projects: ProjectSummary[]): Project[] =>
+  parts.flatMap((part) => projects.find(({ project }) => project.id === part.project_id)?.project ?? []);
 
 /** How many parts come one after the other before this one. */
 function depth(part: ChangePart, parts: ChangePart[]): number {
@@ -24,6 +28,15 @@ export function placeOf(part: ChangePart, parts: ChangePart[], name: (projectId:
   const beside = parts.filter((p) => p !== part && depth(p, parts) === own).map((p) => name(p.project_id));
   const first = own === 0 ? "Runs first" : `After ${part.waits_for.map(name).join(", ")}`;
   return [first, beside.length > 0 && `beside ${beside.join(", ")}`].filter(Boolean).join(", ");
+}
+
+/** "Waits for LIB-11 in shared-lib." Nothing when all that a part needs is over. */
+export function waitsFor(part: ChangePart, change: ChangeSet, name: (projectId: string) => string): string | null {
+  const open = change.parts.filter((p) => part.waits_for.includes(p.project_id) && p.task && !isOver(p.task));
+  // Of projects that need each other, the first in the order goes first.
+  const earlier = open.filter((p) => change.parts.indexOf(p) < change.parts.indexOf(part));
+  if (earlier.length === 0) return null;
+  return `Waits for ${earlier.map((p) => `${p.task?.key} in ${name(p.project_id)}`).join(" and ")}.`;
 }
 
 /** What a change set is called: its title, or the first line of the request until it has one. */
@@ -46,6 +59,8 @@ export function stateOf({ change, planning }: ChangeEntry): { status: Status; wo
   const done = parts.filter(({ task }) => task?.status === "done").length;
   const works = parts.some(({ task }) => task?.status === "in_progress" || task?.status === "verifying");
   const stuck = parts.some(({ task }) => task && ["needs_human", "failed", "blocked"].includes(task.status));
+  const isUntouched = parts.every(({ task }) => !task || task.status === "todo" || task.status === "ready");
+  if (change.started_at == null && isUntouched && !isFinished(change)) return { status: "todo", word: "not started" };
   const status = isFinished(change) ? "done" : stuck ? "needs_human" : works ? "in_progress" : "todo";
   return { status, word: `${done} of ${parts.length} done` };
 }

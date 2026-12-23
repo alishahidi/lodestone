@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
   taskRetry: vi.fn(),
   taskSkip: vi.fn(),
   taskAccept: vi.fn(),
-  projectStart: vi.fn(),
+  projectGoOn: vi.fn(),
   permissionAnswer: vi.fn(),
   taskMessage: vi.fn(),
   taskCancel: vi.fn(),
@@ -89,7 +89,7 @@ describe("Task drawer", () => {
   it.each(["needs_human", "failed", "paused"] as const)("goes back to a checkpoint from the history of a task that is %s", async (status) => {
     mocks.taskCheckpoints.mockResolvedValue([aCheckpoint("c1"), aCheckpoint("c2", { files: ["src/Money.java"] })]);
     mocks.taskGoBack.mockResolvedValue(task({ status: "ready" }));
-    mocks.projectStart.mockResolvedValue({ id: "p1" });
+    mocks.projectGoOn.mockResolvedValue({ id: "p1" });
     show(task({ status }));
     await tab("History");
     (await button(/^Roll back to here: Money\.java/)).focus();
@@ -105,7 +105,7 @@ describe("Task drawer", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Retry with this prompt" }));
     expect(mocks.taskGoBack).toHaveBeenCalledExactlyOnceWith("t1", "c2", "retry", "Totals need a rate. Half up.");
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Go back in BIL-1" })).toBeNull());
-    expect(mocks.projectStart).toHaveBeenCalledWith("p1");
+    expect(mocks.projectGoOn).toHaveBeenCalledWith("p1", "t1");
   });
 
   it("offers the way back below the reason when the session went in circles", async () => {
@@ -352,11 +352,11 @@ describe("Task drawer", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("BIL-1 changed.");
     expect(screen.getByRole("textbox")).toHaveValue("Round half up.");
     mocks.taskRetry.mockResolvedValue(task({ status: "ready" }));
-    mocks.projectStart.mockResolvedValue({ id: "p1" });
+    mocks.projectGoOn.mockResolvedValue({ id: "p1" });
     await userEvent.click(await button("Try again"));
     expect(mocks.taskRetry).toHaveBeenLastCalledWith("t1", "Round half up.");
     await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
-    expect(mocks.projectStart).toHaveBeenCalledWith("p1");
+    expect(mocks.projectGoOn).toHaveBeenCalledWith("p1", "t1");
   });
 
   it("asks before it skips or accepts, and says why that did not work", async () => {
@@ -443,7 +443,7 @@ describe("Task drawer", () => {
 
   it("forgets a prompt that was sent, and keeps one that was not", async () => {
     mocks.taskCheckpoints.mockResolvedValue([aCheckpoint("c1")]);
-    mocks.projectStart.mockResolvedValue({ id: "p1" });
+    mocks.projectGoOn.mockResolvedValue({ id: "p1" });
     show(task());
     await tab("History");
     const open = async () => {

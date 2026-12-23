@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import type { Permission, Run, Task, WorkItem } from "@/bindings";
 import { Button } from "@/components/Button";
@@ -11,7 +11,7 @@ import { StatusLabel } from "@/components/Status";
 import { formatTokens, formatUsd } from "@/lib/format";
 import { readable } from "@/lib/runLog";
 import { tapeOf, tapeText } from "@/lib/tape";
-import { isActive, taskPath } from "@/lib/tasks";
+import { canGoBack, isActive, taskPath } from "@/lib/tasks";
 import { useKeepFocus } from "@/lib/useKeepFocus";
 import { useCheckpoints, useGoesBack, useRunLog } from "@/queries/hooks";
 import { useTaskRuns } from "@/stores/tasks";
@@ -45,16 +45,24 @@ function Log({ task, run }: { task: Task; run: Run }) {
   return <LogStream lines={lines} label={`Log of ${task.key}`} style={{ flex: 1, borderTop: "1px solid var(--line)" }} />;
 }
 
-/** One task that runs or is paused: what it is, what it used, and its log or its checkpoints. */
-export function Pane({ item: { task, project, run: newest, over_estimate, unread, pausing, cancelling }, asks }: { item: WorkItem; asks: Permission[] }) {
+interface PaneProps {
+  item: WorkItem;
+  asks: Permission[];
+  /** What to say, and what can be done, while nobody works on the task. Without it somebody does, or it is paused. */
+  rest?: ReactNode;
+}
+
+/** One task: what it is, what it used, and its log or its checkpoints. While somebody works on it, it can be steered here. */
+export function Pane({ item: { task, project, run: newest, over_estimate, unread, pausing, cancelling }, asks, rest }: PaneProps) {
   const [shows, setShows] = useState<"log" | "checkpoints">("log");
   const checkpoints = shows === "checkpoints";
   const ends = useGoesBack(task.id) || cancelling;
   const pane = useKeepFocus<HTMLElement>();
   const toggle = useRef<HTMLButtonElement>(null);
+  const step = useStepText(task);
   const latest = useTaskRuns((s) => s.runs[task.id]);
   // How it went before the pause is over.
-  const progress = task.status === "paused" ? undefined : latest;
+  const progress = rest || task.status === "paused" ? undefined : latest;
   const overview = newest?.kind === "summarize" && newest.exit_status === "running";
   // While a try is prepared, the newest run is one of the last try, or it looks at the files for this one.
   const run = progress?.step === "preparing" && !overview ? null : newest;
@@ -80,7 +88,7 @@ export function Pane({ item: { task, project, run: newest, over_estimate, unread
               {run.usage.cost_usd ? <span>{formatUsd(run.usage.cost_usd)}</span> : null}
             </>
           )}
-          <span className="ml-auto truncate">{useStepText(task)}</span>
+          <span className="ml-auto truncate">{!rest && step}</span>
         </div>
         {over_estimate && <span className="text-xs text-blocked">Far over its estimate</span>}
         <Elapsed run={progress} className="truncate text-xs text-fg3" />
@@ -90,9 +98,9 @@ export function Pane({ item: { task, project, run: newest, over_estimate, unread
           </span>
         )}
         {run && <RunTape key={run.id} task={task} run={run} />}
-        <div className="@container -mx-2">
+        <div className="@container -mx-2" hidden={!canGoBack(task) && Boolean(rest)}>
           <div className="flex min-w-0 items-center gap-2 @max-[300px]:gap-0">
-            <PauseTask task={task} pausing={pausing} ends={ends} />
+            {!rest && <PauseTask task={task} pausing={pausing} ends={ends} />}
             <Button
               ref={toggle}
               variant="quiet"
@@ -105,10 +113,11 @@ export function Pane({ item: { task, project, run: newest, over_estimate, unread
               <Icon name="undo" />
               Checkpoints
             </Button>
-            <CancelTask task={task} cancelling={cancelling} ends={ends} />
+            {!rest && <CancelTask task={task} cancelling={cancelling} ends={ends} />}
           </div>
         </div>
       </div>
+      {rest && !checkpoints && <div className="flex min-w-0 shrink-0 flex-col gap-2 border-t border-line p-3 [overflow-wrap:anywhere]">{rest}</div>}
       {run && !checkpoints && <Log key={run.id} task={task} run={run} />}
       {checkpoints && (
         <CheckpointsPanel
@@ -119,12 +128,14 @@ export function Pane({ item: { task, project, run: newest, over_estimate, unread
           }}
         />
       )}
-      {!run && !checkpoints && quiet("The project is checked as it is, before Claude Code starts.")}
+      {!run && !rest && !checkpoints && quiet("The project is checked as it is, before Claude Code starts.")}
       <Asks asks={asks} />
       {/* Hidden and not gone: a message that is half written stays. */}
-      <div hidden={checkpoints} className="shrink-0">
-        <Say task={task} unread={unread} cancelling={cancelling} />
-      </div>
+      {!rest && (
+        <div hidden={checkpoints} className="shrink-0">
+          <Say task={task} unread={unread} cancelling={cancelling} />
+        </div>
+      )}
     </article>
   );
 }

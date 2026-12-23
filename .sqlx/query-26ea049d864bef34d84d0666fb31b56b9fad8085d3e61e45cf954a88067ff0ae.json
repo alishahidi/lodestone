@@ -1,0 +1,32 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT t.id AS \"task_id!: String\", k.task_key AS \"key!: String\", o.name AS \"project!: String\"\n               FROM tasks t\n               JOIN task_dependencies d ON d.task_id = t.id\n               JOIN tasks n ON n.id = d.depends_on_id AND n.project_id <> t.project_id\n               JOIN projects o ON o.id = n.project_id\n               JOIN task_keys k ON k.task_id = n.id\n               JOIN change_set_parts own ON own.task_id = t.id\n               JOIN change_set_parts other ON other.task_id = n.id AND other.change_set_id = own.change_set_id\n               JOIN change_sets c ON c.id = own.change_set_id AND c.started_at IS NOT NULL\n               WHERE t.project_id = ? AND t.status NOT IN ('done', 'skipped') AND n.status NOT IN ('done', 'skipped')\n               ORDER BY o.name, k.task_key",
+  "describe": {
+    "columns": [
+      {
+        "name": "task_id!: String",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "key!: String",
+        "ordinal": 1,
+        "type_info": "Null"
+      },
+      {
+        "name": "project!: String",
+        "ordinal": 2,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      null,
+      false
+    ]
+  },
+  "hash": "26ea049d864bef34d84d0666fb31b56b9fad8085d3e61e45cf954a88067ff0ae"
+}

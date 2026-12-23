@@ -93,11 +93,13 @@ pub fn ready_tasks<'a>(tasks: &'a [Task], milestones: &[Milestone]) -> Vec<&'a T
 
 /// The tasks to start now, when those in `running` are being worked on and `places` may be at
 /// once. No two that run together may change the same file, and none those of a paused task.
+/// When some are `chosen`, no other one starts.
 pub fn next_tasks<'a>(
     tasks: &'a [Task],
     milestones: &[Milestone],
     running: &[Id],
     places: usize,
+    chosen: &[Id],
 ) -> Vec<&'a Task> {
     let is_running = |t: &&Task| running.contains(&t.id);
     // One that cannot be read may overlap with anything.
@@ -116,7 +118,8 @@ pub fn next_tasks<'a>(
         .map(scope)
         .collect();
     let mut next = Vec::new();
-    for task in ready_tasks(tasks, milestones) {
+    let may_start = |t: &&Task| is_chosen(t, chosen);
+    for task in ready_tasks(tasks, milestones).into_iter().filter(may_start) {
         if free == 0 {
             break;
         }
@@ -128,6 +131,11 @@ pub fn next_tasks<'a>(
         }
     }
     next
+}
+
+/// Whether a task is worked on when only the `chosen` ones are. None means all.
+pub fn is_chosen(task: &Task, chosen: &[Id]) -> bool {
+    chosen.is_empty() || chosen.contains(&task.id)
 }
 
 /// Tasks whose status should change because of what they wait for: `todo` tasks that became
@@ -182,9 +190,26 @@ pub(crate) mod tests {
         for (task, scope) in tasks.iter_mut().zip(["src/**", "src/a.rs", "docs/**"]) {
             task.scope_paths = vec![scope.into()];
         }
-        let next = next_tasks(&tasks, &[], &[], 1);
+        let next = next_tasks(&tasks, &[], &[], 1, &[]);
         let ids: Vec<_> = next.iter().map(|t| t.id.as_str()).collect();
         assert_eq!(ids, ["c"]);
+    }
+
+    #[test]
+    fn only_chosen_tasks_start_and_the_others_take_no_place() {
+        let mut tasks = [
+            task("a", None, 0, TaskStatus::Ready, &[]),
+            task("b", None, 1, TaskStatus::Ready, &[]),
+        ];
+        for (task, scope) in tasks.iter_mut().zip(["src/**", "docs/**"]) {
+            task.scope_paths = vec![scope.into()];
+        }
+        let next = |chosen: &[Id]| {
+            let next = next_tasks(&tasks, &[], &[], 1, chosen);
+            next.iter().map(|t| t.id.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(next(&["b".into()]), ["b"]);
+        assert_eq!(next(&[]), ["a"]);
     }
 
     /// Builds a task for tests.
@@ -357,7 +382,7 @@ pub(crate) mod tests {
         ];
         let next = |running: &[&str], places| {
             let running: Vec<Id> = running.iter().map(|id| (*id).to_owned()).collect();
-            ids(&next_tasks(&tasks, &[], &running, places))
+            ids(&next_tasks(&tasks, &[], &running, places, &[]))
         };
         assert_eq!(next(&["a", "b"], 3), ["d"]);
         assert_eq!(next(&["a", "b"], 4), ["d", "f"]);
@@ -372,8 +397,8 @@ pub(crate) mod tests {
         let mut fine = task("b", None, 1, Todo, &[]);
         fine.scope_paths = vec!["docs/**".into()];
         let tasks = [broken, fine];
-        assert_eq!(ids(&next_tasks(&tasks, &[], &[], 3)), ["a"]);
-        assert!(next_tasks(&tasks, &[], &["b".into()], 3).is_empty());
+        assert_eq!(ids(&next_tasks(&tasks, &[], &[], 3, &[])), ["a"]);
+        assert!(next_tasks(&tasks, &[], &["b".into()], 3, &[]).is_empty());
     }
 
     #[test]

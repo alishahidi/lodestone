@@ -106,3 +106,4 @@ Surprises that cost time once. Add one when it happens; remove it when it is gon
   a moment, with its keyboard focus.
 - A text in sqlx that comes from a subquery can be null, also when its column cannot: write `AS "text?: String"`.
 - A UI test that shows one screen without the frame does not hear `workChanged`. Call `useFollowWork` in the test, as the frame does.
+- A browser test that presses buttons with the same name in one dialog after the other can press the old one twice. Wait for each dialog by its own name, as `trustAll` in `e2e/page.ts`.

@@ -172,6 +172,8 @@ pub async fn project_delete(state: State<'_, AppState>, id: String) -> AppResult
     let workspace = state.store.get_project(&id).await?.workspace_id;
     end_change_plans(&state, &workspace, Some(&id)).await?;
     state.store.delete_project(&id).await?;
+    // Others may have waited for one of its tasks.
+    state.work.look_again().await;
     Ok(())
 }
 

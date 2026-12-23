@@ -2,7 +2,8 @@
 
 use chrono::Local;
 use lodestone_budget::check_plan;
-use lodestone_domain::{BudgetScope, ChangeSet, ChangeSetState, Id, RunKind};
+use lodestone_domain::{BudgetScope, ChangeSet, ChangeSetState, Id, Permission, RunKind};
+use lodestone_orchestrator::schedule::WorkEvent;
 use lodestone_planner::run::Planner;
 use lodestone_runner::ClaudeRunner;
 use serde::Serialize;
@@ -11,7 +12,7 @@ use tauri_specta::Event;
 
 use super::budget::PlanCheck;
 use super::plan::{follow, Progress};
-use super::task::STOP_LIMIT;
+use super::task::{announce, task_loop, with_runs, WorkItem, STOP_LIMIT};
 use crate::active_runs::RunTicket;
 use crate::error::{AppError, AppResult};
 use crate::events::ChangeProgressEvent;
@@ -170,7 +171,7 @@ pub async fn change_delete(state: State<'_, AppState>, change_id: String) -> App
 }
 
 /// Approves a change set, so that every project that changes has its task. `version` is the one that the user saw.
-/// Nothing is started.
+/// Nothing is started: see [`change_start`].
 #[tauri::command]
 pub async fn change_approve(
     state: State<'_, AppState>,
@@ -179,6 +180,55 @@ pub async fn change_approve(
 ) -> AppResult<ChangeSet> {
     let _ticket = reserve(&state, &change_id)?;
     Ok(state.store.approve_change_set(&change_id, version).await?)
+}
+
+/// Starts the tasks of an approved change set in all its projects, or goes on with them. A project that waits for another
+/// one goes on when that is done. How it goes is sent as `task:progress` and `work:changed`.
+#[tauri::command]
+pub async fn change_start(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    change_id: String,
+) -> AppResult<()> {
+    let tell = |project_id: &str| announce(app.clone(), project_id.to_owned());
+    start_change(&state, &change_id, tell).await
+}
+
+/// [`change_start`] without the window. `on_event` makes what hears how it goes in one project.
+pub async fn start_change<E: Fn(WorkEvent) + Send + Sync + 'static>(
+    state: &AppState,
+    change_id: &str,
+    on_event: impl Fn(&str) -> E,
+) -> AppResult<()> {
+    let tasks = task_loop(state).await?;
+    Ok(state.work.start_change(&tasks, change_id, on_event).await?)
+}
+
+/// The work on the tasks of a change set.
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+pub struct ChangeWork {
+    /// Its tasks, in the order they run. One that was deleted is left out.
+    pub items: Vec<WorkItem>,
+    /// What their sessions want to do and wait to be allowed, the oldest first.
+    pub asks: Vec<Permission>,
+}
+
+/// How the work on each task of a change set goes.
+#[tauri::command]
+pub async fn change_work(state: State<'_, AppState>, change_id: String) -> AppResult<ChangeWork> {
+    let store = &state.store;
+    let change = store.get_change_set(&change_id).await?;
+    let mut tasks = Vec::new();
+    for linked in change.parts.iter().filter_map(|p| p.task.as_ref()) {
+        let project = store.get_project(&linked.project_id).await?;
+        tasks.push((project.name, store.get_task(&linked.id).await?));
+    }
+    let mut asks = store.open_permissions().await?;
+    asks.retain(|a| tasks.iter().any(|(_, t)| t.id == a.task_id));
+    Ok(ChangeWork {
+        items: with_runs(&state, tasks).await?,
+        asks,
+    })
 }
 
 /// How the part of one project fits in the limits of that project.

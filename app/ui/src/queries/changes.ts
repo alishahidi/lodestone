@@ -1,9 +1,18 @@
-import { useMutation, useMutationState, useQuery, useQueryClient, type MutationStatus } from "@tanstack/react-query";
+import { useMutation, useMutationState, useQuery, useQueryClient, type Mutation, type MutationStatus, type QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { commands, type ChangeSet } from "@/bindings";
 import { errorMessage, isAppError } from "@/lib/errors";
+import { isActive } from "@/lib/tasks";
 import { listenForChanges, useChangeStore } from "@/stores/changes";
 import { qk } from "./keys";
+
+/** How something went that this window began. */
+interface Tried {
+  status: MutationStatus;
+  error: unknown;
+}
+
+const tried = ({ state: { status, error } }: Mutation): Tried => ({ status, error });
 
 /** How often to look again while something is planned that this window did not start. */
 const AGAIN_MS = 3000;
@@ -82,12 +91,9 @@ export function usePlanChange() {
 }
 
 /** The last planning of a change set that this window began. Nothing before the first one. */
-export function useChangePlanning(changeId: string): { status: MutationStatus; error: unknown } | undefined {
-  const all = useMutationState({
-    filters: { mutationKey: qk.changePlanning, predicate: (m) => m.state.variables === changeId },
-    select: ({ state: { status, error } }) => ({ status, error: error as unknown }),
-  });
-  return all.at(-1);
+export function useChangePlanning(changeId: string): Tried | undefined {
+  const filters = { mutationKey: qk.changePlanning, predicate: (m: Mutation) => m.state.variables === changeId };
+  return useMutationState({ filters, select: tried }).at(-1);
 }
 
 /** Stops the planning of a change set. */
@@ -114,15 +120,46 @@ export function useDeleteChange() {
   });
 }
 
-/** Approves the plan that the user sees: every project that changes gets its task. */
-export function useApproveChange() {
+/** Reads again everything that shows the tasks of a change set. */
+function refreshTasks(qc: QueryClient) {
+  const all = [qk.allProjects, qk.boards, qk.tasks, qk.allWorkNow, qk.budget, qk.activities, qk.changes];
+  return Promise.all(all.map((queryKey) => qc.invalidateQueries({ queryKey })));
+}
+
+/** Approves the plan that the user sees: every project that changes gets its task. With `start` they start at once. */
+export function useApproveChange({ id, version }: ChangeSet) {
+  const qc = useQueryClient();
+  const start = useStartChange(id);
+  return useMutation<ChangeSet, Error, { start: boolean }>({
+    mutationFn: () => commands.changeApprove(id, version),
+    onSuccess: (change, v) => {
+      qc.setQueryData(qk.change(change.id), { change, planning: false });
+      if (v.start) start.mutate();
+    },
+    onSettled: () => refreshTasks(qc),
+  });
+}
+
+/** Starts the tasks of a change set in all its projects, or goes on with them. Every screen knows the last try: see {@link useChangeStart}. */
+export function useStartChange(changeId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, version }: ChangeSet) => commands.changeApprove(id, version),
-    onSuccess: (change) => qc.setQueryData(qk.change(change.id), { change, planning: false }),
-    onSettled: () => {
-      const all = [qk.allProjects, qk.boards, qk.allWorkNow, qk.budget, qk.activities, qk.changes];
-      return Promise.all(all.map((queryKey) => qc.invalidateQueries({ queryKey })));
-    },
+    mutationKey: qk.changeStarting(changeId),
+    mutationFn: () => commands.changeStart(changeId),
+    onSettled: () => refreshTasks(qc),
+  });
+}
+
+/** The last try to start the tasks of a change set. Nothing before the first one. */
+export function useChangeStart(changeId: string): Tried | undefined {
+  return useMutationState({ filters: { mutationKey: qk.changeStarting(changeId) }, select: tried }).at(-1);
+}
+
+/** How the work on each task of a change set goes. The tokens of what runs are read again and again. */
+export function useChangeWork(changeId: string) {
+  return useQuery({
+    queryKey: qk.changeWork(changeId),
+    queryFn: () => commands.changeWork(changeId),
+    refetchInterval: ({ state }) => (state.data?.items.some(({ task }) => isActive(task)) ? AGAIN_MS : false),
   });
 }

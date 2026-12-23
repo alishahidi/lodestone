@@ -27,6 +27,8 @@ export const qk = {
   allWorkNow: ["work-now"] as const,
   /** What runs in all workspaces, in numbers. */
   allWork: ["work-now", "all"] as const,
+  /** The tasks of one request for several projects. */
+  changeWork: (changeId: string) => ["work-now", "change", changeId] as const,
   workNow: (workspaceId: string) => ["work-now", workspaceId] as const,
   /** Everything that budgets show. */
   budget: ["budget"] as const,
@@ -71,6 +73,7 @@ export const qk = {
   changeList: (workspaceId: string) => ["changes", "list", workspaceId] as const,
   change: (changeId: string) => ["changes", "one", changeId] as const,
   changeCheck: (changeId: string, version: number) => ["changes", "check", changeId, version] as const,
+  changeStarting: (changeId: string) => ["change-starting", changeId] as const,
   changePlanning: ["change-planning"] as const,
   taskDrafts: (projectId: string) => ["task-drafts", projectId] as const,
   activities: ["activity"] as const,

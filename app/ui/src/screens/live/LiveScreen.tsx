@@ -5,13 +5,11 @@ import { LinkButton } from "@/components/Button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/Feedback";
 import { PageHeader } from "@/components/PageHeader";
 import { Segmented, type Segment } from "@/components/Segmented";
-import { cn } from "@/lib/cn";
 import { plural } from "@/lib/format";
 import { useHeldPanes, useWorkNow } from "@/queries/hooks";
 import { CirclesBand } from "./CirclesBand";
 import { Pane } from "./Pane";
-
-type Layout = "side" | "list";
+import { Panes, type Layout } from "./Panes";
 
 const layouts: Segment<Layout>[] = [
   { value: "side", label: "Side by side" },
@@ -54,17 +52,11 @@ export function LiveScreen() {
           }
         />
       ) : (
-        <div
-          className={cn(
-            // Below the height of a pane the whole screen scrolls.
-            "scroll grid min-h-80 flex-1 gap-4",
-            layout === "side" ? "auto-cols-[minmax(280px,1fr)] grid-flow-col grid-rows-[minmax(320px,1fr)]" : "auto-rows-[440px]",
-          )}
-        >
+        <Panes layout={layout}>
           {shown.map((item) => (
             <Pane key={item.task.id} item={item} asks={asks.filter((a) => a.task_id === item.task.id)} />
           ))}
-        </div>
+        </Panes>
       )}
     </div>
   );

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR IGNORE INTO chosen_tasks (task_id, project_id)\n             SELECT id, project_id FROM tasks\n             WHERE id = ? AND project_id IN (SELECT project_id FROM chosen_tasks)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "839825cb805868f8ea154b183e434cd848b041b55e25e51155803bb9a2e523b3"
+}
