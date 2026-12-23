@@ -136,6 +136,42 @@ it("says what is wrong, and lets the user try again", async () => {
   await waitFor(() => expect(screen.getByRole("checkbox", { name: "Take Error messages" })).not.toBeChecked());
 });
 
+it("exports a pack only without what is private", async () => {
+  const wrote = vi.spyOn(commands, "libraryPackExport");
+  show();
+  expect(await screen.findByText("Export blocked: 2 private values found")).toBeInTheDocument();
+  expect(screen.getByText("Invoices: text, line 3")).toBeInTheDocument();
+  const run = await button("Choose a folder and export");
+  expect(run).toHaveAttribute("aria-disabled", "true");
+  await userEvent.click(run);
+  expect(wrote).not.toHaveBeenCalled();
+  expect(screen.getByRole("checkbox", { name: "2 documents" })).not.toBeChecked();
+  // Without these two kinds nothing private is left.
+  await userEvent.click(screen.getByRole("checkbox", { name: "1 requests" }));
+  await userEvent.click(screen.getByRole("checkbox", { name: "2 MCP servers" }));
+  await waitFor(() => expect(screen.queryByText(/Export blocked/)).not.toBeInTheDocument());
+  await userEvent.click(screen.getByRole("checkbox", { name: "1 requests" }));
+  await userEvent.click(await button("Replace it with placeholders"));
+  expect(screen.getByText(/1 private value will be a placeholder/)).toBeInTheDocument();
+
+  // More can be private now, so it asks again.
+  await userEvent.click(screen.getByRole("checkbox", { name: "2 MCP servers" }));
+  await userEvent.click(await button("Replace all 2 with placeholders"));
+
+  const name = screen.getByLabelText("Pack name");
+  expect(name).toHaveValue("Acme Platform library");
+  await userEvent.clear(name);
+  await userEvent.type(name, "Basics");
+  await userEvent.click(await button("Choose a folder and export"));
+  expect(await screen.findByText("/home/you/code/new-project/basics")).toBeInTheDocument();
+  expect(wrote.mock.lastCall?.slice(4)).toEqual([true, false]);
+  await userEvent.click(await button("Choose a folder and export"));
+  expect(await screen.findByRole("alert")).toHaveTextContent(/a pack already .* copies are kept/);
+  await userEvent.click(await button("Replace it"));
+  expect(await screen.findByText("Pack written")).toBeInTheDocument();
+  expect(wrote.mock.lastCall?.slice(4)).toEqual([true, true]);
+});
+
 it("writes an item as one text, with its files", () => {
   const text = itemText({
     kind: "hook", event: "Stop", matcher: "", command: "x.sh", timeout_secs: null, status_message: "", known_failures: "",

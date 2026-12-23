@@ -14,7 +14,8 @@ use lodestone_app_lib::error::AppError;
 use lodestone_app_lib::state::AppState;
 use lodestone_domain::{
     BudgetRules, BudgetScope, Checkpoint, CheckpointKind, DocumentKind, GoBack, ItemBody, JobSize,
-    Project, ProjectSettings, ProjectStatus, RunExitStatus, RunKind, Task, TaskStatus, Usage,
+    LibraryKind, Project, ProjectSettings, ProjectStatus, RunExitStatus, RunKind, Task, TaskStatus,
+    Usage,
 };
 use lodestone_library::FoundState;
 use lodestone_orchestrator::schedule::WorkEvent;
@@ -234,6 +235,60 @@ async fn a_source_is_seen_before_it_is_taken() {
     ] {
         assert_eq!(look(None, typed).await.unwrap_err().code, code, "{typed}");
     }
+}
+
+#[tokio::test]
+async fn a_pack_goes_out_only_without_what_is_private() {
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let project = t.folder("billing-api");
+    std::fs::write(project.join(".env"), "API_TOKEN=blue-horse-staple\n").unwrap();
+    t.add(&ws, "billing-api", &project).await.unwrap();
+    for (name, text) in [
+        ("Style", "Records."),
+        ("Staging", "One.\nUse blue-horse-staple."),
+    ] {
+        let rule = ItemBody::Rule {
+            paths: vec![],
+            priority: 50,
+            text: text.into(),
+        };
+        let made = library::library_create(t.state(), ws.clone(), None, name.into(), None, rule);
+        made.await.unwrap();
+    }
+    let kinds = vec![LibraryKind::Rule];
+    let check = source::library_pack_check(t.state(), ws.clone(), kinds.clone()).await;
+    let check = check.unwrap();
+    assert_eq!((check.items, check.findings.len()), (2, 1));
+    assert_eq!(
+        (check.findings[0].item.as_str(), check.findings[0].line),
+        ("Staging", 2)
+    );
+
+    let folder = t.folder("packs").display().to_string();
+    let export = |placeholders, replace| {
+        let (kinds, name) = (kinds.clone(), "Acme".to_owned());
+        source::library_pack_export(
+            t.state(),
+            ws.clone(),
+            kinds,
+            name,
+            folder.clone(),
+            placeholders,
+            replace,
+        )
+    };
+    assert_eq!(export(false, false).await.unwrap_err().code, "secrets");
+    let root = export(true, false).await.unwrap();
+    let text = std::fs::read_to_string(Path::new(&root).join("rules/staging.md")).unwrap();
+    assert_eq!(text, "One.\nUse ${VALUE}.");
+    assert_eq!(export(true, false).await.unwrap_err().code, "pack_exists");
+    export(true, true).await.unwrap();
+    // The library itself stays as it is.
+    let items = library::library_items(t.state(), ws.clone()).await.unwrap();
+    assert!(items
+        .iter()
+        .any(|i| i.body.text() == Some("One.\nUse blue-horse-staple.")));
 }
 
 #[tokio::test]

@@ -11,6 +11,7 @@ import { Section } from "@/components/Section";
 import { errorMessage } from "@/lib/errors";
 import { useLibraryItems } from "@/queries/library";
 import { useLibrarySources, useLookAt, useRemoveSource, useTakeItems, type Place } from "@/queries/sources";
+import { Export } from "./Export";
 import { countsOf } from "./kinds";
 import { Review } from "./Review";
 
@@ -142,8 +143,8 @@ function Installed({ sources, items, busy, onLook }: {
   );
 }
 
-/** Where items come from: folders, git and Lodestone itself. */
-export function Packs({ workspaceId }: { workspaceId: string }) {
+/** Where items come from, and the library as a folder for other people. `name` is the workspace's. */
+export function Packs({ workspaceId, name }: { workspaceId: string; name: string }) {
   const sources = useLibrarySources(workspaceId);
   const items = useLibraryItems(workspaceId);
   const look = useLookAt(workspaceId);
@@ -189,6 +190,8 @@ export function Packs({ workspaceId }: { workspaceId: string }) {
   if (!sources.data || !items.data) return <LoadingState label="Loading the packs" rows={8} />;
   return (
     <div className="cols grid-cols-2 max-[1000px]:grid-cols-1">
+      <Export workspaceId={workspaceId} name={name} items={items.data} />
+      <div className="flex min-w-0 flex-col gap-6">
       <Import
         typed={typed}
         onType={setTyped}
@@ -197,6 +200,7 @@ export function Packs({ workspaceId }: { workspaceId: string }) {
         onLook={() => read({ kind: null, address: typed })}
       />
       <Installed sources={sources.data} items={items.data} busy={look.isPending} onLook={read} />
+      </div>
     </div>
   );
 }

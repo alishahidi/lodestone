@@ -139,11 +139,12 @@ impl From<LibraryError> for AppError {
     fn from(e: LibraryError) -> Self {
         match e {
             LibraryError::Changed => AppError::new("changed", e.to_string()),
-            LibraryError::File(ref cause) => AppError::new(
-                "file",
-                "Lodestone couldn't read or write a file of this project.",
-            )
-            .with_details(cause.to_string()),
+            LibraryError::Secrets => AppError::new("secrets", e.to_string()),
+            LibraryError::PackExists(_) => AppError::new("pack_exists", e.to_string()),
+            LibraryError::File(ref cause) => {
+                AppError::new("file", "Lodestone couldn't read or write a file.")
+                    .with_details(cause.to_string())
+            }
             LibraryError::Known(ref cause) => {
                 AppError::new("storage", "Lodestone couldn't read or write its database.")
                     .with_details(cause.to_string())

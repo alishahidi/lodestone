@@ -1,14 +1,17 @@
 //! `library_*` commands about where items come from. A source is read into memory, the user sees each
 //! item beside the library, and only then something is taken.
 
+use std::path::{Path, PathBuf};
+
 use lodestone_domain::{ItemBody, LibraryKind, LibrarySource, SourceKind};
 use lodestone_library::{
-    beside_library, look_at, place_of, take, FoundState, LibraryError, LookBeside, SourceLook,
+    beside_library, draft_pack, for_pack, look_at, place_of, take, write_pack, Finding, FoundState,
+    KnownHere, LibraryError, LookBeside, PackDraft, SourceLook,
 };
 use serde::Serialize;
 use tauri::State;
 
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 
 /// What the library says now, beside an item of a source.
@@ -142,4 +145,64 @@ pub async fn library_remove_source(
     id: String,
 ) -> AppResult<Vec<String>> {
     Ok(state.store.remove_library_source(&id).await?)
+}
+
+/// Whether the library can go out as a pack.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+pub struct PackCheck {
+    /// How many items it would have.
+    pub items: u32,
+    /// What must not leave this computer.
+    pub findings: Vec<Finding>,
+}
+
+/// The items of these kinds, looked through for what must not leave this computer.
+async fn draft(
+    state: &AppState,
+    workspace_id: &str,
+    kinds: Vec<LibraryKind>,
+) -> AppResult<PackDraft> {
+    let items = state.store.list_library(workspace_id).await?;
+    let projects = state.store.list_projects(workspace_id).await?;
+    let work = tokio::task::spawn_blocking(move || {
+        let roots: Vec<&Path> = projects.iter().map(|p| Path::new(&p.root_path)).collect();
+        draft_pack(&for_pack(&items, &kinds), &KnownHere::read(&roots))
+    });
+    let draft = work.await;
+    Ok(draft.map_err(|e| {
+        AppError::new("internal", "The check stopped.").with_details(e.to_string())
+    })??)
+}
+
+/// Looks for secrets and private names in the items of these kinds.
+#[tauri::command]
+pub async fn library_pack_check(
+    state: State<'_, AppState>,
+    workspace_id: String,
+    kinds: Vec<LibraryKind>,
+) -> AppResult<PackCheck> {
+    let draft = draft(&state, &workspace_id, kinds).await?;
+    Ok(PackCheck {
+        items: u32::try_from(draft.len()).unwrap_or(u32::MAX),
+        findings: draft.findings,
+    })
+}
+
+/// Writes the items of these kinds as a pack into a folder of its own inside `folder`, and gives that
+/// folder. It is checked again. The code is `secrets` when something was found and `placeholders` is not
+/// set, and `pack_exists` when there is a pack already and `replace` is not set.
+#[tauri::command]
+pub async fn library_pack_export(
+    state: State<'_, AppState>,
+    workspace_id: String,
+    kinds: Vec<LibraryKind>,
+    name: String,
+    folder: String,
+    placeholders: bool,
+    replace: bool,
+) -> AppResult<String> {
+    let draft = draft(&state, &workspace_id, kinds).await?;
+    let folder = PathBuf::from(folder);
+    let root = write_pack(&folder, &name, &draft, placeholders, replace)?;
+    Ok(root.display().to_string())
 }

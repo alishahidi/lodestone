@@ -761,3 +761,15 @@ is given could be read. Eight times two rules disagreed for the real model.
 - **Removing a source deletes its items,** but not those that the user changed or renamed.
 - **A project that already says the same in `CLAUDE.md`** gets Lodestone's comments around these lines instead of the text twice. This is so for a project whose
   own file was taken into the library.
+
+## D64. Packs (phase 11-8)
+- **A pack is a folder, not one file.** The design showed a file with an ending of its own. A folder can be read, compared and kept in git, and importing
+  from a git address works without another step. `pack.json` has everything about the items, and each text is a file beside it (`rules/`, `skills/`, …).
+- **Nothing is lost on the way:** priorities, tags, scripts and which of them are programs come back as they were. A pack of a newer form is refused.
+- **Before it is written, every text is looked through** for keys and passwords, values from the `.env` files at the top of the projects, private hostnames and
+  addresses, and the user's own folder. The screen says what and where, never the value itself.
+- **Hostnames are found where an address stands:** after `https://`, before a port, or after `git@`. `com.acme.internal` is a Java package, and
+  `settings.local.json` a file. A name in an ordinary sentence is not found, and the documentation says so.
+- **"Replace with placeholders" changes only the pack.** The export looks again itself, so nothing goes out when something changed in between.
+- **Only a pack is written over,** after a second yes, and with a copy of each file that changes. Other files in that folder stay.
+- **Documents are not chosen beforehand.** Items that are off, and those of one project, do not go into a pack.

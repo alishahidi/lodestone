@@ -1,6 +1,8 @@
 //! Files that never reach a prompt, not even by name: they hold passwords, keys or certificates. And
 //! the secrets that programs print.
 
+use std::ops::Range;
+
 /// Endings of keys, certificates and stores of them.
 const ENDINGS: [&str; 25] = [
     "pem",
@@ -162,18 +164,37 @@ pub fn is_secret(path: &str) -> bool {
         || (is_data && !ending.is_empty() && STEMS.iter().any(|s| says(stem, s)))
 }
 
-/// A text without the secrets that can be told by their form: passwords in addresses, private keys,
-/// keys of well-known services, and values of names such as `DB_PASSWORD`. Programs print them when
-/// they fail. Others stay: nothing tells them from ordinary words.
+/// A text without the secrets that [`find`] tells. Programs print them when they fail.
 pub fn mask(text: &str) -> String {
     let mut shown = String::with_capacity(text.len());
+    let mut at = 0;
+    for secret in find(text) {
+        shown.push_str(&text[at..secret.start]);
+        shown.push_str(HIDDEN);
+        at = secret.end;
+    }
+    shown.push_str(&text[at..]);
+    shown
+}
+
+/// Where the secrets stand that can be told by their form: passwords in addresses, private keys, keys of
+/// well-known services, and values of names such as `DB_PASSWORD`. Others are not found: nothing tells
+/// them from ordinary words.
+pub fn find(text: &str) -> Vec<Range<usize>> {
+    let mut found: Vec<Range<usize>> = Vec::new();
     let mut in_key = false;
+    let mut start = 0;
     for line in text.split_inclusive('\n') {
+        let (begin, end) = (start, start + line.trim_end_matches(['\n', '\r']).len());
+        start += line.len();
         if in_key {
             // The lines of a key are one long word each. Anything else is not part of it.
             let ends = line.contains("-----END");
             in_key = !ends && !line.trim().contains(char::is_whitespace);
             if ends || in_key {
+                if let Some(key) = found.last_mut() {
+                    key.end = end;
+                }
                 continue;
             }
         }
@@ -181,31 +202,30 @@ pub fn mask(text: &str) -> String {
             .find("-----BEGIN")
             .filter(|_| line.contains("PRIVATE KEY"))
         {
-            shown.push_str(&line[..at]);
-            shown.push_str(HIDDEN);
-            shown.push('\n');
+            found.push(begin + at..end);
             in_key = !line.contains("-----END");
             continue;
         }
+        let mut at = begin;
         for word in line.split_inclusive(char::is_whitespace) {
-            shown.push_str(&mask_word(word));
+            let secret = in_address(word)
+                .or_else(|| token(word))
+                .or_else(|| in_assignment(word));
+            found.extend(secret.map(|s| at + s.start..at + s.end));
+            at += word.len();
         }
     }
-    shown
+    found
 }
 
-fn mask_word(word: &str) -> String {
-    let hidden = |range: std::ops::Range<usize>| {
-        format!("{}{HIDDEN}{}", &word[..range.start], &word[range.end..])
-    };
-    let secret = in_address(word)
-        .or_else(|| token(word))
-        .or_else(|| in_assignment(word));
-    secret.map_or_else(|| word.to_owned(), hidden)
+/// Whether a value is a secret when it has this name, such as `DB_PASSWORD`.
+pub fn is_secret_name(name: &str) -> bool {
+    let name = name.to_lowercase().replace('-', "_");
+    SECRET_NAMES.iter().any(|end| name.ends_with(end))
 }
 
 /// The password in `postgres://app:password@db`.
-fn in_address(word: &str) -> Option<std::ops::Range<usize>> {
+fn in_address(word: &str) -> Option<Range<usize>> {
     let begin = word.find("://")? + 3;
     let host = word[begin..].find(['/', '?', '#']);
     let end = host.map_or(word.len(), |at| begin + at);
@@ -214,7 +234,7 @@ fn in_address(word: &str) -> Option<std::ops::Range<usize>> {
     (colon + 1 < at).then_some(colon + 1..at)
 }
 
-fn token(word: &str) -> Option<std::ops::Range<usize>> {
+fn token(word: &str) -> Option<Range<usize>> {
     TOKENS.iter().find_map(|start| {
         let at = word.find(start)?;
         let before = word[..at].chars().next_back();
@@ -231,10 +251,9 @@ fn token(word: &str) -> Option<std::ops::Range<usize>> {
 }
 
 /// The value in `DB_PASSWORD=value`.
-fn in_assignment(word: &str) -> Option<std::ops::Range<usize>> {
+fn in_assignment(word: &str) -> Option<Range<usize>> {
     let (name, value) = word.trim_end().split_once('=')?;
-    let name = name.to_lowercase();
-    let is_secret = SECRET_NAMES.iter().any(|end| name.ends_with(end));
+    let is_secret = is_secret_name(name);
     let begin = name.len() + 1;
     // `==` compares.
     let is_value = !value.is_empty() && !value.starts_with('=');

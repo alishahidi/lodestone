@@ -64,24 +64,28 @@ fn in_server(server: &McpServer) -> Option<String> {
             headers
         }
     };
-    let is_secret = |name: &str, value: &str| {
-        // As one word, so that its name counts too.
-        let word = value.split_whitespace().collect::<Vec<_>>().join("-");
-        let lets_in = KEY_HEADERS.contains(&name.to_lowercase().as_str());
-        // `Bearer ${TOKEN}` has nothing but the name of the method.
-        let rest = without_names(value);
-        let rest = rest
-            .trim()
-            .trim_start_matches(|c: char| c.is_ascii_alphabetic());
-        holds_secret(value)
-            || holds_secret(&format!("{}={word}", name.replace('-', "_")))
-            || (lets_in && !rest.trim().is_empty())
-    };
-    let found = values.iter().find(|(name, value)| is_secret(name, value));
+    let found = values
+        .iter()
+        .find(|(name, value)| is_secret_value(name, value));
     found.map(|(name, _)| format!("the value of {name}"))
 }
 
-fn holds_secret(text: &str) -> bool {
+/// Whether the value of a header, or of a name in the environment, is a secret.
+pub(crate) fn is_secret_value(name: &str, value: &str) -> bool {
+    // As one word, so that its name counts too.
+    let word = value.split_whitespace().collect::<Vec<_>>().join("-");
+    let lets_in = KEY_HEADERS.contains(&name.to_lowercase().as_str());
+    // `Bearer ${TOKEN}` has nothing but the name of the method.
+    let rest = without_names(value);
+    let rest = rest
+        .trim()
+        .trim_start_matches(|c: char| c.is_ascii_alphabetic());
+    holds_secret(value)
+        || holds_secret(&format!("{}={word}", name.replace('-', "_")))
+        || (lets_in && !rest.trim().is_empty())
+}
+
+pub(crate) fn holds_secret(text: &str) -> bool {
     let text = without_names(text);
     mask(&text) != text
 }

@@ -1,12 +1,14 @@
 //! Sources of the library: folders as people really have them, packs, and what an update finds.
 
+mod common;
+
 use std::fs;
 use std::path::Path;
 
 use lodestone_domain::{ItemBody, LibraryKind, McpServer, SourceKind};
 use lodestone_library::{
-    beside_library, look_at, place_of, take, Found, FoundState, LibraryError, LookBeside,
-    SourceLook,
+    beside_library, draft_pack, for_pack, look_at, place_of, take, write_pack, FindingKind, Found,
+    FoundState, KnownHere, LibraryError, LookBeside, SourceLook,
 };
 use lodestone_store::{ItemDraft, Store};
 use tempfile::TempDir;
@@ -601,4 +603,153 @@ async fn the_skills_of_lodestone_reach_a_library() {
     assert_eq!(items.len(), 5);
     assert!(items.iter().all(|i| i.source_id.is_some()));
     assert_eq!(items[0].body.tags(), ["ui"]);
+}
+
+fn body(json: &str) -> ItemBody {
+    serde_json::from_str(json).expect("the test can be set up")
+}
+
+/// Everything a library can hold, with some that must not leave the computer.
+fn to_export() -> Vec<lodestone_domain::LibraryItem> {
+    let mut items = common::library();
+    let bodies = [
+        r#"{ "kind": "skill", "description": "d", "tags": ["db"], "text": "\n Go. \n\n", "files": [
+            { "path": "scripts/a.sh", "text": "curl http://ci/x\n", "executable": true }, { "path": "b", "text": "" }] }"#,
+        r#"{ "kind": "hook", "event": "Stop", "matcher": "", "command": ".claude/hooks/h.sh", "timeout_secs": null,
+            "status_message": "", "known_failures": "a\nb", "files": [{ "path": "h.sh", "text": "true", "executable": true }] }"#,
+        r#"{ "kind": "mcp_server", "server": { "type": "sse", "url": "https://wiki.acme.corp/mcp", "headers": {} } }"#,
+    ];
+    for (name, json) in ["Über Ship", "Hook", "Wiki"].into_iter().zip(bodies) {
+        items.push(common::item(name, body(json)));
+    }
+    let mut off = common::rule("Off", &[], 1);
+    off.enabled = false;
+    let mut own = common::rule("Own", &[], 1);
+    own.project_id = Some("api".into());
+    items.extend([off, own]);
+    items
+}
+
+#[tokio::test]
+async fn a_pack_says_the_same_on_another_computer() {
+    let items = to_export();
+    let all: Vec<LibraryKind> = items.iter().map(|i| i.body.kind()).collect();
+    let chosen = for_pack(&items, &all);
+    assert_eq!(chosen.len(), items.len() - 2);
+    let known = KnownHere::read(&[]);
+    let draft = draft_pack(&chosen, &known).unwrap();
+    let kinds: Vec<_> = draft
+        .findings
+        .iter()
+        .map(|f| (f.item.as_str(), f.place.as_str(), f.kind))
+        .collect();
+    let host = FindingKind::PrivateHost;
+    assert_eq!(
+        kinds,
+        [("Über Ship", "scripts/a.sh", host), ("Wiki", "url", host)]
+    );
+
+    let folder = tempfile::tempdir().unwrap();
+    let refused = write_pack(folder.path(), "Acme basics", &draft, false, false);
+    assert!(matches!(refused, Err(LibraryError::Secrets)));
+    assert!(fs::read_dir(folder.path()).unwrap().next().is_none());
+    let root = write_pack(folder.path(), "Acme basics", &draft, true, false).unwrap();
+    assert_eq!(root, folder.path().join("acme-basics"));
+    let script = fs::read_to_string(root.join("skills/über-ship/scripts/a.sh")).unwrap();
+    assert_eq!(script, "curl http://${HOST}/x\n");
+
+    let look = read(&root).await;
+    assert!(look.is_pack && look.notes.is_empty(), "{:?}", look.notes);
+    assert_eq!(look.source.name, "Acme basics");
+    assert_eq!(look.items.len(), chosen.len());
+    for (found, item) in look.items.iter().zip(&chosen) {
+        assert_eq!(found.name, item.name);
+        if draft.findings.iter().all(|f| f.item != item.name) {
+            assert_eq!(found.body, item.body);
+        }
+    }
+}
+
+#[test]
+fn a_pack_replaces_only_a_pack_and_keeps_copies() {
+    let folder = tempfile::tempdir().unwrap();
+    let known = KnownHere::read(&[]);
+    let write = |names: &[&str], replace| {
+        let items: Vec<_> = names.iter().map(|n| common::rule(n, &[], 1)).collect();
+        let items: Vec<_> = items.iter().collect();
+        let draft = draft_pack(&items, &known).unwrap();
+        write_pack(folder.path(), "Pack", &draft, false, replace)
+    };
+    let root = write(&["A", "B"], false).unwrap();
+    put(
+        &root,
+        &[("README.md", "Mine."), ("rules/own.md", "Mine too.")],
+    );
+    let there = write(&["A"], false);
+    assert!(matches!(there, Err(LibraryError::PackExists(_))));
+    assert!(root.join("rules/b.md").exists());
+    write(&["A", "C"], true).unwrap();
+    let is_there = |path: &str| root.join(path).exists();
+    assert!(is_there("rules/a.md") && is_there("rules/c.md") && !is_there("rules/b.md"));
+    // What is not of the pack stays.
+    assert!(is_there("README.md") && is_there("rules/own.md"));
+    let copies: Vec<_> = fs::read_dir(root.join(".lodestone/backups"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.is_dir())
+        .collect();
+    assert_eq!(copies.len(), 1);
+    assert!(copies[0].join("rules/b.md").exists() && copies[0].join("pack.json").exists());
+    assert!(!copies[0].join("rules/a.md").exists());
+
+    // A `pack.json` of a stranger does not lead out of the folder.
+    let bad = r#"{ "lodestone_pack": 1, "name": "x", "items": [{ "name": "S", "body": { "kind": "skill",
+        "description": "d", "tags": [], "text": "", "files": [{ "path": "../../../outside", "text": "" }] } }] }"#;
+    put(
+        folder.path(),
+        &[("outside", "Keep."), ("pack/pack.json", bad)],
+    );
+    write(&["A"], true).unwrap();
+    assert!(folder.path().join("outside").exists());
+
+    put(folder.path(), &[("other/x.txt", "Mine.")]);
+    let items = [common::rule("A", &[], 1)];
+    let draft = draft_pack(&[&items[0]], &known).unwrap();
+    for (name, into) in [
+        ("Other", folder.path()),
+        ("!", folder.path()),
+        ("X", Path::new("relative")),
+    ] {
+        assert!(
+            write_pack(into, name, &draft, false, true).is_err(),
+            "{name}"
+        );
+    }
+    let empty = draft_pack(&[], &known).unwrap();
+    assert!(write_pack(folder.path(), "X", &empty, false, false).is_err());
+}
+
+#[test]
+fn a_value_of_an_env_file_does_not_go_out() {
+    let project = folder(&[(
+        ".env.local",
+        "SESSION_SALT=k3k3k3k3-9999-zzzz\nMODE=development\n",
+    )]);
+    let known = KnownHere::read(&[project.path(), Path::new("/no/where")]);
+    let says = |text: &str| {
+        common::item(
+            "R",
+            body(&format!(r#"{{ "kind": "template", "text": "{text}" }}"#)),
+        )
+    };
+    let items = [
+        says("One\\nThe salt is k3k3k3k3-9999-zzzz."),
+        says("In development."),
+    ];
+    let draft = draft_pack(&[&items[0], &items[1]], &known).unwrap();
+    assert_eq!(draft.findings.len(), 1);
+    assert_eq!(
+        (draft.findings[0].kind, draft.findings[0].line),
+        (FindingKind::EnvValue, 2)
+    );
 }

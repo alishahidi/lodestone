@@ -82,12 +82,12 @@ const examples: [string, string[] | null, ItemBody][] = [
   ["Block dangerous bash", null, hook("PreToolUse", "Bash", "./scripts/bash-guard.sh")],
   ["verify", null, { kind: "command", description: "Checks what was changed.", argument_hint: "[module]", text: "Run build, tests and lint, then report only what failed." }],
   ["handoff", null, { kind: "command", description: "Writes down where the work stands.", argument_hint: "", text: "Write what is done, what is left and what to watch out for." }],
-  ["postgres-local", ["billing-api", "infra"], server("npx", ["postgres-mcp", "--read-only"], { DATABASE_URL: "${BILLING_DB_URL}" })],
+  ["postgres-local", ["billing-api", "infra"], server("npx", ["postgres-mcp", "--read-only"], { DATABASE_URL: "${BILLING_DB_URL}", PGHOST: "db.acme.internal:5432" })],
   ["browser", ["web-app"], server("npx", ["browser-mcp", "--headless"])],
   ["Project map", null, { kind: "context", path: "docs/project-map.md", text: "billing-api owns invoices. web-app and mobile only read them. shared-lib holds the types they agree on." }],
   ["Operations notes", ["infra"], { kind: "context", path: "docs/operations.md", text: "Staging resets every night at 02:00 UTC." }],
   ["Pull request", null, { kind: "template", text: "## What changed\n## Why\n## How it was tested" }],
-  ["Invoices", ["billing-api"], { kind: "request", text: "GET {{host}}/v2/invoices?status=open\nAuthorization: Bearer {{token}}" }],
+  ["Invoices", ["billing-api"], { kind: "request", text: "GET {{host}}/v2/invoices?status=open\nAuthorization: Bearer {{token}}\nOrigin: https://billing.acme.internal" }],
 ];
 
 export const item = (id: string, workspace_id: string, name: string, body: ItemBody, more: Partial<LibraryItem> = {}): LibraryItem => ({
@@ -97,7 +97,7 @@ export const item = (id: string, workspace_id: string, name: string, body: ItemB
 
 /** The library of the design, in the first workspace. The others have none. */
 export function seedLibrary(projects: Project[]): MockLibrary {
-  const lib: MockLibrary = { items: [], order: {}, folders: {}, sources: { all: [], origins: {}, looks: [] }, seq: 0 };
+  const lib: MockLibrary = { items: [], order: {}, folders: {}, sources: { all: [], origins: {}, looks: [], packs: [] }, seq: 0 };
   const [first] = projects;
   if (!first) return lib;
   const acme = projects.filter((p) => p.workspace_id === first.workspace_id);
@@ -430,6 +430,8 @@ export function handleLibrary(lib: MockLibrary, projects: Project[], cmd: string
     case "library_look_at":
     case "library_take":
     case "library_remove_source":
+    case "library_pack_check":
+    case "library_pack_export":
       return handleSources(lib, workspaceId, cmd, a);
     default:
       throw err("internal", `The browser stand-in does not know ${cmd}.`);

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { commands, type SourceKind, type SourceReview } from "@/bindings";
+import { commands, type LibraryKind, type SourceKind, type SourceReview } from "@/bindings";
 import { qk } from "./keys";
 
 /** Where the items of a workspace came from. */
@@ -34,5 +34,35 @@ export function useRemoveSource() {
   return useMutation({
     mutationFn: (id: string) => commands.libraryRemoveSource(id),
     onSettled: () => qc.invalidateQueries({ queryKey: qk.library }),
+  });
+}
+
+/** Looks through the items of these kinds for what must not leave this computer. */
+export function usePackCheck(workspaceId: string, kinds: LibraryKind[]) {
+  return useQuery({
+    queryKey: qk.libraryPack(workspaceId, kinds),
+    queryFn: () => commands.libraryPackCheck(workspaceId, kinds),
+    enabled: kinds.length > 0,
+    // The `.env` files of the projects can change at any time.
+    staleTime: 0,
+  });
+}
+
+/** What goes out, and where to. */
+export interface PackTo {
+  kinds: LibraryKind[];
+  name: string;
+  folder: string;
+  /** Whether placeholders may stand where something private is. */
+  placeholders: boolean;
+  /** Whether a pack that is there already is written over. */
+  replace: boolean;
+}
+
+/** Writes a pack, and gives its folder. */
+export function useExportPack(workspaceId: string) {
+  return useMutation({
+    mutationFn: ({ kinds, name, folder, placeholders, replace }: PackTo) =>
+      commands.libraryPackExport(workspaceId, kinds, name, folder, placeholders, replace),
   });
 }

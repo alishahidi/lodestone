@@ -4,8 +4,10 @@
 mod built_in;
 mod claude;
 mod compare;
+mod export;
 mod names;
 mod pack;
+mod scan;
 mod settings;
 mod tree;
 
@@ -19,6 +21,8 @@ use crate::apply::{LibraryError, Result};
 use tree::Tree;
 
 pub use compare::{beside_library, take, FoundLook, FoundState, LookBeside};
+pub use export::{draft_pack, for_pack, write_pack, PackDraft};
+pub use scan::{Finding, FindingKind, Known as KnownHere};
 
 /// Most items of one source.
 const MAX_ITEMS: usize = 1_000;

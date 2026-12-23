@@ -55,6 +55,11 @@ function EffectiveTab({ workspaceId }: { workspaceId: string }) {
   return <LoadingState label="Loading the projects" rows={8} />;
 }
 
+function PacksTab({ workspaceId }: { workspaceId: string }) {
+  const name = useWorkspaces().data?.find((w) => w.id === workspaceId)?.name;
+  return name === undefined ? <LoadingState label="Loading the packs" rows={8} /> : <Packs workspaceId={workspaceId} name={name} />;
+}
+
 function TabContent({ tab, workspaceId }: { tab: string; workspaceId: string }) {
   switch (tab) {
     case "precedence":
@@ -72,7 +77,7 @@ function TabContent({ tab, workspaceId }: { tab: string; workspaceId: string }) 
     case "effective":
       return <EffectiveTab workspaceId={workspaceId} />;
     case "packs":
-      return <Packs workspaceId={workspaceId} />;
+      return <PacksTab workspaceId={workspaceId} />;
     default:
       return <Items shelf={{ workspaceId, project: null }} />;
   }

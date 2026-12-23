@@ -93,6 +93,7 @@ export function listPath(name: string): string {
 
 /** A number of items of one kind, such as "2 rules". */
 export function countOf(kind: Kind, n: number): string {
+  if (kind === "context") return `${n} ${n === 1 ? "document" : "documents"}`;
   const { one, title } = kinds.find((k) => k.kind === kind) ?? { one: "item", title: "Items" };
   return `${n} ${n === 1 ? one : title.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}`;
 }

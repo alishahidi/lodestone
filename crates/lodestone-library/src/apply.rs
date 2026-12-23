@@ -47,6 +47,12 @@ pub enum LibraryError {
     /// A source cannot be read, or nothing can be taken from it.
     #[error("{0}")]
     Source(String),
+    /// A pack would hold something that must not leave this computer.
+    #[error("The pack was not written: there are secrets or private names in it.")]
+    Secrets,
+    /// There is a pack already.
+    #[error("There is a pack already in {0}.")]
+    PackExists(String),
     /// A repository could not be copied.
     #[error(transparent)]
     Git(#[from] GitError),

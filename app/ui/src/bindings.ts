@@ -207,6 +207,14 @@ export const commands = {
 	libraryTake: (id: string, workspaceId: string, stamp: string, chosen: number[], options?: InvokeOptions) => __TAURI_INVOKE<null>("library_take", { id, workspaceId, stamp, chosen }, options),
 	/** Forgets a source and deletes its items. Gives the names of those that the user changed: they stay. */
 	libraryRemoveSource: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<string[]>("library_remove_source", { id }, options),
+	/** Looks for secrets and private names in the items of these kinds. */
+	libraryPackCheck: (workspaceId: string, kinds: LibraryKind[], options?: InvokeOptions) => __TAURI_INVOKE<PackCheck>("library_pack_check", { workspaceId, kinds }, options),
+	/**
+	 * Writes the items of these kinds as a pack into a folder of its own inside `folder`, and gives that
+	 * folder. It is checked again. The code is `secrets` when something was found and `placeholders` is not
+	 * set, and `pack_exists` when there is a pack already and `replace` is not set.
+	 */
+	libraryPackExport: (workspaceId: string, kinds: LibraryKind[], name: string, folder: string, placeholders: boolean, replace: boolean, options?: InvokeOptions) => __TAURI_INVOKE<string>("library_pack_export", { workspaceId, kinds, name, folder, placeholders, replace }, options),
 	/** Reads the app settings. */
 	settingsGetApp: (options?: InvokeOptions) => __TAURI_INVOKE<AppSettings>("settings_get_app", undefined, options),
 	/** Saves the UI theme. */
@@ -565,6 +573,29 @@ export type FileState =
 "yours" | 
 /**  Lodestone cannot use it. It stays. */
 "refused";
+
+/**  One place that must not go into a pack. */
+export type Finding = {
+	/**  What it is. */
+	kind: FindingKind,
+	/**  The name of the item. */
+	item: string,
+	/**  Where in the item: its text, a field, or a file. */
+	place: string,
+	/**  The line there, from 1. */
+	line: number,
+};
+
+/**  What was found. */
+export type FindingKind = 
+/**  A key, a password or a token. */
+"secret" | 
+/**  A value from an `.env` file of a project. */
+"env_value" | 
+/**  A computer that only this network knows. */
+"private_host" | 
+/**  The user's own folder, which has their name in it. */
+"home_folder";
 
 /**  What an item of a source is for the library. */
 export type FoundState = 
@@ -1033,6 +1064,14 @@ export type MilestoneStatus =
 "in_progress" | 
 /**  Every task finished. */
 "done";
+
+/**  Whether the library can go out as a pack. */
+export type PackCheck = {
+	/**  How many items it would have. */
+	items: number,
+	/**  What must not leave this computer. */
+	findings: Finding[],
+};
 
 /**  What a session was told. */
 export type Packet = {

@@ -1,5 +1,5 @@
 /** Where the items of the browser's stand-in come from: a few folders and repositories that live only here. */
-import type { ItemBody, LibraryItem, LibrarySource, ReviewItem, SourceKind, SourceReview } from "@/bindings";
+import type { Finding, ItemBody, LibraryItem, LibrarySource, PackCheck, ReviewItem, SourceKind, SourceReview } from "@/bindings";
 import { folderName } from "@/lib/path";
 import { add, err, hook, item, rule, secret, slug, update, type MockLibrary } from "./library";
 
@@ -22,6 +22,8 @@ export interface MockSources {
   /** By item: its source, and what that one said when the item was taken. */
   origins: Record<string, { source: string; found: Found } | undefined>;
   looks: { review: SourceReview; from: Source }[];
+  /** The folders of exported packs. */
+  packs: string[];
 }
 
 const JAVA = "/home/you/packs/java-service-basics";
@@ -155,6 +157,18 @@ export function seedSources(lib: MockLibrary, workspaceId: string): void {
   }
 }
 
+/** Looks for hosts of a private network. The real check knows more. */
+function check(lib: MockLibrary, workspaceId: string, kinds: string[]): PackCheck {
+  const own = lib.items.filter((i) => i.workspace_id === workspaceId && !i.project_id && i.enabled && kinds.includes(i.body.kind));
+  const isPrivate = (text: string) => /\.internal\b/.test(text);
+  const findings = own.flatMap(({ name, body }): Finding[] => {
+    const text = "text" in body ? body.text : "";
+    if (isPrivate(text)) return [{ kind: "private_host", item: name, place: "text", line: text.split("\n").findIndex(isPrivate) + 1 }];
+    return isPrivate(JSON.stringify(body)) ? [{ kind: "private_host", item: name, place: "the value of PGHOST", line: 1 }] : [];
+  });
+  return { items: own.length, findings };
+}
+
 /** Answers the commands about sources. */
 export function handleSources(lib: MockLibrary, workspaceId: string, cmd: string, a: Record<string, unknown>): unknown {
   switch (cmd) {
@@ -165,6 +179,17 @@ export function handleSources(lib: MockLibrary, workspaceId: string, cmd: string
     case "library_take":
       take(lib, workspaceId, a.id, a.stamp, a.chosen as number[]);
       return null;
+    case "library_pack_check":
+      return check(lib, workspaceId, a.kinds as string[]);
+    case "library_pack_export": {
+      const { items, findings } = check(lib, workspaceId, a.kinds as string[]);
+      const root = `${String(a.folder)}/${slug(String(a.name))}`;
+      if (items === 0) throw err("invalid", "There is nothing to export. Choose at least one kind of item.");
+      if (findings.length > 0 && !a.placeholders) throw err("secrets", "The pack was not written: there are secrets or private names in it.");
+      if (lib.sources.packs.includes(root) && !a.replace) throw err("pack_exists", `There is a pack already in ${root}.`);
+      lib.sources.packs = [...new Set([...lib.sources.packs, root])];
+      return root;
+    }
     default: {
       const left: string[] = [];
       const own = lib.items.filter((i) => i.source_id === a.id);
