@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT to_id FROM project_messages WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "to_id",
+        "ordinal": 0,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8a3691c694fdbc7f81593178b0b4aad1a685e55e7bd519c32e4985f0d155dc0e"
+}

@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT r.message_id, t.id, t.project_id, k.task_key AS \"key!: String\", t.title, t.status\n           FROM project_message_readers r\n           JOIN project_messages m ON m.id = r.message_id\n           JOIN tasks t ON t.id = r.task_id JOIN task_keys k ON k.task_id = t.id\n           WHERE m.to_id = ? ORDER BY r.told_at, t.number",
+  "describe": {
+    "columns": [
+      {
+        "name": "message_id",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "id",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "project_id",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "key!: String",
+        "ordinal": 3,
+        "type_info": "Null"
+      },
+      {
+        "name": "title",
+        "ordinal": 4,
+        "type_info": "Text"
+      },
+      {
+        "name": "status",
+        "ordinal": 5,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      false,
+      false
+    ]
+  },
+  "hash": "b6413c7da10b1f2d7a2d76c859d6e6bea7b75f030042507102070139efd954e4"
+}

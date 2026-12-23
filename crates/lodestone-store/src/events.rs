@@ -48,6 +48,11 @@ pub mod event_kinds {
     pub const MESSAGE_SENT: &str = "message.sent";
     /// A session left a note. Payload: `{run_id, text}`.
     pub const NOTE_ADDED: &str = "note.added";
+    /// A task told another project something. Payload: `{to, text}`, with the name of that project.
+    pub const PROJECT_TOLD: &str = "project_message.sent";
+    /// A task of another project told this one something. Payload: `{from, task, text}`, with the name of that
+    /// project and the key of its task.
+    pub const PROJECT_HEARD: &str = "project_message.received";
 }
 
 /// Input for a new event.

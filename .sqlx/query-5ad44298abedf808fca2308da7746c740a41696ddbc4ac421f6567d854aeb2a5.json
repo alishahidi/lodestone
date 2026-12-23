@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM project_messages WHERE task_id = ? AND to_id = ? AND dismissed_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "5ad44298abedf808fca2308da7746c740a41696ddbc4ac421f6567d854aeb2a5"
+}

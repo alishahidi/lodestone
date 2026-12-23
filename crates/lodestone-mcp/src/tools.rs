@@ -4,9 +4,10 @@ use std::time::Duration;
 
 use lodestone_budget::{standing, Period};
 use lodestone_context::secrets::mask;
-use lodestone_domain::{DecisionAuthor, Run, RunExitStatus, RunKind, Task};
+use lodestone_domain::messages::MAX_MESSAGE;
+use lodestone_domain::{DecisionAuthor, LinkKind, Run, RunExitStatus, RunKind, Task};
 use lodestone_guard::Rules;
-use lodestone_store::{event_kinds, NewEvent, Store, StoreError};
+use lodestone_store::{event_kinds, LinkedProject, NewEvent, Store, StoreError};
 use serde_json::{json, Value};
 
 use crate::permission::ANSWER_LIMIT;
@@ -15,6 +16,9 @@ use crate::permission::ANSWER_LIMIT;
 /// itself says it shorter.
 const MAX_TITLE: usize = 200;
 const MAX_TEXT: usize = 2_000;
+
+/// The tool that is only there when the project has links.
+const TELL_PROJECT: &str = "tell_project";
 
 /// Most decisions, and most notes, that a session gets: the newest ones.
 const MAX_LISTED: usize = 30;
@@ -28,15 +32,15 @@ pub(crate) const INSTRUCTIONS: &str = "You work on one task of Lodestone. When t
     log_decision for a choice that later tasks must follow, and add_note for something the user or \
     a later task should know. Most tasks need none of these.";
 
-/// The tools, as the protocol describes them.
-pub(crate) fn definitions() -> Value {
+/// The tools for a task whose project has no links, as the protocol describes them.
+fn definitions() -> Vec<Value> {
     let text = |about: &str| json!({ "type": "string", "description": about });
     let tool = |name: &str, about: &str, properties: Value, required: &[&str]| {
         json!({ "name": name, "description": about, "inputSchema": {
             "type": "object", "properties": properties, "required": required,
         }})
     };
-    json!([
+    vec![
         tool(
             "get_task",
             "The task of this session as it is now: what to do, when it is done, and which files \
@@ -87,7 +91,43 @@ pub(crate) fn definitions() -> Value {
             json!({ "tool_name": { "type": "string" }, "input": { "type": "object" } }),
             &["tool_name", "input"],
         ),
-    ])
+    ]
+}
+
+/// The tool that tells a linked project something. It names those that there are.
+fn tell_project(links: &[LinkedProject]) -> Value {
+    let about = format!(
+        "Tells a linked project what this task changed for it, such as a field with a new name or a function that is \
+         gone. Its next task reads it when this one is done. Only for what changes something there: not for progress, \
+         and not for orders. Name exactly what it was and what it is now. Say all of it in one message: another one to \
+         the same project takes its place. The linked projects:\n{}",
+        listed(links.iter().map(link_line))
+    );
+    let mut names: Vec<&str> = links.iter().map(|l| l.name.as_str()).collect();
+    names.dedup();
+    json!({ "name": TELL_PROJECT, "description": about, "inputSchema": {
+        "type": "object",
+        "properties": {
+            "project": { "type": "string", "description": format!("One of: {}.", names.join(", ")) },
+            "text": { "type": "string", "description": "The message, short." },
+        },
+        "required": ["project", "text"],
+    }})
+}
+
+/// How a linked project depends on this one, or the other way round.
+fn link_line(link: &LinkedProject) -> String {
+    let how = match (link.kind, link.uses_this) {
+        (LinkKind::Library, true) => "uses the code of this project",
+        (LinkKind::Library, false) => "gives this project its code",
+        (LinkKind::Api, true) => "calls the API of this project",
+        (LinkKind::Api, false) => "has the API that this project calls",
+        (LinkKind::Events, true) => "gets the events of this project",
+        (LinkKind::Events, false) => "sends events to this project",
+        (LinkKind::SharedConfig, _) => "shares configuration with this project",
+    };
+    let prefix = &link.key_prefix;
+    format!("- {} ({prefix}) {how}: {}", link.name, link.title)
 }
 
 /// The tools for the session that works on one task.
@@ -108,6 +148,22 @@ impl Tools {
             rules,
             wait: ANSWER_LIMIT,
         }
+    }
+
+    /// The tools of this session, as the protocol describes them.
+    pub(crate) async fn definitions(&self) -> Vec<Value> {
+        let mut tools = definitions();
+        // Without them, the session can still do its task.
+        let links = self.links().await.unwrap_or_default();
+        if !links.is_empty() {
+            tools.push(tell_project(&links));
+        }
+        tools
+    }
+
+    async fn links(&self) -> Result<Vec<LinkedProject>, StoreError> {
+        let project_id = self.task().await?.project_id;
+        self.store.linked_projects(&project_id).await
     }
 
     /// Calls a tool. The error is for the session, too.
@@ -132,6 +188,11 @@ impl Tools {
                 self.record(event_kinds::NOTE_ADDED, "text", &note)
                     .await
                     .map(|()| "Noted.".to_owned())
+            }
+            TELL_PROJECT => {
+                let project = text(given, "project", MAX_TITLE)?;
+                let said = text(given, "text", MAX_MESSAGE)?;
+                self.tell_project(&project, &said).await
             }
             _ => return Err(format!("Lodestone has no tool {name}.")),
         };
@@ -197,6 +258,39 @@ impl Tools {
             .add_decision(project, id, title, rationale, by)
             .await?;
         Ok("Recorded.".to_owned())
+    }
+
+    async fn tell_project(&self, project: &str, said: &str) -> Result<String, StoreError> {
+        // Nobody works on the task any more, so nobody would stand by what it says.
+        self.run().await?;
+        let mut links = self.links().await?;
+        links.dedup_by(|a, b| a.id == b.id);
+        let is = |l: &&LinkedProject| l.name == project || l.key_prefix == project;
+        let found: Vec<_> = links.iter().filter(is).collect();
+        let [to] = found.as_slice() else {
+            let all = links
+                .iter()
+                .map(|l| format!("{} ({})", l.name, l.key_prefix));
+            let all: Vec<_> = all.collect();
+            let why = match found.len() {
+                0 => format!(
+                    "{project} is no linked project. There are: {}.",
+                    all.join(", ")
+                ),
+                _ => format!(
+                    "Several projects are named {project}. Use the letters in brackets: {}.",
+                    all.join(", ")
+                ),
+            };
+            return Err(StoreError::Invalid(why));
+        };
+        self.store
+            .leave_message(&self.task_id, &to.id, said)
+            .await?;
+        Ok(format!(
+            "Kept. The next task of {} is told it when this one is done.",
+            to.name
+        ))
     }
 
     async fn check_budget(&self) -> Result<String, StoreError> {

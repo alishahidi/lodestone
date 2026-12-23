@@ -449,6 +449,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             // They were in the folder that is made afresh.
             self.store().forget_checkpoints(&task.id).await?;
             self.store().forget_going_on(&task.id).await?;
+            self.store().take_back_messages(&task.id).await?;
         }
         let tip = base.unwrap_or(tip);
         let tree = self.vcs.add_worktree(root, &folder, &tip).await?;

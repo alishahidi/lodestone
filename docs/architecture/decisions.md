@@ -908,3 +908,17 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **Who gives something stands left of who uses it.** One line stands for all links of two projects. Its arrow goes to who uses it, and for a call to the API that is called.
 - **The lines are for the eyes only.** Every project is a button, and the part beside the map says the same in words, for the keyboard and for screen readers.
 - **A contract note is saved when the user says so.** Until then the text stays, also when another project is opened, but not when the app closes: it can hold a secret.
+
+## D76. Messages between projects (phase 13-4, decided by the owner on 23 December 2026)
+- **The next task that starts is told a message, and never one that runs.** Only the user can send it to a running task. This was open decision 3.
+- **The user does not have to say yes first.** A message is in the Inbox at once and goes to the next task by itself. The user can dismiss it before that. So work that runs
+  overnight does not miss a change.
+- **Only linked projects can be told something,** in both directions. The tool `tell_project` is there only when the project has links, and it names them. A link that was only found
+  does not count.
+- **A message is held until the task that wrote it is done.** Before that, what it says is not true yet: the work can still be refused. When the work is thrown away, or goes back to a
+  checkpoint from before, the message goes too. What a skipped task wrote is told to nobody.
+- **A task has one message for each project.** Another one takes its place, so that a second attempt corrects the first and does not say it twice. What the user dismissed does not come
+  back in the same words.
+- **A message counts as read when a task that was told it is done.** When that task fails, the next one is told it too.
+- It has at most 1,000 characters, no hidden characters, and secrets in it are hidden. A session that needs more says it shorter.
+- The words of a message are a table of their own (`project_messages`), not only an event, because they have a state.

@@ -12,6 +12,7 @@ pub mod inbox;
 pub mod keys;
 pub mod library;
 pub mod links;
+pub mod messages;
 pub mod packet;
 pub mod plan;
 pub mod purposes;
@@ -35,5 +36,6 @@ pub use library::{
     LibrarySource, McpServer, SourceKind,
 };
 pub use links::{FoundDraft, FoundLink, LinkDraft};
+pub use messages::{MessageState, ProjectMessage};
 pub use settings::{BudgetRules, ProjectSettings, VerifyCommands, MODEL_LADDER};
 pub use state::TransitionError;

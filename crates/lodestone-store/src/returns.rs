@@ -4,6 +4,7 @@ use lodestone_domain::{GoBack, Id, Timestamp};
 use serde_json::json;
 
 use crate::events::{event_kinds, insert_event, NewEvent};
+use crate::project_messages::take_back_after;
 use crate::rows::parse;
 use crate::{now_ms, Store, StoreResult};
 
@@ -51,6 +52,8 @@ impl Store {
         sqlx::query!("DELETE FROM task_resumes WHERE task_id = ?", new.task_id)
             .execute(&mut *tx)
             .await?;
+        // What it told other projects after that is not true any more.
+        take_back_after(&mut tx, &new.task_id, &new.checkpoint_id).await?;
         if let Some(words) = words {
             let now = now_ms();
             sqlx::query!(

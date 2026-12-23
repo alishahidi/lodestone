@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT p.id, p.name, p.key_prefix, l.kind, l.title, l.from_id = ?1 AS \"uses_this!: bool\"\n               FROM project_links l\n               JOIN projects p ON p.id = CASE l.from_id WHEN ?1 THEN l.to_id ELSE l.from_id END\n               WHERE l.from_id = ?1 OR l.to_id = ?1 ORDER BY p.name, p.id, l.created_at, l.rowid",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "key_prefix",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "kind",
+        "ordinal": 3,
+        "type_info": "Text"
+      },
+      {
+        "name": "title",
+        "ordinal": 4,
+        "type_info": "Text"
+      },
+      {
+        "name": "uses_this!: bool",
+        "ordinal": 5,
+        "type_info": "Null"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "7a43d7d1eab60c07c2e9a1c0883116c392bc28919945c6b72ee67b1530c53de1"
+}

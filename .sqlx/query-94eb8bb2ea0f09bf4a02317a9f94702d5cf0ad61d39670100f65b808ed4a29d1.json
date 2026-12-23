@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE project_messages SET dismissed_at = ? WHERE id = ? AND dismissed_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "94eb8bb2ea0f09bf4a02317a9f94702d5cf0ad61d39670100f65b808ed4a29d1"
+}

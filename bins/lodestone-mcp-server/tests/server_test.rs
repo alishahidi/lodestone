@@ -5,7 +5,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use lodestone_domain::packet::Packet;
-use lodestone_domain::{Answer, BudgetScope, RunExitStatus, RunKind, Task};
+use lodestone_domain::{Answer, BudgetScope, LinkDraft, LinkKind, RunExitStatus, RunKind, Task};
 use lodestone_guard::{Rules, Unsure};
 use lodestone_store::{event_kinds, NewProject, NewRun, NewTask, Store};
 use serde_json::{json, Value};
@@ -214,6 +214,105 @@ async fn its_tools_read_and_write_the_database() {
     let done = RunExitStatus::Success;
     t.store.finish_run(&t.run_id, done, None).await.unwrap();
     assert!(client.call("add_note", json!({"text": "late"})).await.1);
+}
+
+#[tokio::test]
+async fn a_session_tells_a_linked_project_what_changed() {
+    let t = set_up().await;
+    let own = t.store.get_project(&t.task.project_id).await.unwrap();
+    let add = |name: &str| NewProject {
+        workspace_id: own.workspace_id.clone(),
+        name: name.into(),
+        root_path: format!("/work/{name}"),
+        stack_hint: String::new(),
+        settings: Default::default(),
+    };
+    let web = t.store.create_project(&add("web-app")).await.unwrap();
+    t.store.create_project(&add("mobile")).await.unwrap();
+    let mut client = Client::start(&t.dir.path().join("a.db"), &t.task.id);
+    let to_web = |text: &str| json!({"project": "web-app", "text": text});
+    // Without a link there is nobody to tell.
+    let (refused, is_error) = client.call("tell_project", to_web("x")).await;
+    assert!(
+        is_error && refused.contains("no linked project"),
+        "{refused}"
+    );
+
+    let link = LinkDraft {
+        from_id: own.id.clone(),
+        to_id: web.id.clone(),
+        kind: LinkKind::Api,
+        title: "Invoices REST v2".into(),
+        note: String::new(),
+        task_ids: Vec::new(),
+    };
+    t.store.create_link(link).await.unwrap();
+    let tools = client.ask("tools/list", json!({})).await;
+    let tools = tools["result"]["tools"].as_array().unwrap().clone();
+    let tool = tools.last().unwrap();
+    assert_eq!(tool["name"], "tell_project");
+    let about = tool["description"].as_str().unwrap();
+    let line = "- web-app (WEB) calls the API of this project: Invoices REST v2";
+    assert!(about.contains(line) && !about.contains("mobile"), "{about}");
+
+    let secret = "amount became amountMinor. AWS_SECRET_ACCESS_KEY=abcdefghijklmnop1234";
+    let (kept, is_error) = client.call("tell_project", to_web(secret)).await;
+    assert!(!is_error && kept.contains("web-app"), "{kept}");
+    let sent = t.store.messages_for(&web.id).await.unwrap();
+    assert_eq!(sent.len(), 1);
+    assert!(sent[0].text.starts_with("amount became amountMinor."));
+    assert!(!sent[0].text.contains("abcdefghijklmnop1234"));
+    // The letters of its task keys name a project too, and the newest words count.
+    let by_key = json!({"project": "WEB", "text": "amount is gone."});
+    assert!(!client.call("tell_project", by_key).await.1);
+    let sent = t.store.messages_for(&web.id).await.unwrap();
+    assert_eq!((sent.len(), sent[0].text.as_str()), (1, "amount is gone."));
+
+    for wrong in [
+        json!({"project": "mobile", "text": "x"}),
+        json!({"project": "web-app"}),
+        to_web(&"x".repeat(1_001)),
+    ] {
+        assert!(client.call("tell_project", wrong).await.1);
+    }
+    // When the session is over, nobody stands by what it says.
+    let done = RunExitStatus::Success;
+    t.store.finish_run(&t.run_id, done, None).await.unwrap();
+    assert!(client.call("tell_project", to_web("late")).await.1);
+}
+
+#[tokio::test]
+async fn projects_with_one_name_are_told_apart() {
+    let t = set_up().await;
+    let own = t.store.get_project(&t.task.project_id).await.unwrap();
+    for root in ["/work/a", "/work/b"] {
+        let new = NewProject {
+            workspace_id: own.workspace_id.clone(),
+            name: "web-app".into(),
+            root_path: root.into(),
+            stack_hint: String::new(),
+            settings: Default::default(),
+        };
+        let web = t.store.create_project(&new).await.unwrap();
+        let link = LinkDraft {
+            from_id: web.id,
+            to_id: own.id.clone(),
+            kind: LinkKind::Library,
+            title: "@acme/ui".into(),
+            note: String::new(),
+            task_ids: Vec::new(),
+        };
+        t.store.create_link(link).await.unwrap();
+    }
+    let mut client = Client::start(&t.dir.path().join("a.db"), &t.task.id);
+    let by_name = json!({"project": "web-app", "text": "x"});
+    let (why, is_error) = client.call("tell_project", by_name).await;
+    assert!(
+        is_error && why.contains("web-app (WEB), web-app (WEB2)"),
+        "{why}"
+    );
+    let by_key = json!({"project": "WEB2", "text": "x"});
+    assert!(!client.call("tell_project", by_key).await.1);
 }
 
 #[tokio::test]

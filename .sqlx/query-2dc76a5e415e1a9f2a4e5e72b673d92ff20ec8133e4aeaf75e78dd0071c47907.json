@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR IGNORE INTO project_message_readers (message_id, task_id, told_at)\n                 SELECT id, ?, ? FROM project_messages WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "2dc76a5e415e1a9f2a4e5e72b673d92ff20ec8133e4aeaf75e78dd0071c47907"
+}

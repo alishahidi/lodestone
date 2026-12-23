@@ -99,6 +99,10 @@ export function describeActivity(e: Event): ActivityLine {
       return { status: "running", subject: e.task_key ?? "Task", text: because("you said", text(p, "text")) };
     case "note.added":
       return { status: "done", subject: e.task_key ?? "Note", text: because("left a note", text(p, "text")) };
+    case "project_message.sent":
+      return { status: "done", subject: e.task_key ?? "Message", text: because(`told ${text(p, "to") ?? "another project"}`, text(p, "text")) };
+    case "project_message.received":
+      return { status: "ready", subject: "Message", text: because(`from ${text(p, "from") ?? "another project"}`, text(p, "text")) };
     case "blocker.reported":
       return { status: "blocked", subject: e.task_key ?? "Task", text: because("cannot be done as it is", text(p, "what")) };
     default: {

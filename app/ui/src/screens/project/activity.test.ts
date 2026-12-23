@@ -64,6 +64,19 @@ describe("describeActivity", () => {
     expect(describeActivity(ev("note.added", { text: "The lint was red before." })).text).toBe("left a note: The lint was red before.");
   });
 
+  it("says what projects tell each other", () => {
+    expect(describeActivity(ev("project_message.received", { from: "shared-lib", task: "SHA-4", text: "Money.format is exported." }))).toEqual({
+      status: "ready",
+      subject: "Message",
+      text: "from shared-lib: Money.format is exported.",
+    });
+    expect(describeActivity(ev("project_message.sent", { to: "billing-api", text: "Money.format is exported." }, "SHA-4"))).toEqual({
+      status: "done",
+      subject: "SHA-4",
+      text: "told billing-api: Money.format is exported.",
+    });
+  });
+
   it("names the item of the library that changed", () => {
     expect(describeActivity(ev("library.changed", { action: "deleted", kind: "rule", name: "Java style" }))).toEqual({
       status: "done",

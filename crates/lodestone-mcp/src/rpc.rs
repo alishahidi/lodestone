@@ -9,7 +9,7 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader
 use tokio::sync::Mutex;
 use tokio::task::{AbortHandle, JoinSet};
 
-use crate::tools::{definitions, Tools, INSTRUCTIONS};
+use crate::tools::{Tools, INSTRUCTIONS};
 
 /// The version of the protocol for a client that names none.
 const PROTOCOL: &str = "2025-06-18";
@@ -88,7 +88,7 @@ async fn answer(method: &str, params: &Value, tools: &Tools) -> Option<Value> {
             "instructions": INSTRUCTIONS,
         }),
         "ping" => json!({}),
-        "tools/list" => json!({ "tools": definitions() }),
+        "tools/list" => json!({ "tools": tools.definitions().await }),
         "tools/call" => {
             let name = params["name"].as_str().unwrap_or_default();
             if name == "permission" {

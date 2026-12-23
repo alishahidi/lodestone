@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT m.id, m.to_id, m.text, m.sent_at, m.dismissed_at, t.id AS task_id, t.project_id,\n                k.task_key AS \"key!: String\", t.title, t.status\n           FROM project_messages m JOIN tasks t ON t.id = m.task_id JOIN task_keys k ON k.task_id = t.id\n           WHERE m.to_id = ? ORDER BY m.sent_at, m.rowid",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "to_id",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "text",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "sent_at",
+        "ordinal": 3,
+        "type_info": "Integer"
+      },
+      {
+        "name": "dismissed_at",
+        "ordinal": 4,
+        "type_info": "Integer"
+      },
+      {
+        "name": "task_id",
+        "ordinal": 5,
+        "type_info": "Text"
+      },
+      {
+        "name": "project_id",
+        "ordinal": 6,
+        "type_info": "Text"
+      },
+      {
+        "name": "key!: String",
+        "ordinal": 7,
+        "type_info": "Null"
+      },
+      {
+        "name": "title",
+        "ordinal": 8,
+        "type_info": "Text"
+      },
+      {
+        "name": "status",
+        "ordinal": 9,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      null,
+      false,
+      false
+    ]
+  },
+  "hash": "b2ba12ec0f19210b76e50bf2a6975691e52755670a59e080cf1e0774da81284a"
+}
