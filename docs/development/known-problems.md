@@ -24,6 +24,8 @@ Surprises that cost time once. Add one when it happens; remove it when it is gon
 - `--permission-prompts none` keeps `--permission-prompt-tool` from being asked.
 - Messages on stdin (checked with 2.1.356): after an `interrupt`, those that wait start a new round, although stdin is closed. Two
   that are read together are repeated with their texts joined: only the `uuid` says which is which.
+- `.claude/rules` are read in the order of the disk, their fields are hidden from the model, and one with broken fields is skipped without
+  a word (checked with 2.1.356, D57). The hook `InstructionsLoaded` tells which files were read and why, but not an `AGENTS.md` in every version.
 - A run with `--resume` reports the cost of the whole session, but only its own tokens.
 
 ## Git

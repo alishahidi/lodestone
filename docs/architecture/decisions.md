@@ -645,3 +645,25 @@ Tried first with the real Claude Code 2.1.356, in temporary projects.
 - **"Try again" for a task that waits to go on** keeps its place. The words come to its session as a message.
 - **A cancelled task says "Cancelling" until its session has ended.** Half-written messages and prompts are kept while the app is open.
 - "Pause all" also works for a task that goes on in a project that was paused.
+
+## D57. How Claude Code reads its files (phase 11-1)
+Checked in its documentation, and with 2.1.356 in temporary projects. A small local server stood in for the model, so that everything a session
+is given could be read. Eight times two rules disagreed for the real model.
+- **Rules (`.claude/rules/**/*.md`) are read in the order the disk lists them,** after `CLAUDE.md`. No name and no number changes that. `paths` is the
+  only field that counts, and the model never sees the fields. So the design's `priority: 80` in a rule would do nothing.
+- **The order is therefore a text of its own,** `.claude/rules/lodestone-order.md`. Without it, rules that disagree are a matter of luck. With it,
+  `sonnet` followed the order 6 times of 6, and `haiku` 4 of 6.
+- **`AGENTS.md` is read only when there is no `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md`.** Rules do not count. So Lodestone keeps the order out of
+  `CLAUDE.md`, and a new `CLAUDE.md` next to an `AGENTS.md` must begin with `@AGENTS.md`: otherwise the project loses what it had.
+- **A rule with `paths` comes when the session reads, writes or shows (`cat`) a file that matches,** also a new file, but not for a search. `["**"]` counts as no
+  paths.
+- **`paths` are read like lines of a `.gitignore`:** capitals do not matter, `*.java` is any folder, `gen/**` is every folder named `gen`, and `[id]` is
+  one of two letters. `./src/**` never matches. `!` does not take a folder out again. Lodestone cleans up the first and refuses the second.
+- **A rule whose fields cannot be read is skipped without a word.** Lodestone writes every value in quotes.
+- **A comment on lines of its own is not given to the model** in `CLAUDE.md` and rules. So marks around Lodestone's part of a file cost nothing.
+- **Agents** need `name` and `description`, or they are skipped. The project's wins over the user's. An empty list of tools means all of them.
+- **Skills and commands** share their names, and a skill wins over a command. A skill's folder is its name; a user's own skill wins over the project's.
+  `commands/db/migrate.md` is `/db:migrate`.
+- **Settings:** hooks of all files run, and the same command runs once. A wrong hook is skipped alone, but a file that is not JSON is skipped whole.
+- **`.mcp.json`:** servers are used without a question with `-p`. Lodestone's own sessions do not read it (`--strict-mcp-config`).
+- **A task works in a copy of the last commit,** so files that Lodestone writes into a project reach its tasks only when they are committed.
