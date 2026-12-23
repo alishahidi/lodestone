@@ -16,7 +16,7 @@
  * - `?mock=circles`   two tasks were stopped because they went in circles, and two subagents work in one session
  * - `?mock=lost`      the same, without a connection
  * - `?mock=human`     a task is refused twice, so it needs a person
- * - `?mock=many`      twenty more tasks wait on the first board, and the task that runs has 200 checkpoints
+ * - `?mock=many`      120 more projects, twenty more tasks wait on the first board, and the task that runs has 200 checkpoints
  * - `?mock=clear`     nothing is unclear, so a request has no questions
  */
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
@@ -334,6 +334,13 @@ function seed(mode: string | null): Db {
     project(side, "notes-sync", `${code}/notes-sync`, "", "draft", 0, 0, 0, null, null),
     project(sandbox, "invoice-import", `${code}/sandbox/invoice-import`, "Go", "archived", 5, 5, 0, null, 504),
   ];
+  if (mode === "many") {
+    const stacks = ["Java, Spring Boot", "TypeScript, React", "Go", ""];
+    const states = ["draft", "paused", "completed"] as const;
+    const one = (_: unknown, i: number) =>
+      project(acme, `service-${String(i + 1).padStart(3, "0")}`, `${code}/acme/services/service-${i + 1}`, stacks[i % 4]!, states[i % 3]!, i % 9, 9 + (i % 5), i * 12_000, i / 10, i + 1);
+    rows.push(...Array.from({ length: 120 }, one));
+  }
   db.projects.push(...rows);
   db.library = seedLibrary(rows.map((r) => r.project));
   db.inbox = seedInbox(db.library, rows.map((r) => r.project), reading);

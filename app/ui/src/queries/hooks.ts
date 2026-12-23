@@ -1,4 +1,4 @@
-import { useIsMutating, useMutation, useMutationState, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { queryOptions, useIsMutating, useMutation, useMutationState, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { homeDir } from "@tauri-apps/api/path";
 import { useEffect } from "react";
 import { toast } from "sonner";
@@ -701,9 +701,8 @@ export function useDecideTask(projectId: string) {
   });
 }
 
-/** What runs, waits for the user and was finished in a workspace. The tokens of what runs are read again and again. */
-export function useWorkNow(workspaceId: string) {
-  return useQuery({
+const workNowOptions = (workspaceId: string) =>
+  queryOptions({
     queryKey: qk.workNow(workspaceId),
     queryFn: async () => {
       const work = await commands.workNow(workspaceId);
@@ -713,6 +712,15 @@ export function useWorkNow(workspaceId: string) {
     enabled: workspaceId !== "",
     refetchInterval: (query) => ((query.state.data?.running.length ?? 0) > 0 ? 3000 : false),
   });
+
+/** What runs, waits for the user and was finished in a workspace. The tokens of what runs are read again and again. */
+export function useWorkNow(workspaceId: string) {
+  return useQuery(workNowOptions(workspaceId));
+}
+
+/** The same for several workspaces, in the order of `workspaceIds`. */
+export function useWorkNows(workspaceIds: string[]) {
+  return useQueries({ queries: workspaceIds.map(workNowOptions) });
 }
 
 /** A session uses tokens all the time, and at midnight a new day begins: budgets are read again and again. */

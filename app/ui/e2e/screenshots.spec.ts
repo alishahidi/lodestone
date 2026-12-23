@@ -661,5 +661,12 @@ for (const { suffix, theme, width, height } of looks) {
     await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Reports" }).click();
     await expect(page.getByRole("table", { name: "What was done in each project" })).toBeVisible();
     await shot(page, "Reports");
+    await page.getByRole("button", { name: /^Notifications/ }).click();
+    await expect(page.getByRole("dialog", { name: "Notifications" })).toBeVisible();
+    await shot(page, "Tray");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Control+k");
+    await expect(page.getByRole("option").first()).toBeVisible();
+    await shot(page, "Palette");
   });
 }

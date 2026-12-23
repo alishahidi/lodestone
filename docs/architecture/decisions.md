@@ -1136,3 +1136,13 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **"Failed" counts sessions, not tasks:** their work did not pass the checks, or they failed, left the task, went in circles or took too many turns. A stop by the user is no failure. Each says what became of the task.
 - **Export is "Copy as Markdown".** Lodestone writes no file. Signs that would break the table are escaped.
 - The rules are in the domain (`report.rs`). The Markdown is made in the UI from what the screen shows.
+
+## D96. The command palette, the notification tray and many projects (phase 16-5)
+- **The palette is our own,** a dialog with a text field and a list. A library for it would be one more dependency for about 150 lines.
+- **It finds actions, pages, projects, tasks, other workspaces and library items.** Every typed word must be in the name or in the kind ("task", "rule"). What starts with the text comes first.
+- **Tasks are read only when somebody types two letters or more,** and at most 50 results are drawn. The line at the bottom says how many there are.
+- **It does not open over another dialog,** which could hold something that is not saved.
+- **The tray adds no new source of news.** It lists what the Live screen knows, of all workspaces: questions, plans that wait, tasks that need the user, and finished tasks. Today's budget is added when a limit is near.
+- **What was read is remembered on this computer, not in the database.** A new state of the same task counts as new again.
+- **There are no desktop notifications:** they need a plugin, so they wait for the owner.
+- **The filter of Projects is in the address,** so it is still there after a look at a project. Home shows the 20 last active projects and leads to the full list.

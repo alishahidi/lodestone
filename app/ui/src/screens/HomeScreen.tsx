@@ -87,6 +87,9 @@ function Usage({ workspaceId }: { workspaceId: string }) {
   );
 }
 
+/** Most projects on Home. The others are on their own screen, which has a filter. */
+const MOST_PROJECTS = 20;
+
 const quietBar = { "--b": "var(--fg3)" } as CSSProperties;
 
 function ProjectTiles({ projects }: { projects: ProjectSummary[] }) {
@@ -116,6 +119,8 @@ function ProjectTiles({ projects }: { projects: ProjectSummary[] }) {
 function HomeContent({ workspaceId, projects }: { workspaceId: string; projects: ProjectSummary[] }) {
   const [view, setView] = useState<View>("table");
   const work = useWorkNow(workspaceId);
+  const hasMore = projects.length > MOST_PROJECTS;
+  const shown = hasMore ? projects.toSorted((a, b) => (b.last_activity ?? 0) - (a.last_activity ?? 0)).slice(0, MOST_PROJECTS) : projects;
   const running = [...(work.data?.running ?? []), ...(work.data?.paused ?? [])];
   return (
     <>
@@ -149,13 +154,18 @@ function HomeContent({ workspaceId, projects }: { workspaceId: string; projects:
       <ChangeList workspaceId={workspaceId} projects={projects} />
       <Section
         title="Projects"
-        note={projects.length}
+        note={hasMore ? `${shown.length} last active of ${projects.length}` : projects.length}
         action={<Segmented options={views} value={view} onChange={setView} label="Project list view" />}
       >
         {view === "table" ? (
-          <ProjectsTable projects={projects} widths={["13%", "21%", "17%", "19%", "7%", "7%", "7%", "9%"]} />
+          <ProjectsTable projects={shown} widths={["13%", "21%", "17%", "19%", "7%", "7%", "7%", "9%"]} />
         ) : (
-          <ProjectTiles projects={projects} />
+          <ProjectTiles projects={shown} />
+        )}
+        {hasMore && (
+          <LinkButton variant="quiet" className="mt-2 self-start" to={`/w/${workspaceId}/projects`}>
+            Show all {projects.length} projects
+          </LinkButton>
         )}
       </Section>
     </>

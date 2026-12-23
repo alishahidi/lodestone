@@ -31,7 +31,7 @@ const topDialog = () => [...document.querySelectorAll<HTMLElement>('[role="dialo
  * Gives focus back to whatever had it before the dialog opened. If that is gone, for example because it was deleted,
  * and nothing else took the focus, it goes to the dialog below, or to the start of the screen. Esc closes only the dialog on top.
  */
-function useKeyboard(careful = false) {
+export function useKeyboard(careful = false) {
   const opener = useRef<HTMLElement | null>(null);
   const content = useRef<HTMLDivElement>(null);
   return {

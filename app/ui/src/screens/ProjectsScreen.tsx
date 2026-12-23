@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useParams } from "react-router";
+import { useDeferredValue, useMemo, useState } from "react";
+import { useParams, useSearchParams } from "react-router";
 import type { ProjectStatus, ProjectSummary } from "@/bindings";
 import { Button } from "@/components/Button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/Feedback";
@@ -85,11 +85,36 @@ function FilterBar({ filter, onChange }: { filter: ProjectFilter; onChange: (fil
   );
 }
 
+const nothing: ProjectFilter = { text: "", status: "all", order: "active" };
+
+/**
+ * The filter also stands in the address, so that it is still there when the user comes back from a project. The address
+ * changes a moment later, so the fields do not read it: what is typed quickly would get lost.
+ */
+function useFilter(): [ProjectFilter, (filter: ProjectFilter) => void] {
+  const [params, setParams] = useSearchParams();
+  const [filter, setFilter] = useState<ProjectFilter>(() => ({
+    text: params.get("text") ?? "",
+    status: statuses.find((s) => s === params.get("status")) ?? "all",
+    order: (Object.keys(orders) as Order[]).find((o) => o === params.get("order")) ?? "active",
+  }));
+  const change = (next: ProjectFilter) => {
+    setFilter(next);
+    const said = Object.entries(next).filter(([key, value]) => value !== nothing[key as keyof ProjectFilter]);
+    setParams(Object.fromEntries(said), { replace: true });
+  };
+  return [filter, change];
+}
+
 /** Every project of a workspace, with a filter and an order. */
 export function ProjectsScreen() {
   const { ws: workspaceId = "" } = useParams();
   const projects = useProjects(workspaceId);
-  const [filter, setFilter] = useState<ProjectFilter>({ text: "", status: "all", order: "active" });
+  const [filter, setFilter] = useFilter();
+  // Typing goes on while a long list is drawn again.
+  const text = useDeferredValue(filter.text);
+  const { status, order } = filter;
+  const shown = useMemo(() => filterProjects(projects.data ?? [], { text, status, order }), [projects.data, text, status, order]);
   const [adding, setAdding] = useState(false);
 
   if (projects.isError) {
@@ -99,7 +124,7 @@ export function ProjectsScreen() {
   }
   if (!projects.data) return <LoadingState label="Loading projects" rows={8} />;
 
-  const shown = filterProjects(projects.data, filter);
+  const all = projects.data.length;
   return (
     <>
       {projects.data.length === 0 ? (
@@ -113,7 +138,7 @@ export function ProjectsScreen() {
         />
       ) : (
         <>
-          <PageHeader title="Projects" note={plural(shown.length, "project")}>
+          <PageHeader title="Projects" isLive note={shown.length < all ? `${shown.length} of ${plural(all, "project")}` : plural(all, "project")}>
             <Button variant="primary" onClick={() => setAdding(true)}>
               <Icon name="plus" />
               Add project
@@ -123,7 +148,10 @@ export function ProjectsScreen() {
           {shown.length > 0 ? (
             <ProjectsTable projects={shown} />
           ) : (
-            <p className="text-fg2">No project matches that filter.</p>
+            <div className="flex flex-wrap items-center gap-3">
+              <p className="text-fg2">No project matches that filter.</p>
+              <Button onClick={() => setFilter(nothing)}>Show all</Button>
+            </div>
           )}
         </>
       )}

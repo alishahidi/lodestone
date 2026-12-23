@@ -1,7 +1,7 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, useMatch, useNavigate } from "react-router";
 import type { HealthReport } from "@/bindings";
-import { Icon, type IconName } from "@/components/Icon";
+import { Icon } from "@/components/Icon";
 import { Logo } from "@/components/Logo";
 import { Menu } from "@/components/Menu";
 import { StatusDot } from "@/components/Status";
@@ -10,24 +10,7 @@ import { readStored, writeStored } from "@/lib/storage";
 import { useInbox } from "@/queries/inbox";
 import { isOpen, useMessages } from "@/queries/messages";
 import { useHealth, useProjects, useWorkNow, useWorkspaces } from "@/queries/hooks";
-
-/** The workspace's sections. */
-const sections: {
-  label: string;
-  icon: IconName;
-  path: (ws: string) => string;
-  count?: "projects" | "running" | "inbox";
-}[] = [
-  { label: "Home", icon: "home", path: (ws) => `/w/${ws}` },
-  { label: "Projects", icon: "folder", path: (ws) => `/w/${ws}/projects`, count: "projects" },
-  { label: "Live", icon: "activity", path: (ws) => `/w/${ws}/live`, count: "running" },
-  { label: "Board", icon: "kanban", path: (ws) => `/w/${ws}/board` },
-  { label: "Inbox", icon: "inbox", path: (ws) => `/w/${ws}/inbox`, count: "inbox" },
-  { label: "Library", icon: "library", path: (ws) => `/w/${ws}/library` },
-  { label: "Links", icon: "links", path: (ws) => `/w/${ws}/links` },
-  { label: "Budget", icon: "gauge", path: (ws) => `/w/${ws}/budget` },
-  { label: "Reports", icon: "report", path: (ws) => `/w/${ws}/reports` },
-];
+import { sections } from "./sections";
 
 /** `isOn` marks it also on a screen that is not below its address. */
 function NavItem({ to, end, title, isOn, children }: { to: string; end?: boolean; title?: string; isOn?: boolean; children: ReactNode }) {
@@ -122,11 +105,17 @@ function Sections({ workspaceId }: { workspaceId: string }) {
 /** The workspace's projects, each with its status glyph. */
 function ProjectList({ workspaceId }: { workspaceId: string }) {
   const projects = useProjects(workspaceId);
+  const open = useMatch("/p/:id/*")?.params.id;
+  const list = useRef<HTMLDivElement>(null);
+  const isThere = projects.data?.some((p) => p.project.id === open);
+  useEffect(() => {
+    if (isThere) list.current?.querySelector(".on")?.scrollIntoView?.({ block: "nearest" });
+  }, [open, isThere]);
   if (!projects.data?.length) return <div className="flex-1" />;
   return (
     <>
       <div className="fade px-2 pt-4 pb-1 text-xs whitespace-nowrap text-fg3">Projects</div>
-      <div className="scroll flex-1 overflow-x-hidden">
+      <div ref={list} className="scroll flex-1 overflow-x-hidden">
         {projects.data.map(({ project: p }) => (
           <NavItem key={p.id} to={`/p/${p.id}`} title={`${p.name}, ${p.status.replace("_", " ")}`}>
             <StatusDot status={p.status} />

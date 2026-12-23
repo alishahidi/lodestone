@@ -211,9 +211,8 @@ describe("AppFrame", () => {
     expect(screen.getByRole("meter", { name: "Daily budget used" })).toHaveAttribute("aria-valuenow", "82");
   });
 
-  it("keeps unbuilt controls disabled", async () => {
+  it("has nothing to pause while nothing runs", async () => {
     renderAt("/w/w1");
-    expect(screen.getByRole("button", { name: /Search or run/ })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Pause all" })).toHaveAttribute("aria-disabled", "true");
   });
 

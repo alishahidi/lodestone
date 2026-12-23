@@ -38,9 +38,20 @@ describe("ProjectsScreen", () => {
     renderWithProviders(<ProjectsScreen />, { route: "/w/w1/projects", path: "/w/:ws/projects" });
     expect(await screen.findByText("3 projects")).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("Filter projects"), "web");
-    expect(screen.getByText("1 project")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("1 of 3 projects");
     expect(screen.queryByRole("link", { name: "mobile" })).toBeNull();
     await userEvent.type(screen.getByLabelText("Filter projects"), "zzz");
     expect(screen.getByText("No project matches that filter.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Show all" }));
+    expect(screen.getByRole("status")).toHaveTextContent("3 projects");
+    expect(screen.getByLabelText("Filter projects")).toHaveValue("");
+  });
+
+  it("takes the filter from the address, and ignores what is no filter", async () => {
+    mocks.projectList.mockResolvedValue(all);
+    renderWithProviders(<ProjectsScreen />, { route: "/w/w1/projects?status=paused&order=nothing", path: "/w/:ws/projects" });
+    expect(await screen.findByText("1 of 3 projects")).toBeInTheDocument();
+    expect(screen.getByLabelText("Status")).toHaveValue("paused");
+    expect(screen.getByLabelText("Sort")).toHaveValue("active");
   });
 });

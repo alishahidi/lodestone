@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { Link, useMatch } from "react-router";
 import { Button, LinkButton } from "@/components/Button";
 import { Icon } from "@/components/Icon";
@@ -6,6 +6,8 @@ import { Gauge } from "@/components/Meters";
 import { StatusLabel } from "@/components/Status";
 import { formatPercent, formatTokens, formatUsed, plural } from "@/lib/format";
 import { useAllWork, useBudgetToday, useChangeAllWork, useHealth, useProject, useWorkNow, useWorkspaces } from "@/queries/hooks";
+import { Palette } from "./Palette";
+import { Tray } from "./Tray";
 
 /** One step of the breadcrumb; the last one has no link. */
 export interface Crumb {
@@ -166,19 +168,47 @@ function PauseAll({ workspaceId }: { workspaceId: string | null }) {
   );
 }
 
-/** The bar above every screen. Search and the notification tray arrive with their phases; until then search is disabled. */
+/** Whether a dialog is open that the palette would cover. */
+const hasDialog = () => document.querySelector('[role="dialog"][aria-modal="true"], .drawer, [role="menu"]') !== null;
+
+const isMac = /Mac/.test(navigator.userAgent);
+
+/** Finds and runs everything. Ctrl+K opens it from any screen. */
+function SearchButton({ workspaceId }: { workspaceId: string | null }) {
+  const [open, setOpen] = useState(false);
+  const projectId = useMatch("/p/:id/*")?.params.id ?? null;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "k") return;
+      e.preventDefault();
+      setOpen((is) => (is ? false : !hasDialog()));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  return (
+    <>
+      <Button className="text-fg2" aria-label="Search or run" aria-keyshortcuts="Control+K" title="Search or run" onClick={() => setOpen(true)}>
+        <Icon name="search" />
+        <span className="hide-sm">Search or run</span>
+        <kbd className="kbd hide-sm">{isMac ? "⌘K" : "Ctrl K"}</kbd>
+      </Button>
+      <Palette open={open} onOpenChange={setOpen} workspaceId={workspaceId} projectId={projectId} />
+    </>
+  );
+}
+
+/** The bar above every screen. */
 export function TopBar({ workspaceId }: { workspaceId: string | null }) {
   const crumbs = useCrumbs(workspaceId);
   return (
     <header className="topbar">
       <Breadcrumb crumbs={crumbs} />
-      <Button disabled className="text-fg2" aria-label="Search or run" title="Search is not available yet">
-        <Icon name="search" />
-        <span className="hide-sm">Search or run</span>
-      </Button>
+      <SearchButton workspaceId={workspaceId} />
       {workspaceId && <RunningCount workspaceId={workspaceId} />}
       <DailyBudget workspaceId={workspaceId} />
       <PauseAll workspaceId={workspaceId} />
+      <Tray workspaceId={workspaceId} />
     </header>
   );
 }

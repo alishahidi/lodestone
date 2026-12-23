@@ -78,12 +78,12 @@ Record any change from the design here, with its reason.
 
 - The fonts are the full Fantasque TTFs, with italics, instead of the prototype's Latin subset.
 - Dark `--fg3` and `--skipped` are `#9c9990` instead of `#99968d`, so they pass AA on `--sel` (4.57 instead of 4.40).
-- The sidebar shows only the sections that are built. The design's full list (Projects, Live, Board, Inbox,
-  Library, Links, Budget, Reports) fills in phase by phase.
 - The workspace switcher is a menu of workspaces plus "All workspaces", instead of a link to the Workspaces screen.
-- The top bar has no running count until runs exist (phase 6) and no notification tray until phase 16. Search and
-  Pause all are disabled, and the search button shows no shortcut until the palette exists. Today's gauge reads
-  "no budget" while no daily budget is set, without an empty gauge.
+- Today's gauge in the top bar reads "no budget" while no daily budget is set, without an empty gauge.
+- **Palette and tray (phase 16-5):**
+  - The palette shows "Ctrl K", and "⌘K" only on a Mac. Each result says what it is in a word, and the bottom line says how many were found.
+  - The tray closes with Esc or a click beside it. New entries are bold and are called "New" for a screen reader; there is no colour alone.
+  - Home shows the 20 last active projects when there are more, with "Show all".
 - Claude Code missing shows the offline band on every screen except Setup, not only on Home.
 - A dialog stays open while its change is being saved, and gives focus back to the button that opened it. It scrolls
   when the window is too short.
