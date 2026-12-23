@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO inbox_proposals (id, drop_id, place, draft, created_at, updated_at)\n                 VALUES (?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "2397f461bf3686c50e69ee8b3e7b2761e28ccfcd83632ce4c1b793b4c2e5a1f0"
+}

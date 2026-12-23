@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE inbox_drops SET state = ?, notes = ?, problem = NULL, updated_at = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "2b748e1b7a4a70c1d41121dff3d8052641962fc07befc242a1affb0af54b9401"
+}

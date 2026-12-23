@@ -794,3 +794,17 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **Saving over a newer version shows the newest version** and what the user's text changes in it. "Keep mine" goes on from there. Nothing typed is lost.
 - **A read or a list that fails keeps what was there on the screen,** and says that it is old.
 - **Left as it is, on purpose:** of two headers with one name, only the last is kept.
+
+## D67. What goes into the Inbox (phase 12-1)
+- **A drop is text, files, or a folder, kept as parts in the database:** a text, or the bytes of a picture or a PDF. The first bytes of a file say what it
+  is, not its name. Anything else is refused by name. The parts are deleted when every proposal is decided, so that no picture stays in the backups for long.
+- **Secrets are hidden before anything is kept,** with the same check as everywhere, and the user is told in which file. Nobody can look into a picture or a
+  PDF, and the user is told that too. A file whose name says that it holds secrets is refused.
+- **Too much is refused and not cut:** 400 kB of text, 50 parts, 10 pictures and PDFs. A text that is cut without a word would give proposals about half
+  of a conversation.
+- **Of a folder, only what is written for people is read:** Markdown, text, mail, tables, pictures. No code, no hidden folders, no links.
+- **A folder that Claude Code would read is imported, not guessed about:** rules, skills or a pack go through "Import a setup". Documents alone are material,
+  and so is a folder with a text of the user beside it.
+- **A proposal is one row with its text as JSON.** What it changes in an item is kept as "these words become those", not as a whole new text: then two
+  proposals can change one rule, and a change says by itself whether it still fits.
+- `lodestone-inbox` is a crate of its own above the library.

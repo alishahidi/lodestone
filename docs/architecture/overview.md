@@ -16,6 +16,7 @@ lodestone-library       the library of a workspace as the files that Claude Code
 lodestone-mcp           Lodestone's tools for a session: an MCP server
 lodestone-planner       planning runs: prompts, checked answers
    ↑
+lodestone-inbox         what somebody drops, and the proposals that are made of it
 lodestone-orchestrator  scheduler, task loop, verifier, retries
    ↑
 app/src-tauri           thin shell: commands + events

@@ -2036,6 +2036,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "lodestone-inbox"
+version = "0.1.0"
+dependencies = [
+ "lodestone-context",
+ "lodestone-domain",
+ "lodestone-files",
+ "lodestone-library",
+ "lodestone-store",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
 name = "lodestone-library"
 version = "0.1.0"
 dependencies = [

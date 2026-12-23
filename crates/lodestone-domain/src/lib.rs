@@ -7,6 +7,7 @@
 pub mod entities;
 #[macro_use]
 pub mod enums;
+pub mod inbox;
 pub mod keys;
 pub mod library;
 pub mod packet;
@@ -22,6 +23,10 @@ pub mod watch;
 
 pub use entities::*;
 pub use enums::*;
+pub use inbox::{
+    Addition, Confidence, InboxDrop, InboxState, ItemEdit, LinkKind, Material, MaterialContent,
+    Overlap, Proposal, ProposalDraft, ProposalState,
+};
 pub use library::{
     InstructionFile, InstructionSource, ItemBody, ItemFile, LibraryItem, LibraryKind,
     LibrarySource, McpServer, SourceKind,

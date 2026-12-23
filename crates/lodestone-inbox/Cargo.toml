@@ -1,0 +1,22 @@
+[package]
+name = "lodestone-inbox"
+description = "The Inbox: reads what somebody drops, and turns it into proposals for the library and the projects."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+lodestone-context.workspace = true
+lodestone-domain.workspace = true
+lodestone-files.workspace = true
+lodestone-library.workspace = true
+lodestone-store.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

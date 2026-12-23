@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE inbox_proposals SET state = 'accepted', updated_at = ?\n             WHERE drop_id = ? AND state = 'open'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "c76ae700fa96fc379682b166dddf92b9d3b522e87e36cc34d5cb77c120dfc4c4"
+}

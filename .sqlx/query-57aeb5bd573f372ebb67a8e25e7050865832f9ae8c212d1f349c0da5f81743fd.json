@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE inbox_proposals SET state = ?, updated_at = ? WHERE id = ? AND state != 'applied'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "57aeb5bd573f372ebb67a8e25e7050865832f9ae8c212d1f349c0da5f81743fd"
+}

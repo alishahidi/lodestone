@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO inbox_material (drop_id, place, name, media_type, content)\n                 VALUES (?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "f58a567e4b06a716ce594c63659f782569fa3bcf80acbb0e9ddcd4ca3506d1ac"
+}
