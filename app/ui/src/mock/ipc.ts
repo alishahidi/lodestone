@@ -1532,6 +1532,16 @@ function handle(db: Db, cmd: string, a: Args): unknown {
       return [...db.workspaces].sort((x, y) => x.name.localeCompare(y.name));
     case "workspace_get":
       return findWorkspace(db, a.id);
+    case "library_take_into_new": {
+      const made = handle(db, "workspace_create", { name: a.name }) as Workspace;
+      try {
+        handleLibrary(db.library, [], "library_take", { ...a, workspaceId: made.id });
+      } catch (e) {
+        db.workspaces = db.workspaces.filter((w) => w.id !== made.id);
+        throw e;
+      }
+      return made;
+    }
     case "workspace_create": {
       const t = now();
       const w: Workspace = {

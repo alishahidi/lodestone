@@ -773,3 +773,10 @@ is given could be read. Eight times two rules disagreed for the real model.
 - **"Replace with placeholders" changes only the pack.** The export looks again itself, so nothing goes out when something changed in between.
 - **Only a pack is written over,** after a second yes, and with a copy of each file that changes. Other files in that folder stay.
 - **Documents are not chosen beforehand.** Items that are off, and those of one project, do not go into a pack.
+
+## D65. Importing a setup at the first start (phase 11-9)
+- **It is the same review as in "Sources & packs".** Setup only asks one thing more: which library gets the items. Without a workspace, it asks for the name
+  of the first one.
+- **A new workspace comes with its items or not at all.** When the items cannot be taken, the workspace is deleted again, so a failed import leaves nothing behind.
+- **Only folders,** by choosing or by dropping one on the window. Git addresses and Lodestone's own skills are in the Library.
+- **The step can always be left out,** and Setup can be opened again later for another folder.

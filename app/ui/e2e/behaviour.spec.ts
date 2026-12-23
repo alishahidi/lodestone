@@ -889,6 +889,21 @@ test("a pack is looked at and taken with the keyboard alone", async ({ page }) =
   await expect(page.getByText("old-setup", { exact: true })).toBeVisible();
 });
 
+test("a setup becomes a first workspace, and fits into the smallest window", async ({ page }) => {
+  await open(page, "/setup", { width: 960, height: 600 });
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Choose folder" }).click();
+  await page.getByLabel("Into the library of").selectOption("A new workspace");
+  await page.getByLabel("Name of the new workspace").fill("Billing");
+  for (const size of [{ width: 960, height: 600 }, { width: 640, height: 410 }]) {
+    await page.setViewportSize(size);
+    expect(await overflow(page, "#main"), `at ${size.width}`).toBeLessThanOrEqual(0);
+  }
+  await page.getByRole("button", { name: "Add 5 items" }).click();
+  await expect(page.getByRole("heading", { name: "Library" })).toBeVisible();
+  await expect(page.getByRole("form", { name: "Error messages" })).toBeVisible();
+});
+
 test("a review of a pack fits into the smallest window", async ({ page }) => {
   await open(page, "/w/ws0001/library/packs");
   await page.getByLabel("Folder or git URL").fill("/home/you/old-setup");

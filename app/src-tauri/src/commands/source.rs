@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use lodestone_domain::{ItemBody, LibraryKind, LibrarySource, SourceKind};
+use lodestone_domain::{ItemBody, LibraryKind, LibrarySource, SourceKind, Workspace};
 use lodestone_library::{
     beside_library, draft_pack, for_pack, look_at, place_of, take, write_pack, Finding, FoundState,
     KnownHere, LibraryError, LookBeside, PackDraft, SourceLook,
@@ -105,12 +105,12 @@ pub async fn library_sources(
     Ok(state.store.library_sources(&workspace_id).await?)
 }
 
-/// Reads a source and compares it with the library of a workspace. Nothing is written. Without a `kind`
-/// the address is what the user typed: a folder or a git address.
+/// Reads a source and compares it with the library of a workspace, or with an empty one. Nothing is written.
+/// Without a `kind` the address is what the user typed: a folder or a git address.
 #[tauri::command]
 pub async fn library_look_at(
     state: State<'_, AppState>,
-    workspace_id: String,
+    workspace_id: Option<String>,
     kind: Option<SourceKind>,
     address: String,
 ) -> AppResult<SourceReview> {
@@ -119,7 +119,7 @@ pub async fn library_look_at(
         None => place_of(&address)?,
     };
     let look = look_at(kind, &address).await?;
-    let beside = beside_library(&state.store, Some(&workspace_id), &look).await?;
+    let beside = beside_library(&state.store, workspace_id.as_deref(), &look).await?;
     let (id, look) = state.looks.keep(look);
     Ok(SourceReview::new(id, &look, beside))
 }
@@ -136,6 +136,24 @@ pub async fn library_take(
     let look = state.looks.get(&id).ok_or(LibraryError::Changed)?;
     let chosen: Vec<usize> = chosen.into_iter().map(|at| at as usize).collect();
     Ok(take(&state.store, &workspace_id, &look, &chosen, &stamp).await?)
+}
+
+/// Makes a workspace and takes these items into its library: both or neither.
+#[tauri::command]
+pub async fn library_take_into_new(
+    state: State<'_, AppState>,
+    id: String,
+    name: String,
+    stamp: String,
+    chosen: Vec<u32>,
+) -> AppResult<Workspace> {
+    let made = state.store.create_workspace(&name, "").await?;
+    let taken = library_take(state.clone(), id, made.id.clone(), stamp, chosen).await;
+    if let Err(e) = taken {
+        state.store.delete_workspace(&made.id).await?;
+        return Err(e);
+    }
+    Ok(made)
 }
 
 /// Forgets a source and deletes its items. Gives the names of those that the user changed: they stay.

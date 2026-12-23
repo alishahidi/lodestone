@@ -7,9 +7,11 @@ import { Field, Input } from "@/components/Field";
 import { Icon } from "@/components/Icon";
 import { Segmented, type Segment } from "@/components/Segmented";
 import { StatusLabel, type Status } from "@/components/Status";
+import { cn } from "@/lib/cn";
 import { errorMessage } from "@/lib/errors";
 import { toolChecks, type ToolChecks } from "@/lib/health";
 import { useHealth, useSetClaudePath, useWorkspaces } from "@/queries/hooks";
+import { ImportSetup } from "./ImportSetup";
 
 type Os = "macos" | "windows" | "linux";
 
@@ -161,55 +163,78 @@ function Fixes({ report, checks }: { report: HealthReport; checks: ToolChecks })
   );
 }
 
-/** The steps of the first start. Importing a setup joins them with the library. */
-function Steps() {
+type Step = "tools" | "import";
+
+/** The steps of the first start. */
+function Steps({ step }: { step: Step }) {
   const hasWorkspace = Boolean(useWorkspaces().data?.length);
+  const line = (name: string, status: Status, isOpen: boolean) => (
+    <li className="min-h-8" aria-current={isOpen ? "step" : undefined}>
+      <StatusLabel status={isOpen ? "in_progress" : status}>{isOpen ? <b>{name}</b> : name}</StatusLabel>
+    </li>
+  );
   return (
     <ol className="flex min-w-0 flex-col gap-2" aria-label="Setup steps">
-      <li className="min-h-8" aria-current="step">
-        <StatusLabel status="in_progress">
-          <b>Check tools</b>
-        </StatusLabel>
-      </li>
-      <li className="min-h-8">
-        <StatusLabel status={hasWorkspace ? "done" : "todo"}>First workspace</StatusLabel>
-      </li>
+      {line("Check tools", "done", step === "tools")}
+      {line("Import a setup", "todo", step === "import")}
+      {line("First workspace", hasWorkspace ? "done" : "todo", false)}
     </ol>
   );
 }
 
-/** Checks Claude Code, its sign-in and git, and shows how to fix what is missing. */
-export function SetupScreen({ onReady }: { onReady: () => void }) {
-  const health = useHealth();
-
-  if (health.isError) {
-    return (
-      <ErrorState title="Could not check your tools" error={health.error} onRetry={() => health.refetch()} />
-    );
-  }
-  if (!health.data) return <LoadingState label="Checking your tools" rows={5} />;
-
-  const report = health.data;
+function CheckTools({ report, onReady }: { report: HealthReport; onReady: () => void }) {
   const checks = toolChecks(report);
   return (
-    <div className="cols grid-cols-[200px_minmax(0,640px)] gap-16">
-      <Steps />
-      <div className="flex min-w-0 flex-col gap-6">
-        <div className="flex min-w-0 flex-col gap-2">
-          <h1 className="text-2xl font-bold">Check your tools</h1>
-          <p className="text-fg2">
-            Lodestone drives the Claude Code you already use. It needs three things on this machine.
-          </p>
+    <>
+      <div className="flex min-w-0 flex-col gap-2">
+        <h1 className="text-2xl font-bold">Check your tools</h1>
+        <p className="text-fg2">
+          Lodestone drives the Claude Code you already use. It needs three things on this machine.
+        </p>
+      </div>
+      <Checks report={report} checks={checks} />
+      {report.ready ? (
+        <div>
+          <Button variant="primary" onClick={onReady}>
+            Continue
+          </Button>
         </div>
-        <Checks report={report} checks={checks} />
-        {report.ready ? (
-          <div>
-            <Button variant="primary" onClick={onReady}>
-              Continue
-            </Button>
-          </div>
+      ) : (
+        <Fixes report={report} checks={checks} />
+      )}
+    </>
+  );
+}
+
+/**
+ * Checks Claude Code, its sign-in and git, and shows how to fix what is missing. Then it takes a setup over that somebody
+ * already has.
+ */
+export function SetupScreen({ onDone }: { onDone: (workspaceId: string | null) => void }) {
+  const health = useHealth();
+  const workspaces = useWorkspaces();
+  const [step, setStep] = useState<Step>("tools");
+  const failed = [health, workspaces].find((q) => q.isError && !q.data);
+
+  if (failed) {
+    const what = failed === health ? "Could not check your tools" : "Could not load your workspaces";
+    return <ErrorState title={what} error={failed.error} onRetry={() => void failed.refetch()} />;
+  }
+  if (!health.data || !workspaces.data) return <LoadingState label="Checking your tools" rows={5} />;
+  return (
+    <div
+      className={cn(
+        "cols grid-cols-[200px_minmax(0,640px)] gap-16",
+        // A list beside a preview needs the whole width.
+        "has-data-wide:grid-cols-[160px_minmax(0,1fr)]! has-data-wide:gap-8! max-[1000px]:has-data-wide:grid-cols-1!",
+      )}
+    >
+      <Steps step={step} />
+      <div className="flex min-w-0 flex-col gap-6">
+        {step === "tools" ? (
+          <CheckTools report={health.data} onReady={() => setStep("import")} />
         ) : (
-          <Fixes report={report} checks={checks} />
+          <ImportSetup workspaces={workspaces.data} onBack={() => setStep("tools")} onDone={onDone} />
         )}
       </div>
     </div>

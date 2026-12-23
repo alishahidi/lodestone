@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FoundState, ReviewItem, SourceReview } from "@/bindings";
 import { Button } from "@/components/Button";
 import { DiffView } from "@/components/DiffView";
@@ -80,24 +80,27 @@ function Notes({ notes }: { notes: string[] }) {
 }
 
 /** Shows each item of a source beside the library. Nothing is taken before the user has seen it and says so. */
-export function Review({ review, busy, error, onTake, onAgain, onBack, children }: {
+export function Review({ review, busy, error, keepsFocus = false, onTake, onAgain, onBack }: {
   review: SourceReview;
   busy: boolean;
   /** Why taking the items did not work. */
   error: unknown;
+  /** Whether the keyboard stays where it is, and does not go to the name of the source. */
+  keepsFocus?: boolean;
   onTake: (chosen: number[]) => void;
   /** Reads the source again. */
   onAgain: () => void;
   onBack: () => void;
-  /** What else must be said before the items are taken, such as where they go. */
-  children?: ReactNode;
 }) {
   const { items, notes, gone, name } = review;
   const [chosen, setChosen] = useState(() => firstChoice(review));
   const [open, setOpen] = useState<number | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   // The form that had the keyboard is gone.
-  useEffect(() => heading.current?.focus(), []);
+  const [takesFocus] = useState(!keepsFocus);
+  useEffect(() => {
+    if (takesFocus) heading.current?.focus();
+  }, [takesFocus]);
 
   const flip = (at: number, on: boolean) => setChosen(on ? [...chosen, at] : chosen.filter((c) => c !== at));
   const all = items.flatMap((item, at) => (canTake(item) ? [at] : []));
@@ -136,7 +139,6 @@ export function Review({ review, busy, error, onTake, onAgain, onBack, children 
           <Button onClick={onAgain}>Look again</Button>
         </div>
       )}
-      {children}
       <Notes notes={notes} />
       {gone.length > 0 && (
         <p className="wrap-anywhere text-fg2">{`Not in this source any more: ${gone.join(", ")}. Your library keeps ${gone.length === 1 ? "it" : "them"}.`}</p>

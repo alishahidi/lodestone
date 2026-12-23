@@ -197,8 +197,9 @@ async fn a_source_is_seen_before_it_is_taken() {
     std::fs::write(rules.join("key.md"), &key).unwrap();
     let typed = setup.to_str().unwrap().to_owned();
 
-    let look =
-        |kind, address: &str| source::library_look_at(t.state(), ws.clone(), kind, address.into());
+    let look = |kind, address: &str| {
+        source::library_look_at(t.state(), Some(ws.clone()), kind, address.into())
+    };
     let review = look(None, &typed).await.unwrap();
     // A secret does not even reach the screen.
     let json = serde_json::to_string(&review).unwrap();

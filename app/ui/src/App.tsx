@@ -38,7 +38,7 @@ function Start() {
 
 function SetupRoute() {
   const navigate = useNavigate();
-  return <SetupScreen onReady={() => navigate("/")} />;
+  return <SetupScreen onDone={(workspaceId) => navigate(workspaceId ? `/w/${workspaceId}/library` : "/")} />;
 }
 
 /** Routes and theme. */

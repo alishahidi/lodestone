@@ -103,7 +103,7 @@ function Installed({ sources, items, busy, onLook }: {
   sources: LibrarySource[];
   items: LibraryItem[];
   busy: boolean;
-  onLook: (place: Place) => void;
+  onLook: (place: Pick<Place, "kind" | "address">) => void;
 }) {
   const [removing, setRemoving] = useState<LibrarySource | null>(null);
   const own = sources.find((s) => s.kind === "built_in");
@@ -147,12 +147,12 @@ function Installed({ sources, items, busy, onLook }: {
 export function Packs({ workspaceId, name }: { workspaceId: string; name: string }) {
   const sources = useLibrarySources(workspaceId);
   const items = useLibraryItems(workspaceId);
-  const look = useLookAt(workspaceId);
-  const take = useTakeItems(workspaceId);
+  const look = useLookAt();
+  const take = useTakeItems();
   const [typed, setTyped] = useState("");
-  const read = (place: Place) => {
+  const read = (place: Pick<Place, "kind" | "address">) => {
     take.reset();
-    look.mutate(place, {
+    look.mutate({ workspaceId, kind: place.kind, address: place.address }, {
       // What was typed has its error below the field. A button in a list has no place for one.
       onError: (e) => place.kind && toast.error(errorMessage(e)),
     });
@@ -171,7 +171,7 @@ export function Packs({ workspaceId, name }: { workspaceId: string; name: string
         onBack={() => look.reset()}
         onTake={(chosen) =>
           take.mutate(
-            { review, chosen },
+            { workspaceId, review, chosen },
             {
               onSuccess: () => {
                 toast.success(`${countsOf(chosen.flatMap((at) => review.items[at]?.kind ?? []))} from ${review.name}. Apply the library, so that your projects get them.`);

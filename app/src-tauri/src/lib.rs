@@ -115,6 +115,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::source::library_sources,
             commands::source::library_look_at,
             commands::source::library_take,
+            commands::source::library_take_into_new,
             commands::source::library_remove_source,
             commands::source::library_pack_check,
             commands::source::library_pack_export,

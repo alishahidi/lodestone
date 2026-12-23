@@ -9,22 +9,34 @@ export function useLibrarySources(workspaceId: string) {
 
 /** A place to read: a known one with its kind, or what somebody typed. */
 export interface Place {
+  /** The library to compare with. `null` for one that is still empty. */
+  workspaceId: string | null;
   kind: SourceKind | null;
   address: string;
 }
 
 /** Reads a folder or a git address, and compares it with the library. Nothing is written. */
-export function useLookAt(workspaceId: string) {
-  return useMutation({ mutationFn: ({ kind, address }: Place) => commands.libraryLookAt(workspaceId, kind, address) });
+export function useLookAt() {
+  return useMutation({ mutationFn: ({ workspaceId, kind, address }: Place) => commands.libraryLookAt(workspaceId, kind, address) });
 }
 
 /** Takes the items at these places of a review into the library. */
-export function useTakeItems(workspaceId: string) {
+export function useTakeItems() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ review, chosen }: { review: SourceReview; chosen: number[] }) =>
+    mutationFn: ({ workspaceId, review, chosen }: { workspaceId: string; review: SourceReview; chosen: number[] }) =>
       commands.libraryTake(review.id, workspaceId, review.stamp, chosen),
     onSettled: () => qc.invalidateQueries({ queryKey: qk.library }),
+  });
+}
+
+/** Makes a workspace whose library begins with these items: both or neither. */
+export function useTakeIntoNew() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ name, review, chosen }: { name: string; review: SourceReview; chosen: number[] }) =>
+      commands.libraryTakeIntoNew(review.id, name, review.stamp, chosen),
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk.workspaces }),
   });
 }
 

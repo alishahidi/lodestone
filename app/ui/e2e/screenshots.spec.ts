@@ -461,6 +461,11 @@ for (const { suffix, theme, width, height } of looks) {
     await open(page, "/setup");
     await expect(page.getByRole("button", { name: "Continue" })).toBeVisible();
     await shot(page, "Setup-ready");
+    await page.getByRole("button", { name: "Continue" }).click();
+    await shot(page, "SetupImport");
+    await page.getByRole("button", { name: "Choose folder" }).click();
+    await expect(page.getByLabel("Into the library of")).toBeVisible();
+    await shot(page, "SetupImport-review");
     await open(page, "/debug");
     await shot(page, "Debug");
     await page.getByRole("button", { name: "Run a tiny test" }).click();

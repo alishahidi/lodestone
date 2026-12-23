@@ -199,12 +199,14 @@ export const commands = {
 	/** Where the items of a workspace came from. */
 	librarySources: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<LibrarySource[]>("library_sources", { workspaceId }, options),
 	/**
-	 * Reads a source and compares it with the library of a workspace. Nothing is written. Without a `kind`
-	 * the address is what the user typed: a folder or a git address.
+	 * Reads a source and compares it with the library of a workspace, or with an empty one. Nothing is written.
+	 * Without a `kind` the address is what the user typed: a folder or a git address.
 	 */
-	libraryLookAt: (workspaceId: string, kind: SourceKind | null, address: string, options?: InvokeOptions) => __TAURI_INVOKE<SourceReview>("library_look_at", { workspaceId, kind, address }, options),
+	libraryLookAt: (workspaceId: string | null, kind: SourceKind | null, address: string, options?: InvokeOptions) => __TAURI_INVOKE<SourceReview>("library_look_at", { workspaceId, kind, address }, options),
 	/** Takes the items at the places `chosen` into the library of a workspace: all of them or none. */
 	libraryTake: (id: string, workspaceId: string, stamp: string, chosen: number[], options?: InvokeOptions) => __TAURI_INVOKE<null>("library_take", { id, workspaceId, stamp, chosen }, options),
+	/** Makes a workspace and takes these items into its library: both or neither. */
+	libraryTakeIntoNew: (id: string, name: string, stamp: string, chosen: number[], options?: InvokeOptions) => __TAURI_INVOKE<Workspace>("library_take_into_new", { id, name, stamp, chosen }, options),
 	/** Forgets a source and deletes its items. Gives the names of those that the user changed: they stay. */
 	libraryRemoveSource: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<string[]>("library_remove_source", { id }, options),
 	/** Looks for secrets and private names in the items of these kinds. */

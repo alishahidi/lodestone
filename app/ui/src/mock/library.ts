@@ -376,7 +376,8 @@ export function handleLibrary(lib: MockLibrary, projects: Project[], cmd: string
     if (!found) throw err("not_found", "That project no longer exists.");
     return found;
   };
-  const workspaceId = String(a.workspaceId);
+  // A source can be read before there is a workspace.
+  const workspaceId = String(a.workspaceId ?? "");
   switch (cmd) {
     case "library_items":
       return lib.items.filter((i) => i.workspace_id === workspaceId);
