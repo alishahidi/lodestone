@@ -49,6 +49,10 @@ for (const [name, route] of Object.entries(screens)) {
     await ready(page);
     expect.soft(await barriers(page)).toEqual([]);
     expect.soft(await byKeyboard(page)).toEqual([]);
+    // A window of 1280 px at 200 %.
+    await page.setViewportSize({ width: 640, height: 410 });
+    await page.waitForTimeout(300);
+    expect.soft(await barriers(page)).toEqual([]);
   });
 }
 

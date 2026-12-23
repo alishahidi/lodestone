@@ -92,12 +92,28 @@ export const contrast = (page: Page) =>
       }
       return [255, 255, 255];
     };
+    // What shows through is mixed with the ground, by the opacity of all around it.
+    const ratioOf = (el: Element, color: string) => {
+      const [r, g, b] = rgba(color);
+      let a: number = rgba(color)[3];
+      for (let e: Element | null = el; e; e = e.parentElement) a *= Number(getComputedStyle(e).opacity);
+      // Nothing is there at all, as in the folded sidebar.
+      if (a === 0) return Infinity;
+      const under = ground(el);
+      const seen = [r, g, b].map((v, i) => v * a + (under[i] ?? 0) * (1 - a));
+      const [one, two] = [lum(a > 0.99 ? [r, g, b] : seen), lum(under)];
+      return (Math.max(one, two) + 0.05) / (Math.min(one, two) + 0.05);
+    };
     const out = new Set<string>();
+    for (const el of body.querySelectorAll<HTMLInputElement>("[placeholder]")) {
+      if (!el.checkVisibility() || el.value || el.closest("[aria-disabled=true],:disabled")) continue;
+      const ratio = ratioOf(el, getComputedStyle(el, "::placeholder").color);
+      if (ratio < 4.5) out.add(`${ratio.toFixed(2)} the placeholder "${el.placeholder.slice(0, 40)}"`);
+    }
     for (const el of body.querySelectorAll<HTMLElement>("*")) {
       if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent?.trim()) || !el.checkVisibility()) continue;
       if (el.closest("[aria-disabled=true],:disabled,.sr-only")) continue;
-      const [a, b] = [lum(rgba(getComputedStyle(el).color)), lum(ground(el))];
-      const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      const ratio = ratioOf(el, getComputedStyle(el).color);
       if (ratio < 4.5) out.add(`${ratio.toFixed(2)} "${el.textContent?.slice(0, 40)}" ${el.className}`);
     }
     for (const el of body.querySelectorAll<HTMLElement>("input:not([type=checkbox],[type=radio],[type=file]),select,textarea,.sw i")) {

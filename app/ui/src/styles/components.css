@@ -224,6 +224,7 @@
     color: var(--fg2);
   }
   .crumb a {
+    min-width: 24px;
     line-height: 24px;
   }
   .crumb b {

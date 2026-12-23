@@ -95,7 +95,7 @@ pub fn settings(program: &Path, rules: &Path) -> String {
         // A project that turns hooks off would turn these off too.
         "disableAllHooks": false,
         "hooks": {
-            "PreToolUse": [{ "matcher": "Edit|MultiEdit|Write|NotebookEdit|Bash|Read|Grep|Glob", "hooks": hook }],
+            "PreToolUse": [{ "matcher": "Edit|MultiEdit|Write|NotebookEdit|Bash|Monitor|Read|Grep|Glob", "hooks": hook }],
             "PostToolUse": [{ "hooks": after }],
             "Stop": [{ "hooks": hook }],
             "SubagentStop": [{ "hooks": hook }],

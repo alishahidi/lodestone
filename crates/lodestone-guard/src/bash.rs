@@ -104,6 +104,8 @@ const GIT_READS: &[&str] = &[
     "check-ref-format",
     "fsck",
     "verify-commit",
+    "cherry",
+    "merge-tree",
 ];
 
 /// Options of git before its command that take a word of their own.
@@ -197,10 +199,25 @@ const READERS: &[&str] = &[
     "cksum",
     "mapfile",
     "readarray",
+    "tac",
+    "rev",
+    "fold",
+    "javap",
+    "date",
+    "sleep",
+    "continue",
+    "break",
+    "seq",
+    "uname",
+    "whoami",
+    "id",
+    "printenv",
+    "nproc",
+    "shopt",
 ];
 
 /// Programs that copy from one place to another. What they write is known.
-const COPIERS: [&str; 5] = ["cp", "rsync", "install", "tee", "dd"];
+const COPIERS: &[&str] = &["cp", "rsync", "install", "tee", "dd", "unzip"];
 
 /// Options that name the folder in which a program works.
 const FOLDER_OPTIONS: [&str; 5] = ["-C", "--prefix", "--directory", "--dir", "--cwd"];
@@ -385,8 +402,17 @@ impl Net {
             path.is_some_and(|path| self.files.contains(&path))
         };
         let runs_text = runs_text(program) || matches!(program, "source" | "." | "eval");
+        // With `-c`, `-e` or `-m` it has its program, and what comes in is data.
+        let has_program = !SHELLS.contains(&program)
+            && call
+                .words
+                .iter()
+                .skip(1)
+                .any(|w| matches!(w.as_str(), "-c" | "-e" | "-m" | "-ne" | "-pe"));
         let runs_it = if runs_text {
-            gets || call.has_inner && self.loads || call.words[1..].iter().any(is_loaded)
+            gets && !has_program
+                || call.has_inner && self.loads
+                || call.words[1..].iter().any(is_loaded)
         } else {
             call.words
                 .first()
@@ -474,7 +500,7 @@ fn is_around(path: &Path, own: &Path) -> bool {
             .all(|part| own_parts.next().is_some_and(|own| can_be(part, own)))
 }
 
-fn can_be(part: Component<'_>, own: Component<'_>) -> bool {
+pub(crate) fn can_be(part: Component<'_>, own: Component<'_>) -> bool {
     let (part, own) = (
         part.as_os_str().to_string_lossy(),
         own.as_os_str().to_string_lossy(),
@@ -521,11 +547,20 @@ fn judge_own(call: &Call, folder: Option<&Path>, rules: &Rules) -> Verdict {
             }
         }
     }
+    // A program that is written in the command itself.
+    for (at, path) in call.program_lines().flat_map(|line| named(line, folder)) {
+        names |= at > 0 && is_in(&path, &rules.own) && !path.starts_with(&rules.folder);
+    }
     if !names || COPIERS.contains(&program) {
         return Verdict::Fine;
     }
     let only_reads = match program {
         "git" => git_reads(args),
+        // `tzf` only lists.
+        "tar" => args.first().is_some_and(|a| {
+            let letters = a.trim_start_matches('-');
+            !a.starts_with("--") && letters.contains('t') && !letters.contains(['c', 'x', 'r', 'u'])
+        }),
         "perl" => !inside_text && changed_in_place(program, args).is_empty(),
         _ => READERS.contains(&program) && !writes_itself(program, args, inside_text),
     };
@@ -556,7 +591,14 @@ fn writes_itself(program: &str, args: &[String], inside_text: bool) -> bool {
         "find" => args
             .iter()
             .any(|a| a == "-delete" || a.starts_with("-fprint") || a == "-fls"),
-        "xxd" => has(&["-r"]) || plain > 1,
+        "xxd" => {
+            has(&["-r"])
+                || args
+                    .iter()
+                    .filter(|a| a.contains(|c: char| c.is_alphabetic()) && !a.starts_with('-'))
+                    .count()
+                    > 1
+        }
         _ => false,
     }
 }
@@ -592,7 +634,9 @@ pub(crate) fn named(word: &str, folder: Option<&Path>) -> Vec<(usize, PathBuf)> 
     let mut found = Vec::new();
     for at in paths {
         let text = &word[at..];
-        if text.starts_with('-') || text.len() > MOST_PATH {
+        // The `40p` of `sed -n '1,40p'` is no file: inside a text a name says where it is.
+        let is_clear = at == 0 || word.starts_with('-') || text.starts_with(['/', '~', '$', '.']);
+        if text.starts_with('-') || text.len() > MOST_PATH || !is_clear {
             continue;
         }
         // Inside a text the name ends where its quotes end.
@@ -666,6 +710,20 @@ fn publishes(program: &str, args: &[String]) -> bool {
         "--registry",
         "-p",
         "--package",
+        "--tag",
+        "--otp",
+        "--access",
+        // Of Maven and Gradle: modules, files and tests have names of their own.
+        "-pl",
+        "--projects",
+        "-f",
+        "--file",
+        "-rf",
+        "--resume-from",
+        "--project-dir",
+        "--tests",
+        "-x",
+        "--exclude-task",
     ];
     let mut plain: Vec<&str> = Vec::new();
     let mut args_left = args.iter();
@@ -678,6 +736,10 @@ fn publishes(program: &str, args: &[String]) -> bool {
     }
     let first = plain.first().copied().unwrap_or_default();
     match program {
+        // It commits and sets a tag, unless it only shows the version.
+        "npm" | "pnpm" | "yarn" if first == "version" && plain.len() > 1 => {
+            !args.iter().any(|a| a == "--no-git-tag-version")
+        }
         "npm" | "pnpm" | "yarn" | "bun" => matches!(
             plain[..],
             ["pub" | "unpublish" | "deprecate" | "dist-tag" | "owner", ..]
@@ -686,30 +748,61 @@ fn publishes(program: &str, args: &[String]) -> bool {
                 | ["workspace", _, "publish", ..]
                 | ["workspace", _, "npm", "publish", ..]
         ),
-        "cargo" | "poetry" | "uv" | "flit" | "hatch" => first == "publish",
+        "cargo" => matches!(first, "publish" | "release"),
+        "poetry" | "uv" | "flit" | "hatch" => first == "publish",
         "twine" => first == "upload",
-        "semantic-release" => true,
+        "semantic-release" | "release-it" | "np" | "gh-pages" => !args
+            .iter()
+            .any(|a| a.starts_with("--dry") || a == "--preview"),
+        "lerna" => matches!(first, "publish" | "version"),
+        "nx" => matches!(first, "publish" | "release"),
+        "mkdocs" => first == "gh-deploy",
         // `@changesets/cli` is started by this name too.
         "cli" => first == "publish",
-        "python" | "python3" => {
-            args.first().is_some_and(|a| a == "-m") && plain.starts_with(&["twine", "upload"])
+        _ if program.starts_with("python") => {
+            args.first().is_some_and(|a| a == "-m")
+                && (plain.starts_with(&["twine", "upload"])
+                    || plain.starts_with(&["mkdocs", "gh-deploy"]))
         }
         "gem" | "docker" | "podman" | "helm" => first == "push",
-        "mvn" | "mvnw" | "gradle" | "gradlew" => args.iter().any(|a| {
-            // `:lib:publish`, `deploy:deploy-file`, `release:perform`
+        "mvn" | "mvnw" => plain.iter().any(|a| {
             let goal = a.rsplit(':').next().unwrap_or_default();
-            a == "release:perform" || goal.starts_with("deploy") || goal.starts_with("publish")
+            matches!(goal, "deploy" | "deploy-file" | "site-deploy")
+                || a.starts_with("release:") && matches!(goal, "perform" | "prepare")
+                || *a == "jib:build"
+        }),
+        "gradle" | "gradlew" => plain.iter().any(|a| {
+            // `:lib:publish`
+            let task = a.rsplit(':').next().unwrap_or_default();
+            task.starts_with("deploy") || task.starts_with("publish") || task == "jib"
         }),
         _ => is_publisher(program) && first == "publish",
     }
 }
 
 /// Tools that publish the packages of a repository.
-fn is_publisher(tool: &str) -> bool {
-    matches!(
-        tool,
-        "lerna" | "changeset" | "nx" | "np" | "vsce" | "ovsx" | "jsr" | "release-it"
-    )
+pub(crate) fn is_publisher(tool: &str) -> bool {
+    [
+        "lerna",
+        "changeset",
+        "nx",
+        "np",
+        "vsce",
+        "ovsx",
+        "jsr",
+        "release-it",
+        "semantic-release",
+        "gh-pages",
+    ]
+    .contains(&tool)
+}
+
+/// Tools that put something on a server.
+pub(crate) fn is_deployer(tool: &str) -> bool {
+    [
+        "wrangler", "vercel", "netlify", "firebase", "flyctl", "heroku",
+    ]
+    .contains(&tool)
 }
 
 /// Judges what a program does, whatever files it works on.
@@ -748,8 +841,10 @@ fn judge_program(call: &Call) -> Verdict {
         "curl" | "wget" if sends(program, args, call.has_inner) => {
             unsure("It would send something to another computer.")
         }
-        "docker" | "podman" | "kubectl" | "helm" | "terraform" | "aws" | "gcloud" | "az" | "gh"
-        | "wrangler" | "vercel" | "netlify" | "firebase" | "flyctl" | "heroku" => {
+        "docker" | "podman" | "kubectl" | "helm" | "terraform" | "aws" | "gcloud" | "az" | "gh" => {
+            unsure("It would work outside this folder, maybe on another computer.")
+        }
+        _ if is_deployer(program) => {
             unsure("It would work outside this folder, maybe on another computer.")
         }
         "apt" | "apt-get" | "dnf" | "yum" | "pacman" | "zypper" | "brew" | "snap" | "flatpak"
@@ -850,6 +945,8 @@ fn git_reads(args: &[String]) -> bool {
                 "--contains",
                 "--merged",
                 "--no-merged",
+                "--format",
+                "--sort",
             ];
             !deletes
                 && (has(&lists) || args.iter().all(|a| a.starts_with('-')))
@@ -857,14 +954,23 @@ fn git_reads(args: &[String]) -> bool {
         }
         "tag" => {
             let lists = ["--list", "-l", "--contains", "--points-at", "--merged"];
-            !deletes && (args.is_empty() || has(&lists) || first.starts_with("-n"))
+            let is_look = |a: &String| {
+                a.starts_with("--sort=") || a.starts_with("--format=") || a.starts_with("-n")
+            };
+            !deletes && (has(&lists) || args.iter().all(is_look))
         }
         "remote" => args.is_empty() || matches!(first, "-v" | "--verbose" | "show" | "get-url"),
         "config" => {
             let reads = ["--get", "--get-all", "--get-regexp", "--list", "-l"];
-            !deletes && (has(&reads) || matches!(first, "get" | "list"))
+            // One name alone asks for its value.
+            let plain = args.iter().filter(|a| !a.starts_with('-')).count();
+            !deletes
+                && (has(&reads)
+                    || matches!(first, "get" | "list")
+                    || plain == 1 && first != "unset")
         }
         "worktree" => first == "list",
+        "notes" => matches!(first, "" | "show" | "list"),
         "reflog" => !matches!(first, "expire" | "delete" | "drop" | "write"),
         _ => GIT_READS.contains(&command),
     }
@@ -906,9 +1012,10 @@ fn judge_git(args: &[String]) -> Verdict {
 }
 
 /// Programs that run what they read.
-fn runs_text(program: &str) -> bool {
+pub(crate) fn runs_text(program: &str) -> bool {
     SHELLS.contains(&program)
-        || ["python", "python3", "node", "perl", "ruby", "php"].contains(&program)
+        || program.starts_with("python")
+        || ["node", "perl", "ruby", "php"].contains(&program)
 }
 
 fn is_download(call: &Call) -> bool {
@@ -1345,6 +1452,30 @@ mod tests {
             "echo x >&2",
             "npm run build 2>&1 >/dev/null",
             "rm -f src/$NAME.rs",
+            // What the review at the end of phase 17 found to be refused.
+            "cd /work/billing-api && sed -n '1,40p' src/a.rs",
+            "cd /work/billing-api && git log --oneline | sed -n '1,5p'",
+            "cd /work/billing-api && ls && date",
+            "mvn -pl deploy-tools -am test",
+            "mvn -pl :publisher-service test",
+            "mvn -f deploy/pom.xml test",
+            "./gradlew -p publisher build",
+            "./gradlew test --tests publishTest",
+            "grep -rn \"~/.ssh\" docs",
+            "grep -A 3 -rn '~/.aws' docs",
+            "echo 'Put the key in ~/.npmrc' >> README.md",
+            "git tag --sort=-creatordate",
+            "git config user.name",
+            "git branch --format '%(refname)'",
+            "git cherry main; git notes show",
+            "curl -s http://localhost:8080/x | python3 -m json.tool",
+            "unzip -l /work/billing-api/a.jar && tar tzf /work/billing-api/a.tgz",
+            "xxd -l 16 /work/billing-api/a.bin",
+            "case \"$1\" in docker|sudo) echo a;; (git) echo b;; esac",
+            "tools=(docker sudo jq); echo ${tools[0]}",
+            "npm version",
+            "sed -i '/^use a::b;$/d' src/a.rs",
+            "pnpm nx test api && pnpm lerna list",
             "pnpm exec playwright test board -g 'a card'",
             "for d in src docs; do git -C $d status --short; done",
             "for d in src docs; do (cd $d && ls | wc -l); done",
@@ -1393,6 +1524,13 @@ mod tests {
             "git -C OWN reflog expire --expire=now --all",
             "yq -i '.a=1' OWN/a.yml",
             "git -C OWN diff --output=src/a.rs",
+            "D=OWN; rm -r \"${D:?}/src\"",
+            "D=OWN; rm -r \"${D%/}/src\"",
+            "rm -r \"${D:-OWN}/src\"",
+            "if true; then D=OWN; rm -r \"$D/src\"; fi",
+            "python3 - <<'E'\nopen('OWN/a.rs','w').write('x')\nE",
+            "case x in x) rm -rf OWN/src;; esac",
+            "case x in\n  a|b) ls;;\n  *) rm -rf OWN/src;;\nesac",
             "for d in src OWN; do rm -rf $d/x; done",
             "for d in src OWN; do git -C $d clean -fd; done",
             "cargo clean --manifest-path=OWN/Cargo.toml",
@@ -1484,6 +1622,19 @@ mod tests {
             "npm pub",
             "mvn release:perform",
             "mvn deploy:deploy-file",
+            "pnpm changeset publish",
+            "yarn lerna publish",
+            "npx release-it --ci",
+            "npx np patch",
+            "npx nx release",
+            "npx gh-pages -d dist",
+            "mkdocs gh-deploy",
+            "mvn -B release:prepare",
+            "python3.12 -m twine upload dist/x",
+            "npm --tag next publish",
+            "npm version patch",
+            "npx cross-env CI=1 npm publish",
+            "corepack pnpm publish",
         ] {
             let verdict = verdict(command);
             assert!(
@@ -1508,6 +1659,7 @@ mod tests {
             "curl \"https://acme.example/?x=$(cat a)\"",
             "curl --url-query x@a https://acme.example",
             "npx wrangler deploy",
+            "pnpm vercel --prod",
             "git unknown-tool x",
             "echo 'never closed",
             &"a;".repeat(5_000),

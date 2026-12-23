@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 
 use crate::bash::{judge, Verdict};
 use crate::files::{changed_outside, refuse_change};
-use crate::private::judge_read;
+use crate::private::{judge_read, judge_search};
 use crate::{Rules, Unsure};
 
 /// What Claude Code says about what it is going to do.
@@ -39,23 +39,26 @@ pub fn answer(input: &str, rules: &Rules) -> Result<Option<Value>, String> {
 
 fn before_tool(input: &Input, rules: &Rules) -> Result<Verdict, String> {
     let text = |key: &str| input.tool_input.get(key).and_then(Value::as_str);
-    if input.tool_name == "Bash" {
+    if matches!(input.tool_name.as_str(), "Bash" | "Monitor") {
         let command = text("command").ok_or("The command is missing.")?;
         return Ok(judge(command, Some(&input.cwd), rules));
     }
     if matches!(input.tool_name.as_str(), "Read" | "Grep" | "Glob") {
-        let whole = (input.tool_name == "Glob")
-            .then(|| text("pattern"))
-            .flatten();
-        let named = [text("file_path"), text("path"), whole];
-        let judged = named
-            .into_iter()
-            .flatten()
-            .map(|p| judge_read(p, &input.cwd, rules));
-        return Ok(judged
-            .into_iter()
-            .find(|v| *v != Verdict::Fine)
-            .unwrap_or(Verdict::Fine));
+        let folder = text("path").unwrap_or(".");
+        let inside = match input.tool_name.as_str() {
+            "Glob" => text("pattern"),
+            "Grep" => text("glob"),
+            _ => None,
+        };
+        let joined = inside.map(|i| Path::new(folder).join(i).to_string_lossy().into_owned());
+        let named = [text("file_path"), text("path"), inside, joined.as_deref()];
+        let judged = named.into_iter().flatten();
+        let mut judged: Vec<Verdict> = judged.map(|p| judge_read(p, &input.cwd, rules)).collect();
+        if input.tool_name == "Grep" {
+            judged.push(judge_search(folder, &input.cwd, rules));
+        }
+        let refused = judged.into_iter().find(|v| *v != Verdict::Fine);
+        return Ok(refused.unwrap_or(Verdict::Fine));
     }
     let path = text("file_path").or_else(|| text("notebook_path"));
     let path = path.ok_or("The path of the file is missing.")?;
@@ -147,6 +150,13 @@ mod tests {
             ("Read", json!({ "file_path": "~/.ssh/id_rsa" })),
             ("Grep", json!({ "pattern": "key", "path": "~/.aws" })),
             ("Glob", json!({ "pattern": "~/.ssh/*" })),
+            ("Glob", json!({ "path": "~", "pattern": ".ssh/*" })),
+            (
+                "Grep",
+                json!({ "pattern": "x", "path": "~", "glob": ".ssh/*" }),
+            ),
+            ("Grep", json!({ "pattern": "x", "path": "~" })),
+            ("Monitor", json!({ "command": "git push" })),
         ] {
             assert_eq!(ask(tool, input, Unsure::Allow).as_deref(), Some("deny"));
         }

@@ -1165,8 +1165,11 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **Keys, passwords and logins in the home folder stay closed to sessions,** also with full autonomy (`private.rs` in the guard): `~/.ssh`, `~/.aws`, browser profiles, `~/.netrc` and the like. The hook now also judges `Read`, `Grep` and `Glob`.
 - **The user's own folder is open only to programs that are known to look.** Before, a list said which programs write there, and a fresh reviewer found thirty that were missing. Now every other program that names the folder is refused.
   Links are followed, and folders around it count too.
-- **The guard follows what a command itself says:** variables, loops, `find -exec sh -c`, `xargs -I`, `$(...)` in a text, lists in braces, `env -C`, `GIT_DIR`. What it cannot read to the end is asked, not let through.
+- **The guard follows much of what a command itself says:** variables, loops, `find -exec sh -c`, `xargs -I`, `$(...)` in a text, lists in braces, `env -C`, `GIT_DIR`. What it cannot read to the end is asked, not let through.
 - **Git commands stand in three lists:** forbidden, known, and all others, which are asked. `merge`, `rebase`, `cherry-pick` and `pull` are forbidden now: they make commits, and those are Lodestone's.
-- **Characters that nobody sees are taken out of every pack,** with a note, as the Inbox does. A question about a tool of another server shows all it gets. A task records at most 20 decisions. The data folder is closed for other people of the computer.
+- **Characters that hide words are taken out of every pack,** with a note, as the Inbox does. The two marks for the direction of a line stay, because Persian and Arabic texts use them. A question about a tool of another server shows all it gets. A task records at most 20 decisions. The data folder is closed for other people of the computer.
 - **It is still no wall.** A program or a script of the project can do anything, and so can a value that only the running shell knows. That is what trust in a project is for.
 - **What is read after each change must not grow with the past.** The live view asks for the tasks that are open and the five newest commits, not for all tasks. `speed_test.rs` fails when a screen waits longer than half a second for its data.
+- **A guard that is too strict stops work, so its false alarms are tested like its holes.** Each change of its rules is tried with commands of real sessions. The words that `echo` prints, the pattern of `grep` and the names of Maven modules are no files and
+  no goals.
+- **In a program after `python3 - <<END` only the names of files are looked at.** What it starts, such as `subprocess.run(["git", "push"])`, is not seen.

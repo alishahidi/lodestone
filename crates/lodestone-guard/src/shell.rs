@@ -5,6 +5,8 @@
 
 use std::collections::HashMap;
 
+use crate::bash::{is_deployer, is_publisher, runs_text};
+
 /// How deep commands inside commands are read.
 const MAX_DEPTH: usize = 6;
 
@@ -43,6 +45,16 @@ pub(crate) struct Call {
     pub git_places: Vec<String>,
     /// Its words hold a script that was read apart.
     pub has_script: bool,
+}
+
+impl Call {
+    /// The lines of a program that is written in the command itself, after `python3 - <<END`.
+    pub fn program_lines(&self) -> impl Iterator<Item = &str> {
+        let is_data = self.words.iter().skip(1).any(|w| w != "-");
+        let text = self.text.as_deref();
+        let text = text.filter(|_| runs_text(name(&self.words)) && !is_data);
+        text.unwrap_or_default().lines()
+    }
 }
 
 /// All that a command starts.
@@ -107,7 +119,7 @@ impl All {
                 self.found.clear();
                 printed = None;
             }
-            let given = call.text.take().or(printed.take());
+            let given = call.text.clone().or(printed.take());
             // In a loop, the call is there once for each value.
             for turn in 0..self.turns(&call) {
                 let mut call = call.clone();
@@ -239,9 +251,12 @@ impl All {
 
     /// Keeps what the call gives to variables.
     fn remember(&mut self, call: &Call) {
-        let words = match name(&call.words) {
-            "export" | "declare" | "local" | "readonly" | "typeset" => &call.words[1..],
-            _ if call.words.iter().all(|w| is_assignment(w)) => &call.words[..],
+        let words = call.words.iter();
+        let start = words.take_while(|w| KEYWORDS.contains(&w.as_str())).count();
+        let own = &call.words[start..];
+        let words = match name(own) {
+            "export" | "declare" | "local" | "readonly" | "typeset" => &own[1..],
+            _ if own.iter().all(|w| is_assignment(w)) => own,
             _ => return,
         };
         for (name, value) in words.iter().filter_map(|w| w.split_once('=')) {
@@ -286,7 +301,11 @@ impl All {
                         value.push_str(last);
                     }
                     Some(known) => value.push_str(&known[turn % known.len()]),
-                    None => value.push_str(&after[..len]),
+                    // `${D:-/a}` says itself what it is then.
+                    None => match default_of(&after[..len]) {
+                        Some(text) => value.push_str(text),
+                        None => value.push_str(&after[..len]),
+                    },
                 }
                 // Doubling again and again would never end.
                 if value.len() > MAX_WORDS {
@@ -387,7 +406,8 @@ impl All {
                 // It only says where the program is.
                 "command" if call.words.get(1).is_some_and(|w| w == "-v" || w == "-V") => return,
                 "exec" => (&["-a"], 0),
-                "command" | "nohup" | "setsid" | "builtin" | "busybox" => (&[], 0),
+                "cross-env" | "corepack" | "command" | "nohup" | "setsid" | "builtin"
+                | "busybox" => (&[], 0),
                 _ => return,
             };
             let starter = name(&call.words).to_owned();
@@ -499,6 +519,14 @@ fn replaced(word: &str, mark: &str, values: &[String]) -> Vec<String> {
     }
 }
 
+/// What `${D:-/a}` is when `D` is not set.
+fn default_of(text: &str) -> Option<&str> {
+    let inner = text.strip_prefix('$')?.trim_start_matches([OPEN, '{']);
+    let inner = inner.trim_end_matches([CLOSE, '}']);
+    let (_, value) = inner.split_once(":-").or_else(|| inner.split_once(":="))?;
+    Some(value)
+}
+
 /// The name of the variable at the start of a text, and how long that is with its `$`.
 fn variable(text: &str) -> (&str, usize) {
     let rest = &text[1..];
@@ -508,7 +536,10 @@ fn variable(text: &str) -> (&str, usize) {
         return match end {
             Some(end) => {
                 let close = inner[end..].chars().next().map_or(0, char::len_utf8);
-                (&inner[..end], start + end + close)
+                // `${D:?}`, `${D%/}` and `${D[0]}` are still about `D`.
+                let is_name = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '@' | '*');
+                let name = inner[..end].find(|c| !is_name(c)).unwrap_or(end);
+                (&inner[..name], start + end + close)
             }
             None => ("", 1),
         };
@@ -578,6 +609,7 @@ fn started_by_runner(words: &[String]) -> Option<Vec<String>> {
         ("npx" | "bunx" | "uvx", _) => 0,
         ("npm" | "pnpm" | "yarn" | "bun", "exec" | "dlx" | "x") => 1,
         ("uv" | "poetry" | "pipx" | "pdm" | "hatch", "run") => 1,
+        ("npm" | "pnpm" | "yarn" | "bun", tool) if is_publisher(tool) || is_deployer(tool) => 0,
         ("git", "submodule") => 1 + args.iter().position(|a| a == "foreach")?,
         _ => return None,
     };
@@ -665,6 +697,8 @@ struct Reader {
     unread: bool,
     /// The first word of the call began with a variable.
     first_was_variable: bool,
+    /// How many `case` are open.
+    cases: usize,
     /// The word that was read last had quotes.
     had_quotes: bool,
     /// How often `((` was no sum. Each time the text is read again.
@@ -702,6 +736,7 @@ impl Reader {
             seen,
             unread: false,
             first_was_variable: false,
+            cases: 0,
             had_quotes: false,
             again: 0,
         }
@@ -736,6 +771,24 @@ impl Reader {
                 '\\' if self.peek(1) == Some('\n') => self.at += 2,
                 '#' => self.skip_line(),
                 '(' if self.peek(1) == Some('(') && self.sum() => {}
+                // A list of words: `tools=(git sudo)`.
+                '(' if self.at > 0
+                    && self.chars[self.at - 1] == '='
+                    && call.words.last().is_some_and(|w| is_assignment(w)) =>
+                {
+                    self.at += 1;
+                    let inside = self.until_closed();
+                    self.commands_in(&inside);
+                }
+                ';' if self.cases > 0 && self.peek(1) == Some(';') => {
+                    self.at += 2;
+                    self.eat("&");
+                    self.pattern();
+                    if !is_empty(&call) {
+                        call.brackets.clone_from(&self.brackets);
+                        return Some(call);
+                    }
+                }
                 '\n' | ';' | '|' | '(' | ')' => {
                     self.at += 1;
                     let is_pipe = c == '|' && !self.eat("|");
@@ -786,7 +839,27 @@ impl Reader {
                         is_number && !word.is_empty() && matches!(self.peek(0), Some('<' | '>'));
                     match std::mem::replace(&mut role, Role::Word) {
                         Role::Word if is_open_file => {}
-                        Role::Word => call.words.push(word),
+                        Role::Word => {
+                            let is_case =
+                                |w: &String| KEYWORDS.contains(&w.as_str()) || w == "case";
+                            let starts = call
+                                .words
+                                .iter()
+                                .take_while(|w| is_case(w))
+                                .any(|w| w == "case");
+                            if starts && word == "in" {
+                                self.cases += 1;
+                                self.pattern();
+                                return Some(Call {
+                                    words: vec!["case".into()],
+                                    ..call
+                                });
+                            }
+                            if call.words.is_empty() && word == "esac" {
+                                self.cases = self.cases.saturating_sub(1);
+                            }
+                            call.words.push(word);
+                        }
                         Role::Write => call.writes.push(word),
                         Role::Read => call.reads.push(word),
                         Role::Other => {}
@@ -831,6 +904,40 @@ impl Reader {
         } else {
             Role::Read
         }
+    }
+
+    /// Goes past the words of a `case` that are compared, up to their `)`. They start nothing.
+    fn pattern(&mut self) {
+        loop {
+            match self.peek(0) {
+                Some(c) if c.is_whitespace() => self.at += 1,
+                Some('#') => self.skip_line(),
+                _ => break,
+            }
+        }
+        let ends = "esac"
+            .chars()
+            .enumerate()
+            .all(|(n, c)| self.peek(n) == Some(c));
+        if ends {
+            return;
+        }
+        self.eat("(");
+        while let Some(c) = self.peek(0) {
+            self.at += 1;
+            match c {
+                ')' => return,
+                '\\' => self.at += 1,
+                '\'' | '"' => {
+                    while self.peek(0).is_some_and(|q| q != c) {
+                        self.at += 1;
+                    }
+                    self.at += 1;
+                }
+                _ => {}
+            }
+        }
+        self.unread = true;
     }
 
     fn skip_line(&mut self) {
