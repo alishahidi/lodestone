@@ -2,7 +2,7 @@
 
 use lodestone_domain::packet::Packet;
 use lodestone_domain::verify::Report;
-use lodestone_domain::{Run, RunExitStatus, RunKind, Usage};
+use lodestone_domain::{Run, RunExitStatus, RunKind, TaskTimes, Usage};
 use serde_json::json;
 
 use crate::events::{event_kinds, insert_event, NewEvent};
@@ -286,6 +286,17 @@ impl Store {
         status: RunExitStatus,
         error: Option<&str>,
     ) -> StoreResult<Run> {
+        self.end_run(id, status, error, now_ms()).await
+    }
+
+    /// [`Store::finish_run`] for a run that ended at `ended_at`.
+    async fn end_run(
+        &self,
+        id: &str,
+        status: RunExitStatus,
+        error: Option<&str>,
+        ended_at: i64,
+    ) -> StoreResult<Run> {
         let run = self.get_run(id).await?;
         let now = now_ms();
         let s = status.as_str();
@@ -295,7 +306,7 @@ impl Store {
              WHERE id = ? AND exit_status = 'running'",
             s,
             error,
-            now,
+            ended_at,
             now,
             id
         )
@@ -341,13 +352,30 @@ impl Store {
         .await?;
         let mut out = Vec::with_capacity(rows.len());
         for row in rows {
-            let id = row.id.clone();
+            // Lodestone can start again days later. The last thing that was written is the last sign of its work.
+            let (id, seen_at) = (row.id.clone(), row.updated_at);
+            let interrupted = RunExitStatus::Interrupted;
             out.push(
-                self.finish_run(&id, RunExitStatus::Interrupted, Some(STOPPED))
+                self.end_run(&id, interrupted, Some(STOPPED), seen_at)
                     .await?,
             );
         }
         Ok(out)
+    }
+
+    /// When each task of a project was worked on. Tasks without runs are left out.
+    pub async fn task_times(&self, project_id: &str) -> StoreResult<Vec<TaskTimes>> {
+        let rows = sqlx::query_as!(
+            TaskTimes,
+            r#"SELECT task_id AS "task_id!: String", MIN(started_at) AS "from!: i64",
+                CASE WHEN SUM(ended_at IS NULL) = 0 THEN MAX(ended_at) END AS "until?: i64"
+               FROM runs WHERE project_id = ? AND task_id IS NOT NULL
+               GROUP BY task_id ORDER BY 2, 1"#,
+            project_id
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows)
     }
 
     /// Total usage of a project.
@@ -486,5 +514,77 @@ mod tests {
         assert_eq!(interrupted[0].id, a.id);
         assert_eq!(interrupted[0].exit_status, RunExitStatus::Interrupted);
         assert!(store.mark_interrupted_runs().await.unwrap().is_empty());
+    }
+
+    /// Writes when a run began and was last heard of, and when it ended.
+    async fn set_times(store: &Store, id: &str, began: i64, seen: i64, ended: Option<i64>) {
+        sqlx::query("UPDATE runs SET started_at = ?, updated_at = ?, ended_at = ? WHERE id = ?")
+            .bind(began)
+            .bind(seen)
+            .bind(ended)
+            .bind(id)
+            .execute(&store.pool)
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_task_was_worked_on_from_its_first_run_to_its_last() {
+        let (store, _dir) = temp_store().await;
+        let p = seed_project(&store).await;
+        let mut ids = Vec::new();
+        for title in ["two runs", "still runs", "never ran"] {
+            let new = crate::NewTask {
+                project_id: p.id.clone(),
+                title: title.into(),
+                ..Default::default()
+            };
+            ids.push(store.create_task(&new).await.unwrap().id);
+        }
+        let run = |task: Option<&String>| NewRun {
+            project_id: p.id.clone(),
+            task_id: task.cloned(),
+            kind: RunKind::Execute,
+            model: "sonnet".into(),
+            log_path: None,
+            packet: None,
+        };
+        // Sizing the request belongs to no task.
+        store.create_run(&run(None)).await.unwrap();
+        for (task, began, ended) in [
+            (0, 500, Some(900)),
+            (0, 100, Some(300)),
+            (1, 600, Some(700)),
+            (1, 800, None),
+        ] {
+            let made = store.create_run(&run(ids.get(task))).await.unwrap();
+            set_times(&store, &made.id, began, began, ended).await;
+        }
+        let times = |task: usize, from, until| TaskTimes {
+            task_id: ids[task].clone(),
+            from,
+            until,
+        };
+        let found = store.task_times(&p.id).await.unwrap();
+        assert_eq!(found, [times(0, 100, Some(900)), times(1, 600, None)]);
+        assert!(store.task_times("other").await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_run_that_a_crash_ended_was_over_when_it_was_last_heard_of() {
+        let (store, _dir) = temp_store().await;
+        let p = seed_project(&store).await;
+        let input = NewRun {
+            project_id: p.id.clone(),
+            task_id: None,
+            kind: RunKind::Execute,
+            model: "sonnet".into(),
+            log_path: None,
+            packet: None,
+        };
+        let run = store.create_run(&input).await.unwrap();
+        set_times(&store, &run.id, 1_000, 5_000, None).await;
+        let found = store.mark_interrupted_runs().await.unwrap();
+        assert_eq!(found[0].ended_at, Some(5_000));
     }
 }

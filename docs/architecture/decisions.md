@@ -1097,3 +1097,11 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **A server ends with its helpers,** also with those that left its process group.
 - **What a person changed in a document stays** when a result is published again. A deleted document is not offered to sessions.
 - **Settings are changed one after the other, each on top of the last.** Two quick clicks undid each other, also for "Look on the web".
+
+## D92. The Roadmap of a project (phase 16-1)
+- **It shows when work really happened, never a forecast** (owner, 23 December 2026). A plan has no dates. The bar of a milestone goes from the first run of its tasks to the last one, with the pauses in between.
+  Everything else says "Not started".
+- **Reviews and summaries count too,** because they are runs of the task. Sizing and planning do not: they belong to no task.
+- **A run that a crash ended was over when it was last heard of,** and not when Lodestone started again. That can be days later, and the bar would show work that never was.
+- **The axis fits the work,** from minutes to years, by the user's clock. The present is on it unless the work was over so long ago that it would be pressed together.
+- Tasks open over the Roadmap, in the same drawer as on the board.

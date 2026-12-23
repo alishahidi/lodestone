@@ -641,4 +641,10 @@ for (const { suffix, theme, width, height } of looks) {
     await page.getByLabel("Pages, one on each line").fill("/invoices\n/customers");
     await shot(page, "ProjectSettings-pictures");
   });
+
+  test(`phase 16 screens${suffix}`, async ({ page }) => {
+    await open(page, "/p/pr0004/roadmap");
+    await expect(page.getByRole("region", { name: "Timeline" })).toBeVisible();
+    await shot(page, "Roadmap");
+  });
 }

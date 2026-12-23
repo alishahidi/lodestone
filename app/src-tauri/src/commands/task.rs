@@ -8,7 +8,7 @@ use lodestone_budget::is_over_estimate;
 use lodestone_domain::packet::Packet;
 use lodestone_domain::{
     Answer, Checkpoint, GoBack, LinkedTask, Milestone, Permission, Project, Run, RunKind, Task,
-    TaskMessage, TaskStatus,
+    TaskMessage, TaskStatus, TaskTimes,
 };
 use lodestone_git::Git;
 use lodestone_orchestrator::checkpoints::checkpoints_of;
@@ -636,6 +636,16 @@ pub async fn task_board(state: State<'_, AppState>, project_id: String) -> AppRe
         tasks,
         over_estimate,
     })
+}
+
+/// When each task of a project was really worked on, for its roadmap. Tasks that nobody started are left out.
+#[tauri::command]
+pub async fn task_times(
+    state: State<'_, AppState>,
+    project_id: String,
+) -> AppResult<Vec<TaskTimes>> {
+    state.store.get_project(&project_id).await?;
+    Ok(state.store.task_times(&project_id).await?)
 }
 
 /// Puts tasks of one milestone in the order of `task_ids`. The first that is ready starts first.

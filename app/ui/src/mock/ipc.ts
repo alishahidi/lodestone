@@ -67,6 +67,7 @@ import type {
   TaskMessage,
   TaskStatus,
   TaskStep,
+  TaskTimes,
   Theme,
   Usage,
   WorkItem,
@@ -424,14 +425,14 @@ function earlierBoard(project: Project, more = 0): Board {
     const title = doneBefore[i % doneBefore.length] ?? "";
     return [i + 1, title, ["api"], "src/**/invoice", "done", 3000 - i * 60, { commit_sha: `${1000 + i}c4d11aa9`, attempts: 1 }];
   });
-  const [keys, reminders] = ["Idempotent writes", "Payment reminders"].map((title, order) => ({
+  const [basics, keys, reminders] = ["Invoice basics", "Idempotent writes", "Payment reminders"].map((title, order) => ({
     id: id("mi"),
     project_id: project.id,
     title,
     goal: "",
     order,
     branch: "lodestone/safer-invoices-4f9d",
-    status: "in_progress" as const,
+    status: order === 0 ? ("done" as const) : ("in_progress" as const),
     created_at: t,
     updated_at: t,
   }));
@@ -439,7 +440,7 @@ function earlierBoard(project: Project, more = 0): Board {
     id: `task-${number}`,
     key: `${project.key_prefix}-${number}`,
     project_id: project.id,
-    milestone_id: (number > 40 ? reminders : keys)?.id ?? null,
+    milestone_id: (number > 40 ? reminders : number < 30 ? basics : keys)?.id ?? null,
     title,
     description: `${title}. Leave the public API as it is.`,
     tags,
@@ -461,7 +462,7 @@ function earlierBoard(project: Project, more = 0): Board {
     const number = 101 + i;
     return { ...last!, id: `task-${number}`, key: `${project.key_prefix}-${number}`, order: number, title: `Document endpoint ${i + 1}` };
   });
-  return { over_estimate: [], milestones: [keys, reminders].filter((m) => m !== undefined), tasks: [...tasks, ...extra] };
+  return { over_estimate: [], milestones: [basics, keys, reminders].filter((m) => m !== undefined), tasks: [...tasks, ...extra] };
 }
 
 /** Another project of the design: only the task that runs. */
@@ -1158,6 +1159,14 @@ function runsOf(task: Task): Run[] {
   }).flat();
 }
 
+/** From the first of these runs to the last. */
+function timesOf(task: Task): TaskTimes | null {
+  const runs = runsOf(task);
+  if (runs.length === 0) return null;
+  const goesOn = runs.some((r) => r.ended_at == null);
+  return { task_id: task.id, from: Math.min(...runs.map((r) => r.started_at)), until: goesOn ? null : Math.max(...runs.map((r) => r.ended_at ?? 0)) };
+}
+
 /** What a run that did the work was told. */
 function packetOf(db: Db, runId: string): Packet | null {
   if (!/-(execute|research)$/.test(runId)) return null;
@@ -1836,6 +1845,8 @@ function handle(db: Db, cmd: string, a: Args): unknown {
       return answerPermission(db, String(a.permissionId), a.allow === true);
     case "task_board":
       return boardOf(db, String(a.projectId));
+    case "task_times":
+      return boardOf(db, String(a.projectId)).tasks.flatMap((t) => timesOf(t) ?? []);
     case "task_reorder":
       return reorderTasks(db, String(a.projectId), a.taskIds as string[]);
     case "task_retry":

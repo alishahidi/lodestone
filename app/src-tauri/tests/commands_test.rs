@@ -1555,6 +1555,12 @@ async fn the_board_has_every_task_and_keeps_their_new_order() {
     assert_eq!(gone.unwrap_err().code, "not_found");
     let missing = task::task_board(t.state(), "gone".into()).await;
     assert_eq!(missing.unwrap_err().code, "not_found");
+
+    // Nobody worked on them, so they have no times.
+    let times = task::task_times(t.state(), p.id.clone()).await.unwrap();
+    assert_eq!(times, []);
+    let missing = task::task_times(t.state(), "gone".into()).await;
+    assert_eq!(missing.unwrap_err().code, "not_found");
 }
 
 /// One task that may change one file, as the answer for a small request.

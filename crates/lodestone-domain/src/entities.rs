@@ -106,6 +106,18 @@ pub struct LinkedTask {
     pub status: TaskStatus,
 }
 
+/// When a task was really worked on, from its first run to its last. Pauses in between are not left out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct TaskTimes {
+    /// The task.
+    pub task_id: Id,
+    /// When its first run started.
+    pub from: Timestamp,
+    /// When its last run ended. `None` while one goes on.
+    pub until: Option<Timestamp>,
+}
+
 /// Work that a project was asked for and that is not planned yet. Nobody has looked at the code for it, so it
 /// says nothing about files, and nothing starts it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

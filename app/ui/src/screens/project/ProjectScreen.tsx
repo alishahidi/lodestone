@@ -17,6 +17,7 @@ import { Board } from "./board/Board";
 import { EditProjectDialog } from "./EditProjectDialog";
 import { Overview } from "./Overview";
 import { Plan } from "./Plan";
+import { Roadmap } from "./roadmap/Roadmap";
 import { Settings } from "./Settings";
 
 /** Tabs of the project screen, in order. The others are placeholders until their phase. */
@@ -105,6 +106,7 @@ function Header({ project: p }: { project: Project }) {
 function TabContent({ tab, project }: { tab: string; project: Project }) {
   if (tab === "overview") return <Overview key={project.id} project={project} />;
   if (tab === "plan") return <Plan key={project.id} project={project} />;
+  if (tab === "roadmap") return <Roadmap key={project.id} project={project} />;
   if (tab === "board") return <Board key={project.id} project={project} />;
   if (tab === "budget") return <Budget key={project.id} project={project} />;
   if (tab === "library") return <ProjectLibrary key={project.id} project={project} />;

@@ -1,0 +1,32 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT task_id AS \"task_id!: String\", MIN(started_at) AS \"from!: i64\",\n                CASE WHEN SUM(ended_at IS NULL) = 0 THEN MAX(ended_at) END AS \"until?: i64\"\n               FROM runs WHERE project_id = ? AND task_id IS NOT NULL\n               GROUP BY task_id ORDER BY 2, 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "task_id!: String",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "from!: i64",
+        "ordinal": 1,
+        "type_info": "Null"
+      },
+      {
+        "name": "until?: i64",
+        "ordinal": 2,
+        "type_info": "Null"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "b731fc97042846f61d1a877f7de0899f082eeadfad0505a8bf360ff5a92b3826"
+}

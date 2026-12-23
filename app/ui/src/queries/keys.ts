@@ -15,6 +15,8 @@ export const qk = {
   planApproved: (projectId: string) => ["plan-approved", projectId] as const,
   boards: ["board"] as const,
   board: (projectId: string) => ["board", projectId] as const,
+  /** Below the board, because both change with the work. */
+  taskTimes: (projectId: string) => ["board", projectId, "times"] as const,
   boardOrder: (projectId: string) => ["board-order", projectId] as const,
   tasks: ["task"] as const,
   task: (id: string) => ["task", id] as const,

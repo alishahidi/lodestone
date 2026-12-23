@@ -362,6 +362,11 @@ export function useBoard(projectId: string) {
   return useQuery({ queryKey: qk.board(projectId), queryFn: () => commands.taskBoard(projectId) });
 }
 
+/** When each task of a project was really worked on. */
+export function useTaskTimes(projectId: string) {
+  return useQuery({ queryKey: qk.taskTimes(projectId), queryFn: () => commands.taskTimes(projectId) });
+}
+
 /** The boards of several projects, in the order of `projectIds`. Work on one project reads only its own again. */
 export function useBoards(projectIds: string[]) {
   return useQueries({

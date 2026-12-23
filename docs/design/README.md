@@ -298,3 +298,8 @@ Screens of phase 15:
 - **Drawer:** a research task has "Result" in the place of "Diff", and no branch, commit or checkpoints.
 - **Verifier:** the findings of the design review are sentences, each with "To correct" or "Could be better".
 - **ProjectSettings:** only what works already is there. "Look on the web" and "Pages" are ours, and the design review and its pictures have a switch each. The rest comes in phase 16.
+
+Screens of phase 16:
+
+- **Roadmap:** a bar is the time in which a milestone was worked on, and never a forecast (D92). So what did not start has the words "Not started" in place of a bar, and "Now" stands for "Today", because work often
+  takes hours and not weeks. A milestone shows what is left to do first. Its status stands beside its name.

@@ -159,6 +159,8 @@ export const commands = {
 	workNow: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<WorkNow>("work_now", { workspaceId }, options),
 	/** The project's board as it is now. */
 	taskBoard: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<Board>("task_board", { projectId }, options),
+	/** When each task of a project was really worked on, for its roadmap. Tasks that nobody started are left out. */
+	taskTimes: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskTimes[]>("task_times", { projectId }, options),
 	/** Puts tasks of one milestone in the order of `task_ids`. The first that is ready starts first. */
 	taskReorder: (projectId: string, taskIds: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("task_reorder", { projectId, taskIds }, options),
 	/** What was used today on this computer, against the daily limit. */
@@ -2624,6 +2626,16 @@ export type TaskStep =
 "working" | 
 /**  The verifier checks the work. */
 "checking";
+
+/**  When a task was really worked on, from its first run to its last. Pauses in between are not left out. */
+export type TaskTimes = {
+	/**  The task. */
+	task_id: string,
+	/**  When its first run started. */
+	from: number,
+	/**  When its last run ended. `None` while one goes on. */
+	until?: number | null,
+};
 
 /**  What a task used. */
 export type TaskUse = {
