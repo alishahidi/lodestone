@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT from_id, to_id, kind, title FROM found_links WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "from_id",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "to_id",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "kind",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "title",
+        "ordinal": 3,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "644d9f6570ab75cc7fa53982a2b386b9288cab8a06d26e8cbba9d5bcab7eb2c0"
+}

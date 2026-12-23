@@ -19,6 +19,7 @@ pub mod readiness;
 pub mod scope;
 pub mod settings;
 pub mod state;
+pub mod text;
 pub mod tokens;
 pub mod verify;
 pub mod watch;
@@ -33,6 +34,6 @@ pub use library::{
     InstructionFile, InstructionSource, ItemBody, ItemFile, LibraryItem, LibraryKind,
     LibrarySource, McpServer, SourceKind,
 };
-pub use links::LinkDraft;
+pub use links::{FoundDraft, FoundLink, LinkDraft};
 pub use settings::{BudgetRules, ProjectSettings, VerifyCommands, MODEL_LADDER};
 pub use state::TransitionError;

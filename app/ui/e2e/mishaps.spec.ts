@@ -145,7 +145,8 @@ for (const theme of ["dark", "light"] as const) {
     await page.getByRole("button", { name: "Accept", exact: true }).click();
     await page.waitForTimeout(300);
     await page.getByRole("button", { name: "Accept all" }).click();
-    await page.getByRole("button", { name: /^Apply \d/ }).click();
+    // All five, and not the one from before: the app applies only what was seen.
+    await page.getByRole("button", { name: "Apply 5 accepted" }).click();
     await expect(page.getByRole("checkbox", { name: "Write into docs-site" })).toBeVisible();
     await look("apply");
     await page.getByRole("button", { name: /Write these files|Take over/ }).click();

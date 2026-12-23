@@ -1,5 +1,5 @@
 /** The links between projects in the browser's stand-in. */
-import type { LinkDraft, LinkKind, Project, ProjectLink, Task } from "@/bindings";
+import type { Detected, FoundLink, LinkDraft, LinkKind, Project, ProjectLink, Task } from "@/bindings";
 import { err, secret } from "./library";
 
 type Args = Record<string, unknown>;
@@ -10,6 +10,10 @@ type KeptLink = Omit<ProjectLink, "tasks"> & { task_ids: string[] };
 /** What the stand-in keeps about links. */
 export interface MockLinks {
   links: KeptLink[];
+  /** What was found and waits for the user. */
+  found: FoundLink[];
+  /** What the next look finds as well. Once, because a decision stays. */
+  hidden: FoundLink[];
   seq: number;
 }
 
@@ -36,6 +40,12 @@ const examples: [string, string, LinkKind, string, string, string[]][] = [
   ["billing-api", "mobile", "events", "invoice.paid, invoice.voided", "", []],
 ];
 
+/** [from, to, how, what it is about, what speaks for it] */
+const suggested: [string, string, LinkKind, string, string][] = [
+  ["billing-api", "mobile", "api", "Invoices REST", "mobile calls /invoices and /invoices/{id} in app/src/main/kotlin/InvoiceApi.kt."],
+  ["infra", "web-app", "shared_config", "config/origins.yaml", "web-app reads config/origins.yaml of infra in vite.config.ts."],
+];
+
 /** The links of the design. */
 export function seedLinks(projects: Project[]): MockLinks {
   const named = (name: string) => projects.find((p) => p.name === name)?.id;
@@ -43,7 +53,11 @@ export function seedLinks(projects: Project[]): MockLinks {
     const [from_id, to_id] = [named(from), named(to)];
     return from_id && to_id ? [{ id: `ln${i + 1}`, from_id, to_id, kind, title, note, task_ids, created_at: Date.now() }] : [];
   });
-  return { links, seq: links.length };
+  const suggestions = suggested.flatMap(([from, to, kind, title, why], i): FoundLink[] => {
+    const [from_id, to_id] = [named(from), named(to)];
+    return from_id && to_id ? [{ id: `fl${i + 1}`, from_id, to_id, kind, title, why, created_at: Date.now() }] : [];
+  });
+  return { links, found: suggestions.slice(0, 1), hidden: suggestions.slice(1), seq: links.length };
 }
 
 /** Adds a link as it is, as the Inbox does. */
@@ -83,12 +97,32 @@ function checked(around: AroundLinks, id: string | null, draft: LinkDraft): Link
   return { ...draft, title, note };
 }
 
+/** A look through the projects that takes a moment. */
+async function detect(links: MockLinks, waiting: () => FoundLink[]): Promise<Detected> {
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  links.found.push(...links.hidden.splice(0));
+  return { found: waiting(), notes: [] };
+}
+
 /** Answers the `link_*` commands. */
 export function handleLinks(around: AroundLinks, cmd: string, a: Args): unknown {
   const { links } = around;
   const here = (projectId: string) => around.projects.find((p) => p.id === projectId);
   // A link goes with its projects.
   links.links = links.links.filter((l) => here(l.from_id) && here(l.to_id));
+  links.found = links.found.filter((f) => here(f.from_id) && here(f.to_id));
+  const waiting = () =>
+    links.found.filter(
+      (f) =>
+        here(f.from_id)?.workspace_id === a.workspaceId &&
+        !links.links.some((l) => l.kind === f.kind && l.from_id === f.from_id && l.to_id === f.to_id && l.title.toLowerCase().includes(f.title.toLowerCase())),
+    );
+  const decide = () => {
+    const found = links.found.find((f) => f.id === a.id);
+    if (!found) throw err("not_found", "That suggestion no longer exists.");
+    links.found = links.found.filter((f) => f !== found);
+    return found;
+  };
   const find = () => {
     const link = links.links.find((l) => l.id === a.id);
     if (!link) throw err("not_found", "That link no longer exists.");
@@ -106,6 +140,17 @@ export function handleLinks(around: AroundLinks, cmd: string, a: Args): unknown 
       links.links = links.links.filter((l) => l !== link);
       return null;
     }
+    case "link_found":
+      return waiting();
+    case "link_detect":
+      return detect(links, waiting);
+    case "link_keep": {
+      const { from_id, to_id, kind, title } = decide();
+      return shown(around, pushLink(links, { from_id, to_id, kind, title, note: "", task_ids: [] }));
+    }
+    case "link_dismiss":
+      decide();
+      return null;
     default:
       throw err("internal", `The browser stand-in does not know ${cmd}.`);
   }

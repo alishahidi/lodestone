@@ -1,20 +1,8 @@
-//! Characters that nobody sees. A model reads them, and they can turn the words around that a person reads.
+//! Takes the characters that nobody sees out of a proposal.
 
+use lodestone_domain::text::{is_hidden, visible};
 use lodestone_domain::ProposalDraft;
 use serde_json::Value;
-
-/// Whether a character shows nothing and changes what the others say: it turns the direction, or is a hidden copy of a
-/// letter. The joiners stay: Persian and some emoji need them.
-fn is_hidden(c: char) -> bool {
-    matches!(c,
-        '\u{ad}' | '\u{200b}' | '\u{2060}'..='\u{2064}' | '\u{feff}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
-        | '\u{e0000}'..='\u{e007f}')
-}
-
-/// A text without the characters that nobody sees.
-pub(crate) fn visible(text: &str) -> String {
-    text.chars().filter(|c| !is_hidden(*c)).collect()
-}
 
 /// A proposal without them, and whether there were any. The words that stand in the library now stay as they are:
 /// they would not be found any more.

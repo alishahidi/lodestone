@@ -15,13 +15,8 @@ impl Store {
 
     /// Adds a link between two projects of one workspace.
     pub async fn create_link(&self, draft: LinkDraft) -> StoreResult<ProjectLink> {
-        let draft = draft.checked().map_err(StoreError::Invalid)?;
         let mut tx = self.begin_write().await?;
-        let id = new_id();
-        let workspace_id = check_place(&mut tx, &id, &draft).await?;
-        insert_link(&mut tx, &id, &draft).await?;
-        set_tasks(&mut tx, &id, &draft).await?;
-        let link = read_link(&mut tx, &workspace_id, &id).await?;
+        let link = add_link(&mut tx, draft).await?;
         tx.commit().await?;
         Ok(link)
     }
@@ -71,8 +66,21 @@ impl Store {
     }
 }
 
+/// See [`Store::create_link`].
+pub(crate) async fn add_link(
+    tx: &mut SqliteConnection,
+    draft: LinkDraft,
+) -> StoreResult<ProjectLink> {
+    let draft = draft.checked().map_err(StoreError::Invalid)?;
+    let id = new_id();
+    let workspace_id = check_place(tx, &id, &draft).await?;
+    insert_link(tx, &id, &draft).await?;
+    set_tasks(tx, &id, &draft).await?;
+    read_link(tx, &workspace_id, &id).await
+}
+
 /// See [`Store::list_project_links`]. Several are made in one moment, and their ids do not say which was first.
-async fn read_links(
+pub(crate) async fn read_links(
     tx: &mut SqliteConnection,
     workspace_id: &str,
 ) -> StoreResult<Vec<ProjectLink>> {
@@ -218,22 +226,23 @@ async fn set_tasks(tx: &mut SqliteConnection, id: &str, draft: &LinkDraft) -> St
 }
 
 #[cfg(test)]
-mod tests {
-    use lodestone_domain::{LinkDraft, LinkKind, ProjectLink, ProjectSettings, TaskStatus};
+pub(crate) mod testing {
+    use lodestone_domain::{LinkDraft, LinkKind, ProjectLink, ProjectSettings};
 
     use crate::test_util::temp_store;
-    use crate::{new_id, NewProject, NewTask, Store, StoreError};
+    use crate::{new_id, NewProject, NewTask, Store};
 
-    struct Setup {
-        store: Store,
+    /// Two projects of one workspace.
+    pub(crate) struct Setup {
+        pub(crate) store: Store,
         _dir: tempfile::TempDir,
-        workspace: String,
-        billing: String,
-        web: String,
+        pub(crate) workspace: String,
+        pub(crate) billing: String,
+        pub(crate) web: String,
     }
 
     impl Setup {
-        async fn new() -> Self {
+        pub(crate) async fn new() -> Self {
             let (store, dir) = temp_store().await;
             let workspace = store.create_workspace("Acme", "").await.unwrap().id;
             let billing = project(&store, &workspace, "billing-api").await;
@@ -247,7 +256,7 @@ mod tests {
             }
         }
 
-        fn draft(&self, title: &str) -> LinkDraft {
+        pub(crate) fn draft(&self, title: &str) -> LinkDraft {
             LinkDraft {
                 from_id: self.billing.clone(),
                 to_id: self.web.clone(),
@@ -258,14 +267,14 @@ mod tests {
             }
         }
 
-        async fn links(&self) -> Vec<ProjectLink> {
+        pub(crate) async fn links(&self) -> Vec<ProjectLink> {
             self.store
                 .list_project_links(&self.workspace)
                 .await
                 .unwrap()
         }
 
-        async fn task(&self, project: &str, title: &str) -> String {
+        pub(crate) async fn task(&self, project: &str, title: &str) -> String {
             let task = NewTask {
                 project_id: project.into(),
                 title: title.into(),
@@ -275,7 +284,7 @@ mod tests {
         }
     }
 
-    async fn project(store: &Store, workspace: &str, name: &str) -> String {
+    pub(crate) async fn project(store: &Store, workspace: &str, name: &str) -> String {
         let project = NewProject {
             workspace_id: workspace.into(),
             name: name.into(),
@@ -285,6 +294,14 @@ mod tests {
         };
         store.create_project(&project).await.unwrap().id
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use lodestone_domain::{LinkDraft, LinkKind, TaskStatus};
+
+    use super::testing::{project, Setup};
+    use crate::StoreError;
 
     fn why(error: StoreError) -> String {
         match error {

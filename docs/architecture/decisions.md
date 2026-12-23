@@ -887,3 +887,17 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **The user says which tasks touch a link.** To guess it from words would show wrong tasks for a title such as "config". Only tasks of the two projects can be chosen.
 - **The same link is there once:** the same two projects, the same direction, kind and title. The Inbox still adds what was accepted, so that one double does not stop a whole drop.
 - **A contract note holds no secret.** One that can be told by its form is refused, as in the library.
+
+## D74. How links are found (phase 13-2)
+- **Only files are read, and only when the user asks.** No program starts, not even git, no link on the disk is followed, and nothing goes over the network. The crate is
+  `lodestone-links`.
+- **What counts:** a package that one project gives and another one uses (npm, Cargo, Python, Go, Maven, Gradle); paths, the address or the file of an OpenAPI spec; an event that one
+  sends and another one listens for, in code or in an AsyncAPI spec; and a path from one project into the folder of another one.
+- **Doubt means no suggestion.** A package that two projects give, an address that two APIs have, one path alone, and an API whose spec both projects have are left out. A wrong
+  suggestion costs trust, and a missing link can be added by hand.
+- **The same environment variable in two projects says nothing.** Every project has a `DATABASE_URL`. Shared configuration is found only by the path to a file.
+- **A decision stays.** What was dismissed does not come back, and neither does a kept link that was deleted later. All events between two projects are one suggestion, so that a new
+  event is no new question. An open suggestion goes when nothing speaks for it any more.
+- **Tests, and folders that programs fill, are not read.** A test sends what other projects send in real life.
+- **YAML is read by a small reader of our own,** because only the keys of four levels are needed and a real YAML document can grow without end. It does not read keys within `{ }`.
+- Names from files can be a stranger's: they become one plain line of limited length.

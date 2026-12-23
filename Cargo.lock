@@ -1938,6 +1938,7 @@ dependencies = [
  "lodestone-git",
  "lodestone-inbox",
  "lodestone-library",
+ "lodestone-links",
  "lodestone-orchestrator",
  "lodestone-planner",
  "lodestone-runner",
@@ -2070,6 +2071,20 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "lodestone-links"
+version = "0.1.0"
+dependencies = [
+ "lodestone-context",
+ "lodestone-domain",
+ "lodestone-files",
+ "quick-xml",
+ "regex",
+ "serde_json",
+ "tempfile",
+ "toml",
 ]
 
 [[package]]

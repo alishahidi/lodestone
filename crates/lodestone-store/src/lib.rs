@@ -12,6 +12,7 @@ mod decisions;
 mod documents;
 mod error;
 mod events;
+mod found_links;
 mod inbox;
 mod inbox_apply;
 mod library;

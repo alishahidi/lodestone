@@ -6,13 +6,14 @@ use lodestone_context::secrets::mask;
 use lodestone_domain::inbox::{
     check_alignment, check_proposals, Checked, KnownHere, NOTHING_FOUND,
 };
+use lodestone_domain::text::visible;
 use lodestone_domain::{InboxDrop, InboxKind, InboxState, ProposalDraft, RunExitStatus};
 use lodestone_planner::answer::Rejected;
 use lodestone_planner::run::{Planner, PlanningError, PlanningEvent};
 use lodestone_runner::AgentRunner;
 use lodestone_store::{Store, StoreError};
 
-use crate::hidden::{visible, visible_draft};
+use crate::hidden::visible_draft;
 use crate::known::{
     as_material, attachments, library_text, material_text, names_of, projects_text, that_fit,
 };

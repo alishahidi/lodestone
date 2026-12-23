@@ -264,6 +264,14 @@ export const commands = {
 	linkUpdate: (id: string, draft: LinkDraft, options?: InvokeOptions) => __TAURI_INVOKE<ProjectLink>("link_update", { id, draft }, options),
 	/** Deletes a link. The projects and their tasks stay as they are. */
 	linkDelete: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("link_delete", { id }, options),
+	/** The links that were found and that wait for the user. */
+	linkFound: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<FoundLink[]>("link_found", { workspaceId }, options),
+	/** Looks through the files of every project of a workspace for links. It only reads, and starts no program. */
+	linkDetect: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<Detected>("link_detect", { workspaceId }, options),
+	/** Makes a link of one that was found. */
+	linkKeep: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectLink>("link_keep", { id }, options),
+	/** Dismisses a link that was found. It is not suggested again. */
+	linkDismiss: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("link_dismiss", { id }, options),
 	/** Reads the app settings. */
 	settingsGetApp: (options?: InvokeOptions) => __TAURI_INVOKE<AppSettings>("settings_get_app", undefined, options),
 	/** Saves the UI theme. */
@@ -614,6 +622,14 @@ export type DebugRunResult = {
 	log_path: string,
 };
 
+/**  What a look through the projects found. */
+export type Detected = {
+	/**  Every link that waits for the user, also from before. */
+	found: FoundLink[],
+	/**  What was left out, in words for the user. */
+	notes: string[],
+};
+
 /**  Kind of a project document under `.lodestone/docs/`. */
 export type DocumentKind = 
 /**  Stack, conventions, forbidden actions, testing policy. */
@@ -698,6 +714,24 @@ export type FindingKind =
 "private_host" | 
 /**  The user's own folder, which has their name in it. */
 "home_folder";
+
+/**  A link that was found and that the user has not decided about. */
+export type FoundLink = {
+	/**  ULID. */
+	id: string,
+	/**  The project that gives something. */
+	from_id: string,
+	/**  The project that uses it. */
+	to_id: string,
+	/**  How. */
+	kind: LinkKind,
+	/**  What it is about. */
+	title: string,
+	/**  What speaks for it, as a sentence for the user. */
+	why: string,
+	/**  When it was found first. */
+	created_at: number,
+};
 
 /**  What an item of a source is for the library. */
 export type FoundState = 

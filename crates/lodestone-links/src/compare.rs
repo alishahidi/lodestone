@@ -1,0 +1,276 @@
+//! Puts together what several projects say.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::Path;
+
+use lodestone_domain::{FoundDraft, LinkKind};
+
+use crate::manifest::{is_manifest, Package};
+use crate::seen::Seen;
+use crate::source::{fits, parts};
+use crate::spec::Api;
+use crate::walk::{ending, CONFIG, SOURCE};
+
+/// So many paths of an API must be called. One alone, such as `/users`, can be of any API.
+const MIN_PATHS: usize = 2;
+
+/// Most names that a reason lists.
+const MAX_LISTED: usize = 3;
+
+/// Every link between the projects, by project, kind and title.
+pub(crate) fn links(all: &[Seen]) -> Vec<FoundDraft> {
+    let mut links = vec![];
+    for user in all {
+        for giver in all.iter().filter(|g| g.id != user.id) {
+            let mut found = Found {
+                giver,
+                user,
+                links: vec![],
+            };
+            found.packages(all);
+            found.files(all);
+            found.calls();
+            found.addresses(all);
+            found.events();
+            links.append(&mut found.links);
+        }
+    }
+    links.sort_by(|a, b| {
+        let order = |l: &FoundDraft| {
+            (
+                l.from_id.clone(),
+                l.to_id.clone(),
+                l.kind.as_str(),
+                l.title.clone(),
+            )
+        };
+        order(a).cmp(&order(b))
+    });
+    links
+}
+
+/// The links from one project to another.
+struct Found<'a> {
+    giver: &'a Seen,
+    user: &'a Seen,
+    links: Vec<FoundDraft>,
+}
+
+impl Found<'_> {
+    fn add(&mut self, kind: LinkKind, key: &str, title: &str, why: &str) {
+        let draft = FoundDraft {
+            from_id: self.giver.id.clone(),
+            to_id: self.user.id.clone(),
+            kind,
+            key: key.to_owned(),
+            title: title.to_owned(),
+            why: why.to_owned(),
+        }
+        .plain();
+        // The first reason is enough.
+        let is_there = |l: &FoundDraft| l.kind == kind && l.key == draft.key;
+        if !draft.title.is_empty() && !self.links.iter().any(is_there) {
+            self.links.push(draft);
+        }
+    }
+
+    fn packages(&mut self, all: &[Seen]) {
+        for (used, file) in &self.user.uses {
+            // A name that several projects give can be of any of them, and one's own comes first.
+            let mut givers = all.iter().filter(|p| gives(p, used).is_some());
+            let (Some(first), None) = (givers.next(), givers.next()) else {
+                continue;
+            };
+            let Some(package) = gives(self.giver, used) else {
+                continue;
+            };
+            if first.id == self.giver.id {
+                let title = package.title();
+                let why = format!("{} uses {title} in {file}.", self.user.name);
+                self.add(LinkKind::Library, &title.to_lowercase(), &title, &why);
+            }
+        }
+    }
+
+    /// Paths from one project into the folder of the other one.
+    fn files(&mut self, all: &[Seen]) {
+        let (giver, user) = (self.giver, self.user);
+        for out in &user.outside {
+            // One project can stand inside another one: the innermost has the file.
+            let owners = all.iter().filter(|p| out.target.starts_with(&p.root));
+            let owner = owners.max_by_key(|p| p.root.as_os_str().len());
+            if owner.is_none_or(|o| o.id != giver.id) {
+                continue;
+            }
+            let Some((path, is_folder)) = on_disk(&giver.root, &out.target) else {
+                continue;
+            };
+            let tell = |verb: &str| {
+                let what = if path.is_empty() {
+                    giver.name.clone()
+                } else {
+                    format!("{path} of {}", giver.name)
+                };
+                format!("{} {verb} {what} in {}.", user.name, out.file)
+            };
+            if let Some(api) = giver.apis.iter().find(|api| api.file == path) {
+                self.api(api, &tell("reads"));
+            } else if is_folder || is_manifest(&path) {
+                if is_manifest(&out.file) || is_code(&out.file) {
+                    self.code(&tell("uses"));
+                }
+            } else if is_code(&path) {
+                self.code(&tell("imports"));
+            } else if is_config(&path) {
+                self.add(LinkKind::SharedConfig, &path, &path, &tell("reads"));
+            }
+        }
+    }
+
+    /// Code that is used by its place on the disk. A package that is known by its name says more.
+    fn code(&mut self, why: &str) {
+        if !self.links.iter().any(|l| l.kind == LinkKind::Library) {
+            let title = self.giver.name.clone();
+            self.add(LinkKind::Library, "", &title, why);
+        }
+    }
+
+    fn api(&mut self, api: &Api, why: &str) {
+        let title = match api.title.trim() {
+            "" => format!("API of {}", self.giver.name),
+            title => title.to_owned(),
+        };
+        self.add(LinkKind::Api, &title.to_lowercase(), &title, why);
+    }
+
+    fn calls(&mut self) {
+        let user = self.user;
+        let own = user.apis.iter().flat_map(|api| &api.paths);
+        let own: Vec<_> = own.map(|path| parts(path)).collect();
+        let calls = user.calls.iter().map(|(call, file)| (parts(call), file));
+        let calls: Vec<_> = calls
+            .filter(|(call, _)| !own.iter().any(|path| fits(path, call).is_some()))
+            .collect();
+        for api in &self.giver.apis {
+            let paths: Vec<_> = api.paths.iter().map(|p| (parts(p), p.as_str())).collect();
+            let mut called: BTreeMap<&str, &str> = BTreeMap::new();
+            for (call, file) in &calls {
+                let fitting = paths
+                    .iter()
+                    .filter_map(|(p, path)| Some((fits(p, call)?, *path)));
+                if let Some((_, path)) = fitting.max() {
+                    called.entry(path).or_insert(file.as_str());
+                }
+            }
+            if called.len() < MIN_PATHS {
+                continue;
+            }
+            let paths = listed(&called.keys().copied().collect::<Vec<_>>());
+            let file = called.values().next().copied().unwrap_or_default();
+            let why = format!("{} calls {paths} in {file}.", user.name);
+            self.api(api, &why);
+        }
+    }
+
+    fn addresses(&mut self, all: &[Seen]) {
+        for api in &self.giver.apis {
+            for host in &api.hosts {
+                let has_it = |p: &&Seen| p.apis.iter().any(|a| a.hosts.contains(host));
+                if all.iter().filter(has_it).count() > 1 {
+                    continue;
+                }
+                if let Some(file) = self.user.hosts.get(host) {
+                    let why = format!("{} uses the address {host} in {file}.", self.user.name);
+                    self.api(api, &why);
+                }
+            }
+        }
+    }
+
+    fn events(&mut self) {
+        let (giver, user) = (self.giver, self.user);
+        let sent = giver.sends.iter();
+        let both: Vec<_> = sent
+            .filter_map(|(name, from)| Some((name.as_str(), from, user.listens.get(name)?)))
+            .collect();
+        let Some((_, from, to)) = both.first() else {
+            return;
+        };
+        let names: Vec<&str> = both.iter().map(|(name, _, _)| *name).collect();
+        let more = names.len().saturating_sub(MAX_LISTED);
+        let mut title = names[..names.len() - more].join(", ");
+        if more > 0 {
+            title = format!("{title} and {more} more");
+        }
+        let why = format!(
+            "{} sends {} in {from}, and {} listens in {to}.",
+            giver.name,
+            listed(&names),
+            user.name
+        );
+        // One link for all events between the two, so that a new one is no new question.
+        self.add(LinkKind::Events, "", &title, &why);
+    }
+}
+
+fn gives<'a>(project: &'a Seen, used: &Package) -> Option<&'a Package> {
+    let mut given = project.gives.iter().map(|(package, _)| package);
+    given.find(|package| package.is(used))
+}
+
+fn is_code(path: &str) -> bool {
+    SOURCE.contains(&ending(path))
+}
+
+fn is_config(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    CONFIG.contains(&ending(path)) || name.starts_with(".env")
+}
+
+/// The names as a sentence has them.
+fn listed(names: &[&str]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => (*one).to_owned(),
+        [first @ .., last] if names.len() <= MAX_LISTED => {
+            format!("{} and {last}", first.join(", "))
+        }
+        _ => format!(
+            "{} and {} more",
+            names[..MAX_LISTED].join(", "),
+            names.len() - MAX_LISTED
+        ),
+    }
+}
+
+/// What an import leaves out at the end of a path.
+const LEFT_OUT: [&str; 9] = [
+    ".ts",
+    ".tsx",
+    ".d.ts",
+    ".js",
+    ".jsx",
+    ".mjs",
+    ".vue",
+    "/index.ts",
+    "/index.js",
+];
+
+/// The path of a file or folder that is there, below `root`, and whether it is a folder. A path that names a file
+/// without its ending is taken for the file.
+fn on_disk(root: &Path, target: &Path) -> Option<(String, bool)> {
+    let path = target.strip_prefix(root).ok()?.to_str()?.replace('\\', "/");
+    let kind = |path: &str| fs::symlink_metadata(root.join(path)).ok();
+    let is_file = |path: &str| kind(path).is_some_and(|m| m.is_file());
+    if is_file(&path) {
+        return Some((path, false));
+    }
+    let mut tried: BTreeSet<String> = LEFT_OUT.iter().map(|end| format!("{path}{end}")).collect();
+    // TypeScript names the file that will be made of the one that is there.
+    tried.extend(path.strip_suffix(".js").map(|stem| format!("{stem}.ts")));
+    if let Some(found) = tried.into_iter().find(|path| is_file(path)) {
+        return Some((found, false));
+    }
+    kind(&path).filter(|m| m.is_dir()).map(|_| (path, true))
+}

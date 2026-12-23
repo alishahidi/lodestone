@@ -2,8 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::entities::Id;
+use crate::entities::{Id, Timestamp};
 use crate::inbox::{LinkKind, MAX_TITLE};
+use crate::text::one_line;
 
 /// Longest contract note, in characters. It is for people and for the context of a task, so it stays short.
 pub const MAX_NOTE: usize = 4_000;
@@ -54,6 +55,67 @@ impl LinkDraft {
         }
         Ok(self)
     }
+}
+
+/// Longest reason of a link that was found, in characters.
+const MAX_WHY: usize = 300;
+
+/// A link that the files of the projects speak for. Nobody said yet that it is true.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoundDraft {
+    /// The project that gives something.
+    pub from_id: Id,
+    /// The project that uses it.
+    pub to_id: Id,
+    /// How.
+    pub kind: LinkKind,
+    /// What stays the same when it is found again, although the title can change. Empty when there is only one of
+    /// its kind between the two.
+    pub key: String,
+    /// What it is about.
+    pub title: String,
+    /// What speaks for it, as a sentence for the user.
+    pub why: String,
+}
+
+impl FoundDraft {
+    /// The draft with texts that can be shown: names in files can be a stranger's.
+    pub fn plain(self) -> Self {
+        Self {
+            key: one_line(&self.key, MAX_TITLE),
+            title: one_line(&self.title, MAX_TITLE),
+            why: one_line(&self.why, MAX_WHY),
+            ..self
+        }
+    }
+
+    /// Whether the user has this link already, perhaps in other words.
+    pub fn is_covered_by(&self, kind: LinkKind, from_id: &str, to_id: &str, title: &str) -> bool {
+        self.kind == kind
+            && self.from_id == from_id
+            && self.to_id == to_id
+            && title.to_lowercase().contains(&self.key.to_lowercase())
+    }
+}
+
+/// A link that was found and that the user has not decided about.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct FoundLink {
+    /// ULID.
+    pub id: Id,
+    /// The project that gives something.
+    pub from_id: Id,
+    /// The project that uses it.
+    pub to_id: Id,
+    /// How.
+    pub kind: LinkKind,
+    /// What it is about.
+    pub title: String,
+    /// What speaks for it, as a sentence for the user.
+    pub why: String,
+    /// When it was found first.
+    pub created_at: Timestamp,
 }
 
 #[cfg(test)]

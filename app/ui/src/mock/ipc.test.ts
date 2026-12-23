@@ -246,4 +246,18 @@ describe("mock IPC", () => {
     await commands.projectDelete(named("web-app"));
     expect(await commands.linkList("ws0001")).toHaveLength(before.length - 2);
   });
+
+  it("suggests links that were found, until they are decided", async () => {
+    const links = await commands.linkList("ws0001");
+    const [first] = await commands.linkFound("ws0001");
+    const { found } = await commands.linkDetect("ws0001");
+    expect(found).toHaveLength(2);
+    expect(found[0]).toEqual(first);
+    const kept = await commands.linkKeep(found[0]?.id ?? "");
+    expect(kept).toMatchObject({ title: "Invoices REST", kind: "api", note: "", tasks: [] });
+    await commands.linkDismiss(found[1]?.id ?? "");
+    expect((await commands.linkDetect("ws0001")).found).toEqual([]);
+    expect(await commands.linkList("ws0001")).toHaveLength(links.length + 1);
+    await expect(commands.linkKeep(found[0]?.id ?? "")).rejects.toMatchObject({ code: "not_found" });
+  });
 });

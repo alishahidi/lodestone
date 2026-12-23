@@ -414,6 +414,48 @@ async fn links_are_kept_without_secrets() {
 }
 
 #[tokio::test]
+async fn links_are_found_in_the_files_and_stay_decided() {
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let write = |name: &str, text: &str| {
+        let folder = t.folder(name);
+        std::fs::write(folder.join("package.json"), text).unwrap();
+        folder
+    };
+    let lib = write("shared-lib", r#"{"name": "@acme/money"}"#);
+    let uses = r#"{"dependencies": {"@acme/money": "1"}}"#;
+    let (web, mobile) = (write("web-app", uses), write("mobile", uses));
+    let lib = t.add(&ws, "shared-lib", &lib).await.unwrap();
+    t.add(&ws, "web-app", &web).await.unwrap();
+    let mobile_id = t.add(&ws, "mobile", &mobile).await.unwrap().id;
+
+    // Nothing is looked for before the user asks.
+    assert_eq!(links::link_found(t.state(), ws.clone()).await.unwrap(), []);
+    let seen = links::link_detect(t.state(), ws.clone()).await.unwrap();
+    assert_eq!((seen.found.len(), seen.notes.len()), (2, 0));
+    assert!(seen.found.iter().all(|f| f.from_id == lib.id));
+    assert_eq!(links::link_list(t.state(), ws.clone()).await.unwrap(), []);
+
+    let of_mobile = |f: &&lodestone_domain::FoundLink| f.to_id == mobile_id;
+    let dismissed = seen.found.iter().find(of_mobile).unwrap().id.clone();
+    let kept = seen.found.iter().find(|f| f.id != dismissed).unwrap();
+    assert_eq!(kept.why, "web-app uses @acme/money in package.json.");
+    links::link_dismiss(t.state(), dismissed.clone())
+        .await
+        .unwrap();
+    let link = links::link_keep(t.state(), kept.id.clone()).await.unwrap();
+    assert_eq!(link.title, "@acme/money");
+
+    std::fs::remove_dir_all(&mobile).unwrap();
+    let again = links::link_detect(t.state(), ws.clone()).await.unwrap();
+    assert_eq!(again.found, []);
+    assert_eq!(again.notes, ["The folder of mobile could not be read."]);
+    assert_eq!(links::link_list(t.state(), ws).await.unwrap(), [link]);
+    let twice = links::link_dismiss(t.state(), dismissed).await.unwrap_err();
+    assert_eq!(twice.message, "That suggestion no longer exists.");
+}
+
+#[tokio::test]
 async fn the_theme_is_saved() {
     let t = TestApp::new().await;
     let theme = |s: settings::AppSettings| s.theme;

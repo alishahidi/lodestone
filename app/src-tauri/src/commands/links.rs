@@ -1,7 +1,9 @@
 //! `link_*` commands: how the projects of a workspace depend on each other.
 
-use lodestone_domain::{LinkDraft, ProjectLink};
+use lodestone_domain::{FoundLink, LinkDraft, ProjectLink};
 use lodestone_library::holds_secret;
+use lodestone_links::{find, Place};
+use serde::Serialize;
 use tauri::State;
 
 use crate::error::{AppError, AppResult};
@@ -51,4 +53,62 @@ pub async fn link_update(
 #[tauri::command]
 pub async fn link_delete(state: State<'_, AppState>, id: String) -> AppResult<()> {
     Ok(state.store.delete_link(&id).await?)
+}
+
+/// What a look through the projects found.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+pub struct Detected {
+    /// Every link that waits for the user, also from before.
+    pub found: Vec<FoundLink>,
+    /// What was left out, in words for the user.
+    pub notes: Vec<String>,
+}
+
+/// The links that were found and that wait for the user.
+#[tauri::command]
+pub async fn link_found(
+    state: State<'_, AppState>,
+    workspace_id: String,
+) -> AppResult<Vec<FoundLink>> {
+    state.store.get_workspace(&workspace_id).await?;
+    Ok(state.store.list_found_links(&workspace_id).await?)
+}
+
+/// Looks through the files of every project of a workspace for links. It only reads, and starts no program.
+#[tauri::command]
+pub async fn link_detect(state: State<'_, AppState>, workspace_id: String) -> AppResult<Detected> {
+    state.store.get_workspace(&workspace_id).await?;
+    let projects = state.store.list_projects(&workspace_id).await?;
+    let places: Vec<Place> = projects
+        .into_iter()
+        .map(|p| Place {
+            id: p.id,
+            name: p.name,
+            root: p.root_path.into(),
+        })
+        .collect();
+    let seen = tauri::async_runtime::spawn_blocking(move || find(&places));
+    let seen = seen.await.map_err(|e| {
+        AppError::new("internal", "The projects could not be read.").with_details(e.to_string())
+    })?;
+    let store = &state.store;
+    store
+        .save_found_links(&workspace_id, &seen.links, &seen.unread)
+        .await?;
+    Ok(Detected {
+        found: store.list_found_links(&workspace_id).await?,
+        notes: seen.notes,
+    })
+}
+
+/// Makes a link of one that was found.
+#[tauri::command]
+pub async fn link_keep(state: State<'_, AppState>, id: String) -> AppResult<ProjectLink> {
+    Ok(state.store.keep_found_link(&id).await?)
+}
+
+/// Dismisses a link that was found. It is not suggested again.
+#[tauri::command]
+pub async fn link_dismiss(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    Ok(state.store.dismiss_found_link(&id).await?)
 }

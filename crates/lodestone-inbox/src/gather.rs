@@ -6,11 +6,10 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use lodestone_context::secrets::{find, is_secret, mask};
+use lodestone_domain::text::visible;
 use lodestone_domain::{LibraryKind, Material, MaterialContent, SourceKind};
 use lodestone_library::look_at;
 use lodestone_store::NewDrop;
-
-use crate::hidden::visible;
 
 /// Most text of one drop, in bytes: about 100,000 tokens, which one session still reads with care.
 const MAX_TEXT: usize = 400_000;

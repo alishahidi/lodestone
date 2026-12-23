@@ -20,6 +20,7 @@ lodestone-files.workspace = true
 lodestone-git.workspace = true
 lodestone-inbox.workspace = true
 lodestone-library = { workspace = true, features = ["specta"] }
+lodestone-links.workspace = true
 lodestone-orchestrator = { workspace = true, features = ["specta"] }
 lodestone-planner.workspace = true
 lodestone-runner = { workspace = true, features = ["specta"] }

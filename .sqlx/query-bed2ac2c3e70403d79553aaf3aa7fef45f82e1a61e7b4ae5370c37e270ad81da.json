@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE found_links SET state = ? WHERE id = ? AND state = 'open'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "bed2ac2c3e70403d79553aaf3aa7fef45f82e1a61e7b4ae5370c37e270ad81da"
+}
