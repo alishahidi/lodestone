@@ -2,9 +2,12 @@
 
 use std::collections::BTreeSet;
 
-use lodestone_domain::inbox::{review, DropReview, Placed, ProposalLook};
+use lodestone_domain::inbox::{
+    acceptable, library_after, review, DropReview, Placed, Proposal, ProposalLook,
+};
 use lodestone_domain::{
-    Addition, DecisionAuthor, InboxDrop, LinkKind, ProjectLink, ProposalState, TaskDraft,
+    Addition, DecisionAuthor, InboxDrop, LibraryItem, LinkKind, ProjectLink, ProposalState,
+    TaskDraft,
 };
 use sqlx::SqliteConnection;
 
@@ -20,6 +23,34 @@ impl Store {
         let mut tx = self.pool.begin().await?;
         let workspace_id = workspace_of(&mut tx, drop_id).await?;
         review_in(&mut tx, drop_id, &workspace_id).await
+    }
+
+    /// The items of the library as they would be when the accepted proposals of a drop are in it.
+    pub async fn library_after_drop(&self, drop_id: &str) -> StoreResult<Vec<LibraryItem>> {
+        let mut tx = self.pool.begin().await?;
+        let workspace_id = workspace_of(&mut tx, drop_id).await?;
+        let (proposals, items, projects) = beside(&mut tx, drop_id, &workspace_id).await?;
+        Ok(library_after(proposals, items, &projects))
+    }
+
+    /// Accepts the proposals of a drop that the user has not decided about. Those that do not fit the library
+    /// stay open, and those that start a program: they need a look of their own.
+    pub async fn accept_open_proposals(&self, drop_id: &str) -> StoreResult<()> {
+        let mut tx = self.begin_write().await?;
+        let workspace_id = workspace_of(&mut tx, drop_id).await?;
+        let (proposals, items, projects) = beside(&mut tx, drop_id, &workspace_id).await?;
+        let now = now_ms();
+        for id in acceptable(proposals, items, &projects) {
+            sqlx::query!(
+                "UPDATE inbox_proposals SET state = 'accepted', updated_at = ? WHERE id = ?",
+                now,
+                id
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
     }
 
     /// Takes over every accepted proposal of a drop as one change. `stamp` is that of the review the user saw:
@@ -69,25 +100,60 @@ impl Store {
 
     /// The work that a project was asked for and that is not planned yet, oldest first.
     pub async fn list_task_drafts(&self, project_id: &str) -> StoreResult<Vec<TaskDraft>> {
-        let rows = sqlx::query!(
-            "SELECT id, project_id, title, description, done_when, created_at FROM task_drafts
-             WHERE project_id = ? ORDER BY created_at, id",
-            project_id
-        )
-        .fetch_all(&self.pool)
-        .await?;
-        let drafts = rows.into_iter().map(|r| {
-            Ok(TaskDraft {
-                done_when: from_json("task_drafts.done_when", &r.done_when)?,
-                id: r.id,
-                project_id: r.project_id,
-                title: r.title,
-                description: r.description,
-                created_at: r.created_at,
-            })
-        });
-        drafts.collect()
+        let mut connection = self.pool.acquire().await?;
+        read_task_drafts(&mut connection, project_id).await
     }
+
+    /// Deletes the draft of a task.
+    pub async fn delete_task_draft(&self, id: &str) -> StoreResult<()> {
+        let done = sqlx::query!("DELETE FROM task_drafts WHERE id = ?", id)
+            .execute(&self.pool)
+            .await?;
+        if done.rows_affected() == 0 {
+            return Err(StoreError::not_found("task", id));
+        }
+        Ok(())
+    }
+}
+
+/// See [`Store::list_task_drafts`].
+async fn read_task_drafts(
+    connection: &mut SqliteConnection,
+    project_id: &str,
+) -> StoreResult<Vec<TaskDraft>> {
+    let rows = sqlx::query!(
+        "SELECT id, project_id, title, description, done_when, created_at FROM task_drafts
+             WHERE project_id = ? ORDER BY created_at, id",
+        project_id
+    )
+    .fetch_all(connection)
+    .await?;
+    let drafts = rows.into_iter().map(|r| {
+        Ok(TaskDraft {
+            done_when: from_json("task_drafts.done_when", &r.done_when)?,
+            id: r.id,
+            project_id: r.project_id,
+            title: r.title,
+            description: r.description,
+            created_at: r.created_at,
+        })
+    });
+    drafts.collect()
+}
+
+/// Deletes the drafts of a project that `request` asked for: its plan is approved, so they are tasks now.
+pub(crate) async fn forget_planned_drafts(
+    tx: &mut SqliteConnection,
+    project_id: &str,
+    request: &str,
+) -> StoreResult<()> {
+    let drafts = read_task_drafts(&mut *tx, project_id).await?;
+    for draft in drafts.iter().filter(|d| d.is_in(request)) {
+        sqlx::query!("DELETE FROM task_drafts WHERE id = ?", draft.id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    Ok(())
 }
 
 async fn workspace_of(connection: &mut SqliteConnection, drop_id: &str) -> StoreResult<String> {
@@ -102,6 +168,16 @@ async fn review_in(
     drop_id: &str,
     workspace_id: &str,
 ) -> StoreResult<DropReview> {
+    let (proposals, items, projects) = beside(connection, drop_id, workspace_id).await?;
+    Ok(review(proposals, items, &projects))
+}
+
+/// The proposals of a drop, the items of its library, and the projects of its workspace.
+async fn beside(
+    connection: &mut SqliteConnection,
+    drop_id: &str,
+    workspace_id: &str,
+) -> StoreResult<(Vec<Proposal>, Vec<LibraryItem>, BTreeSet<String>)> {
     let proposals = read_proposals(connection, drop_id).await?;
     let items = read_library(connection, workspace_id).await?;
     let projects = sqlx::query_scalar!(
@@ -110,8 +186,7 @@ async fn review_in(
     )
     .fetch_all(connection)
     .await?;
-    let projects: BTreeSet<String> = projects.into_iter().collect();
-    Ok(review(proposals, items, &projects))
+    Ok((proposals, items, projects.into_iter().collect()))
 }
 
 async fn apply_one(
@@ -468,6 +543,69 @@ mod tests {
             s.store.review_drop("gone").await,
             Err(StoreError::NotFound { .. })
         ));
+    }
+
+    #[tokio::test]
+    async fn the_library_can_be_seen_as_it_would_be() {
+        let s = Setup::new().await;
+        let id = s
+            .dropped(&[
+                draft(
+                    "Money",
+                    rule("Minor units.", &s.billing),
+                    s.edit("Use BigDecimal.", ""),
+                ),
+                draft("Colours", rule("Red.", &s.mobile), vec![]),
+                draft("Lost", rule("x", "gone"), vec![]),
+            ])
+            .await;
+        s.store.accept_open_proposals(&id).await.unwrap();
+        let after = s.store.list_proposals(&id).await.unwrap();
+        // One that does not fit would only stop the others.
+        assert_eq!(after[2].state, ProposalState::Open);
+        s.store
+            .decide_proposal(&after[1].id, ProposalState::Rejected)
+            .await
+            .unwrap();
+        let would_be = s.store.library_after_drop(&id).await.unwrap();
+        let texts: Vec<_> = would_be.iter().filter_map(|i| i.body.text()).collect();
+        assert_eq!(texts, ["Use records.\n", "Minor units."]);
+        assert_eq!(s.names().await, [("Java style".into(), 1)]);
+    }
+
+    #[tokio::test]
+    async fn a_draft_goes_when_somebody_deletes_it_or_when_it_is_planned() {
+        let s = Setup::new().await;
+        let task = |title: &str| {
+            let adds = Addition::Task {
+                project_id: s.billing.clone(),
+                description: String::new(),
+                done_when: vec![],
+            };
+            draft(title, adds, vec![])
+        };
+        let id = s
+            .dropped(&[task("Remove /v1"), task("Sort invoices"), task("Remove")])
+            .await;
+        s.store.accept_open_proposals(&id).await.unwrap();
+        s.store.apply_drop(&id, &s.stamp(&id).await).await.unwrap();
+        let all = s.store.list_task_drafts(&s.billing).await.unwrap();
+        s.store.delete_task_draft(&all[1].id).await.unwrap();
+        let gone = s.store.delete_task_draft(&all[1].id).await;
+        assert!(matches!(gone, Err(StoreError::NotFound { .. })));
+
+        let mut tx = s.store.begin_write().await.unwrap();
+        let request = "Something else first\n\nRemove /v1 \nBefore February.";
+        forget_planned_drafts(&mut tx, &s.mobile, request)
+            .await
+            .unwrap();
+        forget_planned_drafts(&mut tx, &s.billing, request)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        let left = s.store.list_task_drafts(&s.billing).await.unwrap();
+        let left: Vec<_> = left.iter().map(|d| d.title.as_str()).collect();
+        assert_eq!(left, ["Remove"]);
     }
 
     #[tokio::test]

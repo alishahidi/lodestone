@@ -1,0 +1,155 @@
+import { useEffect, type ReactNode } from "react";
+import { Link, useNavigate, useParams } from "react-router";
+import type { InboxDrop, OpenDrop } from "@/bindings";
+import { Button, LinkButton } from "@/components/Button";
+import { ErrorState, LoadingState, OldData, Skeleton } from "@/components/Feedback";
+import { PageHeader } from "@/components/PageHeader";
+import { StatusLabel } from "@/components/Status";
+import { SureButton } from "@/components/SureButton";
+import { errorMessage, isAppError } from "@/lib/errors";
+import { useHealth } from "@/queries/hooks";
+import { useDeleteDrop, useInboxDrop, useReadDrop, useReading, useStopReading } from "@/queries/inbox";
+import { Elapsed, progressText } from "@/screens/project/plan/Progress";
+import { listenForReading, useInboxStore } from "@/stores/inbox";
+import { ReviewDrop } from "./ReviewDrop";
+
+/** What the user should know about a drop, such as a file that was left out. */
+export function Notes({ notes }: { notes: string[] }) {
+  if (notes.length === 0) return null;
+  return (
+    <ul className="text-fg2" aria-label="Notes">
+      {notes.map((note, i) => (
+        <li key={i} className="py-1 wrap-anywhere">
+          {note}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** While Claude Code reads. Mounted only then, so "Stopping" is forgotten after it. */
+function Reading({ dropped }: { dropped: InboxDrop }) {
+  const run = useInboxStore((s) => s.runs[dropped.id]);
+  const stop = useStopReading(dropped.id);
+  const isStopping = stop.isPending || stop.isSuccess;
+  useEffect(() => {
+    // The window can have been loaded again since the reading began.
+    listenForReading().catch(() => undefined);
+  }, []);
+  return (
+    <>
+      <PageHeader title={`Reading ${dropped.name}`}>
+        <Button aria-disabled={isStopping} onClick={() => !isStopping && stop.mutate()}>
+          {isStopping ? "Stopping" : "Stop"}
+        </Button>
+      </PageHeader>
+      <div className="flex min-w-0 flex-col">
+        <div role="status">
+          <StatusLabel status="in_progress" className="whitespace-normal">
+            {progressText(run, "Claude Code reads it and compares it with your library")}
+          </StatusLabel>
+        </div>
+        <Elapsed run={run} />
+      </div>
+      <Notes notes={dropped.notes} />
+      <p className="text-fg2">You can go on with something else. The proposals wait for you in the Inbox.</p>
+      <div className="flex max-w-[640px] flex-col gap-4">
+        <Skeleton width="64%" />
+        <Skeleton width="88%" />
+        <Skeleton width="72%" />
+      </div>
+    </>
+  );
+}
+
+/** Something that nobody has read, or that could not be read. */
+function Unread({ dropped, children }: { dropped: InboxDrop; children: ReactNode }) {
+  const read = useReadDrop();
+  const error = useReading(dropped.id)?.error;
+  const claudeMissing = useHealth().data?.claude.found === false;
+  const isCancelled = isAppError(error) && error.code === "cancelled";
+  const problem = error && !isCancelled ? errorMessage(error) : dropped.problem;
+  return (
+    <>
+      <PageHeader title={dropped.name} />
+      {problem ? (
+        <div className="band" role="alert">
+          <StatusLabel status="failed">Could not read it</StatusLabel>
+          <span className="min-w-0 flex-1 wrap-anywhere">{problem}</span>
+        </div>
+      ) : (
+        <p className="text-fg2">{isCancelled ? "You stopped it. Nothing was kept of the reading." : "Claude Code has not read this yet."}</p>
+      )}
+      <Notes notes={dropped.notes} />
+      <div className="flex flex-wrap gap-2">
+        <Button variant="primary" disabled={claudeMissing} onClick={() => read.mutate(dropped.id)}>
+          {problem ? "Read again" : "Read and propose"}
+        </Button>
+        {children}
+      </div>
+    </>
+  );
+}
+
+function Content({ open, home }: { open: OpenDrop; home: string }) {
+  const { dropped, reading } = open.entry;
+  const navigate = useNavigate();
+  const remove = useDeleteDrop();
+  const isReading = useReading(dropped.id)?.status === "pending" || reading;
+  const view = isReading ? "reading" : dropped.state === "unread" ? "unread" : "review";
+  useEffect(() => {
+    // What had the keyboard is gone with the last view.
+    if (document.activeElement === document.body) document.getElementById("main")?.focus();
+  }, [view]);
+  const deleteIt = (
+    <SureButton
+      sure="Delete it now"
+      busy={remove.isPending}
+      onConfirm={() => remove.mutate(dropped, { onSuccess: () => navigate(home, { replace: true }) })}
+    >
+      Delete
+    </SureButton>
+  );
+  if (view === "reading") return <Reading dropped={dropped} />;
+  if (view === "unread") return <Unread dropped={dropped}>{deleteIt}</Unread>;
+  if (open.review.proposals.length > 0) return <ReviewDrop open={open} home={home} deleteIt={deleteIt} />;
+  return (
+    <>
+      <PageHeader title={dropped.name} />
+      <Notes notes={dropped.notes} />
+      <div className="flex flex-wrap gap-2">
+        <LinkButton to={home}>Drop something else</LinkButton>
+        {deleteIt}
+      </div>
+    </>
+  );
+}
+
+/** One drop: while it is read, when that failed, and its proposals. */
+export function DropScreen() {
+  const { ws = "", drop = "" } = useParams();
+  const found = useInboxDrop(drop);
+  const setOpen = useInboxStore((s) => s.setOpen);
+  useEffect(() => {
+    setOpen(drop);
+    return () => setOpen(null);
+  }, [drop, setOpen]);
+  const home = `/w/${ws}/inbox`;
+  if (found.data) {
+    return (
+      <>
+        <OldData title="Could not load it again" query={found} />
+        <Content key={drop} open={found.data} home={home} />
+      </>
+    );
+  }
+  if (!found.isError) return <LoadingState label="Loading the proposals" rows={8} />;
+  return (
+    <>
+      <ErrorState title="Could not load it" error={found.error} onRetry={() => void found.refetch()} />
+      <Link className="lk self-start" to={home}>
+        Back to the Inbox
+      </Link>
+    </>
+  );
+}

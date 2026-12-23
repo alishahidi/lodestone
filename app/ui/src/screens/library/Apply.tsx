@@ -37,7 +37,7 @@ function useSayUndo() {
 }
 
 /** What came of applying it, with the way back. It stays until something else is applied. */
-function Result({ results, projects, onUndone }: {
+export function Result({ results, projects, onUndone }: {
   results: ApplyResult[];
   projects: ProjectLibraryState[];
   onUndone: () => void;
@@ -74,7 +74,7 @@ function Result({ results, projects, onUndone }: {
 }
 
 /** Files that no task sees, because a task works in a copy of the last commit. */
-function ToCommit({ project: { uncommitted, ignored, name } }: { project: ProjectLibraryState }) {
+export function ToCommit({ project: { uncommitted, ignored, name } }: { project: ProjectLibraryState }) {
   const toCommit = uncommitted.filter((f) => !ignored.includes(f));
   return (
     <>
@@ -93,7 +93,8 @@ function ToCommit({ project: { uncommitted, ignored, name } }: { project: Projec
   );
 }
 
-function FileRow({ file, replaced, open, onOpen }: { file: LibraryFileState; replaced: boolean; open: boolean; onOpen: () => void }) {
+/** A file in a list, with what applying does to it. */
+export function FileRow({ file, replaced, open, onOpen }: { file: LibraryFileState; replaced: boolean; open: boolean; onOpen: () => void }) {
   return (
     <li>
       <button type="button" className={cn("rowbtn block p-2", open && "on")} aria-current={open || undefined} title={file.path} onClick={onOpen}>

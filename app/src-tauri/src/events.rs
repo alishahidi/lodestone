@@ -45,6 +45,18 @@ pub struct PlanProgressEvent {
     pub activity: Activity,
 }
 
+/// What Claude Code does while it reads something from the Inbox. Sent when a run starts and when that changes.
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type, Event)]
+#[tauri_specta(event_name = "inbox:progress")]
+pub struct InboxProgressEvent {
+    /// The drop that is read.
+    pub drop_id: String,
+    /// 1, or 2 when Claude Code is asked again after a wrong answer.
+    pub attempt: u32,
+    /// What it is doing now.
+    pub activity: Activity,
+}
+
 /// How the work on a task goes. Sent when a part of it begins and when what is done changes.
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type, Event)]
 #[tauri_specta(event_name = "task:progress")]

@@ -1,10 +1,10 @@
-import { useState, type MouseEvent } from "react";
 import { toast } from "sonner";
 import type { LibraryFileState, ProjectLibraryState } from "@/bindings";
 import { Button, LinkButton } from "@/components/Button";
 import { DataTable, type Column } from "@/components/DataTable";
 import { Section } from "@/components/Section";
 import { StatusLabel } from "@/components/Status";
+import { SureButton } from "@/components/SureButton";
 import { errorMessage } from "@/lib/errors";
 import { plural } from "@/lib/format";
 import { useApplyLibrary, usePullFile } from "@/queries/library";
@@ -15,8 +15,6 @@ import { handWords, isByHand, syncOf } from "./states";
 function ByHand({ project, file, onDone }: { project: ProjectLibraryState; file: LibraryFileState; onDone: () => void }) {
   const pull = usePullFile(project);
   const apply = useApplyLibrary();
-  /** Taking the library's text throws somebody's work out of the file, so it takes two clicks. */
-  const [sure, setSure] = useState(false);
   const busy = pull.isPending || apply.isPending;
   const failed = (e: unknown) => void toast.error(errorMessage(e));
   const take = (onlyHere: boolean) => {
@@ -32,10 +30,7 @@ function ByHand({ project, file, onDone }: { project: ProjectLibraryState; file:
       },
     );
   };
-  const revert = (e: MouseEvent) => {
-    // The second half of a double click is no answer.
-    if (busy || e.detail > 1) return;
-    if (!sure) return setSure(true);
+  const revert = () => {
     apply.mutate([{ project, only: [file.path], replace: [file.path] }], {
       onSuccess: ([result]) => {
         if (result?.error) return failed(result.error);
@@ -56,9 +51,10 @@ function ByHand({ project, file, onDone }: { project: ProjectLibraryState; file:
           <Button variant="quiet" disabled={cannot} aria-disabled={busy} onClick={() => take(true)}>
             Keep only here
           </Button>
-          <Button variant="quietDanger" aria-disabled={busy} onClick={revert} onBlur={() => setSure(false)}>
-            {sure ? "Replace it now" : "Revert to library"}
-          </Button>
+          {/* Taking the library's text throws somebody's work out of the file. */}
+          <SureButton sure="Replace it now" busy={busy} onConfirm={revert}>
+            Revert to library
+          </SureButton>
         </span>
       }
     >

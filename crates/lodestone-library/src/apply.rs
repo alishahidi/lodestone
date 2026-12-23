@@ -148,10 +148,25 @@ impl<'a> ProjectLibrary<'a> {
         Ok(self.look_now().await?.1)
     }
 
-    pub(crate) async fn look_now(&self) -> Result<(State, Look)> {
-        if !self.root().is_dir() {
-            return Err(LibraryError::NoFolder(self.project.root_path.clone()));
+    /// Compares the folder with a library that has these items instead of its own. Its stamp is that of
+    /// [`ProjectLibrary::look`] once the library really has them.
+    pub async fn look_with(&self, items: &[LibraryItem]) -> Result<Look> {
+        let _guard = ONE_AT_A_TIME.lock().await;
+        self.require_folder()?;
+        let State { order, known, .. } = self.state().await?;
+        let project = &self.project.id;
+        Ok(look(self.root(), items, &order, project, &known))
+    }
+
+    fn require_folder(&self) -> Result<()> {
+        match self.root().is_dir() {
+            true => Ok(()),
+            false => Err(LibraryError::NoFolder(self.project.root_path.clone())),
         }
+    }
+
+    pub(crate) async fn look_now(&self) -> Result<(State, Look)> {
+        self.require_folder()?;
         let mut state = self.state().await?;
         let look = look(
             self.root(),

@@ -38,7 +38,7 @@ export function Text({ label, hint, value, onChange, placeholder, rows, maxLengt
 }
 
 /** A text that stands for several values. It keeps what is typed, such as a comma at the end, as long as it means `value`. */
-function Parsed<T>({ value, write, parse, format, ...rest }: Omit<TextProps, "value" | "onChange"> & {
+export function Parsed<T>({ value, write, parse, format, ...rest }: Omit<TextProps, "value" | "onChange"> & {
   value: T;
   write: (value: T) => void;
   parse: (text: string) => T;
@@ -215,7 +215,8 @@ function SkillFields({ body, onChange }: Props<"skill">) {
   );
 }
 
-const moments: Record<string, string> = {
+/** When a hook runs, by event. */
+export const moments: Record<string, string> = {
   PreToolUse: "before a tool runs",
   PostToolUse: "after a tool ran",
   UserPromptSubmit: "when a message is sent",

@@ -1,0 +1,141 @@
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { useRef } from "react";
+import { toast } from "sonner";
+import { Button } from "@/components/Button";
+import { Field, Textarea } from "@/components/Field";
+import { Icon } from "@/components/Icon";
+import { cn } from "@/lib/cn";
+import { errorMessage } from "@/lib/errors";
+import { folderName, shortPath } from "@/lib/path";
+import { useDroppedPaths } from "@/lib/useDroppedPaths";
+import { useHealth, useHomeDir } from "@/queries/hooks";
+import { useAddToInbox, useReadDrop } from "@/queries/inbox";
+import { useInboxStore, useNewDrop } from "@/stores/inbox";
+
+/** What is chosen, each with the way to leave it out again. */
+function Chosen({ paths, busy, onRemove }: { paths: string[]; busy: boolean; onRemove: (path: string) => void }) {
+  const home = useHomeDir();
+  if (paths.length === 0) return null;
+  return (
+    <ul aria-label="Files to read">
+      {paths.map((path) => (
+        <li key={path} className="li">
+          <Icon name="file" />
+          <span className="min-w-0 flex-1" title={path}>
+            <span className="block truncate">{folderName(path)}</span>
+            <span className="block truncate text-xs text-fg3">{shortPath(path, home)}</span>
+          </span>
+          <Button variant="quiet" iconOnly aria-label={`Leave out ${folderName(path)}`} title="Leave it out" disabled={busy} onClick={() => onRemove(path)}>
+            <Icon name="x" />
+          </Button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Where files are dropped and text is pasted. Nobody reads anything before the user says so. */
+export function DropBox({ workspaceId, onRead, onSetup }: {
+  workspaceId: string;
+  /** It is in the Inbox now, and Claude Code reads it. */
+  onRead: (dropId: string) => void;
+  /** It is a folder with rules and so on, which the library imports. */
+  onSetup: (address: string) => void;
+}) {
+  const { text, paths } = useNewDrop(workspaceId);
+  const write = useInboxStore((s) => s.write);
+  const add = useAddToInbox(workspaceId);
+  const read = useReadDrop();
+  const claudeMissing = useHealth().data?.claude.found === false;
+  const box = useRef<HTMLTextAreaElement>(null);
+
+  const change = (next: Partial<{ text: string; paths: string[] }>) => {
+    if (add.isError) add.reset();
+    write(workspaceId, next);
+  };
+  const addPaths = (more: string[]) => {
+    if (add.isPending) return;
+    // From the newest list: a dialog can be open for a long time.
+    const now = useInboxStore.getState().drafts[workspaceId]?.paths ?? [];
+    change({ paths: [...new Set([...now, ...more])] });
+  };
+  const isOver = useDroppedPaths(addPaths);
+  const choose = async (directory: boolean) => {
+    try {
+      const picked = await openDialog({ directory, multiple: !directory, title: directory ? "Choose a folder" : "Choose files" });
+      if (picked) addPaths([picked].flat());
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+  const canRead = !add.isPending && !claudeMissing && (text.trim() !== "" || paths.length > 0);
+  const start = () =>
+    add.mutate(
+      { text, paths },
+      {
+        onSuccess: (added) => {
+          if (added.kind === "setup") {
+            write(workspaceId, { paths: [] });
+            return onSetup(added.address);
+          }
+          write(workspaceId, { text: "", paths: [] });
+          read.mutate(added.drop_id);
+          onRead(added.drop_id);
+        },
+      },
+    );
+
+  return (
+    <section aria-label="Something new" className={cn("drop flex min-w-0 flex-col gap-4 p-6", isOver && "over")}>
+      <p className="flex min-w-0 items-center gap-2">
+        <Icon name="upload" />
+        <span className="min-w-0 flex-1">Drop files, screenshots, a chat export or a whole folder here</span>
+      </p>
+      <Chosen
+        paths={paths}
+        busy={add.isPending}
+        onRemove={(path) => {
+          change({ paths: paths.filter((p) => p !== path) });
+          box.current?.focus();
+        }}
+      />
+      <Field label="Or paste text" error={add.error ? errorMessage(add.error) : null}>
+        {({ id, describedBy, invalid }) => (
+          <Textarea
+            ref={box}
+            id={id}
+            rows={11}
+            aria-describedby={describedBy}
+            aria-invalid={invalid}
+            value={text}
+            readOnly={add.isPending}
+            onChange={(e) => change({ text: e.target.value })}
+            placeholder="Meeting notes, a chat, a list of complaints"
+          />
+        )}
+      </Field>
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <Button disabled={add.isPending} onClick={() => void choose(false)}>
+          <Icon name="file" />
+          Add files
+        </Button>
+        <Button disabled={add.isPending} onClick={() => void choose(true)}>
+          <Icon name="folder" />
+          Import a folder
+        </Button>
+        <Button
+          variant="primary"
+          className="ml-auto"
+          aria-disabled={!canRead}
+          title={claudeMissing ? "Claude Code is not found" : undefined}
+          onClick={() => canRead && start()}
+        >
+          {add.isPending ? "Adding" : "Read and propose"}
+        </Button>
+      </div>
+      <p className="text-xs text-fg3">
+        Claude Code reads it and can use no tools while it does. Secrets that can be recognised are taken out first. Nothing changes before you accept it.
+      </p>
+    </section>
+  );
+}

@@ -7,21 +7,23 @@ import { Menu } from "@/components/Menu";
 import { StatusDot } from "@/components/Status";
 import { cn } from "@/lib/cn";
 import { readStored, writeStored } from "@/lib/storage";
+import { useInbox } from "@/queries/inbox";
 import { useHealth, useProjects, useWorkNow, useWorkspaces } from "@/queries/hooks";
 
 /**
  * The workspace's sections. Only the ones that are built are listed; each later phase adds its own
- * (Inbox in 12, Links in 13, Reports in 16).
+ * (Links in 13, Reports in 16).
  */
 const sections: {
   label: string;
   icon: IconName;
   path: (ws: string) => string;
-  count?: "projects" | "running";
+  count?: "projects" | "running" | "inbox";
 }[] = [
   { label: "Home", icon: "home", path: (ws) => `/w/${ws}` },
   { label: "Projects", icon: "folder", path: (ws) => `/w/${ws}/projects`, count: "projects" },
   { label: "Live", icon: "activity", path: (ws) => `/w/${ws}/live`, count: "running" },
+  { label: "Inbox", icon: "inbox", path: (ws) => `/w/${ws}/inbox`, count: "inbox" },
   { label: "Library", icon: "library", path: (ws) => `/w/${ws}/library` },
   { label: "Budget", icon: "gauge", path: (ws) => `/w/${ws}/budget` },
 ];
@@ -83,10 +85,12 @@ function WorkspaceSwitcher({ workspaceId }: { workspaceId: string | null }) {
 function Sections({ workspaceId }: { workspaceId: string }) {
   const work = useWorkNow(workspaceId).data;
   const asks = work?.asks.length ?? 0;
+  const waiting = useInbox(workspaceId).data?.filter((e) => e.dropped.state !== "done").length;
   const counts = {
     projects: useProjects(workspaceId).data?.length,
     // Nothing is nothing to look at.
     running: work?.running.length || undefined,
+    inbox: waiting || undefined,
   };
   const said = asks === 1 ? "1 question for you" : `${asks} questions for you`;
   const links = sections.map((s) => (

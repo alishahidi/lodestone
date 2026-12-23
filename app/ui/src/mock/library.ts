@@ -243,7 +243,7 @@ function filesIn(lib: MockLibrary, project: Project): LibraryFileState[] {
 const stampOf = (lib: MockLibrary, project: Project) =>
   JSON.stringify([folderOf(lib, project.id).disk, wantedIn(lib, project)]);
 
-function lookAt(lib: MockLibrary, project: Project): ProjectLibraryState {
+export function lookAt(lib: MockLibrary, project: Project): ProjectLibraryState {
   const folder = folderOf(lib, project.id);
   return {
     project_id: project.id, name: project.name, error: null, applied: Object.keys(folder.known).length > 0,

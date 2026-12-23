@@ -11,7 +11,7 @@ import { LibraryScreen } from "./LibraryScreen";
 import { itemText } from "./itemText";
 import { countsOf } from "./kinds";
 
-const show = (route = "/w/ws0001/library/packs") =>
+const show = (route: string | { pathname: string; state: object } = "/w/ws0001/library/packs") =>
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MemoryRouter initialEntries={[route]}>
@@ -179,4 +179,14 @@ it("writes an item as one text, with its files", () => {
   });
   expect(text).toBe("Runs at: Stop\nFor: everything\nCommand: x.sh\n\n=== x.sh (a program) ===\nmake");
   expect(countsOf(["rule", "hook", "rule", "mcp_server", "mcp_server"])).toBe("2 rules, 1 hook, 2 MCP servers");
+});
+
+it("looks at a folder that was dropped into the Inbox, once", async () => {
+  const look = vi.spyOn(commands, "libraryLookAt");
+  show({ pathname: "/w/ws0001/library/packs", state: { address: "/home/you/old-setup" } });
+  expect(await screen.findByRole("heading", { name: "old-setup" })).toBeInTheDocument();
+  expect(look).toHaveBeenCalledOnce();
+  await userEvent.click(await button("Back"));
+  expect(await screen.findByLabelText("Folder or git URL")).toHaveValue("/home/you/old-setup");
+  expect(look).toHaveBeenCalledOnce();
 });

@@ -85,11 +85,42 @@ export const writePairs = (pairs: Record<string, string>, sign: "=" | ":"): stri
     .map(([name, value]) => `${name}${sign === ":" ? ": " : sign}${value}`)
     .join("\n");
 
-/** The name of the file that keeps a hook's list, as the backend makes it. */
-export function listPath(name: string): string {
-  const slug = name.toLowerCase().replace(/[^\p{L}\p{N}_]+/gu, "-").replace(/^-+/, "").slice(0, 60).replace(/-+$/, "");
-  return `.claude/hooks/${slug || "<name>"}-known-failures.txt`;
+/** The name of an item in the names of its files, as the backend makes it. */
+const slug = (name: string) =>
+  name.toLowerCase().replace(/[^\p{L}\p{N}_]+/gu, "-").replace(/^-+/, "").slice(0, 60).replace(/-+$/, "") || "<name>";
+
+/** The name of the file that keeps a hook's list. */
+export const listPath = (name: string): string => `.claude/hooks/${slug(name)}-known-failures.txt`;
+
+/** The file of a project that an item becomes, or a part of. */
+export function filePath(name: string, body: ItemBody): string {
+  switch (body.kind) {
+    case "rule":
+      return `.claude/rules/${slug(name)}.md`;
+    case "instructions":
+      return body.file;
+    case "agent":
+      return `.claude/agents/${slug(name)}.md`;
+    case "skill":
+      return body.tags?.length ? `no file, only for ${body.tags.join(" or ")} tasks` : `.claude/skills/${slug(name)}/SKILL.md`;
+    case "hook":
+      return ".claude/settings.json";
+    case "command":
+      return `.claude/commands/${slug(name)}.md`;
+    case "mcp_server":
+      return ".mcp.json";
+    case "context":
+      return body.path;
+    case "template":
+      return `.claude/templates/${slug(name)}.md`;
+    case "request":
+      return `.claude/requests/${slug(name)}.http`;
+  }
 }
+
+/** Whether an item starts a program on this computer. */
+export const startsProgram = (body: ItemBody): boolean =>
+  body.kind === "hook" || (body.kind === "mcp_server" && body.server.type === "stdio");
 
 /** A number of items of one kind, such as "2 rules". */
 export function countOf(kind: Kind, n: number): string {

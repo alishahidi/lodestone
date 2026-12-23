@@ -9,7 +9,7 @@ import { errorMessage } from "@/lib/errors";
 import { plural } from "@/lib/format";
 import { changesOf } from "./FileDiff";
 import { itemText } from "./itemText";
-import { kinds } from "./kinds";
+import { kinds, startsProgram } from "./kinds";
 
 const words: Record<FoundState, string> = {
   new: "new",
@@ -22,8 +22,7 @@ const words: Record<FoundState, string> = {
 const canTake = ({ state }: ReviewItem) => state !== "same" && state !== "refused";
 
 /** Hooks and servers start programs. From another computer they are only taken when the user says so. */
-const runsProgram = ({ kind, body }: ReviewItem) =>
-  kind === "hook" || (body?.kind === "mcp_server" && body.server.type === "stdio");
+const runsProgram = ({ kind, body }: ReviewItem) => kind === "hook" || (body ? startsProgram(body) : false);
 
 /** What is chosen before the user changes it: what is new, but nothing that needs a second look. */
 function firstChoice({ kind, items }: SourceReview): number[] {

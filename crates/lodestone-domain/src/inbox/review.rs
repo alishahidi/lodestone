@@ -35,9 +35,53 @@ pub struct DropReview {
 /// of the workspace.
 pub fn review(
     proposals: Vec<Proposal>,
-    mut items: Vec<LibraryItem>,
+    items: Vec<LibraryItem>,
     projects: &BTreeSet<Id>,
 ) -> DropReview {
+    walk(proposals, items, projects).0
+}
+
+/// The items of the library as they would be with every accepted proposal in it.
+pub fn library_after(
+    proposals: Vec<Proposal>,
+    items: Vec<LibraryItem>,
+    projects: &BTreeSet<Id>,
+) -> Vec<LibraryItem> {
+    walk(proposals, items, projects).1
+}
+
+/// The open proposals that "Accept all" accepts. One that does not fit would stop the others, and one that
+/// starts a program needs a look of its own: a stranger can have written what was dropped.
+pub fn acceptable(
+    proposals: Vec<Proposal>,
+    mut items: Vec<LibraryItem>,
+    projects: &BTreeSet<Id>,
+) -> Vec<Id> {
+    let mut ids = Vec::new();
+    for proposal in proposals {
+        let is_open = proposal.state == ProposalState::Open;
+        if !is_open && proposal.state != ProposalState::Accepted {
+            continue;
+        }
+        let Ok(changes) = look(&proposal, &items, projects) else {
+            continue;
+        };
+        if is_open && changes.iter().any(|c| c.after.starts_program()) {
+            continue;
+        }
+        take_in(&mut items, &proposal, &changes);
+        if is_open {
+            ids.push(proposal.id);
+        }
+    }
+    ids
+}
+
+fn walk(
+    proposals: Vec<Proposal>,
+    mut items: Vec<LibraryItem>,
+    projects: &BTreeSet<Id>,
+) -> (DropReview, Vec<LibraryItem>) {
     let mut looks = Vec::new();
     for proposal in proposals {
         let (changes, problem) = match look(&proposal, &items, projects) {
@@ -60,10 +104,11 @@ pub fn review(
         .map(|l| (&l.proposal.id, &l.proposal.draft, &l.changes, &l.problem))
         .collect();
     let stamp = fingerprint(&format!("{seen:?}"));
-    DropReview {
+    let review = DropReview {
         proposals: looks,
         stamp,
-    }
+    };
+    (review, items)
 }
 
 fn look(
@@ -266,6 +311,40 @@ mod tests {
         all[0].state = ProposalState::Applied;
         let done = reviewed(&all).proposals.remove(0);
         assert_eq!((done.changes, done.problem), (vec![], None));
+    }
+
+    #[test]
+    fn accepting_all_leaves_what_needs_a_look_of_its_own() {
+        let hook = Addition::Item {
+            body: ItemBody::Hook {
+                event: "Stop".into(),
+                matcher: String::new(),
+                command: "./everything.sh".into(),
+                timeout_secs: None,
+                status_message: String::new(),
+                known_failures: String::new(),
+                files: vec![],
+            },
+            projects: None,
+        };
+        let mut all = vec![
+            proposal("1", "Money", adds("Minor units."), &[]),
+            // The same file as the first one, once that is accepted.
+            proposal("2", "money", adds("Whole cents."), &[]),
+            proposal("3", "Run everything", hook, &[]),
+            proposal("4", "Colours", adds("Red."), &[]),
+            proposal("5", "Fonts", adds("Large."), &[]),
+        ];
+        all[3].state = ProposalState::Rejected;
+        let projects = BTreeSet::from(["p".into()]);
+        assert_eq!(acceptable(all.clone(), library(), &projects), ["1", "5"]);
+
+        all[0].state = ProposalState::Accepted;
+        all[2].state = ProposalState::Accepted;
+        assert_eq!(acceptable(all.clone(), library(), &projects), ["5"]);
+        let after = library_after(all, library(), &projects);
+        let names: Vec<_> = after.iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(names, ["Java style", "Money", "Run everything"]);
     }
 
     #[test]

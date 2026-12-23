@@ -1,13 +1,14 @@
 import { open as openFolder } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { tauriEvents, type SourceReview, type Workspace } from "@/bindings";
+import type { SourceReview, Workspace } from "@/bindings";
 import { Button } from "@/components/Button";
 import { Field, Input, Select } from "@/components/Field";
 import { Icon } from "@/components/Icon";
 import { errorMessage } from "@/lib/errors";
 import { readLastWorkspace } from "@/lib/lastWorkspace";
 import { MAX_NAME_LENGTH } from "@/lib/names";
+import { useDroppedPaths } from "@/lib/useDroppedPaths";
 import { useLookAt, useTakeIntoNew, useTakeItems } from "@/queries/sources";
 import { Review } from "@/screens/library/Review";
 
@@ -61,21 +62,6 @@ function Where({ workspaces, into, name, error, busy, onInto, onName }: {
   );
 }
 
-/** The folder that is dropped on the window, while this is on the screen. */
-function useDroppedFolder(onDrop: (path: string) => void) {
-  const latest = useRef(onDrop);
-  useEffect(() => {
-    latest.current = onDrop;
-  });
-  useEffect(() => {
-    const listening = tauriEvents.dragDrop.listen(({ payload }) => {
-      const [path] = payload.paths;
-      if (path) latest.current(path);
-    });
-    return () => void listening.then((stop) => stop());
-  }, []);
-}
-
 /** Takes the setup that somebody already has into a library: the second step of the first start. */
 export function ImportSetup({ workspaces, onBack, onDone }: {
   workspaces: Workspace[];
@@ -116,7 +102,9 @@ export function ImportSetup({ workspaces, onBack, onDone }: {
       toast.error(errorMessage(e));
     }
   };
-  useDroppedFolder((path) => !look.isPending && isReading && read(path, into));
+  useDroppedPaths(([path]) => {
+    if (path && !look.isPending && isReading) read(path, into);
+  });
 
   const run = (chosen: number[]) => {
     if (!review) return;

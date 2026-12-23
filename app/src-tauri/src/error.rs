@@ -6,6 +6,7 @@
 use lodestone_domain::RunExitStatus;
 use lodestone_files::FileError;
 use lodestone_git::GitError;
+use lodestone_inbox::InboxError;
 use lodestone_library::LibraryError;
 use lodestone_orchestrator::run::TaskError;
 use lodestone_planner::approve::ApprovalError;
@@ -94,6 +95,21 @@ impl From<PlanningError> for AppError {
             .with_details(r.to_string()),
             PlanningError::Document(e) => e.into(),
             PlanningError::Store(e) => e.into(),
+        }
+    }
+}
+
+impl From<InboxError> for AppError {
+    fn from(e: InboxError) -> Self {
+        match e {
+            InboxError::ReadAlready => AppError::new("invalid", e.to_string()),
+            InboxError::Unusable(reasons) => AppError::new(
+                "bad_answer",
+                "Nothing that Claude Code proposed can be used.",
+            )
+            .with_details(reasons.join("\n")),
+            InboxError::Run(e) => e.into(),
+            InboxError::Store(e) => e.into(),
         }
     }
 }

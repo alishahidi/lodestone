@@ -8,14 +8,15 @@ use std::path::Path;
 use std::time::Duration;
 
 use lodestone_app_lib::commands::{
-    approval, budget, documents, health, library, plan, project, settings, source, task, workspace,
+    approval, budget, documents, health, inbox, library, plan, project, settings, source, task,
+    workspace,
 };
 use lodestone_app_lib::error::AppError;
 use lodestone_app_lib::state::AppState;
 use lodestone_domain::{
-    BudgetRules, BudgetScope, Checkpoint, CheckpointKind, DocumentKind, GoBack, ItemBody, JobSize,
-    LibraryKind, Project, ProjectSettings, ProjectStatus, RunExitStatus, RunKind, Task, TaskStatus,
-    Usage,
+    BudgetRules, BudgetScope, Checkpoint, CheckpointKind, DocumentKind, GoBack, InboxState,
+    ItemBody, JobSize, LibraryKind, Project, ProjectSettings, ProjectStatus, ProposalState,
+    RunExitStatus, RunKind, Task, TaskStatus, Usage,
 };
 use lodestone_library::FoundState;
 use lodestone_orchestrator::schedule::WorkEvent;
@@ -626,6 +627,142 @@ async fn deleting_a_project_or_its_workspace_stops_its_sizing() {
     let ws = p.workspace_id;
     let p = t.add(&ws, "", &t.folder("web-app")).await.unwrap();
     interrupt_sizing(&t, &p, || workspace::workspace_delete(t.state(), ws)).await;
+}
+
+/// A rule, a hook and a task that stand in [`NOTES`].
+#[cfg(unix)]
+const PROPOSALS: &str = r#"{"proposals":[
+ {"title":"Money","adds":{"kind":"rule","paths":[],"text":"Minor units.","projects":[]},"edits":[],"excerpt":"money is minor units","part":"Pasted text","confidence":"high","question":"","overlap":null},
+ {"title":"Test it","adds":{"kind":"hook","event":"Stop","matcher":"","command":"make test","projects":[]},"edits":[],"excerpt":"run make test","part":"Pasted text","confidence":"high","question":"","overlap":null},
+ {"title":"Remove /v1","adds":{"kind":"task","project":"billing-api","description":"Before February.","done_when":["It answers 404."]},"edits":[],"excerpt":"remove /v1","part":"Pasted text","confidence":"high","question":"","overlap":null}
+]}"#;
+#[cfg(unix)]
+const NOTES: &str = "- money is minor units\n- run make test\n- remove /v1";
+
+#[cfg(unix)]
+async fn a_drop(t: &TestApp, ws: &str) -> String {
+    let added = inbox::inbox_add(t.state(), ws.into(), NOTES.into(), vec![]).await;
+    match added.expect("the test can be set up") {
+        inbox::InboxAdded::Material { drop_id } => drop_id,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn what_is_dropped_goes_through_the_inbox_into_a_project() {
+    let t = TestApp::new().await;
+    let p = a_project(&t).await;
+    let ws = p.workspace_id.clone();
+    let fresh = t.add(&ws, "", &t.folder("web-app")).await.unwrap();
+    let old = ItemBody::Rule {
+        paths: vec![],
+        priority: 50,
+        text: "Use records.".into(),
+    };
+    let only = Some(vec![fresh.id.clone()]);
+    library::library_create(t.state(), ws.clone(), None, "Java".into(), only, old)
+        .await
+        .unwrap();
+    let id = a_drop(&t, &ws).await;
+    claude_answering(&t, &[&PROPOSALS.replace('\n', "")]).await;
+    let read = inbox::read_drop(&t.state(), &id, |_| {}).await.unwrap();
+    assert_eq!((read.state, read.proposals), (InboxState::ToReview, 3));
+
+    // What starts a program waits for a look of its own.
+    let seen = inbox::inbox_accept_all(t.state(), id.clone())
+        .await
+        .unwrap();
+    let state = |at: usize| seen.review.proposals[at].proposal.state;
+    assert_eq!([state(0), state(2)], [ProposalState::Accepted; 2]);
+    assert_eq!(state(1), ProposalState::Open);
+    let hook = seen.review.proposals[1].proposal.id.clone();
+    inbox::inbox_decide(t.state(), hook.clone(), ProposalState::Rejected)
+        .await
+        .unwrap();
+    let seen = inbox::inbox_decide(t.state(), hook, ProposalState::Accepted).await;
+    let seen = seen.unwrap();
+
+    let projects = inbox::inbox_projects(t.state(), id.clone()).await.unwrap();
+    let of = |id: &str| projects.iter().find(|p| p.library.project_id == id);
+    let billing = of(&p.id).unwrap();
+    // The rule of the library was never applied to the other one.
+    assert_eq!((billing.waiting, of(&fresh.id).unwrap().waiting), (0, 2));
+    let billing = &billing.library;
+    let paths: Vec<_> = billing.files.iter().map(|f| f.path.as_str()).collect();
+    let money = ".claude/rules/money.md";
+    assert!(paths.contains(&money) && paths.contains(&".claude/settings.json"));
+    let file = inbox::inbox_file(t.state(), id.clone(), p.id.clone(), money.into()).await;
+    let file = file.unwrap();
+    assert_eq!(
+        (file.before, file.after.unwrap().trim()),
+        (None, "Minor units.")
+    );
+    let root = Path::new(&p.root_path);
+    assert!(!root.join(".claude").exists());
+
+    let done = inbox::inbox_apply(t.state(), id.clone(), seen.review.stamp).await;
+    assert_eq!(done.unwrap().entry.dropped.state, InboxState::Done);
+    // What was seen before is what is written now.
+    library::library_apply(t.state(), p.id.clone(), billing.stamp.clone(), None, vec![])
+        .await
+        .unwrap();
+    assert!(root.join(money).exists());
+
+    let drafts = inbox::inbox_task_drafts(t.state(), p.id.clone()).await;
+    let drafts = drafts.unwrap();
+    assert_eq!(drafts[0].title, "Remove /v1");
+    inbox::inbox_delete_task_draft(t.state(), drafts[0].id.clone())
+        .await
+        .unwrap();
+    let left = inbox::inbox_task_drafts(t.state(), p.id).await.unwrap();
+    assert!(left.is_empty());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_drop_is_read_once_at_a_time_and_can_be_stopped() {
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let setup = t.folder("setup");
+    std::fs::write(setup.join("CLAUDE.md"), "Test first.").unwrap();
+    let setup = setup.display().to_string();
+    let added = inbox::inbox_add(t.state(), ws.clone(), " ".into(), vec![setup.clone()]).await;
+    assert_eq!(added.unwrap(), inbox::InboxAdded::Setup { address: setup });
+    let none = inbox::inbox_add(t.state(), ws.clone(), " ".into(), vec![]).await;
+    assert_eq!(none.unwrap_err().code, "invalid");
+
+    use_claude(&t, "sleep 60").await;
+    // How a reading ends when somebody does something else meanwhile.
+    for n in 0..3 {
+        let id = a_drop(&t, &ws).await;
+        let (started, mut on_start) = tokio::sync::mpsc::unbounded_channel();
+        let state = t.state();
+        let reading = inbox::read_drop(&state, &id, |_| {
+            started.send(()).expect("the test can be set up");
+        });
+        let meanwhile = async {
+            on_start.recv().await.expect("the test can be set up");
+            let second = inbox::read_drop(&state, &id, |_| {}).await;
+            assert_eq!(second.unwrap_err().code, "busy");
+            let list = inbox::inbox_list(t.state(), ws.clone()).await.unwrap();
+            assert!(list[0].reading && list[0].dropped.id == id);
+            match n {
+                0 => inbox::inbox_cancel(t.state(), id.clone()).await,
+                1 => inbox::inbox_delete(t.state(), id.clone()).await,
+                _ => workspace::workspace_delete(t.state(), ws.clone()).await,
+            }
+            .unwrap();
+        };
+        let both = async { tokio::join!(reading, meanwhile).0 };
+        let ended = tokio::time::timeout(Duration::from_secs(20), both).await;
+        assert_eq!(ended.unwrap().unwrap_err().code, "cancelled");
+        let left = inbox::inbox_open(t.state(), id).await;
+        match n {
+            0 => assert_eq!(left.unwrap().entry.dropped.problem, None),
+            _ => assert_eq!(left.unwrap_err().code, "not_found"),
+        }
+    }
 }
 
 #[cfg(unix)]

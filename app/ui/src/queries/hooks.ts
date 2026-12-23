@@ -282,6 +282,7 @@ export function useRunNow(projectId: string) {
         qc.invalidateQueries({ queryKey: qk.plan(projectId) });
         // Those of the last plan must not show as the tasks of this one.
         qc.removeQueries({ queryKey: qk.planApproved(projectId) });
+        qc.invalidateQueries({ queryKey: qk.taskDrafts(projectId) });
         qc.invalidateQueries({ queryKey: qk.planDocuments(projectId) });
         qc.invalidateQueries({ queryKey: qk.project(projectId) });
         qc.invalidateQueries({ queryKey: qk.board(projectId) });
@@ -334,6 +335,8 @@ export function useApprovePlan(projectId: string) {
       // Those of the last plan must not show as the tasks of this one.
       qc.removeQueries({ queryKey: qk.planApproved(projectId) });
       usePlanning.getState().showView(projectId, "approved");
+      // Those that this plan is about are tasks now.
+      qc.invalidateQueries({ queryKey: qk.taskDrafts(projectId) });
       qc.invalidateQueries({ queryKey: qk.board(projectId) });
       qc.invalidateQueries({ queryKey: qk.activity(projectId) });
       qc.invalidateQueries({ queryKey: qk.allProjects });

@@ -8,6 +8,7 @@ use serde_json::json;
 use sqlx::SqliteConnection;
 
 use crate::events::{event_kinds, insert_event, NewEvent};
+use crate::inbox_apply::forget_planned_drafts;
 use crate::milestones::{insert_milestone, MilestoneRow};
 use crate::tasks::{insert_task, replace_dependencies};
 use crate::{new_id, now_ms, NewMilestone, NewTask, Store, StoreError, StoreResult};
@@ -48,6 +49,7 @@ impl Store {
         )
         .execute(&mut *tx)
         .await?;
+        forget_planned_drafts(&mut tx, project_id, &request).await?;
         let payload = json!({ "milestones": milestones, "tasks": roadmap.tasks().count() });
         insert_event(
             &mut tx,

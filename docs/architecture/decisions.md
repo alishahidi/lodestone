@@ -835,3 +835,17 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - The user can change the title, what is added and what is edited. The quoted words and their place stay, because they say where it came from.
 - The material is deleted when no proposal waits any more, also when all were rejected. A decision can still be taken back: the proposals stay.
 - Accepting writes only to Lodestone's library. Writing into the projects is the step after it, as everywhere (D61).
+
+## D70. The Inbox on the screen (phase 12-4)
+- **Nothing is read before the user says so.** What is dropped or chosen is listed first, because reading sends it to Claude Code and costs money. What is typed there lives
+  only in memory: it can hold a secret, and only the backend takes those out.
+- **One drop is read once at a time.** A reading is reserved like every other run, and a second one is told that Claude Code is busy. It goes on when the user leaves the
+  screen, and ends when its drop or workspace is deleted.
+- **"Accept all" leaves out what starts a program and what does not fit.** A stranger can have written the notes, so a hook needs its own click, with its command shown in
+  plain words above it.
+- **The projects are shown as they would be, before anything changes.** `look_with` compares a folder with the library of tomorrow and writes nothing. Its stamp stays true after
+  the proposals are in the library, so what is written is what was seen.
+- **A project where other changes waited already is not chosen beforehand.** Writing there would bring more than the user came for. The row says so.
+- **Files that somebody changed by hand stay.** Replacing them is done in the Library, one by one (D60).
+- **A task draft goes into the request box** with "Plan it", and disappears when a plan that has its title as a line is approved. A person decides when, and what is typed
+  already stays.

@@ -177,6 +177,32 @@ async fn nothing_is_written_that_the_user_has_not_seen() {
 }
 
 #[tokio::test]
+async fn what_is_seen_before_the_library_has_it_is_what_is_written() {
+    let setup = Setup::new(vec![rule("Tests", "Test first.")]).await;
+    setup.apply(Choice::default()).await;
+    let mut items = vec![setup.item("Tests").await];
+    items[0].body = items[0].body.clone().with_text("Test it.");
+    // Its id is another one than it gets later.
+    items.push(rule("Money", "Minor units."));
+    let before = setup.look().await;
+    let seen = setup.library().look_with(&items).await.unwrap();
+    assert!(seen.files.iter().any(|f| f.path.ends_with("money.md")));
+    assert_ne!(seen.stamp, before.stamp);
+    // Looking has written nothing, also not into the database.
+    assert_eq!(setup.look().await, before);
+
+    setup.say("Tests", "Test it.").await;
+    setup.add(rule("Money", "Minor units.")).await;
+    let applied = setup.library().apply(&seen.stamp, &Choice::default()).await;
+    let files = [
+        ".claude/rules/lodestone-order.md",
+        ".claude/rules/money.md",
+        RULE,
+    ];
+    assert_eq!(applied.unwrap().files, files);
+}
+
+#[tokio::test]
 async fn undoing_leaves_what_changed_since() {
     let setup = Setup::new(vec![claude("Be kind."), rule("Tests", "Test.")]).await;
     setup.apply(Choice::default()).await;

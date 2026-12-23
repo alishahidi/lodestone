@@ -229,3 +229,18 @@ Screens of phase 11:
   only the model sees them, so nothing can be shown as "overruled".
 - **ProjectLibrary:** no "Used by", because it is about one project. An arrow back deletes the project's version of an item.
 - **Below 1100 px** the lists are narrower, and below 760 px everything stands in one column. A path that is too long loses its beginning.
+
+Screens of phase 12:
+
+- **Inbox:** what is chosen is listed above the text, and only read at "Read and propose". A line below says what happens to it. What is done is folded together below "Waiting".
+  "Message from shared-lib" comes with phase 13.
+- **Reading:** the design counts lines and things that were found. Claude Code gives its whole answer at the end, so ours says what it does and for how long, with "Stop". There is no
+  "Skip ahead".
+- **InboxReview:**
+  - "You wrote" is "It says", with the file below it: somebody else can have written what was dropped.
+  - A proposal that starts a program has a band with its command. "Accept all" leaves it open.
+  - "Edit" opens the fields of the library, and not one text. A decided proposal has "Decide again". "Delete" throws the whole drop away.
+  - The change breaks long lines, so that a rule can be read to its end.
+- **InboxApply:** the files of one project show below the two lists, before they are written. Each project says how many files change, and how many waited already. The last page
+  has "Undo" and the files to commit, as in the Library.
+- **Overview:** "From the Inbox" lists the task drafts of a project. The design puts them on the board under "To do" (D69).

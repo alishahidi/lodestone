@@ -25,7 +25,7 @@ export const commands = {
 	workspaceCreate: (name: string, description: string, options?: InvokeOptions) => __TAURI_INVOKE<Workspace>("workspace_create", { name, description }, options),
 	/** Renames a workspace and updates its description. */
 	workspaceUpdate: (id: string, name: string, description: string, options?: InvokeOptions) => __TAURI_INVOKE<Workspace>("workspace_update", { id, name, description }, options),
-	/** Deletes a workspace's records and stops its planning (project folders on disk are untouched). */
+	/** Deletes a workspace's records and stops its planning and its Inbox (project folders on disk are untouched). */
 	workspaceDelete: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("workspace_delete", { id }, options),
 	/** Projects of a workspace with their progress and usage. */
 	projectList: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectSummary[]>("project_list", { workspaceId }, options),
@@ -217,6 +217,40 @@ export const commands = {
 	 * set, and `pack_exists` when there is a pack already and `replace` is not set.
 	 */
 	libraryPackExport: (workspaceId: string, kinds: LibraryKind[], name: string, folder: string, placeholders: boolean, replace: boolean, options?: InvokeOptions) => __TAURI_INVOKE<string>("library_pack_export", { workspaceId, kinds, name, folder, placeholders, replace }, options),
+	/** Everything in the Inbox of a workspace, newest first, also what is done. */
+	inboxList: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<InboxEntry[]>("inbox_list", { workspaceId }, options),
+	/** Keeps a text and files for the Inbox, without the secrets that can be found. Nobody reads it yet. */
+	inboxAdd: (workspaceId: string, text: string, paths: string[], options?: InvokeOptions) => __TAURI_INVOKE<InboxAdded>("inbox_add", { workspaceId, text, paths }, options),
+	/**
+	 * Lets Claude Code read a drop, and keeps its proposals. How it goes is sent as `inbox:progress`. The code is
+	 * `busy` when it is being read already.
+	 */
+	inboxRead: (dropId: string, options?: InvokeOptions) => __TAURI_INVOKE<InboxDrop>("inbox_read", { dropId }, options),
+	/** Stops the reading of a drop. Does nothing when nobody reads it. */
+	inboxCancel: (dropId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("inbox_cancel", { dropId }, options),
+	/** Deletes a drop with its proposals. What was applied stays. */
+	inboxDelete: (dropId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("inbox_delete", { dropId }, options),
+	/** One drop. */
+	inboxOpen: (dropId: string, options?: InvokeOptions) => __TAURI_INVOKE<OpenDrop>("inbox_open", { dropId }, options),
+	/** Accepts or rejects a proposal, or opens it again. */
+	inboxDecide: (proposalId: string, decision: ProposalState, options?: InvokeOptions) => __TAURI_INVOKE<OpenDrop>("inbox_decide", { proposalId, decision }, options),
+	/** Accepts every open proposal that fits the library and starts no program. */
+	inboxAcceptAll: (dropId: string, options?: InvokeOptions) => __TAURI_INVOKE<OpenDrop>("inbox_accept_all", { dropId }, options),
+	/** Keeps a proposal as the user changed it. Where it comes from stays as it was. */
+	inboxEdit: (proposalId: string, draft: ProposalDraft, options?: InvokeOptions) => __TAURI_INVOKE<OpenDrop>("inbox_edit", { proposalId, draft }, options),
+	/** Every project of a workspace as it would be with the accepted proposals of a drop. Nothing is changed. */
+	inboxProjects: (dropId: string, options?: InvokeOptions) => __TAURI_INVOKE<InboxProject[]>("inbox_projects", { dropId }, options),
+	/** One file of a project now, and with the accepted proposals of a drop. */
+	inboxFile: (dropId: string, projectId: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<LibraryFileTexts>("inbox_file", { dropId, projectId, path }, options),
+	/**
+	 * Takes every accepted proposal of a drop over as one change. `stamp` is that of the review the user saw. Files
+	 * in the projects change with `library_apply`.
+	 */
+	inboxApply: (dropId: string, stamp: string, options?: InvokeOptions) => __TAURI_INVOKE<OpenDrop>("inbox_apply", { dropId, stamp }, options),
+	/** The work that a project was asked for in the Inbox and that is not planned yet, oldest first. */
+	inboxTaskDrafts: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskDraft[]>("inbox_task_drafts", { projectId }, options),
+	/** Deletes the draft of a task. */
+	inboxDeleteTaskDraft: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("inbox_delete_task_draft", { id }, options),
 	/** Reads the app settings. */
 	settingsGetApp: (options?: InvokeOptions) => __TAURI_INVOKE<AppSettings>("settings_get_app", undefined, options),
 	/** Saves the UI theme. */
@@ -225,6 +259,7 @@ export const commands = {
 
 /** Events */
 export const events = {
+	inboxProgress: makeEvent<InboxProgressEvent, InboxProgressEvent>("inbox:progress"),
 	planProgress: makeEvent<PlanProgressEvent, PlanProgressEvent>("plan:progress"),
 	runOutput: makeEvent<RunOutputEvent, RunOutputEvent>("run:output"),
 	runUsage: makeEvent<RunUsageEvent, RunUsageEvent>("run:usage"),
@@ -303,6 +338,41 @@ attempt: number;
 max: number; 
 /**  The HTTP status of the failure. `None` when there was no connection. */
 status?: number | null };
+
+/**  What a proposal adds. Changes of items that are there already are its [`ItemEdit`]s. */
+export type Addition = 
+/**  Nothing: it only changes items. */
+{ adds: "nothing" } | 
+/**  An item of the library. Its name is the title of the proposal. */
+{ adds: "item"; 
+/**  What it says. */
+body: ItemBody; 
+/**  The projects that use it. `None` means every one. */
+projects?: string[] | null } | 
+/**  A decision, kept with each of these projects. */
+{ adds: "decision"; 
+/**  The projects it is for, at least one. */
+projects: string[]; 
+/**  Why it was decided. Empty when the material does not say. */
+why: string } | 
+/**  Work for a project, before it is planned. */
+{ adds: "task"; 
+/**  The project. */
+project_id: string; 
+/**  What to do. */
+description: string; 
+/**  How to see that it is done. */
+done_when: string[] } | 
+/**  One project depends on another. */
+{ adds: "link"; 
+/**  The project that gives something: code, an API, or events. */
+from_id: string; 
+/**  The project that uses it. */
+to_id: string; 
+/**  How. */
+link: LinkKind; 
+/**  What the two agreed on. */
+note: string };
 
 /**  Whether anything runs, or was paused with everything else. */
 export type AllWork = {
@@ -482,6 +552,15 @@ export type Circles = {
 	steps: number,
 };
 
+/**  How sure a proposal is. */
+export type Confidence = 
+/**  The material says it plainly. */
+"high" | 
+/**  It is likely what was meant. */
+"medium" | 
+/**  It is a guess that somebody must check. */
+"low";
+
 /**  Input for creating a project. */
 export type CreateProjectInput = {
 	/**  Owning workspace. */
@@ -536,6 +615,14 @@ export type DocumentKind =
 "decisions" | 
 /**  A research note. */
 "research";
+
+/**  All proposals of a drop. */
+export type DropReview = {
+	/**  In the order of the material. */
+	proposals: ProposalLook[],
+	/**  Stands for everything that applying would do. When it is another one, the user has not seen that yet. */
+	stamp: string,
+};
 
 /**  An append-only activity record. */
 export type Event = {
@@ -636,6 +723,76 @@ export type HealthReport = {
 	/**  The OS, for showing the right install steps (`linux`, `macos`, `windows`). */
 	os: string,
 };
+
+/**  What became of something that was dropped. */
+export type InboxAdded = 
+/**  It is in the Inbox, and can be read. */
+{ kind: "material"; 
+/**  Its id. */
+drop_id: string } | 
+/**  It is a folder that already holds rules, skills and so on. It is not in the Inbox: the library imports it. */
+{ kind: "setup"; 
+/**  The folder. */
+address: string };
+
+/**  Something that was dropped into the Inbox of a workspace. */
+export type InboxDrop = {
+	/**  ULID. */
+	id: string,
+	/**  The workspace it was dropped into. */
+	workspace_id: string,
+	/**  What to call it, such as the name of the file. */
+	name: string,
+	/**  How far it is. */
+	state: InboxState,
+	/**  What the user should know, such as a file that was left out. */
+	notes: string[],
+	/**  Why reading it failed the last time. */
+	problem?: string | null,
+	/**  How many proposals there are. */
+	proposals: number,
+	/**  How many of them wait for a decision. */
+	open: number,
+	/**  When it was dropped. */
+	created_at: number,
+	/**  Last change. */
+	updated_at: number,
+};
+
+/**  Something in the Inbox, and whether Claude Code reads it now. */
+export type InboxEntry = {
+	/**  What was dropped. */
+	dropped: InboxDrop,
+	/**  Whether it is being read. */
+	reading: boolean,
+};
+
+/**  What Claude Code does while it reads something from the Inbox. Sent when a run starts and when that changes. */
+export type InboxProgressEvent = {
+	/**  The drop that is read. */
+	drop_id: string,
+	/**  1, or 2 when Claude Code is asked again after a wrong answer. */
+	attempt: number,
+	/**  What it is doing now. */
+	activity: Activity,
+};
+
+/**  A project as it would be with the accepted proposals in the library. */
+export type InboxProject = {
+	/**  The project. Its stamp also holds after the proposals are in the library, when nothing else changed. */
+	library: ProjectLibraryState,
+	/**  How many of its files would change without these proposals too. */
+	waiting: number,
+};
+
+/**  How far the material of one drop is. */
+export type InboxState = 
+/**  Nobody has read it yet, or reading it failed. */
+"unread" | 
+/**  There are proposals to look at. */
+"to_review" | 
+/**  Every proposal is taken over or rejected. The material itself is gone. */
+"done";
 
 /**  One text that a session is given. */
 export type Instruction = {
@@ -774,6 +931,16 @@ text: string } |
 { kind: "request"; 
 /**  The requests, in the form of an `.http` file. */
 text: string };
+
+/**  Another text in the place of one that an item of the library has. */
+export type ItemEdit = {
+	/**  The item. */
+	item_id: string,
+	/**  The words that are there now, exactly once. Empty to add something at the end. */
+	old: string,
+	/**  The words in their place. Empty to take them out. */
+	new: string,
+};
 
 /**  A file that belongs to an item, such as a script of a skill. */
 export type ItemFile = {
@@ -960,6 +1127,17 @@ export type LimitUse = {
 	level: Level,
 };
 
+/**  How one project depends on another. */
+export type LinkKind = 
+/**  It uses the other one's code. */
+"library" | 
+/**  It calls the other one's API. */
+"api" | 
+/**  It gets the other one's events. */
+"events" | 
+/**  Both read the same configuration. */
+"shared_config";
+
 /**  What a line of the log is. */
 export type LogKind = 
 /**  Claude Code said something. */
@@ -1067,6 +1245,24 @@ export type MilestoneStatus =
 /**  Every task finished. */
 "done";
 
+/**  A drop with its proposals, beside the library as it is now. */
+export type OpenDrop = {
+	/**  What was dropped, and whether it is being read. */
+	entry: InboxEntry,
+	/**  Its proposals. */
+	review: DropReview,
+};
+
+/**  What a proposal has in common with an item that is there. */
+export type Overlap = {
+	/**  The item. */
+	item_id: string,
+	/**  What both say, or where they disagree. */
+	why: string,
+	/**  How to bring the two together. */
+	merge: string,
+};
+
 /**  Whether the library can go out as a pack. */
 export type PackCheck = {
 	/**  How many items it would have. */
@@ -1148,6 +1344,20 @@ export type PermissionMode =
 "acceptEdits" | 
 /**  Bypass every permission check ("Full autonomy"). */
 "bypassPermissions";
+
+/**  One item that a proposal adds or changes. */
+export type Placed = {
+	/**  The item that changes. `None` for a new one. */
+	item_id?: string | null,
+	/**  Its name. */
+	name: string,
+	/**  The projects that use it. `None` means every one. */
+	used_by?: string[] | null,
+	/**  What it says now. `None` for a new one. */
+	before?: ItemBody | null,
+	/**  What it would say. */
+	after: ItemBody,
+};
 
 /**  Whether a plan fits in the limits. */
 export type PlanCheck = {
@@ -1406,6 +1616,65 @@ export type ProjectSummary = {
 	/**  Time of the latest activity. */
 	last_activity?: number | null,
 };
+
+/**  A proposal, with what the user decided about it. */
+export type Proposal = {
+	/**  ULID. */
+	id: string,
+	/**  The drop it was made from. */
+	drop_id: string,
+	/**  What it says. */
+	draft: ProposalDraft,
+	/**  What the user decided. */
+	state: ProposalState,
+	/**  Creation time. */
+	created_at: number,
+	/**  Last change. */
+	updated_at: number,
+};
+
+/**  What Lodestone would make of a part of the material. */
+export type ProposalDraft = {
+	/**  What it is about. The name of what it adds. */
+	title: string,
+	/**  What it adds. */
+	adds: Addition,
+	/**  What it changes in the library. */
+	edits: ItemEdit[],
+	/**  The words that it comes from. */
+	excerpt: string,
+	/**  The part of the material where they stand. */
+	place: string,
+	/**  Whether these words were found there. In a picture nobody but Claude Code has read them. */
+	is_quoted: boolean,
+	/**  How sure it is. */
+	confidence: Confidence,
+	/**  What the user should check first. Empty when there is nothing. */
+	question: string,
+	/**  What it has in common with an item that is there. */
+	overlap?: Overlap | null,
+};
+
+/**  A proposal, with what it would make of the library. */
+export type ProposalLook = {
+	/**  The proposal. */
+	proposal: Proposal,
+	/**  The items it adds or changes. Empty when it has a problem, or is applied. */
+	changes: Placed[],
+	/**  Why it cannot be applied as it is, for the user. */
+	problem?: string | null,
+};
+
+/**  What the user decided about a proposal. */
+export type ProposalState = 
+/**  Nothing yet. */
+"open" | 
+/**  It goes into the library with the next "Apply". */
+"accepted" | 
+/**  The user does not want it. */
+"rejected" | 
+/**  It is done. */
+"applied";
 
 /**  One question with ready-made answers. */
 export type Question = {
@@ -1871,6 +2140,25 @@ export type TaskDiff = {
 	patch: string,
 	/**  The end is missing, because it is too long to show. */
 	cut: boolean,
+};
+
+/**
+ *  Work that a project was asked for and that is not planned yet. Nobody has looked at the code for it, so it
+ *  says nothing about files, and nothing starts it.
+ */
+export type TaskDraft = {
+	/**  ULID. */
+	id: string,
+	/**  The project. */
+	project_id: string,
+	/**  Title. */
+	title: string,
+	/**  What to do. */
+	description: string,
+	/**  How to see that it is done. */
+	done_when: string[],
+	/**  Creation time. */
+	created_at: number,
 };
 
 /**  Something the user says to the sessions that work on a task. */

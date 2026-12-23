@@ -17,6 +17,14 @@ const looks = [
 const request =
   "Customers want to be billed in their own currency. Support multi-currency invoicing across the API, reports and PDFs.";
 
+const notes = `Notes from Thursday
+
+- we keep getting bitten by floats, all money must be minor units from now on
+- never edit an old migration, add a new one
+- after a run stops please run the tests of whatever changed
+- mobile will consume invoice.paid instead of polling
+- someone needs to delete the old /v1/invoices endpoint in January`;
+
 for (const { suffix, theme, width, height } of looks) {
   /** Opens a route with the theme set the way a user sets it. The mock starts fresh on every load. */
   const open = async (page: Page, route: string, mock = "") => {
@@ -140,6 +148,37 @@ for (const { suffix, theme, width, height } of looks) {
     await shot(page, "ProjectLibrary");
     await open(page, "/w/ws0002/library");
     await shot(page, "Library-empty");
+  });
+
+  test(`inbox screens${suffix}`, async ({ page }) => {
+    await open(page, "/w/ws0001/inbox");
+    await expect(page.getByText("architecture-chat.txt")).toBeVisible();
+    await page.getByRole("button", { name: "Add files" }).click();
+    await page.getByLabel("Or paste text").fill(notes);
+    await shot(page, "Inbox");
+    await page.getByRole("button", { name: "Read and propose" }).click();
+    await expect(page.getByRole("heading", { name: /^Reading/ })).toBeVisible();
+    await shot(page, "Inbox-reading");
+    await expect(page.getByRole("heading", { name: "Money without floats" })).toBeVisible();
+    await shot(page, "InboxReview");
+    await page.getByRole("button", { name: "Accept all" }).click();
+    await expect(page.getByRole("heading", { name: "Test after each run" })).toBeVisible();
+    await shot(page, "InboxReview-program");
+    await page.getByRole("button", { name: "Edit" }).click();
+    await shot(page, "InboxReview-edit");
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await page.getByRole("button", { name: "Accept", exact: true }).click();
+    await page.getByRole("button", { name: "Apply 5 accepted" }).click();
+    await expect(page.getByRole("checkbox", { name: "Write into docs-site" })).toBeChecked();
+    await shot(page, "InboxApply");
+    await page.getByRole("button", { name: "Write these files" }).click();
+    await expect(page.getByText("5 proposals taken over")).toBeVisible();
+    await shot(page, "InboxApply-done");
+    await page.evaluate(() => (window.location.hash = "/p/pr0004"));
+    await expect(page.getByText("From the Inbox")).toBeVisible();
+    await shot(page, "Overview-drafts");
+    await open(page, "/w/ws0002/inbox");
+    await shot(page, "Inbox-empty");
   });
 
   test(`board screens${suffix}`, async ({ page }) => {

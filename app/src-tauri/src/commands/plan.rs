@@ -112,26 +112,34 @@ impl Planning {
         })
     }
 
-    /// What a planner calls during a run: makes it possible to cancel it, and passes on how it goes.
+    /// What a planner calls during a run: see [`follow`].
     pub(super) fn on_event<'a>(
         &'a self,
-        mut on_progress: impl FnMut(Progress) + Send + 'a,
+        on_progress: impl FnMut(Progress) + Send + 'a,
     ) -> impl FnMut(PlanningEvent) + Send + 'a {
-        let mut attempt = 0;
-        move |event| {
-            let activity = match event {
-                PlanningEvent::Started { canceller, .. } => {
-                    self.ticket.started(canceller);
-                    attempt += 1;
-                    Activity::Thinking
-                }
-                PlanningEvent::Doing(activity) => activity,
-                PlanningEvent::Step(_)
-                | PlanningEvent::Heard(_)
-                | PlanningEvent::Circles { .. } => return,
-            };
-            on_progress(Progress { attempt, activity });
-        }
+        follow(&self.ticket, on_progress)
+    }
+}
+
+/// Makes it possible to cancel a run each time it starts, and passes on how it goes.
+pub(super) fn follow<'a>(
+    ticket: &'a RunTicket,
+    mut on_progress: impl FnMut(Progress) + Send + 'a,
+) -> impl FnMut(PlanningEvent) + Send + 'a {
+    let mut attempt = 0;
+    move |event| {
+        let activity = match event {
+            PlanningEvent::Started { canceller, .. } => {
+                ticket.started(canceller);
+                attempt += 1;
+                Activity::Thinking
+            }
+            PlanningEvent::Doing(activity) => activity,
+            PlanningEvent::Step(_) | PlanningEvent::Heard(_) | PlanningEvent::Circles { .. } => {
+                return
+            }
+        };
+        on_progress(Progress { attempt, activity });
     }
 }
 

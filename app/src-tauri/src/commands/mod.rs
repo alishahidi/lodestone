@@ -5,6 +5,7 @@ pub mod budget;
 pub mod debug;
 pub mod documents;
 pub mod health;
+pub mod inbox;
 pub mod library;
 pub mod plan;
 pub mod project;

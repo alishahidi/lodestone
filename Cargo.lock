@@ -1936,6 +1936,7 @@ dependencies = [
  "lodestone-domain",
  "lodestone-files",
  "lodestone-git",
+ "lodestone-inbox",
  "lodestone-library",
  "lodestone-orchestrator",
  "lodestone-planner",

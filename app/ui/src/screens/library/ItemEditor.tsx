@@ -30,7 +30,8 @@ export function originOf(item: LibraryItem): string {
   return item.overrides_id ? "overridden here" : "only here";
 }
 
-function UsedBy({ value, projects, onChange }: {
+/** Chooses the projects that use an item. */
+export function UsedBy({ value, projects, onChange }: {
   value: string[] | null;
   projects: ProjectSummary[];
   onChange: (ids: string[] | null) => void;

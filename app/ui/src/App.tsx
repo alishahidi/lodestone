@@ -9,6 +9,9 @@ import { AppSettingsScreen } from "@/screens/AppSettingsScreen";
 import { BudgetScreen } from "@/screens/budget/BudgetScreen";
 import { DebugScreen } from "@/screens/DebugScreen";
 import { HomeScreen } from "@/screens/HomeScreen";
+import { ApplyDrop } from "@/screens/inbox/ApplyDrop";
+import { DropScreen } from "@/screens/inbox/DropScreen";
+import { InboxScreen } from "@/screens/inbox/InboxScreen";
 import { LibraryScreen } from "@/screens/library/LibraryScreen";
 import { LiveScreen } from "@/screens/live/LiveScreen";
 import { ProjectsScreen } from "@/screens/ProjectsScreen";
@@ -57,6 +60,9 @@ export function App() {
         <Route path="w/:ws" element={<HomeScreen />} />
         <Route path="w/:ws/projects" element={<ProjectsScreen />} />
         <Route path="w/:ws/live" element={<LiveScreen />} />
+        <Route path="w/:ws/inbox" element={<InboxScreen />} />
+        <Route path="w/:ws/inbox/:drop" element={<DropScreen />} />
+        <Route path="w/:ws/inbox/:drop/apply" element={<ApplyDrop />} />
         <Route path="w/:ws/library/:tab?" element={<LibraryScreen />} />
         <Route path="w/:ws/budget" element={<BudgetScreen />} />
         <Route path="p/:id/:tab?" element={<ProjectScreen />} />

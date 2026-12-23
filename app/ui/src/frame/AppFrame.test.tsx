@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   projectGet: vi.fn(),
   healthCheck: vi.fn(),
   workNow: vi.fn(),
+  inboxList: vi.fn(),
   budgetToday: vi.fn(),
   workAll: vi.fn(),
   workPauseAll: vi.fn(),
@@ -56,6 +57,7 @@ describe("AppFrame", () => {
     mocks.healthCheck.mockResolvedValue(healthy);
     mocks.budgetToday.mockResolvedValue({ used: 1_240_000, limit: null, rules });
     mocks.workAll.mockResolvedValue({ running: 0, paused: 0 });
+    mocks.inboxList.mockResolvedValue([{ dropped: { state: "to_review" }, reading: false }, { dropped: { state: "done" }, reading: false }]);
     mocks.workNow.mockResolvedValue({ running: [{}, {}], paused: [], plans: [], needs_you: [], commits: [], asks: [] });
   });
 
@@ -66,7 +68,8 @@ describe("AppFrame", () => {
     expect(within(nav).getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
     expect(await within(nav).findByRole("link", { name: /^Projects\s*2$/ })).toHaveAttribute("href", "/w/w1/projects");
     expect(await within(nav).findByRole("link", { name: /^Live\s*2$/ })).toHaveAttribute("href", "/w/w1/live");
-    expect(within(nav).queryByRole("link", { name: "Inbox" })).toBeNull();
+    // What is done does not count.
+    expect(await within(nav).findByRole("link", { name: /^Inbox\s*1$/ })).toHaveAttribute("href", "/w/w1/inbox");
     expect(screen.getByRole("link", { name: "2 running" })).toHaveAttribute("href", "/w/w1/live");
 
     const billingLink = await within(nav).findByRole("link", { name: /billing-api/ });

@@ -105,6 +105,13 @@ pub struct TaskDraft {
     pub created_at: Timestamp,
 }
 
+impl TaskDraft {
+    /// Whether a request asks for this work: its title is one of the lines. The user can have changed the rest.
+    pub fn is_in(&self, request: &str) -> bool {
+        request.lines().any(|line| line.trim() == self.title.trim())
+    }
+}
+
 /// Metadata for a document file. The file on disk is the source of truth.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]

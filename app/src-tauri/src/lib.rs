@@ -119,6 +119,20 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::source::library_remove_source,
             commands::source::library_pack_check,
             commands::source::library_pack_export,
+            commands::inbox::inbox_list,
+            commands::inbox::inbox_add,
+            commands::inbox::inbox_read,
+            commands::inbox::inbox_cancel,
+            commands::inbox::inbox_delete,
+            commands::inbox::inbox_open,
+            commands::inbox::inbox_decide,
+            commands::inbox::inbox_accept_all,
+            commands::inbox::inbox_edit,
+            commands::inbox::inbox_projects,
+            commands::inbox::inbox_file,
+            commands::inbox::inbox_apply,
+            commands::inbox::inbox_task_drafts,
+            commands::inbox::inbox_delete_task_draft,
             commands::settings::settings_get_app,
             commands::settings::settings_set_theme,
         ])
@@ -129,6 +143,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             events::RunOutputEvent,
             events::RunUsageEvent,
             events::PlanProgressEvent,
+            events::InboxProgressEvent,
             events::TaskProgressEvent,
             events::WorkChangedEvent
         ])

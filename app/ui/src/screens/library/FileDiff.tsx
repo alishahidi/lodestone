@@ -1,4 +1,5 @@
-import type { LibraryFileState, ProjectLibraryState } from "@/bindings";
+import type { UseQueryResult } from "@tanstack/react-query";
+import type { LibraryFileState, LibraryFileTexts, ProjectLibraryState } from "@/bindings";
 import { DiffView } from "@/components/DiffView";
 import { ErrorState, LoadingState } from "@/components/Feedback";
 import { diffLines } from "@/lib/diff";
@@ -22,7 +23,15 @@ export function FileDiff({ project, file, show }: {
   file: LibraryFileState;
   show: "apply" | "replace" | "by_hand";
 }) {
-  const texts = useLibraryFile(project, file.path);
+  return <FileChanges texts={useLibraryFile(project, file.path)} file={file} show={show} />;
+}
+
+/** The change of one file, once its texts are read. */
+export function FileChanges({ texts, file, show }: {
+  texts: UseQueryResult<LibraryFileTexts>;
+  file: LibraryFileState;
+  show: "apply" | "replace" | "by_hand";
+}) {
   if (texts.isError) {
     return <ErrorState title="Could not read the file" error={texts.error} onRetry={() => texts.refetch()} />;
   }

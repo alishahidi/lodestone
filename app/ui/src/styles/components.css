@@ -939,6 +939,10 @@
     white-space: pre;
     min-height: 20px;
   }
+  .diff.wraps > div {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
   .diff .ad {
     background: var(--add);
   }

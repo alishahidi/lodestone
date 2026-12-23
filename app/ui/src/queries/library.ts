@@ -143,24 +143,24 @@ export interface ApplyResult {
 }
 
 /** Writes the library into projects, one after the other. One that fails does not stop the others. */
+export async function applyLibrary(projects: ApplyTo[]): Promise<ApplyResult[]> {
+  const results: ApplyResult[] = [];
+  for (const { project, only, replace } of projects) {
+    const result = { projectId: project.project_id, name: project.name, files: [], backup: false, error: null };
+    try {
+      const done = await commands.libraryApply(project.project_id, project.stamp, only ?? null, replace);
+      results.push({ ...result, files: done.files, backup: Boolean(done.backup) });
+    } catch (e) {
+      results.push({ ...result, error: errorMessage(e) });
+    }
+  }
+  return results;
+}
+
+/** {@link applyLibrary} for a screen. */
 export function useApplyLibrary() {
   const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (projects: ApplyTo[]): Promise<ApplyResult[]> => {
-      const results: ApplyResult[] = [];
-      for (const { project, only, replace } of projects) {
-        const result = { projectId: project.project_id, name: project.name, files: [], backup: false, error: null };
-        try {
-          const done = await commands.libraryApply(project.project_id, project.stamp, only ?? null, replace);
-          results.push({ ...result, files: done.files, backup: Boolean(done.backup) });
-        } catch (e) {
-          results.push({ ...result, error: errorMessage(e) });
-        }
-      }
-      return results;
-    },
-    onSettled: () => refresh(qc),
-  });
+  return useMutation({ mutationFn: applyLibrary, onSettled: () => refresh(qc) });
 }
 
 /** What came of taking the last time back in one project. */

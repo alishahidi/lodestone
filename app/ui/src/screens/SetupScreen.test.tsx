@@ -6,7 +6,7 @@ import { renderWithProviders } from "@/test/render";
 import { SetupScreen } from "./SetupScreen";
 
 const mocks = vi.hoisted(() => ({ healthCheck: vi.fn(), settingsSetClaudePath: vi.fn(), workspaceList: vi.fn() }));
-vi.mock("@/bindings", () => ({ commands: mocks, tauriEvents: { dragDrop: { listen: () => Promise.resolve(() => undefined) } } }));
+vi.mock("@/bindings", () => ({ commands: mocks, tauriEvents: { dragEnter: { listen: () => Promise.resolve(() => undefined) }, dragLeave: { listen: () => Promise.resolve(() => undefined) }, dragDrop: { listen: () => Promise.resolve(() => undefined) } } }));
 
 describe("SetupScreen", () => {
   beforeEach(() => {

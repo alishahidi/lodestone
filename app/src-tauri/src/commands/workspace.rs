@@ -3,6 +3,7 @@
 use lodestone_domain::Workspace;
 use tauri::State;
 
+use crate::commands::inbox::end_reading;
 use crate::commands::plan::end_planning;
 use crate::commands::task::end_work;
 use crate::error::AppResult;
@@ -44,13 +45,16 @@ pub async fn workspace_update(
         .await?)
 }
 
-/// Deletes a workspace's records and stops its planning (project folders on disk are untouched).
+/// Deletes a workspace's records and stops its planning and its Inbox (project folders on disk are untouched).
 #[tauri::command]
 pub async fn workspace_delete(state: State<'_, AppState>, id: String) -> AppResult<()> {
     let projects = state.store.list_projects(&id).await?;
     for project in &projects {
         end_work(&state, &project.id).await?;
         end_planning(&state, &project.id).await?;
+    }
+    for dropped in state.store.list_drops(&id).await? {
+        end_reading(&state, &dropped.id).await?;
     }
     state.store.delete_workspace(&id).await?;
     Ok(())

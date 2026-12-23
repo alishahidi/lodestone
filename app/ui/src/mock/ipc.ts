@@ -10,7 +10,7 @@
  * - `?mock=setup`     Claude Code missing (Setup screen shows fix steps)
  * - `?mock=error`     reading projects and planning runs fail
  * - `?mock=retry`     the first answer of a planning run is wrong, so Claude Code is asked again
- * - `?mock=wait`      a planning run goes on until it is cancelled
+ * - `?mock=wait`      a planning run and a reading of the Inbox go on until they are cancelled
  * - `?mock=working`   the work on a task goes on until it is stopped
  * - `?mock=ask`       the session of the first task asks two questions
  * - `?mock=circles`   two tasks were stopped because they went in circles, and two subagents work in one session
@@ -77,6 +77,7 @@ import type {
 } from "@/bindings";
 import { MAX_NAME_LENGTH, MAX_PREFIX_LENGTH } from "@/lib/names";
 import { folderName } from "@/lib/path";
+import { forgetPlanned, handleInbox, seedInbox, type MockInbox } from "./inbox";
 import { handleLibrary, seedLibrary, type MockLibrary } from "./library";
 
 type Args = Record<string, unknown>;
@@ -112,6 +113,7 @@ interface ProjectRow {
 
 interface Db {
   library: MockLibrary;
+  inbox: MockInbox;
   workspaces: Workspace[];
   projects: ProjectRow[];
   events: Event[];
@@ -253,8 +255,11 @@ const claudePrograms = ["/home/you/.local/bin/claude", "/opt/tools/bin/claude"];
 function seed(mode: string | null): Db {
   seq = 0;
   const foundHealth = mode === "setup" ? missingHealth() : readyHealth();
+  const library = seedLibrary([]);
+  const reading = { stuck: stuckAt[mode ?? ""], tries: mode === "retry" ? 2 : 1 };
   const db: Db = {
-    library: seedLibrary([]),
+    library,
+    inbox: seedInbox(library, [], reading),
     workspaces: [],
     projects: [],
     events: [],
@@ -308,6 +313,7 @@ function seed(mode: string | null): Db {
   ];
   db.projects.push(...rows);
   db.library = seedLibrary(rows.map((r) => r.project));
+  db.inbox = seedInbox(db.library, rows.map((r) => r.project), reading);
   const garden = rows.find(({ project }) => project.name === "garden-planner")?.project.id ?? "";
   db.plans.set(garden, {
     project_id: garden, request: "Plan the beds for next spring", answer: sizeAnswer, size: "medium",
@@ -796,6 +802,7 @@ function approvePlan(db: Db, projectId: string, version: number): PlanDraft {
   }
   const t = now();
   const draft = changePlan(db, projectId, { approved_at: t });
+  forgetPlanned(db.inbox, projectId, draft.request);
   const times = { created_at: t, updated_at: t };
   const first = row.tasks_total;
   const taskIds = new Map(roadmap.milestones.flatMap((m) => m.tasks).map((task) => [task.id, id("ta")]));
@@ -1742,11 +1749,12 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "plugin:path|resolve_directory":
       return "/home/you";
     case "plugin:dialog|open":
-      return "/home/you/code/new-project";
+      return (a.options as { multiple?: boolean }).multiple ? ["/home/you/notes/thursday.md"] : "/home/you/code/new-project";
 
     default:
-      if (cmd.startsWith("library_")) {
+      if (cmd.startsWith("library_") || cmd.startsWith("inbox_")) {
         if (db.broken) throw err("storage", "Lodestone could not read its database.", "database is locked");
+        if (cmd.startsWith("inbox_")) return handleInbox({ inbox: db.inbox, library: db.library, projects: db.projects.map((r) => r.project) }, cmd, a);
         return handleLibrary(db.library, db.projects.map((r) => r.project), cmd, a);
       }
       throw err("unknown_command", `Mock IPC has no handler for \`${cmd}\`.`);

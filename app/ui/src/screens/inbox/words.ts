@@ -1,0 +1,111 @@
+import type { Confidence, LibraryItem, LinkKind, Placed, ProposalDraft, ProposalLook } from "@/bindings";
+import type { Status } from "@/components/Status";
+import { moments } from "@/screens/library/BodyFields";
+import { changesOf } from "@/screens/library/FileDiff";
+import { itemText } from "@/screens/library/itemText";
+import { filePath, kinds } from "@/screens/library/kinds";
+
+/** The names of projects by their ids. */
+export type Names = Record<string, string | undefined>;
+
+/** "a", "a and b", "a, b and c". */
+function listed(words: string[]): string {
+  return words.length < 2 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
+}
+
+/** Projects by their names. One that is gone has none. */
+const named = (ids: string[], names: Names) => listed(ids.map((id) => names[id] ?? "a project that is gone")) || "no project";
+
+const kindOne = (kind: Placed["after"]["kind"]) => kinds.find((k) => k.kind === kind)?.one ?? "item";
+
+/** What a proposal is, in one or two words. */
+export function kindOf({ adds }: ProposalDraft): string {
+  switch (adds.adds) {
+    case "item":
+      return kindOne(adds.body.kind);
+    case "decision":
+      return "decision";
+    case "task":
+      return "task draft";
+    case "link":
+      return "project link";
+    case "nothing":
+      return "change";
+  }
+}
+
+/** How a link is said: "mobile gets the events of billing-api". */
+export const linkWords: Record<LinkKind, string> = {
+  library: "uses the code of",
+  api: "calls the API of",
+  events: "gets the events of",
+  shared_config: "shares the configuration of",
+};
+
+/** Where a proposal goes. `items` is the library now. */
+export function whereOf({ adds, edits }: ProposalDraft, names: Names, items: LibraryItem[]): string {
+  switch (adds.adds) {
+    case "item": {
+      const { body } = adds;
+      const users = adds.projects ? named(adds.projects, names) : "all projects";
+      const when = body.kind === "hook" ? `, ${moments[body.event] ?? `at ${body.event}`}` : "";
+      return `Library, a new ${kindOne(body.kind)} for ${users}${when}`;
+    }
+    case "decision":
+      return `Decisions of ${named(adds.projects, names)}`;
+    case "task":
+      return `${named([adds.project_id], names)}, to be planned`;
+    case "link":
+      return `Link from ${named([adds.from_id], names)} to ${named([adds.to_id], names)}`;
+    case "nothing": {
+      const changed = [...new Set(edits.map((e) => items.find((i) => i.id === e.item_id)?.name ?? "an item that is gone"))];
+      return `Library, changes ${listed(changed.map((name) => `"${name}"`))}`;
+    }
+  }
+}
+
+/** The files that a proposal ends up in, in the projects that use its items. */
+export const filesOf = (changes: Placed[]): string[] => [...new Set(changes.map((c) => filePath(c.name, c.after)))];
+
+const plus = (text: string) => text.trimEnd().split("\n").map((line) => `+${line}`);
+
+function addedLines({ title, adds }: ProposalDraft, names: Names): string[] {
+  switch (adds.adds) {
+    case "decision":
+      return ["@@ decision @@", ...plus(title), ...(adds.why ? plus(`Why: ${adds.why}`) : [])];
+    case "task":
+      return ["@@ task draft @@", ...plus(title), ...(adds.description ? plus(adds.description) : []), ...adds.done_when.map((d) => `+Done when: ${d}`)];
+    case "link":
+      return ["@@ project link @@", `+${named([adds.to_id], names)} ${linkWords[adds.link]} ${named([adds.from_id], names)}`, ...(adds.note ? plus(adds.note) : [])];
+    default:
+      return [];
+  }
+}
+
+/** What a proposal does, as lines of a change. One that does not fit, or is applied, shows what it was meant to do. */
+export function linesOf({ proposal: { draft }, changes }: ProposalLook, names: Names): string[] {
+  const own = addedLines(draft, names);
+  if (changes.length > 0) {
+    return changes.flatMap(({ name, before, after }) => [
+      `@@ ${name}${before ? "" : " (new)"} @@`,
+      ...changesOf(before ? itemText(before) : null, itemText(after)).filter((l) => !l.startsWith("@@")),
+    ]).concat(own);
+  }
+  if (draft.adds.adds === "item") own.push(`@@ ${draft.title} (new) @@`, ...plus(itemText(draft.adds.body)));
+  for (const { old, new: words } of draft.edits) {
+    own.push("@@ change @@", ...(old ? old.trimEnd().split("\n").map((l) => `-${l}`) : []), ...(words ? plus(words) : []));
+  }
+  return own;
+}
+
+/** How sure Claude Code is, as a glyph. */
+export const sureness: Record<Confidence, Status> = { high: "done", medium: "ready", low: "needs_human" };
+
+/** How far a proposal is: a glyph and a word. */
+export function stateOf({ proposal: { state, draft }, problem }: ProposalLook): { status: Status; word: string } {
+  if (state === "rejected") return { status: "skipped", word: "rejected" };
+  if (state === "applied") return { status: "done", word: "applied" };
+  if (problem) return { status: "failed", word: state === "accepted" ? "accepted, does not fit" : "does not fit" };
+  if (state === "accepted") return { status: "done", word: "accepted" };
+  return draft.overlap ? { status: "blocked", word: "overlaps" } : { status: "todo", word: "not reviewed" };
+}

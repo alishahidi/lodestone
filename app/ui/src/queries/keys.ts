@@ -47,5 +47,13 @@ export const qk = {
   libraryProjects: (workspaceId: string) => ["library", "projects", workspaceId] as const,
   libraryFile: (projectId: string, path: string, stamp: string) => ["library", "file", projectId, path, stamp] as const,
   libraryEffective: (projectId: string, path: string) => ["library", "effective", projectId, path] as const,
+  /** Everything about the Inbox. */
+  inbox: ["inbox"] as const,
+  inboxList: (workspaceId: string) => ["inbox", "list", workspaceId] as const,
+  inboxDrop: (dropId: string) => ["inbox", "drop", dropId] as const,
+  inboxProjects: (dropId: string, stamp: string) => ["inbox", "projects", dropId, stamp] as const,
+  inboxFile: (dropId: string, projectId: string, path: string, stamp: string) => ["inbox", "file", dropId, projectId, path, stamp] as const,
+  inboxReading: ["inbox-reading"] as const,
+  taskDrafts: (projectId: string) => ["task-drafts", projectId] as const,
   activity: (projectId: string | null) => ["activity", projectId] as const,
 };

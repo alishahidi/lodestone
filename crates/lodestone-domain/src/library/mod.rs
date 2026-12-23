@@ -223,6 +223,15 @@ impl ItemBody {
         }
     }
 
+    /// Whether a session starts a program on this computer because of it.
+    pub fn starts_program(&self) -> bool {
+        match self {
+            Self::Hook { .. } => true,
+            Self::McpServer { server } => matches!(server, McpServer::Stdio { .. }),
+            _ => false,
+        }
+    }
+
     /// The text that agents read. A hook and a server have none.
     pub fn text(&self) -> Option<&str> {
         match self {

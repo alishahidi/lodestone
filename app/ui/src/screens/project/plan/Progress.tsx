@@ -7,7 +7,7 @@ import { cn } from "@/lib/cn";
 import { isAppError } from "@/lib/errors";
 import { formatDuration } from "@/lib/format";
 import { planningFailures, useCancelPlanning, usePlanningRun, type PlanningStep } from "@/queries/hooks";
-import { usePlanning } from "@/stores/planning";
+import { usePlanning, type RunProgress } from "@/stores/planning";
 
 const doing: Record<PlanningStep, string> = {
   size: "Reading the project to size this",
@@ -63,12 +63,16 @@ export function Elapsed({
   );
 }
 
-/** What Claude Code is doing for the plan, in words. */
-export function useProgressText(projectId: string, step: PlanningStep): string {
-  const run = usePlanning((s) => s.runs[projectId]);
+/** What a run does, in words. `work` is what it does when nothing went wrong. */
+export function progressText(run: RunProgress | undefined, work: string): string {
   // Said without the number of the try: a screen reader would read out every one.
   if (run?.activity.kind === "retrying") return `${retryReason(run.activity)}. Trying again`;
-  return (run?.attempt ?? 1) > 1 ? "The first answer could not be used. Asking once more" : doing[step];
+  return (run?.attempt ?? 1) > 1 ? "The first answer could not be used. Asking once more" : work;
+}
+
+/** What Claude Code is doing for the plan, in words. */
+export function useProgressText(projectId: string, step: PlanningStep): string {
+  return progressText(usePlanning((s) => s.runs[projectId]), doing[step]);
 }
 
 /** What Claude Code is doing, and the way to stop it. Mounted only during a run, so "Stopping" is forgotten after it. */

@@ -218,6 +218,24 @@ pub struct ProjectLibraryState {
     pub undo: Option<LibraryUndo>,
 }
 
+impl ProjectLibraryState {
+    /// A project that could not be compared. One folder that is gone must not hide the others.
+    pub(super) fn failed(project: &Project, why: LibraryError) -> Self {
+        Self {
+            project_id: project.id.clone(),
+            name: project.name.clone(),
+            error: Some(AppError::from(why).message),
+            applied: false,
+            files: vec![],
+            notes: vec![],
+            stamp: String::new(),
+            uncommitted: vec![],
+            ignored: vec![],
+            undo: None,
+        }
+    }
+}
+
 /// Compares every project of a workspace with the library.
 #[tauri::command]
 pub async fn library_projects(
@@ -228,22 +246,7 @@ pub async fn library_projects(
     let mut all = Vec::new();
     for project in state.store.list_projects(&workspace_id).await? {
         let found = compare(&state, &project, &items).await;
-        all.push(match found {
-            Ok(found) => found,
-            // One folder that is gone must not hide the others.
-            Err(e) => ProjectLibraryState {
-                project_id: project.id,
-                name: project.name,
-                error: Some(AppError::from(e).message),
-                applied: false,
-                files: vec![],
-                notes: vec![],
-                stamp: String::new(),
-                uncommitted: vec![],
-                ignored: vec![],
-                undo: None,
-            },
-        });
+        all.push(found.unwrap_or_else(|e| ProjectLibraryState::failed(&project, e)));
     }
     Ok(all)
 }
@@ -253,12 +256,23 @@ async fn compare(
     project: &Project,
     items: &[LibraryItem],
 ) -> Result<ProjectLibraryState, LibraryError> {
+    let look = ProjectLibrary::new(&state.store, project).look().await?;
+    state_of(state, project, items, &look).await
+}
+
+/// What the user sees of a look at a project. `items` are those of the library it was compared with.
+pub(super) async fn state_of(
+    state: &AppState,
+    project: &Project,
+    items: &[LibraryItem],
+    look: &Look,
+) -> Result<ProjectLibraryState, LibraryError> {
     let library = ProjectLibrary::new(&state.store, project);
     let Look {
         files,
         notes,
         stamp,
-    } = &library.look().await?;
+    } = look;
     let applied = library.is_applied().await?;
     let uncommitted = match applied {
         true => library.uncommitted(files).await?.unwrap_or_default(),
@@ -305,6 +319,11 @@ pub async fn library_file(
 ) -> AppResult<LibraryFileTexts> {
     let project = state.store.get_project(&project_id).await?;
     let look = ProjectLibrary::new(&state.store, &project).look().await?;
+    texts_of(look, &path)
+}
+
+/// The texts of one file of a look.
+pub(super) fn texts_of(look: Look, path: &str) -> AppResult<LibraryFileTexts> {
     let file = look.files.into_iter().find(|f| f.path == path);
     let file = file.ok_or(LibraryError::Changed)?;
     Ok(LibraryFileTexts {

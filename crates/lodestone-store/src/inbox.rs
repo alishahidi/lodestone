@@ -285,20 +285,6 @@ impl Store {
         self.require_changed(id, 0).await
     }
 
-    /// Accepts every proposal of a drop that the user has not decided about.
-    pub async fn accept_open_proposals(&self, drop_id: &str) -> StoreResult<()> {
-        let now = now_ms();
-        sqlx::query!(
-            "UPDATE inbox_proposals SET state = 'accepted', updated_at = ?
-             WHERE drop_id = ? AND state = 'open'",
-            now,
-            drop_id
-        )
-        .execute(&self.pool)
-        .await?;
-        Ok(())
-    }
-
     /// Keeps what the user made of a proposal. One that is applied stays as it is.
     pub async fn edit_proposal(&self, id: &str, draft: &ProposalDraft) -> StoreResult<()> {
         let (draft, now) = (to_json("inbox_proposals.draft", draft)?, now_ms());
@@ -384,7 +370,7 @@ pub(crate) async fn read_proposals(
 
 #[cfg(test)]
 mod tests {
-    use lodestone_domain::{Addition, Confidence};
+    use lodestone_domain::{Addition, Confidence, ItemBody};
 
     use super::*;
     use crate::test_util::temp_store;
@@ -412,9 +398,11 @@ mod tests {
     fn draft(title: &str) -> ProposalDraft {
         ProposalDraft {
             title: title.into(),
-            adds: Addition::Decision {
-                projects: vec!["p".into()],
-                why: String::new(),
+            adds: Addition::Item {
+                body: ItemBody::Template {
+                    text: "x".to_owned(),
+                },
+                projects: None,
             },
             edits: vec![],
             excerpt: "All money is in minor units.".into(),

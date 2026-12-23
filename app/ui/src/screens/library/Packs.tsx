@@ -1,5 +1,6 @@
 import { open as openFolder } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useLocation, useNavigate } from "react-router";
 import { toast } from "sonner";
 import type { LibraryItem, LibrarySource, SourceKind } from "@/bindings";
 import { Button } from "@/components/Button";
@@ -162,7 +163,10 @@ export function Packs({ workspaceId, name }: { workspaceId: string; name: string
   const items = useLibraryItems(workspaceId);
   const look = useLookAt();
   const take = useTakeItems();
-  const [typed, setTyped] = useState("");
+  const navigate = useNavigate();
+  /** A folder that somebody dropped into the Inbox. */
+  const [asked] = useState((useLocation().state as { address?: string } | null)?.address ?? null);
+  const [typed, setTyped] = useState(asked ?? "");
   const review = look.data;
   const isAway = look.isPending || Boolean(review);
   const wasAway = useRef(false);
@@ -183,6 +187,17 @@ export function Packs({ workspaceId, name }: { workspaceId: string; name: string
       onError: (e) => place.kind && toast.error(errorMessage(e)),
     });
   };
+
+  const latest = useRef(read);
+  useEffect(() => {
+    latest.current = read;
+  });
+  useEffect(() => {
+    if (!asked) return;
+    // Once: going back to this screen must not read it again.
+    navigate(".", { replace: true, state: null });
+    latest.current({ kind: null, address: asked });
+  }, [asked, navigate]);
 
   const away = () => {
     if (look.isPending) return <Reading onCancel={() => look.reset()} />;

@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 pub use check::{check_proposals, Checked, KnownHere};
 pub use place::{edited, place, Placed};
-pub use review::{review, DropReview, ProposalLook};
+pub use review::{acceptable, library_after, review, DropReview, ProposalLook};
 
 use crate::entities::{Id, Timestamp};
 use crate::enums::ParseEnumError;

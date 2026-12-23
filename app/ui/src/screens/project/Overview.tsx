@@ -1,20 +1,75 @@
+import { useRef, type RefObject } from "react";
 import { Link, useNavigate } from "react-router";
-import type { Project, ProjectSummary } from "@/bindings";
+import type { Project, ProjectSummary, TaskDraft } from "@/bindings";
 import { Button } from "@/components/Button";
 import { ErrorState, LoadingState } from "@/components/Feedback";
 import { Icon } from "@/components/Icon";
 import { Section, SectionEmpty } from "@/components/Section";
 import { MarkdownLine } from "@/components/Markdown";
 import { StatusDot, StatusLabel } from "@/components/Status";
+import { SureButton } from "@/components/SureButton";
 import { formatRelative, formatTokens, formatUsd, formatWhen } from "@/lib/format";
 import { useActivity, useHealth, usePlanDraft, usePlanningRun, useProjects, useSizeRequest, useWorkNow } from "@/queries/hooks";
+import { useDeleteTaskDraft, useTaskDrafts } from "@/queries/inbox";
 import { taskPath } from "@/lib/tasks";
 import { usePlanning } from "@/stores/planning";
 import { describeActivity } from "./activity";
 import { RequestBox } from "./RequestBox";
 
+/** A draft as a request. Its title is a line of its own: by that the draft goes once a plan with it is approved. */
+export function requestOf({ title, description, done_when }: TaskDraft): string {
+  const done = done_when.length > 0 ? ["", "Done when:", ...done_when.map((d) => `- ${d}`)] : [];
+  return [title, ...(description ? ["", description] : []), ...done].join("\n");
+}
+
+/** Work that somebody asked for in the Inbox. Nothing when there is none. */
+function FromInbox({ projectId, box }: { projectId: string; box: RefObject<HTMLTextAreaElement | null> }) {
+  const drafts = useTaskDrafts(projectId);
+  const remove = useDeleteTaskDraft(projectId);
+  const running = usePlanningRun(projectId)?.status === "pending";
+  const text = usePlanning((s) => s.texts[projectId] ?? "");
+  const setText = usePlanning((s) => s.setText);
+  if (drafts.isError && !drafts.data) {
+    return <ErrorState title="Could not load the task drafts" error={drafts.error} onRetry={() => void drafts.refetch()} />;
+  }
+  if (!drafts.data?.length) return null;
+  const lines = text.split("\n").map((l) => l.trim());
+  const plan = (draft: TaskDraft) => {
+    if (running) return;
+    // What is typed already stays, and nothing is asked for twice.
+    if (!lines.includes(draft.title)) setText(projectId, [text.trimEnd(), requestOf(draft)].filter(Boolean).join("\n\n"));
+    box.current?.focus();
+  };
+  return (
+    <Section title="From the Inbox" note={drafts.data.length}>
+      <ul>
+        {drafts.data.map((draft) => (
+          <li key={draft.id} className="li flex-wrap">
+            <div className="min-w-0 flex-1 basis-60">
+              <p className="wrap-anywhere">{draft.title}</p>
+              {draft.description && <p className="wrap-anywhere text-xs text-fg2">{draft.description}</p>}
+              {draft.done_when.length > 0 && <p className="wrap-anywhere text-xs text-fg3">{`Done when: ${draft.done_when.join("; ")}`}</p>}
+            </div>
+            <SureButton
+              sure="Delete it now"
+              label={`Delete ${draft.title}`}
+              busy={remove.isPending}
+              onConfirm={() => remove.mutate(draft.id, { onSuccess: () => box.current?.focus() })}
+            >
+              Delete
+            </SureButton>
+            <Button aria-label={`Plan ${draft.title}`} aria-disabled={running} onClick={() => plan(draft)}>
+              {lines.includes(draft.title) ? "In your request" : "Plan it"}
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
 /** Where the user says what to build. It is sized on the Plan tab. */
-function Composer({ projectId }: { projectId: string }) {
+function Composer({ projectId, box }: { projectId: string; box: RefObject<HTMLTextAreaElement | null> }) {
   const navigate = useNavigate();
   const claudeMissing = useHealth().data?.claude.found === false;
   const sizeRequest = useSizeRequest(projectId);
@@ -28,7 +83,7 @@ function Composer({ projectId }: { projectId: string }) {
     navigate(`/p/${projectId}/plan`, { state: { sizing: true } });
   };
   return (
-    <RequestBox text={text} onChange={(t) => setText(projectId, t)} readOnly={running}>
+    <RequestBox text={text} onChange={(t) => setText(projectId, t)} readOnly={running} inputRef={box}>
       <Button variant="quiet" disabled title="Not built yet">
         <Icon name="image" />
         Attach
@@ -128,10 +183,12 @@ function Running({ project }: { project: Project }) {
 
 /** A project's first tab: ask for work, see what happened, and the headline numbers. */
 export function Overview({ project }: { project: Project }) {
+  const box = useRef<HTMLTextAreaElement>(null);
   return (
     <div className="cols grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] gap-10">
       <div className="flex min-w-0 flex-col gap-6">
-        <Composer projectId={project.id} />
+        <Composer projectId={project.id} box={box} />
+        <FromInbox projectId={project.id} box={box} />
         <Section title="Activity">
           <Activity projectId={project.id} />
         </Section>
