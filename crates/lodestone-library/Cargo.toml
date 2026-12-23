@@ -1,12 +1,18 @@
 [package]
-name = "lodestone-skills"
-description = "Skill library: sources, tag matching and installation into projects."
+name = "lodestone-library"
+description = "The library of a workspace as the files that Claude Code reads."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+lodestone-context.workspace = true
+lodestone-domain.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
 
 [lints]
 workspace = true

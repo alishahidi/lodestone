@@ -44,6 +44,10 @@ pub fn slug(name: &str) -> String {
 
 /// The name of an item's file, or why the item cannot have this name.
 pub(super) fn file_name(kind: LibraryKind, name: &str) -> Result<String, String> {
+    // It is also shown to the agents, in a list with one line for each.
+    if name.contains(char::is_control) {
+        return Err("The name must be one line.".into());
+    }
     let slug = slug(name);
     let numbered = |start: &str| {
         let rest = slug.strip_prefix(start);
@@ -359,7 +363,16 @@ mod tests {
 
     #[test]
     fn names_that_cannot_be_files_are_refused() {
-        for name in ["", " / ", "Con", "nul", "COM1", "lpt9", "Lodestone order"] {
+        for name in [
+            "",
+            " / ",
+            "a\nb",
+            "Con",
+            "nul",
+            "COM1",
+            "lpt9",
+            "Lodestone order",
+        ] {
             assert!(rule(&[]).slug_for(name).is_err(), "{name}");
         }
         for name in ["Console", "com10", "com0", "Lodestone"] {

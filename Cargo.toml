@@ -8,7 +8,7 @@ members = [
     "crates/lodestone-budget",
     "crates/lodestone-planner",
     "crates/lodestone-orchestrator",
-    "crates/lodestone-skills",
+    "crates/lodestone-library",
     "crates/lodestone-guard",
     "crates/lodestone-mcp",
     "crates/lodestone-git",
@@ -31,7 +31,7 @@ lodestone-context = { path = "crates/lodestone-context" }
 lodestone-budget = { path = "crates/lodestone-budget" }
 lodestone-planner = { path = "crates/lodestone-planner" }
 lodestone-orchestrator = { path = "crates/lodestone-orchestrator" }
-lodestone-skills = { path = "crates/lodestone-skills" }
+lodestone-library = { path = "crates/lodestone-library" }
 lodestone-guard = { path = "crates/lodestone-guard" }
 lodestone-mcp = { path = "crates/lodestone-mcp" }
 lodestone-git = { path = "crates/lodestone-git" }

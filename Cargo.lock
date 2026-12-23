@@ -2026,6 +2026,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "lodestone-library"
+version = "0.1.0"
+dependencies = [
+ "lodestone-context",
+ "lodestone-domain",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "lodestone-mcp"
 version = "0.1.0"
 dependencies = [
@@ -2105,10 +2115,6 @@ dependencies = [
  "tokio",
  "tracing",
 ]
-
-[[package]]
-name = "lodestone-skills"
-version = "0.1.0"
 
 [[package]]
 name = "lodestone-store"

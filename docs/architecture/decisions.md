@@ -682,3 +682,16 @@ is given could be read. Eight times two rules disagreed for the real model.
   "the higher priority wins", and only one can come first. Only rules have a priority.
 - **Requests are texts in the `.http` format,** which has its own variables. So an environment needs no field of its own.
 - The tables `skills` and `project_skills` from phase 2 are still unused. Step 11-6 decides whether they stay.
+
+## D59. From items to files (phase 11-3)
+- **`lodestone-library` makes the files in memory only:** the same items always give the same files. It says for each whether Lodestone owns the whole file,
+  a part of it (`CLAUDE.md`, `AGENTS.md`), or values in it (`.claude/settings.json`, `.mcp.json`). The crate was the empty `lodestone-skills`.
+- **Lodestone writes two rules of its own.** `lodestone-order.md` has the order of the sources and the priorities. `lodestone-lookup.md` names the documents,
+  templates and requests, which a session opens when it needs them. Otherwise it would not know of them.
+- **The numbers work:** with two rules that disagree and the text that Lodestone writes, `sonnet` and `haiku` followed the higher number 12 times of 12.
+- **`CLAUDE.md` and `AGENTS.md` have no number.** They stand behind the rules for the whole project.
+- **A rule for `**/*` is written without paths,** so that it is there from the start, not only after the first file. `app/[id]/**` is written in two
+  ways, because Claude Code reads `[id]` as a set of letters.
+- **Templates and requests go to `.claude/templates` and `.claude/requests`,** which Claude Code does not read by itself. A document goes where the user says.
+- **An item with a secret does not become a file,** because these files are committed. `${NAME}` is fine. The same check belongs before saving (11-5).
+- **An item with the name of something built in, such as `/verify`, replaces it** in Claude Code. That is the user's choice.

@@ -10,8 +10,9 @@ lodestone-domain        pure types, state machines, plan checks (no IO, no async
 lodestone-store         SQLite (sqlx), migrations, repositories, event log
    ↑
 lodestone-git  lodestone-runner  lodestone-context  lodestone-budget
-lodestone-guard  lodestone-skills
+lodestone-guard
    ↑
+lodestone-library       the library of a workspace as the files that Claude Code reads
 lodestone-mcp           Lodestone's tools for a session: an MCP server
 lodestone-planner       planning runs: prompts, checked answers
    ↑
