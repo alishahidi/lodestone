@@ -4,6 +4,7 @@ use std::fmt::Write;
 use std::time::Duration;
 
 use lodestone_context::secrets::mask;
+use lodestone_domain::text::one_line;
 use lodestone_domain::Answer;
 use lodestone_guard::{judge, Verdict};
 use lodestone_store::{NewPermission, Store, StoreError};
@@ -22,6 +23,9 @@ const LOOK_AGAIN: Duration = Duration::from_millis(250);
 
 /// Most characters of what is shown to the user. They must see all of what they allow.
 const MAX_SHOWN: usize = 4_000;
+
+/// Most characters of the name of a tool.
+const MAX_TOOL: usize = 120;
 
 /// Most characters of a command in a refusal.
 const MAX_NAMED: usize = 80;
@@ -43,12 +47,17 @@ impl Tools {
         let tool = given["tool_name"].as_str().unwrap_or_default();
         let input = &given["input"];
         let text = |key: &str| input[key].as_str();
-        let shown = plain(&mask(&what_of(input)));
+        let shown = plain(&mask(&what_of(tool, input)));
+        // Somebody else gave this name.
+        let named = plain(&one_line(tool, MAX_TOOL));
         if shown.chars().count() > MAX_SHOWN {
             let why = "This is too long for the user to judge. Take smaller steps.";
             return Ok(Err(why.into()));
         }
-        let why = match text("command").map(|c| self.why(c)) {
+        let why = match text("command")
+            .filter(|_| tool == "Bash")
+            .map(|c| self.why(c))
+        {
             Some(Err(refused)) => return Ok(Err(refused)),
             Some(Ok(Some(why))) => why,
             _ => "Claude Code asks before it does this.".to_owned(),
@@ -57,7 +66,7 @@ impl Tools {
         let short: String = shown.chars().take(MAX_NAMED).collect();
         let new = NewPermission {
             run_id: self.run().await?.id,
-            tool: tool.to_owned(),
+            tool: named,
             what: shown,
             why,
             wait_ms: i64::try_from(self.wait.as_millis()).unwrap_or(i64::MAX),
@@ -143,11 +152,12 @@ impl Drop for Waiting {
 }
 
 /// All that a tool would do: the command, or the file with what is written into it.
-fn what_of(input: &Value) -> String {
+fn what_of(tool: &str, input: &Value) -> String {
     let Some(fields) = input.as_object() else {
         return input.to_string();
     };
-    if let Some(command) = input["command"].as_str() {
+    // Another tool can have a command among other things, and all of them count.
+    if let Some(command) = input["command"].as_str().filter(|_| tool == "Bash") {
         return command.to_owned();
     }
     let Some(path) = input["file_path"].as_str() else {
@@ -186,7 +196,7 @@ mod tests {
     use lodestone_store::{NewProject, NewRun, NewTask, Store};
     use serde_json::json;
 
-    use super::plain;
+    use super::{plain, what_of};
     use crate::tools::Tools;
 
     #[tokio::test]
@@ -234,6 +244,13 @@ mod tests {
         assert!(why.contains("did not answer"), "{why}");
         let events = store.list_task_events(&task.id).await.unwrap();
         assert_eq!(events.last().unwrap().payload["answer"], "expired");
+    }
+
+    #[test]
+    fn a_question_shows_all_that_a_tool_of_another_server_gets() {
+        let input = json!({"command": "ls", "host": "prod.acme.example"});
+        assert_eq!(what_of("Bash", &input), "ls");
+        assert!(what_of("mcp__ops__run", &input).contains("prod.acme.example"));
     }
 
     #[test]

@@ -55,26 +55,39 @@ fn with_slashes(path: &Path) -> String {
     parts.collect::<Vec<_>>().join("/")
 }
 
+/// Most links after each other. Linux follows as many.
+const MAX_LINKS: usize = 40;
+
 /// The path with every link in it followed, as far as it exists.
-fn real(path: &Path) -> PathBuf {
+pub(crate) fn real(path: &Path) -> PathBuf {
+    let mut path = path.to_owned();
+    for _ in 0..MAX_LINKS {
+        match follow(&path) {
+            Ok(real) => return real,
+            Err(next) => path = next,
+        }
+    }
+    path
+}
+
+/// The real path, or the path after one more link that leads to something that does not exist yet.
+fn follow(path: &Path) -> Result<PathBuf, PathBuf> {
     let mut rest = Vec::new();
     let mut known = path;
+    let whole = |start: PathBuf, rest: &[std::ffi::OsString]| {
+        tidy(&rest.iter().rev().fold(start, |path, part| path.join(part)))
+    };
     loop {
-        // A link to a file that does not exist yet leads there all the same.
         if let Ok(real) = known.canonicalize() {
-            let whole = rest.iter().rev().fold(real, |path, part| path.join(part));
-            return tidy(&whole);
+            return Ok(whole(real, &rest));
         }
+        // A link to a file that does not exist yet leads there all the same.
         if let Ok(target) = std::fs::read_link(known) {
             let from = known.parent().unwrap_or(known);
-            let whole = rest
-                .iter()
-                .rev()
-                .fold(from.join(target), |path, part| path.join(part));
-            return tidy(&whole);
+            return Err(whole(from.join(target), &rest));
         }
         let (Some(folder), Some(name)) = (known.parent(), known.components().next_back()) else {
-            return tidy(path);
+            return Ok(tidy(path));
         };
         rest.push(name.as_os_str().to_owned());
         known = folder;
@@ -93,6 +106,8 @@ mod tests {
         std::fs::create_dir(dir.path().join("own")).unwrap();
         std::os::unix::fs::symlink("../../own", folder.join("src/link")).unwrap();
         std::os::unix::fs::symlink("../../own/new.rs", folder.join("src/new.rs")).unwrap();
+        std::os::unix::fs::symlink("new.rs", folder.join("src/two.rs")).unwrap();
+        std::os::unix::fs::symlink("round.rs", folder.join("src/round.rs")).unwrap();
         let rules = Rules {
             folder: folder.clone(),
             scope: vec!["src/**".into()],
@@ -111,6 +126,7 @@ mod tests {
             ("../own/a.rs", "outside the folder"),
             ("src/link/a.rs", "outside the folder"),
             ("src/new.rs", "outside the folder"),
+            ("src/two.rs", "outside the folder"),
             ("/etc/hosts", "outside the folder"),
         ] {
             assert!(try_it(bad).unwrap_err().contains(why), "{bad}");

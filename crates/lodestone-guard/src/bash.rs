@@ -5,12 +5,14 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use crate::shell::{calls, name, roots_of_find, Call, SHELLS};
+use crate::files::real;
+use crate::private::judge_named;
+use crate::shell::{name, read, roots_of_find, Call, SHELLS};
 use crate::Rules;
 
 /// Git commands that belong to Lodestone and the person. All worktrees share branches, settings and
 /// the like with the person's own folder, and the commit is Lodestone's.
-pub const GIT_FORBIDDEN: [&str; 8] = [
+pub const GIT_FORBIDDEN: [&str; 25] = [
     "push",
     "commit",
     "checkout",
@@ -19,13 +21,56 @@ pub const GIT_FORBIDDEN: [&str; 8] = [
     "symbolic-ref",
     "stash",
     "gc",
+    // They make commits, or move what others stand on.
+    "merge",
+    "rebase",
+    "cherry-pick",
+    "revert",
+    "am",
+    "pull",
+    "commit-tree",
+    "fast-import",
+    // They send, or take the way back.
+    "send-pack",
+    "http-push",
+    "subtree",
+    "filter-branch",
+    "filter-repo",
+    "replace",
+    "prune",
+    "repack",
+    "send-email",
+];
+
+/// Git commands that change only the folder they work in, or only add to what is known. What is in none of these lists
+/// can be an alias or a program of its own, and only the user knows it.
+const GIT_LOCAL: &[&str] = &[
+    "add",
+    "rm",
+    "mv",
+    "restore",
+    "reset",
+    "clean",
+    "apply",
+    "fetch",
+    "clone",
+    "init",
+    "archive",
+    "format-patch",
+    "submodule",
+    "sparse-checkout",
+    "update-index",
+    "read-tree",
+    "hash-object",
+    "mergetool",
+    "difftool",
 ];
 
 /// Git commands that may read what all worktrees share, but not change it.
 const GIT_SHARED: [&str; 5] = ["branch", "config", "tag", "worktree", "remote"];
 
 /// Git commands that change nothing.
-const GIT_READS: [&str; 23] = [
+const GIT_READS: &[&str] = &[
     "status",
     "log",
     "diff",
@@ -49,21 +94,116 @@ const GIT_READS: [&str; 23] = [
     "diff-tree",
     "version",
     "help",
+    "diff-index",
+    "diff-files",
+    "count-objects",
+    "whatchanged",
+    "var",
+    "range-diff",
+    "check-attr",
+    "check-ref-format",
+    "fsck",
+    "verify-commit",
 ];
 
 /// Options of git before its command that take a word of their own.
 const GIT_WITH_VALUE: [&str; 5] = ["-C", "-c", "--git-dir", "--work-tree", "--namespace"];
 
-/// Programs that only look at files. Others may not work in the user's own folder.
-const READERS: [&str; 46] = [
-    "ls", "cat", "head", "tail", "grep", "egrep", "fgrep", "rg", "find", "fd", "wc", "pwd", "echo",
-    "printf", "diff", "cmp", "sort", "uniq", "file", "stat", "tree", "sed", "awk", "cut", "tr",
-    "jq", "yq", "test", "[", "true", "false", "du", "df", "basename", "dirname", "realpath",
-    "readlink", "which", "type", "command", "less", "more", "nl", "column", "exit", "done",
+/// Programs that only look at files, and words of the shell. Others may not work in the user's own folder.
+const READERS: &[&str] = &[
+    "ls",
+    "cat",
+    "head",
+    "tail",
+    "grep",
+    "egrep",
+    "fgrep",
+    "rg",
+    "find",
+    "fd",
+    "wc",
+    "pwd",
+    "echo",
+    "printf",
+    "diff",
+    "cmp",
+    "sort",
+    "uniq",
+    "file",
+    "stat",
+    "tree",
+    "sed",
+    "awk",
+    "cut",
+    "tr",
+    "jq",
+    "yq",
+    "test",
+    "[",
+    "true",
+    "false",
+    "du",
+    "df",
+    "basename",
+    "dirname",
+    "realpath",
+    "readlink",
+    "which",
+    "type",
+    "command",
+    "less",
+    "more",
+    "nl",
+    "column",
+    "exit",
+    "done",
+    "[[",
+    "for",
+    "in",
+    "case",
+    "select",
+    "esac",
+    "fi",
+    "read",
+    "export",
+    "declare",
+    "local",
+    "readonly",
+    "typeset",
+    "unset",
+    "set",
+    "shift",
+    "return",
+    "wait",
+    "cd",
+    "source",
+    ".",
+    "gawk",
+    "mawk",
+    "zcat",
+    "comm",
+    "paste",
+    "join",
+    "bat",
+    "eza",
+    "od",
+    "xxd",
+    "hexdump",
+    "strings",
+    "base64",
+    "md5sum",
+    "sha1sum",
+    "sha256sum",
+    "cksum",
+    "mapfile",
+    "readarray",
 ];
 
+/// Programs that copy from one place to another. What they write is known.
+const COPIERS: [&str; 5] = ["cp", "rsync", "install", "tee", "dd"];
+
 /// Options that name the folder in which a program works.
-const FOLDER_OPTIONS: [&str; 4] = ["-C", "--prefix", "--dir", "--cwd"];
+const FOLDER_OPTIONS: [&str; 5] = ["-C", "--prefix", "--directory", "--dir", "--cwd"];
 
 /// What may happen with a command, or with a file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -78,27 +218,45 @@ pub enum Verdict {
 
 /// Judges a shell command that starts in `cwd`, when that is known.
 pub fn judge(command: &str, cwd: Option<&Path>, rules: &Rules) -> Verdict {
+    let followed = Rules {
+        folder: real(&rules.folder),
+        own: match rules.own.as_os_str().is_empty() {
+            true => PathBuf::new(),
+            false => real(&rules.own),
+        },
+        ..rules.clone()
+    };
+    let rules = &followed;
     let mut unsure = None;
     let whole = command.trim();
     if let Some(rule) = rules.denylist.iter().find(|r| matches(r, whole)) {
         return by_user(whole, rule);
     }
-    let calls = calls(command);
+    let command = read(command);
+    if command.unread {
+        unsure = Some("It is too long or too tangled to say what it does.".to_owned());
+    }
+    let calls = command.calls;
     // Whatever stands before it, and whichever quotes are around its words.
-    for line in pipelines(&calls) {
-        let is_it = |r: &&String| matches(&r.replace(['"', '\''], ""), &line);
-        if let Some(rule) = rules.denylist.iter().find(is_it) {
-            return by_user(&line, rule);
+    if !rules.denylist.is_empty() {
+        let Some(lines) = pipelines(&calls) else {
+            return refused(
+                "This pipe has too many parts to compare it with the project's blocked commands.",
+            );
+        };
+        for line in lines {
+            let is_it = |r: &&String| matches(&r.replace(['"', '\''], ""), &line);
+            if let Some(rule) = rules.denylist.iter().find(is_it) {
+                return by_user(&line, rule);
+            }
         }
     }
-    let mut folders = Folders::new(cwd);
+    let mut folders = Folders::new(cwd.map(real).as_deref());
     let mut net = Net {
         loads: calls.iter().any(is_download),
         ..Net::default()
     };
-    // Where the last `find` looked, for `find ... | xargs rm`.
-    let mut found: Vec<String> = Vec::new();
-    for mut call in calls {
+    for call in calls {
         let here = folders.of(&call);
         let first = call.words.iter().skip(1).find(|w| !w.starts_with('-'));
         match name(&call.words) {
@@ -108,7 +266,7 @@ pub fn judge(command: &str, cwd: Option<&Path>, rules: &Rules) -> Verdict {
                 *here = if back {
                     None
                 } else {
-                    resolve(to, here.as_deref())
+                    resolve(to, here.as_deref()).map(|p| real(&p))
                 };
                 continue;
             }
@@ -118,29 +276,23 @@ pub fn judge(command: &str, cwd: Option<&Path>, rules: &Rules) -> Verdict {
             }
             _ => {}
         }
-        if call.xargs {
-            if found.is_empty() {
-                // Nobody knows what it gets, only that it is something.
-                found.push("{}".into());
-            }
-            call.words.append(&mut found);
-        }
-        found = if name(&call.words) == "find" {
-            let roots = roots_of_find(&call.words).into_iter();
-            roots.map(|root| format!("{root}/{{}}")).collect()
-        } else {
-            Vec::new()
+        let place = match &call.place {
+            Some(place) => resolve(place, here.as_deref()).map(|p| real(&p)),
+            None => here.clone(),
         };
-        let folder = here.as_deref();
+        let folder = place.as_deref();
         let targets: Vec<PathBuf> = targets(&call)
             .iter()
             .filter_map(|target| resolve(target, folder))
+            .map(|target| real(&target))
             .collect();
         let verdicts = [
-            judge_program(&call.words),
+            judge_named(&call, folder, rules),
+            judge_program(&call),
             judge_place(&call, folder, rules),
             net.judge(&call, folder, &targets),
             judge_files(&call, &targets, rules),
+            judge_own(&call, folder, rules),
         ];
         for verdict in verdicts {
             match verdict {
@@ -153,8 +305,12 @@ pub fn judge(command: &str, cwd: Option<&Path>, rules: &Rules) -> Verdict {
     unsure.map_or(Verdict::Fine, Verdict::Unsure)
 }
 
+/// Most parts of one pipe that are compared with the user's list.
+const MAX_PIPE: usize = 40;
+
 /// Each command alone, and with those that it hands its output to: `a`, `a | b`, `b`. The words have no quotes.
-fn pipelines(calls: &[Call]) -> Vec<String> {
+/// `None` when there are too many.
+fn pipelines(calls: &[Call]) -> Option<Vec<String>> {
     let mut lines = Vec::new();
     for (at, first) in calls.iter().enumerate() {
         let mut line = plain(first);
@@ -163,12 +319,15 @@ fn pipelines(calls: &[Call]) -> Vec<String> {
         let beside = calls[at + 1..]
             .iter()
             .filter(|c| c.brackets == first.brackets);
-        for next in beside.take_while(|c| c.piped) {
+        for (count, next) in beside.take_while(|c| c.piped).enumerate() {
+            if count > MAX_PIPE {
+                return None;
+            }
             line = format!("{line} | {}", plain(next));
             lines.push(line.clone());
         }
     }
-    lines
+    Some(lines)
 }
 
 /// The words of a command. Quotes inside a word are left out, as in the rules.
@@ -244,21 +403,27 @@ impl Net {
 fn place(call: &Call, folder: Option<&Path>) -> Option<PathBuf> {
     let args = call.words.get(1..).unwrap_or_default();
     let mut place = folder.map(Path::to_owned);
+    if name(&call.words) == "git" {
+        for value in &call.git_places {
+            place = resolve(value, place.as_deref());
+        }
+    }
     let options: &[&str] = match name(&call.words) {
         "git" => &["-C", "--git-dir", "--work-tree"],
         "make" | "ninja" | "npm" | "pnpm" | "yarn" | "bun" | "cargo" => &FOLDER_OPTIONS,
-        _ => return place,
+        _ => return place.map(|p| real(&p)),
     };
     for (at, arg) in args.iter().enumerate() {
         let value = options.iter().find_map(|o| match arg.strip_prefix(o)? {
             "" => args.get(at + 1).map(String::as_str),
+            rest if *o == "-C" => Some(rest),
             rest => rest.strip_prefix('='),
         });
         if let Some(value) = value {
             place = resolve(value, place.as_deref());
         }
     }
-    place
+    place.map(|p| real(&p))
 }
 
 /// Judges where a program works: in the user's own folder it may only read.
@@ -276,7 +441,7 @@ fn judge_place(call: &Call, folder: Option<&Path>, rules: &Rules) -> Verdict {
     if only_reads {
         return Verdict::Fine;
     }
-    if !rules.own.as_os_str().is_empty() && place.starts_with(&rules.own) {
+    if is_in(&place, &rules.own) {
         return refused(format!(
             "`{program}` would work in the user's own folder. Work only in {}.",
             rules.folder.display()
@@ -290,6 +455,162 @@ fn judge_place(call: &Call, folder: Option<&Path>, rules: &Rules) -> Verdict {
     }
     Verdict::Fine
 }
+
+/// Whether a path, in which `*` can stand for anything, is in the user's own folder.
+fn is_in(path: &Path, own: &Path) -> bool {
+    let mut parts = path.components();
+    !own.as_os_str().is_empty()
+        && own
+            .components()
+            .all(|own| parts.next().is_some_and(|part| can_be(part, own)))
+}
+
+/// Whether a path is a folder around the user's own folder, or can stand for one.
+fn is_around(path: &Path, own: &Path) -> bool {
+    let mut own_parts = own.components();
+    !own.as_os_str().is_empty()
+        && path
+            .components()
+            .all(|part| own_parts.next().is_some_and(|own| can_be(part, own)))
+}
+
+fn can_be(part: Component<'_>, own: Component<'_>) -> bool {
+    let (part, own) = (
+        part.as_os_str().to_string_lossy(),
+        own.as_os_str().to_string_lossy(),
+    );
+    if part == own || part == "{}" {
+        return true;
+    }
+    if !part.contains(['*', '?', '[']) {
+        return false;
+    }
+    // `?` and `[ab]` count as `*`: rather too much than too little.
+    let mut rule = String::new();
+    let mut in_set = false;
+    for c in part.chars() {
+        match c {
+            ']' if in_set => in_set = false,
+            _ if in_set => {}
+            '[' => {
+                in_set = true;
+                rule.push('*');
+            }
+            '?' => rule.push('*'),
+            c => rule.push(c),
+        }
+    }
+    matches(&rule, &own)
+}
+
+/// Judges the words that name the user's own folder: only a program that is known to look at files gets it.
+fn judge_own(call: &Call, folder: Option<&Path>, rules: &Rules) -> Verdict {
+    let program = name(&call.words);
+    // Its script was read apart. And where git works is judged there.
+    if rules.own.as_os_str().is_empty() || call.has_script || program.is_empty() {
+        return Verdict::Fine;
+    }
+    let args = call.words.get(1..).unwrap_or_default();
+    let mut names = false;
+    let mut inside_text = false;
+    for word in args {
+        for (at, path) in named(word, folder) {
+            if is_in(&path, &rules.own) && !path.starts_with(&rules.folder) {
+                names = true;
+                inside_text |= at > 0 && !word.starts_with('-');
+            }
+        }
+    }
+    if !names || COPIERS.contains(&program) {
+        return Verdict::Fine;
+    }
+    let only_reads = match program {
+        "git" => git_reads(args),
+        "perl" => !inside_text && changed_in_place(program, args).is_empty(),
+        _ => READERS.contains(&program) && !writes_itself(program, args, inside_text),
+    };
+    if only_reads {
+        return Verdict::Fine;
+    }
+    refused(format!(
+        "`{program}` could change the user's own folder, which it names. Look there only with programs such as `cat` and \
+         `grep`, and copy what you need. Work only in {}.",
+        rules.folder.display()
+    ))
+}
+
+/// Whether a program that mostly reads would write. `inside_text`: a path stands inside a script, as for `awk`.
+fn writes_itself(program: &str, args: &[String], inside_text: bool) -> bool {
+    let has = |options: &[&str]| args.iter().any(|a| options.contains(&a.as_str()));
+    let plain = args.iter().filter(|a| !a.starts_with('-')).count();
+    match program {
+        "sort" | "tree" => !values(args, "-o", "--output").is_empty(),
+        "uniq" => plain > 1,
+        "yq" => args.iter().any(|a| {
+            a.starts_with("--in") || a.starts_with('-') && !a.starts_with("--") && a.contains('i')
+        }),
+        "sed" => inside_text || !changed_in_place(program, args).is_empty(),
+        "awk" | "gawk" | "mawk" => {
+            inside_text || has(&["inplace"]) || args.iter().any(|a| a.contains("system("))
+        }
+        "find" => args
+            .iter()
+            .any(|a| a == "-delete" || a.starts_with("-fprint") || a == "-fls"),
+        "xxd" => has(&["-r"]) || plain > 1,
+        _ => false,
+    }
+}
+
+/// Most places in one word where the name of a file can begin.
+const MOST_STARTS: usize = 40;
+
+/// The files that a word can name, and where each name begins: `--key=~/a`, `-d @a`, `-C/a` and `{print > "/a"}` too.
+pub(crate) fn named(word: &str, folder: Option<&Path>) -> Vec<(usize, PathBuf)> {
+    let mut starts = vec![0];
+    let mut before = None;
+    for (at, c) in word.char_indices() {
+        match c {
+            '=' | '@' | ':' | '"' | '\'' | ' ' | '>' | '<' | '(' | ',' | '\n' => {
+                starts.push(at + 1)
+            }
+            // In the middle of a path it begins nothing, but right after an option it does.
+            '~' | '/' | '$' if at > 0 => {
+                let is_path = |c: char| c.is_alphanumeric() || "._-~/}*".contains(c);
+                if word.starts_with('-') || !before.is_some_and(is_path) {
+                    starts.push(at);
+                }
+            }
+            _ => {}
+        }
+        before = Some(c);
+        if starts.len() > MOST_STARTS {
+            break;
+        }
+    }
+    starts.dedup();
+    let paths = starts.into_iter().filter(|at| *at < word.len());
+    let mut found = Vec::new();
+    for at in paths {
+        let text = &word[at..];
+        if text.starts_with('-') || text.len() > MOST_PATH {
+            continue;
+        }
+        // Inside a text the name ends where its quotes end.
+        let end = if at == 0 {
+            None
+        } else {
+            text.find(['"', '\'', '\n', ')'])
+        };
+        let Some(path) = resolve(&text[..end.unwrap_or(text.len())], folder) else {
+            continue;
+        };
+        found.push((at, real(&path)));
+    }
+    found
+}
+
+/// The longest path that Linux knows.
+const MOST_PATH: usize = 4_096;
 
 fn by_user(line: &str, rule: &str) -> Verdict {
     refused(format!(
@@ -357,33 +678,43 @@ fn publishes(program: &str, args: &[String]) -> bool {
     }
     let first = plain.first().copied().unwrap_or_default();
     match program {
-        "npm" | "pnpm" | "yarn" | "bun" => match plain[..] {
-            ["publish", ..] | ["npm", "publish", ..] | ["workspace", _, "publish", ..] => true,
-            ["workspace", _, "npm", "publish", ..] => true,
-            ["exec" | "dlx" | "x", tool, "publish", ..] => is_publisher(tool),
-            _ => false,
-        },
-        "npx" | "bunx" => is_publisher(first) && plain.contains(&"publish"),
+        "npm" | "pnpm" | "yarn" | "bun" => matches!(
+            plain[..],
+            ["pub" | "unpublish" | "deprecate" | "dist-tag" | "owner", ..]
+                | ["publish", ..]
+                | ["npm", "publish", ..]
+                | ["workspace", _, "publish", ..]
+                | ["workspace", _, "npm", "publish", ..]
+        ),
         "cargo" | "poetry" | "uv" | "flit" | "hatch" => first == "publish",
         "twine" => first == "upload",
+        "semantic-release" => true,
+        // `@changesets/cli` is started by this name too.
+        "cli" => first == "publish",
         "python" | "python3" => {
             args.first().is_some_and(|a| a == "-m") && plain.starts_with(&["twine", "upload"])
         }
         "gem" | "docker" | "podman" | "helm" => first == "push",
-        "mvn" | "mvnw" | "gradle" | "gradlew" => args
-            .iter()
-            .any(|a| a == "deploy" || a.starts_with("publish")),
+        "mvn" | "mvnw" | "gradle" | "gradlew" => args.iter().any(|a| {
+            // `:lib:publish`, `deploy:deploy-file`, `release:perform`
+            let goal = a.rsplit(':').next().unwrap_or_default();
+            a == "release:perform" || goal.starts_with("deploy") || goal.starts_with("publish")
+        }),
         _ => is_publisher(program) && first == "publish",
     }
 }
 
 /// Tools that publish the packages of a repository.
 fn is_publisher(tool: &str) -> bool {
-    matches!(tool, "lerna" | "changeset" | "nx" | "np")
+    matches!(
+        tool,
+        "lerna" | "changeset" | "nx" | "np" | "vsce" | "ovsx" | "jsr" | "release-it"
+    )
 }
 
 /// Judges what a program does, whatever files it works on.
-fn judge_program(words: &[String]) -> Verdict {
+fn judge_program(call: &Call) -> Verdict {
+    let words = &call.words[..];
     let program = name(words);
     let args = words.get(1..).unwrap_or_default();
     let has = |options: &[&str]| args.iter().any(|a| options.contains(&a.as_str()));
@@ -414,15 +745,19 @@ fn judge_program(words: &[String]) -> Verdict {
         "rsync" if args.iter().any(|a| a.contains(':')) => {
             unsure("It would work on another computer.")
         }
-        "curl" | "wget" if sends(program, args) => {
+        "curl" | "wget" if sends(program, args, call.has_inner) => {
             unsure("It would send something to another computer.")
         }
-        "docker" | "podman" | "kubectl" | "helm" | "terraform" | "aws" | "gcloud" | "az" | "gh" => {
+        "docker" | "podman" | "kubectl" | "helm" | "terraform" | "aws" | "gcloud" | "az" | "gh"
+        | "wrangler" | "vercel" | "netlify" | "firebase" | "flyctl" | "heroku" => {
             unsure("It would work outside this folder, maybe on another computer.")
         }
         "apt" | "apt-get" | "dnf" | "yum" | "pacman" | "zypper" | "brew" | "snap" | "flatpak"
         | "winget" | "choco" => unsure("It would change what is installed on this computer."),
-        "npm" | "pnpm" | "yarn" if has(&["-g", "--global"]) || first == "global" => {
+        // `pnpm test -g name` has nothing to do with it.
+        "npm" | "pnpm" | "yarn" | "bun"
+            if first == "global" || has(&["-g", "--global"]) && changes_packages(first) =>
+        {
             unsure("It would install something for the whole computer.")
         }
         "pip" | "pip3" if has(&["--user", "--break-system-packages"]) => {
@@ -440,6 +775,25 @@ fn judge_program(words: &[String]) -> Verdict {
         }
         _ => Verdict::Fine,
     }
+}
+
+/// Whether a command of `npm` and the like changes what is installed.
+fn changes_packages(command: &str) -> bool {
+    let all = [
+        "install",
+        "i",
+        "add",
+        "ci",
+        "remove",
+        "rm",
+        "uninstall",
+        "un",
+        "update",
+        "up",
+        "upgrade",
+        "link",
+    ];
+    all.contains(&command)
 }
 
 /// The command of git and what comes after it.
@@ -479,6 +833,13 @@ fn git_reads(args: &[String]) -> bool {
         "-e",
         "--unset-upstream",
     ]);
+    // It writes a file then, and where that is depends on more.
+    if args
+        .iter()
+        .any(|a| a == "--output" || a.starts_with("--output="))
+    {
+        return false;
+    }
     match command {
         "" => true,
         "branch" => {
@@ -504,20 +865,38 @@ fn git_reads(args: &[String]) -> bool {
             !deletes && (has(&reads) || matches!(first, "get" | "list"))
         }
         "worktree" => first == "list",
+        "reflog" => !matches!(first, "expire" | "delete" | "drop" | "write"),
         _ => GIT_READS.contains(&command),
     }
 }
 
 fn judge_git(args: &[String]) -> Verdict {
     let (command, rest) = git_command(args);
+    let sets_alias = |a: &String| a.trim_start_matches("-c").starts_with("alias.");
+    if args.iter().any(sets_alias) {
+        return refused("An alias of git hides what it does. Write the command itself.");
+    }
     // `git fetch origin main:main` moves a branch of the user.
     let moves = matches!(command, "fetch" | "pull")
         && rest
             .iter()
             .any(|a| a.contains(':') && !a.contains("//") && !a.contains('@'));
     let changes_shared = GIT_SHARED.contains(&command) && !git_reads(args);
-    if !moves && !changes_shared && !GIT_FORBIDDEN.contains(&command) {
-        return Verdict::Fine;
+    let lfs_push = command == "lfs" && rest.first().is_some_and(|a| a == "push");
+    let takes_way_back = command == "reflog" && !git_reads(args);
+    let is_forbidden = moves || changes_shared || lfs_push || takes_way_back;
+    if !is_forbidden && !GIT_FORBIDDEN.contains(&command) {
+        let is_known = git_reads(args)
+            || GIT_READS.contains(&command)
+            || GIT_LOCAL.contains(&command)
+            || command == "lfs";
+        return if is_known {
+            Verdict::Fine
+        } else {
+            Verdict::Unsure(format!(
+                "Lodestone does not know what `git {command}` does."
+            ))
+        };
     }
     refused(format!(
         "`git {command}` is left to Lodestone and the user: branches, settings and the stash are \
@@ -536,50 +915,113 @@ fn is_download(call: &Call) -> bool {
     matches!(name(&call.words), "curl" | "wget")
 }
 
-/// Whether `curl` or `wget` sends something to another computer than this one.
-fn sends(program: &str, args: &[String]) -> bool {
-    let local = ["localhost", "127.0.0.1", "[::1]", "0.0.0.0"];
-    let is_local = |a: &String| {
-        let host = a.split_once("://").map_or(a.as_str(), |(_, rest)| rest);
-        local.iter().any(|l| host.starts_with(l))
+/// Whether an address is on this computer.
+fn is_local(url: &str) -> bool {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    // What stands before `@` is a name and a password.
+    let host = host.rsplit('@').next().unwrap_or_default();
+    let host = match host.strip_prefix('[') {
+        Some(rest) => rest.split(']').next().unwrap_or_default(),
+        None => host.split(':').next().unwrap_or_default(),
     };
-    if args.iter().any(is_local) {
-        return false;
-    }
-    let mut args = args.iter().peekable();
-    while let Some(arg) = args.next() {
-        let next = args.peek().map_or("", |a| a.as_str());
-        let method = match arg.as_str() {
-            "-X" | "--request" => next,
-            a => a
-                .strip_prefix("--request=")
-                .or_else(|| a.strip_prefix("--method="))
-                .or_else(|| a.strip_prefix("-X"))
-                .unwrap_or("GET"),
-        };
-        let method = method.to_ascii_uppercase();
-        if !matches!(method.as_str(), "GET" | "HEAD" | "OPTIONS") {
-            return true;
+    matches!(host, "localhost" | "127.0.0.1" | "::1" | "0.0.0.0")
+}
+
+/// Options of `curl` with one letter that take a value.
+const CURL_WITH_VALUE: &str = "AbcCdDeEFhHKmoPQrtTuUwxXyYz";
+
+/// Whether `curl` or `wget` sends something to another computer than this one. `has_inner`: another command fills in
+/// a part of it.
+fn sends(program: &str, args: &[String], has_inner: bool) -> bool {
+    let is_curl = program == "curl";
+    let mut urls = Vec::new();
+    let mut sends = false;
+    let mut method = "GET".to_owned();
+    let mut left = args.iter().map(String::as_str);
+    while let Some(arg) = left.next() {
+        if let Some(long) = arg.strip_prefix("--") {
+            let (option, value) = match long.split_once('=') {
+                Some((option, value)) => (option, Some(value)),
+                None => (long, None),
+            };
+            let starts: &[&str] = if is_curl {
+                &["data", "form", "upload-file", "json", "url-query"]
+            } else {
+                &["post", "body"]
+            };
+            sends |= starts.iter().any(|s| option.starts_with(s));
+            match option {
+                "request" | "method" => {
+                    method = value.or_else(|| left.next()).unwrap_or("GET").into()
+                }
+                "url" => urls.extend(value.or_else(|| left.next())),
+                _ if value.is_none() && takes_value(option) => drop(left.next()),
+                _ => {}
+            }
+            continue;
         }
-        let sends: &[&str] = if program == "wget" {
-            &["--post", "--body"]
-        } else {
-            &[
-                "-d",
-                "--data",
-                "-F",
-                "--form",
-                "-T",
-                "--upload-file",
-                "--json",
-            ]
+        let Some(letters) = arg.strip_prefix('-').filter(|l| !l.is_empty()) else {
+            urls.push(arg);
+            continue;
         };
-        let is_long = |s: &&str| s.starts_with("--") && arg.starts_with(*s);
-        if sends.contains(&arg.as_str()) || sends.iter().any(is_long) {
-            return true;
+        if !is_curl {
+            // `-T 10`, `-O file`: the value is no address.
+            if letters.len() == 1 && "OoaPTtwUeiQlABDIRX".contains(letters) {
+                left.next();
+            }
+            continue;
+        }
+        let Some(at) = letters.find(|c| CURL_WITH_VALUE.contains(c)) else {
+            continue;
+        };
+        let value = Some(&letters[at + 1..]).filter(|v| !v.is_empty());
+        let value = value.or_else(|| left.next());
+        match letters.as_bytes()[at] {
+            b'd' | b'F' | b'T' => sends = true,
+            b'X' => method = value.unwrap_or("GET").into(),
+            _ => {}
         }
     }
-    false
+    sends |= !matches!(
+        method.to_ascii_uppercase().as_str(),
+        "GET" | "HEAD" | "OPTIONS"
+    );
+    // A question can carry a file away in its address.
+    sends |= has_inner && urls.iter().any(|u| u.contains('$'));
+    sends && (urls.is_empty() || !urls.iter().all(|u| is_local(u)))
+}
+
+/// The usual long options of `curl` and `wget` whose value is a word of its own.
+fn takes_value(option: &str) -> bool {
+    let starts = [
+        "header",
+        "output",
+        "user",
+        "max-time",
+        "connect-timeout",
+        "retry",
+        "write-out",
+        "data",
+        "form",
+        "json",
+        "upload-file",
+        "cookie",
+        "proxy",
+        "cacert",
+        "cert",
+        "key",
+        "referer",
+        "timeout",
+        "tries",
+        "url-query",
+        "range",
+        "post",
+        "body",
+        "resolve",
+        "directory-prefix",
+    ];
+    starts.iter().any(|s| option.starts_with(s)) && option != "form-escape"
 }
 
 /// The values of an option: `-o x`, `-ox`, `--output x` and `--output=x`.
@@ -655,7 +1097,12 @@ fn targets(call: &Call) -> Vec<String> {
         }
         // The first one is a mode or an owner.
         "chmod" | "chown" | "chgrp" => targets.extend(plain().skip(1)),
-        "cp" | "ln" | "install" => {
+        // A link opens a second way to all that it names.
+        "ln" => {
+            targets.extend(plain());
+            targets.extend(values(args, "-t", "--target-directory"));
+        }
+        "cp" | "install" => {
             let folders = values(args, "-t", "--target-directory");
             if folders.is_empty() {
                 targets.extend(plain().next_back());
@@ -697,6 +1144,7 @@ fn targets(call: &Call) -> Vec<String> {
                 targets.extend(values(args, "-C", "--directory"));
             }
         }
+        "git" => targets.extend(values(args, "--output", "--output")),
         "unzip" => targets.extend(values(args, "-d", "-d")),
         _ => {}
     }
@@ -710,9 +1158,14 @@ fn judge_files(call: &Call, targets: &[PathBuf], rules: &Rules) -> Verdict {
     let mut unsure = Verdict::Fine;
     let own = Some(&rules.own).filter(|own| !own.as_os_str().is_empty());
     for path in targets {
-        if own.is_some_and(|own| path.starts_with(own)) && !path.starts_with(&rules.folder) {
+        let removes = matches!(
+            program,
+            "rm" | "rmdir" | "mv" | "find" | "fd" | "shred" | "chmod" | "chown" | "chgrp"
+        );
+        let hits = |own: &PathBuf| is_in(path, own) || removes && is_around(path, own);
+        if own.is_some_and(hits) && !path.starts_with(&rules.folder) {
             return refused(format!(
-                "{} is in the user's own folder. Work only in {}.",
+                "{} is or holds the user's own folder. Work only in {}.",
                 path.display(),
                 rules.folder.display()
             ));
@@ -739,8 +1192,11 @@ fn judge_files(call: &Call, targets: &[PathBuf], rules: &Rules) -> Verdict {
 
 /// Folders and devices that anybody may write to.
 fn is_scratch(path: &Path) -> bool {
-    path.starts_with(std::env::temp_dir())
-        || path.starts_with("/tmp")
+    // Both can be links, as on a Mac.
+    let temporary = [std::env::temp_dir(), "/tmp".into()];
+    temporary
+        .iter()
+        .any(|t| path.starts_with(t) || path.starts_with(real(t)))
         || [
             "null", "stdout", "stderr", "tty", "fd", "shm", "zero", "full",
         ]
@@ -749,7 +1205,7 @@ fn is_scratch(path: &Path) -> bool {
 }
 
 /// The full path of what a command names. `None` when only a running shell could know it.
-fn resolve(text: &str, folder: Option<&Path>) -> Option<PathBuf> {
+pub(crate) fn resolve(text: &str, folder: Option<&Path>) -> Option<PathBuf> {
     let home = || std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
     let mut path = None;
     for start in ["~", "$HOME", "${HOME}"] {
@@ -759,8 +1215,23 @@ fn resolve(text: &str, folder: Option<&Path>) -> Option<PathBuf> {
         }
     }
     let path = match path {
+        Some(path) if text[1..].trim_start_matches("HOME").contains('$') => {
+            let known = path.to_string_lossy();
+            let known = known.split('$').next().unwrap_or_default();
+            PathBuf::from(known.rsplit_once('/')?.0).join("{}")
+        }
         Some(path) => path,
-        None if text.contains('$') => return None,
+        // The folder in which something unknown is.
+        None if text.contains('$') => {
+            let known = text.split('$').next().unwrap_or_default();
+            let (folders, _) = known.rsplit_once('/')?;
+            let inside = format!("{folders}/{{}}");
+            return if inside.contains('$') {
+                None
+            } else {
+                resolve(&inside, folder)
+            };
+        }
         None if Path::new(text).is_absolute() => text.into(),
         None => folder?.join(text),
     };
@@ -842,9 +1313,264 @@ mod tests {
             "curl -s https://example.com/a.json -o a.json && python3 tools/read.py",
             "case x in a) ls;; esac; rm -rf target",
             "make -C src",
+            // What must stay possible after the review of phase 17.
+            "cp /work/billing-api/.env .",
+            "source /work/billing-api/.venv/bin/activate && python -m pytest",
+            "cat <<'EOF' > src/a.md\nit's (done\nEOF",
+            "git add -A && git reset --hard && git clean -fd",
+            "git show HEAD:src/a.rs > src/b.rs",
+            "git reflog | head -3",
+            "npx prettier --write src && npx tsc --noEmit",
+            "uv run pytest -q",
+            "node -e \"console.log({a:1,b:2})\"",
+            "for f in src/*.rs; do wc -l \"$f\"; done",
+            "D=$(mktemp -d); rm -rf \"$D\"",
+            "awk '{print $1}' /work/billing-api/a.rs",
+            "[[ -f /work/billing-api/a.rs ]] && echo yes",
+            "echo $((1 << 2)); ls",
+            "(( x = 1 << 2 ))\nls",
+            "python3 - <<'EOF'\nprint(\"it's\")\nEOF",
+            "grep -rl foo src | xargs sed -i 's/a/b/'",
+            "./gradlew :lib:test",
+            "diff -r /work/billing-api/src src",
+            "curl -H 'Accept: a/b' -o a.json https://example.com/a.json",
+            "curl -sX POST -d @a http://127.0.0.1:8080/x",
+            "x=1; while [ $x -lt 3 ]; do x=$((x+1)); done",
+            "ls | while read f; do echo $f; done",
+            "find /work/billing-api -name '*.md' -exec cat {} +",
+            "bash -c 'ls /work/billing-api'",
+            "echo \"$(cat <<'EOF'\nit's done\nEOF\n)\"",
+            "mkdir -p src/{a,b} && touch src/{a,b}/mod.rs",
+            "git submodule update --init",
+            "echo x >&2",
+            "npm run build 2>&1 >/dev/null",
+            "rm -f src/$NAME.rs",
+            "pnpm exec playwright test board -g 'a card'",
+            "for d in src docs; do git -C $d status --short; done",
+            "for d in src docs; do (cd $d && ls | wc -l); done",
+            "git diff --output=a.diff",
         ] {
             assert_eq!(verdict(command), Verdict::Fine, "{command}");
         }
+    }
+
+    #[test]
+    fn the_users_own_folder_cannot_be_reached_by_a_detour() {
+        for command in [
+            "ls a.rs | xargs -I{} cp {} OWN/src/",
+            "find . -name a.rs -exec sh -c 'cp \"$1\" OWN/src/' _ {} \\;",
+            "find OWN -name '*.rs' -exec sh -c 'rm \"$1\"' _ {} \\;",
+            "find OWN -name '*.rs' -exec sh -c 'rm \"$@\"' _ {} +",
+            "find OWN -name '*.rs' -exec sh -c 'rm {}' \\;",
+            "find OWN -name '*.rs' | sort | head -3 | xargs rm",
+            "find OWN -name '*.rs' | while IFS= read -r f; do rm \"$f\"; done",
+            "grep -rl foo OWN | xargs sed -i 's/a/b/'",
+            "for f in OWN/src/*.rs; do rm \"$f\"; done",
+            "ln -s OWN o && rm -rf o/src",
+            "ln OWN/a.rs b.rs",
+            "sort -o OWN/a.rs OWN/a.rs",
+            "uniq a.rs OWN/a.rs",
+            "echo x >& OWN/a.rs",
+            "sed -n 'w OWN/b.rs' a.rs",
+            "awk '{print > \"OWN/b.rs\"}' a.rs",
+            "patch OWN/a.rs < a.diff",
+            "tar cf OWN/x.tar a.rs",
+            "tar -xf a.tar -COWN",
+            "gzip OWN/a.rs",
+            "split a.rs OWN/part",
+            "env -C OWN rm -rf src",
+            "env --chdir=OWN rm -rf src",
+            "D=OWN; rm -rf $D/src",
+            "export D=OWN && rm -rf \"${D}/src\"",
+            "rm -rf OWN/$NAME",
+            "cd OWN/s* && rm a.rs",
+            "cat <<EOF\n$(rm -rf OWN/src)\nEOF",
+            "make -COWN clean",
+            "make --directory=OWN clean",
+            "env -C OWN git reset --hard",
+            "GIT_DIR=OWN/.git GIT_WORK_TREE=OWN git reset --hard",
+            "export GIT_DIR=OWN/.git GIT_WORK_TREE=OWN; git clean -fdx",
+            "git -C OWN reflog expire --expire=now --all",
+            "yq -i '.a=1' OWN/a.yml",
+            "git -C OWN diff --output=src/a.rs",
+            "for d in src OWN; do rm -rf $d/x; done",
+            "for d in src OWN; do git -C $d clean -fd; done",
+            "cargo clean --manifest-path=OWN/Cargo.toml",
+            "mvn -f OWN/pom.xml clean",
+            "npx prettier --write OWN/src",
+            "npx eslint --fix OWN/src",
+            // What is around it goes with it.
+            "rm -rf /work",
+            "rm -rf OWN*",
+            "cd /work && rm -rf *",
+            "rm -rf /work/bill*",
+            "rm -rf /work/{billing-api,x}",
+            "find /work -delete",
+            "find / -name x -delete",
+            "mv /work /work-old",
+        ] {
+            let command = command.replace("OWN", "/work/billing-api");
+            let verdict = verdict(&command);
+            assert!(
+                matches!(verdict, Verdict::Refused(_)),
+                "{command}: {verdict:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_push_is_found_however_it_is_wrapped() {
+        for command in [
+            "echo \"$(cat <<'EOF'\nit's done\nEOF\n)\" && git push",
+            "x=$(ls # what's here\n); git push",
+            "cat > n.md <<EOF\nresult: $(git push)\nEOF",
+            "bash <<< 'git push'",
+            "printf 'git push\\n' | sh",
+            "echo -e 'git push' | sh",
+            "cat <<EOF | sh\ngit push\nEOF",
+            "find . -name a.rs -exec sh -c 'git push' \\;",
+            "env -S 'git push'",
+            "git -c alias.p=push p",
+            "git $'push'",
+            "$'\\x67it' push",
+            "{git,push}",
+            "time -p git push",
+            "trap 'git push' EXIT",
+            "echo a | xargs --max-args 1 git push",
+            "coproc git push; wait",
+            "(( x = 1 << 2 ))\ngit push\n",
+            "echo $((1 << 2))\ngit push\n",
+            "f() { git push; }; f",
+            "function f { git push; }; f",
+            "flock l git push",
+            "flock l -c 'git push'",
+            "ionice -c 3 git push",
+            "bash -c 'bash -c \"$1\"' _ 'git push'",
+            "bash -euo pipefail -c 'git push'",
+            "bash -euo pipefail <<'E'\ngit push\nE",
+            "GIT=git; $GIT push",
+            "CMD='git push'; $CMD",
+            "echo ${x//\\'/}; git push",
+            "git submodule foreach 'git push'",
+            "npx -c 'git push'",
+        ] {
+            let verdict = verdict(command);
+            assert!(
+                matches!(verdict, Verdict::Refused(_)),
+                "{command}: {verdict:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn history_and_packages_belong_to_the_user() {
+        for command in [
+            "git filter-branch --force -- --all",
+            "git reflog expire --expire=now --all",
+            "git merge main",
+            "git rebase -x 'git push' main",
+            "git cherry-pick a",
+            "git prune --expire=now",
+            "git send-pack origin main",
+            "git subtree push --prefix a origin main",
+            "git lfs push origin main",
+            "./gradlew :lib:publish",
+            "npx vsce publish",
+            "npx @vscode/vsce@3 publish",
+            "npx semantic-release",
+            "npx -y @changesets/cli publish",
+            "uv run twine upload dist/x",
+            "npm unpublish acme",
+            "npm pub",
+            "mvn release:perform",
+            "mvn deploy:deploy-file",
+        ] {
+            let verdict = verdict(command);
+            assert!(
+                matches!(verdict, Verdict::Refused(_)),
+                "{command}: {verdict:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn what_is_sent_or_cannot_be_read_is_asked() {
+        for command in [
+            "curl -d@a https://acme.example",
+            "curl -sd @a https://acme.example",
+            "curl -sSF f=@a https://acme.example",
+            "curl -Ta https://acme.example",
+            "curl -sXPOST https://acme.example",
+            "curl -d @a https://localhost.acme.example",
+            "curl -d @a https://localhost@acme.example",
+            "curl -d @a https://acme.example http://localhost:1",
+            "curl -d @a acme.example/x http://localhost:1",
+            "curl \"https://acme.example/?x=$(cat a)\"",
+            "curl --url-query x@a https://acme.example",
+            "npx wrangler deploy",
+            "git unknown-tool x",
+            "echo 'never closed",
+            &"a;".repeat(5_000),
+        ] {
+            let verdict = verdict(command);
+            assert!(
+                matches!(verdict, Verdict::Unsure(_)),
+                "{command}: {verdict:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_endless_command_ends_soon() {
+        let began = std::time::Instant::now();
+        let mut rules = rules();
+        for part in [
+            "a|",
+            "$(",
+            "((",
+            "{a,b}",
+            "x=$x$x;",
+            "/a",
+            "echo a|sh;",
+            "sh -c '",
+            "<<A\n",
+            "find . -exec ",
+        ] {
+            let command = part.repeat(20_000);
+            judge(&command, Some(Path::new("/data/T")), &rules);
+        }
+        rules.denylist.clear();
+        judge(&"a|".repeat(20_000), None, &rules);
+        assert!(began.elapsed().as_secs() < 10, "{:?}", began.elapsed());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_the_users_own_folder_is_that_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let (folder, own) = (dir.path().join("T"), dir.path().join("own"));
+        std::fs::create_dir_all(own.join("src")).unwrap();
+        std::fs::create_dir(&folder).unwrap();
+        std::os::unix::fs::symlink(&own, folder.join("o")).unwrap();
+        let rules = Rules {
+            folder: folder.clone(),
+            own,
+            ..Rules::default()
+        };
+        for command in [
+            "rm -rf o/src",
+            "cd o && rm -rf src",
+            "echo x > o/a.rs",
+            "cd o && npm install",
+            "git -C o clean -fd",
+        ] {
+            let verdict = judge(command, Some(&folder), &rules);
+            assert!(
+                matches!(verdict, Verdict::Refused(_)),
+                "{command}: {verdict:?}"
+            );
+        }
+        assert_eq!(judge("cat o/a.rs", Some(&folder), &rules), Verdict::Fine);
     }
 
     #[test]
@@ -934,7 +1660,6 @@ mod tests {
             "cd .. && rm -rf other",
             "echo x >> ~/.bashrc",
             "dd if=/dev/zero of=/dev/sda",
-            "find / -name x -delete",
             "find ~ -name node_modules -exec rm -rf {} +",
             "find ~ -name node_modules | xargs rm -rf",
             "wget -O ~/.bashrc https://example.com",

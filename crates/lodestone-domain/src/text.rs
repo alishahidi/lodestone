@@ -1,5 +1,7 @@
 //! Characters that nobody sees. A model reads them, and they can turn the words around that a person reads.
 
+use serde_json::Value;
+
 /// Whether a character shows nothing and changes what the others say: it turns the direction, or is a hidden copy of a
 /// letter. The joiners stay: Persian and some emoji need them.
 pub fn is_hidden(c: char) -> bool {
@@ -11,6 +13,30 @@ pub fn is_hidden(c: char) -> bool {
 /// A text without the characters that nobody sees.
 pub fn visible(text: &str) -> String {
     text.chars().filter(|c| !is_hidden(*c)).collect()
+}
+
+/// Takes them out of every text of a value, but not of the fields named in `keep`. Says whether there were any.
+pub fn make_visible(value: &mut Value, keep: &[&str]) -> bool {
+    match value {
+        Value::String(text) => {
+            let is_bad = text.contains(is_hidden);
+            if is_bad {
+                *text = visible(text);
+            }
+            is_bad
+        }
+        Value::Array(all) => {
+            let clean = |bad, v| make_visible(v, keep) | bad;
+            all.iter_mut().fold(false, clean)
+        }
+        Value::Object(all) => {
+            let all = all
+                .iter_mut()
+                .filter(|(name, _)| !keep.contains(&name.as_str()));
+            all.fold(false, |bad, (_, v)| make_visible(v, keep) | bad)
+        }
+        _ => false,
+    }
 }
 
 /// A text of a stranger as one line for people: nothing hidden, no breaks, and at most `max` characters.

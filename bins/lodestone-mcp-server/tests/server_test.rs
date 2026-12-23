@@ -186,6 +186,13 @@ async fn its_tools_read_and_write_the_database() {
 
     let rate = json!({"title": "Rates are whole percent", "rationale": "No rounding."});
     assert!(!client.call("log_decision", rate).await.1);
+    for n in 0..25 {
+        let more = json!({"title": format!("More\u{202e} {n}"), "rationale": "So."});
+        assert!(!client.call("log_decision", more).await.1);
+    }
+    let kept = t.store.list_task_decisions(&t.task.id).await.unwrap();
+    assert_eq!(kept.len(), 20);
+    assert_eq!(kept[1].title, "More 0");
     let note = json!({"text": "The key was AWS_SECRET_ACCESS_KEY=abcdefghijklmnop1234 there."});
     assert!(!client.call("add_note", note).await.1);
     let (context, _) = client.call("get_context", json!({})).await;

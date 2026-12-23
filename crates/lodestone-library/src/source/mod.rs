@@ -13,6 +13,7 @@ mod tree;
 
 use std::path::{Component, Path, PathBuf};
 
+use lodestone_domain::text::{is_hidden, make_visible, visible};
 use lodestone_domain::{ItemBody, SourceKind};
 use lodestone_git::{check_address, copy};
 use lodestone_store::SourceDraft;
@@ -171,6 +172,7 @@ fn read_now(folder: &Path, mut source: SourceDraft) -> Result<SourceLook> {
             "There are more than {MAX_ITEMS} items in this source. Choose a smaller folder."
         )));
     }
+    found.items.iter_mut().for_each(show_all);
     names::tell_apart(&mut found.items);
     Ok(SourceLook {
         source,
@@ -178,4 +180,21 @@ fn read_now(folder: &Path, mut source: SourceDraft) -> Result<SourceLook> {
         notes: found.notes,
         is_pack,
     })
+}
+
+/// Takes the characters out that nobody sees. The model would read words that the user was never shown.
+fn show_all(item: &mut Found) {
+    let had_some = item.name.contains(is_hidden);
+    item.name = visible(&item.name);
+    let clean = serde_json::to_value(&item.body).ok().and_then(|mut body| {
+        make_visible(&mut body, &[]).then(|| serde_json::from_value(body).ok())?
+    });
+    let is_cleaned = clean.is_some();
+    if let Some(body) = clean {
+        item.body = body;
+    }
+    if had_some || is_cleaned {
+        let note = "It had characters that nobody sees, which can hide words from you. They were taken out.";
+        item.notes.push(note.to_owned());
+    }
 }

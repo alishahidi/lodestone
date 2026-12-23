@@ -203,6 +203,7 @@ pub fn export_bindings(path: &Path) -> Result<(), String> {
 /// Opens the database (with a copy first when an update changes it) and makes today's backup.
 async fn open_store(data_dir: &Path) -> Result<Store, String> {
     std::fs::create_dir_all(data_dir).map_err(|e| e.to_string())?;
+    keep_private(data_dir);
     let backups = data_dir.join(BACKUPS_DIR);
     let store = Store::open_with_backup(&data_dir.join(DB_FILE_NAME), &backups)
         .await
@@ -212,6 +213,20 @@ async fn open_store(data_dir: &Path) -> Result<Store, String> {
         tracing::warn!(error = %e, "daily backup failed");
     }
     Ok(store)
+}
+
+/// Closes the folder for other people of this computer: plans, logs and copies are in it.
+fn keep_private(data_dir: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let only_me = std::fs::Permissions::from_mode(0o700);
+        if let Err(e) = std::fs::set_permissions(data_dir, only_me) {
+            tracing::warn!(error = %e, "cannot close the data folder for others");
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = data_dir;
 }
 
 /// Makes this the only Lodestone that works in `data_dir`, for as long as the result lives. A
@@ -371,6 +386,17 @@ mod tests {
         let text = start_problem(dir.path(), &reason);
         assert!(text.contains("not a database"), "{text}");
         assert!(text.contains("backups"), "{text}");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn nobody_else_reads_the_data_folder() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        open_store(&data).await.unwrap();
+        let mode = std::fs::metadata(&data).unwrap().permissions().mode();
+        assert_eq!(mode & 0o077, 0, "{mode:o}");
     }
 
     #[test]

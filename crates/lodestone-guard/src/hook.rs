@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 
 use crate::bash::{judge, Verdict};
 use crate::files::{changed_outside, refuse_change};
+use crate::private::judge_read;
 use crate::{Rules, Unsure};
 
 /// What Claude Code says about what it is going to do.
@@ -41,6 +42,20 @@ fn before_tool(input: &Input, rules: &Rules) -> Result<Verdict, String> {
     if input.tool_name == "Bash" {
         let command = text("command").ok_or("The command is missing.")?;
         return Ok(judge(command, Some(&input.cwd), rules));
+    }
+    if matches!(input.tool_name.as_str(), "Read" | "Grep" | "Glob") {
+        let whole = (input.tool_name == "Glob")
+            .then(|| text("pattern"))
+            .flatten();
+        let named = [text("file_path"), text("path"), whole];
+        let judged = named
+            .into_iter()
+            .flatten()
+            .map(|p| judge_read(p, &input.cwd, rules));
+        return Ok(judged
+            .into_iter()
+            .find(|v| *v != Verdict::Fine)
+            .unwrap_or(Verdict::Fine));
     }
     let path = text("file_path").or_else(|| text("notebook_path"));
     let path = path.ok_or("The path of the file is missing.")?;
@@ -128,6 +143,16 @@ mod tests {
         let edit = |tool, path: &str| ask(tool, json!({ "file_path": path }), Unsure::Allow);
         assert_eq!(edit("Edit", "/data/T/src/a.rs"), None);
         assert_eq!(edit("Write", "/data/T/a.rs").as_deref(), Some("deny"));
+        for (tool, input) in [
+            ("Read", json!({ "file_path": "~/.ssh/id_rsa" })),
+            ("Grep", json!({ "pattern": "key", "path": "~/.aws" })),
+            ("Glob", json!({ "pattern": "~/.ssh/*" })),
+        ] {
+            assert_eq!(ask(tool, input, Unsure::Allow).as_deref(), Some("deny"));
+        }
+        let fine = json!({ "pattern": "**/*.rs" });
+        assert_eq!(ask("Glob", fine, Unsure::Ask), None);
+        assert_eq!(edit("Read", "/data/T/a.rs"), None);
         let notebook = json!({ "notebook_path": "/data/T/a.ipynb" });
         let answer = ask("NotebookEdit", notebook, Unsure::Allow);
         assert_eq!(answer.as_deref(), Some("deny"));

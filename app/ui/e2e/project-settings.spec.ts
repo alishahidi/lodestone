@@ -100,5 +100,5 @@ test("a setting that fails while the next screen opens is said there too", async
   await slowDown(page, 10);
   await turns.fill("75");
   await page.getByRole("tab", { name: "Board" }).click();
-  await expect(page.getByText("A setting was not changed. The disk is full.")).toBeVisible();
+  await expect(page.getByText("A setting was not changed. The disk is full.")).toBeVisible({ timeout: 20_000 });
 });

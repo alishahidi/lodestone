@@ -7,6 +7,7 @@ use lodestone_budget::{standing, Period};
 use lodestone_context::secrets::mask;
 use lodestone_domain::links::seen_from_here;
 use lodestone_domain::messages::{quoted, MAX_MESSAGE};
+use lodestone_domain::text::visible;
 use lodestone_domain::{
     DecisionAuthor, Document, MessageState, ProjectMessage, Run, RunExitStatus, RunKind, Task,
 };
@@ -15,6 +16,9 @@ use lodestone_store::{event_kinds, LinkedProject, NewEvent, Store, StoreError};
 use serde_json::{json, Value};
 
 use crate::permission::ANSWER_LIMIT;
+
+/// Most decisions of one task.
+const MAX_DECISIONS: usize = 20;
 
 /// Most characters of a title, and of a longer text. What is longer is refused, so that the session
 /// itself says it shorter.
@@ -339,6 +343,13 @@ impl Tools {
 
     async fn log_decision(&self, title: &str, rationale: &str) -> Result<String, StoreError> {
         let task = self.task().await?;
+        self.run().await?;
+        if self.store.list_task_decisions(&task.id).await?.len() >= MAX_DECISIONS {
+            // Later tasks get only the newest, so many would push out those of others.
+            return Ok(
+                "This task has recorded enough decisions. This one was not kept.".to_owned(),
+            );
+        }
         let by = DecisionAuthor::Executor;
         let (project, id) = (&task.project_id, Some(task.id.as_str()));
         self.store
@@ -418,7 +429,8 @@ impl Tools {
 
 /// A text that the session gives. Secrets in it are hidden, because it is kept.
 fn text(given: &Value, key: &str, max: usize) -> Result<String, String> {
-    let text = given[key].as_str().unwrap_or_default().trim();
+    let text = visible(given[key].as_str().unwrap_or_default());
+    let text = text.trim();
     if text.is_empty() {
         return Err(format!("`{key}` is missing."));
     }

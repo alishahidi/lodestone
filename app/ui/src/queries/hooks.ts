@@ -942,9 +942,6 @@ export function useWorkError(projectId: string): unknown {
 /** Some settings of a project, or what makes them from the newest ones. */
 export type SettingsChange = Partial<ProjectSettings> | ((now: ProjectSettings) => Partial<ProjectSettings>);
 
-/** A message that went away sooner than this was hardly read. */
-const READING_TIME = 3000;
-
 /**
  * Changes some of a project's settings. The backend keeps all of them at once, so changes are made one after the other, each
  * on top of what the backend has. What the screen knows can be older: a read that began before a save can end after it.
@@ -952,19 +949,19 @@ const READING_TIME = 3000;
 export function useProjectSettings({ id }: Project) {
   const qc = useQueryClient();
   const isHere = useIsHere();
-  // The row can say it at the moment when another screen takes its place, and then nobody has read it.
-  const unread = useRef<{ at: number; text: string } | null>(null);
+  // What the row says goes away with it, and so does the value that was typed. So the next screen says it again.
+  const unsaved = useRef<string | null>(null);
   useEffect(
     () => () => {
-      if (unread.current && Date.now() - unread.current.at < READING_TIME) toast.error(unread.current.text);
-      unread.current = null;
+      if (unsaved.current) toast.error(unsaved.current);
+      unsaved.current = null;
     },
     [],
   );
   const saving = useMutation({
     scope: { id: `settings/${id}` },
     onMutate: () => {
-      unread.current = null;
+      unsaved.current = null;
     },
     // A function gets the newest settings, for a change inside a list or a table.
     mutationFn: async (change: SettingsChange) => {
@@ -980,12 +977,12 @@ export function useProjectSettings({ id }: Project) {
     // A number is saved when its field is left, also for another screen, and then no row is there to say it.
     onError: (e) => {
       const text = `A setting was not changed. ${errorMessage(e)}`;
-      if (isHere.current) unread.current = { at: Date.now(), text };
+      if (isHere.current) unsaved.current = text;
       else toast.error(text);
     },
   });
   const reset = () => {
-    unread.current = null;
+    unsaved.current = null;
     saving.reset();
   };
   return { ...saving, reset };

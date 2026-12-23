@@ -6,6 +6,7 @@
 mod bash;
 mod files;
 mod hook;
+mod private;
 mod shell;
 
 use std::path::{Path, PathBuf};
@@ -94,7 +95,7 @@ pub fn settings(program: &Path, rules: &Path) -> String {
         // A project that turns hooks off would turn these off too.
         "disableAllHooks": false,
         "hooks": {
-            "PreToolUse": [{ "matcher": "Edit|MultiEdit|Write|NotebookEdit|Bash", "hooks": hook }],
+            "PreToolUse": [{ "matcher": "Edit|MultiEdit|Write|NotebookEdit|Bash|Read|Grep|Glob", "hooks": hook }],
             "PostToolUse": [{ "hooks": after }],
             "Stop": [{ "hooks": hook }],
             "SubagentStop": [{ "hooks": hook }],

@@ -1162,3 +1162,10 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **Fields and switches have an edge with a contrast of 3** (`--edge`, mixed from two colours of the design), because nothing else shows where they are.
 - **`e2e/access.spec.ts` looks at every screen as a screen reader and a keyboard would:** names, roles, ids, headings, sizes of targets, whether Tab reaches everything and the focus is seen. The rules are our own code
   (`barriers` in `e2e/page.ts`), because the usual tool for it, axe, is not installed here. It finds what a program can find: a person with a screen reader still has to try it.
+- **Keys, passwords and logins in the home folder stay closed to sessions,** also with full autonomy (`private.rs` in the guard): `~/.ssh`, `~/.aws`, browser profiles, `~/.netrc` and the like. The hook now also judges `Read`, `Grep` and `Glob`.
+- **The user's own folder is open only to programs that are known to look.** Before, a list said which programs write there, and a fresh reviewer found thirty that were missing. Now every other program that names the folder is refused.
+  Links are followed, and folders around it count too.
+- **The guard follows what a command itself says:** variables, loops, `find -exec sh -c`, `xargs -I`, `$(...)` in a text, lists in braces, `env -C`, `GIT_DIR`. What it cannot read to the end is asked, not let through.
+- **Git commands stand in three lists:** forbidden, known, and all others, which are asked. `merge`, `rebase`, `cherry-pick` and `pull` are forbidden now: they make commits, and those are Lodestone's.
+- **Characters that nobody sees are taken out of every pack,** with a note, as the Inbox does. A question about a tool of another server shows all it gets. A task records at most 20 decisions. The data folder is closed for other people of the computer.
+- **It is still no wall.** A program or a script of the project can do anything, and so can a value that only the running shell knows. That is what trust in a project is for.
