@@ -69,6 +69,12 @@ export const commands = {
 	planSaveDocument: (projectId: string, kind: DocumentKind, content: string, version: number, options?: InvokeOptions) => __TAURI_INVOKE<PlanDocument>("plan_save_document", { projectId, kind, content, version }, options),
 	/** Every version of a document, newest first. */
 	planDocumentVersions: (projectId: string, kind: DocumentKind, options?: InvokeOptions) => __TAURI_INVOKE<PlanDocumentVersion[]>("plan_document_versions", { projectId, kind }, options),
+	/** What research found out in a project, the newest first, as its files are now. */
+	researchDocuments: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<ResearchDocument[]>("research_documents", { projectId }, options),
+	/** Saves the user's text of such a document. `version` as in [`super::documents::plan_save_document`]. */
+	researchSave: (projectId: string, documentId: string, content: string, version: number, options?: InvokeOptions) => __TAURI_INVOKE<PlanDocument>("research_save", { projectId, documentId, content, version }, options),
+	/** Every version of such a document, newest first. */
+	researchVersions: (projectId: string, documentId: string, options?: InvokeOptions) => __TAURI_INVOKE<PlanDocumentVersion[]>("research_versions", { projectId, documentId }, options),
 	/**
 	 * Approves the written plan, so its milestones and tasks exist. `roadmap_version` is the version
 	 * the user saw; the code is `changed` when the file has another one.
@@ -1565,6 +1571,8 @@ export type PartKind =
 "task" | 
 /**  What the tasks it depends on did. */
 "dependencies" | 
+/**  What research found out: for this task, and what else is there to read. */
+"research" | 
 /**  What was agreed on with linked projects, where the task touches it. */
 "links" | 
 /**  What tasks of linked projects told this one. */
@@ -1582,7 +1590,7 @@ export type PartPlan = {
 	title: string,
 	/**  What to build. The session that does the task sees this, the contract, and nothing else of the plan. */
 	description: string,
-	/**  Areas the task touches, such as `ui`, `auth`, `db` or `research`. */
+	/**  Areas the task touches, such as `ui`, `auth` or `db`. Never `research`: every task here changes its project. */
 	tags: string[],
 	/**  Relative size. */
 	size: TaskSize,
@@ -1764,7 +1772,7 @@ export type PlannedTask = {
 	size: TaskSize,
 	/**
 	 *  Globs the task may edit, relative to the project, such as `src/invoice/**`. At least one,
-	 *  and never the whole project.
+	 *  and never the whole project. Empty only for a task tagged `research`, which changes nothing.
 	 */
 	scope_paths: string[],
 	/**  Files to read first, relative to the project. */
@@ -1911,6 +1919,8 @@ export type ProjectSettings = {
 	design_screenshots?: boolean,
 	/**  Dev server command used for screenshots. */
 	dev_server?: string | null,
+	/**  Lets research look on the web: it searches, and opens pages. Without it, it reads only the project. */
+	research_web?: boolean,
 	/**  Claude Code settings sources to load (`--setting-sources`). Empty means all. */
 	setting_sources?: string[],
 	/**  Tool calls between drift checks. Zero turns them off. */
@@ -2039,6 +2049,24 @@ export type Report = {
 	checks: Check[],
 	/**  What the reviewer said about each acceptance criterion. Empty when there was no review. */
 	criteria?: CriterionReview[],
+};
+
+/**  A document of what research found out. */
+export type ResearchDocument = {
+	/**  Its id. */
+	id: string,
+	/**  Where its file is, relative to the project. */
+	path: string,
+	/**  Its title, as it is in the text now. */
+	title: string,
+	/**  What it says in short. */
+	short: string,
+	/**  The task that found it out. Nothing when that was deleted. */
+	task_id?: string | null,
+	/**  The key of that task. */
+	task_key?: string | null,
+	/**  The text and its version. */
+	document: PlanDocument,
 };
 
 /**  The final `result` event of a run. */
@@ -2491,6 +2519,8 @@ export type TaskDetail = {
 	pausing: boolean,
 	/**  Whether it was cancelled and its session has not ended yet. */
 	cancelling: boolean,
+	/**  What a research task found out last, while it is no document yet. */
+	found?: string | null,
 };
 
 /**  The change of a task. */

@@ -17,6 +17,7 @@ import { Board } from "./board/Board";
 import { EditProjectDialog } from "./EditProjectDialog";
 import { Overview } from "./Overview";
 import { Plan } from "./Plan";
+import { Settings } from "./Settings";
 
 /** Tabs of the project screen, in order. The others are placeholders until their phase. */
 const tabs = ["overview", "plan", "roadmap", "board", "graph", "budget", "library", "reports", "settings"];
@@ -107,6 +108,7 @@ function TabContent({ tab, project }: { tab: string; project: Project }) {
   if (tab === "board") return <Board key={project.id} project={project} />;
   if (tab === "budget") return <Budget key={project.id} project={project} />;
   if (tab === "library") return <ProjectLibrary key={project.id} project={project} />;
+  if (tab === "settings") return <Settings key={project.id} project={project} />;
   return <EmptyState text={`${tabLabel(tab)} is not built yet.`} />;
 }
 

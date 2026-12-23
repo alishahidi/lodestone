@@ -3,11 +3,13 @@
 use std::path::{Path, PathBuf};
 
 use lodestone_budget::Blocked;
+use lodestone_context::packet::{inside, packet, Piece};
 use lodestone_context::secrets::mask;
 use lodestone_domain::changes::answer::ChangeSetAnswer;
 use lodestone_domain::inbox::answer::{AlignmentAnswer, ProposalsAnswer};
 use lodestone_domain::plan::{DocumentsAnswer, QuestionsAnswer, Roadmap, SizeAnswer};
 use lodestone_domain::purposes::PurposesAnswer;
+use lodestone_domain::research::{ResearchAnswer, ResearchNote};
 use lodestone_domain::verify::ReviewAnswer;
 use lodestone_domain::watch::WatchAnswer;
 use lodestone_domain::{
@@ -19,8 +21,8 @@ use lodestone_store::{new_id, NewRun, NewWorkspaceRun, Store, StoreError};
 use crate::answer::{
     alignment_schema, change_set_schema, documents_schema, proposals_schema, purposes_schema,
     questions_schema, read_alignment, read_change_set, read_documents, read_proposals,
-    read_purposes, read_questions, read_review, read_roadmap, read_size, read_watch, review_schema,
-    roadmap_schema, size_schema, watch_schema, Rejected,
+    read_purposes, read_questions, read_research, read_review, read_roadmap, read_size, read_watch,
+    research_schema, review_schema, roadmap_schema, size_schema, watch_schema, Rejected,
 };
 use crate::documents::DocumentError;
 pub use crate::recorded::PlanningEvent;
@@ -72,9 +74,38 @@ struct Job {
     template: Template,
     /// Pictures and PDFs that come with the prompt.
     attachments: Vec<Attachment>,
+    /// The model of its task, when that names one.
+    model: Option<String>,
+    /// It may search the web and open pages.
+    web: bool,
+    /// What its prompt is made of, when the user can look at that.
+    pieces: Vec<Piece>,
 }
 
 impl Job {
+    /// A run that reads one folder, for no task in particular.
+    fn new(
+        folder: impl Into<PathBuf>,
+        kind: RunKind,
+        max_turns: u32,
+        template: Template,
+        schema: String,
+    ) -> Self {
+        Self {
+            task_id: None,
+            folder: folder.into(),
+            others: vec![],
+            kind,
+            max_turns,
+            schema,
+            template,
+            attachments: vec![],
+            model: None,
+            web: false,
+            pieces: vec![],
+        }
+    }
+
     /// Whether the work goes on without its answer.
     fn is_only_help(&self) -> bool {
         matches!(self.kind, RunKind::Summarize | RunKind::Watch)
@@ -107,6 +138,40 @@ pub struct Evidence<'a> {
     pub change: &'a str,
 }
 
+/// What a research run is told besides its task, each part as text.
+#[derive(Debug, Clone, Copy)]
+pub struct Known<'a> {
+    /// The project's rules.
+    pub rules: &'a Piece,
+    /// Its architecture.
+    pub architecture: &'a Piece,
+    /// What the tasks before it did.
+    pub dependencies: &'a Piece,
+    /// What was found out before.
+    pub research: &'a Piece,
+    /// What was agreed on with linked projects.
+    pub links: &'a Piece,
+    /// The files of the project.
+    pub map: &'a Piece,
+    /// What was wrong with an earlier result.
+    pub problems: &'a Piece,
+}
+
+/// The tools with which a session looks on the web.
+const WEB_TOOLS: [&str; 2] = ["WebSearch", "WebFetch"];
+
+/// What a session with a way to the web never reads, also when it is in git. A page could ask for it.
+const SECRET_FILES: [&str; 8] = [
+    "Read(**/.env*)",
+    "Read(**/*.env)",
+    "Read(**/*.pem)",
+    "Read(**/*.key)",
+    "Read(**/*.p12)",
+    "Read(**/id_rsa*)",
+    "Read(**/*credentials*)",
+    "Read(**/*secrets*)",
+];
+
 /// Asks Claude Code to plan. Every run is recorded in the database with its usage and its log.
 #[derive(Debug, Clone)]
 pub struct Planner<R> {
@@ -132,16 +197,13 @@ impl<R: AgentRunner> Planner<R> {
         request: &str,
         on_event: impl FnMut(PlanningEvent) + Send,
     ) -> Result<SizeAnswer, PlanningError> {
-        let job = Job {
-            task_id: None,
-            folder: project.root_path.clone().into(),
-            others: vec![],
-            kind: RunKind::Route,
-            max_turns: 20,
-            schema: size_schema(),
-            attachments: vec![],
-            template: Template::Size,
-        };
+        let job = Job::new(
+            &project.root_path,
+            RunKind::Route,
+            20,
+            Template::Size,
+            size_schema(),
+        );
         let values = [("request", request)];
         self.ask(Asker::Project(project), &job, &values, read_size, on_event)
             .await
@@ -154,16 +216,13 @@ impl<R: AgentRunner> Planner<R> {
         request: &str,
         on_event: impl FnMut(PlanningEvent) + Send,
     ) -> Result<QuestionsAnswer, PlanningError> {
-        let job = Job {
-            task_id: None,
-            folder: project.root_path.clone().into(),
-            others: vec![],
-            kind: RunKind::Plan,
-            max_turns: 40,
-            schema: questions_schema(),
-            attachments: vec![],
-            template: Template::Questions,
-        };
+        let job = Job::new(
+            &project.root_path,
+            RunKind::Plan,
+            40,
+            Template::Questions,
+            questions_schema(),
+        );
         let values = [("request", request)];
         self.ask(
             Asker::Project(project),
@@ -185,16 +244,13 @@ impl<R: AgentRunner> Planner<R> {
         documents: &str,
         on_event: impl FnMut(PlanningEvent) + Send,
     ) -> Result<DocumentsAnswer, PlanningError> {
-        let job = Job {
-            task_id: None,
-            folder: project.root_path.clone().into(),
-            others: vec![],
-            kind: RunKind::Plan,
-            max_turns: 60,
-            schema: documents_schema(),
-            attachments: vec![],
-            template: Template::Documents,
-        };
+        let job = Job::new(
+            &project.root_path,
+            RunKind::Plan,
+            60,
+            Template::Documents,
+            documents_schema(),
+        );
         let values = [
             ("request", request),
             ("answers", answers),
@@ -220,16 +276,13 @@ impl<R: AgentRunner> Planner<R> {
         background: &str,
         on_event: impl FnMut(PlanningEvent) + Send,
     ) -> Result<Roadmap, PlanningError> {
-        let job = Job {
-            task_id: None,
-            folder: project.root_path.clone().into(),
-            others: vec![],
-            kind: RunKind::Plan,
-            max_turns: 60,
-            schema: roadmap_schema(),
-            attachments: vec![],
-            template: Template::Roadmap,
-        };
+        let job = Job::new(
+            &project.root_path,
+            RunKind::Plan,
+            60,
+            Template::Roadmap,
+            roadmap_schema(),
+        );
         let values = [
             ("request", request),
             ("size", size.as_str()),
@@ -251,13 +304,13 @@ impl<R: AgentRunner> Planner<R> {
     ) -> Result<ReviewAnswer, PlanningError> {
         let job = Job {
             task_id: Some(task.id.clone()),
-            folder: folder.to_owned(),
-            others: vec![],
-            kind: RunKind::Verify,
-            max_turns: 30,
-            schema: review_schema(),
-            attachments: vec![],
-            template: Template::Review,
+            ..Job::new(
+                folder.to_owned(),
+                RunKind::Verify,
+                30,
+                Template::Review,
+                review_schema(),
+            )
         };
         let text = self.task_as_it_is_now(task).await?;
         let values = [
@@ -267,6 +320,98 @@ impl<R: AgentRunner> Planner<R> {
             ("messages", evidence.messages),
             ("checks", evidence.checks),
             ("change", evidence.change),
+        ];
+        let read = |json: &str| read_review(json, task.acceptance_criteria.len());
+        self.ask(Asker::Project(project), &job, &values, read, on_event)
+            .await
+    }
+
+    /// Finds out what a research task asks for, in `folder`. `files` are those that it reads first, as text. `on_event` as in
+    /// [`Planner::size`].
+    pub async fn research(
+        &self,
+        project: &Project,
+        task: &Task,
+        folder: &Path,
+        files: &str,
+        known: Known<'_>,
+        on_event: impl FnMut(PlanningEvent) + Send,
+    ) -> Result<ResearchAnswer, PlanningError> {
+        let settings = &project.settings;
+        let text = self.task_as_it_is_now(task).await?;
+        let criteria = numbered(&task.acceptance_criteria);
+        let whole = [text.as_str(), &criteria, files].join("\n");
+        let all = [
+            known.rules,
+            known.architecture,
+            &Piece::task(whole, task.feedback.is_some()),
+            known.dependencies,
+            known.research,
+            known.links,
+            known.map,
+            known.problems,
+        ];
+        let job = Job {
+            task_id: Some(task.id.clone()),
+            model: task.model.clone(),
+            web: settings.research_web,
+            pieces: all.into_iter().cloned().collect(),
+            ..Job::new(
+                folder,
+                RunKind::Research,
+                settings.max_turns_for(task.size),
+                Template::Research,
+                research_schema(),
+            )
+        };
+        let values = [
+            ("rules", known.rules.text.as_str()),
+            ("architecture", &known.architecture.text),
+            ("task", &text),
+            ("criteria", &criteria),
+            ("files", files),
+            ("dependencies", &known.dependencies.text),
+            ("research", &known.research.text),
+            ("links", &known.links.text),
+            ("map", &known.map.text),
+            ("problems", &known.problems.text),
+        ];
+        self.ask(
+            Asker::Project(project),
+            &job,
+            &values,
+            read_research,
+            on_event,
+        )
+        .await
+    }
+
+    /// Judges whether the result of a research task meets its criteria. `looked_at` is what the session opened and searched
+    /// for. `on_event` as in [`Planner::size`].
+    pub async fn review_research(
+        &self,
+        project: &Project,
+        task: &Task,
+        folder: &Path,
+        note: &ResearchNote,
+        on_event: impl FnMut(PlanningEvent) + Send,
+    ) -> Result<ReviewAnswer, PlanningError> {
+        let job = Job {
+            task_id: Some(task.id.clone()),
+            ..Job::new(
+                folder,
+                RunKind::Verify,
+                30,
+                Template::ResearchReview,
+                review_schema(),
+            )
+        };
+        let text = self.task_as_it_is_now(task).await?;
+        let values = [
+            ("task", text.as_str()),
+            ("criteria", &numbered(&task.acceptance_criteria)),
+            ("looked_at", &inside("looked_at", &note.looked_at)),
+            ("result", &inside("result", &note.text)),
         ];
         let read = |json: &str| read_review(json, task.acceptance_criteria.len());
         self.ask(Asker::Project(project), &job, &values, read, on_event)
@@ -285,13 +430,13 @@ impl<R: AgentRunner> Planner<R> {
     ) -> Result<PurposesAnswer, PlanningError> {
         let job = Job {
             task_id: Some(task.id.clone()),
-            folder: folder.to_owned(),
-            others: vec![],
-            kind: RunKind::Summarize,
-            max_turns: 10,
-            schema: purposes_schema(),
-            attachments: vec![],
-            template: Template::Purposes,
+            ..Job::new(
+                folder.to_owned(),
+                RunKind::Summarize,
+                10,
+                Template::Purposes,
+                purposes_schema(),
+            )
         };
         let values = [("files", files)];
         self.ask(
@@ -316,13 +461,13 @@ impl<R: AgentRunner> Planner<R> {
     ) -> Result<WatchAnswer, PlanningError> {
         let job = Job {
             task_id: Some(task.id.clone()),
-            folder: folder.to_owned(),
-            others: vec![],
-            kind: RunKind::Watch,
-            max_turns: 5,
-            schema: watch_schema(),
-            attachments: vec![],
-            template: Template::Watch,
+            ..Job::new(
+                folder.to_owned(),
+                RunKind::Watch,
+                5,
+                Template::Watch,
+                watch_schema(),
+            )
         };
         let text = self.task_as_it_is_now(task).await?;
         let paths = task.scope_paths.iter().map(|p| format!("- {p}"));
@@ -381,14 +526,8 @@ impl<R: AgentRunner> Planner<R> {
         attachments: Vec<Attachment>,
     ) -> Result<Job, PlanningError> {
         Ok(Job {
-            task_id: None,
-            folder: self.empty_folder()?,
-            others: vec![],
-            kind: RunKind::Propose,
-            max_turns: 5,
-            schema,
-            template,
             attachments,
+            ..Job::new(self.empty_folder()?, RunKind::Propose, 5, template, schema)
         })
     }
 
@@ -410,15 +549,15 @@ impl<R: AgentRunner> Planner<R> {
         on_event: impl FnMut(PlanningEvent) + Send,
     ) -> Result<T, PlanningError> {
         let job = Job {
-            task_id: None,
-            // None of the projects is more at home than the others, so every path has to be a whole one.
-            folder: self.empty_folder()?,
             others: folders,
-            kind: RunKind::Plan,
-            max_turns: 100,
-            schema: change_set_schema(),
-            attachments: vec![],
-            template: Template::Changes,
+            // None of the projects is more at home than the others, so every path has to be a whole one.
+            ..Job::new(
+                self.empty_folder()?,
+                RunKind::Plan,
+                100,
+                Template::Changes,
+                change_set_schema(),
+            )
         };
         let values = [
             ("request", request),
@@ -528,7 +667,7 @@ impl<R: AgentRunner> Planner<R> {
                 kind: job.kind,
                 model,
                 log_path,
-                packet: None,
+                packet: (!job.pieces.is_empty()).then(|| packet(prompt.to_owned(), &job.pieces)),
             }),
             Asker::Workspace(workspace) => NewRecord::Workspace(NewWorkspaceRun {
                 workspace_id: workspace.id.clone(),
@@ -563,10 +702,16 @@ impl<R: AgentRunner> Planner<R> {
             // An empty name stands for no tools at all.
             spec.tools = vec![String::new()];
         }
-        spec.model = Some(match asker {
+        if job.web {
+            spec.tools.extend(WEB_TOOLS.map(Into::into));
+            spec.allowed_tools = WEB_TOOLS.map(Into::into).into();
+            spec.disallowed_tools = SECRET_FILES.map(Into::into).into();
+        }
+        let usual = || match asker {
             Asker::Project(project) => project.settings.model_for(job.kind),
             Asker::Workspace(workspace) => defaults_of(workspace).model_for(job.kind),
-        });
+        };
+        spec.model = Some(job.model.clone().unwrap_or_else(usual));
         spec.max_turns = Some(job.max_turns);
         // An empty name stands for no settings at all. A project's settings can start programs
         // (hooks, `apiKeyHelper`), whatever the tools are, and it may be a stranger's repository.

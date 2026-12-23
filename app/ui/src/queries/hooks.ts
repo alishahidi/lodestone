@@ -418,12 +418,17 @@ export function useMoveTask(projectId: string) {
   };
 }
 
-/** Every version of a document, newest first. */
-export function useDocumentVersions(projectId: string, kind: DocumentKind) {
+/** Every version of a document, newest first. One of research has an id. */
+export function useDocumentVersions(projectId: string, kind: DocumentKind, researchId?: string) {
   return useQuery({
-    queryKey: qk.planVersions(projectId, kind),
-    queryFn: () => commands.planDocumentVersions(projectId, kind),
+    queryKey: researchId ? qk.researchVersions(projectId, researchId) : qk.planVersions(projectId, kind),
+    queryFn: () => (researchId ? commands.researchVersions(projectId, researchId) : commands.planDocumentVersions(projectId, kind)),
   });
+}
+
+/** What research found out in a project, the newest first. */
+export function useResearch(projectId: string) {
+  return useQuery({ queryKey: qk.research(projectId), queryFn: () => commands.researchDocuments(projectId) });
 }
 
 interface SaveDocument {
@@ -436,18 +441,21 @@ interface SaveDocument {
 }
 
 /** Saves a document. When it has a newer version than the one that was read, that is loaded instead. */
-export function useSaveDocument(projectId: string) {
+export function useSaveDocument(projectId: string, researchId?: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (v: SaveDocument) => commands.planSaveDocument(projectId, v.kind, v.content, v.version),
+    mutationFn: (v: SaveDocument) =>
+      researchId
+        ? commands.researchSave(projectId, researchId, v.content, v.version)
+        : commands.planSaveDocument(projectId, v.kind, v.content, v.version),
     onSettled: async (saved, _error, v) => {
       qc.invalidateQueries({ queryKey: qk.activity(projectId) });
-      await qc.invalidateQueries({ queryKey: qk.planDocuments(projectId) });
+      await qc.invalidateQueries({ queryKey: researchId ? qk.research(projectId) : qk.planDocuments(projectId) });
       if (!saved || v.edit === undefined) return;
       // Here and not in the editor, which may be closed by now. What was typed while it was saved is
       // still an edit, now of the new version.
       const { edits, setEdit } = usePlanning.getState();
-      const key = editKey(projectId, v.kind);
+      const key = editKey(projectId, v.kind, researchId);
       const latest = edits[key]?.text;
       const typedOn = latest !== undefined && latest !== v.edit;
       setEdit(key, typedOn ? { text: latest, version: saved.version } : undefined);
@@ -530,6 +538,7 @@ function refreshWork(qc: QueryClient, projectId: string): Promise<void> {
   qc.invalidateQueries({ queryKey: qk.planApproved(projectId) });
   qc.invalidateQueries({ queryKey: qk.board(projectId) });
   qc.invalidateQueries({ queryKey: qk.tasks });
+  qc.invalidateQueries({ queryKey: qk.research(projectId) });
   qc.invalidateQueries({ queryKey: qk.activity(projectId) });
   qc.invalidateQueries({ queryKey: qk.allProjects });
   qc.invalidateQueries({ queryKey: qk.links });

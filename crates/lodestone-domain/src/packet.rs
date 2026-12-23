@@ -15,6 +15,8 @@ pub enum PartKind {
     Task,
     /// What the tasks it depends on did.
     Dependencies,
+    /// What research found out: for this task, and what else is there to read.
+    Research,
     /// What was agreed on with linked projects, where the task touches it.
     Links,
     /// What tasks of linked projects told this one.

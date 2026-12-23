@@ -20,6 +20,7 @@
  * - `?mock=clear`     nothing is unclear, so a request has no questions
  */
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
+import { isResearch } from "@/lib/tasks";
 import { events } from "@/bindings";
 import type {
   Activity,
@@ -57,6 +58,7 @@ import type {
   ProjectSummary,
   Question,
   Report,
+  ResearchDocument,
   Roadmap,
   Run,
   RunKind,
@@ -139,6 +141,8 @@ interface Db {
   earlier: Map<string, Board>;
   /** Every version of each document, by project and kind. */
   documents: Map<string, PlanDocumentVersion[]>;
+  /** Every version of what research found out, by the id of its task. */
+  research: Map<string, PlanDocumentVersion[]>;
   /** Projects with a planning run, and the way to stop each. */
   planning: Map<string, () => void>;
   /** Projects that are worked on, and the way to stop each. */
@@ -284,6 +288,7 @@ function seed(mode: string | null): Db {
     approved: new Map(),
     earlier: new Map(),
     documents: new Map(),
+    research: new Map([["task-33", [{ version: 1, content: researchText, created_at: now() - 20 * HOUR / 60 }]]]),
     planning: new Map(),
     working: new Map(),
     chosen: new Map(),
@@ -369,6 +374,32 @@ type EarlierTask = [number, string, string[], string, TaskStatus, number, Partia
 
 const doneBefore = ["Sort invoices by due date", "Round totals once", "Name the ledger's columns", "Reject empty invoices"];
 
+const researchPath = (key: string) => `.lodestone/docs/research/${key}-compare-ways-to-keep-idempotency-keys.md`;
+
+const researchText = `# Compare ways to keep idempotency keys
+
+## In short
+
+Keep the keys in PostgreSQL, next to the invoices. Delete them after 24 hours with a nightly job.
+
+## Result
+
+Use a table \`idempotency_key\` in the database that the project has already. The key and the invoice are then saved in one transaction, so a crash cannot keep one without the other.
+
+| Way | Same transaction | New service to run | Old keys |
+| --- | --- | --- | --- |
+| PostgreSQL | yes | no | a nightly job |
+| Redis | no | yes | expire by themselves |
+
+What speaks against it: the table grows by one row for each request, so it needs an index on \`created_at\`.
+
+## Sources
+
+- https://www.postgresql.org/docs/current/sql-insert.html: ON CONFLICT answers a key that is there already
+- https://redis.io/docs/latest/commands/set/: how keys expire (not opened, only found by a search or known)
+- build.gradle.kts: the project has PostgreSQL and no Redis
+`;
+
 /** The board of billing-api in the design. */
 function earlierBoard(project: Project, more = 0): Board {
   const t = now();
@@ -376,6 +407,7 @@ function earlierBoard(project: Project, more = 0): Board {
     [30, "Sort invoices by due date", ["api"], "src/**/invoice", "done", 60, { commit_sha: "7be20c4d11aa", attempts: 2 }],
     [31, "Add ledger audit columns", ["db"], "src/**/ledger", "done", 24, { commit_sha: "e41f0a93bc52", attempts: 1, size: "m" }],
     [32, "Add idempotency keys to POST /invoices", ["api", "db"], "src/**/idempotency", "in_progress", 9, { attempts: 1, size: "m" }],
+    [33, "Compare ways to keep idempotency keys", ["research", "db"], "", "done", 20, { attempts: 1, summary: "Keep the keys in PostgreSQL, next to the invoices." }],
     [34, "Return the stored response on replay", ["api"], "src/**/idempotency", "ready", 24],
     [35, "Expire old keys nightly", ["db"], "src/**/idempotency", "todo", 90],
     [36, "Document retry behaviour", ["docs"], "docs/api", "todo", 90],
@@ -412,10 +444,10 @@ function earlierBoard(project: Project, more = 0): Board {
     description: `${title}. Leave the public API as it is.`,
     tags,
     size: "s",
-    scope_paths: [path],
+    scope_paths: path ? [path] : [],
     context_files: [],
     acceptance_criteria: ["The same key returns the first response", "A reused key with a new body returns 409", "Keys expire after 24 hours"],
-    depends_on: number === 34 || number === 35 ? ["task-31"] : [],
+    depends_on: number === 35 ? ["task-31", "task-33"] : number === 34 ? ["task-31"] : [],
     token_estimate: 60_000,
     status,
     attempts: 0,
@@ -1036,8 +1068,21 @@ new file mode 100644
 +public record StoredResponse(int status, byte[] body) {}
 `;
 
+/** What research found out for a task, as it is now. */
+function researchOf(db: Db, task: Task): ResearchDocument | null {
+  const latest = db.research.get(task.id)?.at(-1);
+  if (!latest || !isResearch(task)) return null;
+  const { version, content, created_at } = latest;
+  const path = researchPath(task.key);
+  const title = /^# (.+)$/m.exec(content)?.[1] ?? "Research";
+  const short = /^## In short\s+([^#]+)/m.exec(content)?.[1]?.trim() ?? "";
+  const document: PlanDocument = { kind: "research", name: path.split("/").at(-1) ?? "", version, content, updated_at: created_at };
+  return { id: task.id, path, title, short, task_id: task.id, task_key: task.key, document };
+}
+
 /** The change of a task that somebody worked on. */
 function patchOf(task: Task): string | null {
+  if (isResearch(task)) return null;
   if (task.status_reason?.startsWith("Nothing was changed")) return "";
   const worked = task.commit_sha || ["in_progress", "verifying", "paused", "needs_human", "failed"].includes(task.status);
   return worked ? mockPatch : null;
@@ -1049,6 +1094,10 @@ function reportOf(task: Task, passed: boolean): Report {
     return { number: i + 1, met, reason: met ? "IdempotencyTest covers it." : "No test and no code for it." };
   });
   const met = criteria.filter((c) => c.met).length;
+  if (isResearch(task)) {
+    criteria.forEach((c) => (c.reason = c.met ? "The part Result says it." : "The result does not say it."));
+    return { checks: [{ kind: "review", status: passed ? "passed" : "failed", detail: `${met} of ${criteria.length} criteria met.` }], criteria };
+  }
   const output = "IdempotencyTest > replays the first response PASSED\nIdempotencyTest > expires after 24 hours FAILED";
   return {
     checks: [
@@ -1067,6 +1116,7 @@ function reportOf(task: Task, passed: boolean): Report {
 function runsOf(task: Task): Run[] {
   const active = ["in_progress", "verifying", "paused"].includes(task.status);
   const count = task.attempts + (active ? 1 : 0);
+  const work: RunKind = isResearch(task) ? "research" : "execute";
   return Array.from({ length: count }, (_, i): Run[] => {
     const started_at = task.updated_at - (count - 1 - i) * 9 * 60_000;
     const last = i === count - 1;
@@ -1087,19 +1137,19 @@ function runsOf(task: Task): Run[] {
     const open = task.status === "paused" ? { exit_status: "paused" as const } : { ended_at: null, exit_status: "running" as const };
     const overview = i === 0 ? [run("summarize", started_at - 30_000, { ended_at: started_at - 5_000, model: "haiku" })] : [];
     if (last && task.status === "verifying") {
-      return [...overview, run("execute", started_at, {}), run("verify", started_at + 5 * 60_000, { ...open, model: "haiku" })];
+      return [...overview, run(work, started_at, {}), run("verify", started_at + 5 * 60_000, { ...open, model: "haiku" })];
     }
-    if (last && active) return [...overview, run("execute", started_at, open)];
+    if (last && active) return [...overview, run(work, started_at, open)];
     // Nobody looks at the work of a session that was stopped.
-    if (last && task.status_reason?.startsWith("The same error")) return [...overview, run("execute", started_at, { exit_status: "loop_detected" })];
+    if (last && task.status_reason?.startsWith("The same error")) return [...overview, run(work, started_at, { exit_status: "loop_detected" })];
     const report = reportOf(task, last && task.status === "done");
-    return [...overview, run("execute", started_at, { report }), run("verify", started_at + 5 * 60_000, { model: "haiku" })];
+    return [...overview, run(work, started_at, { report }), run("verify", started_at + 5 * 60_000, { model: "haiku" })];
   }).flat();
 }
 
 /** What a run that did the work was told. */
 function packetOf(db: Db, runId: string): Packet | null {
-  if (!runId.endsWith("-execute")) return null;
+  if (!/-(execute|research)$/.test(runId)) return null;
   const task = findTask(db, runId.split("-").slice(0, -2).join("-"));
   const attempt = Number(runId.split("-").at(-2));
   const before = boardOf(db, task.project_id).tasks.filter((t) => task.depends_on.includes(t.id));
@@ -1109,6 +1159,7 @@ function packetOf(db: Db, runId: string): Packet | null {
     ["architecture", "ARCHITECTURE.md", "# Architecture\n\nFilters come first, then controllers, then services. Only services talk to the database."],
     ["task", "from the approved plan", `${task.title}\n\n${task.description}\n\n${criteria}\n\n${task.scope_paths.map((p) => `- ${p}`).join("\n")}`],
     ["dependencies", before.map((t) => t.key).join(", "), before.map((t) => `${t.key}, ${t.title}:\nThe table is there, with an index on the key.`).join("\n\n")],
+    ["research", "Compare ways to keep idempotency keys", task.depends_on.includes("task-33") ? `${researchPath("BIL-33")}, for this task:\n${researchText}` : ""],
     ["links", "1 link that this task touches", task.id === "task-32" ? "web-app calls the API of this project: Invoices REST v2:\nInvoiceLine.amountMinor is a whole number of minor units." : ""],
     ["messages", "shared-lib: Money.format is now exported.", task.id === "task-31" ? "From shared-lib, by its task SHA-8:\nMoney.format is now exported." : ""],
     ["map", "3 of 214 files, the closest first", "- src/main/java/acme/IdempotencyFilter.java: Answers a repeated request with its first response.\n    public class IdempotencyFilter extends OncePerRequestFilter\n      protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)\n- src/main/java/acme/InvoiceController.java: The endpoints for invoices.\n    public class InvoiceController\n      public Invoice create(NewInvoice invoice)\n- README.md: billing-api\n211 more files are not listed."],
@@ -1725,6 +1776,17 @@ function handle(db: Db, cmd: string, a: Args): unknown {
       return editDocument(db, String(a.projectId), a.kind as TextKind, String(a.content), Number(a.version));
     case "plan_document_versions":
       return versionsOf(db, String(a.projectId), a.kind as TextKind).toReversed();
+    case "research_documents":
+      return boardOf(db, String(a.projectId)).tasks.flatMap((task) => researchOf(db, task) ?? []);
+    case "research_versions":
+      return (db.research.get(String(a.documentId)) ?? []).toReversed();
+    case "research_save": {
+      const task = findTask(db, a.documentId);
+      const versions = db.research.get(task.id) ?? [];
+      if (versions.at(-1)?.version !== a.version) throw err("changed", "It has changed since you began to edit it.");
+      if (versions.at(-1)?.content !== a.content) versions.push({ version: versions.length + 1, content: String(a.content), created_at: now() });
+      return researchOf(db, task)?.document;
+    }
     case "plan_approve":
       return approvePlan(db, String(a.projectId), Number(a.roadmapVersion));
     case "plan_run_now":

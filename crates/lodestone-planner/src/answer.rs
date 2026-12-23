@@ -9,6 +9,7 @@ use lodestone_domain::inbox::answer::{AlignmentAnswer, ProposalsAnswer};
 use lodestone_domain::plan::check::{check_documents, check_questions, check_roadmap, check_size};
 use lodestone_domain::plan::{DocumentsAnswer, QuestionsAnswer, Roadmap, SizeAnswer};
 use lodestone_domain::purposes::PurposesAnswer;
+use lodestone_domain::research::{check_research, ResearchAnswer};
 use lodestone_domain::verify::{check_review, ReviewAnswer};
 use lodestone_domain::watch::WatchAnswer;
 use lodestone_domain::JobSize;
@@ -90,6 +91,16 @@ pub fn change_set_schema() -> String {
 /// Reads how a change in several projects was planned. Whether it can be used is for the caller, who knows the projects.
 pub fn read_change_set(json: &str) -> Result<ChangeSetAnswer, Rejected> {
     read(json, |_| Vec::<String>::new())
+}
+
+/// JSON Schema of [`ResearchAnswer`].
+pub fn research_schema() -> String {
+    schema_of::<ResearchAnswer>()
+}
+
+/// Reads and checks what a research run found out.
+pub fn read_research(json: &str) -> Result<ResearchAnswer, Rejected> {
+    read(json, check_research)
 }
 
 /// Reads whether a session still works on its task.

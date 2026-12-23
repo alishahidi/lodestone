@@ -13,8 +13,11 @@ export const isOver = ({ status }: Pick<Task, "status">) => status === "done" ||
 export const needsPerson = ({ status }: Task) =>
   status === "needs_human" || status === "failed" || status === "blocked";
 
+/** It finds something out and changes no files. The backend compares tags the same way. */
+export const isResearch = ({ tags }: Pick<Task, "tags">) => tags.some((t) => t.trim().replace(/^#+/, "").trim().toLowerCase() === "research");
+
 /** Its files can go back to a checkpoint. */
-export const canGoBack = (task: Task) => hasSession(task) || task.status === "failed" || task.status === "needs_human";
+export const canGoBack = (task: Task) => !isResearch(task) && (hasSession(task) || task.status === "failed" || task.status === "needs_human");
 
 /** Where a task is shown: its drawer, over the board. */
 export const taskPath = ({ id, project_id }: Pick<Task, "id" | "project_id">) => `/p/${project_id}/board?task=${id}`;

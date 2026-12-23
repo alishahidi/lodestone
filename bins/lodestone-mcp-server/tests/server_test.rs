@@ -6,10 +6,11 @@ use std::time::Duration;
 
 use lodestone_domain::packet::Packet;
 use lodestone_domain::{
-    Answer, BudgetScope, LinkDraft, LinkKind, RunExitStatus, RunKind, Task, TaskStatus,
+    Answer, BudgetScope, DocumentKind, LinkDraft, LinkKind, RunExitStatus, RunKind, Task,
+    TaskStatus,
 };
 use lodestone_guard::{Rules, Unsure};
-use lodestone_store::{event_kinds, NewProject, NewRun, NewTask, Store};
+use lodestone_store::{event_kinds, NewDocument, NewProject, NewRun, NewTask, Store};
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
@@ -317,6 +318,42 @@ async fn a_session_tells_a_linked_project_what_changed() {
     let done = RunExitStatus::Success;
     t.store.finish_run(&t.run_id, done, None).await.unwrap();
     assert!(client.call("tell_project", to_web("late")).await.1);
+}
+
+#[tokio::test]
+async fn a_session_reads_what_research_found_out() {
+    let t = set_up().await;
+    let mut client = Client::start(&t.dir.path().join("a.db"), &t.task.id);
+    let path = ".lodestone/docs/research/ACM-1-rates.md";
+    let read = |path: &str| json!({ "path": path });
+    let (_, is_error) = client.call("read_research", read(path)).await;
+    assert!(is_error, "there is none yet");
+    for (kind, path) in [
+        (DocumentKind::Research, path),
+        (DocumentKind::Rules, ".lodestone/docs/RULES.md"),
+    ] {
+        let document = NewDocument {
+            project_id: t.task.project_id.clone(),
+            kind,
+            path: path.into(),
+        };
+        for text in ["old", "Use Acme Rates."] {
+            t.store
+                .save_document_version(&document, text)
+                .await
+                .unwrap();
+        }
+    }
+    let tools = client.ask("tools/list", json!({})).await;
+    let tools = tools["result"]["tools"].as_array().unwrap().clone();
+    let about = tools.last().unwrap()["description"].as_str().unwrap();
+    assert!(about.contains(path) && !about.contains("RULES"), "{about}");
+    let (text, is_error) = client.call("read_research", read(path)).await;
+    assert_eq!((text.as_str(), is_error), ("Use Acme Rates.", false));
+    let (why, is_error) = client
+        .call("read_research", read(".lodestone/docs/RULES.md"))
+        .await;
+    assert!(is_error && why.contains(path), "{why}");
 }
 
 #[tokio::test]

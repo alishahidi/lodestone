@@ -100,6 +100,8 @@ pub struct ProjectSettings {
     pub design_screenshots: bool,
     /// Dev server command used for screenshots.
     pub dev_server: Option<String>,
+    /// Lets research look on the web: it searches, and opens pages. Without it, it reads only the project.
+    pub research_web: bool,
     /// Claude Code settings sources to load (`--setting-sources`). Empty means all.
     pub setting_sources: Vec<String>,
     /// Tool calls between drift checks. Zero turns them off.
@@ -151,6 +153,7 @@ impl Default for ProjectSettings {
             design_review: true,
             design_screenshots: false,
             dev_server: None,
+            research_web: true,
             setting_sources: vec!["project".to_owned(), "local".to_owned()],
             drift_check_every: 15,
         }

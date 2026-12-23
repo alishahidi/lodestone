@@ -1049,3 +1049,18 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **"Approved" keeps the place of "Approve",** so a second click there does nothing instead of rolling the work back.
 - **"May not fit together" also counts a project whose task was skipped or deleted.**
 - **A finished task shows the session that did the work,** and not its review, which came later.
+
+## D88. Research runs (phase 15-1)
+- **A task tagged `research` goes its own way.** Its session has only tools to read, and `WebSearch` and `WebFetch`. Nothing of the project is built or tested, no file changes, and there is no commit.
+  It reads the plan's branch in a folder of its own, so it sees what earlier tasks did.
+- **The web can be turned off** for each project (`research_web`, on at first). The switch says that searches leave the computer. A session that can reach the web cannot read files with usual names
+  for secrets, and is told to put nothing of the project into a search. The second is a request to the model and no lock.
+- **The result is reviewed against the acceptance criteria** by the usual cheap reviewer. It gets the list of what the session really opened, from its tool calls. A page that is named and was not
+  opened is marked in the document.
+- **The result is a Markdown file in `.lodestone/docs/research/`,** with versions like the plan's documents. It is written only when the review accepts it or a person marks the task as done. A file of
+  the same name that somebody else made is never written over.
+- **It is kept as soon as it is there** (`research_notes`). After a pause, a crash or a lost connection only the review is made. New words of the user start a new question, with the last result.
+- **Later tasks are told it as a part of their packet:** in full when they wait for that task, also through others, and otherwise the title and what it says in short. The tool `read_research` reads
+  the rest. It is marked as information and never as an instruction, because parts come from the web.
+- **Research needs no scope and is in nobody's way.** In a workspace task the tag is refused: every part there has to change its project.
+- The session takes no messages while it runs. What the user says is read when the question ends, and it is asked again.

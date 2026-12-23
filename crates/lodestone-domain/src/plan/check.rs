@@ -6,6 +6,7 @@ use super::{
     DocumentsAnswer, PlannedMilestone, PlannedTask, Question, QuestionsAnswer, Roadmap, SizeAnswer,
 };
 use crate::enums::JobSize;
+use crate::research::{has_tag, RESEARCH_TAG};
 use crate::scope::{is_reserved, Scope};
 
 /// Most reasons shown for a size.
@@ -324,12 +325,15 @@ pub(crate) fn check_task(problems: &mut Vec<PlanProblem>, t: &PlannedTask) {
             "text in one of its acceptance criteria",
         ],
     );
-    check_texts(
-        problems,
-        &place,
-        &t.scope_paths,
-        ["scope", "text in one of its scope paths"],
-    );
+    // Research changes nothing, so it needs no paths. Given ones must still be right.
+    if !t.scope_paths.is_empty() || !has_tag(&t.tags, RESEARCH_TAG) {
+        check_texts(
+            problems,
+            &place,
+            &t.scope_paths,
+            ["scope", "text in one of its scope paths"],
+        );
+    }
     // An empty scope path is reported above.
     let scope = t.scope_paths.iter().filter(|p| !p.trim().is_empty());
     problems.extend(
@@ -787,6 +791,20 @@ mod tests {
             after(|t| t.scope_paths.push(String::new())),
             ["Task T1 has no text in one of its scope paths."]
         );
+    }
+
+    #[test]
+    fn research_needs_no_scope_but_a_given_one_is_right() {
+        let research = |scope: &[&str]| {
+            after(|t| {
+                t.tags = vec!["Research".into()];
+                t.scope_paths = scope.iter().map(|s| (*s).into()).collect();
+            })
+        };
+        assert_eq!(research(&[]), [""; 0]);
+        assert_eq!(research(&["docs/**"]), [""; 0]);
+        assert_eq!(research(&["**"]).len(), 1);
+        assert_eq!(research(&["../x"]).len(), 1);
     }
 
     #[test]

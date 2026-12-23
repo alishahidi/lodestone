@@ -31,6 +31,7 @@ mod plan_drafts;
 mod project_messages;
 mod projects;
 mod purposes;
+mod research;
 mod resumes;
 mod returns;
 mod rows;

@@ -347,6 +347,8 @@ pub struct TaskDetail {
     pub pausing: bool,
     /// Whether it was cancelled and its session has not ended yet.
     pub cancelling: bool,
+    /// What a research task found out last, while it is no document yet.
+    pub found: Option<String>,
 }
 
 /// One task, for its drawer.
@@ -362,7 +364,12 @@ pub async fn task_detail(state: State<'_, AppState>, task_id: String) -> AppResu
     let mut asks = state.store.open_permissions().await?;
     asks.retain(|a| a.task_id == task_id);
     let (needs_elsewhere, blocks_elsewhere) = state.store.tasks_elsewhere(&task_id).await?;
+    let found = match task.is_research() && task.status != TaskStatus::Done {
+        true => state.store.research_note(&task_id).await?,
+        false => None,
+    };
     Ok(TaskDetail {
+        found: found.map(|note| note.text),
         needs_elsewhere,
         blocks_elsewhere,
         messages: state.store.list_messages(&task_id).await?,
@@ -570,7 +577,7 @@ pub(super) async fn with_runs(
         // A look at a session goes on beside it, and is not what the user wants to see.
         runs.retain(|r| r.kind != RunKind::Watch);
         // Of a task that is over, that is the work and not its review.
-        let is_work = |r: &Run| r.kind == RunKind::Execute;
+        let is_work = |r: &Run| r.kind.is_work();
         let work = runs.iter().position(is_work);
         let shown = work.filter(|_| task.status.is_terminal()).unwrap_or(0);
         let run = runs.into_iter().nth(shown);

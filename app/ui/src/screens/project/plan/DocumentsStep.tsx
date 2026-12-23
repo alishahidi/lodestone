@@ -8,17 +8,11 @@ import { Tabs } from "@/components/Tabs";
 import { formatEstimate } from "@/lib/format";
 import { useApprovePlan, useHealth, usePlanDocuments, usePlanningRun, useWriteRoadmap } from "@/queries/hooks";
 import { editKey, usePlanning } from "@/stores/planning";
-import { DocumentView, type DocumentMode } from "./DocumentView";
+import { documentModes, DocumentView, type DocumentMode } from "./DocumentView";
 import { PlanBudget } from "./PlanBudget";
 import { Progress, RunError, StepTitle, useFocusAfterRun, useProgressText } from "./Progress";
 import { RoadmapView } from "./RoadmapView";
 import { useTrustFirst } from "./useTrustFirst";
-
-const modes: { value: DocumentMode; label: string }[] = [
-  { value: "preview", label: "Preview" },
-  { value: "edit", label: "Edit" },
-  { value: "history", label: "History" },
-];
 
 /** The milestones, or why there are none. */
 function RoadmapPart({ draft, plan }: { draft: PlanDraft; plan: WrittenDocuments }) {
@@ -200,7 +194,7 @@ function PlanTabs({ draft, plan, tab, onTab }: PlanTabsProps) {
         onTab(next);
         setMode("preview");
       }}
-      action={tab !== "roadmap" && <Segmented label="Show" options={modes} value={mode} onChange={setMode} />}
+      action={tab !== "roadmap" && <Segmented label="Show" options={documentModes} value={mode} onChange={setMode} />}
       items={[
         ...plan.documents.map((document) => ({
           value: document.kind,

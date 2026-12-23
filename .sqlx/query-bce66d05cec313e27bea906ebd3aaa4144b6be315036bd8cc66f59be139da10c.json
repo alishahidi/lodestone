@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE research_notes SET waits = 0 WHERE task_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "bce66d05cec313e27bea906ebd3aaa4144b6be315036bd8cc66f59be139da10c"
+}

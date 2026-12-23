@@ -6,7 +6,7 @@ import { MarkdownLine } from "@/components/Markdown";
 import { StatusDot, StatusLabel } from "@/components/Status";
 import { Tabs } from "@/components/Tabs";
 import { formatEstimate, formatTokens } from "@/lib/format";
-import { hasSession, isActive, needsPerson } from "@/lib/tasks";
+import { hasSession, isActive, isResearch, needsPerson } from "@/lib/tasks";
 import { useGoesBack, useProject, useTask, useWorkNow } from "@/queries/hooks";
 import { useTaskRuns } from "@/stores/tasks";
 import { Asks } from "./Asks";
@@ -18,6 +18,7 @@ import { History } from "./History";
 import { PacketView } from "./PacketView";
 import { PauseTask } from "./PauseTask";
 import { RollBackSteps } from "./RollBackSteps";
+import { Result } from "./Result";
 import { RunLog } from "./RunLog";
 import { Say } from "./Say";
 import { Verifier } from "./Verifier";
@@ -67,9 +68,10 @@ function Facts({ task, all, detail }: { task: Task; all: Task[]; detail: TaskDet
   const needs = [...all.filter((t) => task.depends_on.includes(t.id)), ...(detail?.needs_elsewhere ?? [])];
   const blocks = [...all.filter((t) => t.depends_on.includes(task.id)), ...(detail?.blocks_elsewhere ?? [])];
   const word = (t: Pick<Task, "key" | "status">) => (t.status === "done" ? `${t.key}, done` : t.key);
+  const research = isResearch(task);
   return (
     <dl className="grid grid-cols-[64px_minmax(0,1fr)] content-start gap-x-2 gap-y-1">
-      <Fact name="Scope">{task.scope_paths.join(", ") || "none"}</Fact>
+      <Fact name="Scope">{research ? "changes no files" : task.scope_paths.join(", ") || "none"}</Fact>
       <Fact name="Needs">{needs.map(word).join("; ") || "nothing"}</Fact>
       <Fact name="Blocks">{blocks.map((t) => t.key).join(", ") || "nothing"}</Fact>
       <Fact name="Tokens">
@@ -77,10 +79,12 @@ function Facts({ task, all, detail }: { task: Task; all: Task[]; detail: TaskDet
         {task.token_estimate > 0 && ` of about ${formatEstimate(task.token_estimate)}`}
         {detail?.over_estimate && <span className="text-blocked">, far over its estimate</span>}
       </Fact>
-      <Fact name="Branch">{detail?.branch ?? ""}</Fact>
-      <Fact name="Commit">
-        {task.commit_sha?.slice(0, 7) ?? noCommit[task.status] ?? "after verification"}
-      </Fact>
+      {!research && (
+        <>
+          <Fact name="Branch">{detail?.branch ?? ""}</Fact>
+          <Fact name="Commit">{task.commit_sha?.slice(0, 7) ?? noCommit[task.status] ?? "after verification"}</Fact>
+        </>
+      )}
     </dl>
   );
 }
@@ -115,6 +119,7 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
   const [packetOf, setPacketOf] = useState<string | null>(null);
   const runs = detail.data?.runs ?? [];
   const cancelling = detail.data?.cancelling ?? false;
+  const research = isResearch(task);
   const ends = useGoesBack(task.id) || cancelling;
   const body = useRef<HTMLDivElement>(null);
   /** The button that opened another tab went away with its own, so the keyboard goes on from the tab that opened. */
@@ -151,7 +156,7 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
       );
     }
     if (tab === "packet") return <PacketView task={task} runs={runs} chosen={packetOf} />;
-    if (tab === "diff") return <Changes task={task} />;
+    if (tab === "diff") return research ? <Result task={task} found={detail.data.found ?? null} /> : <Changes task={task} />;
     if (tab === "verifier") return <Verifier task={task} runs={runs} />;
     return (
       <>
@@ -166,12 +171,12 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
             openFromHistory("packet");
           }}
         />
-        <CheckpointsInHistory task={task} />
+        {!research && <CheckpointsInHistory task={task} />}
       </>
     );
   }
 
-  const tabs = { log: "Live log", packet: "Context packet", diff: "Diff", verifier: "Verifier", history: "History" };
+  const tabs = { log: "Live log", packet: "Context packet", diff: research ? "Result" : "Diff", verifier: "Verifier", history: "History" };
   return (
     <Drawer
       open

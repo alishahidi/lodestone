@@ -387,6 +387,9 @@ impl Scheduler {
             .await?;
         self.store.forget_messages(task_id).await?;
         self.store.forget_going_on(task_id).await?;
+        if feedback.is_some() {
+            self.store.research_note_is_over(task_id).await?;
+        }
         // Work that only waits for its review goes on there. With new words it is done again.
         let waits = task
             .status_reason

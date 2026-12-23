@@ -5,6 +5,7 @@ use lodestone_domain::{DocumentKind, JobSize, PlanDraft};
 use lodestone_planner::answer::read_roadmap;
 use lodestone_planner::documents::{file_name, Documents, OpenDocument, TEXTS};
 use lodestone_planner::write::Written;
+use lodestone_store::Store;
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
@@ -54,6 +55,20 @@ impl PlanDocument {
             content: open.content,
             updated_at: open.document.updated_at,
         })
+    }
+}
+
+impl PlanDocument {
+    /// A document of what research found out. Its name is that of its file.
+    pub(super) fn of_research(open: OpenDocument) -> Self {
+        let name = open.document.path.rsplit('/').next().unwrap_or_default();
+        Self {
+            kind: open.document.kind,
+            name: name.into(),
+            version: open.document.version,
+            content: open.content,
+            updated_at: open.document.updated_at,
+        }
     }
 }
 
@@ -211,10 +226,12 @@ pub async fn plan_document_versions(
     let Some(open) = Documents::new(&state.store, &project).open(kind).await? else {
         return Ok(vec![]);
     };
-    let versions = state
-        .store
-        .list_document_versions(&open.document.id)
-        .await?;
+    versions_of(&state.store, &open.document.id).await
+}
+
+/// Every version of the document with this id, newest first.
+pub(super) async fn versions_of(store: &Store, id: &str) -> AppResult<Vec<PlanDocumentVersion>> {
+    let versions = store.list_document_versions(id).await?;
     Ok(versions
         .into_iter()
         .map(|v| PlanDocumentVersion {

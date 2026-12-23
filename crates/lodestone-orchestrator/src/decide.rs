@@ -8,6 +8,7 @@ use lodestone_domain::{Project, Task, TaskStatus};
 use lodestone_git::{GitError, Merged, Vcs, Worktree};
 use lodestone_store::Store;
 
+use crate::run::research::publish;
 use crate::run::{branch_of, message, worktree_of, TaskError, MAX_MOVES};
 use crate::schedule::{Desk, Scheduler};
 
@@ -114,7 +115,16 @@ impl Scheduler {
             Some(tree) => self.keep(vcs, &project, &task, tree).await?,
             None => None,
         };
-        let summary = task.summary.as_deref().unwrap_or(match commit {
+        // A person may accept a result that the review did not.
+        let note = match task.is_research() {
+            true => self.store.research_note(task_id).await?,
+            false => None,
+        };
+        if let Some(note) = &note {
+            publish(&self.store, &project, &task, note).await?;
+        }
+        let found = note.as_ref().map(|n| n.summary.as_str());
+        let summary = found.or(task.summary.as_deref()).unwrap_or(match commit {
             Some(_) => ACCEPTED,
             None => DONE_BY_HAND,
         });

@@ -1,6 +1,6 @@
 //! Finds what a task should know about its project before it starts.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -11,6 +11,7 @@ use lodestone_context::purpose::{one_line, own_purpose};
 use lodestone_domain::links::seen_from_here;
 use lodestone_domain::messages::quoted;
 use lodestone_domain::purposes::{FilePurpose, PurposesAnswer};
+use lodestone_domain::research::in_short;
 use lodestone_domain::scope::Scope;
 use lodestone_domain::{
     DocumentKind, Id, MessageState, Project, ProjectMessage, Task, ToldProject,
@@ -175,6 +176,50 @@ pub(crate) fn dependencies(task: &Task, all: &[Task]) -> Piece {
         Some((t.key.as_str(), t.title.as_str(), summary))
     });
     Piece::dependencies(&done.collect::<Vec<_>>())
+}
+
+/// What research found out: the results of the tasks that this one waits for, also through others, and in short what else
+/// there is.
+pub(crate) async fn research(
+    store: &Store,
+    project: &Project,
+    task: &Task,
+    all: &[Task],
+) -> Result<Piece, DocumentError> {
+    let needed = all_needed(task, all);
+    let found = Documents::new(store, project).research().await?;
+    let (mut own, mut others) = (Vec::new(), Vec::new());
+    for (open, from) in found {
+        let Some(text) = open.content else { continue };
+        let (title, short) = in_short(&text);
+        let path = open.document.path;
+        match from.is_some_and(|id| needed.contains(id.as_str())) {
+            true => own.push((path, title, text)),
+            false => others.push((path, title, short)),
+        }
+    }
+    // The newest first: what does not fit is the oldest.
+    others.reverse();
+    Ok(Piece::research(&parts(&own), &parts(&others)))
+}
+
+fn parts(all: &[(String, String, String)]) -> Vec<(&str, &str, &str)> {
+    all.iter()
+        .map(|(path, title, text)| (path.as_str(), title.as_str(), text.as_str()))
+        .collect()
+}
+
+/// The ids of the tasks that this one waits for, also through others.
+fn all_needed<'a>(task: &'a Task, all: &'a [Task]) -> HashSet<&'a str> {
+    let mut needed = HashSet::new();
+    let mut open: Vec<&str> = task.depends_on.iter().map(String::as_str).collect();
+    while let Some(next) = open.pop() {
+        if needed.insert(next) {
+            let of = all.iter().filter(|t| t.id == next);
+            open.extend(of.flat_map(|t| t.depends_on.iter().map(String::as_str)));
+        }
+    }
+    needed
 }
 
 /// What was agreed on with linked projects, where the user said that the task touches it.

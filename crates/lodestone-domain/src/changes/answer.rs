@@ -8,6 +8,7 @@ use super::{ChangePlan, PartPlan, PlannedChange};
 use crate::entities::Id;
 use crate::links::MAX_NOTE;
 use crate::plan::check::{check_task, check_title, PlanProblem};
+use crate::research::{has_tag, RESEARCH_TAG};
 use crate::text::{one_line, visible};
 
 /// Longest reason why a project changes or not, in characters.
@@ -59,6 +60,9 @@ pub enum ChangeProblem {
     /// Something that any plan can have.
     #[error(transparent)]
     Plan(#[from] PlanProblem),
+    /// Research changes nothing, so there would be nothing to check together, to approve or to roll back.
+    #[error("The task for {0} is tagged `research`. Such a task changes no files; here every task changes its project. Leave the tag out.")]
+    Research(String),
     /// A name that no project of the list has.
     #[error("There is no project \"{name}\" in the list. These are: {}.", .known.join(", "))]
     UnknownProject {
@@ -92,6 +96,9 @@ pub fn check_change_set(
     check_title(&mut of_plan, "The change", &answer.title);
     for change in &answer.changes {
         check_task(&mut of_plan, &change.task.as_planned(change.project.trim()));
+        if has_tag(&change.task.tags, RESEARCH_TAG) {
+            problems.push(ChangeProblem::Research(change.project.trim().to_owned()));
+        }
     }
     problems.extend(of_plan.into_iter().map(ChangeProblem::from));
 
@@ -240,6 +247,12 @@ mod tests {
                 .collect();
             assert!(check_change_set(&alone, &names()).is_ok(), "{left}");
         }
+    }
+
+    #[test]
+    fn a_part_changes_its_project_and_is_no_research() {
+        let found = problems(|a| a.changes[0].task.tags = vec!["#Research".into()]);
+        assert!(found.contains("is tagged `research`"), "{found}");
     }
 
     #[test]

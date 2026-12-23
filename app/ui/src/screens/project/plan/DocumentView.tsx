@@ -15,17 +15,25 @@ import { editKey, usePlanning } from "@/stores/planning";
 /** How a document is shown. */
 export type DocumentMode = "preview" | "edit" | "history";
 
+export const documentModes: { value: DocumentMode; label: string }[] = [
+  { value: "preview", label: "Preview" },
+  { value: "edit", label: "Edit" },
+  { value: "history", label: "History" },
+];
+
 interface Props {
   projectId: string;
   document: PlanDocument;
+  /** The id of a document of research. The others are known by their kind. */
+  researchId?: string;
 }
 
 /** The text as a text box holds it: whatever a file uses, lines end with a single character. */
 const lines = (text: string) => text.replace(/\r\n?/g, "\n");
 
 /** The user's unsaved text of a document, if there is one. */
-function useEdit(projectId: string, document: PlanDocument) {
-  const key = editKey(projectId, document.kind);
+function useEdit({ projectId, document, researchId }: Props) {
+  const key = editKey(projectId, document.kind, researchId);
   const edit = usePlanning((s) => s.edits[key]);
   const setEdit = usePlanning((s) => s.setEdit);
   return {
@@ -35,8 +43,9 @@ function useEdit(projectId: string, document: PlanDocument) {
   };
 }
 
-function Preview({ projectId, document }: Props) {
-  const { edit } = useEdit(projectId, document);
+function Preview(props: Props) {
+  const { document } = props;
+  const { edit } = useEdit(props);
   const text = edit?.text ?? document.content;
   if (text == null) {
     return <p className="text-fg2">{document.name} was deleted from the project. Its versions are in the history.</p>;
@@ -49,9 +58,10 @@ function Preview({ projectId, document }: Props) {
   );
 }
 
-function Editor({ projectId, document }: Props) {
-  const { edit, setEdit } = useEdit(projectId, document);
-  const save = useSaveDocument(projectId);
+function Editor(props: Props) {
+  const { projectId, document, researchId } = props;
+  const { edit, setEdit } = useEdit(props);
+  const save = useSaveDocument(projectId, researchId);
   const saved = lines(document.content ?? "");
   const text = edit?.text ?? saved;
   const changedElsewhere = edit !== undefined && edit.version !== document.version;
@@ -104,8 +114,8 @@ function Editor({ projectId, document }: Props) {
   );
 }
 
-function Versions({ projectId, document, versions }: Props & { versions: PlanDocumentVersion[] }) {
-  const restore = useSaveDocument(projectId);
+function Versions({ projectId, document, researchId, versions }: Props & { versions: PlanDocumentVersion[] }) {
+  const restore = useSaveDocument(projectId, researchId);
   const deleted = document.content == null;
   const [latest] = versions;
   // A deleted file can also go back to its last version.
@@ -158,16 +168,17 @@ function Versions({ projectId, document, versions }: Props & { versions: PlanDoc
   );
 }
 
-function History({ projectId, document }: Props) {
-  const versions = useDocumentVersions(projectId, document.kind);
+function History(props: Props) {
+  const { projectId, document, researchId } = props;
+  const versions = useDocumentVersions(projectId, document.kind, researchId);
   if (!versions.data) {
     if (!versions.isError) return <LoadingState label="Loading the history" rows={4} />;
     return <ErrorState title="Could not load the history" error={versions.error} onRetry={() => versions.refetch()} />;
   }
-  return <Versions projectId={projectId} document={document} versions={versions.data} />;
+  return <Versions {...props} versions={versions.data} />;
 }
 
-/** One document of the plan: to read, to edit, or its older versions. */
+/** One document of the plan or of research: to read, to edit, or its older versions. */
 export function DocumentView({ mode, ...props }: Props & { mode: DocumentMode }) {
   if (mode === "edit") return <Editor {...props} />;
   if (mode === "history") return <History {...props} />;

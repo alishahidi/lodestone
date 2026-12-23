@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO research_documents (document_id, task_id) VALUES (?, ?)\n             ON CONFLICT (document_id) DO UPDATE SET task_id = excluded.task_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "6e52ec7211513d4e5bf5f9d6954484b1930ae0c4c46c922ba8c0fd78806045e3"
+}

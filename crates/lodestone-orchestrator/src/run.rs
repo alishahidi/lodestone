@@ -1,5 +1,7 @@
 //! The task loop: takes one task from ready to a commit on its plan's branch.
 
+pub(crate) mod research;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,7 +31,9 @@ use tokio::sync::{mpsc, watch, Mutex};
 
 use crate::checkpoints::Keeper;
 use crate::commands::{environment, COMMAND_LIMIT};
-use crate::context::{dependencies, documents, links, messages, said_before, told, Asking, Mapper};
+use crate::context::{
+    dependencies, documents, links, messages, research, said_before, told, Asking, Mapper,
+};
 use crate::decide::open_folder;
 use crate::drift::Watch;
 use crate::goback::{already_begun, cannot_go_on_there, files_back, opening, Opening, Resume};
@@ -248,7 +252,16 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         if project.trusted_at.is_none() {
             return Err(TaskError::NotTrusted);
         }
-        let kept = self.kept(&project, &task).await?;
+        let is_research = task.is_research();
+        let kept = match is_research {
+            true => None,
+            false => self.kept(&project, &task).await?,
+        };
+        let note = match is_research {
+            true => self.store().research_note(task_id).await?,
+            false => None,
+        };
+        let has_result = note.is_some_and(|n| n.waits);
         let task = self.start(task).await?;
         let waited = matches!(
             &kept,
@@ -257,18 +270,22 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
                 ..
             })
         );
-        if let Err(why) = self.budget(&task, waited).await? {
+        if let Err(why) = self.budget(&task, waited || has_result).await? {
             // Only this task used too much. The others can go on.
             let (to, reason) = match kept.map(|k| k.from) {
                 Some(From::Work(..)) => (TaskStatus::NeedsHuman, not_reviewed(&why)),
                 Some(_) => (TaskStatus::Paused, why.to_string()),
+                None if has_result => (TaskStatus::NeedsHuman, research::not_reviewed(&why)),
                 None => (TaskStatus::NeedsHuman, why.to_string()),
             };
             return Ok(self.set(task_id, to, Some(&reason)).await?);
         }
-        let ended = self
-            .work_on(&project, task, kept, stop, &mut on_event)
-            .await;
+        let ended = if is_research {
+            self.find_out(&project, task, stop, &mut on_event).await
+        } else {
+            self.work_on(&project, task, kept, stop, &mut on_event)
+                .await
+        };
         if let Err(e) = &ended {
             let status = self.store().get_task(task_id).await?.status;
             if let Some(why) = stop.cancelled().filter(|_| status.is_active()) {
@@ -407,7 +424,13 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
     /// Moves a task that can start to `in_progress`.
     async fn start(&self, task: Task) -> Result<Task, TaskError> {
         let not_ready = |why: &str| Err(TaskError::NotReady(format!("{} {why}", task.key)));
-        if task.acceptance_criteria.is_empty() || task.scope_paths.is_empty() {
+        if task.is_research() && task.acceptance_criteria.is_empty() {
+            return not_ready(
+                "needs acceptance criteria: the questions that its result must answer.",
+            );
+        }
+        let has_no_paths = task.scope_paths.is_empty() && !task.is_research();
+        if task.acceptance_criteria.is_empty() || has_no_paths {
             return not_ready("needs acceptance criteria and paths it may change.");
         }
         if let Err(e) = Scope::new(&task.scope_paths) {
@@ -509,6 +532,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
 
         let (rules, architecture) = documents(self.store(), project).await?;
         let done = dependencies(&task, &all);
+        let found = research(self.store(), project, &task, &all).await?;
         let agreed = links(self.store(), project, &task).await?;
         let (told, messages) = messages(self.store(), project).await?;
         let (text, criteria) = (task_text(&task), numbered(&task.acceptance_criteria));
@@ -525,6 +549,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             ("scope", &scope),
             ("files", &files),
             ("dependencies", &done.text),
+            ("research", &found.text),
             ("links", &agreed.text),
             ("messages", &told.text),
             ("map", &map.text),
@@ -532,7 +557,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         ]);
         let whole = [text, criteria, scope, files].join("\n");
         let own = Piece::task(whole, task.feedback.is_some());
-        let pieces = vec![rules, architecture, own, done, agreed, told, map];
+        let pieces = vec![rules, architecture, own, done, found, agreed, told, map];
         let job = Job {
             project,
             task,

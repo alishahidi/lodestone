@@ -126,7 +126,7 @@ pub struct PartPlan {
     pub title: String,
     /// What to build. The session that does the task sees this, the contract, and nothing else of the plan.
     pub description: String,
-    /// Areas the task touches, such as `ui`, `auth`, `db` or `research`.
+    /// Areas the task touches, such as `ui`, `auth` or `db`. Never `research`: every task here changes its project.
     pub tags: Vec<String>,
     /// Relative size.
     pub size: TaskSize,

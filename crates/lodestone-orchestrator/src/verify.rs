@@ -258,7 +258,7 @@ fn shortened(patch: &str) -> String {
     }
 }
 
-fn judged(answer: &ReviewAnswer) -> Check {
+pub(crate) fn judged(answer: &ReviewAnswer) -> Check {
     let met = answer.criteria.iter().filter(|c| c.met).count();
     let all = answer.criteria.len();
     let status = if met == all {

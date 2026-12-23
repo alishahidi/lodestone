@@ -1,0 +1,56 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT task_id, run_id, text, summary, looked_at, waits AS \"waits: bool\", created_at\n               FROM research_notes WHERE task_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "task_id",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "run_id",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "text",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "summary",
+        "ordinal": 3,
+        "type_info": "Text"
+      },
+      {
+        "name": "looked_at",
+        "ordinal": 4,
+        "type_info": "Text"
+      },
+      {
+        "name": "waits: bool",
+        "ordinal": 5,
+        "type_info": "Integer"
+      },
+      {
+        "name": "created_at",
+        "ordinal": 6,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "ac5b2e0bc15de4afacead70aa7b0d639cddc59415c54be38e104de8dcfed8808"
+}

@@ -188,6 +188,13 @@ string_enum! {
     }
 }
 
+impl RunKind {
+    /// Whether it did what a task asks for, and is no question about it.
+    pub fn is_work(self) -> bool {
+        matches!(self, Self::Execute | Self::Research)
+    }
+}
+
 string_enum! {
     /// Why a checkpoint of a task's files was taken.
     pub enum CheckpointKind {

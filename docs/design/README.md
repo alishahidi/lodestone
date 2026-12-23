@@ -69,6 +69,7 @@ The look and behaviour of every version-1 screen, made in Claude Design from
 | Inbox | 12 |
 | Links | 13 |
 | ChangeSet, Board (workspace) | 14 |
+| Research on the Overview, "Result" in the Drawer, the first part of ProjectSettings | 15 |
 | Roadmap, Graph, Reports, ProjectReports, palette, tray, ProjectSettings in full | 16 |
 
 ## Differences from the prototype
@@ -290,3 +291,9 @@ Screens of phase 14:
     changes places, because nobody would see where a task goes.
   - The cards are those of ProjectBoard, with a step and the time in place of "4/6" and "181 of 214 tests".
   - The words filter by key, title, project, tag and path. The note counts what is left: "3 of 158 tasks". A card opens the drawer over this board.
+
+Screens of phase 15:
+
+- **Overview:** ours: "Research" lists what research found out. The design has no place for it.
+- **Drawer:** a research task has "Result" in the place of "Diff", and no branch, commit or checkpoints.
+- **ProjectSettings:** only what works already is there. "Look on the web" is ours. The rest comes in phase 16.

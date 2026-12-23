@@ -44,8 +44,8 @@ interface Planning {
   forget: (projectId: string) => void;
 }
 
-/** Where a document's edit is kept in {@link usePlanning}. */
-export const editKey = (projectId: string, kind: DocumentKind) => `${projectId}/${kind}`;
+/** Where a document's edit is kept in {@link usePlanning}. There is one document of each kind, but many of research. */
+export const editKey = (projectId: string, kind: DocumentKind, researchId?: string) => [projectId, kind, ...(researchId ? [researchId] : [])].join("/");
 
 /** The entries whose key is not the project's, nor starts with it. */
 function without<T>(all: Record<string, T>, projectId: string): Record<string, T> {

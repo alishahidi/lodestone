@@ -120,7 +120,7 @@ impl Standing {
     /// Whether a run may start, and the cheaper model it gets near a limit.
     pub fn for_run(&self, kind: RunKind, model: &str) -> Result<Option<&'static str>, Blocked> {
         // The review ends work that is paid for already, so it is not new.
-        if kind == RunKind::Verify {
+        if matches!(kind, RunKind::Verify | RunKind::Review) {
             self.may_go_on()?;
         } else {
             self.may_start()?;
@@ -240,9 +240,11 @@ mod tests {
 
     #[test]
     fn work_that_is_done_is_still_reviewed_until_100() {
-        let review = |used| at(&[(BudgetScope::Daily, used)]).for_run(RunKind::Verify, "haiku");
-        assert_eq!(review(99), Ok(None));
-        assert!(review(100).is_err());
+        for kind in [RunKind::Verify, RunKind::Review] {
+            let review = |used| at(&[(BudgetScope::Daily, used)]).for_run(kind, "haiku");
+            assert_eq!(review(99), Ok(None));
+            assert!(review(100).is_err());
+        }
     }
 
     #[test]

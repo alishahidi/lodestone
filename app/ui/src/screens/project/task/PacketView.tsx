@@ -11,6 +11,7 @@ const parts: Record<PartKind, { name: string; colour: string }> = {
   architecture: { name: "Architecture", colour: "var(--c2)" },
   task: { name: "Task and acceptance criteria", colour: "var(--c3)" },
   dependencies: { name: "What the tasks before it did", colour: "var(--fg3)" },
+  research: { name: "What research found out", colour: "var(--c2)" },
   links: { name: "Agreed on with linked projects", colour: "var(--c2)" },
   messages: { name: "Messages from other projects", colour: "var(--fg3)" },
   map: { name: "Files to start from", colour: "var(--c1)" },

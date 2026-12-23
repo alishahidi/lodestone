@@ -15,6 +15,7 @@ import { taskPath } from "@/lib/tasks";
 import { usePlanning } from "@/stores/planning";
 import { describeActivity } from "./activity";
 import { RequestBox } from "./RequestBox";
+import { ResearchSection } from "./research/ResearchView";
 
 /** A draft as a request. Its title is a line of its own: by that the draft goes once a plan with it is approved. */
 export function requestOf({ title, description, done_when }: TaskDraft): string {
@@ -203,6 +204,7 @@ export function Overview({ project }: { project: Project }) {
         <Section title="Running">
           <Running project={project} />
         </Section>
+        <ResearchSection projectId={project.id} />
         <Section title="Instructions in effect">
           <SectionEmpty>Rules, skills and hooks from your library will be listed here.</SectionEmpty>
         </Section>

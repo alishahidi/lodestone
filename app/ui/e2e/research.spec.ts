@@ -1,0 +1,44 @@
+import { expect, test } from "@playwright/test";
+import { contrast, cut, open, showTheme } from "./page";
+
+// What research found out, on the mock backend, in a real browser.
+
+test("research is found on the overview, changed, and read by a later task", async ({ page }) => {
+  await open(page, "/p/pr0004/overview", { width: 1024, height: 700 });
+  const row = page.getByRole("button", { name: /BIL-33 Compare ways to keep idempotency keys/ });
+  await row.click();
+  // Its name is the title of the document, which changes below.
+  const drawer = page.getByRole("dialog");
+  await expect(drawer).toHaveAccessibleName("Compare ways to keep idempotency keys");
+  await expect(drawer.getByRole("cell", { name: "Redis" })).toBeVisible();
+  await expect(drawer.getByText(/not opened, only found by a search/)).toBeVisible();
+  await drawer.getByRole("button", { name: "Edit" }).click();
+  const text = drawer.getByRole("textbox", { name: /BIL-33/ });
+  await text.fill("# Keep the keys in PostgreSQL\n\n## In short\n\nFor 48 hours.\n");
+  await drawer.getByRole("button", { name: "Save" }).click();
+  await expect(drawer.getByText("Version 2")).toBeVisible();
+  await drawer.getByRole("button", { name: "History" }).click();
+  await expect(drawer.getByRole("button", { name: "Restore version 1" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  const changed = page.getByRole("button", { name: /BIL-33 Keep the keys in PostgreSQL/ });
+  await expect(changed).toContainText("For 48 hours.");
+  await expect(changed).toBeFocused();
+});
+
+for (const theme of ["light", "dark"] as const) {
+  test(`its screens are readable, and nothing sticks out, ${theme}`, async ({ page }) => {
+    await open(page, "/p/pr0004/settings", { width: 1024, height: 700 });
+    await showTheme(page, theme);
+    await expect(page.getByRole("button", { name: "Look on the web" })).toBeVisible();
+    // A change of the theme fades in.
+    await page.waitForTimeout(400);
+    expect(await contrast(page)).toEqual([]);
+    expect(await cut(page)).toEqual([]);
+    await page.evaluate(() => (window.location.hash = "/p/pr0004/board?task=task-33"));
+    await page.getByRole("tab", { name: "Result" }).click();
+    await expect(page.getByText("Later tasks read it as it is here.")).toBeVisible();
+    // The board behind it is dimmed, so only the drawer counts.
+    const drawer = page.getByRole("dialog");
+    expect(await drawer.evaluate((d) => d.scrollWidth - d.clientWidth)).toBeLessThanOrEqual(0);
+  });
+}

@@ -39,6 +39,9 @@ export const qk = {
   trust: (projectId: string) => ["trust", projectId] as const,
   work: (projectId: string) => ["work", projectId] as const,
   planVersions: (projectId: string, kind: string) => ["plan-documents", projectId, kind] as const,
+  /** What research found out in a project, and its versions. */
+  research: (projectId: string) => ["research", projectId] as const,
+  researchVersions: (projectId: string, documentId: string) => ["research", projectId, documentId] as const,
   planSize: (projectId: string) => ["plan-size", projectId] as const,
   planAnswers: (projectId: string) => ["plan-answers", projectId] as const,
   /** Everything about the library: one change can touch its items, every project and every file. */

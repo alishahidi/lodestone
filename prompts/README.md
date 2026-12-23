@@ -8,7 +8,7 @@ What Lodestone asks Claude Code. A word in double braces is filled in by Lodesto
 | `questions.md` | What must be known before planning | `request` |
 | `documents.md` | The rules, the requirements and the architecture | `request`, `answers`, `documents` |
 | `roadmap.md` | Milestones and tasks | `request`, `size`, `background` |
-| `task.md` | One task of the plan | `rules`, `architecture`, `task`, `criteria`, `scope`, `files`, `dependencies`, `links`, `messages`, `map`, `checks` |
+| `task.md` | One task of the plan | `rules`, `architecture`, `task`, `criteria`, `scope`, `files`, `dependencies`, `research`, `links`, `messages`, `map`, `checks` |
 | `retry.md` | The same task, after an attempt that was refused | `prompt`, `base`, `problems` |
 | `review.md` | Whether a change meets its acceptance criteria | `task`, `criteria`, `links`, `messages`, `checks`, `change` |
 | `purposes.md` | What files are for, one line each | `files` |
@@ -16,6 +16,8 @@ What Lodestone asks Claude Code. A word in double braces is filled in by Lodesto
 | `inbox.md` | What to make of something that was dropped into the Inbox | `library`, `projects`, `material` |
 | `align.md` | How to bring the library in line ("Align everything") | `library`, `projects` |
 | `changes.md` | One change in several projects: which of them change, one task for each, and the contract | `request`, `projects`, `links` |
+| `research.md` | What a task tagged `research` has to find out | `rules`, `architecture`, `task`, `criteria`, `files`, `dependencies`, `research`, `links`, `map`, `problems` |
+| `research_review.md` | Whether the result of that meets its acceptance criteria | `task`, `criteria`, `looked_at`, `result` |
 | `correct.md` | A corrected answer, after a wrong one | `prompt`, `answer`, `problems` |
 
 ## Use your own

@@ -7,13 +7,23 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use lodestone_domain::{Document, DocumentKind, JobSize, PlanDraft, Project};
+use lodestone_domain::library::slug;
+use lodestone_domain::{Document, DocumentKind, Id, JobSize, PlanDraft, Project, Task};
 use lodestone_files::{self as files, FileError};
 use lodestone_store::{new_id, NewDocument, Store, StoreError};
 use tokio::sync::Mutex;
 
 /// Folders below the project, from the outside in.
 const FOLDERS: [&str; 2] = [".lodestone", "docs"];
+
+/// The folder of what research found out.
+const RESEARCH_FOLDERS: [&str; 3] = [".lodestone", "docs", "research"];
+
+/// Most characters of a title in the name of a file.
+const MAX_SLUG: usize = 50;
+
+/// How many names are tried for a new file, when others have the first ones.
+const NAMES: u32 = 100;
 
 /// The documents a person reads and edits, in the order they are shown.
 pub const TEXTS: [DocumentKind; 3] = [
@@ -33,8 +43,11 @@ pub enum DocumentError {
     #[error("{name} has changed since you began to edit it.")]
     Changed {
         /// File name.
-        name: &'static str,
+        name: String,
     },
+    /// This document is not one of what research found out.
+    #[error("There is no document of research at {0}.")]
+    NotResearch(String),
     /// This kind has no file in the plan.
     #[error("The plan has no document of the kind {0}.")]
     NotInPlan(DocumentKind),
@@ -77,6 +90,48 @@ pub fn file_name(kind: DocumentKind) -> Result<&'static str> {
     }
 }
 
+/// Where a document stands in its project.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Place {
+    kind: DocumentKind,
+    folders: &'static [&'static str],
+    name: String,
+}
+
+impl Place {
+    /// A document of the plan.
+    fn of(kind: DocumentKind) -> Result<Self> {
+        Ok(Self {
+            kind,
+            folders: &FOLDERS,
+            name: file_name(kind)?.to_owned(),
+        })
+    }
+
+    /// A new document of research.
+    fn research(name: String) -> Self {
+        Self {
+            kind: DocumentKind::Research,
+            folders: &RESEARCH_FOLDERS,
+            name,
+        }
+    }
+
+    /// The place of a document of research that is known already.
+    fn of_research(document: &Document) -> Result<Self> {
+        let wrong = || DocumentError::NotResearch(document.path.clone());
+        let name = document.path.rsplit('/').next().unwrap_or_default();
+        let place = Self::research(name.to_owned());
+        let is_right = document.kind == DocumentKind::Research && place.path() == document.path;
+        is_right.then_some(place).ok_or_else(wrong)
+    }
+
+    /// Relative to the project.
+    fn path(&self) -> String {
+        format!("{}/{}", self.folders.join("/"), self.name)
+    }
+}
+
 /// The plan's documents of one project.
 #[derive(Debug, Clone, Copy)]
 pub struct Documents<'a> {
@@ -93,7 +148,90 @@ impl<'a> Documents<'a> {
     /// Reads a document. `None` when there never was one.
     pub async fn open(&self, kind: DocumentKind) -> Result<Option<OpenDocument>> {
         let _guard = ONE_AT_A_TIME.lock().await;
-        self.open_now(kind).await
+        self.open_now(&Place::of(kind)?).await
+    }
+
+    /// What research found out in this project, the oldest first, as its files are now. Each has the id of the task it
+    /// comes from, when that is still there. One that cannot be read is left out.
+    pub async fn research(&self) -> Result<Vec<(OpenDocument, Option<Id>)>> {
+        let known = self.store.research_documents(&self.project.id).await?;
+        let _guard = ONE_AT_A_TIME.lock().await;
+        let mut all = Vec::with_capacity(known.len());
+        for (document, task_id) in known {
+            let open = match Place::of_research(&document) {
+                Ok(place) => self.open_now(&place).await,
+                Err(e) => Err(e),
+            };
+            match open {
+                Ok(open) => all.extend(open.map(|open| (open, task_id))),
+                Err(DocumentError::Store(e)) => return Err(e.into()),
+                Err(e) => {
+                    tracing::warn!(path = document.path, error = %e, "a document of research was left out");
+                }
+            }
+        }
+        Ok(all)
+    }
+
+    /// Makes a document of what a research task found out, or a new version of the one it has. When a person changed that
+    /// one, their text stays and the new one is in the history.
+    pub async fn put_research(&self, task: &Task, text: &str) -> Result<Document> {
+        let known = self.store.research_documents(&self.project.id).await?;
+        let own = known
+            .into_iter()
+            .find(|(_, t)| t.as_ref() == Some(&task.id));
+        let _guard = ONE_AT_A_TIME.lock().await;
+        if let Some((document, _)) = own {
+            let place = Place::of_research(&document)?;
+            let versions = self.store.list_document_versions(&document.id).await?;
+            let is_known = versions.iter().any(|v| v.content == text);
+            let theirs = self.open_now(&place).await?.and_then(|d| d.content);
+            if is_known && theirs.is_some() {
+                return Ok(self.store.get_document(&document.id).await?);
+            }
+            self.write(&place, text)?;
+            return self.record(&place, text).await;
+        }
+        let place = self.free_place(task)?;
+        self.write(&place, text)?;
+        let document = self.record(&place, text).await?;
+        self.store.link_research(&document.id, &task.id).await?;
+        Ok(document)
+    }
+
+    /// Saves a person's text of a document of research, as [`Documents::save`] does.
+    pub async fn save_research(&self, id: &str, text: &str, version: i64) -> Result<Document> {
+        let place = self.research_place(id).await?;
+        self.save_at(&place, text, version).await
+    }
+
+    /// The place of a document of research of this project.
+    async fn research_place(&self, id: &str) -> Result<Place> {
+        let document = self.store.get_document(id).await?;
+        if document.project_id != self.project.id {
+            return Err(DocumentError::NotResearch(document.path));
+        }
+        Place::of_research(&document)
+    }
+
+    /// A name for the result of a task that no file has yet: somebody's own file is never written over.
+    fn free_place(&self, task: &Task) -> Result<Place> {
+        let title: String = slug(&task.title).chars().take(MAX_SLUG).collect();
+        let base = format!("{}-{}", task.key, title);
+        let base = base.trim_end_matches('-');
+        let folder = self.folder(&RESEARCH_FOLDERS, true)?;
+        let is_free = |name: &String| {
+            let taken = |folder: &PathBuf| folder.join(name).symlink_metadata().is_ok();
+            !folder.as_ref().is_some_and(taken)
+        };
+        let names = (1..=NAMES).map(|n| match n {
+            1 => format!("{base}.md"),
+            n => format!("{base}-{n}.md"),
+        });
+        let name = names.into_iter().find(is_free);
+        // Nobody has a hundred files of one name. Its own id is never taken.
+        let name = name.unwrap_or_else(|| format!("{}.md", task.id));
+        Ok(Place::research(name))
     }
 
     /// The texts that a plan of `draft` is made from, `None` for one that is not there. A large
@@ -124,7 +262,7 @@ impl<'a> Documents<'a> {
 
     /// Makes the folder and tries to write there, before a run spends tokens on a text for it.
     pub(crate) fn prepare(&self) -> Result<()> {
-        let Some(folder) = self.folder(true)? else {
+        let Some(folder) = self.folder(&FOLDERS, true)? else {
             return Ok(());
         };
         let probe = folder.join(format!(".{}", new_id()));
@@ -135,13 +273,13 @@ impl<'a> Documents<'a> {
     }
 
     /// [`Documents::open`] for a caller that holds the lock.
-    async fn open_now(&self, kind: DocumentKind) -> Result<Option<OpenDocument>> {
-        if let Some(text) = self.read(kind)? {
-            let document = self.record(kind, &text).await?;
+    async fn open_now(&self, place: &Place) -> Result<Option<OpenDocument>> {
+        if let Some(text) = self.read(place)? {
+            let document = self.record(place, &text).await?;
             let content = Some(text);
             return Ok(Some(OpenDocument { document, content }));
         }
-        let path = relative_path(kind)?;
+        let path = place.path();
         let known = self.store.list_documents(&self.project.id).await?;
         let document = known.into_iter().find(|d| d.path == path);
         Ok(document.map(|document| OpenDocument {
@@ -152,14 +290,18 @@ impl<'a> Documents<'a> {
 
     /// Saves a person's text, if the document is still at the version they started from.
     pub async fn save(&self, kind: DocumentKind, text: &str, version: i64) -> Result<Document> {
+        self.save_at(&Place::of(kind)?, text, version).await
+    }
+
+    async fn save_at(&self, place: &Place, text: &str, version: i64) -> Result<Document> {
         let _guard = ONE_AT_A_TIME.lock().await;
-        let now = self.open_now(kind).await?;
+        let now = self.open_now(place).await?;
         if now.map_or(0, |d| d.document.version) != version {
-            let name = file_name(kind)?;
+            let name = place.name.clone();
             return Err(DocumentError::Changed { name });
         }
-        self.write(kind, text)?;
-        self.record(kind, text).await
+        self.write(place, text)?;
+        self.record(place, text).await
     }
 
     /// Writes what Claude Code made out of `seen`, the text before the run. False when a person
@@ -171,17 +313,18 @@ impl<'a> Documents<'a> {
         seen: Option<&str>,
     ) -> Result<bool> {
         let _guard = ONE_AT_A_TIME.lock().await;
-        let now = self.open_now(kind).await?.and_then(|d| d.content);
+        let place = &Place::of(kind)?;
+        let now = self.open_now(place).await?.and_then(|d| d.content);
         match now {
             Some(theirs) if Some(theirs.as_str()) != seen => {
-                self.record(kind, text).await?;
+                self.record(place, text).await?;
                 // The latest version is always the one on disk.
-                self.record(kind, &theirs).await?;
+                self.record(place, &theirs).await?;
                 Ok(false)
             }
             _ => {
-                self.write(kind, text)?;
-                self.record(kind, text).await?;
+                self.write(place, text)?;
+                self.record(place, text).await?;
                 Ok(true)
             }
         }
@@ -190,44 +333,40 @@ impl<'a> Documents<'a> {
     /// Writes the roadmap Claude Code made. A text changed during the run is only in the history: it
     /// was a plan for something else, and must never be taken for this one.
     pub(crate) async fn put_roadmap(&self, text: &str) -> Result<()> {
-        let kind = DocumentKind::Roadmap;
+        let place = &Place::of(DocumentKind::Roadmap)?;
         let _guard = ONE_AT_A_TIME.lock().await;
-        self.open_now(kind).await?;
-        self.write(kind, text)?;
-        self.record(kind, text).await?;
+        self.open_now(place).await?;
+        self.write(place, text)?;
+        self.record(place, text).await?;
         Ok(())
     }
 
-    async fn record(&self, kind: DocumentKind, text: &str) -> Result<Document> {
+    async fn record(&self, place: &Place, text: &str) -> Result<Document> {
         let input = NewDocument {
             project_id: self.project.id.clone(),
-            kind,
-            path: relative_path(kind)?,
+            kind: place.kind,
+            path: place.path(),
         };
         Ok(self.store.save_document_version(&input, text).await?)
     }
 
-    fn read(&self, kind: DocumentKind) -> Result<Option<String>> {
-        let Some(folder) = self.folder(false)? else {
+    fn read(&self, place: &Place) -> Result<Option<String>> {
+        let Some(folder) = self.folder(place.folders, false)? else {
             return Ok(None);
         };
-        Ok(files::read(&folder.join(file_name(kind)?))?)
+        Ok(files::read(&folder.join(&place.name))?)
     }
 
-    fn write(&self, kind: DocumentKind, text: &str) -> Result<()> {
-        if let Some(folder) = self.folder(true)? {
-            files::write(&folder.join(file_name(kind)?), text)?;
+    fn write(&self, place: &Place, text: &str) -> Result<()> {
+        if let Some(folder) = self.folder(place.folders, true)? {
+            files::write(&folder.join(&place.name), text)?;
         }
         Ok(())
     }
 
-    /// The folder of the documents, made when `create`. `None` when it is not there.
-    fn folder(&self, create: bool) -> Result<Option<PathBuf>> {
+    /// A folder of documents, made when `create`. `None` when it is not there.
+    fn folder(&self, names: &[&str], create: bool) -> Result<Option<PathBuf>> {
         let root = Path::new(&self.project.root_path);
-        Ok(files::folder(root, &FOLDERS, create)?)
+        Ok(files::folder(root, names, create)?)
     }
-}
-
-fn relative_path(kind: DocumentKind) -> Result<String> {
-    Ok(format!("{}/{}", FOLDERS.join("/"), file_name(kind)?))
 }

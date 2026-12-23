@@ -617,4 +617,19 @@ for (const { suffix, theme, width, height } of looks) {
     await expect(page.getByRole("alert")).toBeVisible();
     await shot(page, "ErrorHome");
   });
+
+  test(`research and settings${suffix}`, async ({ page }) => {
+    await open(page, "/p/pr0004/overview");
+    await page.getByRole("button", { name: /BIL-33/ }).click();
+    await expect(page.getByRole("dialog").getByText("PostgreSQL").first()).toBeVisible();
+    await shot(page, "Overview-research");
+    await page.keyboard.press("Escape");
+    await page.evaluate(() => (window.location.hash = "/p/pr0004/board?task=task-33"));
+    await page.getByRole("tab", { name: "Result" }).click();
+    await shot(page, "Drawer-result");
+    await page.keyboard.press("Escape");
+    await page.evaluate(() => (window.location.hash = "/p/pr0004/settings"));
+    await expect(page.getByRole("button", { name: "Look on the web" })).toBeVisible();
+    await shot(page, "ProjectSettings");
+  });
 }

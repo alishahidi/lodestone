@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO research_notes (task_id, run_id, text, summary, looked_at, waits, created_at)\n             VALUES (?, ?, ?, ?, ?, ?, ?)\n             ON CONFLICT (task_id) DO UPDATE SET run_id = excluded.run_id, text = excluded.text,\n                summary = excluded.summary, looked_at = excluded.looked_at,\n                waits = excluded.waits, created_at = excluded.created_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "ce03e6f4b4696f317dc663b28a9b7e41dbba4b6faff114cf677a88cf71c18ade"
+}

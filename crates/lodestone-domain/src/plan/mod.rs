@@ -122,7 +122,7 @@ pub struct PlannedTask {
     /// Relative size.
     pub size: TaskSize,
     /// Globs the task may edit, relative to the project, such as `src/invoice/**`. At least one,
-    /// and never the whole project.
+    /// and never the whole project. Empty only for a task tagged `research`, which changes nothing.
     pub scope_paths: Vec<String>,
     /// Files to read first, relative to the project.
     pub context_files: Vec<String>,

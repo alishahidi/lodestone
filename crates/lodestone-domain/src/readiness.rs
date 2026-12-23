@@ -103,7 +103,11 @@ pub fn next_tasks<'a>(
 ) -> Vec<&'a Task> {
     let is_running = |t: &&Task| running.contains(&t.id);
     // One that cannot be read may overlap with anything.
-    let scope = |t: &Task| Scope::new(&t.scope_paths).ok();
+    let scope = |t: &Task| match t.is_research() {
+        // It changes nothing, whatever paths it has.
+        true => Scope::new(&[]).ok(),
+        false => Scope::new(&t.scope_paths).ok(),
+    };
     let apart = |one: &Option<Scope>, other: &Option<Scope>| match (one, other) {
         (Some(one), Some(other)) => !one.overlaps(other),
         _ => false,
@@ -271,6 +275,20 @@ pub(crate) mod tests {
             .map(|t| t.id.as_str())
             .collect();
         assert_eq!(ids, ["a"]);
+    }
+
+    #[test]
+    fn research_is_in_nobodys_way() {
+        let mut look = task("look", None, 0, Todo, &[]);
+        look.tags = vec!["research".into()];
+        let tasks = vec![
+            task("a", None, 0, Todo, &[]),
+            look,
+            task("b", None, 1, Todo, &[]),
+        ];
+        let next = next_tasks(&tasks, &[], &[], 3, &[]);
+        let ids: Vec<_> = next.iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(ids, ["a", "look"], "b changes the files of a");
     }
 
     #[test]

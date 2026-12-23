@@ -7,7 +7,7 @@ import { Field, Textarea } from "@/components/Field";
 import { Icon } from "@/components/Icon";
 import { errorMessage } from "@/lib/errors";
 import { filesOf } from "@/lib/patch";
-import { isActive, needsPerson } from "@/lib/tasks";
+import { isActive, isResearch, needsPerson } from "@/lib/tasks";
 import { useDecideTask, useRetryTask, useTaskDiff } from "@/queries/hooks";
 
 /** Most characters the backend takes. */
@@ -23,7 +23,11 @@ export function Retry({ task, onClose }: { task: Task; onClose: () => void }) {
       busy={retry.isPending}
       onOpenChange={(open) => !open && onClose()}
       title={`Try ${task.key} again`}
-      description="It starts from the newest state of the plan's branch. What this try changed is not used. The project goes on too."
+      description={
+        isResearch(task)
+          ? "It looks again and corrects its last result. The project goes on too."
+          : "It starts from the newest state of the plan's branch. What this try changed is not used. The project goes on too."
+      }
       footer={
         <>
           <Button variant="quiet" disabled={retry.isPending} onClick={onClose}>
@@ -59,6 +63,9 @@ export function Retry({ task, onClose }: { task: Task; onClose: () => void }) {
   );
 }
 
+/** The same for a research task. */
+const resultDone = "What it found out becomes a document that later tasks read, although the review did not accept it. Read it on the Result tab first. Without a result, later tasks are told nothing.";
+
 /** What marking a task as done does with its change. */
 function DoneText({ task, branch }: { task: Task; branch: string | undefined }) {
   const diff = useTaskDiff(task.id, false);
@@ -73,14 +80,14 @@ function DoneText({ task, branch }: { task: Task; branch: string | undefined }) 
 function Confirm({ task, as, branch, onClose }: { task: Task; as: "skipped" | "done"; branch: string | undefined; onClose: () => void }) {
   const decide = useDecideTask(task.project_id);
   const done = as === "done";
-  const skip = "The tasks that wait for it can start without it. What it changed so far is not used.";
+  const skip = isResearch(task) ? "The tasks that wait for it can start without it. They are not told what it found out." : "The tasks that wait for it can start without it. What it changed so far is not used.";
   return (
     <Dialog
       open
       busy={decide.isPending}
       onOpenChange={(open) => !open && onClose()}
       title={done ? `Mark ${task.key} as done?` : `Skip ${task.key}?`}
-      description={done ? <DoneText task={task} branch={branch} /> : skip}
+      description={done ? isResearch(task) ? resultDone : <DoneText task={task} branch={branch} /> : skip}
       footer={
         <>
           <Button variant="quiet" disabled={decide.isPending} onClick={onClose}>

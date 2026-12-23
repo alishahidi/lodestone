@@ -1,6 +1,7 @@
 import type { Check, CheckKind, CheckStatus, CriterionReview, Run, Task } from "@/bindings";
 import { StatusLabel, type Status } from "@/components/Status";
 import { isActive } from "@/lib/tasks";
+import { isWork } from "./runs";
 
 /** What each check is called. */
 export const checkNames: Record<CheckKind, string> = {
@@ -56,7 +57,7 @@ export function CheckRow({ check, criteria }: { check: Check; criteria: Criterio
 
 /** What was checked in the latest attempt that came so far. */
 export function Verifier({ task, runs }: { task: Task; runs: Run[] }) {
-  const work = runs.filter((r) => r.kind === "execute");
+  const work = runs.filter(isWork);
   const checked = work.findLast((r) => r.report);
   const older = isActive(task) && checked !== work.at(-1);
   if (!checked?.report) {
