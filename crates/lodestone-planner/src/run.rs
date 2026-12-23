@@ -91,6 +91,19 @@ enum Asker<'a> {
     Workspace(&'a Workspace),
 }
 
+/// What a review judges a change by, all of it as text.
+#[derive(Debug, Clone, Copy)]
+pub struct Evidence<'a> {
+    /// What was agreed on with linked projects, where the task touches it.
+    pub links: &'a str,
+    /// What linked projects told the task.
+    pub messages: &'a str,
+    /// What was found already.
+    pub checks: &'a str,
+    /// The patch.
+    pub change: &'a str,
+}
+
 /// Asks Claude Code to plan. Every run is recorded in the database with its usage and its log.
 #[derive(Debug, Clone)]
 pub struct Planner<R> {
@@ -220,15 +233,13 @@ impl<R: AgentRunner> Planner<R> {
             .await
     }
 
-    /// Judges whether a change in `folder` meets a task's criteria. `checks` is what was found
-    /// already, `change` the patch, both as text. `on_event` as in [`Planner::size`].
+    /// Judges whether a change in `folder` meets a task's criteria. `on_event` as in [`Planner::size`].
     pub async fn review(
         &self,
         project: &Project,
         task: &Task,
         folder: &Path,
-        checks: &str,
-        change: &str,
+        evidence: Evidence<'_>,
         on_event: impl FnMut(PlanningEvent) + Send,
     ) -> Result<ReviewAnswer, PlanningError> {
         let job = Job {
@@ -244,8 +255,10 @@ impl<R: AgentRunner> Planner<R> {
         let values = [
             ("task", text.as_str()),
             ("criteria", &numbered(&task.acceptance_criteria)),
-            ("checks", checks),
-            ("change", change),
+            ("links", evidence.links),
+            ("messages", evidence.messages),
+            ("checks", evidence.checks),
+            ("change", evidence.change),
         ];
         let read = |json: &str| read_review(json, task.acceptance_criteria.len());
         self.ask(Asker::Project(project), &job, &values, read, on_event)

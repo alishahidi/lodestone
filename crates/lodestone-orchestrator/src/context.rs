@@ -11,7 +11,7 @@ use lodestone_context::purpose::{one_line, own_purpose};
 use lodestone_domain::links::seen_from_here;
 use lodestone_domain::purposes::{FilePurpose, PurposesAnswer};
 use lodestone_domain::scope::Scope;
-use lodestone_domain::{DocumentKind, Id, MessageState, Project, Task};
+use lodestone_domain::{DocumentKind, Id, MessageState, Project, ProjectMessage, Task};
 use lodestone_git::{CommittedFile, GitError, Vcs, Worktree};
 use lodestone_planner::documents::{DocumentError, Documents};
 use lodestone_planner::run::{Planner, PlanningError, PlanningEvent};
@@ -205,6 +205,21 @@ pub(crate) async fn messages(
 ) -> Result<(Piece, Vec<Id>), StoreError> {
     let mut waiting = store.messages_for(&project.id).await?;
     waiting.retain(|m| m.state == MessageState::Waiting);
+    shown(store, waiting).await
+}
+
+/// What linked projects told this very task, also when the user passed it on.
+pub(crate) async fn told(store: &Store, task: &Task) -> Result<Piece, StoreError> {
+    let mut all = store.messages_for(&task.project_id).await?;
+    all.retain(|m| m.readers.iter().any(|t| t.id == task.id));
+    Ok(shown(store, all).await?.0)
+}
+
+/// The messages that have room, and their ids.
+async fn shown(
+    store: &Store,
+    waiting: Vec<ProjectMessage>,
+) -> Result<(Piece, Vec<Id>), StoreError> {
     let mut names = Vec::with_capacity(waiting.len());
     for message in &waiting {
         names.push(store.get_project(&message.from.project_id).await?.name);

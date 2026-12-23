@@ -935,3 +935,5 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **Later tasks can look messages up** with `get_context`, when they need them.
 - **"Send to BIL-32 now" uses the way of the user's own messages** (D50). So the task cannot end before its session has read it.
 - **In the Inbox a message stands beside what was dropped,** and opens as a dialog: there is nothing to review. The number in the sidebar counts it until it is read or dismissed.
+- **The review is told the same contract notes and messages as the session** (13-6). Without them it refused right work, because the code around it still had the old name.
+  `review.md` says that they explain names and forms, but add no criterion and never show that one is met.

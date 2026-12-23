@@ -29,7 +29,7 @@ use tokio::sync::{mpsc, watch, Mutex};
 
 use crate::checkpoints::Keeper;
 use crate::commands::{environment, COMMAND_LIMIT};
-use crate::context::{dependencies, documents, links, messages, Asking, Mapper};
+use crate::context::{dependencies, documents, links, messages, told, Asking, Mapper};
 use crate::decide::open_folder;
 use crate::drift::Watch;
 use crate::goback::{already_begun, cannot_go_on_there, files_back, opening, Opening, Resume};
@@ -926,12 +926,17 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
                 return Ok(Attempt::Stuck(nothing_done(&summary)));
             }
             let patch = self.vcs.diff(tree).await?;
+            // Without them, the review takes it for a mistake that the work follows them.
+            let links = links(self.store(), job.project, &job.task).await?;
+            let messages = told(self.store(), &job.task).await?;
             let work = Work {
                 project: job.project,
                 task: &job.task,
                 tree,
                 changes: &changes,
                 patch: &patch,
+                links: &links.text,
+                messages: &messages.text,
             };
             let mut pass_on = |event| {
                 job.stop.follow(&event);

@@ -7,7 +7,7 @@ use std::time::Duration;
 use lodestone_domain::verify::{Check, CheckKind, CheckStatus, Report, ReviewAnswer};
 use lodestone_domain::{Project, Task};
 use lodestone_git::{Change, Worktree};
-use lodestone_planner::run::{Planner, PlanningError, PlanningEvent};
+use lodestone_planner::run::{Evidence, Planner, PlanningError, PlanningEvent};
 use lodestone_runner::AgentRunner;
 
 use crate::commands::{run_commands, Env};
@@ -116,6 +116,10 @@ pub struct Work<'a> {
     pub changes: &'a [Change],
     /// The same as a patch.
     pub patch: &'a str,
+    /// What was agreed on with linked projects, where the task touches it.
+    pub links: &'a str,
+    /// What linked projects told the task.
+    pub messages: &'a str,
 }
 
 /// Why there is no complete report.
@@ -164,8 +168,12 @@ pub async fn verify<R: AgentRunner>(
             work.project,
             work.task,
             &work.tree.path,
-            &known.join("\n"),
-            &shortened(work.patch),
+            Evidence {
+                links: work.links,
+                messages: work.messages,
+                checks: &known.join("\n"),
+                change: &shortened(work.patch),
+            },
             on_event,
         )
         .await;

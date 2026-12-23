@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use lodestone_domain::{JobSize, PermissionMode, Project, ProjectSettings, RunExitStatus, RunKind};
-use lodestone_planner::run::{Planner, PlanningError, PlanningEvent};
+use lodestone_planner::run::{Evidence, Planner, PlanningError, PlanningEvent};
 use lodestone_runner::fake::{FakeRunner, FakeScript};
 use lodestone_runner::{Activity, CancelReason};
 use lodestone_store::{NewProject, NewTask, Store, DB_FILE_NAME};
@@ -369,7 +369,13 @@ async fn a_review_judges_every_criterion_of_the_task_in_its_own_folder() {
     let runner = FakeRunner::new([judged(&[1]), judged(&[1, 2])]);
     let folder = setup.dir.path().join("worktree");
     let planner = setup.planner(&runner);
-    let review = planner.review(&setup.project, &task, &folder, "Build passed", "+x", |_| {});
+    let evidence = Evidence {
+        links: "Invoices REST v2",
+        messages: "amount is gone",
+        checks: "Build passed",
+        change: "+x",
+    };
+    let review = planner.review(&setup.project, &task, &folder, evidence, |_| {});
     assert_eq!(review.await.unwrap().criteria.len(), 2);
 
     let specs = runner.specs();
@@ -379,6 +385,8 @@ async fn a_review_judges_every_criterion_of_the_task_in_its_own_folder() {
         "2. A test shows it",
         "Build passed",
         "+x",
+        "Invoices REST v2",
+        "amount is gone",
     ] {
         assert!(specs[0].prompt.contains(part), "{part}");
     }

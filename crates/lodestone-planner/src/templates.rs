@@ -89,7 +89,7 @@ impl Template {
                 "checks",
             ],
             Self::Retry => &["prompt", "base", "problems"],
-            Self::Review => &["task", "criteria", "checks", "change"],
+            Self::Review => &["task", "criteria", "links", "messages", "checks", "change"],
             Self::Purposes => &["files"],
             Self::Watch => &["task", "criteria", "scope", "steps"],
             Self::Inbox => &["library", "projects", "material"],

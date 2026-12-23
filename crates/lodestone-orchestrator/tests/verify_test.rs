@@ -37,6 +37,8 @@ async fn verified(
         tree: &tree,
         changes: &changes,
         patch: &patch,
+        links: "",
+        messages: "",
     };
     verify(
         &setup.planner(runner),

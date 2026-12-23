@@ -183,6 +183,45 @@ async fn the_next_task_is_told_what_waits_and_the_one_after_it_is_not() {
 }
 
 #[tokio::test]
+async fn the_review_knows_what_the_task_was_told() {
+    let setup = Setup::new().await;
+    let trust = setup.store.trust_project(&setup.project.id).await;
+    trust.unwrap();
+    let web = linked(&setup, "web-app").await;
+    tells(&setup, &web, RENAMED, true).await;
+    tells(&setup, &web, "currency is gone.", false).await;
+    let task = setup.task().await;
+    let link = LinkDraft {
+        from_id: web.id,
+        to_id: setup.project.id.clone(),
+        kind: LinkKind::Api,
+        title: "Prices".into(),
+        note: "A price has amountMinor.".into(),
+        task_ids: vec![task.id.clone()],
+    };
+    setup.store.create_link(link).await.unwrap();
+    let all = setup.store.messages_for(&setup.project.id).await.unwrap();
+    let renamed = all.iter().find(|m| m.text == RENAMED).unwrap();
+    let ids = [renamed.id.clone()];
+    let told = setup.store.messages_told(&ids, &task.id);
+    told.await.unwrap();
+
+    let change = works(|p| write(p, "invoice.txt", "total, amountMinor\n"));
+    let runner = FakeRunner::new([change, review(true, "Yes.")]);
+    run(&setup, &runner, &task).await.unwrap();
+    let asked = &runner.specs()[1].prompt;
+    assert!(asked.contains("Decide whether a change meets"), "{asked}");
+    let words = format!("From web-app, by its task WEB-1:\n{RENAMED}");
+    assert!(asked.contains(&words), "{asked}");
+    assert!(
+        asked.contains("Prices:\nA price has amountMinor."),
+        "{asked}"
+    );
+    // This task never heard of the other one.
+    assert!(!asked.contains("currency is gone"), "{asked}");
+}
+
+#[tokio::test]
 async fn a_message_still_waits_when_the_session_never_began() {
     let work = Work::new(CHANGES).await;
     let setup = &work.setup;

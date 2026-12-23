@@ -10,7 +10,7 @@ What Lodestone asks Claude Code. A word in double braces is filled in by Lodesto
 | `roadmap.md` | Milestones and tasks | `request`, `size`, `background` |
 | `task.md` | One task of the plan | `rules`, `architecture`, `task`, `criteria`, `scope`, `files`, `dependencies`, `links`, `messages`, `map`, `checks` |
 | `retry.md` | The same task, after an attempt that was refused | `prompt`, `base`, `problems` |
-| `review.md` | Whether a change meets its acceptance criteria | `task`, `criteria`, `checks`, `change` |
+| `review.md` | Whether a change meets its acceptance criteria | `task`, `criteria`, `links`, `messages`, `checks`, `change` |
 | `purposes.md` | What files are for, one line each | `files` |
 | `watch.md` | Whether a session still works on its task | `task`, `criteria`, `scope`, `steps` |
 | `inbox.md` | What to make of something that was dropped into the Inbox | `library`, `projects`, `material` |
