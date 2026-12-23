@@ -1,0 +1,158 @@
+import { expect, test, type Page } from "@playwright/test";
+import { contrast, cut, showTheme } from "./page";
+
+/** Every screen, by its address. A new one belongs here. */
+const screens: Record<string, string> = {
+  home: "/w/ws0001",
+  projects: "/w/ws0001/projects",
+  live: "/w/ws0001/live",
+  board: "/w/ws0001/board",
+  inbox: "/w/ws0001/inbox",
+  library: "/w/ws0001/library",
+  "library drift": "/w/ws0001/library/drift",
+  "library apply": "/w/ws0001/library/apply",
+  "library precedence": "/w/ws0001/library/precedence",
+  "library packs": "/w/ws0001/library/packs",
+  "library effective": "/w/ws0001/library/effective",
+  links: "/w/ws0001/links",
+  budget: "/w/ws0001/budget",
+  reports: "/w/ws0001/reports",
+  "workspace task": "/w/ws0001/changes/new",
+  overview: "/p/pr0004",
+  plan: "/p/pr0004/plan",
+  roadmap: "/p/pr0004/roadmap",
+  "project board": "/p/pr0004/board",
+  graph: "/p/pr0004/graph",
+  "project budget": "/p/pr0004/budget",
+  "project library": "/p/pr0004/library",
+  "project reports": "/p/pr0004/reports",
+  "project settings": "/p/pr0004/settings",
+  workspaces: "/workspaces",
+  setup: "/setup",
+  settings: "/settings",
+  debug: "/debug",
+};
+/** Screens that read nothing but what the frame has, or that say nothing until the user asks. */
+const readsNothing = new Set(["workspaces", "setup", "settings", "debug", "workspace task"]);
+
+const problems = new WeakMap<Page, string[]>();
+test.beforeEach(({ page }) => {
+  const seen: string[] = [];
+  problems.set(page, seen);
+  page.on("pageerror", (e) => seen.push(`error: ${e.message}`));
+  page.on("console", (m) => m.type() === "error" && seen.push(`console: ${m.text().slice(0, 300)}`));
+});
+
+async function show(page: Page, mode: string, route: string, size = { width: 1280, height: 820 }) {
+  await page.setViewportSize(size);
+  await page.goto(`/?mock=${mode}#${route}`);
+  await page.locator("#main").waitFor();
+  // Long enough for what comes after the first answer.
+  await page.waitForTimeout(mode === "slow" ? 300 : 550);
+}
+
+/** The screen is there, can be read, and nothing in it broke. */
+async function isWhole(page: Page) {
+  expect.soft(problems.get(page)).toEqual([]);
+  expect.soft((await page.locator("#main").innerText()).trim()).not.toBe("");
+  expect.soft(await cut(page)).toEqual([]);
+  const bar = page.locator(".topbar");
+  expect.soft(await bar.evaluate((b) => b.scrollWidth - b.clientWidth), "the top bar sticks out").toBe(0);
+  expect.soft(await contrast(page)).toEqual([]);
+}
+
+for (const [name, route] of Object.entries(screens)) {
+  test(`${name}: with much, long and no data`, async ({ page }) => {
+    for (const mode of ["many", "long", "setup"]) {
+      await test.step(mode, async () => {
+        await show(page, mode, route);
+        await isWhole(page);
+      });
+    }
+    await test.step("long, in a small window", async () => {
+      await show(page, "long", route, { width: 640, height: 410 });
+      await showTheme(page, "light");
+      // The colours fade over.
+      await page.waitForTimeout(400);
+      await isWhole(page);
+    });
+  });
+
+  test(`${name}: while it is read, and when that fails`, async ({ page }) => {
+    await show(page, "slow", route);
+    await isWhole(page);
+    if (!readsNothing.has(name)) await expect.soft(page.locator("#main").getByRole("status").first()).toBeAttached();
+    await show(page, "fail", route);
+    await isWhole(page);
+    if (readsNothing.has(name)) return;
+    const alert = page.locator("#main").getByRole("alert").first();
+    await expect.soft(alert).toContainText("The database is locked");
+    await expect.soft(page.locator("#main").getByRole("button", { name: "Try again" }).first()).toBeVisible();
+  });
+}
+
+/** The same screens for a project or a workspace that has nothing yet. */
+const at = (id: string) => Object.entries(screens).map(([name, route]) => [name, route.replace(/ws0001|pr0004/, id)] as const);
+const inGroups = <T,>(all: T[], size: number) => Array.from({ length: Math.ceil(all.length / size) }, (_, i) => all.slice(i * size, (i + 1) * size));
+const ofProject = at("pr0012").filter(([, route]) => route.startsWith("/p/"));
+const ofWorkspace = at("ws0003").filter(([, route]) => route.startsWith("/w/"));
+
+for (const [i, group] of inGroups([...ofProject, ...ofWorkspace], 6).entries()) {
+  test(`screens of a project or workspace without anything, part ${i + 1}`, async ({ page }) => {
+    for (const [name, route] of group) {
+      await test.step(name, async () => {
+        await show(page, "none", route);
+        await isWhole(page);
+        await expect.soft(page.locator("#main").getByRole("alert")).toHaveCount(0);
+      });
+    }
+  });
+}
+
+for (const [i, group] of inGroups(at("zz9999").filter(([, route]) => route.includes("zz9999")), 6).entries()) {
+  test(`an address of something that is gone, part ${i + 1}`, async ({ page }) => {
+    for (const [name, route] of group) {
+      await test.step(name, async () => {
+        await show(page, "none", route);
+        await isWhole(page);
+        if (route.startsWith("/p/")) await expect.soft(page.locator("#main").getByRole("alert")).toContainText("no longer exists");
+      });
+    }
+  });
+}
+
+test("in a small window everything of the frame can be reached, and tables scroll with the keyboard", async ({ page }) => {
+  await show(page, "long", "/w/ws0001/projects", { width: 640, height: 410 });
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await nav.hover();
+  await page.mouse.wheel(0, 2000);
+  await nav.getByRole("link", { name: "Settings" }).click({ timeout: 2000 });
+  await expect(page).toHaveURL(/#\/settings$/);
+  await page.goBack();
+  const table = page.getByRole("region", { name: "Projects, scrolls sideways" });
+  await table.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(() => table.evaluate((t) => t.scrollLeft)).toBeGreaterThan(0);
+  // The strip of icons opens, and that is not remembered.
+  await page.getByRole("button", { name: "Lodestone, expand sidebar" }).click();
+  await expect(nav.getByRole("button", { name: "Collapse", exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await page.reload();
+  await expect(nav.getByRole("button", { name: "Collapse", exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: /scrolls sideways/ })).toHaveCount(0);
+});
+
+test("a text that is cut shows all of itself under the pointer", async ({ page }) => {
+  await show(page, "long", "/w/ws0001/library/apply", { width: 1024, height: 700 });
+  const name = page.locator("#main").getByText(/^billing-api-with-a-very-long/).first();
+  await expect(name).not.toHaveAttribute("title");
+  await name.hover();
+  await expect(name).toHaveAttribute("title", /without-thinking$/);
+});
+
+test("the first start, with nothing at all", async ({ page }) => {
+  for (const route of ["/", "/workspaces", "/setup", "/settings", "/debug"]) {
+    await show(page, "empty", route);
+    await isWhole(page);
+  }
+});

@@ -13,6 +13,9 @@ export function errorMessage(e: unknown): string {
   return "Something went wrong.";
 }
 
+/** Whether a query that failed is worth a second try. What is gone does not come back. */
+export const mayRetry = (count: number, e: unknown): boolean => count < 1 && !(isAppError(e) && e.code === "not_found");
+
 /** Technical details, if the error has any. */
 export function errorDetails(e: unknown): string | null {
   return isAppError(e) ? (e.details ?? null) : null;

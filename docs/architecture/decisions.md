@@ -1155,3 +1155,7 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **The palette runs only what fits the text that stands in the field.** After quick typing, Enter waits for the list, and for the tasks.
 - **A table keeps at least 96 px for each column and scrolls sideways in its own frame,** because a cut number is a wrong number.
 - **In a window under 800 px, or with that much zoom, the sidebar is a strip of icons** until the user opens it. That is not remembered.
+
+## D98. Hardening (phase 17)
+- **A text that is cut shows all of itself under the pointer,** everywhere and without a word in the component (`lib/cutText.ts`). A title that a component gives itself wins.
+- **Every screen stands in the list of `e2e/states.spec.ts`,** which opens it in every state. The mock makes the states: nothing answers, everything fails, or all names are very long.

@@ -4,12 +4,13 @@ import { createRoot } from "react-dom/client";
 import { HashRouter } from "react-router";
 import { Toaster } from "sonner";
 import { App } from "./App";
+import { mayRetry } from "./lib/errors";
 import "./styles/index.css";
 
 const queryClient = new QueryClient({
   defaultOptions: {
     // Data is local: refetch on demand and on Tauri events, not on focus, and never wait for a network.
-    queries: { refetchOnWindowFocus: false, retry: 1, networkMode: "always" },
+    queries: { refetchOnWindowFocus: false, retry: mayRetry, networkMode: "always" },
     mutations: { networkMode: "always" },
   },
 });

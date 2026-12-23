@@ -1,3 +1,4 @@
+import { followCutText } from "@/lib/cutText";
 import { useEffect } from "react";
 import { Navigate, Route, Routes, useNavigate } from "react-router";
 import { LoadingState } from "@/components/Feedback";
@@ -56,6 +57,8 @@ export function App() {
   useEffect(() => {
     if (theme) return followTheme(theme);
   }, [theme]);
+
+  useEffect(followCutText, []);
 
   return (
     <Routes>
