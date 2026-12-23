@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT p.item_id, p.project_id FROM library_item_projects p\n             JOIN library_items i ON i.id = p.item_id\n             WHERE i.workspace_id = ? ORDER BY p.project_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "item_id",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "project_id",
+        "ordinal": 1,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "ef0fb36117609817d5fac859cc594c1f32894155d6442eaf872656914639699d"
+}

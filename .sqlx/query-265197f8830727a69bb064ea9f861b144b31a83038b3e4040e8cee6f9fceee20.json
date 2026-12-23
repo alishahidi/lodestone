@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE library_items SET name = ?, slug = ? WHERE overrides_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "265197f8830727a69bb064ea9f861b144b31a83038b3e4040e8cee6f9fceee20"
+}

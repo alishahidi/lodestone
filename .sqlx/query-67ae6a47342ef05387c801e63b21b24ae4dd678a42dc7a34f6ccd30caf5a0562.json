@@ -1,0 +1,32 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT i.name, i.kind, p.name AS \"project?\"\n           FROM library_items i LEFT JOIN projects p ON p.id = i.project_id\n           WHERE i.workspace_id = ?1 AND i.kind IN (?2, ?3) AND i.slug = ?4 AND i.id != ?5\n             AND (?6 IS NULL OR i.project_id IS NULL OR i.project_id = ?6)\n             AND i.id IS NOT ?7 AND i.overrides_id IS NOT ?5\n           LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "name",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "kind",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "project?",
+        "ordinal": 2,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "67ae6a47342ef05387c801e63b21b24ae4dd678a42dc7a34f6ccd30caf5a0562"
+}

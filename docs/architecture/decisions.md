@@ -667,3 +667,18 @@ is given could be read. Eight times two rules disagreed for the real model.
 - **Settings:** hooks of all files run, and the same command runs once. A wrong hook is skipped alone, but a file that is not JSON is skipped whole.
 - **`.mcp.json`:** servers are used without a question with `-p`. Lodestone's own sessions do not read it (`--strict-mcp-config`).
 - **A task works in a copy of the last commit,** so files that Lodestone writes into a project reach its tasks only when they are committed.
+
+## D58. The library in the store (phase 11-2)
+- **An item is one row with a body by its kind,** kept as JSON. Its name and body have versions; who uses it and whether it is on do not. Saving
+  over a newer version is refused.
+- **An override points at the item it replaces,** and keeps its name, also when that one is renamed. So both are always one file. When the original
+  is deleted, the override stays as the project's own item: somebody wrote it for that project.
+- **An override counts also when the original is off,** or not used by that project. One that is off switches the item off there.
+- **Two items that would be one file are refused when they are saved,** also between the workspace and any of its projects. A skill and a command count
+  as one, because Claude Code calls both by one name.
+- **"Used by" is every project, or a list.** When the last project of a list is deleted, nobody uses the item. It must not reach all of them then.
+- **What Claude Code would skip without a word is refused with the reason:** an agent without a description, a path with `!`, a wrong name.
+- **The sources are ordered first, then the priority counts among rules of one sort.** The design says both "workspace rules win over scoped rules" and
+  "the higher priority wins", and only one can come first. Only rules have a priority.
+- **Requests are texts in the `.http` format,** which has its own variables. So an environment needs no field of its own.
+- The tables `skills` and `project_skills` from phase 2 are still unused. Step 11-6 decides whether they stay.

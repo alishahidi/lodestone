@@ -64,6 +64,14 @@ describe("describeActivity", () => {
     expect(describeActivity(ev("note.added", { text: "The lint was red before." })).text).toBe("left a note: The lint was red before.");
   });
 
+  it("names the item of the library that changed", () => {
+    expect(describeActivity(ev("library.changed", { action: "deleted", kind: "rule", name: "Java style" }))).toEqual({
+      status: "done",
+      subject: "Library",
+      text: "Java style deleted",
+    });
+  });
+
   it("says in words what a run is for", () => {
     const text = (kind: string) => describeActivity(ev("run.started", { kind })).text;
     expect([text("execute"), text("verify"), text("summarize"), text("new_kind")]).toEqual([

@@ -5,8 +5,10 @@
 //! settings defaults, and which files a task may change.
 
 pub mod entities;
+#[macro_use]
 pub mod enums;
 pub mod keys;
+pub mod library;
 pub mod packet;
 pub mod plan;
 pub mod purposes;
@@ -20,5 +22,8 @@ pub mod watch;
 
 pub use entities::*;
 pub use enums::*;
+pub use library::{
+    InstructionFile, InstructionSource, ItemBody, LibraryItem, LibraryKind, McpServer,
+};
 pub use settings::{BudgetRules, ProjectSettings, VerifyCommands, MODEL_LADDER};
 pub use state::TransitionError;

@@ -68,6 +68,8 @@ export function describeActivity(e: Event): ActivityLine {
       return runEnded(p);
     case "document.saved":
       return { status: "done", subject: "Document", text: `${text(p, "path") ?? "a document"} saved` };
+    case "library.changed":
+      return { status: "done", subject: "Library", text: `${text(p, "name") ?? "an item"} ${text(p, "action") ?? "changed"}` };
     case "plan.approved":
       return { status: "done", subject: "Plan", text: `approved, ${plural(Number(p.tasks) || 0, "task")}` };
     case "budget.threshold": {
