@@ -18,4 +18,4 @@ pub use overview::{
 };
 pub use period::Period;
 pub use rules::{is_over_estimate, level, percent, Level};
-pub use standing::{standing, Blocked, LimitUse, Standing};
+pub use standing::{standing, workspace_standing, Blocked, LimitUse, Standing};

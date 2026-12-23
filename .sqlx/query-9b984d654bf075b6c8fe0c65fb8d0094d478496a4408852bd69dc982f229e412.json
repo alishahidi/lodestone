@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE workspace_runs SET input_tokens = ?, output_tokens = ?, cache_read_tokens = ?,\n                cache_write_tokens = ?, cost_usd = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "9b984d654bf075b6c8fe0c65fb8d0094d478496a4408852bd69dc982f229e412"
+}

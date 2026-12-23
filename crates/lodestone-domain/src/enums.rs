@@ -183,6 +183,8 @@ string_enum! {
         Watch => "watch",
         /// Researches a library or topic before execution.
         Research => "research",
+        /// Turns what was dropped into the Inbox into proposals.
+        Propose => "propose",
     }
 }
 

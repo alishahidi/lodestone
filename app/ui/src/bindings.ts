@@ -1562,7 +1562,9 @@ export type RunKind =
 /**  Says whether a session still works on its task. */
 "watch" | 
 /**  Researches a library or topic before execution. */
-"research";
+"research" | 
+/**  Turns what was dropped into the Inbox into proposals. */
+"propose";
 
 /**  Final report of a run. */
 export type RunOutcome = {

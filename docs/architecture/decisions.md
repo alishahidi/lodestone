@@ -808,3 +808,16 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **A proposal is one row with its text as JSON.** What it changes in an item is kept as "these words become those", not as a whole new text: then two
   proposals can change one rule, and a change says by itself whether it still fits.
 - `lodestone-inbox` is a crate of its own above the library.
+
+## D68. How a drop becomes proposals (phase 12-2)
+- **The session has no tools at all.** The library, the projects and the texts are in the prompt, pictures and PDFs go in beside it. A stranger's text then
+  has nothing to use, and reading a picture is cheaper than with the `Read` tool. Tried with the real Claude Code: an order to the assistant inside the
+  notes was ignored.
+- **Lodestone checks each proposal by itself:** its words stand in the material, its projects and items exist, an edit finds its words exactly once, and no
+  new item is the same file as an old one. Words from a picture cannot be compared, so the proposal says that.
+- **A wrong proposal is left out and named, not asked again.** Another run is made only when the form is wrong or nothing at all can be used.
+- **Nothing with a secret is written,** also when Claude Code read it in a picture.
+- **Runs of a workspace have a table of their own,** `workspace_runs`: a run in `runs` belongs to a project. They count for the day and for the limit of the
+  workspace, in the same views as all others.
+- **The model is `sonnet`.** Half a page of notes or a picture costs about $0.03, a chat of 1,500 lines about $0.19.
+- MCP servers and requests to an API are never proposed: they start programs or need secrets, so the user adds them in the Library.

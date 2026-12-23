@@ -27,11 +27,13 @@ pub enum Template {
     Purposes,
     /// Whether a session still works on its task.
     Watch,
+    /// What to make of something that was dropped into the Inbox.
+    Inbox,
 }
 
 impl Template {
     /// Every template.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Size,
         Self::Questions,
         Self::Documents,
@@ -42,6 +44,7 @@ impl Template {
         Self::Review,
         Self::Purposes,
         Self::Watch,
+        Self::Inbox,
     ];
 
     /// Its file name, also for the user's own version.
@@ -57,6 +60,7 @@ impl Template {
             Self::Review => "review.md",
             Self::Purposes => "purposes.md",
             Self::Watch => "watch.md",
+            Self::Inbox => "inbox.md",
         }
     }
 
@@ -82,6 +86,7 @@ impl Template {
             Self::Review => &["task", "criteria", "checks", "change"],
             Self::Purposes => &["files"],
             Self::Watch => &["task", "criteria", "scope", "steps"],
+            Self::Inbox => &["library", "projects", "material"],
         }
     }
 
@@ -97,6 +102,7 @@ impl Template {
             Self::Review => include_str!("../../../prompts/review.md"),
             Self::Purposes => include_str!("../../../prompts/purposes.md"),
             Self::Watch => include_str!("../../../prompts/watch.md"),
+            Self::Inbox => include_str!("../../../prompts/inbox.md"),
         }
     }
 }
@@ -131,7 +137,8 @@ const PROJECT_PROMPTS: [&str; 2] = [".lodestone", "prompts"];
 /// Finds templates: the project's own version first, then the user's, then the built-in one.
 #[derive(Debug, Clone)]
 pub struct Templates {
-    project: PathBuf,
+    /// `None` for a run that belongs to no project.
+    project: Option<PathBuf>,
     user: PathBuf,
 }
 
@@ -139,14 +146,26 @@ impl Templates {
     /// Looks in the project at `project`, and in the user's own folder `user`.
     pub fn new(project: &Path, user: PathBuf) -> Self {
         Self {
-            project: project.to_owned(),
+            project: Some(project.to_owned()),
+            user,
+        }
+    }
+
+    /// Looks only in the user's own folder `user`.
+    pub fn of_user(user: PathBuf) -> Self {
+        Self {
+            project: None,
             user,
         }
     }
 
     /// Reads a template and checks its placeholders.
     pub fn load(&self, template: Template) -> Result<LoadedTemplate, TemplateError> {
-        if let Some(folder) = files::folder(&self.project, &PROJECT_PROMPTS, false)? {
+        let own = match &self.project {
+            Some(project) => files::folder(project, &PROJECT_PROMPTS, false)?,
+            None => None,
+        };
+        if let Some(folder) = own {
             let path = folder.join(template.file_name());
             if let Some(text) = files::read(&path)? {
                 return checked(template, path, text);

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE workspace_runs SET exit_status = 'interrupted', error = ?, ended_at = ?\n             WHERE exit_status = 'running'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "2e2e15206c30a4de0dd091f5e718d56608dc1094c366f93248bdadc8440a97bd"
+}

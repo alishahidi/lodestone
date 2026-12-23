@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-pub use check::{slug, tag, MAX_PRIORITY, MAX_TEXT};
+pub use check::{same_file, slug, tag, MAX_PRIORITY, MAX_TEXT};
 pub use files::MAX_FILES;
 pub use order::{default_order, is_whole_order, InstructionSource};
 pub use paths::rule_covers;

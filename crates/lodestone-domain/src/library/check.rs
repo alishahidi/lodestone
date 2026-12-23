@@ -47,6 +47,16 @@ pub fn slug(name: &str) -> String {
     slug.trim_end_matches('-').to_owned()
 }
 
+/// Whether two items, each by its kind and name, would be one file. A skill hides a command: Claude Code
+/// calls both by one name.
+pub fn same_file(one: (LibraryKind, &str), other: (LibraryKind, &str)) -> bool {
+    let kind = |kind| match kind {
+        LibraryKind::Command => LibraryKind::Skill,
+        other => other,
+    };
+    kind(one.0) == kind(other.0) && slug(one.1) == slug(other.1)
+}
+
 /// Whether Windows cannot have a file of this name, without its ending.
 pub(super) fn is_windows_name(name: &str) -> bool {
     let name = name.to_lowercase();

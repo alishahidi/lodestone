@@ -881,9 +881,8 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         };
         let (worked, left, (), ()) = tokio::join!(worked, looks, note, keep);
         let (run, outcome) = worked.map_err(|e| with_reason(e, left))?;
-        self.store()
-            .finish_run(&run.id, RunExitStatus::Success, None)
-            .await?;
+        let done = RunExitStatus::Success;
+        let run = self.store().finish_run(&run.id, done, None).await?;
         self.store().forget_going_on(&job.task.id).await?;
         Ok((run, outcome))
     }

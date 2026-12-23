@@ -1,7 +1,14 @@
 //! The Inbox: what somebody dropped, and what Lodestone proposes to make of it. Nothing of it counts
 //! before the user has accepted it.
 
+pub mod answer;
+mod check;
+mod place;
+
 use serde::{Deserialize, Serialize};
+
+pub use check::{check_proposals, Checked, KnownHere};
+pub use place::{edited, place, Placed};
 
 use crate::entities::{Id, Timestamp};
 use crate::enums::ParseEnumError;

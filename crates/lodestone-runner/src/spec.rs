@@ -12,6 +12,28 @@ pub const DEFAULT_LOOP_THRESHOLD: u32 = 3;
 /// that: it allows some commands, and writes a file to `~/.claude/plans`.
 const READ_TOOLS: [&str; 3] = ["Read", "Glob", "Grep"];
 
+/// A picture or a PDF that the session gets together with its prompt, so that it needs no tool to see it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Attachment {
+    /// The name that stands above it in the prompt.
+    pub name: String,
+    /// Its type, such as `image/png` or `application/pdf`.
+    pub media_type: String,
+    /// Its bytes.
+    pub bytes: Vec<u8>,
+}
+
+impl std::fmt::Debug for Attachment {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self {
+            name,
+            media_type,
+            bytes,
+        } = self;
+        write!(f, "{name:?} ({media_type}, {} bytes)", bytes.len())
+    }
+}
+
 /// Everything needed to start one headless Claude Code session.
 ///
 /// The prompt is written to the process's stdin (not argv), so long context
@@ -22,6 +44,8 @@ pub struct RunSpec {
     pub cwd: PathBuf,
     /// The user prompt.
     pub prompt: String,
+    /// What comes with it. Not for a session that takes messages.
+    pub attachments: Vec<Attachment>,
     /// `--model`.
     pub model: Option<String>,
     /// `--max-turns`.
@@ -80,6 +104,7 @@ impl RunSpec {
         Self {
             cwd: cwd.into(),
             prompt: prompt.into(),
+            attachments: Vec::new(),
             model: None,
             max_turns: None,
             append_system_prompt: None,
@@ -184,6 +209,9 @@ impl RunSpec {
         }
         if self.steerable {
             a.extend(["--input-format", "stream-json", "--replay-user-messages"].map(Into::into));
+        } else if !self.attachments.is_empty() {
+            // The prompt is a line of JSON then, and not only a text.
+            a.extend(["--input-format", "stream-json"].map(Into::into));
         }
         if let Some(session) = &self.resume {
             a.push("--resume".into());
@@ -258,6 +286,26 @@ mod tests {
             "--fork-session",
         ];
         assert_eq!(of_session(&strs(&s.to_args())).unwrap(), expected);
+    }
+
+    #[test]
+    fn a_prompt_with_a_picture_goes_in_as_json() {
+        let mut spec = RunSpec::new("/p", "x");
+        let as_json = |spec: &RunSpec| {
+            let args = strs(&spec.to_args());
+            args.windows(2)
+                .any(|w| w == ["--input-format", "stream-json"])
+        };
+        assert!(!as_json(&spec));
+        spec.attachments.push(Attachment {
+            name: "a.png".into(),
+            media_type: "image/png".into(),
+            bytes: vec![1, 2, 3],
+        });
+        assert!(as_json(&spec));
+        assert!(!strs(&spec.to_args()).contains(&"--replay-user-messages".to_owned()));
+        // The bytes do not end up in a log.
+        assert!(format!("{spec:?}").contains("3 bytes"));
     }
 
     #[test]

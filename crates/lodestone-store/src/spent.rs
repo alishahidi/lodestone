@@ -88,6 +88,32 @@ impl Store {
         Ok(row)
     }
 
+    /// What counts against the limits of a workspace as a whole. `day` and `month` as in [`Store::used`].
+    pub async fn used_in_workspace(
+        &self,
+        workspace_id: &str,
+        day: i64,
+        month: i64,
+    ) -> StoreResult<Used> {
+        let row = sqlx::query!(
+            r#"SELECT
+                COALESCE(SUM(CASE WHEN at >= ?1 THEN tokens END), 0) AS "today!: i64",
+                COALESCE(SUM(CASE WHEN at >= ?2 AND workspace_id = ?3 THEN tokens END), 0)
+                    AS "workspace!: i64"
+               FROM spent WHERE at >= MIN(?1, ?2)"#,
+            day,
+            month,
+            workspace_id
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(Used {
+            today: row.today,
+            workspace: row.workspace,
+            ..Used::default()
+        })
+    }
+
     /// What was used on this computer since `since`.
     pub async fn used_since(&self, since: i64) -> StoreResult<i64> {
         let sum = sqlx::query_scalar!(

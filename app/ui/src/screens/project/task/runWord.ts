@@ -9,6 +9,7 @@ const words: Record<RunKind, string> = {
   summarize: "File overview",
   watch: "Focus check",
   research: "Research",
+  propose: "Inbox",
 };
 
 /** What a run was for. */

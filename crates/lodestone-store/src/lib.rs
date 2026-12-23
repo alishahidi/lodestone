@@ -29,6 +29,7 @@ mod runs;
 mod settings;
 mod spent;
 mod tasks;
+mod workspace_runs;
 mod workspaces;
 
 use std::path::{Path, PathBuf};
@@ -55,6 +56,7 @@ pub use returns::TaskReturn;
 pub use runs::NewRun;
 pub use spent::{SpentRun, Used};
 pub use tasks::{NewTask, TaskPatch};
+pub use workspace_runs::NewWorkspaceRun;
 
 /// Database file name inside the app data directory.
 pub const DB_FILE_NAME: &str = "lodestone.db";

@@ -1,13 +1,13 @@
 //! A run of Claude Code that is recorded in the database, with its usage and how it goes.
 
-use lodestone_budget::{family, standing, Blocked, Period, Standing};
+use lodestone_budget::{family, standing, workspace_standing, Blocked, Period, Standing};
 use lodestone_context::secrets::mask;
-use lodestone_domain::{Run, RunExitStatus, Usage};
+use lodestone_domain::{RunExitStatus, RunKind, Usage};
 use lodestone_runner::stream::StreamEvent;
 use lodestone_runner::{
     Activity, AgentRunner, CancelReason, Canceller, RunOutcome, RunSpec, RunnerEvent, Steering,
 };
-use lodestone_store::{event_kinds, NewEvent, NewRun, Store, StoreError};
+use lodestone_store::{event_kinds, NewEvent, NewRun, NewWorkspaceRun, Store, StoreError};
 use serde_json::json;
 use tokio::sync::watch;
 
@@ -40,42 +40,129 @@ pub enum PlanningEvent {
     Step(StreamEvent),
 }
 
-/// Where the project of a run, and its task, stand against their limits now.
-async fn standing_of(store: &Store, run: &NewRun) -> Result<Standing, StoreError> {
-    standing(
-        store,
-        &run.project_id,
-        run.task_id.as_deref(),
-        Period::now(),
-    )
-    .await
+/// A new run, and with it whose limits count for it and where it is kept.
+#[derive(Debug, Clone)]
+pub enum NewRecord {
+    /// For a project, or for one of its tasks.
+    Project(NewRun),
+    /// For a workspace as a whole.
+    Workspace(NewWorkspaceRun),
+}
+
+impl From<NewRun> for NewRecord {
+    fn from(run: NewRun) -> Self {
+        Self::Project(run)
+    }
+}
+
+impl NewRecord {
+    fn kind(&self) -> RunKind {
+        match self {
+            Self::Project(run) => run.kind,
+            Self::Workspace(run) => run.kind,
+        }
+    }
+
+    fn model(&mut self) -> &mut String {
+        match self {
+            Self::Project(run) => &mut run.model,
+            Self::Workspace(run) => &mut run.model,
+        }
+    }
+
+    /// The project and the task it is about.
+    fn about(&self) -> (Option<&str>, Option<&str>) {
+        match self {
+            Self::Project(run) => (Some(&run.project_id), run.task_id.as_deref()),
+            Self::Workspace(_) => (None, None),
+        }
+    }
+
+    /// Where its project and its task, or its workspace, stand against their limits now.
+    async fn standing(&self, store: &Store) -> Result<Standing, StoreError> {
+        let now = Period::now();
+        match self {
+            Self::Project(run) => {
+                standing(store, &run.project_id, run.task_id.as_deref(), now).await
+            }
+            Self::Workspace(run) => workspace_standing(store, &run.workspace_id, now).await,
+        }
+    }
+
+    async fn create(self, store: &Store) -> Result<Recorded, StoreError> {
+        let (id, of_workspace) = match &self {
+            Self::Project(run) => (store.create_run(run).await?.id, false),
+            Self::Workspace(run) => (store.create_workspace_run(run).await?, true),
+        };
+        Ok(Recorded { id, of_workspace })
+    }
+}
+
+/// A run that is kept in the database.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Recorded {
+    /// Its id.
+    pub id: String,
+    /// Whether it belongs to a workspace and not to a project.
+    of_workspace: bool,
+}
+
+impl Recorded {
+    /// Marks it finished. A run ends once.
+    pub async fn finish(
+        &self,
+        store: &Store,
+        status: RunExitStatus,
+        error: Option<&str>,
+    ) -> Result<(), StoreError> {
+        if self.of_workspace {
+            return store.finish_workspace_run(&self.id, status, error).await;
+        }
+        store.finish_run(&self.id, status, error).await.map(drop)
+    }
+
+    async fn set_usage(&self, store: &Store, usage: &Usage) -> Result<(), StoreError> {
+        match self.of_workspace {
+            true => store.set_workspace_run_usage(&self.id, usage).await,
+            false => store.set_run_usage(&self.id, usage).await,
+        }
+    }
+
+    async fn set_model(&self, store: &Store, model: &str) -> Result<(), StoreError> {
+        match self.of_workspace {
+            true => store.set_workspace_run_model(&self.id, model).await,
+            false => store.set_run_model(&self.id, model).await,
+        }
+    }
 }
 
 /// Asks the budget whether a run may start. Near a limit it gets a cheaper model, and the activity
 /// says so.
 async fn ask_budget(
     store: &Store,
-    run: &mut NewRun,
+    run: &mut NewRecord,
     spec: &mut RunSpec,
 ) -> Result<(), PlanningError> {
-    let standing = standing_of(store, run).await?;
-    let Some(model) = standing.for_run(run.kind, &run.model)? else {
+    let standing = run.standing(store).await?;
+    let kind = run.kind();
+    let Some(model) = standing.for_run(kind, run.model())? else {
         return Ok(());
     };
     let near = standing.strictest();
+    let from = std::mem::replace(run.model(), model.to_owned());
+    let (project_id, task_id) = run.about();
     let event = NewEvent::new(
         event_kinds::BUDGET_THRESHOLD,
-        Some(&run.project_id),
-        run.task_id.as_deref(),
+        project_id,
+        task_id,
         json!({
             "scope": near.map(|l| l.scope),
             "percent": near.map(|l| l.percent),
-            "from": run.model,
+            "from": from,
             "to": model,
         }),
     );
     store.append_event(&event).await?;
-    run.model = model.to_owned();
     spec.model = Some(model.to_owned());
     Ok(())
 }
@@ -86,16 +173,17 @@ async fn ask_budget(
 pub async fn run_recorded<R: AgentRunner>(
     runner: &R,
     store: &Store,
-    mut new_run: NewRun,
+    new_run: impl Into<NewRecord>,
     mut spec: RunSpec,
     on_event: &mut (impl FnMut(PlanningEvent) + Send),
-) -> Result<(Run, RunOutcome), PlanningError> {
+) -> Result<(Recorded, RunOutcome), PlanningError> {
+    let mut new_run = new_run.into();
     ask_budget(store, &mut new_run, &mut spec).await?;
-    let run = store.create_run(&new_run).await?;
-    let finish = |status, message: String| {
-        let id = run.id.clone();
-        async move { store.finish_run(&id, status, Some(&message)).await }
-    };
+    let asked = new_run.model().clone();
+    let run = new_run.clone().create(store).await?;
+    let run = &run;
+    let finish =
+        |status, message: String| async move { run.finish(store, status, Some(&message)).await };
     let handle = match runner.start(spec) {
         Ok(handle) => handle,
         Err(e) => {
@@ -115,10 +203,10 @@ pub async fn run_recorded<R: AgentRunner>(
         let mut blocked: Option<Blocked> = None;
         while newest.changed().await.is_ok() {
             let usage = *newest.borrow_and_update();
-            if let Err(e) = store.set_run_usage(&run.id, &usage).await {
+            if let Err(e) = run.set_usage(store, &usage).await {
                 tracing::warn!(error = %e, "the usage of a run was not kept yet");
             }
-            match standing_of(store, &new_run).await.map(|s| s.may_go_on()) {
+            match new_run.standing(store).await.map(|s| s.may_go_on()) {
                 Ok(Ok(())) => {}
                 Ok(Err(why)) => {
                     canceller.cancel(CancelReason::BudgetStop);
@@ -177,16 +265,17 @@ pub async fn run_recorded<R: AgentRunner>(
     };
     let (outcome, blocked) = tokio::join!(work, keep);
 
-    if let Some(session_id) = &outcome.session_id {
+    // Only the session of a task can go on.
+    if let Some(session_id) = outcome.session_id.as_ref().filter(|_| !run.of_workspace) {
         store.set_run_session(&run.id, session_id).await?;
     }
     let answered = outcome.model.as_deref();
-    if let Some(model) = answered.filter(|m| family(m) != family(&new_run.model)) {
-        store.set_run_model(&run.id, model).await?;
+    if let Some(model) = answered.filter(|m| family(m) != family(&asked)) {
+        run.set_model(store, model).await?;
     }
-    store.set_run_usage(&run.id, &outcome.usage).await?;
+    run.set_usage(store, &outcome.usage).await?;
     if outcome.exit_status == RunExitStatus::Success {
-        return Ok((run, outcome));
+        return Ok((run.clone(), outcome));
     }
     let status = outcome.exit_status;
     if let Some(why) = blocked.filter(|_| status == RunExitStatus::BudgetStopped) {

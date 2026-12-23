@@ -1,6 +1,6 @@
 //! A source beside the library: what is new, what changed, and whose change it was.
 
-use lodestone_domain::library::slug;
+use lodestone_domain::library::{same_file, slug};
 use lodestone_domain::{ItemBody, LibraryItem, LibraryKind};
 use lodestone_store::{ItemOrigin, Store, TakenItem, MAX_NAME_CHARS};
 use serde::Serialize;
@@ -218,13 +218,9 @@ fn is_from(origin: &ItemOrigin, found: &Found) -> bool {
     origin.body.kind() == found.body.kind() && slug(&origin.name) == slug(&found.name)
 }
 
-/// Whether an item would be the same file as this one of a source. A skill hides a command.
+/// Whether an item would be the same file as this one of a source.
 fn is_same_file(kind: LibraryKind, name: &str, found: &Found) -> bool {
-    let one = |kind| match kind {
-        LibraryKind::Command => LibraryKind::Skill,
-        other => other,
-    };
-    one(kind) == one(found.body.kind()) && slug(name) == slug(&found.name)
+    same_file((kind, name), (found.body.kind(), &found.name))
 }
 
 /// The same with the values that only the library knows. Claude Code's own files do not have them, so a

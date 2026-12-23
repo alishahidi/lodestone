@@ -9,6 +9,9 @@ use crate::events::{event_kinds, insert_event, NewEvent};
 use crate::rows::{from_json, parse, to_json};
 use crate::{new_id, now_ms, Store, StoreError, StoreResult};
 
+/// Why a run that was found at the start has no end.
+const STOPPED: &str = "Lodestone stopped while this run was active.";
+
 /// Input for a new run.
 #[derive(Debug, Clone)]
 pub struct NewRun {
@@ -316,8 +319,17 @@ impl Store {
     }
 
     /// Crash recovery: marks every run still `running` as `interrupted` and
-    /// returns them so the caller can reset their tasks.
+    /// returns them so the caller can reset their tasks. Those of a workspace have none.
     pub async fn mark_interrupted_runs(&self) -> StoreResult<Vec<Run>> {
+        let now = now_ms();
+        sqlx::query!(
+            "UPDATE workspace_runs SET exit_status = 'interrupted', error = ?, ended_at = ?
+             WHERE exit_status = 'running'",
+            STOPPED,
+            now
+        )
+        .execute(&self.pool)
+        .await?;
         let rows = sqlx::query_as!(
             RunRow,
             "SELECT id, project_id, task_id, kind, model, session_id, started_at, ended_at, exit_status,
@@ -331,12 +343,8 @@ impl Store {
         for row in rows {
             let id = row.id.clone();
             out.push(
-                self.finish_run(
-                    &id,
-                    RunExitStatus::Interrupted,
-                    Some("Lodestone stopped while this run was active."),
-                )
-                .await?,
+                self.finish_run(&id, RunExitStatus::Interrupted, Some(STOPPED))
+                    .await?,
             );
         }
         Ok(out)

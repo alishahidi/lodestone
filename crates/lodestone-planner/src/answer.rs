@@ -4,6 +4,7 @@
 //! Claude Code may enforce, are in [`lodestone_domain::plan::check`] and in the descriptions the
 //! model reads.
 
+use lodestone_domain::inbox::answer::ProposalsAnswer;
 use lodestone_domain::plan::check::{check_documents, check_questions, check_roadmap, check_size};
 use lodestone_domain::plan::{DocumentsAnswer, QuestionsAnswer, Roadmap, SizeAnswer};
 use lodestone_domain::purposes::PurposesAnswer;
@@ -57,6 +58,17 @@ pub fn purposes_schema() -> String {
 /// JSON Schema of [`WatchAnswer`].
 pub fn watch_schema() -> String {
     schema_of::<WatchAnswer>()
+}
+
+/// JSON Schema of [`ProposalsAnswer`].
+pub fn proposals_schema() -> String {
+    schema_of::<ProposalsAnswer>()
+}
+
+/// Reads the proposals for what was dropped. Whether each of them can be used is for the caller, who knows
+/// the material and the library.
+pub fn read_proposals(json: &str) -> Result<ProposalsAnswer, Rejected> {
+    read(json, |_| Vec::<String>::new())
 }
 
 /// Reads whether a session still works on its task.

@@ -11,11 +11,14 @@ lodestone-context.workspace = true
 lodestone-domain.workspace = true
 lodestone-files.workspace = true
 lodestone-library.workspace = true
+lodestone-planner.workspace = true
+lodestone-runner.workspace = true
 lodestone-store.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+serde_json.workspace = true
 tempfile = "3"
 
 [lints]

@@ -167,6 +167,38 @@ pub async fn standing(
     })
 }
 
+/// Reads where a workspace stands now as a whole, for a run that belongs to none of its projects.
+pub async fn workspace_standing(
+    store: &Store,
+    workspace_id: &str,
+    period: Period,
+) -> StoreResult<Standing> {
+    let rules = store.budget_rules().await?;
+    let budgets = store.list_budgets().await?;
+    let used = store
+        .used_in_workspace(workspace_id, period.day, period.month)
+        .await?;
+    let one = |budget: &Budget| {
+        let used = match budget.scope {
+            BudgetScope::Daily => used.today,
+            BudgetScope::Workspace if budget.scope_id.as_deref() == Some(workspace_id) => {
+                used.workspace
+            }
+            _ => return None,
+        };
+        Some(LimitUse::new(
+            budget.scope,
+            used,
+            budget.limit_tokens,
+            &rules,
+        ))
+    };
+    Ok(Standing {
+        limits: budgets.iter().filter_map(one).collect(),
+        rules,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use lodestone_domain::ProjectSettings;
@@ -288,6 +320,8 @@ mod tests {
         let second = standing(&store, &projects[1].id, Some("t"), Period::now()).await;
         let expected = [(Daily, 45), (Project, 0), (Task, 0), (Workspace, 0)];
         assert_eq!(found(second.unwrap()), expected);
+        let whole = workspace_standing(&store, &projects[0].workspace_id, Period::now()).await;
+        assert_eq!(found(whole.unwrap()), [(Daily, 45), (Workspace, 90)]);
         // Tomorrow, and next month.
         let later = Period {
             day: i64::MAX,

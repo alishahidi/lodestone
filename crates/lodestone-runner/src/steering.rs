@@ -5,6 +5,7 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, RandomState};
 
+use base64::prelude::{Engine, BASE64_STANDARD};
 use serde_json::{json, Value};
 use tokio::sync::mpsc;
 
@@ -84,7 +85,11 @@ impl Talk {
         spec: &RunSpec,
     ) -> (Option<Steering>, Option<(Self, Orders)>) {
         if !spec.steerable {
-            let _ = input.send(spec.prompt.clone());
+            let prompt = match spec.attachments.is_empty() {
+                true => spec.prompt.clone(),
+                false => prompt_line(spec),
+            };
+            let _ = input.send(prompt);
             return (None, None);
         }
         let (steering, orders) = Steering::new();
@@ -196,6 +201,23 @@ impl Talk {
     }
 }
 
+/// The prompt with its pictures and PDFs, each below its name.
+fn prompt_line(spec: &RunSpec) -> String {
+    let mut parts = vec![json!({"type": "text", "text": spec.prompt})];
+    for attachment in &spec.attachments {
+        let kind = match attachment.media_type.starts_with("image/") {
+            true => "image",
+            false => "document",
+        };
+        let data = BASE64_STANDARD.encode(&attachment.bytes);
+        let source = json!({"type": "base64", "media_type": attachment.media_type, "data": data});
+        parts.push(json!({"type": "text", "text": format!("{}:", attachment.name)}));
+        parts.push(json!({"type": kind, "source": source}));
+    }
+    let message = json!({"role": "user", "content": parts});
+    format!("{}\n", json!({"type": "user", "message": message}))
+}
+
 fn user_line(uuid: &str, text: &str) -> String {
     let message = json!({"role": "user", "content": text});
     format!(
@@ -229,6 +251,29 @@ fn new_uuid() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pictures_and_pdfs_stand_below_their_names() {
+        let mut spec = RunSpec::new("/p", "Read this.");
+        for (name, media_type) in [("a.png", "image/png"), ("b.pdf", "application/pdf")] {
+            spec.attachments.push(crate::Attachment {
+                name: name.into(),
+                media_type: media_type.into(),
+                bytes: b"abc".to_vec(),
+            });
+        }
+        let (input, mut said) = mpsc::unbounded_channel();
+        assert!(matches!(Talk::start(input, &spec), (None, None)));
+        let line: Value = serde_json::from_str(&said.try_recv().unwrap()).unwrap();
+        let parts = &line["message"]["content"];
+        let kinds: Vec<_> = (0..5).map(|n| parts[n]["type"].as_str().unwrap()).collect();
+        assert_eq!(kinds, ["text", "text", "image", "text", "document"]);
+        assert_eq!(parts[0]["text"], "Read this.");
+        assert_eq!(parts[3]["text"], "b.pdf:");
+        assert_eq!(parts[2]["source"]["data"], "YWJj");
+        // The way in is closed after it.
+        assert!(said.try_recv().is_err());
+    }
 
     #[test]
     fn names_differ_and_have_the_right_form() {

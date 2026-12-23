@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT\n                COALESCE(SUM(CASE WHEN at >= ?1 THEN tokens END), 0) AS \"today!: i64\",\n                COALESCE(SUM(CASE WHEN at >= ?2 AND workspace_id = ?3 THEN tokens END), 0)\n                    AS \"workspace!: i64\"\n               FROM spent WHERE at >= MIN(?1, ?2)",
+  "describe": {
+    "columns": [
+      {
+        "name": "today!: i64",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "workspace!: i64",
+        "ordinal": 1,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "10fb80eb50434f95e98f96612374045ea7fe0f6593f2376c9eb6567d90518fb0"
+}

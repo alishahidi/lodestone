@@ -114,6 +114,7 @@ impl Default for ProjectSettings {
             (RunKind::Summarize, "haiku".to_owned()),
             (RunKind::Watch, "haiku".to_owned()),
             (RunKind::Research, "sonnet".to_owned()),
+            (RunKind::Propose, "sonnet".to_owned()),
         ]);
         let max_turns = BTreeMap::from([
             (TaskSize::Xs, 15),

@@ -2043,7 +2043,10 @@ dependencies = [
  "lodestone-domain",
  "lodestone-files",
  "lodestone-library",
+ "lodestone-planner",
+ "lodestone-runner",
  "lodestone-store",
+ "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -2141,6 +2144,7 @@ dependencies = [
 name = "lodestone-runner"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "lodestone-domain",
  "serde",
  "serde_json",
