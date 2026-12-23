@@ -7,11 +7,12 @@ use std::time::Duration;
 use lodestone_domain::verify::{Check, CheckKind, CheckStatus, Report, ReviewAnswer};
 use lodestone_domain::{Project, Task};
 use lodestone_git::{Change, Worktree};
-use lodestone_planner::run::{Evidence, Planner, PlanningError, PlanningEvent};
+use lodestone_planner::run::{Evidence, Look, Planner, PlanningError, PlanningEvent};
 use lodestone_runner::AgentRunner;
 
 use crate::commands::{run_commands, Env};
 use crate::detect::{commands, CheckCommand};
+use crate::run::listed;
 use crate::scope::check_scope;
 use crate::stop::Stop;
 
@@ -120,6 +121,8 @@ pub struct Work<'a> {
     pub links: &'a str,
     /// What linked projects told the task.
     pub messages: &'a str,
+    /// The project's rules.
+    pub rules: &'a str,
 }
 
 /// Why there is no complete report.
@@ -145,7 +148,7 @@ pub async fn verify<R: AgentRunner>(
     before: &Before,
     limit: Duration,
     stop: &Stop,
-    on_event: impl FnMut(PlanningEvent) + Send,
+    mut on_event: impl FnMut(PlanningEvent) + Send,
 ) -> Result<Report, Unverified> {
     let scope = check_scope(&work.task.scope_paths, work.changes)
         .unwrap_or_else(|e| Check::new(CheckKind::Scope, CheckStatus::Unavailable, e.to_string()));
@@ -174,7 +177,7 @@ pub async fn verify<R: AgentRunner>(
                 checks: &known.join("\n"),
                 change: &shortened(work.patch),
             },
-            on_event,
+            &mut on_event,
         )
         .await;
     let answer = match answer {
@@ -190,11 +193,57 @@ pub async fn verify<R: AgentRunner>(
             return Err(Unverified { report, why });
         }
     };
-    checks.push(judged(&answer));
-    Ok(Report {
+    let review = judged(&answer);
+    let is_right = review.status == CheckStatus::Passed;
+    checks.push(review);
+    let mut report = Report {
         checks,
         criteria: answer.criteria,
-    })
+    };
+    if work.task.is_ui() {
+        let design = match is_right {
+            true => design(planner, work, stop, on_event).await,
+            false => Ok(skipped_design("waits for the acceptance review")),
+        };
+        match design {
+            Ok(check) => report.checks.push(check),
+            Err(why) => {
+                report.checks.push(skipped_design("was not made"));
+                let report = Some(report);
+                return Err(Unverified { report, why });
+            }
+        }
+    }
+    Ok(report)
+}
+
+fn skipped_design(why: &str) -> Check {
+    Check::new(CheckKind::Design, CheckStatus::Skipped, why)
+}
+
+/// The second review of work that people see. It uses a strong model, so it comes last.
+async fn design<R: AgentRunner>(
+    planner: &Planner<R>,
+    work: Work<'_>,
+    stop: &Stop,
+    on_event: impl FnMut(PlanningEvent) + Send,
+) -> Result<Check, PlanningError> {
+    if !work.project.settings.design_review {
+        return Ok(skipped_design("is turned off for this project"));
+    }
+    stop.check()?;
+    let look = Look {
+        rules: work.rules,
+        scope: &listed(&work.task.scope_paths),
+        change: &shortened(work.patch),
+        about: "There are none. Judge from the code, and do not claim to have seen the screen.",
+        pictures: &[],
+    };
+    let answer = planner.review_design(work.project, work.task, &work.tree.path, look, on_event);
+    Ok(lodestone_domain::design::judged(
+        &answer.await?,
+        "From the code, without pictures.",
+    ))
 }
 
 /// Runs the commands from before the task, and those the task added.

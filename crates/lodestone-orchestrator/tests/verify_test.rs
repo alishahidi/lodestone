@@ -39,6 +39,7 @@ async fn verified(
         patch: &patch,
         links: "",
         messages: "",
+        rules: "",
     };
     verify(
         &setup.planner(runner),

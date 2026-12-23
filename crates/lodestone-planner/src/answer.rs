@@ -5,6 +5,7 @@
 //! model reads.
 
 use lodestone_domain::changes::answer::ChangeSetAnswer;
+use lodestone_domain::design::{check_design, DesignAnswer};
 use lodestone_domain::inbox::answer::{AlignmentAnswer, ProposalsAnswer};
 use lodestone_domain::plan::check::{check_documents, check_questions, check_roadmap, check_size};
 use lodestone_domain::plan::{DocumentsAnswer, QuestionsAnswer, Roadmap, SizeAnswer};
@@ -101,6 +102,16 @@ pub fn research_schema() -> String {
 /// Reads and checks what a research run found out.
 pub fn read_research(json: &str) -> Result<ResearchAnswer, Rejected> {
     read(json, check_research)
+}
+
+/// JSON Schema of [`DesignAnswer`].
+pub fn design_schema() -> String {
+    schema_of::<DesignAnswer>()
+}
+
+/// Reads and checks what a design review found.
+pub fn read_design(json: &str) -> Result<DesignAnswer, Rejected> {
+    read(json, check_design)
 }
 
 /// Reads whether a session still works on its task.

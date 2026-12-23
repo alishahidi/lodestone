@@ -628,6 +628,11 @@ for (const { suffix, theme, width, height } of looks) {
     await page.getByRole("tab", { name: "Result" }).click();
     await shot(page, "Drawer-result");
     await page.keyboard.press("Escape");
+    await page.evaluate(() => (window.location.hash = "/p/pr0004/board?task=task-30"));
+    await page.getByRole("tab", { name: "Verifier" }).click();
+    await expect(page.getByText("Design review")).toBeVisible();
+    await shot(page, "DrawerVerifier-design");
+    await page.keyboard.press("Escape");
     await page.evaluate(() => (window.location.hash = "/p/pr0004/settings"));
     await expect(page.getByRole("button", { name: "Look on the web" })).toBeVisible();
     await shot(page, "ProjectSettings");

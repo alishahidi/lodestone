@@ -473,6 +473,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             templates.load(Template::Retry)?,
         );
         templates.load(Template::Review)?;
+        templates.load(Template::DesignReview)?;
         templates.load(Template::Purposes)?;
         templates.load(Template::Watch)?;
 
@@ -975,6 +976,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             // Without them, the review takes it for a mistake that the work follows them.
             let links = links(self.store(), job.project, &job.task).await?;
             let messages = told(self.store(), &job.task).await?;
+            let (rules, _) = documents(self.store(), job.project).await?;
             let work = Work {
                 project: job.project,
                 task: &job.task,
@@ -983,6 +985,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
                 patch: &patch,
                 links: &links.text,
                 messages: &messages.text,
+                rules: &rules.text,
             };
             let mut pass_on = |event| {
                 job.stop.follow(&event);
@@ -1182,7 +1185,7 @@ pub(crate) fn message(task: &Task, summary: &str) -> String {
     parts.join("\n\n")
 }
 
-fn listed(lines: &[String]) -> String {
+pub(crate) fn listed(lines: &[String]) -> String {
     if lines.is_empty() {
         return "- none".to_owned();
     }

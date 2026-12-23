@@ -19,6 +19,8 @@ pub enum CheckKind {
     Lint,
     /// The acceptance criteria are met.
     Review,
+    /// The design of what people see on a screen is good.
+    Design,
     /// The projects of a change set fit together.
     Contract,
 }
@@ -33,6 +35,7 @@ impl CheckKind {
             Self::Test => "Tests",
             Self::Lint => "Lint",
             Self::Review => "Acceptance review",
+            Self::Design => "Design review",
             Self::Contract => "Contract tests",
         }
     }

@@ -6,6 +6,7 @@ use lodestone_budget::Blocked;
 use lodestone_context::packet::{inside, packet, Piece};
 use lodestone_context::secrets::mask;
 use lodestone_domain::changes::answer::ChangeSetAnswer;
+use lodestone_domain::design::DesignAnswer;
 use lodestone_domain::inbox::answer::{AlignmentAnswer, ProposalsAnswer};
 use lodestone_domain::plan::{DocumentsAnswer, QuestionsAnswer, Roadmap, SizeAnswer};
 use lodestone_domain::purposes::PurposesAnswer;
@@ -19,10 +20,11 @@ use lodestone_runner::{AgentRunner, Attachment, RunOutcome, RunSpec, RunnerError
 use lodestone_store::{new_id, NewRun, NewWorkspaceRun, Store, StoreError};
 
 use crate::answer::{
-    alignment_schema, change_set_schema, documents_schema, proposals_schema, purposes_schema,
-    questions_schema, read_alignment, read_change_set, read_documents, read_proposals,
-    read_purposes, read_questions, read_research, read_review, read_roadmap, read_size, read_watch,
-    research_schema, review_schema, roadmap_schema, size_schema, watch_schema, Rejected,
+    alignment_schema, change_set_schema, design_schema, documents_schema, proposals_schema,
+    purposes_schema, questions_schema, read_alignment, read_change_set, read_design,
+    read_documents, read_proposals, read_purposes, read_questions, read_research, read_review,
+    read_roadmap, read_size, read_watch, research_schema, review_schema, roadmap_schema,
+    size_schema, watch_schema, Rejected,
 };
 use crate::documents::DocumentError;
 pub use crate::recorded::PlanningEvent;
@@ -136,6 +138,21 @@ pub struct Evidence<'a> {
     pub checks: &'a str,
     /// The patch.
     pub change: &'a str,
+}
+
+/// What a design review looks at besides the files.
+#[derive(Debug, Clone, Copy)]
+pub struct Look<'a> {
+    /// The project's rules.
+    pub rules: &'a str,
+    /// The paths that the task may change, as a list.
+    pub scope: &'a str,
+    /// The change as a patch.
+    pub change: &'a str,
+    /// What the pictures show, or why there are none.
+    pub about: &'a str,
+    /// Pictures of the running screens.
+    pub pictures: &'a [Attachment],
 }
 
 /// What a research run is told besides its task, each part as text.
@@ -324,6 +341,44 @@ impl<R: AgentRunner> Planner<R> {
         let read = |json: &str| read_review(json, task.acceptance_criteria.len());
         self.ask(Asker::Project(project), &job, &values, read, on_event)
             .await
+    }
+
+    /// Judges the design of a change that people see on a screen. `on_event` as in [`Planner::size`].
+    pub async fn review_design(
+        &self,
+        project: &Project,
+        task: &Task,
+        folder: &Path,
+        look: Look<'_>,
+        on_event: impl FnMut(PlanningEvent) + Send,
+    ) -> Result<DesignAnswer, PlanningError> {
+        let job = Job {
+            task_id: Some(task.id.clone()),
+            attachments: look.pictures.to_vec(),
+            ..Job::new(
+                folder,
+                RunKind::Review,
+                40,
+                Template::DesignReview,
+                design_schema(),
+            )
+        };
+        let text = self.task_as_it_is_now(task).await?;
+        let values = [
+            ("task", text.as_str()),
+            ("rules", look.rules),
+            ("scope", look.scope),
+            ("pictures", look.about),
+            ("change", look.change),
+        ];
+        self.ask(
+            Asker::Project(project),
+            &job,
+            &values,
+            read_design,
+            on_event,
+        )
+        .await
     }
 
     /// Finds out what a research task asks for, in `folder`. `files` are those that it reads first, as text. `on_event` as in

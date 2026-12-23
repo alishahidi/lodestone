@@ -8,6 +8,7 @@ pub mod entities;
 #[macro_use]
 pub mod enums;
 pub mod changes;
+pub mod design;
 pub mod fingerprint;
 pub mod inbox;
 pub mod keys;

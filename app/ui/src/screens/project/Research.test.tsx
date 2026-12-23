@@ -105,6 +105,14 @@ describe("Research", () => {
     expect(mocks.taskDiff).not.toHaveBeenCalled();
   });
 
+  it("reviews the design until the user turns that off", async () => {
+    const project = { ...aProject("p1", "w1", "billing-api"), settings: {} };
+    mocks.projectUpdateSettings.mockResolvedValue(project);
+    renderWithProviders(<Settings project={project} />);
+    await userEvent.click(screen.getByRole("button", { name: "Design review" }));
+    expect(mocks.projectUpdateSettings).toHaveBeenCalledWith("p1", { design_review: false });
+  });
+
   it("looks on the web until the user turns that off", async () => {
     const project = { ...aProject("p1", "w1", "billing-api"), settings: { max_attempts: 3 } };
     mocks.projectUpdateSettings.mockRejectedValue({ code: "db", message: "The disk is full." });

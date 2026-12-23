@@ -37,11 +37,13 @@ pub enum Template {
     Research,
     /// Whether the result of that meets its criteria.
     ResearchReview,
+    /// Whether the design of a change is good.
+    DesignReview,
 }
 
 impl Template {
     /// Every template.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::Size,
         Self::Questions,
         Self::Documents,
@@ -57,6 +59,7 @@ impl Template {
         Self::Changes,
         Self::Research,
         Self::ResearchReview,
+        Self::DesignReview,
     ];
 
     /// Its file name, also for the user's own version.
@@ -77,6 +80,7 @@ impl Template {
             Self::Changes => "changes.md",
             Self::Research => "research.md",
             Self::ResearchReview => "research_review.md",
+            Self::DesignReview => "design_review.md",
         }
     }
 
@@ -121,6 +125,7 @@ impl Template {
                 "problems",
             ],
             Self::ResearchReview => &["task", "criteria", "looked_at", "result"],
+            Self::DesignReview => &["task", "rules", "scope", "pictures", "change"],
         }
     }
 
@@ -141,6 +146,7 @@ impl Template {
             Self::Changes => include_str!("../../../prompts/changes.md"),
             Self::Research => include_str!("../../../prompts/research.md"),
             Self::ResearchReview => include_str!("../../../prompts/research_review.md"),
+            Self::DesignReview => include_str!("../../../prompts/design_review.md"),
         }
     }
 }

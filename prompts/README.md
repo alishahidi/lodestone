@@ -18,6 +18,7 @@ What Lodestone asks Claude Code. A word in double braces is filled in by Lodesto
 | `changes.md` | One change in several projects: which of them change, one task for each, and the contract | `request`, `projects`, `links` |
 | `research.md` | What a task tagged `research` has to find out | `rules`, `architecture`, `task`, `criteria`, `files`, `dependencies`, `research`, `links`, `map`, `problems` |
 | `research_review.md` | Whether the result of that meets its acceptance criteria | `task`, `criteria`, `looked_at`, `result` |
+| `design_review.md` | Whether the design of a change with the tag `ui` is good | `task`, `rules`, `scope`, `pictures`, `change` |
 | `correct.md` | A corrected answer, after a wrong one | `prompt`, `answer`, `problems` |
 
 ## Use your own

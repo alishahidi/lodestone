@@ -11,6 +11,7 @@ export const checkNames: Record<CheckKind, string> = {
   test: "Tests",
   lint: "Lint",
   review: "Acceptance review",
+  design: "Design review",
   contract: "Contract tests",
 };
 
@@ -44,6 +45,15 @@ export function CheckRow({ check, criteria }: { check: Check; criteria: Criterio
             </li>
           ))}
         </ol>
+      ) : kind === "design" && output ? (
+        // It is prose, numbered already, and no output of a program.
+        <ul className="text-fg2">
+          {output.split("\n").map((line) => (
+            <li key={line} className="[overflow-wrap:anywhere]">
+              {line}
+            </li>
+          ))}
+        </ul>
       ) : (
         output && (
           <pre className="code" tabIndex={0} role="region" aria-label={`Output of ${checkNames[kind]}`}>

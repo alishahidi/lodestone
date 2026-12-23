@@ -672,6 +672,8 @@ export type CheckKind =
 "lint" | 
 /**  The acceptance criteria are met. */
 "review" | 
+/**  The design of what people see on a screen is good. */
+"design" | 
 /**  The projects of a change set fit together. */
 "contract";
 

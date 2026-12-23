@@ -404,7 +404,7 @@ What speaks against it: the table grows by one row for each request, so it needs
 function earlierBoard(project: Project, more = 0): Board {
   const t = now();
   const rows: EarlierTask[] = [
-    [30, "Sort invoices by due date", ["api"], "src/**/invoice", "done", 60, { commit_sha: "7be20c4d11aa", attempts: 2 }],
+    [30, "Sort invoices by due date", ["ui"], "src/**/invoice", "done", 60, { commit_sha: "7be20c4d11aa", attempts: 2 }],
     [31, "Add ledger audit columns", ["db"], "src/**/ledger", "done", 24, { commit_sha: "e41f0a93bc52", attempts: 1, size: "m" }],
     [32, "Add idempotency keys to POST /invoices", ["api", "db"], "src/**/idempotency", "in_progress", 9, { attempts: 1, size: "m" }],
     [33, "Compare ways to keep idempotency keys", ["research", "db"], "", "done", 20, { attempts: 1, summary: "Keep the keys in PostgreSQL, next to the invoices." }],
@@ -1099,6 +1099,12 @@ function reportOf(task: Task, passed: boolean): Report {
     return { checks: [{ kind: "review", status: passed ? "passed" : "failed", detail: `${met} of ${criteria.length} criteria met.` }], criteria };
   }
   const output = "IdempotencyTest > replays the first response PASSED\nIdempotencyTest > expires after 24 hours FAILED";
+  const design: Report["checks"] = passed
+    ? [{
+        kind: "design", status: "passed", detail: "Nothing to correct, 1 could be better. From the code, without pictures.",
+        output: "1. Could be better: InvoiceTable.tsx, the head of the column \"Due\": Only the arrow says which way it is sorted. Instead: Also set aria-sort.",
+      }]
+    : [{ kind: "design", status: "skipped", detail: "waits for the acceptance review" }];
   return {
     checks: [
       { kind: "scope", status: "passed", detail: "2 files, all inside its paths" },
@@ -1107,6 +1113,7 @@ function reportOf(task: Task, passed: boolean): Report {
         ? { kind: "test", status: "passed", detail: "./gradlew test, 34 s" }
         : { kind: "test", status: "failed", detail: "./gradlew test ended with code 1 after 21.4 s.", output },
       { kind: "review", status: passed ? "passed" : "failed", detail: `${met} of ${criteria.length} criteria met` },
+      ...(task.tags.includes("ui") ? design : []),
     ],
     criteria,
   };

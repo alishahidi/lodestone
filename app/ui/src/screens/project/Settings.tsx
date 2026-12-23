@@ -4,10 +4,10 @@ import { Section } from "@/components/Section";
 import { errorMessage } from "@/lib/errors";
 import { useProjectSettings } from "@/queries/hooks";
 
-type SwitchName = "research_web";
+type SwitchName = "research_web" | "design_review";
 
 /** What counts for a project that never said. The same as in the backend. */
-const usual: Record<SwitchName, boolean> = { research_web: true };
+const usual: Record<SwitchName, boolean> = { research_web: true, design_review: true };
 
 /** A setting that is on or off, with what it does. */
 function Toggle({ project, name, label, text }: { project: Project; name: SwitchName; label: string; text: string }) {
@@ -43,6 +43,14 @@ export function Settings({ project }: { project: Project }) {
             name="research_web"
             label="Look on the web"
             text="A task with the tag research may search and open pages. Its searches leave this computer. When this is off, it reads only the files of the project."
+          />
+        </Section>
+        <Section title="Look and feel">
+          <Toggle
+            project={project}
+            name="design_review"
+            label="Design review"
+            text="A task with the tag ui gets a second review, of its design, on a strong model. What must be corrected goes back into the task. This costs more tokens."
           />
         </Section>
       </div>

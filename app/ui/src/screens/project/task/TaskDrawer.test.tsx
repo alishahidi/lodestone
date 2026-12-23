@@ -208,6 +208,17 @@ describe("Task drawer", () => {
     expect(await screen.findByText("This task has no change.")).toBeInTheDocument();
   });
 
+  it("lists what the design review found as sentences, not as the output of a program", async () => {
+    const output = "1. To correct: a.tsx: It has no name.\n2. Could be better: b.tsx: It is long.";
+    const design = { kind: "design" as const, status: "failed" as const, detail: "1 to correct, 1 could be better.", output };
+    mocks.taskDetail.mockResolvedValue(detail(task(), run("r1", { report: { checks: [design], criteria: [] } })));
+    show(task());
+    await tab("Verifier");
+    expect(await screen.findByText("Design review: failed")).toBeInTheDocument();
+    expect(screen.getByText("2. Could be better: b.tsx: It is long.").tagName).toBe("LI");
+    expect(screen.queryByRole("region", { name: /Output of/ })).toBeNull();
+  });
+
   it("shows each check with its word and output, and the log of an older run", async () => {
     const runs = [run("r1", { report }), run("r2", { kind: "verify", exit_status: "failed", error: "No connection" })];
     mocks.taskDetail.mockResolvedValue(detail(task(), ...runs));

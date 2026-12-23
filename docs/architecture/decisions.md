@@ -1064,3 +1064,13 @@ Two fresh reviewers tried to break the library and its screens. What they proved
   the rest. It is marked as information and never as an instruction, because parts come from the web.
 - **Research needs no scope and is in nobody's way.** In a workspace task the tag is refused: every part there has to change its project.
 - The session takes no messages while it runs. What the user says is read when the question ends, and it is asked again.
+
+## D89. The design review (phase 15-2)
+- **A task with the tag `ui` is reviewed twice.** The second review comes after everything else passed, because it runs on the strong model of the project's settings for reviews. It only reads.
+- **It sorts what it finds.** `must` is for what keeps somebody from using the screen, or breaks a written rule of the project. That fails the check, and the task gets it with its next attempt, like a
+  failed test. `could` is shown to the user and holds nothing up, because taste must not cost attempts.
+- **It judges only the change,** with the project's rules and the task's scope. What can be corrected only outside the scope is never a `must`: the scope check would refuse the correction.
+- **It says what it saw.** Without pictures the report says "From the code, without pictures.", so nobody takes it for more.
+- **When it cannot be made, the task waits for a person,** like after an acceptance review that could not be made. The other checks are kept.
+- It can be turned off for each project (`design_review`, on at first). The report says so then.
+- When another task reached the plan's branch in between, the work is verified again, and with it the design.
