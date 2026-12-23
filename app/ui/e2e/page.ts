@@ -13,6 +13,10 @@ export const invoke = (page: Page, cmd: string, args: object) =>
       (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args: object) => Promise<unknown> } }).__TAURI_INTERNALS__.invoke(c, a),
     [cmd, args] as const,
   );
+/** Makes the page so many times slower, as on a busy computer. */
+export async function slowDown(page: Page, rate: number) {
+  await (await page.context().newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate });
+}
 /** Lets commands of the mock backend come late, fail, or both, from now on. */
 export async function spoil(page: Page, how: Record<string, { wait?: number; fail?: string }>) {
   await page.locator("#main").waitFor();
@@ -66,7 +70,7 @@ export async function showTheme(page: Page, theme: "light" | "dark") {
     document.documentElement.classList.toggle("dark", t === "dark");
   }, theme);
 }
-/** Text with less contrast than AA asks for. Colours are drawn, so that every notation is understood. */
+/** Text with less contrast than AA asks for, and fields whose edge can hardly be seen. Colours are drawn, so that every notation is understood. */
 export const contrast = (page: Page) =>
   page.locator("body").evaluate((body) => {
     const c = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
@@ -96,5 +100,67 @@ export const contrast = (page: Page) =>
       const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
       if (ratio < 4.5) out.add(`${ratio.toFixed(2)} "${el.textContent?.slice(0, 40)}" ${el.className}`);
     }
+    for (const el of body.querySelectorAll<HTMLElement>("input:not([type=checkbox],[type=radio],[type=file]),select,textarea,.sw i")) {
+      const { borderTopWidth, borderTopColor } = getComputedStyle(el);
+      if (!el.checkVisibility() || el.closest("[aria-disabled=true],:disabled") || borderTopWidth === "0px") continue;
+      const [a, b] = [lum(rgba(borderTopColor)), lum(ground(el.parentElement))];
+      const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      if (ratio < 3) out.add(`${ratio.toFixed(2)} the edge of <${el.tagName.toLowerCase()}> ${el.className}`);
+    }
+    return [...out];
+  });
+/** What a screen reader or a keyboard would stumble over, by the rules of WCAG that a program can check. */
+export const barriers = (page: Page) =>
+  page.locator("body").evaluate((body) => {
+    const out = new Set<string>();
+    const all = [...body.querySelectorAll<HTMLElement>("*")].filter((el) => el.checkVisibility());
+    const say = (what: string, el: Element) => out.add(`${what}: <${el.tagName.toLowerCase()}> "${(el.textContent ?? "").trim().slice(0, 40)}" ${el.className.toString().slice(0, 60)}`);
+    const byIds = (ids: string | null) => (ids ?? "").split(/\s+/).filter(Boolean).map((id) => document.getElementById(id));
+    // Text as a screen reader hears it: what is hidden from it does not count.
+    const heard = (el: Node): string => {
+      if (el.nodeType === 3) return el.textContent ?? "";
+      if (!(el instanceof Element) || el.getAttribute("aria-hidden") === "true") return "";
+      return el.getAttribute("aria-label") ?? el.getAttribute("alt") ?? [...el.childNodes].map(heard).join("");
+    };
+    const nameOf = (el: HTMLElement) => {
+      const labels = "labels" in el ? [...((el as HTMLInputElement).labels ?? [])] : [];
+      return [byIds(el.getAttribute("aria-labelledby")).map((l) => (l ? heard(l) : "")).join(""), el.getAttribute("aria-label"), labels.map(heard).join(""), el.matches("input,select,textarea") ? "" : heard(el), el.title].some((n) => n?.trim());
+    };
+    const controls = "a[href],button,input,select,textarea,summary,[role=button],[role=tab],[role=option],[role=combobox],[role=switch],[role=menuitem]";
+    const seen = new Set<string>();
+    let level = 0;
+    for (const el of all) {
+      if (el.id && seen.has(el.id)) say("the same id twice", el);
+      seen.add(el.id);
+      for (const name of ["aria-labelledby", "aria-describedby", "aria-controls", "aria-activedescendant"]) {
+        // A closed part may be named before it is there.
+        if (name === "aria-controls" && el.getAttribute("aria-expanded") !== "true") continue;
+        if (byIds(el.getAttribute(name)).includes(null)) say(`${name} names nothing`, el);
+      }
+      if (el.matches(controls)) {
+        if (!nameOf(el)) say("a control without a name", el);
+        if (el.parentElement?.closest("a[href],button,[role=button],[role=option],[role=tab]")) say("a control inside a control", el);
+        const { width, height } = el.getBoundingClientRect();
+        // A link in a sentence is as high as its line, and a checkbox is pressed by its label too.
+        const isInText = getComputedStyle(el).display === "inline";
+        if (!isInText && !el.closest("label,.sr-only") && width > 1 && (width < 24 || height < 24)) say(`smaller than 24 px (${Math.round(width)} x ${Math.round(height)})`, el);
+      }
+      if (el.tabIndex > 0) say("a place of its own in the tab order", el);
+      // What an open dialog covers is hidden on purpose, and the focus cannot go there.
+      if (el.matches("[aria-hidden=true]:not([data-aria-hidden])") && el.querySelector("a[href],button,input,[tabindex='0']")) say("a control that is hidden from screen readers", el);
+      if (el.matches("ul,ol") && !el.role && [...el.children].some((c) => !c.matches("li,script,template"))) say("a list with something that is no entry", el);
+      if (el.matches("li") && !el.parentElement?.matches("ul,ol,[role=listbox]")) say("an entry without a list", el);
+      if (el.matches("img:not([alt])")) say("a picture without words", el);
+      if (el.matches("svg") && !el.closest("[aria-hidden=true]") && !el.getAttribute("aria-label") && el.role !== "presentation") say("a drawing that is not hidden", el);
+      if (el.matches("table") && !el.getAttribute("aria-label") && !el.querySelector("caption") && !el.closest(".md")) say("a table without a name", el);
+      const h = /^H([1-6])$/.exec(el.tagName)?.[1];
+      if (h && !el.closest("[role=dialog],.md")) {
+        if (Number(h) > level + 1) say(`a heading that skips from ${level} to ${h}`, el);
+        level = Number(h);
+        if (!heard(el).trim()) say("a heading without words", el);
+      }
+    }
+    const first = all.filter((el) => el.tagName === "H1");
+    if (first.length !== 1) out.add(`${first.length} main headings`);
     return [...out];
   });

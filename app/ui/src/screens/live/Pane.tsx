@@ -70,7 +70,7 @@ export function Pane({ item: { task, project, run: newest, over_estimate, unread
     <article ref={pane} className="pane flex min-h-0 min-w-0 flex-col overflow-x-hidden overflow-y-auto" tabIndex={-1} aria-label={`${task.key} live`}>
       <div className="flex min-w-0 flex-col gap-1 px-3 pt-3 pb-1">
         <div className="flex min-w-0 items-center gap-2">
-          <Link className="lk shrink-0 font-bold" to={taskPath(task)}>
+          <Link className="lk shrink-0 py-0.5 font-bold" to={taskPath(task)}>
             {task.key}
           </Link>
           <span className="truncate text-fg2">{project}</span>

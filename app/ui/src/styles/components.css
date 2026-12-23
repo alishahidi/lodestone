@@ -71,6 +71,11 @@
   }
 
   /* frame */
+  /* Around a field and a switch, which only their edge shows. It has the contrast of 3 that WCAG 1.4.11 asks for. */
+  .app,
+  .sheet {
+    --edge: color-mix(in srgb, var(--line2) 35%, var(--fg3));
+  }
   .app {
     display: grid;
     grid-template-columns: 216px minmax(0, 1fr);
@@ -217,6 +222,9 @@
     white-space: nowrap;
     overflow: hidden;
     color: var(--fg2);
+  }
+  .crumb a {
+    line-height: 24px;
   }
   .crumb b {
     color: var(--fg);
@@ -457,7 +465,7 @@
     width: 100%;
     height: 32px;
     padding: 0 8px;
-    border: 1px solid var(--line2);
+    border: 1px solid var(--edge);
     border-radius: 4px;
     background: var(--sunk);
     color: var(--fg);
@@ -480,7 +488,9 @@
     color: var(--fg3);
     opacity: 1;
   }
-  .inp.err {
+  .inp.err,
+  .ta[aria-invalid="true"],
+  .sel[aria-invalid="true"] {
     border-color: var(--failed);
   }
   .lab {
@@ -521,7 +531,7 @@
     width: 32px;
     height: 16px;
     border-radius: 8px;
-    border: 1px solid var(--line2);
+    border: 1px solid var(--edge);
     background: var(--sunk);
     position: relative;
     flex: none;
@@ -540,7 +550,6 @@
   }
   .sw[aria-pressed="true"] i {
     background: var(--fill);
-    border-color: var(--fill);
   }
   .sw[aria-pressed="true"] i::after {
     transform: translateX(16px);
@@ -1236,7 +1245,9 @@
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    * {
+    *,
+    *::before,
+    *::after {
       animation: none !important;
       transition: none !important;
     }

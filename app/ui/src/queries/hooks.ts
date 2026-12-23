@@ -1,6 +1,6 @@
 import { queryOptions, useIsMutating, useMutation, useMutationState, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { homeDir } from "@tauri-apps/api/path";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { commands, type Board, type BudgetRules, type BudgetScope, type CreateProjectInput, type LogPage, type DocumentKind, type GoBack, type JobSize, type PlanDraft, type Project, type ProjectSettings, type ProjectSummary, type Task, type Theme, type WorkItem, type WorkNow } from "@/bindings";
 import { errorMessage, isAppError } from "@/lib/errors";
@@ -942,6 +942,9 @@ export function useWorkError(projectId: string): unknown {
 /** Some settings of a project, or what makes them from the newest ones. */
 export type SettingsChange = Partial<ProjectSettings> | ((now: ProjectSettings) => Partial<ProjectSettings>);
 
+/** A message that went away sooner than this was hardly read. */
+const READING_TIME = 3000;
+
 /**
  * Changes some of a project's settings. The backend keeps all of them at once, so changes are made one after the other, each
  * on top of what the backend has. What the screen knows can be older: a read that began before a save can end after it.
@@ -949,8 +952,20 @@ export type SettingsChange = Partial<ProjectSettings> | ((now: ProjectSettings) 
 export function useProjectSettings({ id }: Project) {
   const qc = useQueryClient();
   const isHere = useIsHere();
-  return useMutation({
+  // The row can say it at the moment when another screen takes its place, and then nobody has read it.
+  const unread = useRef<{ at: number; text: string } | null>(null);
+  useEffect(
+    () => () => {
+      if (unread.current && Date.now() - unread.current.at < READING_TIME) toast.error(unread.current.text);
+      unread.current = null;
+    },
+    [],
+  );
+  const saving = useMutation({
     scope: { id: `settings/${id}` },
+    onMutate: () => {
+      unread.current = null;
+    },
     // A function gets the newest settings, for a change inside a list or a table.
     mutationFn: async (change: SettingsChange) => {
       const newest = (await commands.projectGet(id)).settings;
@@ -964,9 +979,16 @@ export function useProjectSettings({ id }: Project) {
     },
     // A number is saved when its field is left, also for another screen, and then no row is there to say it.
     onError: (e) => {
-      if (!isHere.current) toast.error(`A setting was not changed. ${errorMessage(e)}`);
+      const text = `A setting was not changed. ${errorMessage(e)}`;
+      if (isHere.current) unread.current = { at: Date.now(), text };
+      else toast.error(text);
     },
   });
+  const reset = () => {
+    unread.current = null;
+    saving.reset();
+  };
+  return { ...saving, reset };
 }
 
 /**

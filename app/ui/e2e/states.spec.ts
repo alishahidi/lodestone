@@ -1,37 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { contrast, cut, showTheme } from "./page";
+import { screens } from "./screens";
 
-/** Every screen, by its address. A new one belongs here. */
-const screens: Record<string, string> = {
-  home: "/w/ws0001",
-  projects: "/w/ws0001/projects",
-  live: "/w/ws0001/live",
-  board: "/w/ws0001/board",
-  inbox: "/w/ws0001/inbox",
-  library: "/w/ws0001/library",
-  "library drift": "/w/ws0001/library/drift",
-  "library apply": "/w/ws0001/library/apply",
-  "library precedence": "/w/ws0001/library/precedence",
-  "library packs": "/w/ws0001/library/packs",
-  "library effective": "/w/ws0001/library/effective",
-  links: "/w/ws0001/links",
-  budget: "/w/ws0001/budget",
-  reports: "/w/ws0001/reports",
-  "workspace task": "/w/ws0001/changes/new",
-  overview: "/p/pr0004",
-  plan: "/p/pr0004/plan",
-  roadmap: "/p/pr0004/roadmap",
-  "project board": "/p/pr0004/board",
-  graph: "/p/pr0004/graph",
-  "project budget": "/p/pr0004/budget",
-  "project library": "/p/pr0004/library",
-  "project reports": "/p/pr0004/reports",
-  "project settings": "/p/pr0004/settings",
-  workspaces: "/workspaces",
-  setup: "/setup",
-  settings: "/settings",
-  debug: "/debug",
-};
 /** Screens that read nothing but what the frame has, or that say nothing until the user asks. */
 const readsNothing = new Set(["workspaces", "setup", "settings", "debug", "workspace task"]);
 

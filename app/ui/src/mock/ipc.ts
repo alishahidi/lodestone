@@ -319,7 +319,7 @@ function seed(mode: string | null): Db {
   };
   if (mode === "empty") return db;
 
-  const acme = workspace("Acme Platform", "", 240);
+  const acme = workspace("Acme Platform", "", 1500);
   const side = workspace("Side projects", "", 120);
   const sandbox = workspace("Client sandbox", "", 900);
   db.workspaces.push(acme, side, sandbox);

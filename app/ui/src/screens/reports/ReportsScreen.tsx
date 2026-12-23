@@ -22,7 +22,7 @@ const columnsFor = (week: Week): Column<Row>[] => [
       r.isOther ? (
         <span title="The Inbox, plans of workspace tasks, and deleted projects">{r.name}</span>
       ) : (
-        <Link to={`/p/${r.project_id}/reports?week=${weekName(week)}`} className="block truncate font-bold hover:underline" title={r.name}>
+        <Link to={`/p/${r.project_id}/reports?week=${weekName(week)}`} className="block truncate py-0.5 font-bold hover:underline" title={r.name}>
           {r.name}
         </Link>
       ),

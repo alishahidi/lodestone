@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { contrast, cut, focused, open, showTheme } from "./page";
+import { contrast, cut, focused, open, showTheme, slowDown } from "./page";
 
 test("the keyboard alone looks at last week, copies it, and opens a project", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -34,11 +34,15 @@ for (const theme of ["dark", "light"] as const) {
   });
 }
 
-test("a double click goes two weeks back", async ({ page }) => {
-  await open(page, "/w/ws0001/reports?week=2026-12-21");
-  const title = page.getByRole("heading", { level: 1 });
-  await expect(title).toBeVisible();
-  const url = () => new URL(page.url()).hash;
-  await page.getByRole("button", { name: "Previous week" }).dblclick();
-  await expect.poll(url).toContain("week=2026-12-07");
-});
+for (const rate of [1, 8]) {
+  test(`a double click goes two weeks back, ${rate} times slower`, async ({ page }) => {
+    await open(page, "/w/ws0001/reports");
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await slowDown(page, rate);
+    const now = new Date();
+    const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7) - 14);
+    const twoBack = [monday.getFullYear(), monday.getMonth() + 1, monday.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+    await page.getByRole("button", { name: "Previous week" }).dblclick();
+    await expect.poll(() => new URL(page.url()).hash).toContain(`week=${twoBack}`);
+  });
+}

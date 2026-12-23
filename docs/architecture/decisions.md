@@ -1159,3 +1159,6 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 ## D98. Hardening (phase 17)
 - **A text that is cut shows all of itself under the pointer,** everywhere and without a word in the component (`lib/cutText.ts`). A title that a component gives itself wins.
 - **Every screen stands in the list of `e2e/states.spec.ts`,** which opens it in every state. The mock makes the states: nothing answers, everything fails, or all names are very long.
+- **Fields and switches have an edge with a contrast of 3** (`--edge`, mixed from two colours of the design), because nothing else shows where they are.
+- **`e2e/access.spec.ts` looks at every screen as a screen reader and a keyboard would:** names, roles, ids, headings, sizes of targets, whether Tab reaches everything and the focus is seen. The rules are our own code
+  (`barriers` in `e2e/page.ts`), because the usual tool for it, axe, is not installed here. It finds what a program can find: a person with a screen reader still has to try it.

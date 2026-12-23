@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { contrast, cut, open, spoil, showTheme } from "./page";
+import { contrast, cut, open, spoil, showTheme, slowDown } from "./page";
 
 const route = "/p/pr0004/settings";
 
@@ -87,6 +87,17 @@ test("a setting that could not be saved is said, also on another tab, and Escape
   await turns.press("Escape");
   await expect(turns).toHaveValue("60");
   await expect(page.getByText("The disk is full.")).toHaveCount(0);
+  await turns.fill("75");
+  await page.getByRole("tab", { name: "Board" }).click();
+  await expect(page.getByText("A setting was not changed. The disk is full.")).toBeVisible();
+});
+
+test("a setting that fails while the next screen opens is said there too", async ({ page }) => {
+  await open(page, "/p/pr0004/settings");
+  const turns = page.getByLabel("Max turns, medium task");
+  await expect(turns).toBeVisible();
+  await spoil(page, { project_update_settings: { fail: "The disk is full." } });
+  await slowDown(page, 10);
   await turns.fill("75");
   await page.getByRole("tab", { name: "Board" }).click();
   await expect(page.getByText("A setting was not changed. The disk is full.")).toBeVisible();
