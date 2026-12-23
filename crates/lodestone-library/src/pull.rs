@@ -4,7 +4,7 @@ use lodestone_domain::LibraryItem;
 use lodestone_store::ItemDraft;
 
 use crate::apply::{LibraryError, ProjectLibrary, Result};
-use crate::files::Content;
+use crate::files::{file_of, Content};
 use crate::form::plain;
 use crate::look::{FileLook, READ_AGENTS};
 use crate::part::Parted;
@@ -31,22 +31,30 @@ impl ProjectLibrary<'_> {
             return Err(LibraryError::Changed);
         }
         let file = look.files.iter().find(|f| f.path == path);
-        let (id, text) = file
+        let change = file
             .ok_or_else(|| "This file is not from the library.".to_owned())
             .and_then(|file| changed_item(file, &state.items))
             .map_err(LibraryError::NotPulled)?;
-        let item = state.items.into_iter().find(|i| i.id == id);
+        let item = state.items.into_iter().find(|i| i.id == change.item);
         let Some(item) = item else {
             return Err(LibraryError::Changed);
         };
-        let item = self.save_pulled(item, &text, to).await?;
+        let item = self.save_pulled(item, &change, to).await?;
         // The file says the same as the library now, so it is Lodestone's again.
         self.look().await?;
         Ok(item)
     }
 
-    async fn save_pulled(&self, item: LibraryItem, text: &str, to: PullTo) -> Result<LibraryItem> {
-        let body = item.body.clone().with_text(text);
+    async fn save_pulled(
+        &self,
+        item: LibraryItem,
+        change: &Change,
+        to: PullTo,
+    ) -> Result<LibraryItem> {
+        let body = match &change.file {
+            Some(file) => item.body.clone().with_file(file, &change.text),
+            None => item.body.clone().with_text(&change.text),
+        };
         if find_secret(&body).is_some() {
             let why =
                 "The text holds a secret, such as a key. Secrets do not belong into the library.";
@@ -78,11 +86,28 @@ impl FileLook {
     }
 }
 
+/// What somebody changed by hand.
+struct Change {
+    /// The id of the item.
+    item: String,
+    /// The file of the item. `None` for its own text.
+    file: Option<String>,
+    /// The new text.
+    text: String,
+}
+
+impl From<(String, String)> for Change {
+    fn from((item, text): (String, String)) -> Self {
+        Self {
+            item,
+            file: None,
+            text,
+        }
+    }
+}
+
 /// The item that a file was changed in by hand, and its new text.
-fn changed_item(
-    file: &FileLook,
-    items: &[LibraryItem],
-) -> std::result::Result<(String, String), String> {
+fn changed_item(file: &FileLook, items: &[LibraryItem]) -> std::result::Result<Change, String> {
     let Some(disk) = file.before.as_deref().map(plain) else {
         return Err(
             "The file is gone. Switch the item off if this project does not need it.".into(),
@@ -94,13 +119,25 @@ fn changed_item(
         (Some(Content::Values(_)), _) => {
             Err("Values in a JSON file cannot be taken over. Change them in the library.".into())
         }
-        (Some(Content::Whole(wanted)), [id, ..]) => {
+        (Some(Content::Whole(wanted)), [id, others @ ..]) => {
             let item = items.iter().find(|i| i.id == *id);
+            if let Some(own) = item.and_then(|i| file_of(i, &file.path)) {
+                if !others.is_empty() {
+                    return Err(
+                        "More than one hook has this file. Change it in the library.".into(),
+                    );
+                }
+                return Ok(Change {
+                    item: id.clone(),
+                    file: Some(own.path.clone()),
+                    text: file.before.clone().unwrap_or_default(),
+                });
+            }
             if item.is_none_or(|i| i.body.text().is_none()) {
                 return Err("This list belongs to a hook. Change it in the library.".into());
             }
             let text = text_below_fields(wanted, &disk)?;
-            Ok((id.clone(), said(text)?))
+            Ok((id.clone(), said(text)?).into())
         }
         (Some(Content::Part(_)), ids) => {
             let parted = Parted::new(&disk)?;
@@ -112,7 +149,7 @@ fn changed_item(
                 .filter_map(|id| items.iter().find(|i| i.id == *id))
                 .filter_map(|i| Some((i.id.as_str(), plain(i.body.text()?))))
                 .collect();
-            changed_text(part, &texts)
+            Ok(changed_text(part, &texts)?.into())
         }
     }
 }

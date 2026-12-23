@@ -663,8 +663,15 @@ text: string } |
 { kind: "skill"; 
 /**  When to use it. Claude Code decides by this. */
 description: string; 
+/**
+ *  The tasks it is for. A task with one of these tags gets it. Without any, it is written into the
+ *  project like the other items.
+ */
+tags?: string[]; 
 /**  What `SKILL.md` says. */
-text: string } | 
+text: string; 
+/**  The files beside `SKILL.md`. */
+files?: ItemFile[] } | 
 /**  See [`LibraryKind::Hook`]. */
 { kind: "hook"; 
 /**  When it runs, by Claude Code's own name, such as `Stop`. */
@@ -681,7 +688,9 @@ status_message: string;
  *  A list for the command, such as tests that are known to fail. It becomes a file next to the
  *  settings.
  */
-known_failures?: string } | 
+known_failures?: string; 
+/**  Its scripts. They stand in `.claude/hooks`, and hooks can share one. */
+files?: ItemFile[] } | 
 /**  See [`LibraryKind::Command`]. */
 { kind: "command"; 
 /**  What it does. */
@@ -708,6 +717,16 @@ text: string } |
 { kind: "request"; 
 /**  The requests, in the form of an `.http` file. */
 text: string };
+
+/**  A file that belongs to an item, such as a script of a skill. */
+export type ItemFile = {
+	/**  Its path from the folder of the skill, or from the folder of all hooks. */
+	path: string,
+	/**  What it says. */
+	text: string,
+	/**  Whether it can be started as a program. */
+	executable?: boolean,
+};
 
 /**  Size verdict from the router. */
 export type JobSize = 

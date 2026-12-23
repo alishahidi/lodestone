@@ -28,6 +28,7 @@ function Row({ item, shelf, projects, open, onOpen }: {
   const unsaved = useLibraryDrafts((s) => s.drafts[draftKey(shelf.project?.id ?? shelf.workspaceId, item)] !== undefined);
   const about = [
     shelf.project ? originOf(item) : usersOf(item, projects),
+    ...(item.body.kind === "skill" && item.body.tags?.length ? [`for ${item.body.tags.join(" or ")} tasks`] : []),
     ...(item.enabled ? [] : ["off"]),
     ...(unsaved ? ["not saved"] : []),
   ].join(", ");

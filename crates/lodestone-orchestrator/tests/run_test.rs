@@ -20,7 +20,7 @@ use lodestone_orchestrator::run::{TaskError, TaskEvent, TaskLoop, TaskStep};
 use lodestone_orchestrator::stop::Stop;
 use lodestone_planner::run::PlanningEvent;
 use lodestone_runner::fake::{FakeRunner, FakeScript};
-use lodestone_store::{event_kinds, ItemDraft, NewEvent, NewTask};
+use lodestone_store::{event_kinds, ItemDraft, NewEvent, NewTask, TaskPatch};
 use serde_json::{json, Value};
 
 const BRANCH: &str = "lodestone/tasks";
@@ -268,6 +268,58 @@ async fn a_session_gets_the_servers_of_the_library_that_its_project_uses() {
         "Bearer ${TICKETS}"
     );
     assert_eq!(servers["lodestone"]["type"], "stdio");
+}
+
+#[tokio::test]
+async fn a_task_gets_the_skills_of_its_tags_only_while_it_works() {
+    let setup = trusted().await;
+    let task = setup.task().await;
+    let patch = TaskPatch {
+        tags: Some(vec!["db".into()]),
+        ..TaskPatch::default()
+    };
+    let task = setup.store.update_task(&task.id, &patch).await.unwrap();
+    let project = setup.store.get_project(&task.project_id).await.unwrap();
+    for (name, tag) in [("migrations", "db"), ("screens", "ui")] {
+        let body = ItemBody::Skill {
+            description: format!("For {tag}"),
+            tags: vec![tag.into()],
+            text: "Go.".into(),
+            files: vec![],
+        };
+        let (name, used_by) = (name.into(), None);
+        let draft = ItemDraft {
+            name,
+            used_by,
+            body,
+        };
+        let made = setup
+            .store
+            .create_library_item(&project.workspace_id, draft);
+        made.await.unwrap();
+    }
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let session = |text: &'static str| {
+        let keep = Arc::clone(&seen);
+        let session = works(move |p| write(p, "invoice.txt", text));
+        let change = session.on_start.clone().unwrap();
+        session.on_start(move |spec| {
+            change(spec);
+            let folder = spec.plugin.clone().unwrap();
+            assert!(folder.join("skills/migrations/SKILL.md").is_file());
+            assert!(!folder.join("skills/screens").exists());
+            assert!(spec.tools.contains(&"Skill".to_owned()));
+            keep.lock().unwrap().push(folder);
+        })
+    };
+    // Twice, because a session that goes on must find its skills where they were.
+    let (first, second) = (session("total, half\n"), session("total, rate\n"));
+    let runner = FakeRunner::new([first, review(false, "No."), second, review(true, "Yes.")]);
+    let all = TaskLoop::new(setup.planner(&runner), Git).guarded(programs(&setup));
+    all.run(&task.id, &Stop::default(), |_| {}).await.unwrap();
+    let folders = seen.lock().unwrap().clone();
+    assert_eq!((folders.len(), &folders[0]), (2, &folders[1]));
+    assert!(!folders[0].exists());
 }
 
 /// A session that uses `n` tools, none of which changes a file of the task, and then ends.

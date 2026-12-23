@@ -39,6 +39,8 @@ pub struct FileLook {
     pub after: Option<String>,
     /// Its text when the library also wins over what somebody else wrote there.
     pub library: Option<String>,
+    /// Whether it can be started as a program after the library is applied.
+    pub(crate) executable: bool,
     /// What the library says about it.
     pub(crate) wanted: Option<Content>,
     pub(crate) known_after: Option<Content>,
@@ -127,6 +129,7 @@ fn look_at(
         before: None,
         after: None,
         library: None,
+        executable: wanted.is_some_and(|f| f.executable),
         wanted: content.cloned(),
         known_after: known.cloned(),
         known_library: known.cloned(),

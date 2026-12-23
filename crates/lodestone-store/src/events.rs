@@ -29,8 +29,6 @@ pub mod event_kinds {
     pub const PLAN_APPROVED: &str = "plan.approved";
     /// A decision was recorded.
     pub const DECISION_LOGGED: &str = "decision.logged";
-    /// A skill was installed into the project.
-    pub const SKILL_INSTALLED: &str = "skill.installed";
     /// An item of the library was created, changed or deleted. Payload: `{item_id, action, kind, name}`.
     pub const LIBRARY_CHANGED: &str = "library.changed";
     /// The library was written into the project, or that was undone. Payload: `{action, files}`.

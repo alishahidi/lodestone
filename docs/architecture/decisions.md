@@ -730,3 +730,14 @@ is given could be read. Eight times two rules disagreed for the real model.
 - **Saving does not write into projects.** Applying is always its own step, with the changes to look at first.
 - **Switching an item off in a project makes a version for that project** that is off. The item of the workspace stays as it is.
 - **Reverting a file asks once more in the same button,** and keeps a copy.
+
+## D62. Skills with files and tags (phase 11-6)
+- **A skill is one item with all of its files:** `SKILL.md`, and texts beside it, such as scripts. A version keeps all of them. Pictures and other files that
+  are no text cannot be in it. The tables `skills` and `project_skills` are gone.
+- **A skill without tags is written into the projects,** like every other item. **One with tags is not: a task with one of its tags gets it by itself,**
+  at once and without a commit. A task works in a copy of the last commit, so a file that Lodestone writes at that moment would end in the task's own change.
+- **Such skills are a plugin for one session** (`--plugin-dir`, measured with 2.1.356): Claude Code calls them `lodestone:<name>`. The folder stands beside
+  the logs, has one name for each task, because a session that goes on looks for the files where they were, and goes when the session ends.
+- **A session gets the tool `Skill` when the library has a skill or a command for it.** Before, no task could use one: the tool was not in the list.
+- **The plan is told which tags skills wait for,** so that tasks get them. Tags are compared in small letters.
+- **A hook can bring its scripts along.** They go to `.claude/hooks`, and hooks can share one that says the same.

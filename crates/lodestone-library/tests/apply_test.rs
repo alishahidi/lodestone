@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use common::{item, library};
-use lodestone_domain::{InstructionFile, ItemBody, LibraryItem, Project, ProjectSettings};
+use lodestone_domain::{
+    InstructionFile, ItemBody, ItemFile, LibraryItem, Project, ProjectSettings,
+};
 use lodestone_library::{
     Choice, FileLook, FileState, Instruction, InstructionFrom, LibraryError, Look, ProjectLibrary,
     PullTo,
@@ -697,4 +699,64 @@ async fn lines_changed_by_hand_are_counted() {
     setup.apply(Choice::default()).await;
     setup.write(RULE, "One.\nThree.\nFour.\n");
     assert_eq!(setup.file(RULE).await.lines_by_hand(), (2, 1));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_files_of_a_skill_come_in_are_pulled_and_go() {
+    use std::os::unix::fs::PermissionsExt;
+    let script = ItemFile {
+        path: "scripts/check.py".into(),
+        text: "print('one')\n".into(),
+        executable: true,
+    };
+    let body = ItemBody::Skill {
+        description: "For checks".into(),
+        tags: vec![],
+        text: "Run scripts/check.py.".into(),
+        files: vec![script],
+    };
+    let setup = Setup::new(vec![item("checks", body)]).await;
+    setup.apply(Choice::default()).await;
+    let path = ".claude/skills/checks/scripts/check.py";
+    let mode = fs::metadata(setup.root.join(path))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o100, 0o100);
+
+    fs::write(setup.root.join(path), "print('two')\n\n").unwrap();
+    let pulled = setup.pull(path, PullTo::Library).await.unwrap();
+    assert_eq!(pulled.body.text(), Some("Run scripts/check.py."));
+    assert_eq!(pulled.body.files()[0].text, "print('two')\n\n");
+    assert!(pulled.body.files()[0].executable);
+    assert_eq!(setup.file(path).await.state, FileState::Same);
+
+    // With a tag it is for certain tasks, and no file of the project any more.
+    let ItemBody::Skill {
+        description,
+        text,
+        files,
+        ..
+    } = pulled.body
+    else {
+        panic!("not a skill");
+    };
+    let tags = vec!["db".into()];
+    let draft = ItemDraft {
+        name: pulled.name,
+        used_by: None,
+        body: ItemBody::Skill {
+            description,
+            tags,
+            text,
+            files,
+        },
+    };
+    let changed = setup
+        .store
+        .update_library_item(&pulled.id, pulled.version, draft);
+    changed.await.unwrap();
+    setup.apply(Choice::default()).await;
+    assert!(!setup.root.join(".claude").exists());
 }

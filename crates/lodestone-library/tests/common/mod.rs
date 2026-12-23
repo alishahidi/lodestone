@@ -73,7 +73,9 @@ pub fn library() -> Vec<LibraryItem> {
             "release-notes",
             ItemBody::Skill {
                 description: "Turns finished tasks into release notes".into(),
+                tags: vec![],
                 text: "One line for each task.".into(),
+                files: vec![],
             },
         ),
         item(
@@ -93,6 +95,7 @@ pub fn library() -> Vec<LibraryItem> {
                 timeout_secs: Some(120),
                 status_message: "Testing".into(),
                 known_failures: String::new(),
+                files: vec![],
             },
         ),
         item(

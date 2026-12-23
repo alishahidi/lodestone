@@ -709,7 +709,9 @@ mod tests {
             used_by: None,
             body: ItemBody::Skill {
                 description: "When you ship".into(),
+                tags: vec![],
                 text: "Go.".into(),
+                files: vec![],
             },
         };
         store.create_library_item(ws, skill).await.unwrap();

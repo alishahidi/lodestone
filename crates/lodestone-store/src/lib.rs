@@ -25,7 +25,6 @@ mod returns;
 mod rows;
 mod runs;
 mod settings;
-mod skills;
 mod spent;
 mod tasks;
 mod workspaces;
@@ -50,7 +49,6 @@ pub use projects::{NewProject, ProjectStats};
 pub use resumes::TaskResume;
 pub use returns::TaskReturn;
 pub use runs::NewRun;
-pub use skills::NewSkill;
 pub use spent::{SpentRun, Used};
 pub use tasks::{NewTask, TaskPatch};
 

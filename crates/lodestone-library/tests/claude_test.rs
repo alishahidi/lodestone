@@ -38,6 +38,7 @@ fn real_claude_reads_the_library() {
         timeout_secs: Some(10),
         status_message: "Testing".into(),
         known_failures: String::new(),
+        files: vec![],
     };
     // `make test` has nothing to test here.
     items.retain(|i| i.name != "Test changed modules");

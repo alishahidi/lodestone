@@ -265,18 +265,6 @@ string_enum! {
 }
 
 string_enum! {
-    /// Where a skill comes from.
-    pub enum SkillSource {
-        /// Shipped with Lodestone.
-        Builtin => "builtin",
-        /// A folder the user pointed to.
-        LocalFolder => "local_folder",
-        /// A git repository the user added.
-        Git => "git",
-    }
-}
-
-string_enum! {
     /// Size verdict from the router.
     pub enum JobSize {
         /// One task, run immediately.

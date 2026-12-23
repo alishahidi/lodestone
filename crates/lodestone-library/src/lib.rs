@@ -14,11 +14,13 @@ mod order;
 mod part;
 mod pull;
 mod secret;
+mod session;
 
 pub use apply::{Applied, Choice, LibraryError, ProjectLibrary, Uncommitted, Undone};
 pub use effective::{Instruction, InstructionFrom};
-pub use files::{project_files, session_servers, Content, LibraryFile, ProjectFiles};
+pub use files::{project_files, Content, LibraryFile, ProjectFiles};
 pub use look::{FileLook, Look};
 pub use merge::FileState;
 pub use pull::PullTo;
 pub use secret::find_secret;
+pub use session::{session_servers, SessionSkills};

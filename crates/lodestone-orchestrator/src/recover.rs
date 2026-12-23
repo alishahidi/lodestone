@@ -10,7 +10,7 @@ use lodestone_git::Vcs;
 use lodestone_store::{Store, StoreError};
 
 use crate::goback::put_back;
-use crate::guard::WATCH_FILES;
+use crate::guard::{remove_skills, SKILLS_FOLDER, WATCH_FILES};
 use crate::run::{waits_for_review, worktree_of, worktrees_of};
 use crate::schedule::CLOSED;
 
@@ -38,6 +38,10 @@ fn remove_watch_files(folder: &Path) {
     };
     for file in files.flatten().map(|entry| entry.path()) {
         let name = file.file_name().unwrap_or_default().to_string_lossy();
+        if name.ends_with(&format!(".{SKILLS_FOLDER}")) && file.is_dir() {
+            remove_skills(&file);
+            continue;
+        }
         if !WATCH_FILES.iter().any(|end| name.ends_with(end)) {
             continue;
         }

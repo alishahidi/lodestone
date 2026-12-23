@@ -6,7 +6,7 @@ use std::fs;
 use std::path::Path;
 
 use lodestone_domain::{InstructionSource, LibraryItem, Project};
-use lodestone_files::{at, folder, read, write, FileError};
+use lodestone_files::{at, folder, make_executable, read, write, FileError};
 use lodestone_git::{Git, GitError, Vcs};
 use lodestone_store::{new_id, now_ms, LibraryApply, Store, StoreError};
 use serde::{Deserialize, Serialize};
@@ -290,6 +290,9 @@ impl<'a> ProjectLibrary<'a> {
     ) -> std::result::Result<(), FileError> {
         for (n, (file, after)) in changes.iter().enumerate() {
             let Err(e) = self.put(&file.path, *after) else {
+                if file.executable && after.is_some() {
+                    self.let_start(&file.path);
+                }
                 continue;
             };
             for (file, _) in &changes[..n] {
@@ -300,6 +303,17 @@ impl<'a> ProjectLibrary<'a> {
             return Err(e);
         }
         Ok(())
+    }
+
+    /// Makes a file a program. Some disks cannot keep that, and the text is right without it.
+    fn let_start(&self, path: &str) {
+        let done = place(self.root(), path, false).and_then(|p| match p {
+            Some(path) => make_executable(&path),
+            None => Ok(()),
+        });
+        if let Err(e) = done {
+            tracing::warn!(error = %e, "a file cannot be started as a program");
+        }
     }
 
     /// Writes a file, or takes it away together with the folders that are empty then.

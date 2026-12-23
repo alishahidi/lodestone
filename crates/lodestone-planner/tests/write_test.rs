@@ -5,12 +5,12 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use lodestone_domain::plan::{Question, SizeAnswer};
-use lodestone_domain::{DocumentKind, JobSize, PlanDraft, Project, ProjectSettings};
+use lodestone_domain::{DocumentKind, ItemBody, JobSize, PlanDraft, Project, ProjectSettings};
 use lodestone_planner::approve::approve;
 use lodestone_planner::documents::Documents;
 use lodestone_planner::run::Planner;
 use lodestone_runner::fake::{FakeRunner, FakeScript};
-use lodestone_store::{NewDocument, NewProject, Store, DB_FILE_NAME};
+use lodestone_store::{ItemDraft, NewDocument, NewProject, Store, DB_FILE_NAME};
 use serde_json::{json, Value};
 
 const PLAN: &str = include_str!("../examples/plans/good.json");
@@ -143,6 +143,41 @@ async fn a_new_request_is_not_planned_with_the_goal_of_the_last_one() {
     let prompt = &runner.specs()[0].prompt;
     assert!(prompt.contains("Use cents.") && prompt.contains("One service."));
     assert!(!prompt.contains("Build invoices"), "{prompt}");
+}
+
+#[tokio::test]
+async fn the_plan_knows_the_tags_that_skills_wait_for() {
+    let s = Setup::new().await;
+    let draft = s.sized("Fix a typo in the footer", JobSize::Small).await;
+    for (name, tags) in [("migrations", vec!["db".into()]), ("notes", vec![])] {
+        let body = ItemBody::Skill {
+            description: format!("Help with\n{name}"),
+            tags,
+            text: "Go.".into(),
+            files: vec![],
+        };
+        let (name, used_by) = (name.into(), None);
+        let draft = ItemDraft {
+            name,
+            used_by,
+            body,
+        };
+        let made = s.store.create_library_item(&s.project.workspace_id, draft);
+        made.await.unwrap();
+    }
+    let runner = FakeRunner::new([answers(&plan()), answers(&plan())]);
+    // The example has too many tasks for a small request; only the prompt matters here.
+    let refused = s
+        .planner(&runner)
+        .write_roadmap(&s.project, &draft, |_| {})
+        .await;
+    refused.unwrap_err();
+    let prompt = &runner.specs()[0].prompt;
+    assert!(
+        prompt.contains("- `db`: Help with migrations\n"),
+        "{prompt}"
+    );
+    assert!(!prompt.contains("Help with notes"));
 }
 
 #[tokio::test]

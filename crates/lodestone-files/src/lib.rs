@@ -96,6 +96,35 @@ pub fn write(path: &Path, text: &str) -> Result<(), FileError> {
     })
 }
 
+/// Lets everybody who may read a file also start it. Windows knows by the name what is a program.
+pub fn make_executable(path: &Path) -> Result<(), FileError> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut permissions = fs::metadata(path).map_err(at(path))?.permissions();
+        let mode = permissions.mode();
+        permissions.set_mode(mode | ((mode & 0o444) >> 2));
+        fs::set_permissions(path, permissions).map_err(at(path))?;
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+    Ok(())
+}
+
+/// Whether a file can be started as a program. Never on Windows.
+pub fn is_executable(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o100 != 0)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        false
+    }
+}
+
 /// Makes a new file with a name of its own beside `path`. Never opens one that is there: it could be a
 /// link.
 fn new_file_beside(path: &Path) -> io::Result<(fs::File, PathBuf)> {
@@ -156,6 +185,11 @@ mod tests {
         write(&path, "{ }").unwrap();
         let mode = fs::metadata(&path).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
+        assert!(!is_executable(&path));
+        make_executable(&path).unwrap();
+        let mode = fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+        assert!(is_executable(&path));
 
         let link = dir.path().join("link");
         symlink(&path, &link).unwrap();

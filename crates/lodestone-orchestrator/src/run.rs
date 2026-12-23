@@ -16,7 +16,7 @@ use lodestone_domain::{
 };
 use lodestone_git::{GitError, Merged, PlanBranch, Vcs, Worktree};
 use lodestone_guard::GIT_FORBIDDEN;
-use lodestone_library::session_servers;
+use lodestone_library::{session_servers, SessionSkills};
 use lodestone_planner::documents::DocumentError;
 use lodestone_planner::recorded::run_recorded;
 use lodestone_planner::run::{numbered, task_text, Planner, PlanningError, PlanningEvent};
@@ -777,6 +777,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
                 let given = Given {
                     db: &self.store().file().await?,
                     servers: session_servers(&library, &job.project.id),
+                    skills: SessionSkills::for_task(&library, &job.project.id, &job.task.tags),
                 };
                 Some(programs.watch(&mut spec, job.project, &job.task, &log, given)?)
             }

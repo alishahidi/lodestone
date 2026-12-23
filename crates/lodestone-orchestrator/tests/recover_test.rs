@@ -30,6 +30,11 @@ async fn what_a_session_was_watched_with_goes_and_its_log_stays() {
     for file in ["a.jsonl", "a.rules.json", "a.mcp.json", "a.advice.txt"] {
         write(&setup.dir.path().join("runs"), file, "x");
     }
+    write(
+        &setup.dir.path().join("runs"),
+        "t.library/skills/a/SKILL.md",
+        "x",
+    );
     let done = recover(&setup.store, &Git, setup.dir.path()).await;
     done.unwrap();
     let left = std::fs::read_dir(setup.dir.path().join("runs")).unwrap();

@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use lodestone_domain::{Project, Task};
 use lodestone_guard::{settings, Rules, Unsure, HOOK_PROGRAM};
+use lodestone_library::SessionSkills;
 use lodestone_mcp::{config, PERMISSION_TOOL, SERVER, SERVER_PROGRAM};
 use lodestone_runner::RunSpec;
 use serde_json::{Map, Value};
@@ -18,18 +19,28 @@ pub struct Programs {
 /// How the files end that a session is watched with. They stand beside its log.
 pub(crate) const WATCH_FILES: [&str; 3] = ["rules.json", "mcp.json", "advice.txt"];
 
+/// How the folder with the skills of a task ends. It stands beside the logs, and is always the same for one
+/// task: a session that goes on looks for the files of a skill where they were.
+pub(crate) const SKILLS_FOLDER: &str = "library";
+
+/// The tool that opens a skill.
+const SKILL_TOOL: &str = "Skill";
+
 /// What a session is given besides its task.
 pub(crate) struct Given<'a> {
     /// The database that Lodestone's tools use.
     pub(crate) db: &'a Path,
     /// The MCP servers of the user's library, by name.
     pub(crate) servers: Map<String, Value>,
+    /// The skills of the library for this task.
+    pub(crate) skills: SessionSkills,
 }
 
 /// The files that one session is watched with. They go when it ends.
 #[derive(Debug)]
 pub(crate) struct Watched {
     files: [PathBuf; 3],
+    skills: PathBuf,
 }
 
 impl Watched {
@@ -41,6 +52,7 @@ impl Watched {
 
 impl Drop for Watched {
     fn drop(&mut self) {
+        remove_skills(&self.skills);
         for file in &self.files {
             let removed = std::fs::remove_file(file);
             // There is seldom a message, and the hook takes it away.
@@ -51,6 +63,16 @@ impl Drop for Watched {
                 tracing::warn!(error = %e, "a file of a session was not removed");
             }
         }
+    }
+}
+
+/// Removes the folder with the skills of a task, when there is one.
+pub(crate) fn remove_skills(folder: &Path) {
+    match std::fs::remove_dir_all(folder) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            tracing::warn!(folder = %folder.display(), error = %e, "the skills of a session were not removed");
+        }
+        _ => {}
     }
 }
 
@@ -97,6 +119,7 @@ impl Programs {
     ) -> std::io::Result<Watched> {
         let watched = Watched {
             files: WATCH_FILES.map(|end| log.with_extension(end)),
+            skills: log.with_file_name(format!("{}.{SKILLS_FOLDER}", task.id)),
         };
         let [path, tools, advice] = &watched.files;
         let rules = Rules {
@@ -112,6 +135,18 @@ impl Programs {
             },
         };
         rules.save(path)?;
+        // What an earlier session left can be of an older library.
+        remove_skills(&watched.skills);
+        if !given.skills.is_empty() {
+            let written = given.skills.write(&watched.skills);
+            written.map_err(std::io::Error::other)?;
+            spec.plugin = Some(watched.skills.clone());
+        }
+        // Without a list the session has every tool.
+        let has_tool = spec.tools.is_empty() || spec.tools.iter().any(|t| t == SKILL_TOOL);
+        if given.skills.need_tool() && !has_tool {
+            spec.tools.push(SKILL_TOOL.to_owned());
+        }
         let config = config(&self.server, given.db, &task.id, path, given.servers);
         std::fs::write(tools, config)?;
         spec.settings = Some(settings(&self.hook, path));

@@ -137,6 +137,25 @@ describe("Items", () => {
     );
   });
 
+  it("shows the files of a skill, and says which tasks get it", async () => {
+    show("/w/ws0001/library?kind=skill");
+    const tags = await screen.findByLabelText("Only for tasks with these tags");
+    expect(tags).toHaveValue("db");
+    expect(tags).toHaveAccessibleDescription(/not written into your projects/);
+    expect(within(list("Skills")).getByText(/for db tasks/)).toBeInTheDocument();
+    await userEvent.type(tags, ", sql");
+    await userEvent.click(screen.getByText("scripts/check-locks.sh"));
+    expect(screen.getByText(/grep -n 'ALTER TABLE'/)).toBeVisible();
+    await userEvent.click(await button("Remove templates/migration.sql"));
+    await userEvent.click(await button("Save"));
+    await waitFor(async () => {
+      const [saved] = await named("migration-writer");
+      expect(saved?.body).toMatchObject({ tags: ["db", "sql"], files: [{ path: "scripts/check-locks.sh", executable: true }] });
+    });
+    await userEvent.clear(tags);
+    expect(tags).toHaveAccessibleDescription(/written into your projects, for every session/);
+  });
+
   it("switches an item off, and deletes one after its name was typed", async () => {
     show("/w/ws0001/library");
     await userEvent.click(await button("Use Java style"));
@@ -225,7 +244,7 @@ describe("Apply", () => {
     await userEvent.click(screen.getByRole("checkbox", { name: "Apply to mobile" }));
     await userEvent.click(await button("Apply to 2 projects"));
     expect(await screen.findByText("Library applied")).toBeInTheDocument();
-    expect(await screen.findByText(/^Commit 18 files in billing-api/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Commit 17 files in billing-api/)).toBeInTheDocument();
     expect((await stateOf("billing-api")).files.every((f) => f.state === "same")).toBe(true);
     expect((await stateOf("mobile")).applied).toBe(false);
     // What was written by hand is still there.

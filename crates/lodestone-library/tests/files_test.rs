@@ -4,8 +4,8 @@ mod common;
 
 use common::{file, item, library, rule, text_of};
 use lodestone_domain::library::default_order;
-use lodestone_domain::{InstructionFile, ItemBody, LibraryItem};
-use lodestone_library::{project_files, Content, ProjectFiles};
+use lodestone_domain::{InstructionFile, ItemBody, ItemFile, LibraryItem};
+use lodestone_library::{project_files, Content, ProjectFiles, SessionSkills};
 use serde_json::json;
 
 fn files_of(items: &[LibraryItem]) -> ProjectFiles {
@@ -86,6 +86,7 @@ fn hooks_and_servers_are_values_for_files_of_the_project() {
             timeout_secs: None,
             status_message: String::new(),
             known_failures: String::new(),
+            files: vec![],
         };
         item(name, body)
     };
@@ -198,4 +199,108 @@ fn what_cannot_be_a_file_is_said() {
         "\"Other map\" is left out: another item is the file Docs/Map.md already.",
     ];
     assert_eq!(made.problems, expected);
+}
+
+fn beside(path: &str, text: &str) -> ItemFile {
+    ItemFile {
+        path: path.into(),
+        text: text.into(),
+        executable: path.ends_with(".sh"),
+    }
+}
+
+fn skill(name: &str, tags: &[&str]) -> LibraryItem {
+    let body = ItemBody::Skill {
+        description: format!("About {name}"),
+        tags: tags.iter().map(|t| (*t).to_owned()).collect(),
+        text: "Read refs/form.md, then run scripts/check.sh.".into(),
+        files: vec![
+            beside("refs/form.md", "The form.\n"),
+            beside("scripts/check.sh", "#!/bin/sh\n"),
+        ],
+    };
+    item(name, body)
+}
+
+#[test]
+fn a_skill_comes_with_its_files_and_one_with_tags_stays_out_of_the_project() {
+    let items = [skill("release-notes", &[]), skill("migrations", &["db"])];
+    let made = files_of(&items);
+    let paths = made.files.iter().map(|f| (&f.path[..], f.executable));
+    let expected = [
+        (".claude/skills/release-notes/SKILL.md", false),
+        (".claude/skills/release-notes/refs/form.md", false),
+        (".claude/skills/release-notes/scripts/check.sh", true),
+    ];
+    assert_eq!(paths.collect::<Vec<_>>(), expected);
+}
+
+#[test]
+fn a_task_gets_the_skills_with_its_tags() {
+    let mut items = vec![
+        skill("release-notes", &[]),
+        skill("migrations", &["db", "sql"]),
+        skill("Screens", &["ui"]),
+        skill("Off", &["db"]),
+        skill("Elsewhere", &["db"]),
+    ];
+    items[3].enabled = false;
+    items[4].used_by = Some(vec!["web".into()]);
+    let given = |tags: &[&str]| {
+        let tags: Vec<String> = tags.iter().map(|t| (*t).to_owned()).collect();
+        SessionSkills::for_task(&items, "api", &tags)
+    };
+    // The one without tags is in the project's folder.
+    assert!(given(&["api"]).is_empty() && given(&["api"]).need_tool());
+
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("kit");
+    given(&["DB"]).write(&folder).unwrap();
+    let names = |of: &str| {
+        let all = std::fs::read_dir(folder.join(of)).unwrap();
+        let names = all.map(|f| f.unwrap().file_name().into_string().unwrap());
+        names.collect::<Vec<_>>()
+    };
+    assert_eq!(names("skills"), ["migrations"]);
+    let read = |path: &str| std::fs::read_to_string(folder.join(path)).unwrap();
+    assert!(read("skills/migrations/SKILL.md").contains("name: \"migrations\""));
+    assert_eq!(read("skills/migrations/refs/form.md"), "The form.\n");
+    let about: serde_json::Value =
+        serde_json::from_str(&read(".claude-plugin/plugin.json")).unwrap();
+    assert_eq!(about["name"], "lodestone");
+    let script = folder.join("skills/migrations/scripts/check.sh");
+    assert_eq!(lodestone_files::is_executable(&script), cfg!(unix));
+
+    // A project's own version counts, also when it is off there.
+    let mut own = skill("migrations", &["db"]);
+    own.project_id = Some("api".into());
+    own.overrides_id = Some("migrations".into());
+    own.enabled = false;
+    let with_own = [items[1].clone(), own];
+    let tags = ["db".to_owned()];
+    let none = SessionSkills::for_task(&with_own, "api", &tags);
+    assert!(none.is_empty() && !none.need_tool());
+    assert!(!SessionSkills::for_task(&with_own, "web", &tags).is_empty());
+}
+
+#[test]
+fn hooks_share_a_script_when_both_say_the_same() {
+    let hook = |name: &str, text: &str| {
+        let body = ItemBody::Hook {
+            event: "Stop".into(),
+            matcher: String::new(),
+            command: format!(".claude/hooks/lib.sh {name}"),
+            timeout_secs: None,
+            status_message: String::new(),
+            known_failures: String::new(),
+            files: vec![beside("lib.sh", text)],
+        };
+        item(name, body)
+    };
+    let made = files_of(&[hook("a", "one\n"), hook("b", "one\n"), hook("c", "two\n")]);
+    let script = file(&made, ".claude/hooks/lib.sh");
+    assert_eq!(script.items, ["a", "b"]);
+    assert!(script.executable);
+    assert_eq!(made.problems.len(), 1, "{:?}", made.problems);
+    assert!(made.problems[0].contains("of \"c\" is left out"));
 }

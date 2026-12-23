@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::enums::{
     BudgetScope, CheckpointKind, DecisionAuthor, DocumentKind, JobSize, MilestoneStatus,
-    ProjectStatus, RunExitStatus, RunKind, SkillSource, TaskSize, TaskStatus,
+    ProjectStatus, RunExitStatus, RunKind, TaskSize, TaskStatus,
 };
 use crate::plan::{Question, SizeAnswer};
 use crate::settings::ProjectSettings;
@@ -346,54 +346,6 @@ pub struct Permission {
     pub asked_at: Timestamp,
     /// Without an answer until then, the answer is no.
     pub until: Timestamp,
-}
-
-/// A skill folder (`SKILL.md` + files) available to install.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
-pub struct Skill {
-    /// Entity id.
-    pub id: Id,
-    /// Skill name from the frontmatter.
-    pub name: String,
-    /// Description from the frontmatter.
-    pub description: String,
-    /// Tags used for matching.
-    pub tags: Vec<String>,
-    /// Where it comes from.
-    pub source: SkillSource,
-    /// Folder path or git URL of the source.
-    pub source_ref: String,
-    /// Local folder holding the skill.
-    pub local_path: String,
-    /// Version string (git sha or frontmatter version).
-    pub version: String,
-    /// Whether auto-install may use it.
-    pub enabled: bool,
-    /// Creation time.
-    pub created_at: Timestamp,
-    /// Last update time.
-    pub updated_at: Timestamp,
-}
-
-/// A skill installed into a project.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
-pub struct ProjectSkill {
-    /// Entity id.
-    pub id: Id,
-    /// Project.
-    pub project_id: Id,
-    /// Skill.
-    pub skill_id: Id,
-    /// Install time.
-    pub installed_at: Timestamp,
-    /// Why it was installed ("tag ui on task X").
-    pub reason: String,
-    /// Creation time.
-    pub created_at: Timestamp,
-    /// Last update time.
-    pub updated_at: Timestamp,
 }
 
 /// A question about the request, and what the user chose.

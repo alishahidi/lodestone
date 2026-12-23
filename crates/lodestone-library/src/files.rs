@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use lodestone_domain::library::in_project;
 use lodestone_domain::{
-    InstructionFile, InstructionSource, ItemBody, LibraryItem, LibraryKind, McpServer,
+    InstructionFile, InstructionSource, ItemBody, ItemFile, LibraryItem, McpServer,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -16,7 +16,10 @@ use crate::secret::find_secret;
 pub(crate) const ORDER_FILE: &str = ".claude/rules/lodestone-order.md";
 pub(crate) const LOOKUP_FILE: &str = ".claude/rules/lodestone-lookup.md";
 const SETTINGS_FILE: &str = ".claude/settings.json";
-const SERVERS_FILE: &str = ".mcp.json";
+pub(crate) const SERVERS_FILE: &str = ".mcp.json";
+
+pub(crate) const SKILLS: &str = ".claude/skills/";
+pub(crate) const HOOKS: &str = ".claude/hooks/";
 
 /// Paths of a rule that mean every file. Claude Code would load such a rule only after the first
 /// file, or for `**` at once: without paths it is always there.
@@ -43,6 +46,8 @@ pub struct LibraryFile {
     pub content: Content,
     /// The ids of the items it is made from. None for a file about all of them.
     pub items: Vec<String>,
+    /// Whether it can be started as a program.
+    pub executable: bool,
 }
 
 /// What a project gets from the library.
@@ -71,29 +76,22 @@ pub fn project_files(
     draft.finish(order)
 }
 
-/// The MCP servers that a session in the project gets from the library, by name, as Claude Code writes them.
-/// Lodestone's sessions do not read `.mcp.json`: it could be from a stranger, and the library is the
-/// user's own.
-pub fn session_servers(items: &[LibraryItem], project_id: &str) -> Map<String, Value> {
-    let is_server = |i: &&LibraryItem| i.body.kind() == LibraryKind::McpServer;
-    // An item that replaces another one is of the same kind, so none is missed.
-    let servers: Vec<LibraryItem> = items.iter().filter(is_server).cloned().collect();
-    let made = project_files(&servers, &[], project_id);
-    let file = made.files.into_iter().find(|f| f.path == SERVERS_FILE);
-    match file.map(|f| f.content) {
-        Some(Content::Values(mut values)) => match values["mcpServers"].take() {
-            Value::Object(servers) => servers,
-            _ => Map::new(),
-        },
-        _ => Map::new(),
-    }
-}
-
 /// A text or values, with the ids of the items they are from.
 #[derive(Default)]
 struct Gathered<T> {
     ids: Vec<String>,
     value: T,
+}
+
+/// The file of an item that stands at `path` in a project: a script of a skill or of a hook.
+pub(crate) fn file_of<'a>(item: &'a LibraryItem, path: &str) -> Option<&'a ItemFile> {
+    let inside = match &item.body {
+        ItemBody::Hook { .. } => path.strip_prefix(HOOKS),
+        _ => path
+            .strip_prefix(SKILLS)
+            .and_then(|rest| Some(rest.split_once('/')?.1)),
+    }?;
+    item.body.files().iter().find(|f| f.path == inside)
 }
 
 /// The files while the items are read.
@@ -161,12 +159,20 @@ impl Draft {
                     .list("tools", tools);
                 self.file(item, format!(".claude/agents/{slug}.md"), form.with(text));
             }
-            ItemBody::Skill { description, text } => {
+            // The tasks with one of its tags get it, not the project.
+            ItemBody::Skill { tags, .. } if !tags.is_empty() => {}
+            ItemBody::Skill {
+                description,
+                text,
+                files,
+                ..
+            } => {
                 let form = Form::new()
                     .field("name", &slug)
                     .field("description", description);
-                let path = format!(".claude/skills/{slug}/SKILL.md");
-                self.file(item, path, form.with(text));
+                let folder = format!("{SKILLS}{slug}/");
+                self.file(item, format!("{folder}SKILL.md"), form.with(text));
+                self.files_beside(item, &folder, files);
             }
             ItemBody::Command {
                 description,
@@ -185,9 +191,11 @@ impl Draft {
                 timeout_secs,
                 status_message,
                 known_failures,
+                files,
             } => {
+                self.files_beside(item, HOOKS, files);
                 if !known_failures.trim().is_empty() {
-                    let path = format!(".claude/hooks/{slug}-known-failures.txt");
+                    let path = format!("{HOOKS}{slug}-known-failures.txt");
                     self.file(item, path, plain(known_failures));
                 }
                 let group = hook(matcher, command, *timeout_secs, status_message);
@@ -226,9 +234,35 @@ impl Draft {
             path,
             content: Content::Whole(text),
             items: vec![item.id.clone()],
+            executable: false,
         };
         self.files.insert(key, file);
         true
+    }
+
+    /// Adds the files that belong to an item. Two hooks can share one, when both say the same.
+    fn files_beside(&mut self, item: &LibraryItem, folder: &str, files: &[ItemFile]) {
+        for file in files {
+            let path = format!("{folder}{}", file.path);
+            let key = path.to_lowercase();
+            let same = Content::Whole(file.text.clone());
+            if let Some(there) = self.files.get_mut(&key).filter(|f| f.content == same) {
+                there.items.push(item.id.clone());
+                there.executable |= file.executable;
+                continue;
+            }
+            if self.files.contains_key(&key) {
+                self.problems.push(format!(
+                    "The file {path} of \"{}\" is left out: another item has another one there.",
+                    item.name
+                ));
+                continue;
+            }
+            self.file(item, path, file.text.clone());
+            if let Some(made) = self.files.get_mut(&key) {
+                made.executable = file.executable;
+            }
+        }
     }
 
     /// Adds a file that sessions only hear of, and open when they need it.
@@ -246,6 +280,7 @@ impl Draft {
                 path: path.into(),
                 content,
                 items,
+                executable: false,
             });
         };
         if instructions || !self.whole.is_empty() || !self.scoped.is_empty() {

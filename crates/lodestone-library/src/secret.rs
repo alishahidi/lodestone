@@ -1,7 +1,7 @@
 //! Secrets do not belong into the library: its files are committed, and it is shared as a pack.
 
-use lodestone_context::secrets::mask;
-use lodestone_domain::{ItemBody, McpServer};
+use lodestone_context::secrets::{is_secret, mask};
+use lodestone_domain::{ItemBody, ItemFile, McpServer};
 
 /// Headers whose value lets somebody in.
 const KEY_HEADERS: [&str; 5] = [
@@ -15,6 +15,15 @@ const KEY_HEADERS: [&str; 5] = [
 /// Where an item holds a secret that can be told by its form, in words for the user. A value that comes
 /// from the environment, such as `${TOKEN}`, is none.
 pub fn find_secret(body: &ItemBody) -> Option<String> {
+    let in_files = || {
+        let bad = |f: &&ItemFile| is_secret(&f.path) || holds_secret(&f.text);
+        let found = body.files().iter().find(bad);
+        found.map(|f| format!("the file {}", f.path))
+    };
+    in_body(body).or_else(in_files)
+}
+
+fn in_body(body: &ItemBody) -> Option<String> {
     let in_text = |what: &str, text: &str| holds_secret(text).then(|| what.to_owned());
     match body {
         ItemBody::Rule { text, .. }
@@ -25,7 +34,9 @@ pub fn find_secret(body: &ItemBody) -> Option<String> {
         ItemBody::Agent {
             description, text, ..
         }
-        | ItemBody::Skill { description, text }
+        | ItemBody::Skill {
+            description, text, ..
+        }
         | ItemBody::Command {
             description, text, ..
         } => in_text("the description", description).or_else(|| in_text("the text", text)),
@@ -180,8 +191,26 @@ mod tests {
             timeout_secs: None,
             status_message: String::new(),
             known_failures: String::new(),
+            files: vec![],
         };
         assert_eq!(find_secret(&hook).as_deref(), Some("the command"));
+        let skill = |path: &str, text: &str| ItemBody::Skill {
+            description: "For releases".into(),
+            tags: vec![],
+            text: "Go.".into(),
+            files: vec![ItemFile {
+                path: path.into(),
+                text: text.into(),
+                executable: false,
+            }],
+        };
+        assert_eq!(find_secret(&skill("notify.py", "print(1)")), None);
+        let bad = [
+            skill("notify.py", &format!("k = '{key}'")),
+            skill(".env", ""),
+        ];
+        let places = bad.map(|b| find_secret(&b).unwrap());
+        assert_eq!(places, ["the file notify.py", "the file .env"]);
     }
 
     #[test]

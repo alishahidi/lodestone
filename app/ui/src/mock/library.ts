@@ -64,7 +64,14 @@ const examples: [string, string[] | null, ItemBody][] = [
   ["Acme Platform", null, { kind: "instructions", file: CLAUDE, text: "# Acme Platform\n\nInvoices, payments and the tools around them.\n\n- Run the narrowest test that proves the change.\n- Ask before adding a dependency.\n- Public API changes need a contract note." }],
   ["test-writer", null, agent("haiku", ["Read", "Grep", "Edit", "Write"], "Writes tests for a change that is done.", "Cover the behaviour in the acceptance criteria. Do not change production code.")],
   ["migration-reviewer", ["billing-api"], agent("sonnet", ["Read", "Grep"], "Reviews a new database migration.", "Check migrations for locks, missing indexes and lost data.")],
-  ["migration-writer", ["billing-api"], { kind: "skill", description: "Use it to change the database schema.", text: "Writes a forward migration and its rollback note." }],
+  ["migration-writer", ["billing-api"], {
+    kind: "skill", description: "Use it to change the database schema.", tags: ["db"],
+    text: "Writes a forward migration and its rollback note. Start from templates/migration.sql, and end with scripts/check-locks.sh.",
+    files: [
+      { path: "templates/migration.sql", text: "-- What changes, and why\nBEGIN;\n\nCOMMIT;\n" },
+      { path: "scripts/check-locks.sh", text: "#!/bin/sh\ngrep -n 'ALTER TABLE' \"$1\"\n", executable: true },
+    ],
+  }],
   ["a11y-review", ["web-app"], { kind: "skill", description: "Use it after a screen was added or changed.", text: "Walks new screens by keyboard and checks names, focus and contrast." }],
   ["Test changed modules", ["billing-api", "shared-lib"], hook("Stop", "", "./gradlew test --changed", {
     timeout_secs: 120, status_message: "Checking changed modules",
@@ -149,6 +156,8 @@ function fileOf({ name, body }: LibraryItem): [path: string, text: string] | nul
     case "agent":
       return [`.claude/agents/${file}.md`, `${fields({ name: file, description: body.description, model: body.model, tools: body.tools })}${body.text}\n`];
     case "skill":
+      // A task with one of its tags gets it, not the project.
+      if (body.tags?.length) return null;
       return [`.claude/skills/${file}/SKILL.md`, `${fields({ name: file, description: body.description })}${body.text}\n`];
     case "command":
       return [`.claude/commands/${file}.md`, `${fields({ description: body.description, "argument-hint": body.argument_hint })}${body.text}\n`];

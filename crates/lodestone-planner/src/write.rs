@@ -1,7 +1,8 @@
 //! Writes the plan of a sized request: its documents, then its roadmap.
 
+use lodestone_domain::library::in_project;
 use lodestone_domain::plan::DocumentsAnswer;
-use lodestone_domain::{AskedQuestion, DocumentKind, PlanDraft, Project};
+use lodestone_domain::{AskedQuestion, DocumentKind, ItemBody, LibraryItem, PlanDraft, Project};
 use lodestone_runner::AgentRunner;
 use lodestone_store::now_ms;
 
@@ -15,6 +16,28 @@ pub struct Written {
     pub draft: PlanDraft,
     /// Files a person changed during the run. Theirs stayed; the new text is in the history.
     pub kept: Vec<&'static str>,
+}
+
+/// The tags that skills of the library wait for. A skill reaches a task only when the plan uses its tag.
+fn tags_text(library: &[LibraryItem], project_id: &str) -> String {
+    let mut text = String::new();
+    for item in in_project(library, project_id) {
+        if let ItemBody::Skill {
+            tags, description, ..
+        } = &item.body
+        {
+            if !tags.is_empty() {
+                let about = description.split_whitespace().collect::<Vec<_>>().join(" ");
+                text.push_str(&format!("- `{}`: {about}\n", tags.join("`, `")));
+            }
+        }
+    }
+    if text.is_empty() {
+        return text;
+    }
+    format!(
+        "\n\nThere is help for tasks with certain tags. Give a task such a tag when the help fits it:\n\n{text}"
+    )
 }
 
 impl<R: AgentRunner> Planner<R> {
@@ -68,7 +91,12 @@ impl<R: AgentRunner> Planner<R> {
         // A document that changes from now on is not in this roadmap.
         let started = now_ms();
         let answers = answers_text(draft.questions.as_deref().unwrap_or_default());
-        let background = format!("{answers}\n\n{}", documents_text(&texts)?);
+        let library = self.store.list_library(&project.workspace_id).await?;
+        let background = format!(
+            "{answers}\n\n{}{}",
+            documents_text(&texts)?,
+            tags_text(&library, &project.id)
+        );
         let roadmap = self
             .roadmap(project, &draft.request, draft.size, &background, on_event)
             .await?;

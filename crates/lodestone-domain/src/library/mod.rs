@@ -1,6 +1,7 @@
 //! The library: everything that guides the agents of a workspace, before it becomes files.
 
 mod check;
+mod files;
 mod order;
 mod paths;
 
@@ -8,7 +9,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-pub use check::{slug, MAX_PRIORITY, MAX_TEXT};
+pub use check::{slug, tag, MAX_PRIORITY, MAX_TEXT};
+pub use files::MAX_FILES;
 pub use order::{default_order, is_whole_order, InstructionSource};
 pub use paths::rule_covers;
 
@@ -80,6 +82,19 @@ pub enum McpServer {
     },
 }
 
+/// A file that belongs to an item, such as a script of a skill.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct ItemFile {
+    /// Its path from the folder of the skill, or from the folder of all hooks.
+    pub path: String,
+    /// What it says.
+    pub text: String,
+    /// Whether it can be started as a program.
+    #[serde(default)]
+    pub executable: bool,
+}
+
 /// What an item says, by its kind.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
@@ -116,8 +131,15 @@ pub enum ItemBody {
     Skill {
         /// When to use it. Claude Code decides by this.
         description: String,
+        /// The tasks it is for. A task with one of these tags gets it. Without any, it is written into the
+        /// project like the other items.
+        #[serde(default)]
+        tags: Vec<String>,
         /// What `SKILL.md` says.
         text: String,
+        /// The files beside `SKILL.md`.
+        #[serde(default)]
+        files: Vec<ItemFile>,
     },
     /// See [`LibraryKind::Hook`].
     Hook {
@@ -135,6 +157,9 @@ pub enum ItemBody {
         /// settings.
         #[serde(default)]
         known_failures: String,
+        /// Its scripts. They stand in `.claude/hooks`, and hooks can share one.
+        #[serde(default)]
+        files: Vec<ItemFile>,
     },
     /// See [`LibraryKind::Command`].
     Command {
@@ -215,6 +240,32 @@ impl ItemBody {
             Self::Hook { .. } | Self::McpServer { .. } => {}
         }
         self
+    }
+
+    /// The files that belong to it.
+    pub fn files(&self) -> &[ItemFile] {
+        match self {
+            Self::Skill { files, .. } | Self::Hook { files, .. } => files,
+            _ => &[],
+        }
+    }
+
+    /// The same with another text in the file at `path`.
+    pub fn with_file(mut self, path: &str, new: &str) -> Self {
+        if let Self::Skill { files, .. } | Self::Hook { files, .. } = &mut self {
+            for file in files.iter_mut().filter(|f| f.path == path) {
+                file.text = new.to_owned();
+            }
+        }
+        self
+    }
+
+    /// The tags of the tasks it is for. Only skills have some.
+    pub fn tags(&self) -> &[String] {
+        match self {
+            Self::Skill { tags, .. } => tags,
+            _ => &[],
+        }
     }
 }
 

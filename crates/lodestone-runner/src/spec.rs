@@ -38,6 +38,8 @@ pub struct RunSpec {
     pub permission_mode: Option<PermissionMode>,
     /// `--mcp-config` file.
     pub mcp_config: Option<PathBuf>,
+    /// `--plugin-dir`: a folder with skills for this session alone.
+    pub plugin: Option<PathBuf>,
     /// `--strict-mcp-config`: ignore MCP servers configured elsewhere.
     pub strict_mcp_config: bool,
     /// `--setting-sources` (empty means Claude Code's default).
@@ -86,6 +88,7 @@ impl RunSpec {
             disallowed_tools: Vec::new(),
             permission_mode: Some(PermissionMode::DontAsk),
             mcp_config: None,
+            plugin: None,
             strict_mcp_config: true,
             setting_sources: vec!["project".into(), "local".into()],
             settings: None,
@@ -153,6 +156,10 @@ impl RunSpec {
         }
         if let Some(p) = &self.mcp_config {
             a.push("--mcp-config".into());
+            a.push(p.into());
+        }
+        if let Some(p) = &self.plugin {
+            a.push("--plugin-dir".into());
             a.push(p.into());
         }
         if self.strict_mcp_config {
@@ -274,6 +281,7 @@ mod tests {
         s.disallowed_tools = vec!["WebFetch".into()];
         s.permission_mode = Some(PermissionMode::AcceptEdits);
         s.mcp_config = Some(PathBuf::from("/p/.lodestone/runs/r.mcp.json"));
+        s.plugin = Some(PathBuf::from("/p/kit"));
         s.settings = Some("{\"a\":1}".into());
         s.permission_tool = Some("mcp__a__b".into());
         s.json_schema = Some("{}".into());
@@ -289,6 +297,7 @@ mod tests {
             ["--disallowedTools", "WebFetch"],
             ["--permission-mode", "acceptEdits"],
             ["--mcp-config", "/p/.lodestone/runs/r.mcp.json"],
+            ["--plugin-dir", "/p/kit"],
             ["--settings", "{\"a\":1}"],
             ["--permission-prompt-tool", "mcp__a__b"],
             ["--json-schema", "{}"],

@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use super::files::check_files;
 use super::{ItemBody, LibraryKind, McpServer};
 use crate::scope::{is_reserved, Scope};
 
@@ -21,6 +22,10 @@ const MAX_DESCRIPTION: usize = 1_000;
 
 /// Longest time a hook may take, in seconds.
 const MAX_TIMEOUT: u32 = 3_600;
+
+/// Most tags of a skill, and the longest one in characters.
+const MAX_TAGS: usize = 20;
+const MAX_TAG: usize = 40;
 
 /// Names that Windows keeps for itself, with any ending.
 const WINDOWS_NAMES: [&str; 4] = ["con", "prn", "aux", "nul"];
@@ -42,6 +47,21 @@ pub fn slug(name: &str) -> String {
     slug.trim_end_matches('-').to_owned()
 }
 
+/// Whether Windows cannot have a file of this name, without its ending.
+pub(super) fn is_windows_name(name: &str) -> bool {
+    let name = name.to_lowercase();
+    let numbered = |start: &str| {
+        let rest = name.strip_prefix(start);
+        rest.is_some_and(|n| n.len() == 1 && n != "0" && n.as_bytes()[0].is_ascii_digit())
+    };
+    WINDOWS_NAMES.contains(&name.as_str()) || numbered("com") || numbered("lpt")
+}
+
+/// A tag as it is compared: `#UI ` and `ui` are the same.
+pub fn tag(text: &str) -> String {
+    text.trim().trim_start_matches('#').trim().to_lowercase()
+}
+
 /// The name of an item's file, or why the item cannot have this name.
 pub(super) fn file_name(kind: LibraryKind, name: &str) -> Result<String, String> {
     // It is also shown to the agents, in a list with one line for each.
@@ -49,15 +69,10 @@ pub(super) fn file_name(kind: LibraryKind, name: &str) -> Result<String, String>
         return Err("The name must be one line.".into());
     }
     let slug = slug(name);
-    let numbered = |start: &str| {
-        let rest = slug.strip_prefix(start);
-        rest.is_some_and(|n| n.len() == 1 && n != "0" && n.as_bytes()[0].is_ascii_digit())
-    };
     if slug.is_empty() {
         return Err("The name needs a letter or a digit.".into());
     }
-    let is_taken = WINDOWS_NAMES.contains(&slug.as_str()) || numbered("com") || numbered("lpt");
-    if is_taken || (kind == LibraryKind::Rule && slug.starts_with(OWN)) {
+    if is_windows_name(&slug) || (kind == LibraryKind::Rule && slug.starts_with(OWN)) {
         return Err(format!(
             "\"{name}\" cannot be the name of a file. Choose another name."
         ));
@@ -107,9 +122,22 @@ impl ItemBody {
                 }
                 needed("The prompt", text)?;
             }
-            Self::Skill { description, text } => {
+            Self::Skill {
+                description,
+                tags,
+                text,
+                files,
+            } => {
                 described(description)?;
+                *tags = checked_tags(tags)?;
                 needed("The text", text)?;
+                check_files(files)?;
+                if files
+                    .iter()
+                    .any(|f| f.path.eq_ignore_ascii_case("SKILL.md"))
+                {
+                    return Err("SKILL.md is the text of the skill, not a file beside it.".into());
+                }
             }
             Self::Hook {
                 event,
@@ -118,6 +146,7 @@ impl ItemBody {
                 timeout_secs,
                 status_message,
                 known_failures,
+                files,
             } => {
                 for value in [&mut *event, &mut *matcher, &mut *status_message] {
                     one_line(value)?;
@@ -132,6 +161,7 @@ impl ItemBody {
                 if !known_failures.trim().is_empty() {
                     needed("The list", known_failures)?;
                 }
+                check_files(files)?;
             }
             Self::Command {
                 description,
@@ -196,6 +226,24 @@ fn one_line(value: &mut String) -> Result<(), String> {
         return Err("This must be one line.".into());
     }
     Ok(())
+}
+
+fn checked_tags(tags: &[String]) -> Result<Vec<String>, String> {
+    let mut checked: Vec<String> = Vec::new();
+    for tag in tags.iter().map(|t| tag(t)).filter(|t| !t.is_empty()) {
+        if tag.chars().count() > MAX_TAG || tag.contains(|c: char| c.is_control() || c == ',') {
+            return Err(format!(
+                "\"{tag}\" cannot be a tag. Use a short word, such as db."
+            ));
+        }
+        if !checked.contains(&tag) {
+            checked.push(tag);
+        }
+    }
+    if checked.len() > MAX_TAGS {
+        return Err(format!("A skill has at most {MAX_TAGS} tags."));
+    }
+    Ok(checked)
 }
 
 /// One path of a rule. `./src` would never match in Claude Code, and `!src` does not take a folder
@@ -346,7 +394,24 @@ mod tests {
             timeout_secs,
             status_message: " Testing ".into(),
             known_failures: String::new(),
+            files: vec![],
         }
+    }
+
+    #[test]
+    fn the_tags_of_a_skill_are_compared_in_one_form() {
+        let skill = |tags: &[&str]| ItemBody::Skill {
+            description: "For screens".into(),
+            tags: tags.iter().map(|t| (*t).to_owned()).collect(),
+            text: "Look.".into(),
+            files: vec![],
+        };
+        let body = skill(&["#UI ", "ui", "", "db"]).checked().unwrap();
+        assert_eq!(body.tags(), ["ui", "db"]);
+        assert!(skill(&["ui, db"]).checked().is_err());
+        let many: Vec<String> = (0..21).map(|n| format!("t{n}")).collect();
+        let many: Vec<&str> = many.iter().map(String::as_str).collect();
+        assert!(skill(&many).checked().is_err());
     }
 
     #[test]

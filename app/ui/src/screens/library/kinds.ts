@@ -27,9 +27,9 @@ export function emptyBody(kind: Kind): ItemBody {
     case "agent":
       return { kind, description: "", model: null, tools: [], text: "" };
     case "skill":
-      return { kind, description: "", text: "" };
+      return { kind, description: "", tags: [], text: "", files: [] };
     case "hook":
-      return { kind, event: "Stop", matcher: "", command: "", timeout_secs: null, status_message: "", known_failures: "" };
+      return { kind, event: "Stop", matcher: "", command: "", timeout_secs: null, status_message: "", known_failures: "", files: [] };
     case "command":
       return { kind, description: "", argument_hint: "", text: "" };
     case "mcp_server":

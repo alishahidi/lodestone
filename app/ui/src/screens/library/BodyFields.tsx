@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import type { ItemBody, McpServer } from "@/bindings";
 import { Field, Input, Select, Textarea } from "@/components/Field";
 import { Icon } from "@/components/Icon";
+import { ItemFiles } from "./ItemFiles";
 import { kinds, parseLines, parseList, parsePairs, writePairs } from "./kinds";
 
 /** Two fields side by side, or below each other in a narrow window. */
@@ -165,6 +166,33 @@ function AgentFields({ body, onChange }: Props<"agent">) {
   );
 }
 
+function SkillFields({ body, onChange }: Props<"skill">) {
+  const tags = body.tags ?? [];
+  return (
+    <>
+      <Text
+        label="When to use it"
+        hint="Claude Code decides by this."
+        rows={2}
+        value={body.description}
+        onChange={(description) => onChange({ ...body, description })}
+      />
+      <Parsed
+        label="Only for tasks with these tags"
+        hint={
+          tags.length === 0
+            ? "Empty means that it is written into your projects, for every session there."
+            : "A task with one of them gets it by itself. It is not written into your projects."
+        }
+        placeholder="db, api"
+        value={tags.join(", ")}
+        parse={parseList}
+        write={(next) => onChange({ ...body, tags: next })}
+      />
+    </>
+  );
+}
+
 const moments: Record<string, string> = {
   PreToolUse: "before a tool runs",
   PostToolUse: "after a tool ran",
@@ -312,15 +340,7 @@ function OwnFields({ body, onChange, listPath }: { body: ItemBody; onChange: (bo
     case "agent":
       return <AgentFields body={body} onChange={onChange} />;
     case "skill":
-      return (
-        <Text
-          label="When to use it"
-          hint="Claude Code decides by this."
-          rows={2}
-          value={body.description}
-          onChange={(description) => onChange({ ...body, description })}
-        />
-      );
+      return <SkillFields body={body} onChange={onChange} />;
     case "hook":
       return <HookFields body={body} onChange={onChange} listPath={listPath} />;
     case "command":
@@ -372,6 +392,13 @@ export function BodyFields(props: { body: ItemBody; onChange: (body: ItemBody) =
           rows={16}
           value={body.text}
           onChange={(text) => onChange({ ...body, text })}
+        />
+      )}
+      {(body.kind === "skill" || body.kind === "hook") && (
+        <ItemFiles
+          title={body.kind === "skill" ? "Beside SKILL.md" : "Scripts, in .claude/hooks"}
+          files={body.files ?? []}
+          onChange={(files) => onChange({ ...body, files })}
         />
       )}
     </>
