@@ -203,7 +203,7 @@ pub async fn verify<R: AgentRunner>(
     };
     if work.task.is_ui() {
         let design = match is_right {
-            true => design(planner, work, &before.env, stop, on_event).await,
+            true => design(planner, work, &before.env, limit, stop, on_event).await,
             false => Ok(skipped_design("waits for the acceptance review")),
         };
         match design {
@@ -227,6 +227,7 @@ async fn design<R: AgentRunner>(
     planner: &Planner<R>,
     work: Work<'_>,
     env: &Env,
+    limit: Duration,
     stop: &Stop,
     on_event: impl FnMut(PlanningEvent) + Send,
 ) -> Result<Check, PlanningError> {
@@ -235,7 +236,7 @@ async fn design<R: AgentRunner>(
     }
     stop.check()?;
     let folder = &work.tree.path;
-    let shown = pictures::take(work.project, folder, work.changes, env);
+    let shown = pictures::take(work.project, folder, work.changes, env, limit);
     let shown = stop.or(shown).await?;
     let look = Look {
         rules: work.rules,

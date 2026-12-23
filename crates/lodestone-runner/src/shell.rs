@@ -10,7 +10,8 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 use tokio::process::{Child, Command};
 use tokio::task::JoinSet;
 
-use crate::process::{isolate_process_group, kill_tree_now, signal_tree};
+use crate::family::{family, owns_port, Process};
+use crate::process::{isolate_process_group, kill_each, kill_tree_now, signal_tree};
 use crate::session::TailBuffer;
 use crate::watcher::Watcher;
 
@@ -70,8 +71,9 @@ pub async fn run_shell(
 /// started, and also when Lodestone itself is killed.
 #[derive(Debug)]
 pub struct Server {
-    child: Child,
+    // Dropped first: once the child is gone, nobody knows what it started.
     group: Group,
+    child: Child,
     watcher: Option<Watcher>,
     tail: Arc<Mutex<TailBuffer>>,
     readers: JoinSet<()>,
@@ -120,13 +122,21 @@ impl Server {
         !matches!(self.child.try_wait(), Ok(None))
     }
 
+    /// Whether this command, and nobody else, listens on a port of this computer. `None` when the system does not tell.
+    pub fn owns_port(&self, port: u16) -> Option<bool> {
+        owns_port(self.group.0?, port)
+    }
+
     /// Asks it to end, and ends it with everything it started when it does not.
     pub async fn stop(mut self) {
+        // Looked up while it is there: nobody knows afterwards who started them.
+        let all: Vec<Process> = self.group.0.map(family).unwrap_or_default();
         if let Some(pid) = self.group.0 {
             signal_tree(pid, false).await;
         }
         let _ = tokio::time::timeout(GRACE, self.child.wait()).await;
         self.end_group().await;
+        kill_each(&all);
     }
 
     async fn end_group(&mut self) {
@@ -146,7 +156,9 @@ struct Group(Option<u32>);
 impl Drop for Group {
     fn drop(&mut self) {
         if let Some(pid) = self.0 {
+            let all = family(pid);
             kill_tree_now(pid);
+            kill_each(&all);
         }
     }
 }
@@ -261,6 +273,40 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[tokio::test]
+    async fn a_helper_with_a_group_of_its_own_ends_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("pid");
+        let line = "setsid sleep 60 & echo $! > pid; wait";
+        for drops in [false, true] {
+            let server = Server::start(dir.path(), line, &[]).unwrap();
+            let pid = pid_in(&file).await;
+            // It leaves the group a moment after it began.
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            if drops {
+                drop(server);
+            } else {
+                server.stop().await;
+            }
+            assert!(is_gone(&pid).await);
+            std::fs::remove_file(&file).unwrap();
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_port_belongs_to_the_command_that_listens_on_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let own = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let server = Server::start(dir.path(), "sleep 60", &[]).unwrap();
+        let port = own.local_addr().unwrap().port();
+        assert_eq!(server.owns_port(port), Some(false), "it is ours, not its");
+        drop(own);
+        assert_eq!(server.owns_port(port), Some(false), "nobody listens");
+        server.stop().await;
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
     async fn a_server_goes_on_until_it_is_stopped_or_dropped() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("pid");
@@ -269,6 +315,13 @@ mod tests {
         let mut server = Server::start(dir.path(), line, &[]).unwrap();
         let pid = pid_in(&file).await;
         assert!(!server.has_ended());
+        // Written before the id, but read by a task of its own.
+        for _ in 0..200 {
+            if server.output().contains("ready") {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
         assert!(server.output().contains("ready"));
         server.stop().await;
         assert!(is_gone(&pid).await);

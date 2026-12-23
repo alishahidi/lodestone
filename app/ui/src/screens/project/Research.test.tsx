@@ -124,12 +124,15 @@ describe("Research", () => {
     mocks.projectUpdateSettings.mockResolvedValue(project);
     renderWithProviders(<Settings project={{ ...project, settings }} />);
     const save = screen.getByRole("button", { name: "Save" });
-    expect(save).toBeDisabled();
+    // It keeps the focus, so it is not `disabled`.
+    expect(save).toHaveAttribute("aria-disabled", "true");
     await userEvent.type(screen.getByLabelText("Dev server command"), " npm run dev ");
     const pages = screen.getByLabelText("Pages, one on each line");
     await userEvent.type(pages, "https://acme.example");
     expect(screen.getByRole("alert")).toHaveTextContent("is no page of the project");
-    expect(save).toBeDisabled();
+    await userEvent.click(save);
+    expect(save).toHaveAttribute("aria-disabled", "true");
+    expect(mocks.projectUpdateSettings).not.toHaveBeenCalled();
     await userEvent.clear(pages);
     await userEvent.type(pages, "/invoices{Enter}{Enter}/customers");
     await userEvent.click(save);

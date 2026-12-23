@@ -96,9 +96,9 @@ export function Drawer({ open, onOpenChange, title, description, children, foote
         <D.Overlay className={scrim} />
         <D.Content {...keyboard} className="drawer fixed! z-50!">
           <div className="flex min-w-0 items-center gap-2 px-6 pt-4">
-            {above ?? <D.Title className="text-xl font-bold">{title}</D.Title>}
+            {above ?? <D.Title className="min-w-0 text-xl font-bold [overflow-wrap:anywhere]">{title}</D.Title>}
             <D.Close asChild>
-              <Button variant="quiet" iconOnly aria-label="Close" className="ml-auto">
+              <Button variant="quiet" iconOnly aria-label="Close" className="ml-auto shrink-0">
                 <Icon name="x" />
               </Button>
             </D.Close>

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { contrast, cut, open, showTheme } from "./page";
+import { contrast, cut, focused, invoke, open, showTheme } from "./page";
 
 // What research found out, on the mock backend, in a real browser.
 
@@ -45,3 +45,30 @@ for (const theme of ["light", "dark"] as const) {
     expect(await drawer.evaluate((d) => d.scrollWidth - d.clientWidth)).toBeLessThanOrEqual(0);
   });
 }
+
+test("a title without spaces does not push the buttons away", async ({ page }) => {
+  await open(page, "/p/pr0004/settings", { width: 1024, height: 700 });
+  await page.getByRole("button", { name: "Look on the web" }).waitFor();
+  const content = `# ${"A".repeat(190)}\n\n## In short\n\nhttps://acme.example/${"x".repeat(400)}\n`;
+  await invoke(page, "research_save", { projectId: "pr0004", documentId: "task-33", content, version: 1 });
+  await page.evaluate(() => (window.location.hash = "/p/pr0004/overview"));
+  await page.getByRole("button", { name: /BIL-33/ }).click();
+  const drawer = page.getByRole("dialog");
+  await expect(drawer.getByRole("button", { name: "Close" })).toBeInViewport({ ratio: 1 });
+  expect(await drawer.evaluate((d) => d.scrollWidth - d.clientWidth)).toBeLessThanOrEqual(0);
+});
+
+test("the settings keep the keyboard after Save, and a long page address inside", async ({ page }) => {
+  await open(page, "/p/pr0004/settings", { width: 1024, height: 700 });
+  await page.getByRole("button", { name: "Pictures for the design review" }).click();
+  await expect(page.getByText(/No pictures are taken before you save/)).toBeVisible();
+  await page.getByLabel("Pages, one on each line").fill(`/${"q".repeat(300)}\\`);
+  await expect(page.getByRole("alert")).toBeVisible();
+  expect(await cut(page)).toEqual([]);
+  await page.getByLabel("Pages, one on each line").fill("/invoices");
+  await page.getByLabel("Dev server command").fill("npm run dev");
+  await page.getByRole("button", { name: "Save", exact: true }).press("Enter");
+  await expect(page.getByText("Saved.")).toBeVisible();
+  expect(await focused(page)).toContain("BUTTON");
+  await expect(page.getByText(/No pictures are taken/)).toBeHidden();
+});

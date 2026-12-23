@@ -117,7 +117,9 @@ impl ProjectSettings {
     /// The pages for the design review: the first ones that are a path on the dev server, or the start page.
     pub fn pages(&self) -> Vec<String> {
         let all = self.design_pages.iter().map(|p| p.trim());
-        let own = all.filter(|p| p.starts_with('/') && !p.starts_with("//") && !p.contains('\\'));
+        // A browser takes `\` for `/`, and leaves out tabs and ends of lines.
+        let is_odd = |c: char| c == '\\' || c.is_control();
+        let own = all.filter(|p| p.starts_with('/') && !p.starts_with("//") && !p.contains(is_odd));
         let pages: Vec<_> = own.take(MAX_PAGES).map(str::to_owned).collect();
         if pages.is_empty() {
             return vec!["/".into()];
@@ -345,6 +347,7 @@ mod tests {
             "//acme.example",
             " /a?b=1 ",
             "/\\acme.example",
+            "/\t/acme.example",
             "",
             "/b",
             "/c",

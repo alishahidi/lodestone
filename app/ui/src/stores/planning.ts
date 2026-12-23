@@ -12,6 +12,12 @@ export interface DocumentEdit {
   version: number;
 }
 
+/** How a project is started for pictures, while it is typed. */
+export interface DevServerDraft {
+  command: string;
+  pages: string;
+}
+
 /** How a planning run goes. */
 export interface RunProgress {
   startedAt: number;
@@ -29,6 +35,8 @@ interface Planning {
   views: Record<string, PlanView>;
   /** Documents being edited, by project and kind. Like requests, they outlive their tab. */
   edits: Record<string, DocumentEdit | undefined>;
+  /** The dev server of each project, as it was typed and not saved. */
+  devServers: Record<string, DevServerDraft | undefined>;
   /** The project whose Plan tab is on the screen. */
   open: string | null;
   setOpen: (projectId: string | null) => void;
@@ -40,6 +48,8 @@ interface Planning {
   showView: (projectId: string, view: PlanView) => void;
   /** Keeps an edit, or forgets it. */
   setEdit: (key: string, edit: DocumentEdit | undefined) => void;
+  /** Keeps what was typed about the dev server, or forgets it. */
+  setDevServer: (projectId: string, draft: DevServerDraft | undefined) => void;
   /** Forgets everything written for a project that was deleted. */
   forget: (projectId: string) => void;
 }
@@ -63,6 +73,7 @@ export const usePlanning = create<Planning>()(
       runs: {},
       views: {},
       edits: {},
+      devServers: {},
       open: null,
       setOpen: (open) => set({ open }),
       setText: (projectId, text) => set((s) => ({ texts: { ...s.texts, [projectId]: text } })),
@@ -78,13 +89,18 @@ export const usePlanning = create<Planning>()(
         }),
       showView: (projectId, view) => set((s) => ({ views: { ...s.views, [projectId]: view } })),
       setEdit: (key, edit) => set((s) => ({ edits: { ...s.edits, [key]: edit } })),
+      setDevServer: (projectId, draft) => set((s) => ({ devServers: { ...s.devServers, [projectId]: draft } })),
       forget: (projectId) =>
-        set((s) => ({ texts: without(s.texts, projectId), edits: without(s.edits, projectId) })),
+        set((s) => ({
+          texts: without(s.texts, projectId),
+          edits: without(s.edits, projectId),
+          devServers: without(s.devServers, projectId),
+        })),
     }),
     {
       name: "lodestone.planning",
       storage: createJSONStorage(() => ({ getItem: readStored, setItem: writeStored, removeItem: () => {} })),
-      partialize: ({ texts, edits }) => ({ texts, edits }),
+      partialize: ({ texts, edits, devServers }) => ({ texts, edits, devServers }),
     },
   ),
 );

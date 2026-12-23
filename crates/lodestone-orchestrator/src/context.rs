@@ -8,6 +8,7 @@ use lodestone_context::map::{draw, rank, Entry, Map, Ranked};
 use lodestone_context::outline::outline;
 use lodestone_context::packet::Piece;
 use lodestone_context::purpose::{one_line, own_purpose};
+use lodestone_context::secrets::mask;
 use lodestone_domain::links::seen_from_here;
 use lodestone_domain::messages::quoted;
 use lodestone_domain::purposes::{FilePurpose, PurposesAnswer};
@@ -161,9 +162,9 @@ pub(crate) async fn documents(
 ) -> Result<(Piece, Piece), DocumentError> {
     let documents = Documents::new(store, project);
     let rules = documents.open(DocumentKind::Rules).await?;
-    let rules = rules.and_then(|d| d.content);
+    let rules = rules.and_then(|d| d.content).map(|t| mask(&t));
     let architecture = documents.open(DocumentKind::Architecture).await?;
-    let architecture = architecture.and_then(|d| d.content);
+    let architecture = architecture.and_then(|d| d.content).map(|t| mask(&t));
     let rules = Piece::rules(rules.as_deref());
     Ok((rules, Piece::architecture(architecture.as_deref())))
 }
@@ -191,6 +192,8 @@ pub(crate) async fn research(
     let (mut own, mut others) = (Vec::new(), Vec::new());
     for (open, from) in found {
         let Some(text) = open.content else { continue };
+        // A person can have written into it whatever they like.
+        let text = mask(&text);
         let (title, short) = in_short(&text);
         let path = open.document.path;
         match from.is_some_and(|id| needed.contains(id.as_str())) {

@@ -25,7 +25,7 @@ export function Retry({ task, onClose }: { task: Task; onClose: () => void }) {
       title={`Try ${task.key} again`}
       description={
         isResearch(task)
-          ? "It looks again and corrects its last result. The project goes on too."
+          ? "With words from you, it looks again and corrects its last result. Without them, a result that only waits for its review is reviewed. The project goes on too."
           : "It starts from the newest state of the plan's branch. What this try changed is not used. The project goes on too."
       }
       footer={
@@ -64,7 +64,10 @@ export function Retry({ task, onClose }: { task: Task; onClose: () => void }) {
 }
 
 /** The same for a research task. */
-const resultDone = "What it found out becomes a document that later tasks read, although the review did not accept it. Read it on the Result tab first. Without a result, later tasks are told nothing.";
+const resultDone = "What it found out becomes a document that later tasks read, although no review accepted it. Read it on the Result tab first.";
+
+/** The same for one that found nothing yet. */
+const noResult = "It has no result, so later tasks are told nothing. Use this when you know the answer already, or when it is not needed.";
 
 /** What marking a task as done does with its change. */
 function DoneText({ task, branch }: { task: Task; branch: string | undefined }) {
@@ -77,7 +80,7 @@ function DoneText({ task, branch }: { task: Task; branch: string | undefined }) 
   return `${what} a commit on ${branch ?? "the plan's branch"}, although Lodestone's checks did not accept it. Look at the diff first.`;
 }
 
-function Confirm({ task, as, branch, onClose }: { task: Task; as: "skipped" | "done"; branch: string | undefined; onClose: () => void }) {
+function Confirm({ task, as, branch, found, onClose }: { task: Task; as: "skipped" | "done"; branch: string | undefined; found: string | null; onClose: () => void }) {
   const decide = useDecideTask(task.project_id);
   const done = as === "done";
   const skip = isResearch(task) ? "The tasks that wait for it can start without it. They are not told what it found out." : "The tasks that wait for it can start without it. What it changed so far is not used.";
@@ -87,7 +90,7 @@ function Confirm({ task, as, branch, onClose }: { task: Task; as: "skipped" | "d
       busy={decide.isPending}
       onOpenChange={(open) => !open && onClose()}
       title={done ? `Mark ${task.key} as done?` : `Skip ${task.key}?`}
-      description={done ? isResearch(task) ? resultDone : <DoneText task={task} branch={branch} /> : skip}
+      description={done ? isResearch(task) ? found ? resultDone : noResult : <DoneText task={task} branch={branch} /> : skip}
       footer={
         <>
           <Button variant="quiet" disabled={decide.isPending} onClick={onClose}>
@@ -119,7 +122,7 @@ function Confirm({ task, as, branch, onClose }: { task: Task; as: "skipped" | "d
 }
 
 /** What the user can decide about a task that is not over. */
-export function Decide({ task, branch }: { task: Task; branch: string | undefined }) {
+export function Decide({ task, branch, found }: { task: Task; branch: string | undefined; found: string | null }) {
   const [open, setOpen] = useState<"retry" | "skipped" | "done" | null>(null);
   const close = () => setOpen(null);
   const active = isActive(task);
@@ -144,7 +147,7 @@ export function Decide({ task, branch }: { task: Task; branch: string | undefine
         Mark done
       </Button>
       {open === "retry" && <Retry task={task} onClose={close} />}
-      {(open === "skipped" || open === "done") && <Confirm task={task} as={open} branch={branch} onClose={close} />}
+      {(open === "skipped" || open === "done") && <Confirm task={task} as={open} branch={branch} found={found} onClose={close} />}
     </>
   );
 }

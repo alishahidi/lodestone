@@ -4,6 +4,7 @@ import { Button } from "@/components/Button";
 import { Dialog } from "@/components/Dialog";
 import { Field, Textarea } from "@/components/Field";
 import { errorMessage } from "@/lib/errors";
+import { isResearch } from "@/lib/tasks";
 import { useCancelTask } from "@/queries/hooks";
 
 /** Most characters the backend takes. */
@@ -18,7 +19,11 @@ function Reason({ task, onClose }: { task: Task; onClose: () => void }) {
       busy={cancel.isPending}
       onOpenChange={(open) => !open && onClose()}
       title={`Cancel ${task.key}?`}
-      description="Its session ends at once, also in the middle of a step. What it changed so far stays, so you can look at it, try again, or mark it as done."
+      description={
+        isResearch(task)
+          ? "Its session ends at once, and what it looked at now is lost. A result from before stays."
+          : "Its session ends at once, also in the middle of a step. What it changed so far stays, so you can look at it, try again, or mark it as done."
+      }
       footer={
         <>
           <Button variant="quiet" disabled={cancel.isPending} onClick={onClose}>

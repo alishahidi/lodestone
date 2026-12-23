@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use lodestone_app_lib::commands::{
     approval, budget, changes, documents, health, inbox, library, links, messages, plan, project,
-    settings, source, task, workspace,
+    research, settings, source, task, workspace,
 };
 use lodestone_app_lib::error::AppError;
 use lodestone_app_lib::state::AppState;
@@ -3670,4 +3670,145 @@ async fn real_claude_changes_a_circle_of_projects() {
     assert!(done.items.iter().all(|i| i.task.status == TaskStatus::Done));
     assert!(ends[0].1 <= ends[1].0, "never side by side: {ends:?}");
     assert_eq!(done.outcome, Some(TogetherOutcome::Passed));
+}
+
+/// A small web page with a dev server, for tasks that people see.
+#[cfg(unix)]
+async fn a_web_page(t: &TestApp, ws: &str) -> Project {
+    let p = a_repository(t, ws, "web-app", &[
+        ("package.json", "{\n  \"name\": \"web-app\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"scripts\": { \"dev\": \"node server.js\", \"test\": \"node --test\" }\n}\n"),
+        (".gitignore", "node_modules\n"),
+        ("server.js", "import { readFileSync } from \"node:fs\";\nimport http from \"node:http\";\n\nconst types = { html: \"text/html\", css: \"text/css\", js: \"text/javascript\" };\nconst server = http.createServer((ask, answer) => {\n  const file = ask.url === \"/\" ? \"/index.html\" : ask.url;\n  try {\n    const text = readFileSync(new URL(`./public${file}`, import.meta.url));\n    answer.writeHead(200, { \"content-type\": types[file.split(\".\").at(-1)] ?? \"text/plain\" });\n    answer.end(text);\n  } catch {\n    answer.writeHead(404).end();\n  }\n});\nserver.listen(Number(process.env.PORT ?? 0), \"127.0.0.1\", () => console.log(`Local: http://127.0.0.1:${server.address().port}/`));\n"),
+        ("public/index.html", "<!doctype html>\n<html lang=\"en\">\n  <head>\n    <meta charset=\"utf-8\" />\n    <meta name=\"viewport\" content=\"width=device-width\" />\n    <title>Invoices</title>\n    <link rel=\"stylesheet\" href=\"/app.css\" />\n  </head>\n  <body>\n    <main>\n      <h1>Invoices</h1>\n      <table>\n        <thead><tr><th>Number</th><th>Customer</th><th>Total</th></tr></thead>\n        <tbody>\n          <tr><td>2026-041</td><td>Ada GmbH</td><td>1,250.00 EUR</td></tr>\n          <tr><td>2026-042</td><td>Grace BV</td><td>90.00 EUR</td></tr>\n        </tbody>\n      </table>\n      <button type=\"button\" class=\"button\" id=\"send\">Send reminders</button>\n    </main>\n    <script type=\"module\" src=\"/app.js\"></script>\n  </body>\n</html>\n"),
+        ("public/app.css", ":root {\n  color-scheme: light dark;\n  --text: light-dark(#1c1b19, #f0efec);\n  --ground: light-dark(#ffffff, #1c1b19);\n  --quiet: light-dark(#5c5a55, #b5b2aa);\n  --line: light-dark(#d8d5cd, #44423d);\n  --accent: light-dark(#1f5f8b, #8fc1e3);\n  --space: 16px;\n}\nbody { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: var(--text); background: var(--ground); }\nmain { max-width: 720px; margin: 0 auto; padding: calc(2 * var(--space)); }\ntable { width: 100%; border-collapse: collapse; margin-bottom: var(--space); }\nth { text-align: left; color: var(--quiet); font-weight: normal; }\nth, td { padding: 8px 0; border-bottom: 1px solid var(--line); }\n.button { font: inherit; padding: 8px var(--space); color: var(--ground); background: var(--accent); border: 0; border-radius: 4px; }\n.button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }\n"),
+        ("public/app.js", "document.querySelector(\"#send\").addEventListener(\"click\", () => {});\n"),
+        ("page.test.js", "import assert from \"node:assert\";\nimport { readFileSync } from \"node:fs\";\nimport test from \"node:test\";\n\ntest(\"the page has its heading\", () => assert.match(readFileSync(\"public/index.html\", \"utf8\"), /<h1>Invoices<\\/h1>/));\n"),
+        (".lodestone/docs/RULES.md", "# Rules\n\n- Colours and spaces come from the variables in `public/app.css`. A new colour is a new variable, with a value for both themes.\n- No packages.\n- Every sentence that the user reads is short and says what happened and what they can do.\n"),
+    ]).await;
+    // The browser of the UI tests of this repository.
+    let own = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../ui/node_modules/@playwright"
+    );
+    let modules = Path::new(&p.root_path).join("node_modules");
+    std::fs::create_dir_all(&modules).expect("the test can be set up");
+    std::os::unix::fs::symlink(own, modules.join("@playwright")).expect("the test can be set up");
+    let mut settings = p.settings.clone();
+    settings.design_screenshots = true;
+    settings.dev_server = Some("npm run dev".into());
+    let changed = project::project_update_settings(t.state(), p.id.clone(), settings).await;
+    changed.expect("the test can be set up")
+}
+
+/// Research with the web, then a screen that is built with its result and reviewed with pictures. Spends tokens:
+/// `cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude_researches`.
+/// With `LODESTONE_REAL_SEEN=folder`, what the drawer gets from the backend is kept there.
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "runs the real Claude Code, and needs the browser of the UI tests"]
+async fn real_claude_researches_and_builds_a_screen() {
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let p = a_web_page(&t, &ws).await;
+    let folder = Path::new(&p.root_path);
+    let store = &t.state().store;
+    let new = lodestone_store::NewTask {
+        project_id: p.id.clone(),
+        title: "Find out how a message that appears by itself is made accessible".into(),
+        description: "After \"Send reminders\" the page will say how many were sent, without moving the focus. Which \
+            HTML and ARIA does WAI-ARIA advise for that, when must the element be in the page, and what is different \
+            for an error?"
+            .into(),
+        tags: vec!["research".into()],
+        size: Some(lodestone_domain::TaskSize::S),
+        acceptance_criteria: vec![
+            "It names the role for a success message and the one for an error, and why they differ.".into(),
+            "It says whether the element has to be in the page before the message.".into(),
+            "Each of these is backed by a page of w3.org or MDN that was opened.".into(),
+        ],
+        ..Default::default()
+    };
+    let research = store.create_task(&new).await.unwrap();
+    let new = lodestone_store::NewTask {
+        project_id: p.id.clone(),
+        title: "Say how many reminders were sent".into(),
+        description: "A click on \"Send reminders\" shows \"2 reminders were sent.\" below the button, with the number \
+            of rows in the table. It is announced as the research says. Nothing is really sent yet. For the \
+            pictures, the address `/?sent` is not needed: the message is there only after the click."
+            .into(),
+        tags: vec!["ui".into()],
+        size: Some(lodestone_domain::TaskSize::S),
+        scope_paths: vec!["public/**".into(), "page.test.js".into()],
+        acceptance_criteria: vec![
+            "After a click the number of rows in the table stands in the message.".into(),
+            "The message is announced to screen readers and does not take the focus.".into(),
+            "Before the click there is no message.".into(),
+        ],
+        depends_on: vec![research.id.clone()],
+        ..Default::default()
+    };
+    let screen = store.create_task(&new).await.unwrap();
+    task::project_trust(t.state(), p.id.clone()).await.unwrap();
+    let began = std::time::Instant::now();
+    task::start_work(&t.state(), &p.id, move |event| {
+        if let WorkEvent::Progress { progress, .. } = event {
+            println!("{:>5.0?} {progress:?}", began.elapsed());
+        }
+    })
+    .await
+    .unwrap();
+    assert!(t.state().work.wait(&p.id, Duration::from_secs(900)).await);
+    println!("Both took {:?}", began.elapsed());
+    for id in [&research.id, &screen.id] {
+        let detail = task::task_detail(t.state(), id.clone()).await.unwrap();
+        println!(
+            "\n===== {} {} after {} attempts, {:?}",
+            detail.task.key, detail.task.status, detail.task.attempts, detail.task.status_reason
+        );
+        for run in &detail.runs {
+            let took = run.ended_at.unwrap_or_default() - run.started_at;
+            println!(
+                "- {} {} with {}: {took} ms, ${:.3}",
+                run.kind, run.exit_status, run.model, run.usage.cost_usd
+            );
+            for check in run.report.iter().flat_map(|r| &r.checks) {
+                let output = check.output.as_deref().unwrap_or_default();
+                println!(
+                    "  {:?} {:?}: {}\n{output}",
+                    check.kind, check.status, check.detail
+                );
+            }
+        }
+        let diff = task::task_diff(t.state(), id.clone()).await.unwrap();
+        println!(
+            "{}",
+            serde_json::to_string(&diff).unwrap().replace("\\n", "\n")
+        );
+        if let Ok(seen) = std::env::var("LODESTONE_REAL_SEEN") {
+            let mut packets = std::collections::BTreeMap::new();
+            for run in &detail.runs {
+                let packet = task::run_packet(t.state(), run.id.clone()).await.unwrap();
+                packets.extend(packet.map(|packet| (run.id.clone(), packet)));
+            }
+            let all = store.list_tasks(&p.id).await.unwrap();
+            let now = serde_json::json!({ "detail": detail, "packets": packets, "all": all, "diff": diff });
+            let file = Path::new(&seen).join(format!("{}.json", detail.task.key));
+            std::fs::write(file, now.to_string()).unwrap();
+        }
+    }
+    let found = research::research_documents(t.state(), p.id.clone())
+        .await
+        .unwrap();
+    println!(
+        "\n{}",
+        serde_json::to_string(&found).unwrap().replace("\\n", "\n")
+    );
+    assert_eq!(found.len(), 1);
+    println!(
+        "Status: {:?}",
+        git(folder, &["status", "--short", "--branch"])
+    );
+    for id in [&research.id, &screen.id] {
+        assert_eq!(store.get_task(id).await.unwrap().status, TaskStatus::Done);
+    }
 }

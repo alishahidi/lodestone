@@ -80,9 +80,19 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         let tree = self.vcs.add_worktree(root, &folder, &tip).await?;
         drop(changing);
         self.store().forget_going_on(&task.id).await?;
+        let hidden = tree.path.clone();
+        let hidden = tokio::task::spawn_blocking(move || take_secrets_away(&hidden)).await;
+        hidden
+            .map_err(std::io::Error::from)
+            .and_then(|done| done)
+            .map_err(TaskError::Secrets)?;
 
         let ended = self.rounds(project, task, &tree, stop, on_event).await;
         let _changing = self.repository.lock().await;
+        // Back as they were: what is different in a folder is kept when that is removed.
+        if let Err(e) = self.vcs.restore(&tree).await {
+            tracing::warn!(error = %e, "the files of a worktree were not brought back");
+        }
         if let Err(e) = self.vcs.remove_worktree(root, &tree.path).await {
             tracing::warn!(error = %e, "a worktree was not removed");
         }
@@ -213,6 +223,11 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
     ) -> Result<ResearchNote, TaskError> {
         on_event(TaskEvent::Step(TaskStep::Working, task.attempts + 1));
         for _ in 0..MAX_ROUNDS {
+            // From now on the result before is not enough, whatever becomes of this question. Noted before the words count as
+            // heard: nobody would know of them otherwise.
+            if earlier.is_some() {
+                self.store().research_note_is_over(&task.id).await?;
+            }
             // It takes no messages while it runs. What was said until now is a part of its task.
             for message in self.store().list_messages(&task.id).await? {
                 if message.heard_at.is_none() {
@@ -305,9 +320,13 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         on_event: &mut (impl FnMut(TaskEvent) + Send),
     ) -> Result<Ended, TaskError> {
         let run = self.store().get_run(&note.run_id).await?;
-        // Lodestone was closed before it was a document.
-        if run.report.is_some_and(|r| r.passed()) {
-            return Ok(Ended::Right(note));
+        // Lodestone was closed before it was a document, or before it was noted that it is refused.
+        if let Some(report) = run.report {
+            if report.passed() {
+                return Ok(Ended::Right(note));
+            }
+            self.store().research_note_is_over(&task.id).await?;
+            return Ok(Ended::Refused(report.reason()));
         }
         on_event(TaskEvent::Step(TaskStep::Checking, task.attempts + 1));
         let hear = |event: PlanningEvent| {
@@ -343,6 +362,34 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         self.store().research_note_is_over(&task.id).await?;
         Ok(Ended::Refused(report.reason()))
     }
+}
+
+/// Removes what may hold secrets from the folder of a research task, and links that lead out of it. The session can reach
+/// the web, and a page could ask for them. The folder is Lodestone's own copy.
+fn take_secrets_away(root: &Path) -> std::io::Result<()> {
+    let real = root.canonicalize()?;
+    let mut folders = vec![root.to_owned()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder)? {
+            let entry = entry?;
+            let (path, kind) = (entry.path(), entry.file_type()?);
+            let inside = path.strip_prefix(root).unwrap_or(&path);
+            // Where git finds the rest of the repository.
+            if inside == Path::new(".git") {
+                continue;
+            }
+            if kind.is_dir() {
+                folders.push(path);
+                continue;
+            }
+            let leads_out =
+                || kind.is_symlink() && !path.canonicalize().is_ok_and(|p| p.starts_with(&real));
+            if is_secret(&inside.to_string_lossy()) || leads_out() {
+                std::fs::remove_file(&path)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// What a person is told whose result waits only for its review.

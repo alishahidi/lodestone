@@ -7,6 +7,7 @@ mod activity;
 mod circles;
 pub mod discovery;
 pub mod fake;
+mod family;
 mod log;
 mod process;
 mod session;

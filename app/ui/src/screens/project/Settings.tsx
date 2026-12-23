@@ -1,10 +1,10 @@
-import { useState } from "react";
-import type { Project, ProjectSettings } from "@/bindings";
+import type { Project } from "@/bindings";
 import { Button } from "@/components/Button";
 import { Field, Input, Switch, Textarea } from "@/components/Field";
 import { Section } from "@/components/Section";
 import { errorMessage } from "@/lib/errors";
 import { useProjectSettings } from "@/queries/hooks";
+import { usePlanning } from "@/stores/planning";
 
 type SwitchName = "research_web" | "design_review" | "design_screenshots";
 
@@ -16,7 +16,7 @@ const maxPages = 4;
 
 /** A setting that is on or off, with what it does. */
 function Toggle({ project, name, label, text }: { project: Project; name: SwitchName; label: string; text: string }) {
-  const change = useProjectSettings(project.id);
+  const change = useProjectSettings(project);
   return (
     <div className="li flex-wrap">
       <span className="min-w-0 flex-1 basis-60">
@@ -31,7 +31,7 @@ function Toggle({ project, name, label, text }: { project: Project; name: Switch
       <Switch
         label={label}
         checked={project.settings[name] ?? usual[name]}
-        onChange={(on) => !change.isPending && change.mutate({ ...project.settings, [name]: on } satisfies ProjectSettings)}
+        onChange={(on) => !change.isPending && change.mutate({ [name]: on })}
       />
     </div>
   );
@@ -46,35 +46,49 @@ function pagesProblem(pages: string[]): string | null {
 
 /** How the project is started for the pictures, and which pages they show. */
 function DevServer({ project }: { project: Project }) {
-  const change = useProjectSettings(project.id);
+  const change = useProjectSettings(project);
   const { dev_server, design_pages } = project.settings;
-  const [command, setCommand] = useState(dev_server ?? "");
-  const [text, setText] = useState((design_pages ?? []).join("\n"));
+  const saved = { command: dev_server ?? "", pages: (design_pages ?? []).join("\n") };
+  // Kept when the user leaves the tab, and when the switch is turned off and on.
+  const draft = usePlanning((s) => s.devServers[project.id]);
+  const setDraft = usePlanning((s) => s.setDevServer);
+  const { command, pages: text } = draft ?? saved;
+  const write = (typed: Partial<typeof saved>) => setDraft(project.id, { command, pages: text, ...typed });
   const pages = text.split("\n").map((p) => p.trim()).filter(Boolean);
   const problem = pagesProblem(pages);
-  const isSame = command.trim() === (dev_server ?? "") && pages.join("\n") === (design_pages ?? []).join("\n");
+  const isSame = command.trim() === saved.command && pages.join("\n") === saved.pages;
+  const cannot = isSame || Boolean(problem) || change.isPending;
   const save = () =>
-    change.mutate({ ...project.settings, dev_server: command.trim() || null, design_pages: pages } satisfies ProjectSettings);
+    change.mutate(
+      { dev_server: command.trim() || null, design_pages: pages },
+      {
+        onSuccess: () => {
+          // What was typed while it was saved stays.
+          if (usePlanning.getState().devServers[project.id] === draft) setDraft(project.id, undefined);
+        },
+      },
+    );
   return (
     <form
       className="flex flex-col gap-3 py-2"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!problem && !isSame && !change.isPending) save();
+        if (!cannot) save();
       }}
     >
       <Field label="Dev server command" hint="It has to print its address or its port, such as http://localhost:5173.">
         {({ id, describedBy }) => (
-          <Input id={id} aria-describedby={describedBy} value={command} placeholder="npm run dev" spellCheck={false} onChange={(e) => setCommand(e.target.value)} />
+          <Input id={id} aria-describedby={describedBy} value={command} placeholder="npm run dev" spellCheck={false} onChange={(e) => write({ command: e.target.value })} />
         )}
       </Field>
       <Field label="Pages, one on each line" hint="Without any it is the start page." error={problem}>
         {({ id, describedBy, invalid }) => (
-          <Textarea id={id} aria-describedby={describedBy} aria-invalid={invalid} rows={3} value={text} placeholder="/" spellCheck={false} onChange={(e) => setText(e.target.value)} />
+          <Textarea id={id} aria-describedby={describedBy} aria-invalid={invalid} rows={3} value={text} placeholder="/" spellCheck={false} onChange={(e) => write({ pages: e.target.value })} />
         )}
       </Field>
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" disabled={isSame || Boolean(problem) || change.isPending}>
+        {/* Not `disabled`: that would lose the focus. */}
+        <Button type="submit" aria-disabled={cannot}>
           Save
         </Button>
         <span role="status" className="text-xs text-fg2">
@@ -92,6 +106,12 @@ function DevServer({ project }: { project: Project }) {
 
 /** The settings of a project that can be changed so far. */
 export function Settings({ project }: { project: Project }) {
+  const { design_screenshots: pictures = false, design_review = usual.design_review, dev_server } = project.settings;
+  const missing = !pictures
+    ? null
+    : !design_review
+      ? "No pictures are taken while the design review is off."
+      : !dev_server && "No pictures are taken before you save the command of the dev server.";
   return (
     <div className="cols grid-cols-[repeat(2,minmax(0,1fr))] gap-10">
       <div className="flex min-w-0 flex-col gap-6">
@@ -116,7 +136,8 @@ export function Settings({ project }: { project: Project }) {
             label="Pictures for the design review"
             text="Lodestone starts the project with the command below, takes pictures of its pages with the project's own Playwright, and ends it again. The pictures go to Claude Code. Nothing is started before you trust the project."
           />
-          {(project.settings.design_screenshots ?? false) && <DevServer project={project} />}
+          {missing && <p className="pb-2 text-xs text-fg2">{missing}</p>}
+          {pictures && <DevServer project={project} />}
         </Section>
       </div>
       <p className="text-fg2">Models, limits and the commands that check the work are not built yet.</p>

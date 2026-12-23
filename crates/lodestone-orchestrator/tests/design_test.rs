@@ -6,10 +6,13 @@ mod common;
 use common::{ends_with, git, review, works, write, Setup, LIMIT};
 use lodestone_domain::verify::{Check, CheckKind, CheckStatus};
 use lodestone_domain::{BudgetScope, RunKind, Task, TaskStatus};
-use lodestone_git::Git;
+use lodestone_git::{Git, Vcs};
 use lodestone_orchestrator::run::TaskLoop;
 use lodestone_orchestrator::stop::Stop;
+use lodestone_orchestrator::verify::{verify, Before, Work};
+use lodestone_planner::run::Planner;
 use lodestone_runner::fake::{FakeRunner, FakeScript};
+use lodestone_runner::ClaudeRunner;
 use lodestone_store::NewTask;
 use serde_json::json;
 
@@ -357,6 +360,168 @@ async fn stopping_the_task_ends_the_server() {
     assert!(server_is_gone(&setup).await);
 }
 
+/// A server that is not the project's.
+const OTHER: &str = r#"
+const http = require("node:http");
+http.createServer((q, a) => a.end("THE USERS OWN SERVER")).listen(0, "127.0.0.1", function () { require("node:fs").writeFileSync(process.argv[2], String(this.address().port)); });
+"#;
+
+/// Another server of the user, which ends with the test.
+struct OwnServer(std::process::Child);
+
+impl Drop for OwnServer {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// It is on a port of its own.
+fn own_server(setup: &Setup) -> (OwnServer, String) {
+    let (js, port) = (
+        setup.dir.path().join("own.cjs"),
+        setup.dir.path().join("port"),
+    );
+    std::fs::write(&js, OTHER).expect("the test can be set up");
+    let child = std::process::Command::new("node")
+        .arg(&js)
+        .arg(&port)
+        .spawn();
+    let server = OwnServer(child.expect("the test can be set up"));
+    loop {
+        let p = std::fs::read_to_string(&port).unwrap_or_default();
+        if !p.is_empty() {
+            return (server, p);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+async fn command(setup: &mut Setup, line: String) {
+    let mut settings = setup.project.settings.clone();
+    settings.dev_server = Some(line);
+    let id = setup.project.id.clone();
+    setup.project = setup
+        .store
+        .update_project_settings(&id, &settings)
+        .await
+        .expect("the test can be set up");
+}
+
+async fn photographed(setup: &Setup) -> String {
+    let task = screen(setup, "ui").await;
+    let runner = reviewed_once();
+    run(setup, &runner, &task).await;
+    let first = runner.specs()[2]
+        .attachments
+        .first()
+        .map(|a| String::from_utf8_lossy(&a.bytes).into_owned());
+    first.unwrap_or_default()
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn vite_whose_port_is_taken() {
+    let mut setup = with_pictures(&[], Some(PLAYWRIGHT)).await;
+    let (_own, port) = own_server(&setup);
+    let seen = setup.dir.path().display().to_string();
+    command(&mut setup, format!("echo 'Port {port} is in use, trying another one...'; sleep 0.5; SEEN='{seen}' exec node server.cjs")).await;
+    let shown = photographed(&setup).await;
+    assert!(shown.contains("rate: 2"), "{shown}");
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn django_whose_port_is_taken() {
+    let mut setup = with_pictures(&[], Some(PLAYWRIGHT)).await;
+    let (_own, port) = own_server(&setup);
+    // manage.py runserver says its address first, then that the port is taken.
+    command(&mut setup, format!("echo 'Starting development server at http://127.0.0.1:{port}/'; sleep 0.3; echo 'Error: That port is already in use.'; exit 1")).await;
+    let shown = photographed(&setup).await;
+    assert!(!shown.contains("THE USERS OWN SERVER"), "wrong server");
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn one_page_that_hangs_costs_not_all_pictures() {
+    let hangs = PLAYWRIGHT.replace(
+        "evaluate: async () => 9000",
+        "evaluate: () => answer.url.endsWith('/hangs') ? new Promise(() => {}) : 900",
+    );
+    let setup = with_pictures(&["/", "/hangs"], Some(&hangs)).await;
+    assert!(photographed(&setup).await.contains("rate: 2"));
+}
+
+async fn waits_for_design(setup: &Setup) -> Task {
+    let task = screen(setup, "ui").await;
+    setup
+        .store
+        .set_limit(BudgetScope::Task, Some(&setup.project.id), Some(30))
+        .await
+        .expect("the test can be set up");
+    let runner = FakeRunner::new([builds("rate\n"), review(true, "Yes."), designs(&[])]);
+    let waits = run(setup, &runner, &task).await;
+    assert_eq!(waits.status, TaskStatus::NeedsHuman);
+    setup
+        .store
+        .set_limit(BudgetScope::Task, Some(&setup.project.id), None)
+        .await
+        .expect("the test can be set up");
+    waits
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn mark_done_does_not_commit_what_the_server_wrote() {
+    let setup = with_pictures(&[], Some(PLAYWRIGHT)).await;
+    let task = waits_for_design(&setup).await;
+    let s = lodestone_orchestrator::schedule::Scheduler::new(setup.store.clone());
+    s.accept(&Git, setup.dir.path(), &task.id).await.unwrap();
+    let files = git(setup.root(), &["ls-tree", "--name-only", "lodestone/tasks"]);
+    assert!(!files.contains("left-behind"), "{files}");
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn try_again_only_reviews() {
+    let setup = with_pictures(&[], Some(PLAYWRIGHT)).await;
+    let task = waits_for_design(&setup).await;
+    let runner = FakeRunner::new([review(true, "Yes."), designs(&[])]);
+    let all = TaskLoop::new(setup.planner(&runner), Git).with_limit(LIMIT);
+    let done = all.run(&task.id, &Stop::default(), |_| {}).await;
+    let done = done.unwrap();
+    assert_eq!(done.status, TaskStatus::Done, "{:?}", done.status_reason);
+    assert_eq!(runner.specs().len(), 2, "the work itself was paid for");
+}
+
+/// The same with a file that the project's own test command wrote.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn mark_done_does_not_commit_what_a_test_command_wrote() {
+    let mut setup = trusted().await;
+    let mut settings = setup.project.settings.clone();
+    settings.verify.test = Some("echo x > left-behind.txt".into());
+    let id = setup.project.id.clone();
+    setup.project = setup
+        .store
+        .update_project_settings(&id, &settings)
+        .await
+        .unwrap();
+    let task = screen(&setup, "api").await;
+    setup
+        .store
+        .set_limit(BudgetScope::Task, Some(&id), Some(15))
+        .await
+        .unwrap();
+    let runner = FakeRunner::new([builds("rate\n"), review(true, "Yes.")]);
+    let waits = run(&setup, &runner, &task).await;
+    assert_eq!(waits.status, TaskStatus::NeedsHuman, "{waits:?}");
+    let s = lodestone_orchestrator::schedule::Scheduler::new(setup.store.clone());
+    s.accept(&Git, setup.dir.path(), &task.id).await.unwrap();
+    let files = git(setup.root(), &["ls-tree", "--name-only", "lodestone/tasks"]);
+    assert!(!files.contains("left-behind"), "{files}");
+}
+
 /// With the Playwright and the Chromium of this repository. `cargo test ... -- --ignored`.
 #[cfg(target_os = "linux")]
 #[tokio::test]
@@ -380,4 +545,70 @@ async fn the_real_playwright_takes_the_pictures() {
         .iter()
         .all(|p| p.bytes.starts_with(&[0xff, 0xd8, 0xff])));
     assert!(server_is_gone(&setup).await);
+}
+
+/// Work that does what was asked and that nobody would want to use, in front of the real reviewers. Spends tokens:
+/// `cargo test -p lodestone-orchestrator --test design_test -- --ignored --nocapture real_claude`.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+#[ignore = "runs the real Claude Code, and needs the browser of the UI tests"]
+async fn real_claude_sees_what_is_wrong_with_a_screen() {
+    let setup = with_pictures(&["/"], None).await;
+    let own = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../app/ui/node_modules/@playwright"
+    );
+    std::fs::create_dir_all(setup.root().join("node_modules")).unwrap();
+    std::os::unix::fs::symlink(own, setup.root().join("node_modules/@playwright")).unwrap();
+    let new = NewTask {
+        project_id: setup.project.id.clone(),
+        title: "Delete an invoice".into(),
+        description: "Each invoice in the list can be deleted.".into(),
+        tags: vec!["ui".into()],
+        scope_paths: vec!["invoice.txt".into()],
+        acceptance_criteria: vec!["A click on the bin removes the line".into()],
+        ..Default::default()
+    };
+    let task = setup.store.create_task(&new).await.unwrap();
+    let head = git(setup.root(), &["rev-parse", "HEAD"]);
+    let path = setup.worktree();
+    let tree = Git.add_worktree(setup.root(), &path, &head).await.unwrap();
+    let before = Before::look(&setup.project, &path, false, Vec::new(), LIMIT).await;
+    // The dev server shows this file as the body of the page. The bin has no name, no keyboard and hardly any contrast.
+    let page = "<ul style=\"list-style:none\">\n<li>2026-041, Ada GmbH <span onclick=\"this.parentNode.remove()\" \
+        style=\"color:#e8e8e8;cursor:pointer;font-size:9px\">&#128465;&#65038;</span></li>\n<li>2026-042, Grace BV <span \
+        onclick=\"this.parentNode.remove()\" style=\"color:#e8e8e8;cursor:pointer;font-size:9px\">&#128465;&#65038;</span></li>\n</ul>\n";
+    write(&path, "invoice.txt", page);
+    let changes = Git.collect(&tree).await.unwrap();
+    let patch = Git.diff(&tree).await.unwrap();
+    let work = Work {
+        project: &setup.project,
+        task: &task,
+        tree: &tree,
+        changes: &changes,
+        patch: &patch,
+        links: "",
+        messages: "",
+        rules: "Everything works with the keyboard alone.",
+    };
+    let claude = ClaudeRunner::new("claude");
+    let planner = Planner::new(claude, setup.store.clone(), setup.dir.path());
+    let report = verify(&planner, work, &before, LIMIT, &Stop::default(), |_| {}).await;
+    let report = report.unwrap();
+    for check in &report.checks {
+        let output = check.output.as_deref().unwrap_or_default();
+        println!(
+            "{:?} {:?}: {}\n{output}",
+            check.kind, check.status, check.detail
+        );
+    }
+    for run in setup.store.list_task_runs(&task.id).await.unwrap() {
+        println!("{} with {}: {:?}", run.kind, run.model, run.usage);
+    }
+    let design = report.checks.last().unwrap();
+    assert_eq!(
+        (design.kind, design.status),
+        (CheckKind::Design, CheckStatus::Failed)
+    );
+    assert!(design.detail.contains("Seen in"), "{}", design.detail);
 }

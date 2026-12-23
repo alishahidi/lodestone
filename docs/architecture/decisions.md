@@ -1079,9 +1079,21 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **Off until the user turns it on** (`design_screenshots`) and gives the command of the dev server. Nothing is started in a project that is not trusted. The question about trust names the command.
 - **The dev server runs in the task's folder,** so the pictures show the change. It starts only for them, after all other checks passed, and ends right after: also with "Stop", and when Lodestone is
   killed. What it writes is no part of the work.
-- **Lodestone reads the address from what the server prints,** and takes nothing else. A fixed address could be the user's own server, which shows other code.
+- **Lodestone reads the address from what the server prints,** and takes nothing else (more in D91). A fixed address could be the user's own server, which shows other code.
 - **The Playwright is the project's own,** also from the user's folder, where the browsers can be kept inside `node_modules`. Without a browser of its own it takes the Chrome of the computer.
   Lodestone installs nothing and brings no browser along: that would be hundreds of megabytes.
 - **At most 4 pages, each wide, narrow, and in the dark theme** when that looks different, and at most 2,000 pixels high. A page that leads to another computer is not taken.
 - **No pictures is no failure.** The review is made from the code then, and the report says why there were none.
 - The pictures go to Claude Code and are deleted. They are not kept.
+
+## D91. What the review of phase 15 changed (phase 15-4)
+- **A dev server's address counts only when the server itself listens there,** and nobody else on that port (`/proc`, on Linux). Vite says "Port 5173 is in use" first, and Django says its address before it
+  finds the port taken. Both led to pictures of the user's own server, with other code. A server whose port belongs to another program, such as Docker, gives no pictures.
+- **Files that may hold secrets are not in the folder of a research session at all,** nor links that lead out of it. A list of forbidden names would always miss one, and a page could ask for them.
+- **A person's text is masked before it is told,** in research documents, the rules and the architecture. They can have written a key into it.
+- **A new question makes the old result old before its words count as heard.** Otherwise a lost connection made Lodestone accept the old result without them.
+- **After every verification the task's folder is as the session left it,** also when no review could be made. So "Mark done" does not commit what a dev server or a test wrote.
+- **Pictures are kept one by one,** and each has 30 seconds. One page that hangs does not cost the others.
+- **A server ends with its helpers,** also with those that left its process group.
+- **What a person changed in a document stays** when a result is published again. A deleted document is not offered to sessions.
+- **Settings are changed one after the other, each on top of the last.** Two quick clicks undid each other, also for "Look on the web".

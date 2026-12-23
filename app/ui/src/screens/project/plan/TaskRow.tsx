@@ -4,7 +4,7 @@ import type { Task } from "@/bindings";
 import { Button } from "@/components/Button";
 import { MarkdownLine } from "@/components/Markdown";
 import { StatusLabel } from "@/components/Status";
-import { isActive, needsPerson, taskPath } from "@/lib/tasks";
+import { isActive, isResearch, needsPerson, taskPath } from "@/lib/tasks";
 import { useRetryTask } from "@/queries/hooks";
 import { useTaskRuns, type TaskRun } from "@/stores/tasks";
 import { Elapsed, useFocusAfterRun } from "./Progress";
@@ -15,6 +15,13 @@ const doing: Record<TaskRun["step"], string> = {
   checking: "Checking the work",
 };
 
+/** The same for a research task, for which nothing of the project runs. */
+const looking: Record<TaskRun["step"], string> = {
+  preparing: "Preparing a folder",
+  working: "Claude Code is looking into it",
+  checking: "Reviewing the result",
+};
+
 /** How the work goes. */
 function Working({ task }: { task: Task }) {
   const run = useTaskRuns((s) => s.runs[task.id]);
@@ -22,7 +29,7 @@ function Working({ task }: { task: Task }) {
   return (
     <div className="flex min-w-0 flex-col" role="status">
       <StatusLabel status={run?.step === "checking" ? "verifying" : "in_progress"} className="whitespace-normal">
-        {doing[run?.step ?? "working"] + attempt}
+        {(isResearch(task) ? looking : doing)[run?.step ?? "working"] + attempt}
       </StatusLabel>
       <span aria-live="off">
         <Elapsed run={run} />

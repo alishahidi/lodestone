@@ -1119,6 +1119,10 @@ function reportOf(task: Task, passed: boolean): Report {
   };
 }
 
+/** The command that is started for pictures, if some are taken. */
+const devServerOf = ({ design_review = true, design_screenshots = false, dev_server = null }: Project["settings"]) =>
+  design_review && design_screenshots ? dev_server : null;
+
 /** The runs a task in this state has had: for each attempt the work, and the review of it. */
 function runsOf(task: Task): Run[] {
   const active = ["in_progress", "verifying", "paused"].includes(task.status);
@@ -1806,7 +1810,7 @@ function handle(db: Db, cmd: string, a: Args): unknown {
 
     case "project_trust_info":
       return {
-        dev_server: findProject(db, a.projectId).project.settings.design_screenshots ? findProject(db, a.projectId).project.settings.dev_server : null,
+        dev_server: devServerOf(findProject(db, a.projectId).project.settings),
         commands: ["sh ./gradlew --no-daemon classes testClasses", "sh ./gradlew --no-daemon test"],
         claude_settings: true,
         prompts: [],

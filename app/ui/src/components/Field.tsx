@@ -43,7 +43,7 @@ export function Field({
         </p>
       )}
       {error && (
-        <p id={errorId} role="alert" className="text-xs text-failed">
+        <p id={errorId} role="alert" className="text-xs text-failed wrap-anywhere">
           {error}
         </p>
       )}

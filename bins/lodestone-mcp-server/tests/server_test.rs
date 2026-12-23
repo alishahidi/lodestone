@@ -30,7 +30,7 @@ async fn set_up() -> Setup {
     let new = NewProject {
         workspace_id: workspace.expect("the test can be set up").id,
         name: "billing-api".into(),
-        root_path: "/work/billing-api".into(),
+        root_path: dir.path().join("work").to_string_lossy().into_owned(),
         stack_hint: String::new(),
         settings: Default::default(),
     };
@@ -344,12 +344,27 @@ async fn a_session_reads_what_research_found_out() {
                 .unwrap();
         }
     }
+    let (_, is_error) = client.call("read_research", read(path)).await;
+    assert!(is_error, "its file is not there");
+    let file = t.dir.path().join("work").join(path);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "Use Acme Rates.").unwrap();
     let tools = client.ask("tools/list", json!({})).await;
     let tools = tools["result"]["tools"].as_array().unwrap().clone();
     let about = tools.last().unwrap()["description"].as_str().unwrap();
     assert!(about.contains(path) && !about.contains("RULES"), "{about}");
     let (text, is_error) = client.call("read_research", read(path)).await;
     assert_eq!((text.as_str(), is_error), ("Use Acme Rates.", false));
+    let document = NewDocument {
+        project_id: t.task.project_id.clone(),
+        kind: DocumentKind::Research,
+        path: path.into(),
+    };
+    let theirs = "Use it with ACME_API_KEY=abcd1234efgh5678ijkl";
+    let saved = t.store.save_document_version(&document, theirs).await;
+    saved.unwrap();
+    let (text, _) = client.call("read_research", read(path)).await;
+    assert!(text.starts_with("Use it") && !text.contains("abcd1234"));
     let (why, is_error) = client
         .call("read_research", read(".lodestone/docs/RULES.md"))
         .await;

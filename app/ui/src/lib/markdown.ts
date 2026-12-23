@@ -118,3 +118,10 @@ export function parseInline(text: string): Span[] {
   if (at < text.length) spans.push({ kind: "text", text: text.slice(at) });
   return spans;
 }
+
+/** One line without its marks, for where only a plain text can stand. */
+export function plainLine(text: string): string {
+  return parseInline(text)
+    .map((span) => (span.kind === "bold" ? plainLine(span.text) : span.text))
+    .join("");
+}

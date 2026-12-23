@@ -215,7 +215,8 @@ describe("Task drawer", () => {
     show(task());
     await tab("Verifier");
     expect(await screen.findByText("Design review: failed")).toBeInTheDocument();
-    expect(screen.getByText("2. Could be better: b.tsx: It is long.").tagName).toBe("LI");
+    const lines = screen.getAllByRole("listitem").map((li) => li.textContent);
+    expect(lines).toContain("2. Could be better: b.tsx: It is long.");
     expect(screen.queryByRole("region", { name: /Output of/ })).toBeNull();
   });
 
@@ -226,7 +227,7 @@ describe("Task drawer", () => {
     await tab("Verifier");
     expect(await screen.findByText("Tests: failed")).toBeInTheDocument();
     expect(screen.getByText("1 failed")).toBeInTheDocument();
-    expect(screen.getByText("2. Not met: No test.")).toBeInTheDocument();
+    expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toContain("2. Not met: No test.");
     await tab("History");
     expect(await screen.findByText("Review failed")).toBeInTheDocument();
     expect(screen.getByText("No connection")).toBeInTheDocument();

@@ -3,9 +3,8 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
-const { base, pages, folders, out } = JSON.parse(process.env.LODESTONE_PICTURES);
+const { base, pages, folders, out, patience: PATIENCE } = JSON.parse(process.env.LODESTONE_PICTURES);
 const MOST_HEIGHT = 2000;
-const PATIENCE = 30_000;
 const sizes = [
   { name: "wide", width: 1280, height: 820, colorScheme: "light" },
   { name: "wide, dark theme", width: 1280, height: 820, colorScheme: "dark" },
@@ -14,6 +13,19 @@ const sizes = [
 const result = { missing: null, pictures: [], problems: [] };
 const line = (error) => String(error?.message ?? error).split("\n")[0].slice(0, 300);
 const isHere = (address) => ["localhost", "127.0.0.1", "[::1]"].includes(new URL(address).hostname);
+
+/** Written after each picture: whatever happens to the next one, those that are there count. */
+const keep = () => {
+  result.problems = [...new Set(result.problems)].slice(0, 12);
+  fs.writeFileSync(path.join(out, "result.json"), JSON.stringify(result));
+};
+
+/** What comes of `work`, or an error when it takes too long: a page can keep a browser busy for ever. */
+const within = (time, work) => {
+  let timer;
+  const late = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error("it takes too long")), time)));
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+};
 
 /** Playwright as a folder finds it, with the browsers that are kept inside it, if some are. */
 function playwrightOf(folder) {
@@ -78,7 +90,7 @@ async function take(running, page, size) {
   const context = await running.newContext({
     viewport: { width, height }, colorScheme, reducedMotion: "reduce", ignoreHTTPSErrors: true, serviceWorkers: "block",
   });
-  try {
+  const picture = async () => {
     const tab = await context.newPage();
     const errors = [];
     tab.on("pageerror", (error) => errors.push(line(error)));
@@ -97,8 +109,11 @@ async function take(running, page, size) {
       type: "jpeg", quality: 85, animations: "disabled", fullPage: true,
       clip: { x: 0, y: 0, width, height: Math.min(Math.max(long, height), MOST_HEIGHT) },
     });
+  };
+  try {
+    return await within(PATIENCE, picture());
   } finally {
-    await context.close();
+    await within(2_000, context.close()).catch(() => {});
   }
 }
 
@@ -119,12 +134,13 @@ if (running) {
       } catch (error) {
         result.problems.push(`${page}, ${size.name}: ${line(error)}`);
         break;
+      } finally {
+        keep();
       }
     }
   }
 }
-result.problems = [...new Set(result.problems)].slice(0, 12);
-fs.writeFileSync(path.join(out, "result.json"), JSON.stringify(result));
+keep();
 // Not `running.close()` alone: a page that hangs must not hold it up.
-await Promise.race([running?.close(), new Promise((resolve) => setTimeout(resolve, 3_000))]);
+if (running) await within(3_000, running.close()).catch(() => {});
 process.exit(0);

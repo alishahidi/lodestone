@@ -16,6 +16,8 @@ use serde::Deserialize;
 const START: Duration = Duration::from_secs(180);
 /// How long the pictures may take.
 const TAKING: Duration = Duration::from_secs(180);
+/// How long one picture may take. Tests have less patience.
+const PATIENCE: Duration = Duration::from_secs(30);
 /// How often is looked whether the server is there.
 const LOOK: Duration = Duration::from_millis(150);
 /// Most characters of what a server said before it ended.
@@ -76,6 +78,7 @@ pub(crate) async fn take(
     folder: &Path,
     changes: &[Change],
     env: &[(String, String)],
+    limit: Duration,
 ) -> Pictures {
     let settings = &project.settings;
     if !settings.design_screenshots {
@@ -96,7 +99,10 @@ pub(crate) async fn take(
         Err(e) => return Pictures::none(&format!("{command} could not be started: {e}")),
     };
     let pictures = match address(&mut server, command).await {
-        Ok(base) => of_pages(project, folder, changes, &env, &base).await,
+        Ok(base) => {
+            let patience = PATIENCE.min(limit / 10);
+            of_pages(project, folder, changes, &env, &base, patience).await
+        }
         Err(why) => Err(why),
     };
     server.stop().await;
@@ -122,7 +128,10 @@ async fn address(server: &mut Server, command: &str) -> Result<String, String> {
                     "{command} ended before it was ready. It said: {said}"
                 ));
             }
-            if let Some(address) = address_in(&output) {
+            // One that somebody else has, such as the person's own server, shows other code. Tools also print such an
+            // address: that its port is taken, or where an API is.
+            let is_its = |(_, port): &(String, u16)| server.owns_port(*port).unwrap_or(true);
+            if let Some((address, _)) = addresses_in(&output).into_iter().find(is_its) {
                 return Ok(address);
             }
             tokio::time::sleep(LOOK).await;
@@ -133,51 +142,54 @@ async fn address(server: &mut Server, command: &str) -> Result<String, String> {
         .unwrap_or_else(|_| {
             let limit = START.as_secs();
             Err(format!(
-                "{command} did not say its address within {limit} s"
+                "{command} did not say an address that it answers on itself within {limit} s"
             ))
         })
 }
 
-/// The address on this computer that a dev server printed, such as `http://localhost:5173`. Some print only a port.
-fn address_in(output: &str) -> Option<String> {
+/// The addresses on this computer that a dev server printed, such as `http://localhost:5173`, each with its port. What it
+/// calls local comes first. Some print only a port.
+fn addresses_in(output: &str) -> Vec<(String, u16)> {
     let plain = without_colours(output);
     let lines = || plain.lines();
-    let own = lines().filter(|l| l.to_lowercase().contains("local:"));
-    if let Some(found) = own.chain(lines()).find_map(url_in) {
-        return Some(found);
-    }
-    lines().find_map(|line| {
+    let local = lines().filter(|l| l.to_lowercase().contains("local:"));
+    let mut found: Vec<_> = local.chain(lines()).flat_map(urls_in).collect();
+    found.extend(lines().filter_map(|line| {
         let line = line.to_lowercase();
         let (_, rest) = line.split_once("port")?;
         let rest = rest.trim_start_matches(|c: char| !c.is_ascii_digit() && c != '.');
-        port_in(rest).map(|port| format!("http://localhost:{port}"))
-    })
+        port_in(rest).map(|port| (format!("http://localhost:{port}"), port))
+    }));
+    found
 }
 
-fn url_in(line: &str) -> Option<String> {
-    line.match_indices("http").find_map(|(at, _)| {
+fn urls_in(line: &str) -> Vec<(String, u16)> {
+    let starts = line.match_indices("http");
+    let found = starts.filter_map(|(at, _)| {
         let whole = &line[at..];
         let (scheme, rest) = whole.split_once("://")?;
-        if !["http", "https"].contains(&scheme) {
-            return None;
-        }
+        let usual = match scheme {
+            "http" => 80,
+            "https" => 443,
+            _ => return None,
+        };
         let hosts = ["localhost", "127.0.0.1", "[::1]", "0.0.0.0", "[::]"];
         let host = hosts.into_iter().find(|h| rest.starts_with(h))?;
         let after = &rest[host.len()..];
         // `0.0.0.0` means every address of this computer, and is none itself.
-        let host = if host.contains("::]") || host == "0.0.0.0" {
-            "localhost"
-        } else {
-            host
+        let host = match host {
+            "0.0.0.0" | "[::]" => "localhost",
+            host => host,
         };
         match after.strip_prefix(':') {
-            Some(port) => port_in(port).map(|port| format!("{scheme}://{host}:{port}")),
+            Some(port) => port_in(port).map(|port| (format!("{scheme}://{host}:{port}"), port)),
             None if after.starts_with(['.', '-']) || after.starts_with(char::is_alphanumeric) => {
                 None
             }
-            None => Some(format!("{scheme}://{host}")),
+            None => Some((format!("{scheme}://{host}"), usual)),
         }
-    })
+    });
+    found.collect()
 }
 
 fn port_in(text: &str) -> Option<u16> {
@@ -223,6 +235,7 @@ async fn of_pages(
     changes: &[Change],
     env: &[(&str, &str)],
     base: &str,
+    patience: Duration,
 ) -> Result<Pictures, String> {
     let unusual = |e: std::io::Error| format!("the pictures could not be taken: {e}");
     let out = tempfile::tempdir().map_err(unusual)?;
@@ -234,6 +247,7 @@ async fn of_pages(
         "pages": pages,
         "folders": places(folder, Path::new(&project.root_path), changes),
         "out": out.path(),
+        "patience": u64::try_from(patience.as_millis()).unwrap_or(u64::MAX),
     });
     let what = what.to_string();
     let script = script.to_string_lossy();
@@ -259,10 +273,13 @@ async fn of_pages(
         return Err(missing);
     }
     let mut taken = Vec::new();
+    let mut problems = answer.problems;
     for picture in answer.pictures {
         let file = out.path().join(&picture.file);
         let size = tokio::fs::metadata(&file).await.map_err(unusual)?.len();
-        if size <= MAX_BYTES {
+        if size > MAX_BYTES {
+            problems.push(format!("The picture of {} is too large.", picture.name));
+        } else {
             taken.push(Attachment {
                 name: picture.name,
                 media_type: "image/jpeg".into(),
@@ -270,12 +287,13 @@ async fn of_pages(
             });
         }
     }
-    let problems = mask(&answer.problems.join("\n"));
+    let problems = mask(&problems.join("\n"));
     if taken.is_empty() {
         let first = problems.lines().next().unwrap_or("no page could be opened");
         return Err(first.trim_end_matches('.').to_owned());
     }
     let mut about = "They are attached, each with its page and size, and show the running project with the change. \
+        They show each page as it opens, before anybody clicks or types: what appears later is not on them. \
         A page can need data or a login that is missing here: that is not a finding."
         .to_owned();
     if !problems.is_empty() {
@@ -334,7 +352,8 @@ mod tests {
             ("transport ready, 12 reports", None),
             ("", None),
         ] {
-            assert_eq!(address_in(said).as_deref(), expected, "{said}");
+            let first = addresses_in(said).into_iter().next().map(|(a, _)| a);
+            assert_eq!(first.as_deref(), expected, "{said}");
         }
     }
 }

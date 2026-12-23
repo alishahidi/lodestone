@@ -11,6 +11,7 @@ use tokio::process::{Child, Command};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
+use crate::family::Process;
 use crate::session::{drive, Canceller, DriveOptions, RunHandle, TailBuffer, Terminator};
 use crate::steering::Talk;
 use crate::watcher::Watcher;
@@ -221,6 +222,18 @@ pub(crate) fn kill_tree_now(pid: u32) {
     let status = command.stdout(Stdio::null()).stderr(Stdio::null()).status();
     if let Err(e) = status {
         tracing::warn!(pid, error = %e, "failed to end a process group");
+    }
+}
+
+/// Ends these processes when they are still there. For helpers that left the group of the program that started them.
+pub(crate) fn kill_each(processes: &[Process]) {
+    for process in processes.iter().filter(|p| p.is_there()) {
+        let mut command = std::process::Command::new("kill");
+        command.args(["-KILL", &process.id.to_string()]);
+        let status = command.stdout(Stdio::null()).stderr(Stdio::null()).status();
+        if let Err(e) = status {
+            tracing::warn!(pid = process.id, error = %e, "failed to end a process");
+        }
     }
 }
 

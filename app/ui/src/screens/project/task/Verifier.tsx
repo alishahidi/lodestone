@@ -1,4 +1,5 @@
 import type { Check, CheckKind, CheckStatus, CriterionReview, Run, Task } from "@/bindings";
+import { MarkdownLine } from "@/components/Markdown";
 import { StatusLabel, type Status } from "@/components/Status";
 import { isActive } from "@/lib/tasks";
 import { isWork } from "./runs";
@@ -41,16 +42,16 @@ export function CheckRow({ check, criteria }: { check: Check; criteria: Criterio
         <ol className="text-fg2">
           {criteria.map((c) => (
             <li key={c.number} className="[overflow-wrap:anywhere]">
-              {c.number}. {c.met ? "Met" : "Not met"}: {c.reason}
+              {c.number}. {c.met ? "Met" : "Not met"}: <MarkdownLine text={c.reason} />
             </li>
           ))}
         </ol>
       ) : kind === "design" && output ? (
         // It is prose, numbered already, and no output of a program.
         <ul className="text-fg2">
-          {output.split("\n").map((line) => (
-            <li key={line} className="[overflow-wrap:anywhere]">
-              {line}
+          {output.split("\n").map((line, i) => (
+            <li key={i} className="[overflow-wrap:anywhere]">
+              <MarkdownLine text={line} />
             </li>
           ))}
         </ul>

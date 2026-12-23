@@ -11,7 +11,7 @@ import { StatusLabel } from "@/components/Status";
 import { formatTokens, formatUsd } from "@/lib/format";
 import { readable } from "@/lib/runLog";
 import { tapeOf, tapeText } from "@/lib/tape";
-import { canGoBack, isActive, taskPath } from "@/lib/tasks";
+import { canGoBack, isActive, isResearch, taskPath } from "@/lib/tasks";
 import { useKeepFocus } from "@/lib/useKeepFocus";
 import { useCheckpoints, useGoesBack, useRunLog } from "@/queries/hooks";
 import { useTaskRuns } from "@/stores/tasks";
@@ -101,7 +101,7 @@ export function Pane({ item: { task, project, run: newest, over_estimate, unread
         <div className="@container -mx-2" hidden={!canGoBack(task) && Boolean(rest)}>
           <div className="flex min-w-0 items-center gap-2 @max-[300px]:gap-0">
             {!rest && <PauseTask task={task} pausing={pausing} ends={ends} />}
-            <Button
+            {!isResearch(task) && <Button
               ref={toggle}
               variant="quiet"
               pressed={checkpoints}
@@ -112,7 +112,7 @@ export function Pane({ item: { task, project, run: newest, over_estimate, unread
             >
               <Icon name="undo" />
               Checkpoints
-            </Button>
+            </Button>}
             {!rest && <CancelTask task={task} cancelling={cancelling} ends={ends} />}
           </div>
         </div>
@@ -128,7 +128,7 @@ export function Pane({ item: { task, project, run: newest, over_estimate, unread
           }}
         />
       )}
-      {!run && !rest && !checkpoints && quiet("The project is checked as it is, before Claude Code starts.")}
+      {!run && !rest && !checkpoints && quiet(isResearch(task) ? "Claude Code starts soon." : "The project is checked as it is, before Claude Code starts.")}
       <Asks asks={asks} />
       {/* Hidden and not gone: a message that is half written stays. */}
       {!rest && (

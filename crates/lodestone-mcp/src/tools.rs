@@ -1,5 +1,6 @@
 //! What the tools do.
 
+use std::path::Path;
 use std::time::Duration;
 
 use lodestone_budget::{standing, Period};
@@ -190,7 +191,11 @@ impl Tools {
     async fn found_out(&self) -> Result<Vec<Document>, StoreError> {
         let project_id = self.task().await?.project_id;
         let all = self.store.research_documents(&project_id).await?;
-        Ok(all.into_iter().map(|(document, _)| document).collect())
+        let root = self.store.get_project(&project_id).await?.root_path;
+        // Who deletes a file does not want its text to be used any more.
+        let is_there = |d: &Document| Path::new(&root).join(&d.path).is_file();
+        let all = all.into_iter().map(|(document, _)| document);
+        Ok(all.filter(is_there).collect())
     }
 
     /// The text of one of them, as it was when a task last began.
@@ -204,7 +209,7 @@ impl Tools {
         };
         let versions = self.store.list_document_versions(&document.id).await?;
         let newest = versions.into_iter().max_by_key(|v| v.version);
-        let text = newest.map(|v| v.content).unwrap_or_default();
+        let text = mask(&newest.map(|v| v.content).unwrap_or_default());
         Ok(match text.char_indices().nth(MAX_DOCUMENT) {
             Some((end, _)) => format!("{}\n[It is longer.]", &text[..end]),
             None => text,

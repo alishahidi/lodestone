@@ -189,10 +189,17 @@ impl<'a> Documents<'a> {
             if is_known && theirs.is_some() {
                 return Ok(self.store.get_document(&document.id).await?);
             }
+            let published = versions.iter().min_by_key(|v| v.version);
+            let is_theirs = |now: &String| published.is_some_and(|v| v.content != *now);
+            if let Some(theirs) = theirs.filter(is_theirs) {
+                self.record(&place, text).await?;
+                // The latest version is always the one on disk.
+                return self.record(&place, &theirs).await;
+            }
             self.write(&place, text)?;
             return self.record(&place, text).await;
         }
-        let place = self.free_place(task)?;
+        let place = self.free_place(task, text)?;
         self.write(&place, text)?;
         let document = self.record(&place, text).await?;
         self.store.link_research(&document.id, &task.id).await?;
@@ -214,14 +221,26 @@ impl<'a> Documents<'a> {
         Place::of_research(&document)
     }
 
-    /// A name for the result of a task that no file has yet: somebody's own file is never written over.
-    fn free_place(&self, task: &Task) -> Result<Place> {
-        let title: String = slug(&task.title).chars().take(MAX_SLUG).collect();
-        let base = format!("{}-{}", task.key, title);
+    /// A name for the result of a task that no file has yet: somebody's own file is never written over. One that holds just
+    /// this text is what was left when Lodestone was closed in the middle.
+    fn free_place(&self, task: &Task, text: &str) -> Result<Place> {
+        let title = slug(&task.title);
+        let mut short: String = title.chars().take(MAX_SLUG).collect();
+        // Whole words only.
+        if short.len() < title.len() && !title[short.len()..].starts_with('-') {
+            short.truncate(short.rfind('-').unwrap_or(short.len()));
+        }
+        let base = format!("{}-{}", task.key, short);
         let base = base.trim_end_matches('-');
         let folder = self.folder(&RESEARCH_FOLDERS, true)?;
         let is_free = |name: &String| {
-            let taken = |folder: &PathBuf| folder.join(name).symlink_metadata().is_ok();
+            let taken = |folder: &PathBuf| {
+                let file = folder.join(name);
+                let is_ours = |m: &fs::Metadata| {
+                    m.is_file() && fs::read(&file).is_ok_and(|b| b == text.as_bytes())
+                };
+                file.symlink_metadata().is_ok_and(|m| !is_ours(&m))
+            };
             !folder.as_ref().is_some_and(taken)
         };
         let names = (1..=NAMES).map(|n| match n {

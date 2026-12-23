@@ -137,7 +137,7 @@ impl From<TaskError> for AppError {
                     .with_details(why.clone())
             }
             TaskError::Unread | TaskError::Broken => AppError::new("internal", e.to_string()),
-            TaskError::Guard(e) => {
+            TaskError::Guard(e) | TaskError::Secrets(e) => {
                 AppError::new("incomplete", "The guard of a session cannot be set up.")
                     .with_details(e.to_string())
             }

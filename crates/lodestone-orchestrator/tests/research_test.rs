@@ -284,7 +284,7 @@ async fn a_result_that_was_not_reviewed_is_not_paid_for_twice() {
     assert_eq!((done.status, runner.specs().len()), (TaskStatus::Done, 1));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn new_words_of_the_person_ask_again() {
     let setup = trusted().await;
     let task = question(&setup).await;
@@ -301,22 +301,14 @@ async fn new_words_of_the_person_ask_again() {
     let task = question(&setup).await;
     let store = setup.store.clone();
     let id = task.id.clone();
-    let runner = FakeRunner::new([finds("Take Acme."), finds("Take Zenith."), yes()]);
-    let (say, said) = std::sync::mpsc::channel::<()>();
-    let speaker = tokio::spawn(async move {
-        while said.try_recv().is_err() {
-            tokio::task::yield_now().await;
-        }
-        store.add_message_for_later(&id, "Only free ones.").await
+    let handle = tokio::runtime::Handle::current();
+    let first = finds("Take Acme.").on_start(move |_| {
+        // Said when the session is there already, and kept before its first line is read.
+        let says = store.add_message_for_later(&id, "Only free ones.");
+        tokio::task::block_in_place(|| handle.block_on(says)).expect("it is kept");
     });
-    let stop = Stop::default();
-    let done = run_with(&setup, &runner, &task, &stop, move |event| {
-        if matches!(event, TaskEvent::Step(TaskStep::Working, _)) {
-            let _ = say.send(());
-        }
-    });
-    let done = done.await.unwrap();
-    speaker.await.unwrap().unwrap();
+    let runner = FakeRunner::new([first, finds("Take Zenith."), yes()]);
+    let done = run(&setup, &runner, &task).await.unwrap();
     assert_eq!(done.status, TaskStatus::Done);
     let last = &runner.specs()[runner.specs().len() - 2].prompt;
     assert!(last.contains("Only free ones."), "{last}");
@@ -447,4 +439,163 @@ async fn a_pause_keeps_what_was_found() {
     let now = setup.store.get_task(&task.id).await.unwrap();
     assert_eq!(now.status, TaskStatus::Done, "{:?}", now.status_reason);
     assert_eq!(runner.specs().len(), 1);
+}
+
+#[tokio::test]
+async fn the_name_of_a_file_ends_with_a_whole_word() {
+    let setup = trusted().await;
+    let new = NewTask {
+        project_id: setup.project.id.clone(),
+        title: "Find out how a message that appears by itself is made accessible".into(),
+        tags: vec!["research".into()],
+        acceptance_criteria: vec!["It names one way".into()],
+        ..Default::default()
+    };
+    let task = setup.store.create_task(&new).await.unwrap();
+    let runner = FakeRunner::new([finds("A live region."), yes()]);
+    run(&setup, &runner, &task).await.unwrap();
+    let name = "find-out-how-a-message-that-appears-by-itself-is";
+    let file = folder(&setup).join(format!("{}-{name}.md", task.key));
+    assert!(file.is_file(), "{:?}", std::fs::read_dir(folder(&setup)));
+}
+
+#[tokio::test]
+async fn words_survive_a_lost_connection() {
+    let setup = trusted().await;
+    let task = question(&setup).await;
+    // 1: result there, review could not be made.
+    let runner = FakeRunner::new([finds("Take Acme.")]);
+    assert!(run(&setup, &runner, &task).await.is_err());
+    // 2: the person says something, the question is asked again and the connection is lost.
+    setup
+        .store
+        .add_message_for_later(&task.id, "Only free ones.")
+        .await
+        .unwrap();
+    let runner = FakeRunner::new([]);
+    assert!(run(&setup, &runner, &task).await.is_err());
+    // 3: next start.
+    let runner = FakeRunner::new([yes(), yes(), yes()]);
+    // The script answers as a reviewer, so this question fails. Only that it is asked counts.
+    let _ = run(&setup, &runner, &task).await;
+    let first = &runner.specs()[0];
+    assert!(
+        first.tools.contains(&"WebSearch".to_owned()),
+        "the question was not asked again"
+    );
+    assert!(first.prompt.contains("Only free ones."), "{}", first.prompt);
+}
+
+#[tokio::test]
+async fn a_crash_before_the_link_makes_no_second_document() {
+    let setup = trusted().await;
+    let task = question(&setup).await;
+    sql(&setup, "CREATE TRIGGER t BEFORE INSERT ON research_documents BEGIN SELECT RAISE(ABORT,'killed'); END");
+    let runner = FakeRunner::new([finds("Take Acme."), yes()]);
+    assert!(run(&setup, &runner, &task).await.is_err());
+    sql(&setup, "DROP TRIGGER t");
+    let runner = FakeRunner::new([]);
+    run(&setup, &runner, &task).await.unwrap();
+    let all = Documents::new(&setup.store, &setup.project)
+        .research()
+        .await
+        .unwrap();
+    let all: Vec<_> = all
+        .iter()
+        .map(|(d, t)| (d.document.path.clone(), t.is_some()))
+        .collect();
+    assert_eq!(all.len(), 1);
+}
+
+#[tokio::test]
+async fn what_a_person_changed_stays_and_the_new_result_is_in_the_history() {
+    let setup = trusted().await;
+    let task = question(&setup).await;
+    let docs = Documents::new(&setup.store, &setup.project);
+    docs.put_research(&task, "# one\n").await.unwrap();
+    std::fs::write(file(&setup, &task), "# mine\n").unwrap();
+    docs.put_research(&task, "# two\n").await.unwrap();
+    let now = std::fs::read_to_string(file(&setup, &task)).unwrap();
+    assert_eq!(now, "# mine\n");
+    let (document, _) = &docs.research().await.unwrap()[0];
+    let versions = setup.store.list_document_versions(&document.document.id);
+    let versions = versions.await.unwrap();
+    assert!(versions.iter().any(|v| v.content == "# two\n"));
+}
+
+/// What git has of secrets is not in the folder of a session that can reach the web, and everything is there again after it.
+#[tokio::test]
+async fn a_session_with_the_web_finds_no_secrets_in_its_folder() {
+    let setup = trusted().await;
+    let secrets = [
+        ".npmrc",
+        "deploy/prod.tfvars",
+        "deploy/id_ed25519",
+        "service-account.json",
+    ];
+    for name in secrets {
+        write(setup.root(), name, "x");
+    }
+    std::os::unix::fs::symlink("/etc/hostname", setup.root().join("host.txt")).unwrap();
+    std::os::unix::fs::symlink("invoice.txt", setup.root().join("same.txt")).unwrap();
+    git(setup.root(), &["add", "--force", "-A"]);
+    git(setup.root(), &["commit", "-qm", "Secrets"]);
+    let task = question(&setup).await;
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let looks_around = Arc::clone(&seen);
+    let first = finds("Take Acme.").on_start(move |spec| {
+        let there = |name: &&str| spec.cwd.join(name).symlink_metadata().is_ok();
+        let all = secrets
+            .into_iter()
+            .chain(["host.txt", "same.txt", "invoice.txt"]);
+        *looks_around.lock().unwrap() = all.filter(there).collect();
+    });
+    run(&setup, &FakeRunner::new([first, yes()]), &task)
+        .await
+        .unwrap();
+    assert_eq!(*seen.lock().unwrap(), ["same.txt", "invoice.txt"]);
+    assert!(setup.root().join(".npmrc").exists(), "the user's own stay");
+    let left = git(setup.root(), &["for-each-ref", "refs/lodestone"]);
+    assert_eq!(left, "", "nothing was kept as if somebody had worked there");
+}
+
+fn sql(setup: &Setup, line: &str) {
+    let db = setup.dir.path().join(lodestone_store::DB_FILE_NAME);
+    let code = "import sqlite3,sys\nc=sqlite3.connect(sys.argv[1],timeout=5)\nc.execute(sys.argv[2])\nc.commit()";
+    let done = std::process::Command::new("python3")
+        .args(["-I", "-c", code])
+        .arg(db)
+        .arg(line)
+        .status()
+        .expect("the test can be set up");
+    assert!(done.success());
+}
+
+#[tokio::test]
+async fn a_secret_that_a_person_wrote_is_not_told() {
+    let setup = trusted().await;
+    let task = question(&setup).await;
+    let runner = FakeRunner::new([finds("Take Acme."), yes()]);
+    run(&setup, &runner, &task).await.unwrap();
+    std::fs::write(
+        file(&setup, &task),
+        "# Rates\n\n## In short\n\nLog in with DB_PASSWORD=hunter2hunter2.\n",
+    )
+    .unwrap();
+    let new = NewTask {
+        project_id: setup.project.id.clone(),
+        title: "Add a rate".into(),
+        scope_paths: vec!["invoice.txt".into()],
+        acceptance_criteria: vec!["x".into()],
+        depends_on: vec![task.id.clone()],
+        ..Default::default()
+    };
+    let next = setup.store.create_task(&new).await.unwrap();
+    let runner = FakeRunner::new([
+        works(|p| write(p, "invoice.txt", "a\n")),
+        review(true, "Yes."),
+    ]);
+    run(&setup, &runner, &next).await.unwrap();
+    let leaks = runner.specs()[0].prompt.contains("hunter2hunter2");
+    assert!(!leaks);
 }

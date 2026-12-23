@@ -5,7 +5,7 @@ import { Section } from "@/components/Section";
 import { Segmented } from "@/components/Segmented";
 import { StatusLabel, type Status } from "@/components/Status";
 import { errorMessage } from "@/lib/errors";
-import { isActive, isOver } from "@/lib/tasks";
+import { isActive, isOver, isResearch } from "@/lib/tasks";
 import { useApprovedPlan, useHealth, useProjectSettings, useStartProject, useStopProject, useWorkError } from "@/queries/hooks";
 import { usePlanning } from "@/stores/planning";
 import { StepTitle } from "./Progress";
@@ -21,7 +21,12 @@ interface State {
 
 /** Where the work is, in words. */
 function describe(project: Project, tasks: Task[], branch: string | undefined): State {
-  const commits = `Each task becomes one checked commit${branch ? ` on the branch ${branch}` : ""}.`;
+  const isFound = tasks.some(isResearch);
+  const isOnlyFound = isFound && tasks.every(isResearch);
+  const on = branch ? ` on the branch ${branch}` : "";
+  const found = "What research finds out becomes a document that you can read on the Overview.";
+  const changes = isFound ? `Each task that changes code becomes one checked commit${on}.` : `Each task becomes one checked commit${on}.`;
+  const commits = isOnlyFound ? found : isFound ? `${changes} ${found}` : changes;
   const yours = "Your own files and branches stay as they are.";
   if (project.status === "running") {
     const text = `${commits} You are only asked when a decision is yours.`;
@@ -31,7 +36,9 @@ function describe(project: Project, tasks: Task[], branch: string | undefined): 
     return { status: "skipped", word: "Plan over", title: "All tasks were skipped", text: `Nothing was changed. ${yours}` };
   }
   if (tasks.length > 0 && tasks.every(isOver)) {
-    const text = `Look at the commits${branch ? ` on the branch ${branch}` : ""}, and merge them when you like them. ${yours}`;
+    const read = "What research found out is on the Overview.";
+    const look = `Look at the commits${on}, and merge them when you like them.`;
+    const text = [!isOnlyFound && look, isFound && read, yours].filter(Boolean).join(" ");
     return { status: "done", word: "Plan done", title: "All tasks are done", text };
   }
   if (project.status === "paused") {
@@ -58,7 +65,7 @@ function StopNow({ projectId }: { projectId: string }) {
 const counts = [1, 2, 3].map((n) => ({ value: String(n), label: String(n) }));
 
 function AtOnce({ project }: { project: Project }) {
-  const save = useProjectSettings(project.id);
+  const save = useProjectSettings(project);
   const now = String(project.settings.concurrency ?? 1);
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-2">
@@ -67,7 +74,7 @@ function AtOnce({ project }: { project: Project }) {
         label="Tasks at once"
         options={counts}
         value={now}
-        onChange={(n) => save.mutate({ ...project.settings, concurrency: Number(n) })}
+        onChange={(n) => save.mutate({ concurrency: Number(n) })}
       />
       {save.error && <span role="alert">{errorMessage(save.error)}</span>}
     </span>

@@ -909,12 +909,19 @@ export function useWorkError(projectId: string): unknown {
   }).at(-1);
 }
 
-/** Changes a project's settings. */
-export function useProjectSettings(projectId: string) {
+/**
+ * Changes some of a project's settings. The backend keeps all of them at once, so changes are made one after the other, each
+ * on top of what the one before it left.
+ */
+export function useProjectSettings({ id, settings }: Project) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (settings: ProjectSettings) => commands.projectUpdateSettings(projectId, settings),
-    onSuccess: (project) => qc.setQueryData(qk.project(projectId), project),
+    scope: { id: `settings/${id}` },
+    mutationFn: (change: Partial<ProjectSettings>) => {
+      const newest = qc.getQueryData<Project>(qk.project(id))?.settings ?? settings;
+      return commands.projectUpdateSettings(id, { ...newest, ...change });
+    },
+    onSuccess: (project) => qc.setQueryData(qk.project(id), project),
   });
 }
 

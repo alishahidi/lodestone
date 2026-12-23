@@ -67,6 +67,9 @@ pub enum TaskError {
     /// The guard of a session could not be set up, and none runs without it.
     #[error("The guard of a session cannot be set up: {0}")]
     Guard(#[from] std::io::Error),
+    /// The folder of a session that can reach the web could not be freed of what may hold secrets.
+    #[error("Files that may hold secrets could not be kept from the session: {0}")]
+    Secrets(std::io::Error),
     /// Git could not do something.
     #[error(transparent)]
     Git(#[from] GitError),
@@ -1007,6 +1010,10 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             {
                 // A person who judges the work alone wants to know what the build and the tests said.
                 self.store().set_run_report(&run.id, report).await?;
+            }
+            if verified.is_err() {
+                // The work may be used as it is now. What the checks and the dev server wrote is no part of it.
+                self.vcs.restore(tree).await?;
             }
             let mut report = match verified.map_err(|e| e.why) {
                 // The work may be right. A person can judge it, and it is still in its folder.

@@ -24,7 +24,7 @@ export function Say({ task, unread, cancelling, className }: { task: Task; unrea
     : task.status === "verifying"
       ? "The work is checked now, so nobody reads messages."
       : null;
-  const until = isResearch(task) ? "Read when it has a result, and it looks again: " : task.status === "paused" ? "Waits until it goes on: " : "Waits for the end of its step: ";
+  const until = task.status === "paused" ? "Waits until it goes on: " : isResearch(task) ? "Read when it has a result, and it looks again: " : "Waits for the end of its step: ";
   const cannot = nobody !== null || say.isPending;
 
   function send(e: FormEvent) {
