@@ -37,9 +37,9 @@ describe("ProjectScreen", () => {
   });
 
   it("says when a tab is not built", async () => {
-    show("/p/p1/graph");
-    expect(await screen.findByRole("tab", { name: "Graph" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByText("Graph is not built yet.")).toBeInTheDocument();
+    show("/p/p1/reports");
+    expect(await screen.findByRole("tab", { name: "Reports" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("Reports is not built yet.")).toBeInTheDocument();
   });
 
   it("edits the task prefix, and says why one is refused", async () => {

@@ -7,8 +7,8 @@ use std::time::Duration;
 use lodestone_budget::is_over_estimate;
 use lodestone_domain::packet::Packet;
 use lodestone_domain::{
-    Answer, Checkpoint, GoBack, LinkedTask, Milestone, Permission, Project, Run, RunKind, Task,
-    TaskMessage, TaskStatus, TaskTimes,
+    critical_path, Answer, Checkpoint, CriticalPath, GoBack, LinkedTask, Milestone, Permission,
+    Project, Run, RunKind, Task, TaskMessage, TaskStatus, TaskTimes,
 };
 use lodestone_git::Git;
 use lodestone_orchestrator::checkpoints::checkpoints_of;
@@ -646,6 +646,25 @@ pub async fn task_times(
 ) -> AppResult<Vec<TaskTimes>> {
     state.store.get_project(&project_id).await?;
     Ok(state.store.task_times(&project_id).await?)
+}
+
+/// The chain of unfinished tasks that decides how much is left in a project.
+#[tauri::command]
+pub async fn task_critical_path(
+    state: State<'_, AppState>,
+    project_id: String,
+) -> AppResult<CriticalPath> {
+    let store = &state.store;
+    store.get_project(&project_id).await?;
+    let used = store.tokens_by_task(&project_id).await?;
+    let used: HashMap<String, i64> = used.into_iter().collect();
+    let left = |t: &Task| {
+        let own = used.get(&t.id).copied().unwrap_or(0);
+        t.token_estimate.saturating_sub(own).max(0)
+    };
+    let tasks = store.list_tasks(&project_id).await?;
+    let milestones = store.list_milestones(&project_id).await?;
+    Ok(critical_path(&tasks, &milestones, left))
 }
 
 /// Puts tasks of one milestone in the order of `task_ids`. The first that is ready starts first.

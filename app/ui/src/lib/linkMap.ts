@@ -128,6 +128,7 @@ const partsOf = (line: Point[]) => line.slice(1).map((to, i) => ({ from: line[i]
 
 /** A place for the name on its line, where it hides as little as possible. */
 function placeLabel(line: Point[], label: string, { names, nodes, others }: { names: Box[]; nodes: Box[]; others: Box[] }): Point {
+  if (!label) return line[0] ?? { x: 0, y: 0 };
   const half = { x: (label.length * LETTER + 8) / 2, y: LABEL_HEIGHT / 2 };
   const around = (p: Point, by = half): Box => ({ x1: p.x - by.x, x2: p.x + by.x, y1: p.y - by.y, y2: p.y + by.y });
   const ends = [line[0], line.at(-1)].flatMap((p) => (p ? [around(p, { x: ARROW, y: 1 })] : []));

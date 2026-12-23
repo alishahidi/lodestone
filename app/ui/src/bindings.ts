@@ -161,6 +161,8 @@ export const commands = {
 	taskBoard: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<Board>("task_board", { projectId }, options),
 	/** When each task of a project was really worked on, for its roadmap. Tasks that nobody started are left out. */
 	taskTimes: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskTimes[]>("task_times", { projectId }, options),
+	/** The chain of unfinished tasks that decides how much is left in a project. */
+	taskCriticalPath: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<CriticalPath>("task_critical_path", { projectId }, options),
 	/** Puts tasks of one milestone in the order of `task_ids`. The first that is ready starts first. */
 	taskReorder: (projectId: string, taskIds: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("task_reorder", { projectId, taskIds }, options),
 	/** What was used today on this computer, against the daily limit. */
@@ -769,6 +771,14 @@ export type CriterionReview = {
 	met: boolean,
 	/**  One short sentence: where it is met, or what is missing. */
 	reason: string,
+};
+
+/**  Tasks that can only be done one after the other, and need the most tokens of all such chains. */
+export type CriticalPath = {
+	/**  The tasks in the order in which they can be done. Empty when nothing is left. */
+	tasks: string[],
+	/**  What they still need together, by their estimates. */
+	tokens: number,
 };
 
 /**  What was used on one day. */

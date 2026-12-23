@@ -115,7 +115,9 @@ test("with twenty rules the one that is opened can be seen in a small window", a
   await open(page, "/w/ws0001/library", { width: 1280, height: 820 });
   await expect(page.getByRole("form")).toBeVisible();
   for (let i = 0; i < 20; i++) await invoke(page, "library_create", { workspaceId: "ws0001", projectId: null, name: `Rule ${i}`, usedBy: null, body: rule("Text.") });
+  // The address changes a moment after the click. A click back before that would open nothing again.
   await page.getByRole("tab", { name: "Precedence" }).click();
+  await expect(page.getByRole("tab", { name: "Precedence" })).toHaveAttribute("aria-selected", "true");
   await page.getByRole("tab", { name: "Items" }).click();
   await page.getByRole("button", { name: /^Rule 19/ }).click();
   await expect(page.getByRole("form").getByRole("heading")).toBeInViewport();

@@ -367,6 +367,11 @@ export function useTaskTimes(projectId: string) {
   return useQuery({ queryKey: qk.taskTimes(projectId), queryFn: () => commands.taskTimes(projectId) });
 }
 
+/** The chain of unfinished tasks that decides how much is left. */
+export function useCriticalPath(projectId: string) {
+  return useQuery({ queryKey: qk.criticalPath(projectId), queryFn: () => commands.taskCriticalPath(projectId) });
+}
+
 /** The boards of several projects, in the order of `projectIds`. Work on one project reads only its own again. */
 export function useBoards(projectIds: string[]) {
   return useQueries({

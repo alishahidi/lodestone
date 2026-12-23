@@ -8,6 +8,7 @@ pub mod entities;
 #[macro_use]
 pub mod enums;
 pub mod changes;
+pub mod critical;
 pub mod design;
 pub mod fingerprint;
 pub mod inbox;
@@ -32,6 +33,7 @@ pub use changes::{
     ChangePart, ChangePlan, ChangeSet, ChangeSetState, PartPlan, PlannedChange, ReviewedWork,
     WorkVerdict,
 };
+pub use critical::{critical_path, CriticalPath};
 pub use entities::*;
 pub use enums::*;
 pub use inbox::{

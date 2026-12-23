@@ -1091,6 +1091,9 @@
   .gnode:hover {
     background: var(--raise);
   }
+  .gnode.critical {
+    border-color: var(--acc);
+  }
   .gnode.picked {
     background: var(--sel);
     border-color: var(--acc);

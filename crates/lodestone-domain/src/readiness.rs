@@ -251,7 +251,8 @@ pub(crate) mod tests {
         }
     }
 
-    fn milestone(id: &str, order: i64) -> Milestone {
+    /// Builds a milestone for tests.
+    pub(crate) fn milestone(id: &str, order: i64) -> Milestone {
         Milestone {
             id: id.into(),
             project_id: "p".into(),

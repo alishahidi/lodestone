@@ -303,3 +303,5 @@ Screens of phase 16:
 
 - **Roadmap:** a bar is the time in which a milestone was worked on, and never a forecast (D92). So what did not start has the words "Not started" in place of a bar, and "Now" stands for "Today", because work often
   takes hours and not weeks. A milestone shows what is left to do first. Its status stands beside its name.
+- **Graph:** drawn by Lodestone and not with React Flow (D75), so it scrolls and does not zoom. Finished tasks are not on the critical path (D93). Only the states that are there stand above it, and "Show 31 finished"
+  is ours.

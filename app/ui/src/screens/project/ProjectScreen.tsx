@@ -15,6 +15,7 @@ import { ProjectLibrary } from "@/screens/library/LibraryScreen";
 import { Budget } from "./Budget";
 import { Board } from "./board/Board";
 import { EditProjectDialog } from "./EditProjectDialog";
+import { Graph } from "./graph/Graph";
 import { Overview } from "./Overview";
 import { Plan } from "./Plan";
 import { Roadmap } from "./roadmap/Roadmap";
@@ -108,6 +109,7 @@ function TabContent({ tab, project }: { tab: string; project: Project }) {
   if (tab === "plan") return <Plan key={project.id} project={project} />;
   if (tab === "roadmap") return <Roadmap key={project.id} project={project} />;
   if (tab === "board") return <Board key={project.id} project={project} />;
+  if (tab === "graph") return <Graph key={project.id} project={project} />;
   if (tab === "budget") return <Budget key={project.id} project={project} />;
   if (tab === "library") return <ProjectLibrary key={project.id} project={project} />;
   if (tab === "settings") return <Settings key={project.id} project={project} />;

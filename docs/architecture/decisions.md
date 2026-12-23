@@ -1105,3 +1105,12 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **A run that a crash ended was over when it was last heard of,** and not when Lodestone started again. That can be days later, and the bar would show work that never was.
 - **The axis fits the work,** from minutes to years, by the user's clock. The present is on it unless the work was over so long ago that it would be pressed together.
 - Tasks open over the Roadmap, in the same drawer as on the board.
+
+## D93. The Graph of a project (phase 16-2)
+- **The critical path is the chain of unfinished tasks that still needs the most tokens,** by their estimates less what they used. Of two that need the same, the one with more tasks counts. Finished tasks are not on
+  it: they decide nothing any more.
+- **It follows the scheduler's own rule** (D33): a task also waits for the earlier milestones of its plan. Such a step is a dashed line, because no dependency says it. The rule is in the domain (`critical.rs`).
+- **The boxes are placed by the same code as the map of the links** (D75), so there is still no library for graphs.
+- **A line that says nothing new is left out:** when C waits for B and B for A, there is none from A to C.
+- **Finished tasks that nobody waits for are hidden** until the user asks for them, because they grow and say nothing about what is left.
+- Every box says its lines in words for a screen reader.

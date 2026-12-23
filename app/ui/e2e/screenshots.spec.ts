@@ -83,7 +83,7 @@ for (const { suffix, theme, width, height } of looks) {
     await page.getByRole("button", { name: "Edit project" }).click();
     await shot(page, "Project-edit");
     await page.keyboard.press("Escape");
-    await page.getByRole("tab", { name: "Graph" }).click();
+    await page.getByRole("tab", { name: "Reports" }).click();
     await shot(page, "Project-not-built");
   });
 
@@ -646,5 +646,8 @@ for (const { suffix, theme, width, height } of looks) {
     await open(page, "/p/pr0004/roadmap");
     await expect(page.getByRole("region", { name: "Timeline" })).toBeVisible();
     await shot(page, "Roadmap");
+    await page.getByRole("tab", { name: "Graph" }).click();
+    await expect(page.getByRole("region", { name: "Task dependencies" })).toBeVisible();
+    await shot(page, "Graph");
   });
 }

@@ -33,6 +33,7 @@ import type {
   Checkpoint,
   Circles,
   CreateProjectInput,
+  CriticalPath,
   DebugRunResult,
   Event,
   GoBack,
@@ -401,6 +402,9 @@ What speaks against it: the table grows by one row for each request, so it needs
 - build.gradle.kts: the project has PostgreSQL and no Redis
 `;
 
+/** What some tasks of billing-api wait for. */
+const needs: Record<number, number[]> = { 32: [31], 34: [31, 32], 35: [31, 33], 36: [34], 43: [41], 45: [44] };
+
 /** The board of billing-api in the design. */
 function earlierBoard(project: Project, more = 0): Board {
   const t = now();
@@ -448,7 +452,7 @@ function earlierBoard(project: Project, more = 0): Board {
     scope_paths: path ? [path] : [],
     context_files: [],
     acceptance_criteria: ["The same key returns the first response", "A reused key with a new body returns 409", "Keys expire after 24 hours"],
-    depends_on: number === 35 ? ["task-31", "task-33"] : number === 34 ? ["task-31"] : [],
+    depends_on: (needs[number] ?? []).map((n) => `task-${n}`),
     token_estimate: 60_000,
     status,
     attempts: 0,
@@ -1167,6 +1171,17 @@ function timesOf(task: Task): TaskTimes | null {
   return { task_id: task.id, from: Math.min(...runs.map((r) => r.started_at)), until: goesOn ? null : Math.max(...runs.map((r) => r.ended_at ?? 0)) };
 }
 
+/** The chain that needs the most tokens. Unlike the backend, only dependencies count, and not the milestones before. */
+function criticalPath({ tasks }: Board): CriticalPath {
+  const open = tasks.filter((t) => !isOver(t));
+  const chain = (task: Task): Task[] => {
+    const before = open.filter((t) => task.depends_on.includes(t.id)).map(chain);
+    return [...before.reduce((a, b) => (b.length > a.length ? b : a), []), task];
+  };
+  const longest = open.map(chain).reduce((a, b) => (b.length > a.length ? b : a), []);
+  return { tasks: longest.map((t) => t.id), tokens: longest.reduce((sum, t) => sum + t.token_estimate, 0) };
+}
+
 /** What a run that did the work was told. */
 function packetOf(db: Db, runId: string): Packet | null {
   if (!/-(execute|research)$/.test(runId)) return null;
@@ -1847,6 +1862,8 @@ function handle(db: Db, cmd: string, a: Args): unknown {
       return boardOf(db, String(a.projectId));
     case "task_times":
       return boardOf(db, String(a.projectId)).tasks.flatMap((t) => timesOf(t) ?? []);
+    case "task_critical_path":
+      return criticalPath(boardOf(db, String(a.projectId)));
     case "task_reorder":
       return reorderTasks(db, String(a.projectId), a.taskIds as string[]);
     case "task_retry":

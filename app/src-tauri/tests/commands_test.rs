@@ -1556,6 +1556,12 @@ async fn the_board_has_every_task_and_keeps_their_new_order() {
     let missing = task::task_board(t.state(), "gone".into()).await;
     assert_eq!(missing.unwrap_err().code, "not_found");
 
+    // Nothing waits for another one, and nothing has an estimate.
+    let path = task::task_critical_path(t.state(), p.id.clone())
+        .await
+        .unwrap();
+    assert_eq!((path.tasks.len(), path.tokens), (1, 0));
+
     // Nobody worked on them, so they have no times.
     let times = task::task_times(t.state(), p.id.clone()).await.unwrap();
     assert_eq!(times, []);
