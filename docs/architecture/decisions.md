@@ -849,3 +849,16 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **Files that somebody changed by hand stay.** Replacing them is done in the Library, one by one (D60).
 - **A task draft goes into the request box** with "Plan it", and disappears when a plan that has its title as a line is approved. A person decides when, and what is typed
   already stays.
+
+## D71. "Align everything" (phase 12-5)
+- **It is a drop of a kind of its own.** The library takes the place of the notes, and everything after that is the same: the review, "Accept all", the stamp and the
+  applying. There is one at a time for a workspace: the button opens the one that waits, and begins a new one only when that is decided.
+- **The button starts the reading at once,** without a question. It writes nothing, and the review comes before every change.
+- **An answer can only change words and remove items.** It cannot add an item, or change the paths, the projects or the kind of one. Moving a rule to other files changes who
+  hears it, and Claude Code cannot know that from the library alone. So the design's "re-scopes rules" is left out for now.
+- **An item goes only when another one that stays covers it:** the same projects or more, the same files or more, switched on, and named by the proposal. Lodestone checks that, not
+  Claude Code. Whether it says the same is for the user, who sees both texts.
+- **An item is removed only in the version that was read.** What somebody wrote after that, or what another accepted proposal wrote into it, would be lost without a word.
+- **What belongs to one project stays,** and so does an item that a project has its own version of.
+- **What did not fit into the reading is named and never touched.** That begins at 200 kB of text.
+- A removed hook or server is kept out of "Accept all" like a new one: what it guards would be open.

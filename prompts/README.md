@@ -14,13 +14,14 @@ What Lodestone asks Claude Code. A word in double braces is filled in by Lodesto
 | `purposes.md` | What files are for, one line each | `files` |
 | `watch.md` | Whether a session still works on its task | `task`, `criteria`, `scope`, `steps` |
 | `inbox.md` | What to make of something that was dropped into the Inbox | `library`, `projects`, `material` |
+| `align.md` | How to bring the library in line ("Align everything") | `library`, `projects` |
 | `correct.md` | A corrected answer, after a wrong one | `prompt`, `answer`, `problems` |
 
 ## Use your own
 
 Copy a file and change it. Lodestone takes the first one it finds:
 
-1. `.lodestone/prompts/` in the project (not for `inbox.md`, which belongs to no project)
+1. `.lodestone/prompts/` in the project (not for `inbox.md` and `align.md`, which belong to no project)
 2. `prompts/` in Lodestone's data folder, for every project
 3. the built-in file from this folder
 

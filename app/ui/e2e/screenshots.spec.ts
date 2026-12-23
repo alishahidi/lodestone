@@ -179,6 +179,12 @@ for (const { suffix, theme, width, height } of looks) {
     await shot(page, "Overview-drafts");
     await open(page, "/w/ws0002/inbox");
     await shot(page, "Inbox-empty");
+    await open(page, "/w/ws0001/library");
+    await expect(page.getByRole("button", { name: "Align everything" })).toBeVisible();
+    await shot(page, "Library-align");
+    await page.getByRole("button", { name: "Align everything" }).click();
+    await expect(page.getByRole("heading", { name: "3 proposals for your library" })).toBeVisible();
+    await shot(page, "InboxAlign");
   });
 
   test(`board screens${suffix}`, async ({ page }) => {

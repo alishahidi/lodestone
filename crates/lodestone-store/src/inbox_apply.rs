@@ -13,7 +13,7 @@ use sqlx::SqliteConnection;
 
 use crate::decisions::insert_decision;
 use crate::inbox::{read_proposals, settle};
-use crate::library::{insert, read_item, read_library, update, Place};
+use crate::library::{delete, insert, read_item, read_library, update, Place};
 use crate::rows::{from_json, parse, to_json};
 use crate::{new_id, now_ms, ItemDraft, Store, StoreError, StoreResult};
 
@@ -80,7 +80,7 @@ impl Store {
     pub async fn list_project_links(&self, workspace_id: &str) -> StoreResult<Vec<ProjectLink>> {
         let rows = sqlx::query!(
             "SELECT l.id, l.from_id, l.to_id, l.kind, l.note, l.created_at FROM project_links l
-             JOIN projects p ON p.id = l.from_id WHERE p.workspace_id = ? ORDER BY l.created_at, l.id",
+             JOIN projects p ON p.id = l.from_id WHERE p.workspace_id = ? ORDER BY l.created_at, l.rowid",
             workspace_id
         )
         .fetch_all(&self.pool)
@@ -116,14 +116,14 @@ impl Store {
     }
 }
 
-/// See [`Store::list_task_drafts`].
+/// See [`Store::list_task_drafts`]. Several are made in one moment, and their ids do not say which one was first.
 async fn read_task_drafts(
     connection: &mut SqliteConnection,
     project_id: &str,
 ) -> StoreResult<Vec<TaskDraft>> {
     let rows = sqlx::query!(
         "SELECT id, project_id, title, description, done_when, created_at FROM task_drafts
-             WHERE project_id = ? ORDER BY created_at, id",
+             WHERE project_id = ? ORDER BY created_at, rowid",
         project_id
     )
     .fetch_all(connection)
@@ -220,10 +220,14 @@ async fn apply_change(
     workspace_id: &str,
     change: &Placed,
 ) -> StoreResult<()> {
+    let Some(body) = change.after.clone() else {
+        let id = change.item_id.as_deref().unwrap_or_default();
+        return delete(tx, id).await;
+    };
     let draft = ItemDraft {
         name: change.name.clone(),
         used_by: change.used_by.clone(),
-        body: change.after.clone(),
+        body,
     };
     let Some(id) = &change.item_id else {
         let place = Place {
@@ -295,7 +299,7 @@ async fn add(tx: &mut SqliteConnection, title: &str, adds: &Addition) -> StoreRe
 mod tests {
     use lodestone_domain::{
         Confidence, InboxState, ItemBody, ItemEdit, Material, MaterialContent, ProjectSettings,
-        ProposalDraft,
+        ProposalDraft, Removal,
     };
 
     use super::*;
@@ -322,6 +326,7 @@ mod tests {
             title: title.into(),
             adds,
             edits,
+            removes: vec![],
             excerpt: "x".into(),
             place: "notes.md".into(),
             is_quoted: true,
@@ -495,6 +500,44 @@ mod tests {
             .unwrap();
         let done = s.store.apply_drop(&id, &s.stamp(&id).await).await.unwrap();
         assert_eq!((done.state, s.names().await.len()), (InboxState::Done, 3));
+    }
+
+    #[tokio::test]
+    async fn an_item_goes_only_as_it_was_read() {
+        let s = Setup::new().await;
+        let twin = ItemDraft {
+            name: "Java".into(),
+            used_by: Some(vec![s.billing.clone()]),
+            body: body("Use records."),
+        };
+        let twin = s
+            .store
+            .create_library_item(&s.workspace, twin)
+            .await
+            .unwrap();
+        let mut merge = draft("Java once", Addition::Nothing, s.edit("BigDecimal", "long"));
+        merge.removes = vec![Removal {
+            item_id: twin.id.clone(),
+            version: twin.version,
+        }];
+        let id = s.dropped(&[merge]).await;
+        s.store.accept_open_proposals(&id).await.unwrap();
+        let before = s.stamp(&id).await;
+        let newer = ItemDraft {
+            name: twin.name.clone(),
+            used_by: twin.used_by.clone(),
+            body: body("Use records. Never use Lombok."),
+        };
+        s.store
+            .update_library_item(&twin.id, twin.version, newer)
+            .await
+            .unwrap();
+        for stamp in [before, s.stamp(&id).await] {
+            assert!(s.store.apply_drop(&id, &stamp).await.is_err());
+        }
+        assert_eq!(s.names().await.len(), 2);
+        let look = s.store.review_drop(&id).await.unwrap().proposals.remove(0);
+        assert!(look.problem.unwrap().contains("was changed since"));
     }
 
     #[tokio::test]

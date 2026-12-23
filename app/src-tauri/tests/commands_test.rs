@@ -719,6 +719,69 @@ async fn what_is_dropped_goes_through_the_inbox_into_a_project() {
     assert!(left.is_empty());
 }
 
+/// "Records" says what "Java" says too.
+#[cfg(unix)]
+const ALIGNED: &str = r#"{"proposals":[
+ {"title":"Records once","edits":[],"removes":["L2"],"excerpt":"Use records.","item":"L2","confidence":"high","question":"","overlap":{"item":"L1","why":"Both say it.","merge":"One stays."}}
+]}"#;
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_library_is_aligned_and_a_double_leaves_the_project() {
+    let t = TestApp::new().await;
+    let p = a_project(&t).await;
+    let ws = p.workspace_id.clone();
+    let empty = inbox::inbox_align(t.state(), ws.clone()).await;
+    assert_eq!(empty.unwrap_err().message, "The library is still empty.");
+    for name in ["Java", "Records"] {
+        let body = ItemBody::Rule {
+            paths: vec![],
+            priority: 50,
+            text: "Use records.".into(),
+        };
+        library::library_create(t.state(), ws.clone(), None, name.into(), None, body)
+            .await
+            .unwrap();
+    }
+    let look = || async {
+        let all = library::library_projects(t.state(), ws.clone()).await;
+        all.unwrap().remove(0)
+    };
+    let stamp = look().await.stamp;
+    library::library_apply(t.state(), p.id.clone(), stamp, None, vec![])
+        .await
+        .unwrap();
+    let rules = Path::new(&p.root_path).join(".claude/rules");
+    assert!(rules.join("records.md").exists());
+
+    let entry = inbox::inbox_align(t.state(), ws.clone()).await.unwrap();
+    let again = inbox::inbox_align(t.state(), ws.clone()).await.unwrap();
+    assert_eq!(
+        (entry.reading, &entry.dropped.id),
+        (false, &again.dropped.id)
+    );
+    let id = entry.dropped.id;
+    claude_answering(&t, &[&ALIGNED.replace('\n', "")]).await;
+    let read = inbox::read_drop(&t.state(), &id, |_| {}).await.unwrap();
+    assert_eq!(
+        (read.proposals, read.notes.len()),
+        (1, 0),
+        "{:?}",
+        read.notes
+    );
+    let seen = inbox::inbox_accept_all(t.state(), id.clone()).await;
+    let seen = seen.unwrap();
+    let project = inbox::inbox_projects(t.state(), id.clone()).await;
+    let project = project.unwrap().remove(0).library;
+    inbox::inbox_apply(t.state(), id, seen.review.stamp)
+        .await
+        .unwrap();
+    library::library_apply(t.state(), p.id.clone(), project.stamp, None, vec![])
+        .await
+        .unwrap();
+    assert!(rules.join("java.md").exists() && !rules.join("records.md").exists());
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn a_drop_is_read_once_at_a_time_and_can_be_stopped() {

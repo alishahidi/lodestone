@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
-import type { Addition, LibraryItem, ProposalDraft, ProposalLook } from "@/bindings";
+import type { Addition, ItemBody, LibraryItem, ProposalDraft, ProposalLook } from "@/bindings";
 import { filePath, startsProgram } from "@/screens/library/kinds";
-import { kindOf, linesOf, stateOf, whereOf } from "./words";
+import { filesOf, isAboutProgram, kindOf, linesOf, stateOf, whereOf } from "./words";
 
 const names = { a: "billing-api", b: "mobile" };
 const draft = (adds: Addition, more: Partial<ProposalDraft> = {}): ProposalDraft => ({
@@ -30,6 +30,23 @@ it("shows what a proposal was meant to do when it does not fit", () => {
   const edits = [{ item_id: "j", old: "one\ntwo", new: "" }, { item_id: "j", old: "", new: "three" }];
   expect(linesOf(look(draft({ adds: "nothing" }, { edits }), { problem: "gone" }), names)).toEqual(["@@ change @@", "-one", "-two", "@@ change @@", "+three"]);
   expect(linesOf(look(draft(link)), names)).toEqual(["@@ project link @@", "+mobile gets the events of billing-api", "+invoice.paid"]);
+});
+
+it("shows what goes when two items become one", () => {
+  const body: ItemBody = { kind: "rule", paths: [], priority: 1, text: "One.\nTwo." };
+  const merge = draft({ adds: "nothing" }, { edits: [{ item_id: "j", old: "a", new: "b" }], removes: [{ item_id: "r", version: 1 }] });
+  const items = [java, { id: "r", name: "Records" } as LibraryItem];
+  expect(kindOf(merge)).toBe("merge");
+  expect(whereOf(merge, names, items)).toBe('Library, changes "Java style" and removes "Records"');
+  expect(whereOf({ ...merge, edits: [] }, names, items)).toBe('Library, removes "Records"');
+  const gone = { item_id: "r", name: "Records", used_by: null, before: body, after: null };
+  expect(linesOf(look(merge, { changes: [gone] }), names).slice(0, 1)).toEqual(["@@ Records (removed) @@"]);
+  expect(linesOf(look(merge, { changes: [gone] }), names)).toContain("-Two.");
+  expect(filesOf([gone])).toEqual([".claude/rules/records.md"]);
+  // What is applied has no changes to show any more.
+  expect(linesOf(look(merge), names)).toEqual(["@@ change @@", "-a", "+b", "@@ 1 item taken out of the library @@"]);
+  expect(isAboutProgram(gone)).toBe(false);
+  if (hook.adds === "item") expect(isAboutProgram({ ...gone, before: hook.body })).toBe(true);
 });
 
 it("has a word for each state", () => {

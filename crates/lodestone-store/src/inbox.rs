@@ -1,7 +1,8 @@
 //! The Inbox of a workspace: what was dropped, and the proposals that were made of it.
 
 use lodestone_domain::{
-    InboxDrop, InboxState, Material, MaterialContent, Proposal, ProposalDraft, ProposalState,
+    InboxDrop, InboxKind, InboxState, Material, MaterialContent, Proposal, ProposalDraft,
+    ProposalState,
 };
 use sqlx::SqliteConnection;
 
@@ -22,6 +23,7 @@ pub struct NewDrop {
 struct DropRow {
     id: String,
     workspace_id: String,
+    kind: String,
     name: String,
     state: String,
     notes: String,
@@ -35,6 +37,7 @@ struct DropRow {
 impl DropRow {
     fn into_drop(self) -> StoreResult<InboxDrop> {
         Ok(InboxDrop {
+            kind: parse(&self.kind)?,
             state: parse(&self.state)?,
             notes: from_json("inbox_drops.notes", &self.notes)?,
             id: self.id,
@@ -115,11 +118,50 @@ impl Store {
         self.get_drop(&id).await
     }
 
+    /// The drop that stands for the library itself: the one that waits, or a new one. Nobody has read a new one yet.
+    pub async fn library_drop(&self, workspace_id: &str) -> StoreResult<InboxDrop> {
+        self.get_workspace(workspace_id).await?;
+        let (kind, done) = (InboxKind::Alignment.as_str(), InboxState::Done.as_str());
+        let mut tx = self.begin_write().await?;
+        let waiting = sqlx::query_scalar!(
+            "SELECT id FROM inbox_drops WHERE workspace_id = ? AND kind = ? AND state != ?
+             ORDER BY created_at DESC LIMIT 1",
+            workspace_id,
+            kind,
+            done
+        );
+        if let Some(id) = waiting.fetch_optional(&mut *tx).await? {
+            drop(tx);
+            return self.get_drop(&id).await;
+        }
+        let items = sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "n!: i64" FROM library_items WHERE workspace_id = ?"#,
+            workspace_id
+        );
+        if items.fetch_one(&mut *tx).await? == 0 {
+            return Err(StoreError::Invalid("The library is still empty.".into()));
+        }
+        let (id, now) = (new_id(), now_ms());
+        sqlx::query!(
+            "INSERT INTO inbox_drops (id, workspace_id, kind, name, created_at, updated_at)
+             VALUES (?, ?, ?, 'Align everything', ?, ?)",
+            id,
+            workspace_id,
+            kind,
+            now,
+            now
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        self.get_drop(&id).await
+    }
+
     /// One drop.
     pub async fn get_drop(&self, id: &str) -> StoreResult<InboxDrop> {
         let row = sqlx::query_as!(
             DropRow,
-            r#"SELECT d.id, d.workspace_id, d.name, d.state, d.notes, d.problem,
+            r#"SELECT d.id, d.workspace_id, d.kind, d.name, d.state, d.notes, d.problem,
                 (SELECT COUNT(*) FROM inbox_proposals p WHERE p.drop_id = d.id) AS "proposals!: i64",
                 (SELECT COUNT(*) FROM inbox_proposals p WHERE p.drop_id = d.id AND p.state = 'open')
                     AS "open!: i64",
@@ -137,7 +179,7 @@ impl Store {
     pub async fn list_drops(&self, workspace_id: &str) -> StoreResult<Vec<InboxDrop>> {
         let rows = sqlx::query_as!(
             DropRow,
-            r#"SELECT d.id, d.workspace_id, d.name, d.state, d.notes, d.problem,
+            r#"SELECT d.id, d.workspace_id, d.kind, d.name, d.state, d.notes, d.problem,
                 (SELECT COUNT(*) FROM inbox_proposals p WHERE p.drop_id = d.id) AS "proposals!: i64",
                 (SELECT COUNT(*) FROM inbox_proposals p WHERE p.drop_id = d.id AND p.state = 'open')
                     AS "open!: i64",
@@ -405,6 +447,7 @@ mod tests {
                 projects: None,
             },
             edits: vec![],
+            removes: vec![],
             excerpt: "All money is in minor units.".into(),
             place: "Pasted text".into(),
             is_quoted: true,
@@ -456,6 +499,40 @@ mod tests {
         assert!(matches!(empty, Err(StoreError::Invalid(_))));
         store.delete_workspace(&ws).await.unwrap();
         assert!(store.list_drops(&ws).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_library_is_aligned_once_at_a_time() {
+        let (store, _dir) = temp_store().await;
+        let ws = store.create_workspace("Acme", "").await.unwrap().id;
+        let empty = store.library_drop(&ws).await.unwrap_err();
+        assert!(empty.to_string().contains("still empty"));
+        let item = crate::ItemDraft {
+            name: "Commit".into(),
+            used_by: None,
+            body: ItemBody::Template { text: "x".into() },
+        };
+        store.create_library_item(&ws, item).await.unwrap();
+        store.add_drop(&ws, &notes()).await.unwrap();
+        let first = store.library_drop(&ws).await.unwrap();
+        assert_eq!(
+            (first.kind, first.state),
+            (InboxKind::Alignment, InboxState::Unread)
+        );
+        store
+            .save_proposals(&first.id, &[draft("a")], &[])
+            .await
+            .unwrap();
+        assert_eq!(store.library_drop(&ws).await.unwrap().id, first.id);
+        let one = store.list_proposals(&first.id).await.unwrap().remove(0);
+        let rejected = ProposalState::Rejected;
+        store.decide_proposal(&one.id, rejected).await.unwrap();
+        // What is done is history.
+        assert_ne!(store.library_drop(&ws).await.unwrap().id, first.id);
+        let kinds = store.list_drops(&ws).await.unwrap();
+        let dropped = kinds.iter().filter(|d| d.kind == InboxKind::Dropped);
+        assert_eq!((kinds.len(), dropped.count()), (3, 1));
+        assert!(store.library_drop("gone").await.is_err());
     }
 
     #[tokio::test]

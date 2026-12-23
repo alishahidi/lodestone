@@ -8,15 +8,17 @@ import { StatusDot, type Status } from "@/components/Status";
 import { SureButton } from "@/components/SureButton";
 import { formatRelative, plural } from "@/lib/format";
 import { useDeleteDrop, useInbox } from "@/queries/inbox";
+import { AlignButton } from "./AlignButton";
 import { DropBox } from "./DropBox";
 
 /** How far a drop is: a glyph, its word and a line about it. */
-function stateOf({ dropped: { state, open, proposals, problem, created_at }, reading }: InboxEntry): { status: Status; word: string; about: string } {
+function stateOf({ dropped: { kind, state, open, proposals, problem, created_at }, reading }: InboxEntry): { status: Status; word: string; about: string } {
   const from = `from ${formatRelative(created_at)}`;
   if (reading) return { status: "in_progress", word: "is read", about: `Claude Code is reading it, ${from}` };
   if (state === "unread" && problem) return { status: "failed", word: "failed", about: `could not be read, ${from}` };
   if (state === "unread") return { status: "todo", word: "not read", about: `not read yet, ${from}` };
-  if (state === "done") return { status: "done", word: "done", about: `${proposals > 0 ? plural(proposals, "proposal") : "nothing to keep"}, ${from}` };
+  const nothing = kind === "alignment" ? "nothing to change" : "nothing to keep";
+  if (state === "done") return { status: "done", word: "done", about: `${proposals > 0 ? plural(proposals, "proposal") : nothing}, ${from}` };
   if (open === 0) return { status: "ready", word: "to apply", about: `reviewed, not applied yet, ${from}` };
   return { status: "needs_human", word: "to review", about: `${open < proposals ? `${open} of ${plural(proposals, "proposal")} left` : plural(proposals, "proposal")}, ${from}` };
 }
@@ -103,6 +105,14 @@ export function InboxScreen() {
           ) : (
             <LoadingState label="Loading the Inbox" rows={5} />
           )}
+          <Section title="Tidy up">
+            <div className="flex min-w-0 flex-col items-start gap-3 py-3">
+              <p className="text-fg2">
+                Merge duplicates, fix contradictions and tighten the wording across the whole library, as one change you review.
+              </p>
+              <AlignButton key={ws} workspaceId={ws} />
+            </div>
+          </Section>
         </div>
       </div>
     </>

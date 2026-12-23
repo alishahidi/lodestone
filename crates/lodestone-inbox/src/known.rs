@@ -93,6 +93,31 @@ fn content(body: &ItemBody) -> String {
     }
 }
 
+/// The items whose texts fit into one prompt, and the names of the others.
+pub(crate) fn that_fit(items: Vec<LibraryItem>) -> (Vec<LibraryItem>, Vec<String>) {
+    let mut left = MAX_LIBRARY;
+    let (mut fit, mut others) = (Vec::new(), Vec::new());
+    for item in items {
+        match left.checked_sub(mask(&content(&item.body)).len()) {
+            Some(rest) => {
+                left = rest;
+                fit.push(item);
+            }
+            None => others.push(item.name),
+        }
+    }
+    (fit, others)
+}
+
+/// The items of the library as something to quote from, each under its name and as the prompt shows it.
+pub(crate) fn as_material(items: &[LibraryItem]) -> Vec<Material> {
+    let part = |item: &LibraryItem| Material {
+        name: item.name.clone(),
+        content: MaterialContent::Text(mask(&content(&item.body))),
+    };
+    items.iter().map(part).collect()
+}
+
 /// The texts that were dropped, and the names of what comes with the prompt.
 pub(crate) fn material_text(material: &[Material]) -> String {
     let part = |m: &Material| match &m.content {

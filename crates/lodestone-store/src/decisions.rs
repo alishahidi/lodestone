@@ -58,7 +58,7 @@ impl Store {
         let rows = sqlx::query_as!(
             DecisionRow,
             "SELECT id, project_id, task_id, title, rationale, created_by, created_at, updated_at
-             FROM decisions WHERE project_id = ? ORDER BY created_at, id",
+             FROM decisions WHERE project_id = ? ORDER BY created_at, rowid",
             project_id
         )
         .fetch_all(&self.pool)
@@ -71,7 +71,7 @@ impl Store {
         let rows = sqlx::query_as!(
             DecisionRow,
             "SELECT id, project_id, task_id, title, rationale, created_by, created_at, updated_at
-             FROM decisions WHERE task_id = ? ORDER BY created_at, id",
+             FROM decisions WHERE task_id = ? ORDER BY created_at, rowid",
             task_id
         )
         .fetch_all(&self.pool)

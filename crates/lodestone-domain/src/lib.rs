@@ -25,8 +25,8 @@ pub mod watch;
 pub use entities::*;
 pub use enums::*;
 pub use inbox::{
-    Addition, Confidence, InboxDrop, InboxState, ItemEdit, LinkKind, Material, MaterialContent,
-    Overlap, Proposal, ProposalDraft, ProposalState,
+    Addition, Confidence, InboxDrop, InboxKind, InboxState, ItemEdit, LinkKind, Material,
+    MaterialContent, Overlap, Proposal, ProposalDraft, ProposalState, Removal,
 };
 pub use library::{
     InstructionFile, InstructionSource, ItemBody, ItemFile, LibraryItem, LibraryKind,

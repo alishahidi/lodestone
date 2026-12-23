@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { Tabs } from "@/components/Tabs";
 import { useProjects, useWorkspaces } from "@/queries/hooks";
 import { useLibraryProjects } from "@/queries/library";
+import { AlignButton } from "@/screens/inbox/AlignButton";
 import { Apply } from "./Apply";
 import { Drift } from "./Drift";
 import { Effective } from "./Effective";
@@ -99,9 +100,12 @@ export function LibraryScreen() {
     <div className="flex min-w-0 flex-col gap-2">
       <PageHeader title="Library" note={name && `Everything that guides the agents in ${name}`}>
         {tab === "items" && (
-          <LinkButton variant="primary" to={`${home}/apply`}>
-            Apply to projects
-          </LinkButton>
+          <>
+            <AlignButton key={ws} workspaceId={ws} />
+            <LinkButton variant="primary" to={`${home}/apply`}>
+              Apply to projects
+            </LinkButton>
+          </>
         )}
       </PageHeader>
       <Tabs

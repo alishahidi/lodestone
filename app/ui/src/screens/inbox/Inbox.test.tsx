@@ -256,6 +256,62 @@ it("goes back to the proposals when the library changed since", async () => {
   expect(screen.getByRole("link", { name: "Look at the proposals" })).toHaveAttribute("href", `/w/${WS}/inbox/${id}`);
 });
 
+it("reads the whole library and brings it in line as one change", async () => {
+  const read = vi.spyOn(commands, "inboxRead");
+  show();
+  await click("Align everything");
+  expect(await screen.findByRole("heading", { name: "Reading your library" })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "3 proposals for your library" })).toBeInTheDocument();
+  expect(read).toHaveBeenCalledOnce();
+  expect(screen.getByText('Library, changes "Acme Platform" and removes "Commit messages"')).toBeInTheDocument();
+  expect(screen.getByText("CLAUDE.md, .claude/rules/commit-messages.md")).toBeInTheDocument();
+  expect(screen.getByText("It says now")).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: /once changes$/ })).toHaveTextContent(/Commit messages \(removed\).*-Imperative mood/);
+  await click("Accept all");
+  await click("Apply 3 accepted");
+  expect(await screen.findByRole("region", { name: "Changes in the library" })).toBeInTheDocument();
+  await screen.findByRole("checkbox", { name: "Write into docs-site" });
+  expect(await libraryItem("Commit messages")).toBeDefined();
+  await click("Write these files");
+  expect(await screen.findByRole("heading", { name: "3 proposals taken over" })).toBeInTheDocument();
+  expect(await libraryItem("Commit messages")).toBeUndefined();
+  expect(JSON.stringify((await libraryItem("Acme Platform"))?.body)).toContain("Commit messages: imperative mood");
+});
+
+it("opens the review of the library that waits already, and says when there is none", async () => {
+  const { dropped } = await commands.inboxAlign(WS);
+  await commands.inboxRead(dropped.id);
+  const read = vi.spyOn(commands, "inboxRead");
+  show();
+  await click("Align everything");
+  expect(await screen.findByRole("heading", { name: "3 proposals for your library" })).toBeInTheDocument();
+  expect(read).not.toHaveBeenCalled();
+  cleanup();
+  show("/w/ws0002/inbox");
+  await click("Align everything");
+  expect(await screen.findByText("The library is still empty.")).toBeInTheDocument();
+});
+
+it("does not remove what somebody changed since, and shows what would not run any more", async () => {
+  const { dropped } = await commands.inboxAlign(WS);
+  await commands.inboxRead(dropped.id);
+  const commits = await libraryItem("Commit messages");
+  if (commits) await commands.libraryUpdate(commits.id, 1, commits.name, null, { kind: "rule", paths: [], priority: 1, text: "Name the ticket." });
+  const seen = await commands.inboxOpen(dropped.id);
+  const [first] = seen.review.proposals;
+  show(`/w/${WS}/inbox/${dropped.id}?proposal=${first?.proposal.id ?? ""}`);
+  expect(await screen.findByText(/"Commit messages" was changed since Claude Code read it/)).toBeInTheDocument();
+  cleanup();
+  const guard = await libraryItem("Block dangerous bash");
+  if (!first || !guard) throw new Error("the example is there");
+  const look = { ...first, problem: null, changes: [{ item_id: guard.id, name: guard.name, used_by: null, before: guard.body, after: null }] };
+  vi.spyOn(commands, "inboxOpen").mockResolvedValue({ ...seen, review: { ...seen.review, proposals: [look] } });
+  show(`/w/${WS}/inbox/${dropped.id}`);
+  expect(await screen.findByText("Removes a program")).toBeInTheDocument();
+  expect(screen.getByLabelText("Command")).toHaveTextContent("./scripts/bash-guard.sh");
+  expect(screen.getByText(/would not do it any more/)).toBeInTheDocument();
+});
+
 it("keeps what is done, folded together", async () => {
   show();
   await userEvent.click(await screen.findByText("1 done"));

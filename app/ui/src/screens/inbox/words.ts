@@ -1,9 +1,10 @@
 import type { Confidence, LibraryItem, LinkKind, Placed, ProposalDraft, ProposalLook } from "@/bindings";
 import type { Status } from "@/components/Status";
+import { plural } from "@/lib/format";
 import { moments } from "@/screens/library/BodyFields";
 import { changesOf } from "@/screens/library/FileDiff";
 import { itemText } from "@/screens/library/itemText";
-import { filePath, kinds } from "@/screens/library/kinds";
+import { filePath, kinds, startsProgram, type Kind } from "@/screens/library/kinds";
 
 /** The names of projects by their ids. */
 export type Names = Record<string, string | undefined>;
@@ -16,10 +17,10 @@ function listed(words: string[]): string {
 /** Projects by their names. One that is gone has none. */
 const named = (ids: string[], names: Names) => listed(ids.map((id) => names[id] ?? "a project that is gone")) || "no project";
 
-const kindOne = (kind: Placed["after"]["kind"]) => kinds.find((k) => k.kind === kind)?.one ?? "item";
+const kindOne = (kind: Kind) => kinds.find((k) => k.kind === kind)?.one ?? "item";
 
 /** What a proposal is, in one or two words. */
-export function kindOf({ adds }: ProposalDraft): string {
+export function kindOf({ adds, removes = [] }: ProposalDraft): string {
   switch (adds.adds) {
     case "item":
       return kindOne(adds.body.kind);
@@ -30,7 +31,7 @@ export function kindOf({ adds }: ProposalDraft): string {
     case "link":
       return "project link";
     case "nothing":
-      return "change";
+      return removes.length > 0 ? "merge" : "change";
   }
 }
 
@@ -43,7 +44,7 @@ export const linkWords: Record<LinkKind, string> = {
 };
 
 /** Where a proposal goes. `items` is the library now. */
-export function whereOf({ adds, edits }: ProposalDraft, names: Names, items: LibraryItem[]): string {
+export function whereOf({ adds, edits, removes = [] }: ProposalDraft, names: Names, items: LibraryItem[]): string {
   switch (adds.adds) {
     case "item": {
       const { body } = adds;
@@ -58,16 +59,23 @@ export function whereOf({ adds, edits }: ProposalDraft, names: Names, items: Lib
     case "link":
       return `Link from ${named([adds.from_id], names)} to ${named([adds.to_id], names)}`;
     case "nothing": {
-      const changed = [...new Set(edits.map((e) => items.find((i) => i.id === e.item_id)?.name ?? "an item that is gone"))];
-      return `Library, changes ${listed(changed.map((name) => `"${name}"`))}`;
+      const called = (all: { item_id: string }[]) =>
+        listed([...new Set(all.map((e) => `"${items.find((i) => i.id === e.item_id)?.name ?? "an item that is gone"}"`))]);
+      const parts = [...(edits.length > 0 ? [`changes ${called(edits)}`] : []), ...(removes.length > 0 ? [`removes ${called(removes)}`] : [])];
+      return `Library, ${listed(parts)}`;
     }
   }
 }
 
-/** The files that a proposal ends up in, in the projects that use its items. */
-export const filesOf = (changes: Placed[]): string[] => [...new Set(changes.map((c) => filePath(c.name, c.after)))];
+/** The files that a proposal ends up in, or takes away, in the projects that use its items. */
+export const filesOf = (changes: Placed[]): string[] =>
+  [...new Set(changes.flatMap(({ name, before, after }) => [after ?? before].flatMap((body) => (body ? [filePath(name, body)] : []))))];
 
-const plus = (text: string) => text.trimEnd().split("\n").map((line) => `+${line}`);
+/** Whether a change adds, changes or removes something that starts a program. */
+export const isAboutProgram = ({ before, after }: Placed): boolean => [before, after].some((body) => body && startsProgram(body));
+
+const signed = (sign: "+" | "-", text: string) => text.trimEnd().split("\n").map((line) => `${sign}${line}`);
+const plus = (text: string) => signed("+", text);
 
 function addedLines({ title, adds }: ProposalDraft, names: Names): string[] {
   switch (adds.adds) {
@@ -86,15 +94,20 @@ function addedLines({ title, adds }: ProposalDraft, names: Names): string[] {
 export function linesOf({ proposal: { draft }, changes }: ProposalLook, names: Names): string[] {
   const own = addedLines(draft, names);
   if (changes.length > 0) {
-    return changes.flatMap(({ name, before, after }) => [
-      `@@ ${name}${before ? "" : " (new)"} @@`,
-      ...changesOf(before ? itemText(before) : null, itemText(after)).filter((l) => !l.startsWith("@@")),
-    ]).concat(own);
+    return changes.flatMap(({ name, before, after }) => {
+      if (!after) return [`@@ ${name} (removed) @@`, ...(before ? signed("-", itemText(before)) : [])];
+      return [
+        `@@ ${name}${before ? "" : " (new)"} @@`,
+        ...changesOf(before ? itemText(before) : null, itemText(after)).filter((l) => !l.startsWith("@@")),
+      ];
+    }).concat(own);
   }
   if (draft.adds.adds === "item") own.push(`@@ ${draft.title} (new) @@`, ...plus(itemText(draft.adds.body)));
   for (const { old, new: words } of draft.edits) {
-    own.push("@@ change @@", ...(old ? old.trimEnd().split("\n").map((l) => `-${l}`) : []), ...(words ? plus(words) : []));
+    own.push("@@ change @@", ...(old ? signed("-", old) : []), ...(words ? plus(words) : []));
   }
+  const gone = draft.removes?.length ?? 0;
+  if (gone > 0) own.push(`@@ ${plural(gone, "item")} taken out of the library @@`);
   return own;
 }
 

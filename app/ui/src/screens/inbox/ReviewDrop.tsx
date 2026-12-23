@@ -11,10 +11,9 @@ import { plural } from "@/lib/format";
 import { useProjects } from "@/queries/hooks";
 import { useAcceptAll, useDecide } from "@/queries/inbox";
 import { useLibraryItems } from "@/queries/library";
-import { startsProgram } from "@/screens/library/kinds";
 import { Notes } from "./DropScreen";
 import { ProposalView } from "./ProposalView";
-import { kindOf, stateOf } from "./words";
+import { isAboutProgram, kindOf, stateOf } from "./words";
 
 const stateIn = (look: ProposalLook) => look.proposal.state;
 
@@ -58,6 +57,7 @@ interface Props {
 
 function Header({ open, home, deleteIt, onAccepted }: Props & { onAccepted: (now: OpenDrop) => void }) {
   const { dropped } = open.entry;
+  const isLibrary = dropped.kind === "alignment";
   const all = open.review.proposals;
   const acceptAll = useAcceptAll(dropped.id);
   const navigate = useNavigate();
@@ -70,8 +70,8 @@ function Header({ open, home, deleteIt, onAccepted }: Props & { onAccepted: (now
     acceptAll.mutate(undefined, {
       onSuccess: (now) => {
         const stays = now.review.proposals.filter((l) => stateIn(l) === "open");
-        const programs = stays.filter((l) => l.changes.some((c) => startsProgram(c.after))).length;
-        if (programs > 0) toast.warning(`${plural(programs, "proposal")} would start a program. Look at the command first.`);
+        const programs = stays.filter((l) => l.changes.some(isAboutProgram)).length;
+        if (programs > 0) toast.warning(`${plural(programs, "proposal")} would ${isLibrary ? "remove" : "start"} a program. Look at the command first.`);
         if (stays.length > programs) toast.warning(`${plural(stays.length - programs, "proposal")} does not fit your library.`);
         onAccepted(now);
       },
@@ -93,7 +93,7 @@ function Header({ open, home, deleteIt, onAccepted }: Props & { onAccepted: (now
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2">
       <h1 className="min-w-0 truncate text-xl font-bold" title={dropped.name}>
-        {`${plural(all.length, "proposal")} from ${dropped.name}`}
+        {`${plural(all.length, "proposal")} ${isLibrary ? "for your library" : `from ${dropped.name}`}`}
       </h1>
       <span role="status" className="text-fg2">{left > 0 ? `${left} left to review` : "All reviewed"}</span>
       <span className="ml-auto flex flex-wrap items-center gap-2">
@@ -142,6 +142,7 @@ function Content({ open, home, deleteIt, items, projects }: Props & { items: Lib
         <ProposalView
           key={id}
           dropId={open.entry.dropped.id}
+          isLibrary={open.entry.dropped.kind === "alignment"}
           look={shown}
           items={items}
           projects={projects}

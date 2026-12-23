@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use lodestone_budget::Blocked;
-use lodestone_domain::inbox::answer::ProposalsAnswer;
+use lodestone_domain::inbox::answer::{AlignmentAnswer, ProposalsAnswer};
 use lodestone_domain::plan::{DocumentsAnswer, QuestionsAnswer, Roadmap, SizeAnswer};
 use lodestone_domain::purposes::PurposesAnswer;
 use lodestone_domain::verify::ReviewAnswer;
@@ -15,9 +15,10 @@ use lodestone_runner::{AgentRunner, Attachment, RunOutcome, RunSpec, RunnerError
 use lodestone_store::{new_id, NewRun, NewWorkspaceRun, Store, StoreError};
 
 use crate::answer::{
-    documents_schema, proposals_schema, purposes_schema, questions_schema, read_documents,
-    read_proposals, read_purposes, read_questions, read_review, read_roadmap, read_size,
-    read_watch, review_schema, roadmap_schema, size_schema, watch_schema, Rejected,
+    alignment_schema, documents_schema, proposals_schema, purposes_schema, questions_schema,
+    read_alignment, read_documents, read_proposals, read_purposes, read_questions, read_review,
+    read_roadmap, read_size, read_watch, review_schema, roadmap_schema, size_schema, watch_schema,
+    Rejected,
 };
 use crate::documents::DocumentError;
 pub use crate::recorded::PlanningEvent;
@@ -322,20 +323,7 @@ impl<R: AgentRunner> Planner<R> {
         check: impl Fn(ProposalsAnswer) -> Result<T, Rejected> + Send + Sync,
         on_event: impl FnMut(PlanningEvent) + Send,
     ) -> Result<T, PlanningError> {
-        // An empty folder of its own: nothing that is there reaches the session.
-        let folder = self.data_dir.join("scratch");
-        std::fs::create_dir_all(&folder)
-            .map_err(lodestone_files::at(&folder))
-            .map_err(DocumentError::from)?;
-        let job = Job {
-            task_id: None,
-            folder,
-            kind: RunKind::Propose,
-            max_turns: 5,
-            schema: proposals_schema(),
-            template: Template::Inbox,
-            attachments,
-        };
+        let job = self.proposing(Template::Inbox, proposals_schema(), attachments)?;
         let values = [
             ("library", library),
             ("projects", projects),
@@ -344,6 +332,44 @@ impl<R: AgentRunner> Planner<R> {
         let read = |json: &str| read_proposals(json).and_then(&check);
         self.ask(Asker::Workspace(workspace), &job, &values, read, on_event)
             .await
+    }
+
+    /// Asks how to bring the library of a workspace in line. The rest is as in [`Planner::propose`].
+    pub async fn align<T: Send>(
+        &self,
+        workspace: &Workspace,
+        [library, projects]: [&str; 2],
+        check: impl Fn(AlignmentAnswer) -> Result<T, Rejected> + Send + Sync,
+        on_event: impl FnMut(PlanningEvent) + Send,
+    ) -> Result<T, PlanningError> {
+        let job = self.proposing(Template::Align, alignment_schema(), vec![])?;
+        let values = [("library", library), ("projects", projects)];
+        let read = |json: &str| read_alignment(json).and_then(&check);
+        self.ask(Asker::Workspace(workspace), &job, &values, read, on_event)
+            .await
+    }
+
+    /// A run for a workspace that ends in proposals.
+    fn proposing(
+        &self,
+        template: Template,
+        schema: String,
+        attachments: Vec<Attachment>,
+    ) -> Result<Job, PlanningError> {
+        // An empty folder of its own: nothing that is there reaches the session.
+        let folder = self.data_dir.join("scratch");
+        std::fs::create_dir_all(&folder)
+            .map_err(lodestone_files::at(&folder))
+            .map_err(DocumentError::from)?;
+        Ok(Job {
+            task_id: None,
+            folder,
+            kind: RunKind::Propose,
+            max_turns: 5,
+            schema,
+            template,
+            attachments,
+        })
     }
 
     /// What a task asks for, with what the user said while it was worked on.

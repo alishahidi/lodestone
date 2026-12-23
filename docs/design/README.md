@@ -204,7 +204,6 @@ Screens of phase 8:
 Screens of phase 11:
 
 - **Library:**
-  - No "Align everything" until phase 12.
   - An item has a "Name" field and a delete button. "Used by" is a choice, every project or some of them, instead of a text.
   - The text under the slider says that a priority counts among rules of one sort: the order of the sources comes first (D58). Instructions have no priority.
   - A hook's list of known failures is edited here, instead of "Replace list". A server has its own fields. A request says `{{token}}`, without the keychain.
@@ -241,6 +240,8 @@ Screens of phase 12:
   - A proposal that starts a program has a band with its command. "Accept all" leaves it open.
   - "Edit" opens the fields of the library, and not one text. A decided proposal has "Decide again". "Delete" throws the whole drop away.
   - The change breaks long lines, so that a rule can be read to its end.
+- **"Align everything"** (D71): the library is read like a drop, with the same screens. The title says "3 proposals for your library", the quoted words are "It says now", and an item that goes is
+  shown whole, as removed. The design has only the button.
 - **InboxApply:** the files of one project show below the two lists, before they are written. Each project says how many files change, and how many waited already. The last page
   has "Undo" and the files to commit, as in the Library.
 - **Overview:** "From the Inbox" lists the task drafts of a project. The design puts them on the board under "To do" (D69).

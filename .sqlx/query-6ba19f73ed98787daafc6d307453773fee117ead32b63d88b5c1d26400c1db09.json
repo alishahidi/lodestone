@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO inbox_drops (id, workspace_id, kind, name, created_at, updated_at)\n             VALUES (?, ?, ?, 'Align everything', ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "6ba19f73ed98787daafc6d307453773fee117ead32b63d88b5c1d26400c1db09"
+}

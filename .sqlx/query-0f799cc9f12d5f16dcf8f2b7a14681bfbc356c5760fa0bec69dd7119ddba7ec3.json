@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT d.id, d.workspace_id, d.name, d.state, d.notes, d.problem,\n                (SELECT COUNT(*) FROM inbox_proposals p WHERE p.drop_id = d.id) AS \"proposals!: i64\",\n                (SELECT COUNT(*) FROM inbox_proposals p WHERE p.drop_id = d.id AND p.state = 'open')\n                    AS \"open!: i64\",\n                d.created_at, d.updated_at\n               FROM inbox_drops d WHERE d.id = ?",
+  "query": "SELECT d.id, d.workspace_id, d.kind, d.name, d.state, d.notes, d.problem,\n                (SELECT COUNT(*) FROM inbox_proposals p WHERE p.drop_id = d.id) AS \"proposals!: i64\",\n                (SELECT COUNT(*) FROM inbox_proposals p WHERE p.drop_id = d.id AND p.state = 'open')\n                    AS \"open!: i64\",\n                d.created_at, d.updated_at\n               FROM inbox_drops d WHERE d.workspace_id = ? ORDER BY d.created_at DESC, d.id DESC",
   "describe": {
     "columns": [
       {
@@ -14,43 +14,48 @@
         "type_info": "Text"
       },
       {
-        "name": "name",
+        "name": "kind",
         "ordinal": 2,
         "type_info": "Text"
       },
       {
-        "name": "state",
+        "name": "name",
         "ordinal": 3,
         "type_info": "Text"
       },
       {
-        "name": "notes",
+        "name": "state",
         "ordinal": 4,
         "type_info": "Text"
       },
       {
-        "name": "problem",
+        "name": "notes",
         "ordinal": 5,
         "type_info": "Text"
       },
       {
-        "name": "proposals!: i64",
+        "name": "problem",
         "ordinal": 6,
-        "type_info": "Null"
+        "type_info": "Text"
       },
       {
-        "name": "open!: i64",
+        "name": "proposals!: i64",
         "ordinal": 7,
         "type_info": "Null"
       },
       {
-        "name": "created_at",
+        "name": "open!: i64",
         "ordinal": 8,
+        "type_info": "Null"
+      },
+      {
+        "name": "created_at",
+        "ordinal": 9,
         "type_info": "Integer"
       },
       {
         "name": "updated_at",
-        "ordinal": 9,
+        "ordinal": 10,
         "type_info": "Integer"
       }
     ],
@@ -63,6 +68,7 @@
       false,
       false,
       false,
+      false,
       true,
       null,
       null,
@@ -70,5 +76,5 @@
       false
     ]
   },
-  "hash": "0a5ea7848b0929a3bb9094d5c02e6368de50478d1ca43823b85bd06506138919"
+  "hash": "0f799cc9f12d5f16dcf8f2b7a14681bfbc356c5760fa0bec69dd7119ddba7ec3"
 }

@@ -17,6 +17,7 @@ const show = (route: string) =>
       <MemoryRouter initialEntries={[route]}>
         <Routes>
           <Route path="/w/:ws/library/:tab?" element={<LibraryScreen />} />
+          <Route path="/w/:ws/inbox/:drop" element={<p>In the Inbox</p>} />
           <Route path="/p/:id/:tab?" element={<ProjectScreen />} />
         </Routes>
       </MemoryRouter>
@@ -39,6 +40,15 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   clearMocks();
+});
+
+it("starts to align the whole library, and opens it in the Inbox", async () => {
+  const read = vi.spyOn(commands, "inboxRead");
+  show("/w/ws0001/library");
+  await userEvent.click(await button("Align everything"));
+  expect(await screen.findByText("In the Inbox")).toBeInTheDocument();
+  expect(read).toHaveBeenCalledOnce();
+  expect((await commands.inboxList("ws0001"))[0]?.dropped.kind).toBe("alignment");
 });
 
 describe("Items", () => {

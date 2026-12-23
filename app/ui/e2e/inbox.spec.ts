@@ -70,3 +70,25 @@ test("the inbox works by keyboard alone, and the focus is never lost", async ({ 
   if ((await focused(page)).startsWith("BODY")) lost.push("delete");
   expect(lost).toEqual([]);
 });
+
+test("the library is brought in line by keyboard, and it fits in every window", async ({ page }) => {
+  await open(page, "/w/ws0001/library");
+  await page.getByRole("button", { name: "Align everything" }).press("Enter");
+  const title = page.getByRole("heading", { name: "3 proposals for your library" });
+  await expect(title).toBeVisible();
+  await page.waitForTimeout(200);
+  expect(await focused(page)).not.toMatch(/^BODY/);
+  const found: string[] = [];
+  for (const [what, route] of [["review", ""], ["library", "/w/ws0001/library"], ["inbox", "/w/ws0001/inbox"]] as const) {
+    if (route) await page.evaluate((to) => (window.location.hash = to), route);
+    for (const size of [{ width: 1280, height: 820 }, { width: 960, height: 600 }, { width: 640, height: 410 }]) {
+      await page.setViewportSize(size);
+      await page.waitForTimeout(150);
+      found.push(...(await cut(page)).map((c) => `${size.width} ${what}: ${c}`));
+    }
+  }
+  expect(found).toEqual([]);
+  // What waits is opened again, and not read twice.
+  await page.getByRole("button", { name: "Align everything" }).press("Enter");
+  await expect(title).toBeVisible();
+});

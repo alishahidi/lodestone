@@ -157,3 +157,37 @@ pub struct OverlapAnswer {
     /// How this proposal brings them together, in one sentence.
     pub merge: String,
 }
+
+/// What would make the library shorter, clearer and free of contradictions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct AlignmentAnswer {
+    /// One entry for each change that makes sense alone, the most important one first. Empty when the library is
+    /// fine as it is.
+    pub proposals: Vec<AlignAnswer>,
+}
+
+/// One change of the library.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct AlignAnswer {
+    /// What it does, short and on one line, such as `Merge the two rules about money`.
+    pub title: String,
+    /// The changes in the texts of items. Empty when an item only goes.
+    pub edits: Vec<EditAnswer>,
+    /// The numbers of the items that go, such as `L5`, because the item in `overlap` says it all after the edits.
+    /// Empty when all of them stay.
+    pub removes: Vec<String>,
+    /// Words of an item that show why, copied exactly, without `...` in the middle.
+    pub excerpt: String,
+    /// The number of the item where they stand.
+    pub item: String,
+    /// `high` when nothing gets lost, `medium` when it is likely, `low` when somebody must decide.
+    pub confidence: Confidence,
+    /// What the user should check before accepting. Empty when nothing is unclear.
+    pub question: String,
+    /// The item that stays, and what it has in common with the others. `null` when only one item is about it.
+    pub overlap: Option<OverlapAnswer>,
+}

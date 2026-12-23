@@ -18,9 +18,9 @@ import { hasChanges } from "@/screens/library/states";
 import { filesOf, whereOf, type Names } from "./words";
 
 /** What was accepted, and where each part goes. */
-function Joining({ accepted, names, items }: { accepted: ProposalLook[]; names: Names; items: LibraryItem[] }) {
+function Joining({ title, accepted, names, items }: { title: string; accepted: ProposalLook[]; names: Names; items: LibraryItem[] }) {
   return (
-    <Section title="Joining the library">
+    <Section title={title}>
       <ul>
         {accepted.map(({ proposal: { id, draft }, changes }) => {
           const where = whereOf(draft, names, items);
@@ -117,8 +117,9 @@ function OneFile({ dropId, project, file }: { dropId: string; project: ProjectLi
 }
 
 /** What came of it, with the way on. */
-function Done({ count, applied, workspaceId, dropId, left }: {
+function Done({ count, isLibrary, applied, workspaceId, dropId, left }: {
   count: number;
+  isLibrary: boolean;
   applied: AppliedDrop;
   workspaceId: string;
   dropId: string;
@@ -158,7 +159,7 @@ function Done({ count, applied, workspaceId, dropId, left }: {
         </LinkButton>
         <LinkButton to={`/w/${workspaceId}/library/drift`}>Check drift</LinkButton>
         <LinkButton variant="quiet" to={inbox}>
-          Drop something else
+          {isLibrary ? "Back to the Inbox" : "Drop something else"}
         </LinkButton>
       </div>
     </div>
@@ -183,7 +184,7 @@ function Content({ open, items, names, workspaceId, back }: {
   const [count, setCount] = useState(0);
   const apply = useApplyDrop(dropped.id);
 
-  if (apply.data) return <Done count={count} applied={apply.data} workspaceId={workspaceId} dropId={dropped.id} left={dropped.open} />;
+  if (apply.data) return <Done count={count} isLibrary={dropped.kind === "alignment"} applied={apply.data} workspaceId={workspaceId} dropId={dropped.id} left={dropped.open} />;
   // A failed write keeps the screen. Only somebody who comes here without anything accepted is sent back.
   if (accepted.length === 0 && !apply.isPending) return <Navigate to={back} replace />;
 
@@ -218,7 +219,7 @@ function Content({ open, items, names, workspaceId, back }: {
         </div>
       )}
       <div className="cols grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] max-[900px]:grid-cols-1">
-        <Joining accepted={accepted} names={names} items={items} />
+        <Joining title={dropped.kind === "alignment" ? "Changes in the library" : "Joining the library"} accepted={accepted} names={names} items={items} />
         {found.data ? (
           <Projects projects={projects} chosen={chosenIds} shown={one?.library.project_id} onChoose={setAsked} onShow={setShown} />
         ) : found.isError ? (

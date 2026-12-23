@@ -5,10 +5,9 @@ import { DiffView } from "@/components/DiffView";
 import { Icon } from "@/components/Icon";
 import { StatusLabel, type Status } from "@/components/Status";
 import { moments } from "@/screens/library/BodyFields";
-import { startsProgram } from "@/screens/library/kinds";
 import { useInboxStore } from "@/stores/inbox";
 import { EditProposal } from "./EditProposal";
-import { filesOf, linesOf, sureness, whereOf, type Names } from "./words";
+import { filesOf, isAboutProgram, linesOf, sureness, whereOf, type Names } from "./words";
 
 function Band({ status, word, children }: { status: Status; word: string; children: ReactNode }) {
   return (
@@ -19,13 +18,15 @@ function Band({ status, word, children }: { status: Status; word: string; childr
   );
 }
 
-/** Says plainly what an accepted hook or server would run: a stranger can have written what was dropped. */
-function Program({ body }: { body: ItemBody }) {
+/** Says plainly what an accepted hook or server would run, or what would not run any more: a stranger can have written what was dropped. */
+function Program({ body, goes }: { body: ItemBody; goes: boolean }) {
   const command = body.kind === "hook" ? body.command : body.kind === "mcp_server" && body.server.type === "stdio" ? [body.server.command, ...body.server.args].join(" ") : "";
   const when = body.kind === "hook" ? `${moments[body.event] ?? `at ${body.event}`}${body.matcher ? `, for ${body.matcher}` : ""}` : "in each session";
   return (
-    <Band status="needs_human" word="Starts a program">
-      {`Claude Code would run this on your computer ${when}, without asking. Accept it only when you know what it does.`}
+    <Band status="needs_human" word={goes ? "Removes a program" : "Starts a program"}>
+      {goes
+        ? `Claude Code runs this on your computer ${when} now, and would not do it any more.`
+        : `Claude Code would run this on your computer ${when}, without asking. Accept it only when you know what it does.`}
       <code className="mt-1 block whitespace-pre-wrap text-fg" aria-label="Command">
         {command}
       </code>
@@ -33,14 +34,14 @@ function Program({ body }: { body: ItemBody }) {
   );
 }
 
-function About({ look, names, items }: { look: ProposalLook; names: Names; items: LibraryItem[] }) {
+function About({ look, isLibrary, names, items }: { look: ProposalLook; isLibrary: boolean; names: Names; items: LibraryItem[] }) {
   const { excerpt, place, is_quoted } = look.proposal.draft;
   const files = filesOf(look.changes);
   const rows: [string, ReactNode][] = [
     ["Goes to", whereOf(look.proposal.draft, names, items)],
     ...(files.length > 0 ? [["File", files.join(", ")] as [string, ReactNode]] : []),
     [
-      "It says",
+      isLibrary ? "It says now" : "It says",
       <>
         {`"${excerpt}"`}
         <span className="block text-xs text-fg3">
@@ -65,7 +66,7 @@ function Bands({ look, items }: { look: ProposalLook; items: LibraryItem[] }) {
   const { proposal: { draft, state }, problem, changes } = look;
   const { overlap, question } = draft;
   if (state === "applied") return null;
-  const programs = changes.map((c) => c.after).filter(startsProgram);
+  const programs = changes.filter(isAboutProgram);
   const other = overlap && items.find((i) => i.id === overlap.item_id);
   return (
     <>
@@ -74,9 +75,10 @@ function Bands({ look, items }: { look: ProposalLook; items: LibraryItem[] }) {
           {`${problem} Edit it, or reject it.`}
         </Band>
       )}
-      {programs.map((body, i) => (
-        <Program key={i} body={body} />
-      ))}
+      {programs.map(({ before, after }, i) => {
+        const body = after ?? before;
+        return body && <Program key={i} body={body} goes={!after} />;
+      })}
       {overlap && (
         <Band status="blocked" word="Overlap">
           {`${other ? `With "${other.name}". ` : ""}${overlap.why}`}
@@ -132,8 +134,10 @@ function Actions({ look, busy, onEdit, onDecide }: {
 }
 
 /** One proposal: where it goes, the words it comes from, and what it changes. Mount it anew for another one. */
-export function ProposalView({ dropId, look, items, projects, takesFocus, busy, onDecide }: {
+export function ProposalView({ dropId, isLibrary, look, items, projects, takesFocus, busy, onDecide }: {
   dropId: string;
+  /** The library itself was read, and nothing that somebody dropped. */
+  isLibrary: boolean;
   look: ProposalLook;
   /** The library as it is now. */
   items: LibraryItem[];
@@ -165,7 +169,7 @@ export function ProposalView({ dropId, look, items, projects, takesFocus, busy, 
         </h2>
         <StatusLabel status={sureness[draft.confidence]} className="ml-auto">{`Confidence: ${draft.confidence}`}</StatusLabel>
       </div>
-      <About look={look} names={names} items={items} />
+      <About look={look} isLibrary={isLibrary} names={names} items={items} />
       <Bands look={look} items={items} />
       {isEditing ? (
         <EditProposal dropId={dropId} id={id} draft={edit} items={items} projects={projects} onChange={(next) => setEdit(id, next)} onDone={leave} />

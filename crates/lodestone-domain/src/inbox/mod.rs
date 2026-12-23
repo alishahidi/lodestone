@@ -8,13 +8,23 @@ mod review;
 
 use serde::{Deserialize, Serialize};
 
-pub use check::{check_proposals, Checked, KnownHere};
+pub use check::{check_alignment, check_proposals, Checked, KnownHere};
 pub use place::{edited, place, Placed};
 pub use review::{acceptable, library_after, review, DropReview, ProposalLook};
 
 use crate::entities::{Id, Timestamp};
 use crate::enums::ParseEnumError;
 use crate::library::ItemBody;
+
+string_enum! {
+    /// What a drop is about.
+    pub enum InboxKind {
+        /// Something that somebody dropped.
+        Dropped => "dropped",
+        /// The library itself, to bring it in line: it has no material of its own.
+        Alignment => "alignment",
+    }
+}
 
 string_enum! {
     /// How far the material of one drop is.
@@ -91,6 +101,16 @@ pub enum MaterialContent {
     },
 }
 
+/// An item that a proposal removes, because another one says the same.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct Removal {
+    /// The item.
+    pub item_id: Id,
+    /// The version that was read. What somebody wrote after it must not get lost.
+    pub version: i64,
+}
+
 /// Something that was dropped into the Inbox of a workspace.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
@@ -99,6 +119,8 @@ pub struct InboxDrop {
     pub id: Id,
     /// The workspace it was dropped into.
     pub workspace_id: Id,
+    /// What it is about.
+    pub kind: InboxKind,
     /// What to call it, such as the name of the file.
     pub name: String,
     /// How far it is.
@@ -194,6 +216,9 @@ pub struct ProposalDraft {
     pub adds: Addition,
     /// What it changes in the library.
     pub edits: Vec<ItemEdit>,
+    /// The items that it takes out of the library, because others say the same.
+    #[serde(default)]
+    pub removes: Vec<Removal>,
     /// The words that it comes from.
     pub excerpt: String,
     /// The part of the material where they stand.

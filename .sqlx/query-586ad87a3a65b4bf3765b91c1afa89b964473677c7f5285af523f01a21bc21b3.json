@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id, project_id, task_id, title, rationale, created_by, created_at, updated_at\n             FROM decisions WHERE project_id = ? ORDER BY created_at, id",
+  "query": "SELECT id, project_id, task_id, title, rationale, created_by, created_at, updated_at\n             FROM decisions WHERE project_id = ? ORDER BY created_at, rowid",
   "describe": {
     "columns": [
       {
@@ -58,5 +58,5 @@
       false
     ]
   },
-  "hash": "9fd78fb3f1e5b9de902be664d67b6b5d75038820d59e1ad1e5812257e58898a7"
+  "hash": "586ad87a3a65b4bf3765b91c1afa89b964473677c7f5285af523f01a21bc21b3"
 }

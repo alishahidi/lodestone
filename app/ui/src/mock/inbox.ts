@@ -15,10 +15,12 @@ import type {
   ProposalDraft,
   ProposalLook,
   ProposalState,
+  Removal,
   TaskDraft,
 } from "@/bindings";
 import { events } from "@/bindings";
 import { folderName } from "@/lib/path";
+import { startsProgram } from "@/screens/library/kinds";
 import { add, err, handleLibrary, hook, item, lookAt, rule, secret, slug, update, type MockLibrary } from "./library";
 
 type Args = Record<string, unknown>;
@@ -89,6 +91,37 @@ function fromNotes({ library, projects }: Around, workspaceId: string, place: st
   return drafts;
 }
 
+/** What Claude Code would change in the library itself. */
+function fromLibrary({ library }: Around, workspaceId: string): ProposalDraft[] {
+  const found = (name: string) => library.items.find((i) => i.name === name && i.workspace_id === workspaceId && !i.project_id);
+  const [guide, commits, java, verify] = [found("Acme Platform"), found("Commit messages"), found("Java style"), found("verify")];
+  const drafts: ProposalDraft[] = [];
+  if (guide && commits) {
+    const old = "- Ask before adding a dependency.";
+    drafts.push({
+      ...quoted, title: "How to write a commit, once", adds: { adds: "nothing" }, place: commits.name, excerpt: "Imperative mood, under 72 characters, task id in the footer.",
+      edits: [{ item_id: guide.id, old, new: `${old}\n- Commit messages: imperative mood, under 72 characters, task id in the footer.` }],
+      removes: [{ item_id: commits.id, version: commits.version }],
+      overlap: { item_id: guide.id, why: "Both are read in every session, and the rule is a single line.", merge: "Put the line into the instructions, and remove the rule." },
+    });
+  }
+  if (java) {
+    drafts.push({
+      ...quoted, title: "Optional in fewer words", adds: { adds: "nothing" }, place: java.name, excerpt: "Prefer Optional as a return type only, never as a field or parameter.",
+      edits: [{ item_id: java.id, old: "Prefer Optional as a return type only, never as a field or parameter.", new: "Use Optional only as a return type." }],
+    });
+  }
+  if (guide && verify) {
+    drafts.push({
+      ...quoted, title: "Which tests verify runs", adds: { adds: "nothing" }, confidence: "low", place: verify.name, excerpt: "Run build, tests and lint, then report only what failed.",
+      edits: [{ item_id: verify.id, old: "Run build, tests and lint", new: "Run the build, the narrowest tests that prove the change, and lint" }],
+      question: "Is verify meant to run every test?",
+      overlap: { item_id: guide.id, why: "The instructions ask for the narrowest test, and this command runs all of them.", merge: "Say the same in both." },
+    });
+  }
+  return drafts;
+}
+
 /** The chat about the architecture that waits from the start. */
 function fromChat({ library, projects }: Around, workspaceId: string): ProposalDraft[] {
   const project = (name: string) => projects.find((p) => p.name === name)?.id ?? "";
@@ -122,7 +155,7 @@ function propose(inbox: MockInbox, dropId: string, drafts: ProposalDraft[], stat
 function newDrop(inbox: MockInbox, workspace_id: string, name: string, more: Partial<Drop> = {}): Drop {
   inbox.seq += 1;
   const t = Date.now();
-  const made: Drop = { id: `dr${inbox.seq}`, workspace_id, name, state: "unread", notes: [], problem: null, created_at: t, updated_at: t, ...more };
+  const made: Drop = { id: `dr${inbox.seq}`, workspace_id, kind: "dropped", name, state: "unread", notes: [], problem: null, created_at: t, updated_at: t, ...more };
   inbox.drops.unshift(made);
   return made;
 }
@@ -175,14 +208,30 @@ function edited(items: LibraryItem[], { item_id, old, new: words }: ItemEdit): P
   return { item_id, name: it.name, used_by: it.used_by, before: it.body, after: { ...it.body, text } };
 }
 
-function placed({ title, adds, edits }: ProposalDraft, items: LibraryItem[]): Placed[] {
+/** An item that goes. The backend also asks whether the one that stays reaches as much. */
+function removed(items: LibraryItem[], { item_id, version }: Removal): Placed {
+  const it = items.find((i) => i.id === item_id);
+  if (!it) throw err("invalid", "An item that it removes is not in the library any more.");
+  if (it.version !== version) throw err("invalid", `"${it.name}" was changed since Claude Code read it, and removing it could lose that.`);
+  if (items.some((i) => i.overrides_id === item_id)) throw err("invalid", `A project has its own version of "${it.name}".`);
+  return { item_id, name: it.name, used_by: it.used_by, before: it.body, after: null };
+}
+
+function placed({ title, adds, edits, removes = [] }: ProposalDraft, items: LibraryItem[]): Placed[] {
   const changes: Placed[] = [];
   if (adds.adds === "item") {
     const twin = items.find((i) => !i.project_id && i.body.kind === adds.body.kind && slug(i.name) === slug(title));
     if (twin) throw err("invalid", `There is "${twin.name}" (${twin.body.kind}) already. It would be the same file.`);
     changes.push({ item_id: null, name: title, used_by: adds.projects, before: null, after: adds.body });
   }
-  return [...changes, ...edits.map((e) => edited(items, e))];
+  return [...changes, ...edits.map((e) => edited(items, e)), ...removes.map((r) => removed(items, r))];
+}
+
+/** The items with a change in them. */
+function withChange(items: LibraryItem[], id: string, workspaceId: string, { item_id, name, used_by, after }: Placed): LibraryItem[] {
+  if (!after) return items.filter((i) => i.id !== item_id);
+  if (!item_id) return [...items, item(id, workspaceId, name, after, { used_by })];
+  return items.map((i) => (i.id === item_id ? { ...i, body: after, version: i.version + 1 } : i));
 }
 
 /** Every proposal, as if the accepted ones before it were in the library, and that library. */
@@ -193,9 +242,7 @@ function review(around: Around, drop: Drop): { review: DropReview; items: Librar
     try {
       const changes = placed(proposal.draft, items);
       if (proposal.state === "accepted") {
-        for (const c of changes) {
-          items = c.item_id ? items.map((i) => (i.id === c.item_id ? { ...i, body: c.after } : i)) : [...items, item(proposal.id, drop.workspace_id, c.name, c.after, { used_by: c.used_by })];
-        }
+        for (const change of changes) items = withChange(items, proposal.id, drop.workspace_id, change);
       }
       return { proposal, changes, problem: null };
     } catch (e) {
@@ -233,6 +280,19 @@ function addDrop({ inbox }: Around, workspaceId: string, typed: string, paths: s
   return { kind: "material", drop_id: newDrop(inbox, workspaceId, name.replace(secret, "[removed]"), { notes }).id };
 }
 
+/** The entry for the library itself: the one that waits, or a new one. */
+function align({ inbox, library }: Around, workspaceId: string): Drop {
+  const waiting = inbox.drops.find((d) => d.workspace_id === workspaceId && d.kind === "alignment" && d.state !== "done");
+  if (waiting) return waiting;
+  if (!library.items.some((i) => i.workspace_id === workspaceId)) throw err("invalid", "The library is still empty.");
+  return newDrop(inbox, workspaceId, "Align everything", { kind: "alignment" });
+}
+
+function draftsOf(around: Around, drop: Drop): ProposalDraft[] {
+  if (drop.kind === "alignment") return fromLibrary(around, drop.workspace_id);
+  return drop.name.startsWith("empty") ? [] : fromNotes(around, drop.workspace_id, drop.name.includes(".") ? drop.name : "Pasted text");
+}
+
 /** A reading that takes a moment, with the same events and errors as the backend. */
 async function read(around: Around, drop: Drop): Promise<InboxDrop> {
   const { inbox } = around;
@@ -253,7 +313,7 @@ async function read(around: Around, drop: Drop): Promise<InboxDrop> {
     throw err("run_failed", drop.problem);
   }
   drop.problem = null;
-  const drafts = drop.name.startsWith("empty") ? [] : fromNotes(around, drop.workspace_id, drop.name.includes(".") ? drop.name : "Pasted text");
+  const drafts = draftsOf(around, drop);
   if (drafts.length === 0) drop.notes.push("Claude Code found nothing here that is worth keeping.");
   propose(inbox, drop.id, drafts);
   settle(around, drop);
@@ -264,7 +324,7 @@ function acceptAll(around: Around, drop: Drop): void {
   for (const { id } of around.inbox.proposals.filter((p) => p.drop_id === drop.id && p.state === "open")) {
     // Each one is looked at again, with the ones before it in the library.
     const look = review(around, drop).review.proposals.find((l) => l.proposal.id === id);
-    const runs = look?.changes.some(({ after }) => after.kind === "hook" || (after.kind === "mcp_server" && after.server.type === "stdio"));
+    const runs = look?.changes.some(({ before, after }) => [before, after].some((body) => body && startsProgram(body)));
     if (look && !look.problem && !runs) look.proposal.state = "accepted";
   }
 }
@@ -286,7 +346,8 @@ function apply(around: Around, drop: Drop, stamp: unknown): void {
   if (wrong) throw err("invalid", `"${wrong.proposal.draft.title}" cannot be applied: ${wrong.problem} Nothing was changed.`);
   for (const { proposal, changes } of accepted) {
     for (const c of changes) {
-      if (c.item_id) update(around.library, c.item_id, { body: c.after });
+      if (!c.after) handleLibrary(around.library, around.projects, "library_delete", { id: c.item_id });
+      else if (c.item_id) update(around.library, c.item_id, { body: c.after });
       else add(around.library, item("", drop.workspace_id, c.name, c.after, { used_by: c.used_by }));
     }
     const { adds, title } = proposal.draft;
@@ -324,6 +385,8 @@ export function handleInbox(around: Around, cmd: string, a: Args): unknown {
       return inbox.drops.filter((d) => d.workspace_id === a.workspaceId).map((d) => entryOf(around, d));
     case "inbox_add":
       return addDrop(around, String(a.workspaceId), String(a.text), a.paths as string[]);
+    case "inbox_align":
+      return entryOf(around, align(around, String(a.workspaceId)));
     case "inbox_read":
       return read(around, drop());
     case "inbox_cancel":

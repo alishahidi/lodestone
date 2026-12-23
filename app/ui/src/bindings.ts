@@ -236,6 +236,11 @@ export const commands = {
 	inboxDecide: (proposalId: string, decision: ProposalState, options?: InvokeOptions) => __TAURI_INVOKE<OpenDrop>("inbox_decide", { proposalId, decision }, options),
 	/** Accepts every open proposal that fits the library and starts no program. */
 	inboxAcceptAll: (dropId: string, options?: InvokeOptions) => __TAURI_INVOKE<OpenDrop>("inbox_accept_all", { dropId }, options),
+	/**
+	 * The entry of the Inbox that stands for the library itself, to be read like a drop: "Align everything". It is the one
+	 * that still waits, or a new one.
+	 */
+	inboxAlign: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<InboxEntry>("inbox_align", { workspaceId }, options),
 	/** Keeps a proposal as the user changed it. Where it comes from stays as it was. */
 	inboxEdit: (proposalId: string, draft: ProposalDraft, options?: InvokeOptions) => __TAURI_INVOKE<OpenDrop>("inbox_edit", { proposalId, draft }, options),
 	/** Every project of a workspace as it would be with the accepted proposals of a drop. Nothing is changed. */
@@ -741,6 +746,8 @@ export type InboxDrop = {
 	id: string,
 	/**  The workspace it was dropped into. */
 	workspace_id: string,
+	/**  What it is about. */
+	kind: InboxKind,
 	/**  What to call it, such as the name of the file. */
 	name: string,
 	/**  How far it is. */
@@ -766,6 +773,13 @@ export type InboxEntry = {
 	/**  Whether it is being read. */
 	reading: boolean,
 };
+
+/**  What a drop is about. */
+export type InboxKind = 
+/**  Something that somebody dropped. */
+"dropped" | 
+/**  The library itself, to bring it in line: it has no material of its own. */
+"alignment";
 
 /**  What Claude Code does while it reads something from the Inbox. Sent when a run starts and when that changes. */
 export type InboxProgressEvent = {
@@ -1345,9 +1359,9 @@ export type PermissionMode =
 /**  Bypass every permission check ("Full autonomy"). */
 "bypassPermissions";
 
-/**  One item that a proposal adds or changes. */
+/**  One item that a proposal adds, changes or removes. */
 export type Placed = {
-	/**  The item that changes. `None` for a new one. */
+	/**  The item that changes or goes. `None` for a new one. */
 	item_id?: string | null,
 	/**  Its name. */
 	name: string,
@@ -1355,8 +1369,8 @@ export type Placed = {
 	used_by?: string[] | null,
 	/**  What it says now. `None` for a new one. */
 	before?: ItemBody | null,
-	/**  What it would say. */
-	after: ItemBody,
+	/**  What it would say. `None` for one that goes. */
+	after?: ItemBody | null,
 };
 
 /**  Whether a plan fits in the limits. */
@@ -1641,6 +1655,8 @@ export type ProposalDraft = {
 	adds: Addition,
 	/**  What it changes in the library. */
 	edits: ItemEdit[],
+	/**  The items that it takes out of the library, because others say the same. */
+	removes?: Removal[],
 	/**  The words that it comes from. */
 	excerpt: string,
 	/**  The part of the material where they stand. */
@@ -1684,6 +1700,14 @@ export type Question = {
 	options: string[],
 	/**  The answer used when the user does not choose. Exactly one of `options`. */
 	default_option: string,
+};
+
+/**  An item that a proposal removes, because another one says the same. */
+export type Removal = {
+	/**  The item. */
+	item_id: string,
+	/**  The version that was read. What somebody wrote after it must not get lost. */
+	version: number,
 };
 
 /**  Every check of one attempt, in the order they ran. */

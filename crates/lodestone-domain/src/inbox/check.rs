@@ -1,8 +1,10 @@
 //! Which proposals of an answer can be used. The model names items and projects by what it was given,
 //! and its words must stand in the material: otherwise the user could not check them.
 
-use super::answer::{AddsAnswer, ProposalAnswer, ProposalsAnswer};
-use super::{place, Addition, ItemEdit, Material, MaterialContent, Overlap, ProposalDraft};
+use super::answer::{AddsAnswer, AlignAnswer, AlignmentAnswer, ProposalAnswer, ProposalsAnswer};
+use super::{
+    place, Addition, ItemEdit, Material, MaterialContent, Overlap, ProposalDraft, Removal,
+};
 use crate::entities::Id;
 use crate::library::{ItemBody, LibraryItem};
 
@@ -12,6 +14,9 @@ const PRIORITY: u8 = 50;
 /// Longest title, and longest excerpt, in characters.
 const MAX_TITLE: usize = 120;
 const MAX_EXCERPT: usize = 2_000;
+
+/// Why words cannot be shown to the user.
+const NOT_THERE: &str = "the words that it quotes are not in what you dropped.";
 
 /// What the model was given.
 #[derive(Debug, Clone, Copy)]
@@ -35,13 +40,35 @@ pub struct Checked {
 
 /// Turns an answer into proposals for the user. One that cannot be used costs only itself.
 pub fn check_proposals(answer: ProposalsAnswer, known: KnownHere<'_>) -> Checked {
+    let all = answer.proposals.into_iter();
+    check_each(all.map(|proposal| (proposal, vec![])), known)
+}
+
+/// Turns the answer about the library itself into proposals. Its items are the material.
+pub fn check_alignment(answer: AlignmentAnswer, known: KnownHere<'_>) -> Checked {
+    let all = answer.proposals.into_iter();
+    let mut checked = check_each(all.map(|align| known.as_proposal(align)), known);
+    for why in &mut checked.left_out {
+        *why = why.replace(
+            NOT_THERE,
+            "the words that it quotes are not in the library.",
+        );
+    }
+    checked
+}
+
+/// Each proposal comes with the numbers of the items that it removes.
+fn check_each(
+    proposals: impl Iterator<Item = (ProposalAnswer, Vec<String>)>,
+    known: KnownHere<'_>,
+) -> Checked {
     let mut checked = Checked {
         drafts: vec![],
         left_out: vec![],
     };
-    for proposal in answer.proposals {
+    for (proposal, removes) in proposals {
         let title = one_line(&proposal.title);
-        match known.draft(proposal) {
+        match known.draft(proposal, &removes) {
             Ok(draft) => checked.drafts.push(draft),
             Err(why) => checked
                 .left_out
@@ -52,7 +79,24 @@ pub fn check_proposals(answer: ProposalsAnswer, known: KnownHere<'_>) -> Checked
 }
 
 impl KnownHere<'_> {
-    fn draft(&self, answer: ProposalAnswer) -> Result<ProposalDraft, String> {
+    /// A change of the library in the form of every other proposal. It adds nothing.
+    fn as_proposal(&self, answer: AlignAnswer) -> (ProposalAnswer, Vec<String>) {
+        // The name of the item is the name of its part. One that is not there is found by the words.
+        let item = self.item(&answer.item);
+        let proposal = ProposalAnswer {
+            title: answer.title,
+            adds: AddsAnswer::Nothing,
+            edits: answer.edits,
+            excerpt: answer.excerpt,
+            part: item.map(|i| i.name.clone()).unwrap_or_default(),
+            confidence: answer.confidence,
+            question: answer.question,
+            overlap: answer.overlap,
+        };
+        (proposal, answer.removes)
+    }
+
+    fn draft(&self, answer: ProposalAnswer, removes: &[String]) -> Result<ProposalDraft, String> {
         let title = one_line(&answer.title);
         if title.is_empty() {
             return Err("it has no title.".into());
@@ -76,8 +120,19 @@ impl KnownHere<'_> {
             })
         });
         let edits: Vec<ItemEdit> = edits.collect::<Result<_, String>>()?;
+        let mut gone = Vec::new();
+        for number in removes {
+            let item = self.item(number)?;
+            let removal = Removal {
+                item_id: item.id.clone(),
+                version: item.version,
+            };
+            if !gone.contains(&removal) {
+                gone.push(removal);
+            }
+        }
         let adds = self.addition(answer.adds)?;
-        if adds == Addition::Nothing && edits.is_empty() {
+        if adds == Addition::Nothing && edits.is_empty() && gone.is_empty() {
             return Err("it changes nothing.".into());
         }
         // Only a remark, so one that names nothing is no reason to lose the proposal.
@@ -92,6 +147,7 @@ impl KnownHere<'_> {
             title,
             adds,
             edits,
+            removes: gone,
             excerpt,
             place: part,
             is_quoted,
@@ -122,7 +178,7 @@ impl KnownHere<'_> {
         let found = named.filter(says).or(self.material.iter().find(says));
         match found {
             Some(part) if !wanted.is_empty() => Ok((part.name.clone(), true)),
-            _ => Err("the words that it quotes are not in what you dropped.".into()),
+            _ => Err(NOT_THERE.into()),
         }
     }
 
@@ -455,6 +511,67 @@ mod tests {
             (picture.place.as_str(), picture.is_quoted),
             ("chat.png", false)
         );
+    }
+
+    fn align(removes: &[&str], excerpt: &str, stays: &str) -> Result<ProposalDraft, String> {
+        let mut items = library();
+        items.push(LibraryItem {
+            id: "i2".into(),
+            name: "Money".into(),
+            version: 4,
+            ..items[0].clone()
+        });
+        let part = |i: &LibraryItem| Material {
+            name: i.name.clone(),
+            content: MaterialContent::Text(i.body.text().unwrap().into()),
+        };
+        let material: Vec<_> = items.iter().map(part).collect();
+        let known = KnownHere {
+            items: &items,
+            projects: &[],
+            material: &material,
+        };
+        let answer = AlignAnswer {
+            title: "Money once".into(),
+            edits: vec![],
+            removes: removes.iter().map(|&r| r.into()).collect(),
+            excerpt: excerpt.into(),
+            item: "L2".into(),
+            confidence: Confidence::High,
+            question: String::new(),
+            overlap: Some(OverlapAnswer {
+                item: stays.into(),
+                why: "Both say it.".into(),
+                merge: "One stays.".into(),
+            }),
+        };
+        let proposals = vec![answer];
+        let mut checked = check_alignment(AlignmentAnswer { proposals }, known);
+        match checked.drafts.pop() {
+            Some(draft) => Ok(draft),
+            None => Err(checked.left_out.remove(0)),
+        }
+    }
+
+    #[test]
+    fn the_library_itself_is_read_like_a_drop() {
+        let words = "Use BigDecimal";
+        let draft = align(&["L2", "l2"], words, "L1").unwrap();
+        let gone = Removal {
+            item_id: "i2".into(),
+            version: 4,
+        };
+        assert_eq!(draft.removes, [gone]);
+        // The words are said by both, and the item that is named counts.
+        assert_eq!((draft.place.as_str(), draft.is_quoted), ("Money", true));
+
+        let why = |removes: &[&str], words, stays| align(removes, words, stays).unwrap_err();
+        assert!(why(&["L2"], "Use doubles", "L1").contains("not in the library."));
+        assert!(why(&["L3"], words, "L1").contains("no item"));
+        assert!(why(&[], words, "L1").contains("changes nothing"));
+        // Nothing would say it any more.
+        assert!(why(&["L2"], words, "L2").contains("something would be lost"));
+        assert!(why(&["L1", "L2"], words, "L1").contains("something would be lost"));
     }
 
     #[test]

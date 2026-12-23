@@ -3,14 +3,16 @@
 use std::path::PathBuf;
 
 use lodestone_context::secrets::mask;
-use lodestone_domain::inbox::{check_proposals, Checked, KnownHere};
-use lodestone_domain::{InboxDrop, InboxState, ProposalDraft, RunExitStatus};
+use lodestone_domain::inbox::{check_alignment, check_proposals, Checked, KnownHere};
+use lodestone_domain::{InboxDrop, InboxKind, InboxState, ProposalDraft, RunExitStatus};
 use lodestone_planner::answer::Rejected;
 use lodestone_planner::run::{Planner, PlanningError, PlanningEvent};
 use lodestone_runner::AgentRunner;
 use lodestone_store::{Store, StoreError};
 
-use crate::known::{attachments, library_text, material_text, names_of, projects_text};
+use crate::known::{
+    as_material, attachments, library_text, material_text, names_of, projects_text, that_fit,
+};
 use crate::secret::has_secret;
 
 /// Why something in the Inbox could not be worked on. The texts are for people.
@@ -66,11 +68,21 @@ impl<R: AgentRunner> Inbox<R> {
         if dropped.state != InboxState::Unread {
             return Err(InboxError::ReadAlready);
         }
-        match self.propose(&dropped, on_event).await {
+        let proposed = match dropped.kind {
+            InboxKind::Dropped => self.propose(&dropped, on_event).await,
+            InboxKind::Alignment => self.align(&dropped, on_event).await,
+        };
+        match proposed {
             Ok(checked) => {
                 let mut notes = checked.left_out;
                 if checked.drafts.is_empty() {
-                    notes.push("Claude Code found nothing here that is worth keeping.".into());
+                    let nothing = match dropped.kind {
+                        InboxKind::Dropped => {
+                            "Claude Code found nothing here that is worth keeping."
+                        }
+                        InboxKind::Alignment => "Claude Code found nothing that it would change.",
+                    };
+                    notes.push(nothing.into());
                 }
                 let store = &self.store;
                 store
@@ -115,6 +127,40 @@ impl<R: AgentRunner> Inbox<R> {
         let planner = &self.planner;
         let checked = planner.propose(&workspace, texts, files, check, on_event);
         Ok(checked.await?)
+    }
+
+    /// Like [`Inbox::propose`], with the library itself as what is read.
+    async fn align(
+        &self,
+        dropped: &InboxDrop,
+        on_event: impl FnMut(PlanningEvent) + Send,
+    ) -> Result<Checked, InboxError> {
+        let workspace = self.store.get_workspace(&dropped.workspace_id).await?;
+        let projects = self.store.list_projects(&workspace.id).await?;
+        // What Claude Code has not read, it must not remove.
+        let (items, others) = that_fit(self.store.list_library(&workspace.id).await?);
+        let material = as_material(&items);
+        let names = names_of(&projects);
+        let known = KnownHere {
+            items: &items,
+            projects: &names,
+            material: &material,
+        };
+        let check = |answer| usable(check_alignment(answer, known));
+        let texts = [
+            &library_text(&items, &names),
+            &projects_text(&projects, &names),
+        ];
+        let texts = texts.map(String::as_str);
+        let planner = &self.planner;
+        let mut checked = planner.align(&workspace, texts, check, on_event).await?;
+        if !others.is_empty() {
+            let names = others.join("\", \"");
+            let note =
+                format!("The library is too long to be read at once. Not read: \"{names}\".");
+            checked.left_out.push(note);
+        }
+        Ok(checked)
     }
 }
 

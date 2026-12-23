@@ -31,6 +31,7 @@ export function Notes({ notes }: { notes: string[] }) {
 function Reading({ dropped }: { dropped: InboxDrop }) {
   const run = useInboxStore((s) => s.runs[dropped.id]);
   const stop = useStopReading(dropped.id);
+  const isLibrary = dropped.kind === "alignment";
   const isStopping = stop.isPending || stop.isSuccess;
   useEffect(() => {
     // The window can have been loaded again since the reading began.
@@ -38,7 +39,7 @@ function Reading({ dropped }: { dropped: InboxDrop }) {
   }, []);
   return (
     <>
-      <PageHeader title={`Reading ${dropped.name}`}>
+      <PageHeader title={`Reading ${isLibrary ? "your library" : dropped.name}`}>
         <Button aria-disabled={isStopping} onClick={() => !isStopping && stop.mutate()}>
           {isStopping ? "Stopping" : "Stop"}
         </Button>
@@ -46,7 +47,7 @@ function Reading({ dropped }: { dropped: InboxDrop }) {
       <div className="flex min-w-0 flex-col">
         <div role="status">
           <StatusLabel status="in_progress" className="whitespace-normal">
-            {progressText(run, "Claude Code reads it and compares it with your library")}
+            {progressText(run, isLibrary ? "Claude Code looks for what is said twice, and for what disagrees" : "Claude Code reads it and compares it with your library")}
           </StatusLabel>
         </div>
         <Elapsed run={run} />
@@ -78,7 +79,9 @@ function Unread({ dropped, children }: { dropped: InboxDrop; children: ReactNode
           <span className="min-w-0 flex-1 wrap-anywhere">{problem}</span>
         </div>
       ) : (
-        <p className="text-fg2">{isCancelled ? "You stopped it. Nothing was kept of the reading." : "Claude Code has not read this yet."}</p>
+        <p className="text-fg2">
+          {isCancelled ? "You stopped it. Nothing was kept of the reading." : `Claude Code has not read ${dropped.kind === "alignment" ? "your library" : "this"} yet.`}
+        </p>
       )}
       <Notes notes={dropped.notes} />
       <div className="flex flex-wrap gap-2">
@@ -118,7 +121,7 @@ function Content({ open, home }: { open: OpenDrop; home: string }) {
       <PageHeader title={dropped.name} />
       <Notes notes={dropped.notes} />
       <div className="flex flex-wrap gap-2">
-        <LinkButton to={home}>Drop something else</LinkButton>
+        <LinkButton to={home}>{dropped.kind === "alignment" ? "Back to the Inbox" : "Drop something else"}</LinkButton>
         {deleteIt}
       </div>
     </>

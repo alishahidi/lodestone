@@ -39,6 +39,15 @@ export function useAddToInbox(workspaceId: string) {
   });
 }
 
+/** The entry of the Inbox that stands for the library itself. Nobody has read it yet, or it waits for the user. */
+export function useAlign(workspaceId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => commands.inboxAlign(workspaceId),
+    onSettled: () => qc.invalidateQueries({ queryKey: qk.inboxList(workspaceId) }),
+  });
+}
+
 /** Lets Claude Code read a drop. It goes on when the user leaves the screen. */
 export function useReadDrop() {
   const qc = useQueryClient();
@@ -64,9 +73,10 @@ export function useReadDrop() {
 }
 
 /** For somebody who went on to another screen. */
-function sayRead({ id, name, proposals }: InboxDrop) {
+function sayRead({ id, name, kind, proposals }: InboxDrop) {
   if (useInboxStore.getState().open === id) return;
-  toast.success(proposals > 0 ? `${name}: ${plural(proposals, "proposal")} to review in the Inbox.` : `${name}: nothing worth keeping.`);
+  const nothing = kind === "alignment" ? "nothing to change" : "nothing worth keeping";
+  toast.success(proposals > 0 ? `${name}: ${plural(proposals, "proposal")} to review in the Inbox.` : `${name}: ${nothing}.`);
 }
 
 /** The last reading of a drop that this window began. Nothing before the first one. */

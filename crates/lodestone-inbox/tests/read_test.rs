@@ -271,3 +271,88 @@ async fn the_user_changes_a_proposal_before_accepting_it() {
     let kept = setup.store.get_proposal(&old.id).await.unwrap();
     assert_eq!(kept.draft.title, "Amounts");
 }
+
+fn a_merge(removes: &[&str], excerpt: &str) -> Value {
+    json!({
+        "title": "Money once", "edits": [{"item": "L1", "old": "Use BigDecimal for money.", "new": "Money is minor units."}],
+        "removes": removes, "excerpt": excerpt, "item": "L2", "confidence": "high", "question": "",
+        "overlap": {"item": "L1", "why": "Both are about money.", "merge": "One stays."},
+    })
+}
+
+#[tokio::test]
+async fn the_library_itself_becomes_proposals() {
+    let setup = Setup::new().await;
+    let secret = "Money is minor units. The key is sk-live-4f9dA81bc7720e.";
+    let money = setup.item(rule("Money", secret)).await;
+    let merge = a_merge(&["L2"], "Money is minor units.");
+    let invented = a_merge(&["L2"], "Money is gold.");
+    let (inbox, runner) = inbox(&setup, [answers(&[merge, invented]), answers(&[])]);
+    let ws = &setup.workspace.id;
+    let dropped = setup.store.library_drop(ws).await.unwrap();
+    let read = inbox.read(&dropped.id, |_| {}).await.unwrap();
+    assert_eq!((read.state, read.proposals), (InboxState::ToReview, 1));
+    assert_eq!(read.notes.len(), 1);
+    assert!(
+        read.notes[0].contains("not in the library."),
+        "{:?}",
+        read.notes
+    );
+
+    let spec = &runner.specs()[0];
+    for words in [
+        "L2, rule \"Money\", for every project",
+        "- billing: Java, Spring",
+    ] {
+        assert!(spec.prompt.contains(words), "{words}");
+    }
+    assert!(!spec.prompt.contains("sk-live"));
+    let args = spec.to_args();
+    let tools = args.iter().position(|a| a == "--tools");
+    assert_eq!(args[tools.expect("tools are named") + 1], "");
+
+    setup
+        .store
+        .accept_open_proposals(&dropped.id)
+        .await
+        .unwrap();
+    let stamp = setup.store.review_drop(&dropped.id).await.unwrap().stamp;
+    setup.store.apply_drop(&dropped.id, &stamp).await.unwrap();
+    let left = setup.store.list_library(ws).await.unwrap();
+    assert!(left.iter().all(|i| i.id != money));
+    assert!(left[0]
+        .body
+        .text()
+        .unwrap()
+        .contains("Money is minor units."));
+
+    // A library that is in line has nothing to review.
+    let again = setup.store.library_drop(ws).await.unwrap();
+    assert_ne!(again.id, dropped.id);
+    let read = inbox.read(&again.id, |_| {}).await.unwrap();
+    assert_eq!(read.state, InboxState::Done);
+    assert_eq!(
+        read.notes,
+        ["Claude Code found nothing that it would change."]
+    );
+}
+
+#[tokio::test]
+async fn an_item_that_was_not_read_is_not_removed() {
+    let setup = Setup::new().await;
+    setup.item(rule("Long", &"word ".repeat(39_999))).await;
+    setup.item(rule("Longer", &"more ".repeat(39_000))).await;
+    let mut merge = a_merge(&["L2"], "Use records");
+    merge["removes"] = json!(["L3"]);
+    let (inbox, runner) = inbox(&setup, [answers(&[merge, a_merge(&[], "Use records")])]);
+    let dropped = setup.store.library_drop(&setup.workspace.id).await.unwrap();
+    let read = inbox.read(&dropped.id, |_| {}).await.unwrap();
+    assert_eq!(read.proposals, 1);
+    assert!(read.notes[0].contains("no item"), "{:?}", read.notes);
+    assert!(
+        read.notes[1].contains("Not read: \"Long"),
+        "{:?}",
+        read.notes
+    );
+    assert!(!runner.specs()[0].prompt.contains("too long to be shown"));
+}

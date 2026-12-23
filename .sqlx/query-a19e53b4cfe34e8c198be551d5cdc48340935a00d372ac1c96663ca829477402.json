@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id, project_id, task_id, title, rationale, created_by, created_at, updated_at\n             FROM decisions WHERE task_id = ? ORDER BY created_at, id",
+  "query": "SELECT l.id, l.from_id, l.to_id, l.kind, l.note, l.created_at FROM project_links l\n             JOIN projects p ON p.id = l.from_id WHERE p.workspace_id = ? ORDER BY l.created_at, l.rowid",
   "describe": {
     "columns": [
       {
@@ -9,38 +9,28 @@
         "type_info": "Text"
       },
       {
-        "name": "project_id",
+        "name": "from_id",
         "ordinal": 1,
         "type_info": "Text"
       },
       {
-        "name": "task_id",
+        "name": "to_id",
         "ordinal": 2,
         "type_info": "Text"
       },
       {
-        "name": "title",
+        "name": "kind",
         "ordinal": 3,
         "type_info": "Text"
       },
       {
-        "name": "rationale",
+        "name": "note",
         "ordinal": 4,
         "type_info": "Text"
       },
       {
-        "name": "created_by",
-        "ordinal": 5,
-        "type_info": "Text"
-      },
-      {
         "name": "created_at",
-        "ordinal": 6,
-        "type_info": "Integer"
-      },
-      {
-        "name": "updated_at",
-        "ordinal": 7,
+        "ordinal": 5,
         "type_info": "Integer"
       }
     ],
@@ -50,13 +40,11 @@
     "nullable": [
       false,
       false,
-      true,
-      false,
       false,
       false,
       false,
       false
     ]
   },
-  "hash": "989748b875295fe1a29459e80c87659f399afdf96176316a4d553d37df1752ca"
+  "hash": "a19e53b4cfe34e8c198be551d5cdc48340935a00d372ac1c96663ca829477402"
 }

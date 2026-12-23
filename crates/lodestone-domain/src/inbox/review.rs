@@ -51,7 +51,7 @@ pub fn library_after(
 }
 
 /// The open proposals that "Accept all" accepts. One that does not fit would stop the others, and one that
-/// starts a program needs a look of its own: a stranger can have written what was dropped.
+/// adds, changes or removes a program needs a look of its own: a stranger can have written what was dropped.
 pub fn acceptable(
     proposals: Vec<Proposal>,
     mut items: Vec<LibraryItem>,
@@ -66,7 +66,7 @@ pub fn acceptable(
         let Ok(changes) = look(&proposal, &items, projects) else {
             continue;
         };
-        if is_open && changes.iter().any(|c| c.after.starts_program()) {
+        if is_open && changes.iter().any(Placed::is_about_program) {
             continue;
         }
         take_in(&mut items, &proposal, &changes);
@@ -134,9 +134,17 @@ fn look(
 /// Puts what a proposal makes into the items.
 fn take_in(items: &mut Vec<LibraryItem>, proposal: &Proposal, changes: &[Placed]) {
     for change in changes {
-        if let Some(id) = &change.item_id {
+        let (id, Some(after)) = (&change.item_id, &change.after) else {
+            items.retain(|i| Some(&i.id) != change.item_id.as_ref());
+            continue;
+        };
+        if let Some(id) = id {
             let of_it = items.iter_mut().filter(|i| i.id == *id);
-            of_it.for_each(|item| item.body = change.after.clone());
+            of_it.for_each(|item| {
+                item.body = after.clone();
+                // As it is stored: a later proposal must not remove what this one wrote.
+                item.version += 1;
+            });
             continue;
         }
         items.push(LibraryItem {
@@ -148,7 +156,7 @@ fn take_in(items: &mut Vec<LibraryItem>, proposal: &Proposal, changes: &[Placed]
             name: change.name.clone(),
             enabled: true,
             used_by: change.used_by.clone(),
-            body: change.after.clone(),
+            body: after.clone(),
             version: 1,
             created_at: proposal.created_at,
             updated_at: proposal.updated_at,
@@ -173,8 +181,8 @@ impl Addition {
 }
 
 impl ProposalDraft {
-    /// The proposal as the user changed it: its title, what it adds and what it changes. Where it comes from
-    /// stays as it was. Or why it makes no sense like this.
+    /// The proposal as the user changed it: its title, what it adds and what it changes. Where it comes from and
+    /// what it removes stays as it was. Or why it makes no sense like this.
     pub fn changed_to(&self, new: Self) -> Result<Self, String> {
         let title = new.title.trim().to_owned();
         if title.is_empty() {
@@ -184,7 +192,7 @@ impl ProposalDraft {
             return Err("The title must be one line.".into());
         }
         let adds = match new.adds {
-            Addition::Nothing if new.edits.is_empty() => {
+            Addition::Nothing if new.edits.is_empty() && self.removes.is_empty() => {
                 return Err("It changes nothing. Reject it instead.".into());
             }
             Addition::Item { body, projects } => {
@@ -212,7 +220,7 @@ impl ProposalDraft {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::inbox::{Confidence, ItemEdit, LinkKind};
+    use crate::inbox::{Confidence, ItemEdit, LinkKind, Overlap, Removal};
     use crate::library::ItemBody;
 
     fn body(text: &str) -> ItemBody {
@@ -220,6 +228,18 @@ mod tests {
             paths: vec![],
             priority: 50,
             text: text.into(),
+        }
+    }
+
+    fn hook(command: &str) -> ItemBody {
+        ItemBody::Hook {
+            event: "Stop".into(),
+            matcher: String::new(),
+            command: command.into(),
+            timeout_secs: None,
+            status_message: String::new(),
+            known_failures: String::new(),
+            files: vec![],
         }
     }
 
@@ -243,6 +263,7 @@ mod tests {
                 title: title.into(),
                 adds,
                 edits: edits.collect(),
+                removes: vec![],
                 excerpt: "from the notes".into(),
                 place: "notes.md".into(),
                 is_quoted: true,
@@ -264,7 +285,7 @@ mod tests {
             name: "Java style".into(),
             used_by: None,
             before: None,
-            after: body("Use records.\nUse BigDecimal."),
+            after: Some(body("Use records.\nUse BigDecimal.")),
         };
         take_in(&mut items, &java, &[placed]);
         items
@@ -316,15 +337,7 @@ mod tests {
     #[test]
     fn accepting_all_leaves_what_needs_a_look_of_its_own() {
         let hook = Addition::Item {
-            body: ItemBody::Hook {
-                event: "Stop".into(),
-                matcher: String::new(),
-                command: "./everything.sh".into(),
-                timeout_secs: None,
-                status_message: String::new(),
-                known_failures: String::new(),
-                files: vec![],
-            },
+            body: hook("./everything.sh"),
             projects: None,
         };
         let mut all = vec![
@@ -345,6 +358,76 @@ mod tests {
         let after = library_after(all, library(), &projects);
         let names: Vec<_> = after.iter().map(|i| i.name.as_str()).collect();
         assert_eq!(names, ["Java style", "Money", "Run everything"]);
+    }
+
+    #[test]
+    fn what_two_proposals_do_to_one_item_does_not_get_lost() {
+        let mut items = library();
+        items.push(LibraryItem {
+            id: "records".into(),
+            name: "Records".into(),
+            ..items[0].clone()
+        });
+        let merge = |id: &str, goes: &str, stays: &str| {
+            let mut merge = proposal(id, "Once", Addition::Nothing, &[]);
+            merge.draft.removes = vec![Removal {
+                item_id: goes.into(),
+                version: 1,
+            }];
+            merge.draft.overlap = Some(Overlap {
+                item_id: stays.into(),
+                why: String::new(),
+                merge: String::new(),
+            });
+            merge
+        };
+        let projects = BTreeSet::from(["p".into()]);
+        let edit = proposal("0", "Long", Addition::Nothing, &[("BigDecimal", "long")]);
+        let all = vec![
+            edit,
+            merge("1", "java", "records"),
+            merge("2", "records", "java"),
+            merge("3", "java", "records"),
+        ];
+        // The first one changed "Java style", so it stays, and then "Records" can go.
+        assert_eq!(
+            acceptable(all.clone(), items.clone(), &projects),
+            ["0", "2"]
+        );
+        // Two that remove each other do not both fit.
+        assert_eq!(
+            acceptable(all[1..].to_vec(), items.clone(), &projects),
+            ["1"]
+        );
+
+        let mut accepted = all[1..2].to_vec();
+        accepted[0].state = ProposalState::Accepted;
+        let left = library_after(accepted, items.clone(), &projects);
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].id, "records");
+
+        // A hook that would go needs a look of its own too.
+        for item in &mut items {
+            item.body = hook("make test");
+        }
+        assert!(acceptable(all[1..2].to_vec(), items, &projects).is_empty());
+
+        // The user can change its title, but not what it removes.
+        let old = all[1].draft.clone();
+        let new = proposal("1", "Java once", Addition::Nothing, &[]).draft;
+        let changed = old.changed_to(new).unwrap();
+        assert_eq!(
+            (changed.title.as_str(), &changed.removes),
+            ("Java once", &old.removes)
+        );
+    }
+
+    #[test]
+    fn a_proposal_from_before_removals_is_still_read() {
+        let mut old = serde_json::to_value(proposal("1", "Money", adds("x"), &[]).draft).unwrap();
+        old.as_object_mut().unwrap().remove("removes");
+        let read: ProposalDraft = serde_json::from_value(old).unwrap();
+        assert!(read.removes.is_empty());
     }
 
     #[test]

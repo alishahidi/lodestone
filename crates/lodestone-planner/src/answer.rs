@@ -4,7 +4,7 @@
 //! Claude Code may enforce, are in [`lodestone_domain::plan::check`] and in the descriptions the
 //! model reads.
 
-use lodestone_domain::inbox::answer::ProposalsAnswer;
+use lodestone_domain::inbox::answer::{AlignmentAnswer, ProposalsAnswer};
 use lodestone_domain::plan::check::{check_documents, check_questions, check_roadmap, check_size};
 use lodestone_domain::plan::{DocumentsAnswer, QuestionsAnswer, Roadmap, SizeAnswer};
 use lodestone_domain::purposes::PurposesAnswer;
@@ -68,6 +68,16 @@ pub fn proposals_schema() -> String {
 /// Reads the proposals for what was dropped. Whether each of them can be used is for the caller, who knows
 /// the material and the library.
 pub fn read_proposals(json: &str) -> Result<ProposalsAnswer, Rejected> {
+    read(json, |_| Vec::<String>::new())
+}
+
+/// JSON Schema of [`AlignmentAnswer`].
+pub fn alignment_schema() -> String {
+    schema_of::<AlignmentAnswer>()
+}
+
+/// Reads the proposals for the library itself, like [`read_proposals`].
+pub fn read_alignment(json: &str) -> Result<AlignmentAnswer, Rejected> {
     read(json, |_| Vec::<String>::new())
 }
 

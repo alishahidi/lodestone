@@ -88,6 +88,17 @@ pub async fn inbox_add(
     })
 }
 
+/// The entry of the Inbox that stands for the library itself, to be read like a drop: "Align everything". It is the one
+/// that still waits, or a new one.
+#[tauri::command]
+pub async fn inbox_align(
+    state: State<'_, AppState>,
+    workspace_id: String,
+) -> AppResult<InboxEntry> {
+    let dropped = state.store.library_drop(&workspace_id).await?;
+    Ok(InboxEntry::new(&state, dropped))
+}
+
 /// Lets Claude Code read a drop, and keeps its proposals. How it goes is sent as `inbox:progress`. The code is
 /// `busy` when it is being read already.
 #[tauri::command]

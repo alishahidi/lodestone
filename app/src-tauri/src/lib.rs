@@ -127,6 +127,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::inbox::inbox_open,
             commands::inbox::inbox_decide,
             commands::inbox::inbox_accept_all,
+            commands::inbox::inbox_align,
             commands::inbox::inbox_edit,
             commands::inbox::inbox_projects,
             commands::inbox::inbox_file,
