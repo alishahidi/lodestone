@@ -1,6 +1,6 @@
 import { useMutation, useMutationState, useQuery, useQueryClient, type Mutation, type MutationStatus, type QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { commands, type ChangeSet } from "@/bindings";
+import { commands, type ChangeSet, type ReviewedWork } from "@/bindings";
 import { errorMessage, isAppError } from "@/lib/errors";
 import { isActive } from "@/lib/tasks";
 import { listenForChanges, useChangeStore } from "@/stores/changes";
@@ -163,6 +163,25 @@ export function useCheckTogether(changeId: string) {
     onSettled: () => qc.invalidateQueries({ queryKey: qk.changeWork(changeId) }),
   });
 }
+
+/** Decides about work of a change set. The screen shows why it did not go. */
+function useDecideWork<T>(decide: (what: T) => Promise<ChangeSet>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: decide,
+    onSuccess: (change) => qc.setQueryData(qk.change(change.id), { change, planning: false }),
+    onSettled: () => Promise.all([refreshTasks(qc), qc.invalidateQueries({ queryKey: qk.messages })]),
+  });
+}
+
+/** Approves the work of these projects as it is on the screen. */
+export const useApproveWork = (changeId: string) => useDecideWork((works: ReviewedWork[]) => commands.changeApproveWork(changeId, works));
+
+/** Takes the work of one project off its branch. */
+export const useRollBack = (changeId: string) => useDecideWork((work: ReviewedWork) => commands.changeRollBack(changeId, work));
+
+/** Puts the work of a project back that was rolled back. */
+export const useBringBack = (changeId: string) => useDecideWork((projectId: string) => commands.changeBringBack(changeId, projectId));
 
 /** How the work on each task of a change set goes. The tokens of what runs are read again and again. */
 export function useChangeWork(changeId: string) {

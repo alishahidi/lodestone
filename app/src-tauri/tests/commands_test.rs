@@ -17,7 +17,8 @@ use lodestone_domain::changes::together::TogetherOutcome;
 use lodestone_domain::{
     BudgetRules, BudgetScope, ChangeSetState, Checkpoint, CheckpointKind, DocumentKind, GoBack,
     InboxState, ItemBody, JobSize, LibraryKind, LinkDraft, LinkKind, MessageState, Project,
-    ProjectSettings, ProjectStatus, ProposalState, RunExitStatus, RunKind, Task, TaskStatus, Usage,
+    ProjectSettings, ProjectStatus, ProposalState, ReviewedWork, RunExitStatus, RunKind, Task,
+    TaskStatus, Usage, WorkVerdict,
 };
 use lodestone_git::Git;
 use lodestone_library::FoundState;
@@ -3300,6 +3301,18 @@ esac"#,
     assert_eq!(done.outcome, Some(TogetherOutcome::Passed), "{done:?}");
     let again = changes::change_check_together(t.state(), id.clone()).await;
     assert_eq!(again.unwrap().outcome(), TogetherOutcome::Passed);
+    let first = &done.items[0].task;
+    let branch = done.branch.unwrap();
+    let work = ReviewedWork {
+        project_id: first.project_id.clone(),
+        commit: first.commit_sha.clone().unwrap(),
+    };
+    let folder = Path::new(&both[0].root_path);
+    assert_eq!(git(folder, &["rev-parse", &branch]).trim(), work.commit);
+    let approved = changes::change_approve_work(t.state(), id.clone(), vec![work]).await;
+    let verdicts = approved.unwrap().parts.into_iter().map(|p| p.verdict);
+    let expected = [WorkVerdict::Approved, WorkVerdict::Waiting].map(Some);
+    assert_eq!(verdicts.collect::<Vec<_>>(), expected);
     assert_eq!(
         start().await.unwrap_err().code,
         "invalid",

@@ -3,8 +3,8 @@ import { Link } from "react-router";
 import { StatusLabel } from "@/components/Status";
 
 /** The steps after the approval. The user goes back and forth between them. */
-export type ShownStep = "plan" | "live";
-const steps: { word: string; to?: ShownStep }[] = [{ word: "Describe" }, { word: "Plan", to: "plan" }, { word: "Live", to: "live" }];
+export type ShownStep = "plan" | "live" | "review";
+const steps: { word: string; to?: ShownStep }[] = [{ word: "Describe" }, { word: "Plan", to: "plan" }, { word: "Live", to: "live" }, { word: "Review", to: "review" }];
 
 interface Props {
   /** How far the change set is. Counts from 0; after the last step all are done. */
@@ -17,9 +17,9 @@ interface Props {
 /** The title of the screen and how far the change set is. */
 export function Steps({ at, shown, children }: Props) {
   return (
-    <div className="flex min-h-8 min-w-0 flex-wrap items-center gap-x-6 gap-y-2">
+    <div className="flex min-h-8 min-w-0 shrink-0 flex-wrap items-center gap-x-6 gap-y-2">
       <h1 className="text-xl font-bold">Workspace task</h1>
-      <ol className="flex min-w-0 items-center gap-6" aria-label="Progress">
+      <ol className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-1" aria-label="Progress">
         {steps.map(({ word, to }, i) => {
           const isCurrent = shown ? to === shown : i === at;
           const label = (

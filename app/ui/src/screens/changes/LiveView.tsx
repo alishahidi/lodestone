@@ -1,6 +1,6 @@
 import { Link } from "react-router";
 import type { ChangePart, ChangeSet, Project, ProjectSummary, WorkItem } from "@/bindings";
-import { DecideButton } from "@/components/Button";
+import { DecideButton, LinkButton } from "@/components/Button";
 import { ErrorState, LoadingState, OldData } from "@/components/Feedback";
 import { MarkdownLine } from "@/components/Markdown";
 import { StatusLabel } from "@/components/Status";
@@ -11,7 +11,7 @@ import { Pane } from "@/screens/live/Pane";
 import { Panes } from "@/screens/live/Panes";
 import { useTrustAll } from "@/screens/project/plan/useTrustFirst";
 import { Together } from "./Together";
-import { changing, nameIn, projectsOf, waitsFor } from "./words";
+import { changing, isFinished, isReviewed, nameIn, projectsOf, waitsFor } from "./words";
 
 interface Around {
   change: ChangeSet;
@@ -84,7 +84,7 @@ function Start({ change, items, projects }: Around & { items: WorkItem[] }) {
 function summary(change: ChangeSet, items: WorkItem[]): string {
   const tasks = items.map((i) => i.task);
   if (tasks.length === 0) return "All of its tasks were deleted.";
-  if (tasks.every(isOver)) return "Nothing is left to do. Each project has the change on a branch of its own.";
+  if (tasks.every(isOver)) return "Nothing is left to do. Look at the work, then approve it or roll it back.";
   if (tasks.some(needsPerson)) return "A task needs you.";
   if (tasks.some(isActive)) return "Each project works on a branch of its own. You can send a message to a task while it works.";
   return change.started_at == null ? "The tasks are on the boards of their projects. Start them all together here." : "No task runs now.";
@@ -108,6 +108,11 @@ export function LiveView({ change, projects }: Around) {
           {summary(change, items)}
         </p>
         <Start change={change} items={items} projects={projects} />
+        {isFinished(change) && (
+          <LinkButton variant="primary" className="ml-auto" to={{ search: "?step=review" }} replace>
+            {isReviewed(change) ? "Open the review" : "Finish and review"}
+          </LinkButton>
+        )}
       </div>
       {gone.length > 0 && (
         <p className="text-fg2">

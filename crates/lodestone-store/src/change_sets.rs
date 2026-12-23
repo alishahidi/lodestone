@@ -4,7 +4,9 @@ use std::collections::HashMap;
 
 use lodestone_domain::changes::check_request;
 use lodestone_domain::changes::order::{order, Place};
-use lodestone_domain::{ChangePart, ChangePlan, ChangeSet, ChangeSetState, LinkedTask, PartPlan};
+use lodestone_domain::{
+    ChangePart, ChangePlan, ChangeSet, ChangeSetState, LinkedTask, PartPlan, WorkVerdict,
+};
 use sqlx::SqliteConnection;
 
 use crate::rows::{from_json, parse, to_json};
@@ -212,7 +214,8 @@ async fn read_parts(tx: &mut SqliteConnection, id: &str) -> StoreResult<Vec<Chan
     }
     let rows = sqlx::query!(
         r#"SELECT c.project_id, c.why, c.plan, c.in_circle AS "in_circle: bool", t.id AS "task_id?: String",
-            k.task_key AS "key?: String", t.title AS "title?: String", t.status AS "status?: String"
+            k.task_key AS "key?: String", t.title AS "title?: String", t.status AS "status?: String",
+            t.commit_sha AS "commit_sha?: String", c.approved_commit, c.rolled_back_commit
          FROM change_set_parts c LEFT JOIN tasks t ON t.id = c.task_id LEFT JOIN task_keys k ON k.task_id = t.id
          WHERE c.change_set_id = ? ORDER BY c.position"#,
         id
@@ -233,7 +236,13 @@ async fn read_parts(tx: &mut SqliteConnection, id: &str) -> StoreResult<Vec<Chan
             }),
             _ => None,
         };
+        let verdict = task.as_ref().and_then(|t| {
+            let (approved, back) = (&r.approved_commit, &r.rolled_back_commit);
+            let commit = r.commit_sha.as_deref();
+            WorkVerdict::of(t.status, commit, approved.as_deref(), back.as_deref())
+        });
         Ok(ChangePart {
+            verdict,
             waits_for: waits.remove(&r.project_id).unwrap_or_default(),
             project_id: r.project_id,
             why: r.why,

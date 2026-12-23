@@ -15,8 +15,9 @@ import { listenForChanges, useChangeStore } from "@/stores/changes";
 import { Describe } from "./Describe";
 import { LiveView } from "./LiveView";
 import { PlanView } from "./PlanView";
+import { ReviewView } from "./ReviewView";
 import { Steps, type ShownStep } from "./Steps";
-import { isFinished } from "./words";
+import { isFinished, isReviewed } from "./words";
 
 /** While Claude Code plans. Mounted only then, so "Stopping" is forgotten after it. */
 function Planning({ entry: { change } }: { entry: ChangeEntry }) {
@@ -57,7 +58,10 @@ function Content({ entry, projects, links, home }: { entry: ChangeEntry; project
   const isPlanning = run?.status === "pending" || entry.planning;
   const isApproved = change.state === "approved";
   const [search] = useSearchParams();
-  const shown: ShownStep = search.get("step") === "plan" ? "plan" : "live";
+  const step = search.get("step");
+  // Who comes when all is over wants to decide. Who watches the last task end stays where they are.
+  const [first] = useState<ShownStep>(isFinished(change) ? "review" : "live");
+  const shown: ShownStep = step === "plan" || step === "live" || step === "review" ? step : first;
   const isPlan = change.state === "planned" && !isEditing;
   const view = isPlanning ? "planning" : isApproved ? shown : isPlan ? "planned" : "describe";
   useEffect(() => {
@@ -69,10 +73,12 @@ function Content({ entry, projects, links, home }: { entry: ChangeEntry; project
   if (isApproved) {
     return (
       <>
-        <Steps at={isFinished(change) ? 3 : 2} shown={shown}>
+        <Steps at={isReviewed(change) ? 4 : isFinished(change) ? 3 : 2} shown={shown}>
           <LinkButton to={home}>Back to Home</LinkButton>
         </Steps>
-        {shown === "live" ? <LiveView change={change} projects={projects} /> : <PlanView change={change} projects={projects} />}
+        {shown === "live" && <LiveView change={change} projects={projects} />}
+        {shown === "plan" && <PlanView change={change} projects={projects} />}
+        {shown === "review" && <ReviewView change={change} projects={projects} />}
       </>
     );
   }

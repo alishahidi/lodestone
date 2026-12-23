@@ -308,6 +308,12 @@ export const commands = {
 	changeWork: (changeId: string, options?: InvokeOptions) => __TAURI_INVOKE<ChangeWork>("change_work", { changeId }, options),
 	/** Checks the projects of a change set together, once more when that was done before. Its answer comes when it is done. */
 	changeCheckTogether: (changeId: string, options?: InvokeOptions) => __TAURI_INVOKE<Together>("change_check_together", { changeId }, options),
+	/** Notes that the user approves the work of these projects: the commits that they looked at. Nothing is merged. */
+	changeApproveWork: (changeId: string, works: ReviewedWork[], options?: InvokeOptions) => __TAURI_INVOKE<ChangeSet>("change_approve_work", { changeId, works }, options),
+	/** Takes the work of one project off its branch. The commit is kept. What is left is checked together again. */
+	changeRollBack: (changeId: string, work: ReviewedWork, options?: InvokeOptions) => __TAURI_INVOKE<ChangeSet>("change_roll_back", { changeId, work }, options),
+	/** Brings back the work of a project that was rolled back. All is checked together again. */
+	changeBringBack: (changeId: string, projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<ChangeSet>("change_bring_back", { changeId, projectId }, options),
 	/**
 	 * Compares what the parts of a change set are expected to use with the limits. Nothing when no project changes, or when
 	 * it is approved: its tasks are counted like all others then.
@@ -567,6 +573,8 @@ export type ChangePart = {
 	in_circle: boolean,
 	/**  Its task, once the change set is approved. `None` then when the task was deleted. */
 	task?: LinkedTask | null,
+	/**  What the user decided about its work. `None` while there is no work to decide about. */
+	verdict?: WorkVerdict | null,
 };
 
 /**  What Claude Code does while it plans a change in several projects. Sent when a run starts and when that changes. */
@@ -622,6 +630,8 @@ export type ChangeWork = {
 	items: WorkItem[],
 	/**  What their sessions want to do and wait to be allowed, the oldest first. */
 	asks: Permission[],
+	/**  The branch that has their commits, in every project. */
+	branch?: string | null,
 	/**  What came of checking the projects together, as they are now. `None` when that was not done yet. */
 	together?: Together | null,
 	/**  How that ended. */
@@ -2086,6 +2096,14 @@ export type ReviewNow = {
 	body: ItemBody,
 };
 
+/**  The work in one project that the user looked at. */
+export type ReviewedWork = {
+	/**  The project. */
+	project_id: string,
+	/**  The commit that was on the screen. */
+	commit: string,
+};
+
 /**  Milestones and tasks for a request. */
 export type Roadmap = {
 	/**  The sum of the milestones' estimates. */
@@ -2745,6 +2763,15 @@ export type WorkNow = {
 	/**  What sessions want to do and wait to be allowed, the oldest first. */
 	asks: Permission[],
 };
+
+/**  What the user decided about the work in one project. */
+export type WorkVerdict = 
+/**  Nothing yet. */
+"waiting" | 
+/**  It is good. */
+"approved" | 
+/**  It was taken off the branch. */
+"rolled_back";
 
 /**  A group of projects with shared defaults and budget. */
 export type Workspace = {

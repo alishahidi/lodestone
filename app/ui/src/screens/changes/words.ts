@@ -1,4 +1,4 @@
-import type { ChangeEntry, ChangePart, ChangeSet, Project, ProjectSummary } from "@/bindings";
+import type { ChangeEntry, ChangePart, ChangeSet, Project, ProjectSummary, WorkVerdict } from "@/bindings";
 import type { Status } from "@/components/Status";
 import { isOver } from "@/lib/tasks";
 
@@ -46,6 +46,18 @@ export const titleOf = ({ title, request }: ChangeSet): string => title || (requ
 export const isFinished = (change: ChangeSet): boolean =>
   change.state === "approved" && changing(change).every(({ task }) => !task || isOver(task));
 
+/** Whether the user has decided about all the work too. */
+export const isReviewed = (change: ChangeSet): boolean => isFinished(change) && !change.parts.some((p) => p.verdict === "waiting");
+
+/** How a finished change set ended for the user. Nothing when there was no work to decide about. */
+function decided({ parts }: ChangeSet): { status: Status; word: string } | null {
+  const having = (verdict: WorkVerdict) => parts.filter((p) => p.verdict === verdict).length;
+  if (having("waiting") > 0) return { status: "needs_human", word: "waiting for your review" };
+  const [approved, back] = [having("approved"), having("rolled_back")];
+  if (approved === 0) return back === 0 ? null : { status: "skipped", word: "rolled back" };
+  return { status: "done", word: back === 0 ? "approved" : `${approved} of ${approved + back} approved` };
+}
+
 /** How far a change set is, as a sign and in words. */
 export function stateOf({ change, planning }: ChangeEntry): { status: Status; word: string } {
   if (planning) return { status: "planning", word: "planning" };
@@ -56,6 +68,8 @@ export function stateOf({ change, planning }: ChangeEntry): { status: Status; wo
   if (change.state === "planned") {
     return parts.length === 0 ? { status: "completed", word: "nothing to change" } : { status: "awaiting_approval", word: "awaiting approval" };
   }
+  const ended = isFinished(change) ? decided(change) : null;
+  if (ended) return ended;
   const done = parts.filter(({ task }) => task?.status === "done").length;
   const works = parts.some(({ task }) => task?.status === "in_progress" || task?.status === "verifying");
   const stuck = parts.some(({ task }) => task && ["needs_human", "failed", "blocked"].includes(task.status));

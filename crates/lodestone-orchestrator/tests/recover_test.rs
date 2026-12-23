@@ -309,6 +309,23 @@ impl Vcs for NoMerge {
     ) -> Result<Vec<Option<String>>, GitError> {
         Git.texts(root, ids, most).await
     }
+    async fn take_back(
+        &self,
+        root: &Path,
+        branch: &PlanBranch,
+        commit: &str,
+        keep: &str,
+    ) -> Result<(), GitError> {
+        Git.take_back(root, branch, commit, keep).await
+    }
+    async fn bring_back(
+        &self,
+        root: &Path,
+        branch: &PlanBranch,
+        commit: &str,
+    ) -> Result<(), GitError> {
+        Git.bring_back(root, branch, commit).await
+    }
     async fn is_on_a_branch(&self, root: &Path, commit: &str) -> Result<bool, GitError> {
         Git.is_on_a_branch(root, commit).await
     }

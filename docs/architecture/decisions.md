@@ -1015,3 +1015,14 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **Without contract tests nothing is built and nothing is claimed.** The screen says "Not verified together". Claude Code is not asked instead: that costs tokens and proves nothing.
 - **A report belongs to the commits it was made for.** When one of them changes, it is not shown any more.
 - The question about trust names the contract tests too.
+
+## D85. The review of a change set (phase 14-6)
+- **Approving is a decision and no merge.** Lodestone never writes to the user's own branches (D30). When everything is decided, the screen gives the command `git merge <branch>` to copy.
+- **A decision belongs to the commit that was on the screen.** Another commit is refused, and "Approve all" approves everything or nothing. Nobody can decide before all tasks are over, or roll
+  back while the projects are checked together.
+- **Rolling back takes one commit off Lodestone's branch in one project.** The branch ends with the commit before, and the commit is kept under `refs/lodestone/left/`. "Undo rollback" puts it back.
+  The user's folder does not change. A revert commit would leave two commits that nobody needs, because nothing is merged yet.
+- **It is refused when it would lose something or would not help:** the branch is open in a folder, ends with something else or is deleted, or the commit is on another branch too, also on a remote.
+- The task counts as skipped then. So its messages are taken back, and those that it had read wait for the next task of that project (D76). The usual rules still forbid to skip a finished task:
+  only the review can do this.
+- What is left is checked together again. While some projects have the change and others do not, the screen says so, and calls it a "Contract mismatch" only when a test failed.

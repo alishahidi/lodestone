@@ -218,6 +218,16 @@ for (const { suffix, theme, width, height } of looks) {
     await shot(page, "ChangeSetLive");
     await expect(page.getByText("Verified together: the contract tests passed")).toBeVisible({ timeout: 20_000 });
     await shot(page, "ChangeSetLive-together");
+    await page.getByRole("link", { name: "Finish and review" }).click();
+    await expect(page.getByRole("region", { name: /^Diff of / }).first()).toBeVisible();
+    await shot(page, "ChangeSetReview");
+    await page.getByRole("button", { name: "Roll back web-app" }).click();
+    await expect(page.getByText("May not fit together")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Undo rollback of web-app" })).toHaveAttribute("aria-disabled", "false", { timeout: 10_000 });
+    await shot(page, "ChangeSetReview-rolled-back");
+    await page.getByRole("button", { name: "Approve the remaining 2" }).click();
+    await expect(page.getByText("What comes next")).toBeVisible();
+    await shot(page, "ChangeSetReview-decided");
     await page.getByRole("link", { name: "Back to Home" }).click();
     await page.getByRole("heading", { name: "Workspace tasks" }).scrollIntoViewIfNeeded();
     await shot(page, "Main-workspace-tasks");

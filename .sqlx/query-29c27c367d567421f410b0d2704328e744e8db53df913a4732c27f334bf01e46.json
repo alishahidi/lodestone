@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT rolled_back_reason FROM change_set_parts WHERE change_set_id = ? AND task_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "rolled_back_reason",
+        "ordinal": 0,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "29c27c367d567421f410b0d2704328e744e8db53df913a4732c27f334bf01e46"
+}

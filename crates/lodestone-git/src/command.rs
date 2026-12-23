@@ -55,6 +55,15 @@ pub enum GitError {
         /// Where it is checked out.
         path: PathBuf,
     },
+    /// The branch does not end where it should, so moving it would lose something.
+    #[error("The branch {branch} was changed by somebody else, or deleted. Nothing was moved.")]
+    MovedOn {
+        /// The branch.
+        branch: String,
+    },
+    /// The commit is on other branches too, so taking it off one branch does not undo it.
+    #[error("The change is on {} already. Undo it there yourself, for example with \"git revert\".", .0.join(", "))]
+    Elsewhere(Vec<String>),
     /// Git does not know whose commits these are.
     #[error("Git does not know your name yet. Set it with \"git config --global user.name\" and \"git config --global user.email\".")]
     NoIdentity,

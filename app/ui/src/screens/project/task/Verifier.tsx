@@ -2,7 +2,8 @@ import type { Check, CheckKind, CheckStatus, CriterionReview, Run, Task } from "
 import { StatusLabel, type Status } from "@/components/Status";
 import { isActive } from "@/lib/tasks";
 
-const names: Record<CheckKind, string> = {
+/** What each check is called. */
+export const checkNames: Record<CheckKind, string> = {
   scope: "Scope check",
   install: "Install",
   build: "Build",
@@ -29,7 +30,7 @@ export function CheckRow({ check, criteria }: { check: Check; criteria: Criterio
     <li className="li flex-col items-stretch!">
       <div className="flex min-w-0 flex-wrap items-baseline gap-x-4">
         <StatusLabel status={glyphs[status]}>
-          {names[kind]}
+          {checkNames[kind]}
           {words[status]}
         </StatusLabel>
         <span className="ml-auto min-w-0 text-fg2 [overflow-wrap:anywhere]">{detail}</span>
@@ -44,7 +45,7 @@ export function CheckRow({ check, criteria }: { check: Check; criteria: Criterio
         </ol>
       ) : (
         output && (
-          <pre className="code" tabIndex={0} role="region" aria-label={`Output of ${names[kind]}`}>
+          <pre className="code" tabIndex={0} role="region" aria-label={`Output of ${checkNames[kind]}`}>
             {output}
           </pre>
         )

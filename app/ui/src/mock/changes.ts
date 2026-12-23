@@ -1,5 +1,5 @@
 /** Requests for several projects in the browser's stand-in. */
-import { events, type Activity, type ChangeCheck, type ChangeEntry, type ChangePart, type ChangeSet, type ChangeWork, type Check, type LinkedTask, type PartPlan, type PlanCheck, type Project, type ProjectLink, type Task, type Together } from "@/bindings";
+import { events, type Activity, type ChangeCheck, type ChangeEntry, type ChangePart, type ChangeSet, type ChangeWork, type Check, type LinkedTask, type PartPlan, type PlanCheck, type Project, type ProjectLink, type ReviewedWork, type Task, type Together, type WorkVerdict } from "@/bindings";
 import { err } from "./library";
 
 type Args = Record<string, unknown>;
@@ -16,6 +16,8 @@ export interface MockChanges {
   seq: number;
   /** The checks of all projects together, by change set. Without a report it is made now. */
   together: Map<string, { commits: string; report?: Together }>;
+  /** What was decided, by change set and project: the commit that was approved or rolled back. */
+  reviews: Map<string, { verdict: "approved" | "rolled_back"; commit: string; reason?: string | null }>;
 }
 
 /** What change sets need to know of the rest. */
@@ -32,7 +34,7 @@ export interface AroundChanges {
   work: (tasks: Task[]) => Pick<ChangeWork, "items" | "asks">;
 }
 
-export const seedChanges = (tries: number, stuck: Activity | null): MockChanges => ({ sets: [], planning: new Map(), tries, stuck, seq: 0, together: new Map() });
+export const seedChanges = (tries: number, stuck: Activity | null): MockChanges => ({ sets: [], planning: new Map(), tries, stuck, seq: 0, together: new Map(), reviews: new Map() });
 
 const plan = (title: string, scope: string, criteria: string[], token_estimate: number, description: string): PartPlan => ({
   title, description, tags: [], size: "s", scope_paths: [scope], context_files: [], acceptance_criteria: criteria, token_estimate,
@@ -147,9 +149,46 @@ function start({ projects, start: begin }: AroundChanges, set: ChangeSet): null 
 
 const isOver = ({ status }: Task) => status === "done" || status === "skipped";
 
+/** The commit that counts. What was rolled back has none any more. */
+const commitOf = (t: Task): string | null => (t.status === "done" ? (t.commit_sha ?? null) : null);
+
+/** What was decided about the work of a task, when it still has the same commit. */
+function verdictOf({ changes }: AroundChanges, set: ChangeSet, task: Task): WorkVerdict | null {
+  const review = changes.reviews.get(`${set.id}/${task.project_id}`);
+  const last = review && review.commit === task.commit_sha ? review.verdict : null;
+  if (task.status === "skipped") return last === "rolled_back" ? last : null;
+  if (!commitOf(task)) return null;
+  return last === "approved" ? last : "waiting";
+}
+
+/** The task whose commit the user looked at. */
+function reviewed(around: AroundChanges, set: ChangeSet, { project_id, commit }: ReviewedWork): Task {
+  const tasks = set.parts.flatMap(({ task }) => around.findTask(task?.id ?? "") ?? []);
+  if (!tasks.every(isOver)) throw err("invalid", "You can decide about the work when all of its tasks are over.");
+  const task = tasks.find((t) => t.project_id === project_id);
+  if (!task || commitOf(task) !== commit) throw err("invalid", "This work has changed since you looked at it. Look at it again, then decide.");
+  return task;
+}
+
+function rollBack(around: AroundChanges, set: ChangeSet, work: ReviewedWork) {
+  const task = reviewed(around, set, work);
+  if (set.request.includes("merged")) throw err("git", "The change is on main already. Undo it there yourself, for example with \"git revert\".");
+  around.changes.reviews.set(`${set.id}/${task.project_id}`, { verdict: "rolled_back", commit: work.commit, reason: task.status_reason });
+  Object.assign(task, { status: "skipped", status_reason: `You rolled it back. Its commit ${work.commit.slice(0, 7)} is kept, but it is on no branch.`, updated_at: Date.now() });
+}
+
+function bringBack({ changes, findTask }: AroundChanges, set: ChangeSet, projectId: string) {
+  const key = `${set.id}/${projectId}`;
+  const task = findTask(set.parts.find((p) => p.project_id === projectId)?.task?.id ?? "");
+  const review = changes.reviews.get(key);
+  if (!task || review?.verdict !== "rolled_back") throw err("invalid", "That task is not rolled back.");
+  changes.reviews.delete(key);
+  Object.assign(task, { status: "done", status_reason: review.reason ?? null, updated_at: Date.now() });
+}
+
 /** Checks the projects together, as the backend does. In a request with "mismatch" they do not fit. */
 async function checkTogether({ changes, projects }: AroundChanges, set: ChangeSet, tasks: Task[]): Promise<Together> {
-  const commits = tasks.map((t) => t.commit_sha).join();
+  const commits = tasks.map(commitOf).join();
   changes.together.set(set.id, { commits });
   const [first] = tasks;
   if (first) await events.workChanged.emit({ project_id: first.project_id });
@@ -162,7 +201,7 @@ async function checkTogether({ changes, projects }: AroundChanges, set: ChangeSe
       ? [{ kind: "contract", status: "failed", detail: `${line} ended with code 1 after 4.2 s.`, output: "GET /invoices > lines have amountMinor FAILED" }]
       : [{ kind: "contract", status: "passed", detail: `${line}, 4.2 s`, output: null }];
   };
-  const parts = tasks.map((t) => ({ project_id: t.project_id, commit: t.commit_sha ?? null, checks: own(t) }));
+  const parts = tasks.map((t) => ({ project_id: t.project_id, commit: commitOf(t), checks: own(t) }));
   const report: Together = { parts, problem: null, checked_at: Date.now() };
   changes.together.set(set.id, { commits, report });
   if (first) await events.workChanged.emit({ project_id: first.project_id });
@@ -172,14 +211,14 @@ async function checkTogether({ changes, projects }: AroundChanges, set: ChangeSe
 /** How the tasks go. When the last one is over, the projects are checked together. */
 function workOf(around: AroundChanges, set: ChangeSet): ChangeWork {
   const tasks = set.parts.flatMap(({ task }) => around.findTask(task?.id ?? "") ?? []);
-  const commits = tasks.map((t) => t.commit_sha).join();
+  const commits = tasks.map(commitOf).join();
   const last = around.changes.together.get(set.id);
-  if (set.started_at && tasks.length > 1 && tasks.every(isOver) && tasks.some((t) => t.commit_sha) && last?.commits !== commits) void checkTogether(around, set, tasks);
+  if (set.started_at && tasks.length > 1 && tasks.every(isOver) && tasks.some(commitOf) && last?.commits !== commits) void checkTogether(around, set, tasks);
   const now = around.changes.together.get(set.id);
   const report = now?.commits === commits ? now.report : undefined;
   const checks = report?.parts.flatMap((p) => p.checks);
   const outcome = checks && (checks.some((c) => c.status === "failed") ? "failed" : checks.length > 0 ? "passed" : "no_tests");
-  return { ...around.work(tasks), together: report ?? null, outcome: outcome ?? null, checking: now !== undefined && !now.report };
+  return { ...around.work(tasks), branch: "lodestone/rename-amount-to-amountminor-4f1c2a", together: report ?? null, outcome: outcome ?? null, checking: now !== undefined && !now.report };
 }
 
 /** Answers the `change_*` commands. */
@@ -200,7 +239,9 @@ export function handleChanges(around: AroundChanges, cmd: string, a: Args): unkn
   const entry = (set: ChangeSet): ChangeEntry => {
     for (const part of set.parts) {
       const task = part.task && around.findTask(part.task.id);
-      if (task) part.task = linked(task);
+      if (!task) continue;
+      part.task = linked(task);
+      part.verdict = verdictOf(around, set, task);
     }
     return { change: set, planning: changes.planning.has(set.id) };
   };
@@ -243,6 +284,19 @@ export function handleChanges(around: AroundChanges, cmd: string, a: Args): unkn
       const set = find();
       return checkTogether(around, set, set.parts.flatMap(({ task }) => around.findTask(task?.id ?? "") ?? []));
     }
+    case "change_approve_work": {
+      const set = find();
+      const works = a.works as ReviewedWork[];
+      works.forEach((work) => reviewed(around, set, work));
+      works.forEach(({ project_id, commit }) => changes.reviews.set(`${set.id}/${project_id}`, { verdict: "approved", commit }));
+      return structuredClone(entry(set).change);
+    }
+    case "change_roll_back":
+      rollBack(around, find(), a.work as ReviewedWork);
+      return structuredClone(entry(find()).change);
+    case "change_bring_back":
+      bringBack(around, find(), String(a.projectId));
+      return structuredClone(entry(find()).change);
     case "change_check":
       return check(around, find());
     default:

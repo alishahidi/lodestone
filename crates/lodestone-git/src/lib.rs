@@ -243,6 +243,25 @@ pub trait Vcs: Send + Sync {
         most: u64,
     ) -> impl Future<Output = Result<Vec<Option<String>>, GitError>> + Send;
 
+    /// Takes the last commit off the plan's branch, so that it ends with the one before. The commit is kept below `keep`.
+    /// Refuses when the branch ends with something else, or when the commit is on another branch too. It is no error when
+    /// that was done before.
+    fn take_back(
+        &self,
+        root: &Path,
+        branch: &PlanBranch,
+        commit: &str,
+        keep: &str,
+    ) -> impl Future<Output = Result<(), GitError>> + Send;
+
+    /// Puts a commit that was taken back on the plan's branch again.
+    fn bring_back(
+        &self,
+        root: &Path,
+        branch: &PlanBranch,
+        commit: &str,
+    ) -> impl Future<Output = Result<(), GitError>> + Send;
+
     /// Whether a commit is on one of the repository's branches. A commit nobody knows is on none.
     fn is_on_a_branch(
         &self,

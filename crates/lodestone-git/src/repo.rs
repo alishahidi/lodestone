@@ -284,6 +284,46 @@ impl Vcs for Git {
         Ok((0..ids.len()).map(text).collect())
     }
 
+    async fn take_back(
+        &self,
+        root: &Path,
+        branch: &PlanBranch,
+        commit: &str,
+        keep: &str,
+    ) -> Result<(), GitError> {
+        let name = branch.full_name();
+        let others = [
+            "for-each-ref",
+            "--format=%(refname)",
+            "--contains",
+            commit,
+            "refs/heads",
+            "refs/remotes",
+        ];
+        let others = git(root, &others).await?;
+        let others = String::from_utf8_lossy(&others.stdout).into_owned();
+        let others = others.lines().filter(|other| *other != name);
+        let others: Vec<_> = others
+            .map(|o| o.trim_start_matches("refs/heads/"))
+            .map(|o| o.trim_start_matches("refs/remotes/").to_owned())
+            .collect();
+        if !others.is_empty() {
+            return Err(GitError::Elsewhere(others));
+        }
+        let kept = format!("refs/lodestone/left/{keep}/{commit}");
+        git(root, &["update-ref", &kept, commit]).await?;
+        move_by_one(root, branch, commit, false).await
+    }
+
+    async fn bring_back(
+        &self,
+        root: &Path,
+        branch: &PlanBranch,
+        commit: &str,
+    ) -> Result<(), GitError> {
+        move_by_one(root, branch, commit, true).await
+    }
+
     async fn is_on_a_branch(&self, root: &Path, commit: &str) -> Result<bool, GitError> {
         if commit_at(root, commit).await?.is_none() {
             // Also when there is no repository any more, and then nobody can tell.
@@ -570,6 +610,38 @@ async fn worktrees(root: &Path) -> Result<Vec<Listed>, GitError> {
         }
     }
     Ok(listed)
+}
+
+/// Moves the branch from the commit before this one to it, or back. Nothing happens when it is there already.
+async fn move_by_one(
+    root: &Path,
+    branch: &PlanBranch,
+    commit: &str,
+    forward: bool,
+) -> Result<(), GitError> {
+    require_not_checked_out(root, branch).await?;
+    let moved_on = || GitError::MovedOn {
+        branch: branch.name().to_owned(),
+    };
+    let name = branch.full_name();
+    let before = commit_at(root, &format!("{commit}^")).await?;
+    let before = before.ok_or_else(moved_on)?;
+    let (from, to) = match forward {
+        true => (before.as_str(), commit),
+        false => (commit, before.as_str()),
+    };
+    let tip = commit_at(root, &name).await?;
+    if tip.as_deref() == Some(to) {
+        return Ok(());
+    }
+    // Git moves the branch only when it still ends there.
+    match try_git(root, &["update-ref", &name, to, from], "")
+        .await?
+        .ok
+    {
+        true => Ok(()),
+        false => Err(moved_on()),
+    }
 }
 
 async fn require_not_checked_out(root: &Path, branch: &PlanBranch) -> Result<(), GitError> {

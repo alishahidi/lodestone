@@ -1,0 +1,219 @@
+import { useEffect, useRef } from "react";
+import { Link } from "react-router";
+import type { ChangePart, ChangeSet, ChangeWork, ProjectSummary, ReviewedWork, Task, WorkItem, WorkVerdict } from "@/bindings";
+import { DecideButton } from "@/components/Button";
+import { CopyButton } from "@/components/CopyButton";
+import { ErrorState, LoadingState, OldData } from "@/components/Feedback";
+import { Icon } from "@/components/Icon";
+import { Markdown } from "@/components/Markdown";
+import { Section } from "@/components/Section";
+import { StatusLabel, type Status } from "@/components/Status";
+import { errorMessage } from "@/lib/errors";
+import { plural } from "@/lib/format";
+import { taskPath } from "@/lib/tasks";
+import { useApproveWork, useBringBack, useChangeWork, useRollBack } from "@/queries/changes";
+import { useTask } from "@/queries/hooks";
+import { useMessages } from "@/queries/messages";
+import { Changes } from "@/screens/project/task/Changes";
+import { checkNames } from "@/screens/project/task/Verifier";
+import { Together } from "./Together";
+import { changing, isFinished, nameIn } from "./words";
+
+interface Around {
+  change: ChangeSet;
+  projects: ProjectSummary[];
+}
+
+const verdicts: Record<WorkVerdict, { status: Status; word: string }> = {
+  waiting: { status: "needs_human", word: "waiting for you" },
+  approved: { status: "done", word: "approved" },
+  rolled_back: { status: "skipped", word: "rolled back" },
+};
+
+/** What Lodestone checked before it took the work, in one line. */
+function Checked({ task }: { task: Task }) {
+  const detail = useTask(task.id);
+  if (task.status_reason) return <p className="text-xs text-fg2">{task.status_reason} It was not verified.</p>;
+  const report = detail.data?.runs.findLast((r) => r.report)?.report;
+  const passed = report?.checks.filter((c) => c.status === "passed").map((c) => checkNames[c.kind]);
+  if (!passed?.length) return null;
+  return <p className="text-xs text-fg2">Passed: {passed.join(", ")}</p>;
+}
+
+function Failure({ error }: { error: unknown }) {
+  if (error == null) return null;
+  return (
+    <p role="alert" className="pt-2 text-failed [overflow-wrap:anywhere]">
+      {errorMessage(error)}
+    </p>
+  );
+}
+
+/** The work in one project, with what can be decided about it. */
+function Part({ change, part, item, name, checking }: { change: ChangeSet; part: ChangePart; item: WorkItem | undefined; name: string; checking: boolean }) {
+  const approve = useApproveWork(change.id);
+  const rollBack = useRollBack(change.id);
+  const bringBack = useBringBack(change.id);
+  const actions = useRef<HTMLDivElement>(null);
+  const { verdict, project_id } = part;
+  useEffect(() => {
+    // The button that was pressed is gone, and another one is there now.
+    if (document.activeElement === document.body) actions.current?.focus();
+  }, [verdict]);
+  const task = item?.task;
+  const commit = task?.commit_sha;
+  const isBusy = approve.isPending || rollBack.isPending || bringBack.isPending;
+  const shown = verdict && verdicts[verdict];
+  const work: ReviewedWork = { project_id, commit: commit ?? "" };
+  const forget = () => [approve, rollBack, bringBack].forEach((m) => m.reset());
+  return (
+    <Section
+      className="[&>header]:flex-wrap [&>header]:py-1"
+      title={name}
+      note={
+        <span className="flex flex-wrap items-center gap-x-4">
+          {task && (
+            <Link className="lk" to={taskPath(task)}>
+              {task.key}
+            </Link>
+          )}
+          {shown && <StatusLabel status={shown.status}>{shown.word}</StatusLabel>}
+        </span>
+      }
+      action={
+        shown && (
+          <div ref={actions} tabIndex={-1} role="group" aria-label={`Decide about ${name}`} className="flex items-center gap-2">
+            {verdict === "rolled_back" ? (
+              <DecideButton variant="quiet" busy={isBusy || checking} aria-label={`Undo rollback of ${name}`} onDecide={() => (forget(), bringBack.mutate(project_id))}>
+                Undo rollback
+              </DecideButton>
+            ) : (
+              <DecideButton variant="quietDanger" busy={isBusy || checking} aria-label={`Roll back ${name}`} onDecide={() => (forget(), rollBack.mutate(work))}>
+                <Icon name="undo" />
+                Roll back
+              </DecideButton>
+            )}
+            {verdict === "waiting" && (
+              <DecideButton busy={isBusy} aria-label={`Approve ${name}`} onDecide={() => (forget(), approve.mutate([work]))}>
+                <Icon name="check" />
+                Approve
+              </DecideButton>
+            )}
+          </div>
+        )
+      }
+    >
+      <Failure error={approve.error ?? rollBack.error ?? bringBack.error} />
+      {!task || !item ? (
+        <p className="py-3 text-fg2">Its task was deleted.</p>
+      ) : task.status === "skipped" ? (
+        <p className="py-3 text-fg2">{task.status_reason || "You skipped it, so nothing changed here."}</p>
+      ) : (
+        <div className="flex min-w-0 flex-col gap-2 pt-2">
+          <Checked task={task} />
+          {commit ? <Changes task={task} /> : <p className="text-fg2">Nothing was committed, so there is nothing to decide.</p>}
+        </div>
+      )}
+    </Section>
+  );
+}
+
+/** Some projects have the change and others not any more, so they may not fit together. */
+function Mismatch({ change, projects, outcome }: Around & Pick<ChangeWork, "outcome">) {
+  const messages = useMessages(change.workspace_id);
+  const parts = changing(change);
+  const names = (all: ChangePart[]) => all.map((p) => nameIn(projects, p.project_id)).join(", ");
+  const back = parts.filter((p) => p.verdict === "rolled_back");
+  const kept = parts.filter((p) => p.verdict && p.verdict !== "rolled_back");
+  if (back.length === 0 || kept.length === 0) return null;
+  const told = back.filter((p) =>
+    messages.data?.some((m) => m.state === "waiting" && m.to_id === p.project_id && kept.some(({ task }) => task?.id === m.from.id)),
+  );
+  return (
+    <div className="band" role="alert">
+      <StatusLabel status="blocked">{outcome === "failed" ? "Contract mismatch" : "May not fit together"}</StatusLabel>
+      <div className="min-w-0 flex-1 basis-80 [overflow-wrap:anywhere]">
+        <p>
+          <b>{names(back)}</b> {back.length === 1 ? "does" : "do"} not have the change any more, but <b>{names(kept)}</b> {kept.length === 1 ? "does" : "do"}.
+          {told.length > 0 && ` The next task in ${names(told)} is told what changed.`}
+        </p>
+        {change.contract && (
+          <details>
+            <summary className="lk">What the projects agreed on</summary>
+            <Markdown text={change.contract} />
+          </details>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** What is left for the user when everything is decided. Lodestone never merges into the user's own branch. */
+function Next({ change, projects, branch }: Around & { branch: string }) {
+  const approved = changing(change).filter((p) => p.verdict === "approved");
+  if (approved.length === 0) return <p className="text-fg2">You rolled everything back. No project has the change.</p>;
+  const command = `git merge ${branch}`;
+  return (
+    <Section title="What comes next">
+      <div className="flex min-w-0 flex-col items-start gap-2 pt-3">
+        <p>
+          Nothing is merged yet: that is up to you. Run this in {approved.map((p) => nameIn(projects, p.project_id)).join(", ")}, or open a pull request with the branch.
+        </p>
+        <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">
+          <code className="min-w-0 [overflow-wrap:anywhere]">{command}</code>
+          <CopyButton text={command} what="the command" />
+        </div>
+      </div>
+    </Section>
+  );
+}
+
+/** The work of all projects under each other, to approve or to roll back. */
+export function ReviewView({ change, projects }: Around) {
+  const work = useChangeWork(change.id);
+  const approve = useApproveWork(change.id);
+  if (!work.data) {
+    if (work.isError) return <ErrorState title="Could not load the work" error={work.error} onRetry={() => void work.refetch()} />;
+    return <LoadingState label="Loading the work" rows={8} />;
+  }
+  const { items, outcome, checking, branch } = work.data;
+  if (!isFinished(change)) {
+    return (
+      <p className="text-fg2">
+        You can decide when all tasks are over.{" "}
+        <Link className="lk" to={{ search: "?step=live" }} replace>
+          See how they go
+        </Link>
+      </p>
+    );
+  }
+  const parts = changing(change);
+  const itemOf = (part: ChangePart) => items.find(({ task }) => task.id === part.task?.id);
+  const decidable = parts.filter((p) => p.verdict);
+  const waiting = parts.filter((p) => p.verdict === "waiting");
+  // Only what is on the screen: the backend refuses another commit.
+  const seen = waiting.map((p): ReviewedWork => ({ project_id: p.project_id, commit: itemOf(p)?.task.commit_sha ?? "" }));
+  return (
+    <div className="flex min-w-0 flex-col gap-6">
+      <OldData title="Could not load the work again" query={work} />
+      <div className="flex min-w-0 flex-wrap items-start gap-x-4 gap-y-2">
+        <div className="min-w-0 flex-1 basis-80">
+          <Together changeId={change.id} work={work.data} projects={projects} />
+        </div>
+        {waiting.length > 0 && (
+          <DecideButton variant="primary" className="ml-auto" busy={approve.isPending} onDecide={() => approve.mutate(seen)}>
+            {waiting.length === decidable.length ? "Approve all" : `Approve the remaining ${waiting.length}`}
+          </DecideButton>
+        )}
+      </div>
+      <Failure error={approve.error} />
+      <Mismatch change={change} projects={projects} outcome={outcome} />
+      {decidable.length === 0 && <p className="text-fg2">No project has a commit, so there is nothing to approve.</p>}
+      {decidable.length > 0 && waiting.length === 0 && branch && <Next change={change} projects={projects} branch={branch} />}
+      {waiting.length > 0 && <p className="text-fg2">{plural(waiting.length, "project")} to look at. Approving merges nothing: each change stays on its branch.</p>}
+      {parts.map((part) => (
+        <Part key={part.project_id} change={change} part={part} item={itemOf(part)} name={nameIn(projects, part.project_id)} checking={checking} />
+      ))}
+    </div>
+  );
+}

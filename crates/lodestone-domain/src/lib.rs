@@ -26,7 +26,10 @@ pub mod tokens;
 pub mod verify;
 pub mod watch;
 
-pub use changes::{ChangePart, ChangePlan, ChangeSet, ChangeSetState, PartPlan, PlannedChange};
+pub use changes::{
+    ChangePart, ChangePlan, ChangeSet, ChangeSetState, PartPlan, PlannedChange, ReviewedWork,
+    WorkVerdict,
+};
 pub use entities::*;
 pub use enums::*;
 pub use inbox::{

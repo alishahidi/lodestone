@@ -5,7 +5,7 @@ import { MarkdownLine } from "@/components/Markdown";
 import { Section } from "@/components/Section";
 import { StatusLabel } from "@/components/Status";
 import { useChanges } from "@/queries/changes";
-import { isFinished, nameIn, stateOf, titleOf } from "./words";
+import { isReviewed, nameIn, stateOf, titleOf } from "./words";
 
 function Row({ entry, projects }: { entry: ChangeEntry; projects: ProjectSummary[] }) {
   const { change } = entry;
@@ -42,8 +42,8 @@ export function ChangeList({ workspaceId, projects }: { workspaceId: string; pro
     );
   }
   if (!changes.data?.length) return null;
-  const open = changes.data.filter((e) => !isFinished(e.change));
-  const finished = changes.data.filter((e) => isFinished(e.change));
+  const open = changes.data.filter((e) => !isReviewed(e.change));
+  const finished = changes.data.filter((e) => isReviewed(e.change));
   const rows = (entries: ChangeEntry[]) => entries.map((entry) => <Row key={entry.change.id} entry={entry} projects={projects} />);
   return (
     <Section title="Workspace tasks" note={open.length || undefined}>

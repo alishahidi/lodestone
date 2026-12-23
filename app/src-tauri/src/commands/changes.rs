@@ -3,7 +3,9 @@
 use chrono::Local;
 use lodestone_budget::check_plan;
 use lodestone_domain::changes::together::{Together, TogetherOutcome};
-use lodestone_domain::{BudgetScope, ChangeSet, ChangeSetState, Id, Permission, RunKind};
+use lodestone_domain::{
+    BudgetScope, ChangeSet, ChangeSetState, Id, Permission, ReviewedWork, RunKind,
+};
 use lodestone_git::Git;
 use lodestone_orchestrator::commands::COMMAND_LIMIT;
 use lodestone_orchestrator::schedule::WorkEvent;
@@ -15,7 +17,7 @@ use tauri_specta::Event;
 
 use super::budget::PlanCheck;
 use super::plan::{follow, Progress};
-use super::task::{announce, task_loop, with_runs, WorkItem, STOP_LIMIT};
+use super::task::{announce, check_together_after, task_loop, with_runs, WorkItem, STOP_LIMIT};
 use crate::active_runs::RunTicket;
 use crate::error::{AppError, AppResult};
 use crate::events::ChangeProgressEvent;
@@ -214,6 +216,8 @@ pub struct ChangeWork {
     pub items: Vec<WorkItem>,
     /// What their sessions want to do and wait to be allowed, the oldest first.
     pub asks: Vec<Permission>,
+    /// The branch that has their commits, in every project.
+    pub branch: Option<String>,
     /// What came of checking the projects together, as they are now. `None` when that was not done yet.
     pub together: Option<Together>,
     /// How that ended.
@@ -234,12 +238,17 @@ pub async fn change_work(state: State<'_, AppState>, change_id: String) -> AppRe
     }
     let mut asks = store.open_permissions().await?;
     asks.retain(|a| tasks.iter().any(|(_, t)| t.id == a.task_id));
+    let branch = match tasks.first() {
+        Some((_, task)) => Some(store.branch_for_task(task).await?),
+        None => None,
+    };
     let commits = store.change_commits(&change_id).await?;
     let together = store.get_together(&change_id).await?;
     let together = together.filter(|t| t.is_for(&commits));
     Ok(ChangeWork {
         items: with_runs(&state, tasks).await?,
         asks,
+        branch,
         outcome: together.as_ref().map(Together::outcome),
         together,
         checking: state.work.checks_together(&change_id).await,
@@ -255,6 +264,42 @@ pub async fn change_check_together(
     let (work, data_dir) = (&state.work, state.data_dir());
     let made = work.check_together(&Git, data_dir, &change_id, COMMAND_LIMIT, || {});
     Ok(made.await?)
+}
+
+/// Notes that the user approves the work of these projects: the commits that they looked at. Nothing is merged.
+#[tauri::command]
+pub async fn change_approve_work(
+    state: State<'_, AppState>,
+    change_id: String,
+    works: Vec<ReviewedWork>,
+) -> AppResult<ChangeSet> {
+    Ok(state.store.approve_work(&change_id, &works).await?)
+}
+
+/// Takes the work of one project off its branch. The commit is kept. What is left is checked together again.
+#[tauri::command]
+pub async fn change_roll_back(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    change_id: String,
+    work: ReviewedWork,
+) -> AppResult<ChangeSet> {
+    let task = state.work.roll_back(&Git, &change_id, &work).await?;
+    check_together_after(app, &state, &task);
+    Ok(state.store.get_change_set(&change_id).await?)
+}
+
+/// Brings back the work of a project that was rolled back. All is checked together again.
+#[tauri::command]
+pub async fn change_bring_back(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    change_id: String,
+    project_id: String,
+) -> AppResult<ChangeSet> {
+    let task = state.work.bring_back(&Git, &change_id, &project_id).await?;
+    check_together_after(app, &state, &task);
+    Ok(state.store.get_change_set(&change_id).await?)
 }
 
 /// How the part of one project fits in the limits of that project.

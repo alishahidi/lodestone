@@ -7,7 +7,7 @@ pub mod together;
 use serde::{Deserialize, Serialize};
 
 use crate::entities::{Id, LinkedTask, Timestamp};
-use crate::enums::{ParseEnumError, TaskSize};
+use crate::enums::{ParseEnumError, TaskSize, TaskStatus};
 use crate::plan::PlannedTask;
 
 /// Longest request, in characters.
@@ -71,6 +71,49 @@ pub struct ChangePart {
     pub in_circle: bool,
     /// Its task, once the change set is approved. `None` then when the task was deleted.
     pub task: Option<LinkedTask>,
+    /// What the user decided about its work. `None` while there is no work to decide about.
+    pub verdict: Option<WorkVerdict>,
+}
+
+/// What the user decided about the work in one project.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "snake_case")]
+pub enum WorkVerdict {
+    /// Nothing yet.
+    Waiting,
+    /// It is good.
+    Approved,
+    /// It was taken off the branch.
+    RolledBack,
+}
+
+impl WorkVerdict {
+    /// What counts for a task as it is now. A decision about another commit than the task has is none.
+    pub fn of(
+        status: TaskStatus,
+        commit: Option<&str>,
+        approved: Option<&str>,
+        rolled_back: Option<&str>,
+    ) -> Option<Self> {
+        let commit = Some(commit?);
+        match status {
+            TaskStatus::Done if approved == commit => Some(Self::Approved),
+            TaskStatus::Done => Some(Self::Waiting),
+            TaskStatus::Skipped if rolled_back == commit => Some(Self::RolledBack),
+            _ => None,
+        }
+    }
+}
+
+/// The work in one project that the user looked at.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct ReviewedWork {
+    /// The project.
+    pub project_id: Id,
+    /// The commit that was on the screen.
+    pub commit: String,
 }
 
 /// The one task of a part, for one fresh Claude Code session in that project.
@@ -201,5 +244,18 @@ mod tests {
         assert!(check_request(&"é".repeat(MAX_REQUEST + 1))
             .unwrap_err()
             .contains("20000"));
+    }
+
+    #[test]
+    fn a_verdict_counts_only_for_its_own_commit() {
+        use WorkVerdict::*;
+        let of = |status, approved, back| WorkVerdict::of(status, Some("a1"), approved, back);
+        assert_eq!(of(TaskStatus::Done, None, None), Some(Waiting));
+        assert_eq!(of(TaskStatus::Done, Some("a1"), None), Some(Approved));
+        assert_eq!(of(TaskStatus::Done, Some("b2"), None), Some(Waiting));
+        assert_eq!(of(TaskStatus::Skipped, None, Some("a1")), Some(RolledBack));
+        assert_eq!(of(TaskStatus::Skipped, None, None), None);
+        assert_eq!(of(TaskStatus::InProgress, Some("a1"), None), None);
+        assert_eq!(WorkVerdict::of(TaskStatus::Done, None, None, None), None);
     }
 }

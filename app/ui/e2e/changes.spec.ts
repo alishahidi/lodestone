@@ -74,6 +74,35 @@ test("the keyboard alone describes, plans and approves, and the focus is never l
   await expect(page.getByRole("dialog", { name: "Return amountMinor from the invoice endpoints" })).toContainText(/NeedsSHA-\d+/);
 });
 
+test("the keyboard alone reviews the work, and every state of it can be read and fits", async ({ page }) => {
+  test.setTimeout(60_000);
+  await describeIt(page);
+  await plan(page);
+  await approveAndStart(page);
+  await expect(page.getByText("Verified together: the contract tests passed")).toBeVisible({ timeout: 20_000 });
+  await page.getByRole("link", { name: "Finish and review" }).press("Enter");
+  const decided = async () => {
+    await expect.poll(() => focused(page)).not.toContain("BODY");
+    expect(await cut(page)).toEqual([]);
+    for (const theme of ["dark", "light"] as const) {
+      await showTheme(page, theme);
+      await page.waitForTimeout(300);
+      expect(await contrast(page)).toEqual([]);
+    }
+  };
+  await expect(page.getByRole("button", { name: "Approve all" })).toBeVisible();
+  await decided();
+  await page.getByRole("button", { name: "Roll back web-app" }).press("Enter");
+  await expect(page.getByText("May not fit together")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Undo rollback of web-app" })).toHaveAttribute("aria-disabled", "false", { timeout: 10_000 });
+  await page.setViewportSize({ width: 640, height: 410 });
+  await decided();
+  await page.getByRole("button", { name: "Approve all" }).or(page.getByRole("button", { name: "Approve the remaining 2" })).press("Enter");
+  await expect(page.getByText("What comes next")).toBeVisible();
+  await decided();
+  expect(await page.locator("#main").evaluate((m) => m.scrollWidth - m.clientWidth)).toBeLessThanOrEqual(0);
+});
+
 test("the projects are checked together when all tasks are over", async ({ page }) => {
   await describeIt(page);
   await plan(page);

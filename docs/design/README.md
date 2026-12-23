@@ -276,6 +276,11 @@ Screens of phase 14:
 - **ChangeSetLive:**
   - The panes are those of the Live screen, with attempts and a step in place of "step 2 of 4" and the bar: nobody knows how many steps there will be.
   - Ours: what a project waits for, the reason when a task needs a person with a link to decide, the summary and the commit of a finished one, and "Start" or "Go on".
-  - The line above says how it goes, in place of the hint to try a message. "Finish and review" comes with 14-6.
+  - The line above says how it goes, in place of the hint to try a message. "Finish and review" is there when all tasks are over.
   - When all tasks are over, a line says whether they were verified, alone and together, as in ChangeSetReview.
+- **ChangeSetReview:**
+  - "Verified together: the contract tests passed" has no number, because Lodestone does not know the output of every test tool. For the same reason "37 of 37 tests" is the list of checks that passed.
+  - The whole diff is there and not one file of it, with the numbers at each file.
+  - "Contract mismatch" stands there only when a test failed. Otherwise it is "May not fit together", with what the projects agreed on.
+  - Ours: "Check again", why something cannot be rolled back, and "What comes next" with the command to merge. "Commit 2 projects" and "merged to main" are missing, because Lodestone does not merge.
 - **Main:** "Add project" stands beside "New workspace task", which is there from the second project on. "Workspace tasks" lists them above the projects. What is finished is folded together.

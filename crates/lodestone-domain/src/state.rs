@@ -57,6 +57,28 @@ impl TaskStatus {
         }
     }
 
+    /// The status after the commit of a finished task was taken off its branch. Only the review of a change set does that:
+    /// for everybody else a finished task cannot be skipped.
+    pub fn roll_back(self) -> Result<TaskStatus, TransitionError> {
+        self.only_from(TaskStatus::Done, TaskStatus::Skipped)
+    }
+
+    /// The status after that commit was put back.
+    pub fn bring_back(self) -> Result<TaskStatus, TransitionError> {
+        self.only_from(TaskStatus::Skipped, TaskStatus::Done)
+    }
+
+    fn only_from(self, from: TaskStatus, to: TaskStatus) -> Result<TaskStatus, TransitionError> {
+        if self == from {
+            return Ok(to);
+        }
+        Err(TransitionError {
+            entity: "task",
+            from: self.to_string(),
+            to: to.to_string(),
+        })
+    }
+
     /// True when no more work will happen without a person (`done`, `skipped`).
     pub fn is_terminal(self) -> bool {
         matches!(self, TaskStatus::Done | TaskStatus::Skipped)
@@ -178,6 +200,18 @@ mod tests {
             .transition(TaskStatus::Done)
             .unwrap_err();
         assert_eq!(err.to_string(), "cannot move task from skipped to done");
+    }
+
+    #[test]
+    fn only_a_review_takes_a_finished_task_back() {
+        use TaskStatus::*;
+        assert!(!Done.can_transition_to(Skipped) && !Skipped.can_transition_to(Done));
+        assert_eq!(Done.roll_back(), Ok(Skipped));
+        assert_eq!(Skipped.bring_back(), Ok(Done));
+        for s in TaskStatus::ALL {
+            assert!(*s == Done || s.roll_back().is_err(), "{s}");
+            assert!(*s == Skipped || s.bring_back().is_err(), "{s}");
+        }
     }
 
     #[test]

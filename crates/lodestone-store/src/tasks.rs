@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use lodestone_domain::{LinkedTask, Task, TaskSize, TaskStatus};
+use lodestone_domain::{LinkedTask, Task, TaskSize, TaskStatus, TransitionError};
 use serde_json::json;
 use sqlx::SqliteConnection;
 
@@ -590,12 +590,22 @@ async fn change_status(
     to: TaskStatus,
     reason: Option<&str>,
 ) -> StoreResult<()> {
+    move_status(tx, id, |from| from.transition(to), reason).await
+}
+
+/// Gives a task the status that `next` allows from the one it has, and records an event.
+pub(crate) async fn move_status(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    id: &str,
+    next: impl FnOnce(TaskStatus) -> Result<TaskStatus, TransitionError>,
+    reason: Option<&str>,
+) -> StoreResult<()> {
     let row = sqlx::query!("SELECT status, project_id FROM tasks WHERE id = ?", id)
         .fetch_optional(&mut **tx)
         .await?
         .ok_or_else(|| StoreError::not_found("task", id))?;
     let from: TaskStatus = parse(&row.status)?;
-    from.transition(to)?;
+    let to = next(from)?;
     let now = now_ms();
     let to_str = to.as_str();
     sqlx::query!(
