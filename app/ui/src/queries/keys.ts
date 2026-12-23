@@ -33,6 +33,9 @@ export const qk = {
   /** The tasks of one request for several projects. */
   changeWork: (changeId: string) => ["work-now", "change", changeId] as const,
   workNow: (workspaceId: string) => ["work-now", workspaceId] as const,
+  /** Every report, of any week. */
+  reports: ["reports"] as const,
+  report: (workspaceId: string, projectId: string | null, from: number) => ["reports", workspaceId, projectId, from] as const,
   /** Everything that budgets show. */
   budget: ["budget"] as const,
   budgetToday: ["budget", "today"] as const,

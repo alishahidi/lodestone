@@ -11,10 +11,7 @@ import { useInbox } from "@/queries/inbox";
 import { isOpen, useMessages } from "@/queries/messages";
 import { useHealth, useProjects, useWorkNow, useWorkspaces } from "@/queries/hooks";
 
-/**
- * The workspace's sections. Only the ones that are built are listed; each later phase adds its own
- * (Reports in 16).
- */
+/** The workspace's sections. */
 const sections: {
   label: string;
   icon: IconName;
@@ -29,6 +26,7 @@ const sections: {
   { label: "Library", icon: "library", path: (ws) => `/w/${ws}/library` },
   { label: "Links", icon: "links", path: (ws) => `/w/${ws}/links` },
   { label: "Budget", icon: "gauge", path: (ws) => `/w/${ws}/budget` },
+  { label: "Reports", icon: "report", path: (ws) => `/w/${ws}/reports` },
 ];
 
 /** `isOn` marks it also on a screen that is not below its address. */

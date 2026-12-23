@@ -305,3 +305,4 @@ Screens of phase 16:
   takes hours and not weeks. A milestone shows what is left to do first. Its status stands beside its name.
 - **Graph:** drawn by Lodestone and not with React Flow (D75), so it scrolls and does not zoom. Finished tasks are not on the critical path (D93). Only the states that are there stand above it, and "Show 31 finished"
   is ours.
+- **Reports, ProjectReports:** no hours saved and no "Worth changing" (D95). All tasks are listed instead of "4 more". "Attempts" is called "Sessions". Both have the arrows to other weeks, and tasks that are not done say so.

@@ -167,6 +167,8 @@ export const commands = {
 	taskCriticalPath: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<CriticalPath>("task_critical_path", { projectId }, options),
 	/** Puts tasks of one milestone in the order of `task_ids`. The first that is ready starts first. */
 	taskReorder: (projectId: string, taskIds: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("task_reorder", { projectId, taskIds }, options),
+	/** Puts a report together for the time from `from` until just before `until`, of one project when `project_id` is given. */
+	reportGet: (workspaceId: string, projectId: string | null, from: number, until: number, options?: InvokeOptions) => __TAURI_INVOKE<WorkReport>("report_get", { workspaceId, projectId, from, until }, options),
 	/** What was used today on this computer, against the daily limit. */
 	budgetToday: (options?: InvokeOptions) => __TAURI_INVOKE<TodayUse>("budget_today", undefined, options),
 	/** What a workspace used, and its limits. */
@@ -832,6 +834,16 @@ export type DropReview = {
 	stamp: string,
 };
 
+/**  What some runs took. They count for the moment they started, as on the Budget screen. */
+export type Effort = {
+	/**  How long the runs went on, one after the other. */
+	time: number,
+	/**  Tokens as budgets count them. */
+	tokens: number,
+	/**  Cost, as Claude Code reports it. */
+	cost_usd: number | null,
+};
+
 /**  An append-only activity record. */
 export type Event = {
 	/**  Entity id. */
@@ -850,6 +862,22 @@ export type Event = {
 	created_at: number,
 	/**  Same as `created_at` (events never change). */
 	updated_at: number,
+};
+
+/**  A session whose work was not good enough, or that did not end well. */
+export type Failure = {
+	/**  The task. */
+	task_id: string,
+	/**  Its key. */
+	key: string,
+	/**  When the session ended. */
+	at: number,
+	/**  How it ended. A success here means that the checks failed afterwards. */
+	exit_status: RunExitStatus,
+	/**  What went wrong, in the words of the checks or of the run. Can be empty. */
+	reason: string,
+	/**  What became of the task until now. */
+	status: TaskStatus,
 };
 
 /**  What applying the library does to a file. */
@@ -1919,6 +1947,20 @@ export type ProjectMessage = {
 	on_its_way: LinkedTask[],
 };
 
+/**  What was done in a project. */
+export type ProjectReport = {
+	/**  The project. */
+	project_id: string,
+	/**  Its name. */
+	name: string,
+	/**  The tasks: first those that were done, in that order, and then the others. */
+	tasks: TaskReport[],
+	/**  What belongs to no task, such as planning. */
+	other: Effort,
+	/**  The oldest first. */
+	failures: Failure[],
+};
+
 /**  Per-project settings. */
 export type ProjectSettings = {
 	/**  Model alias or id per run kind. */
@@ -2608,6 +2650,24 @@ export type TaskProgressEvent = {
 	activity?: Activity | null,
 };
 
+/**  A task that was worked on or finished in that time. */
+export type TaskReport = {
+	/**  The task. */
+	id: string,
+	/**  Its key, such as `BIL-3`. */
+	key: string,
+	/**  Its title. */
+	title: string,
+	/**  When it was done. `None` when that was not in this time, or it is not done. */
+	done_at?: number | null,
+	/**  The commit with its work, when it was done in this time. */
+	commit?: string | null,
+	/**  Sessions that worked on it in this time. */
+	attempts: number,
+	/**  What it took in this time. */
+	effort: Effort,
+};
+
 /**  Relative size of a task; drives `--max-turns`. */
 export type TaskSize = 
 /**  Extra small. */
@@ -2836,6 +2896,17 @@ export type WorkNow = {
 	commits: WorkItem[],
 	/**  What sessions want to do and wait to be allowed, the oldest first. */
 	asks: Permission[],
+};
+
+/**  What was done in a workspace, or in one of its projects. */
+export type WorkReport = {
+	/**  Each project, in the order of the workspace. Also those where nothing was done. */
+	projects: ProjectReport[],
+	/**
+	 *  What belongs to no project: the Inbox, workspace tasks, and projects that were deleted. Without its time, which
+	 *  is not known of these. Empty in the report of one project.
+	 */
+	other: Effort,
 };
 
 /**  What the user decided about the work in one project. */

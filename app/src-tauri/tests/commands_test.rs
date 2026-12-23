@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use lodestone_app_lib::commands::{
     approval, budget, changes, documents, health, inbox, library, links, messages, plan, project,
-    research, settings, source, task, workspace,
+    report, research, settings, source, task, workspace,
 };
 use lodestone_app_lib::error::AppError;
 use lodestone_app_lib::state::AppState;
@@ -1351,6 +1351,19 @@ esac"#,
     assert!(t.state().work.wait(&p.id, Duration::from_secs(30)).await);
     let done = t.state().store.get_task(&made.id).await.unwrap();
     assert_eq!(done.status, TaskStatus::Done, "{done:?}");
+    let began = trusted.trusted_at.unwrap();
+    let report =
+        |id, from, until| report::report_get(t.state(), p.workspace_id.clone(), id, from, until);
+    let week = report(None, began, i64::MAX).await.unwrap();
+    let row = &week.projects[0].tasks[0];
+    assert_eq!((row.key.as_str(), row.attempts), (done.key.as_str(), 1));
+    assert!(row.done_at.is_some() && row.commit == done.commit_sha);
+    assert!(week.projects[0].failures.is_empty() && row.effort.tokens > 0);
+    let before = report(Some(p.id.clone()), 0, began - 100_000)
+        .await
+        .unwrap();
+    assert!(before.projects[0].tasks.is_empty());
+    assert_eq!(report(None, 5, 5).await.unwrap_err().code, "invalid");
     let project = t.state().store.get_project(&p.id).await.unwrap();
     assert_eq!(project.status, ProjectStatus::Completed);
     let folder = Path::new(&p.root_path);

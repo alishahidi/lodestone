@@ -53,6 +53,7 @@ import type {
   PlanDraft,
   PlannedTask,
   Project,
+  ProjectReport,
   ProjectBudget,
   ProjectSettings,
   ProjectStatus,
@@ -73,6 +74,7 @@ import type {
   Usage,
   WorkItem,
   WorkNow,
+  WorkReport,
   Workspace,
   WrittenDocuments,
   WrittenPlan,
@@ -1171,6 +1173,33 @@ function timesOf(task: Task): TaskTimes | null {
   return { task_id: task.id, from: Math.min(...runs.map((r) => r.started_at)), until: goesOn ? null : Math.max(...runs.map((r) => r.ended_at ?? 0)) };
 }
 
+/** What was done in the week that begins at `from`. The tasks that are done are spread over the weeks, eight in each. */
+function weekReport(db: Db, workspaceId: string, projectId: string | null, from: number, until: number): WorkReport {
+  const today = new Date();
+  const monday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - ((today.getDay() + 6) % 7)).getTime();
+  const weeksAgo = Math.round((monday - from) / 604_800_000);
+  const rows = db.projects.filter((p) => (projectId ? p.project.id === projectId : p.project.workspace_id === workspaceId));
+  const end = Math.min(until, now());
+  const projects = rows.map(({ project }): ProjectReport => {
+    const all = boardOf(db, project.id).tasks;
+    const done = all.filter((t) => t.status === "done").toReversed().slice(weeksAgo * 8, weeksAgo * 8 + 8);
+    const open = weeksAgo === 0 ? all.filter((t) => t.status === "in_progress" || t.status === "needs_human") : [];
+    const effort = (t: Task, i: number) => ({ time: (14 + i * 9) * 60_000, tokens: t.token_estimate + i * 1_300, cost_usd: (t.token_estimate / 1_000_000) * 7.9 });
+    const tasks = [...done, ...open].map((t, i) => ({
+      id: t.id, key: t.key, title: t.title, attempts: i === 2 ? 2 : 1, effort: effort(t, i),
+      done_at: t.status === "done" ? from + ((end - from) / 9) * (i + 1) : null, commit: t.status === "done" ? (t.commit_sha ?? null) : null,
+    }));
+    const late = done[2];
+    const failures = [
+      ...(late ? [{ task_id: late.id, key: late.key, at: from + (end - from) / 4, exit_status: "success" as const, reason: "Tests: ./gradlew test ended with code 1 after 21.4 s.", status: late.status }] : []),
+      ...open.filter((t) => t.status === "needs_human").map((t) => ({ task_id: t.id, key: t.key, at: end, exit_status: "max_turns" as const, reason: "", status: t.status })),
+    ];
+    const planning = tasks.length > 0 ? { time: 380_000, tokens: 88_000, cost_usd: 0.7 } : { time: 0, tokens: 0, cost_usd: 0 };
+    return { project_id: project.id, name: project.name, tasks, other: planning, failures };
+  });
+  return { projects, other: { time: 0, tokens: projectId || weeksAgo > 0 ? 0 : 41_000, cost_usd: projectId || weeksAgo > 0 ? 0 : 0.31 } };
+}
+
 /** The chain that needs the most tokens. Unlike the backend, only dependencies count, and not the milestones before. */
 function criticalPath({ tasks }: Board): CriticalPath {
   const open = tasks.filter((t) => !isOver(t));
@@ -1865,6 +1894,8 @@ function handle(db: Db, cmd: string, a: Args): unknown {
       return boardOf(db, String(a.projectId));
     case "task_times":
       return boardOf(db, String(a.projectId)).tasks.flatMap((t) => timesOf(t) ?? []);
+    case "report_get":
+      return weekReport(db, String(a.workspaceId), (a.projectId as string | null) ?? null, Number(a.from), Number(a.until));
     case "task_critical_path":
       return criticalPath(boardOf(db, String(a.projectId)));
     case "task_reorder":

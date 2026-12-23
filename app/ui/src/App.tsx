@@ -19,6 +19,7 @@ import { LinksScreen } from "@/screens/links/LinksScreen";
 import { LiveScreen } from "@/screens/live/LiveScreen";
 import { ProjectsScreen } from "@/screens/ProjectsScreen";
 import { ProjectScreen } from "@/screens/project/ProjectScreen";
+import { ReportsScreen } from "./screens/reports/ReportsScreen";
 import { SetupScreen } from "@/screens/SetupScreen";
 import { WorkspacesScreen } from "@/screens/WorkspacesScreen";
 
@@ -72,6 +73,7 @@ export function App() {
         <Route path="w/:ws/library/:tab?" element={<LibraryScreen />} />
         <Route path="w/:ws/links" element={<LinksScreen />} />
         <Route path="w/:ws/budget" element={<BudgetScreen />} />
+        <Route path="w/:ws/reports" element={<ReportsScreen />} />
         <Route path="p/:id/:tab?" element={<ProjectScreen />} />
         <Route path="workspaces" element={<WorkspacesScreen />} />
         <Route path="setup" element={<SetupRoute />} />

@@ -141,6 +141,26 @@ impl Store {
         Ok(rows)
     }
 
+    /// Tokens and cost of a workspace that belong to none of its projects, from `from` until just before `until`: its
+    /// Inbox, its workspace tasks, and projects that were deleted.
+    pub async fn spent_without_project(
+        &self,
+        workspace_id: &str,
+        from: i64,
+        until: i64,
+    ) -> StoreResult<(i64, f64)> {
+        let row = sqlx::query!(
+            r#"SELECT COALESCE(SUM(tokens), 0) AS "tokens!: i64", COALESCE(SUM(cost_usd), 0.0) AS "cost_usd!: f64"
+               FROM spent WHERE at >= ? AND at < ? AND workspace_id = ? AND project_id IS NULL"#,
+            from,
+            until,
+            workspace_id
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        Ok((row.tokens, row.cost_usd))
+    }
+
     /// What each task of a project used in all its runs, the most first. Tasks without runs are
     /// left out.
     pub async fn tokens_by_task(&self, project_id: &str) -> StoreResult<Vec<(String, i64)>> {
@@ -296,6 +316,10 @@ mod tests {
         assert_eq!(kept.len(), 1);
         assert_eq!((kept[0].at, kept[0].tokens), (10, 200));
         assert_eq!((kept[0].project_id.as_ref(), kept[0].cost_usd), (None, 0.5));
+        let gone = |from, until| store.spent_without_project(&first.workspace_id, from, until);
+        assert_eq!(gone(10, 11).await.unwrap(), (200, 0.5));
+        assert_eq!(gone(0, 10).await.unwrap(), (0, 0.0));
+        assert_eq!(gone(11, 99).await.unwrap(), (0, 0.0));
 
         store.delete_workspace(&second.workspace_id).await.unwrap();
         assert_eq!(store.used_since(0).await.unwrap(), 600);

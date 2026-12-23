@@ -84,8 +84,6 @@ for (const { suffix, theme, width, height } of looks) {
     await page.getByRole("button", { name: "Edit project" }).click();
     await shot(page, "Project-edit");
     await page.keyboard.press("Escape");
-    await page.getByRole("tab", { name: "Reports" }).click();
-    await shot(page, "Project-not-built");
   });
 
   test(`budget screens${suffix}`, async ({ page }) => {
@@ -657,5 +655,11 @@ for (const { suffix, theme, width, height } of looks) {
     await page.getByRole("button", { name: "Full autonomy" }).click();
     await page.locator("#main").evaluate((el) => el.scrollTo(0, el.scrollHeight));
     await shot(page, "ProjectSettings-end");
+    await page.getByRole("tab", { name: "Reports" }).click();
+    await expect(page.getByRole("table", { name: "What was done" })).toBeVisible();
+    await shot(page, "ProjectReports");
+    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Reports" }).click();
+    await expect(page.getByRole("table", { name: "What was done in each project" })).toBeVisible();
+    await shot(page, "Reports");
   });
 }

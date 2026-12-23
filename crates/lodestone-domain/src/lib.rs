@@ -20,6 +20,7 @@ pub mod packet;
 pub mod plan;
 pub mod purposes;
 pub mod readiness;
+pub mod report;
 pub mod research;
 pub mod scope;
 pub mod settings;
@@ -46,6 +47,7 @@ pub use library::{
 };
 pub use links::{FoundDraft, FoundLink, LinkDraft};
 pub use messages::{MessageState, ProjectMessage, ToldProject};
+pub use report::{project_report, Effort, Failure, ProjectReport, TaskReport};
 pub use research::ResearchNote;
 pub use settings::{BudgetRules, ProjectSettings, VerifyCommands, MODEL_LADDER};
 pub use state::TransitionError;

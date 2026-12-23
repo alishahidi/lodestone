@@ -99,6 +99,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::task::task_times,
             commands::task::task_critical_path,
             commands::task::task_reorder,
+            commands::report::report_get,
             commands::budget::budget_today,
             commands::budget::budget_workspace,
             commands::budget::budget_project,

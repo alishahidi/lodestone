@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT task_id AS \"task_id!: String\", MAX(created_at) AS \"at!: i64\" FROM events\n               WHERE project_id = ? AND kind = ? AND task_id IS NOT NULL AND json_extract(payload, '$.to') = 'done'\n               GROUP BY task_id HAVING MAX(created_at) >= ? AND MAX(created_at) < ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "task_id!: String",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "at!: i64",
+        "ordinal": 1,
+        "type_info": "Null"
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      true,
+      null
+    ]
+  },
+  "hash": "6bed4130e2b29e2487913f08b16bb67b08abb431c26fea1a3b6ab1b3595a5d73"
+}

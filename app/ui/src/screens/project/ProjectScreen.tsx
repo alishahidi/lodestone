@@ -2,7 +2,7 @@ import { Navigate, useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
 import type { Project } from "@/bindings";
 import { Button } from "@/components/Button";
-import { EmptyState, ErrorState, LoadingState } from "@/components/Feedback";
+import { ErrorState, LoadingState } from "@/components/Feedback";
 import { Icon } from "@/components/Icon";
 import { StatusLabel } from "@/components/Status";
 import { Tabs } from "@/components/Tabs";
@@ -10,6 +10,7 @@ import { errorMessage } from "@/lib/errors";
 import { shortPath } from "@/lib/path";
 import { useHealth, useHomeDir, usePauseProject, useProject, useStartProject } from "@/queries/hooks";
 import { ProjectLibrary } from "@/screens/library/LibraryScreen";
+import { ProjectReports } from "@/screens/reports/ProjectReports";
 import { Budget } from "./Budget";
 import { Board } from "./board/Board";
 import { Graph } from "./graph/Graph";
@@ -18,7 +19,7 @@ import { Plan } from "./Plan";
 import { Roadmap } from "./roadmap/Roadmap";
 import { Settings } from "./Settings";
 
-/** Tabs of the project screen, in order. The others are placeholders until their phase. */
+/** Tabs of the project screen, in order. */
 const tabs = ["overview", "plan", "roadmap", "board", "graph", "budget", "library", "reports", "settings"];
 
 function tabLabel(tab: string): string {
@@ -72,7 +73,7 @@ function TabContent({ tab, project }: { tab: string; project: Project }) {
   if (tab === "budget") return <Budget key={project.id} project={project} />;
   if (tab === "library") return <ProjectLibrary key={project.id} project={project} />;
   if (tab === "settings") return <Settings key={project.id} project={project} />;
-  return <EmptyState text={`${tabLabel(tab)} is not built yet.`} />;
+  return <ProjectReports key={project.id} project={project} />;
 }
 
 /** A project: its header and tabs. The open tab is in the route. */

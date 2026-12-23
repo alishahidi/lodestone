@@ -12,6 +12,7 @@ pub mod links;
 pub mod messages;
 pub mod plan;
 pub mod project;
+pub mod report;
 pub mod research;
 pub mod settings;
 pub mod source;

@@ -1,5 +1,7 @@
 //! Append-only activity log.
 
+use std::collections::HashMap;
+
 use lodestone_domain::Event;
 use sqlx::SqliteConnection;
 
@@ -134,6 +136,27 @@ pub(crate) async fn insert_event(conn: &mut SqliteConnection, ev: &NewEvent) -> 
 }
 
 impl Store {
+    /// When each task of a project was last done, for those where that was from `from` until just before `until`.
+    pub async fn tasks_done_between(
+        &self,
+        project_id: &str,
+        from: i64,
+        until: i64,
+    ) -> StoreResult<HashMap<String, i64>> {
+        let rows = sqlx::query!(
+            r#"SELECT task_id AS "task_id!: String", MAX(created_at) AS "at!: i64" FROM events
+               WHERE project_id = ? AND kind = ? AND task_id IS NOT NULL AND json_extract(payload, '$.to') = 'done'
+               GROUP BY task_id HAVING MAX(created_at) >= ? AND MAX(created_at) < ?"#,
+            project_id,
+            event_kinds::TASK_STATUS,
+            from,
+            until
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().map(|r| (r.task_id, r.at)).collect())
+    }
+
     /// Appends an event.
     pub async fn append_event(&self, ev: &NewEvent) -> StoreResult<()> {
         let mut conn = self.pool.acquire().await?;

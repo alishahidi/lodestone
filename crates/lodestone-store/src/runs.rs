@@ -202,6 +202,28 @@ impl Store {
         rows.into_iter().map(Run::try_from).collect()
     }
 
+    /// Runs of a project that started from `from` until just before `until`, oldest first.
+    pub async fn runs_between(
+        &self,
+        project_id: &str,
+        from: i64,
+        until: i64,
+    ) -> StoreResult<Vec<Run>> {
+        let rows = sqlx::query_as!(
+            RunRow,
+            "SELECT id, project_id, task_id, kind, model, session_id, started_at, ended_at, exit_status,
+                input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd,
+                log_path, error, report, created_at, updated_at
+             FROM runs WHERE project_id = ? AND started_at >= ? AND started_at < ? ORDER BY started_at, id",
+            project_id,
+            from,
+            until
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter().map(Run::try_from).collect()
+    }
+
     /// Runs of a task, newest first.
     pub async fn list_task_runs(&self, task_id: &str) -> StoreResult<Vec<Run>> {
         let rows = sqlx::query_as!(

@@ -367,6 +367,11 @@ export function useTaskTimes(projectId: string) {
   return useQuery({ queryKey: qk.taskTimes(projectId), queryFn: () => commands.taskTimes(projectId) });
 }
 
+/** What was done in a workspace, or in one of its projects, between two moments. */
+export function useReport(workspaceId: string, projectId: string | null, { from, until }: { from: number; until: number }) {
+  return useQuery({ queryKey: qk.report(workspaceId, projectId, from), queryFn: () => commands.reportGet(workspaceId, projectId, from, until) });
+}
+
 /** The chain of unfinished tasks that decides how much is left. */
 export function useCriticalPath(projectId: string) {
   return useQuery({ queryKey: qk.criticalPath(projectId), queryFn: () => commands.taskCriticalPath(projectId) });
@@ -560,6 +565,7 @@ function refreshWork(qc: QueryClient, projectId: string): Promise<void> {
   qc.invalidateQueries({ queryKey: qk.messages });
   qc.invalidateQueries({ queryKey: qk.changes });
   qc.invalidateQueries({ queryKey: qk.budget });
+  qc.invalidateQueries({ queryKey: qk.reports });
   return qc.invalidateQueries({ queryKey: qk.allWorkNow });
 }
 

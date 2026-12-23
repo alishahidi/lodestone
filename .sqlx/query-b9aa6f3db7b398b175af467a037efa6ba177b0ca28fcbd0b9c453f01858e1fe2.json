@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT COALESCE(SUM(tokens), 0) AS \"tokens!: i64\", COALESCE(SUM(cost_usd), 0.0) AS \"cost_usd!: f64\"\n               FROM spent WHERE at >= ? AND at < ? AND workspace_id = ? AND project_id IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "tokens!: i64",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "cost_usd!: f64",
+        "ordinal": 1,
+        "type_info": "Float"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "b9aa6f3db7b398b175af467a037efa6ba177b0ca28fcbd0b9c453f01858e1fe2"
+}

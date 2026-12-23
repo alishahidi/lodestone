@@ -1126,3 +1126,13 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **Full autonomy needs a second step to turn on, and none to turn off.** The guard, the blocked commands and the scope stay (D44).
 - Choices and numbers are saved at once, texts with "Save". A change inside a list is made on top of the newest settings, so two quick ones both count.
 - The model of the Inbox belongs to the workspace, so it is not here.
+
+## D95. Reports (phase 16-4)
+- **A report is for one week,** from Monday by the user's calendar. The address names it, so "back" keeps it, and a project opens at the same week.
+- **It holds what was measured, and no guess.** The design says how many hours were saved and what is "worth changing". Lodestone knows neither, so both are left out.
+- **Everything that was used is in it once.** A run counts for the moment it started, as on the Budget screen, so both show the same sums. What a task used in another week is in the report of that week. What belongs to
+  no task is "Planning and other work", and what belongs to no project is "Other work": the Inbox, workspace tasks and deleted projects.
+- **A task counts as done in the week when it was last done,** and only while it still is.
+- **"Failed" counts sessions, not tasks:** their work did not pass the checks, or they failed, left the task, went in circles or took too many turns. A stop by the user is no failure. Each says what became of the task.
+- **Export is "Copy as Markdown".** Lodestone writes no file. Signs that would break the table are escaped.
+- The rules are in the domain (`report.rs`). The Markdown is made in the UI from what the screen shows.

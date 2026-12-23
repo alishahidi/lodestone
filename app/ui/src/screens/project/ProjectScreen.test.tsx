@@ -38,12 +38,6 @@ describe("ProjectScreen", () => {
     expect(await screen.findByText("Nothing has happened here yet.")).toBeInTheDocument();
   });
 
-  it("says when a tab is not built", async () => {
-    show("/p/p1/reports");
-    expect(await screen.findByRole("tab", { name: "Reports" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByText("Reports is not built yet.")).toBeInTheDocument();
-  });
-
   it("edits the task prefix, and says why one is refused", async () => {
     mocks.projectUpdate.mockRejectedValueOnce({ code: "invalid", message: "web-app already uses WEB.", details: null });
     mocks.projectUpdate.mockResolvedValueOnce({ ...billing, key_prefix: "PAY" });
