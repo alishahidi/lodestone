@@ -57,6 +57,11 @@ export const qk = {
   inboxAdding: (workspaceId: string) => ["inbox-adding", workspaceId] as const,
   inboxAligning: (workspaceId: string) => ["inbox-aligning", workspaceId] as const,
   inboxSaving: (proposalId: string) => ["inbox-saving", proposalId] as const,
+  /** Everything about the links between projects. */
+  links: ["links"] as const,
+  linkList: (workspaceId: string) => ["links", "list", workspaceId] as const,
+  linkFound: (workspaceId: string) => ["links", "found", workspaceId] as const,
+  linkDetecting: (workspaceId: string) => ["link-detecting", workspaceId] as const,
   taskDrafts: (projectId: string) => ["task-drafts", projectId] as const,
   activity: (projectId: string | null) => ["activity", projectId] as const,
 };

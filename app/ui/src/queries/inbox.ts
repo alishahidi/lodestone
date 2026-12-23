@@ -238,6 +238,7 @@ export function useApplyDrop(dropId: string) {
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: ["task-drafts"] });
       void qc.invalidateQueries({ queryKey: qk.library });
+      void qc.invalidateQueries({ queryKey: qk.links });
       return qc.invalidateQueries({ queryKey: qk.inbox });
     },
   });

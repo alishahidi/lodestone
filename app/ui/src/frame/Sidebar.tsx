@@ -12,7 +12,7 @@ import { useHealth, useProjects, useWorkNow, useWorkspaces } from "@/queries/hoo
 
 /**
  * The workspace's sections. Only the ones that are built are listed; each later phase adds its own
- * (Links in 13, Reports in 16).
+ * (Reports in 16).
  */
 const sections: {
   label: string;
@@ -25,6 +25,7 @@ const sections: {
   { label: "Live", icon: "activity", path: (ws) => `/w/${ws}/live`, count: "running" },
   { label: "Inbox", icon: "inbox", path: (ws) => `/w/${ws}/inbox`, count: "inbox" },
   { label: "Library", icon: "library", path: (ws) => `/w/${ws}/library` },
+  { label: "Links", icon: "links", path: (ws) => `/w/${ws}/links` },
   { label: "Budget", icon: "gauge", path: (ws) => `/w/${ws}/budget` },
 ];
 

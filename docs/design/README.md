@@ -247,3 +247,12 @@ Screens of phase 12:
 - **InboxApply:** the files of one project show below the two lists, before they are written. Each project says how many files change, and how many waited already. The last page
   has "Undo" and the files to commit, as in the Library. A project that is only looked at says "not chosen, so nothing is written here".
 - **Overview:** "From the Inbox" lists the task drafts of a project. The design puts them on the board under "To do" (D69).
+
+Screens of phase 13:
+
+- **Links:**
+  - The map places the projects by itself (D75), so they stand elsewhere than in the design. A project without a link stands below. A large map scrolls in its own box.
+  - A link that was only found is dashed and has a question mark, such as "config?". The design says "(detected)", which is too long between two projects. The band says "Found".
+  - A line says the kind of the link, or "3 links". What it is about stands beside the map.
+  - The links of a project are buttons, and the chosen one shows its note and its tasks. Ours: "Save note" and "Discard", "Choose" for the tasks, "Change link" and "Delete link".
+  - Below 1180 px the details stand below the map.

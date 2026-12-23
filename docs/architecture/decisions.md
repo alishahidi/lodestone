@@ -901,3 +901,10 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **Tests, and folders that programs fill, are not read.** A test sends what other projects send in real life.
 - **YAML is read by a small reader of our own,** because only the keys of four levels are needed and a real YAML document can grow without end. It does not read keys within `{ }`.
 - Names from files can be a stranger's: they become one plain line of limited length.
+
+## D75. The map of the links is drawn by Lodestone (phase 13-3)
+- **No graph library.** The design names React Flow. Nobody moves the projects by hand, so a few hundred lines that say where things go are enough (`lib/linkMap.ts`), and they can be tested
+  without a screen: no line runs on another one or through a project, also in 60 invented maps.
+- **Who gives something stands left of who uses it.** One line stands for all links of two projects. Its arrow goes to who uses it, and for a call to the API that is called.
+- **The lines are for the eyes only.** Every project is a button, and the part beside the map says the same in words, for the keyboard and for screen readers.
+- **A contract note is saved when the user says so.** Until then the text stays, also when another project is opened, but not when the app closes: it can hold a secret.

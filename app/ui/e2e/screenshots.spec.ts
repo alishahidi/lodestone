@@ -187,6 +187,26 @@ for (const { suffix, theme, width, height } of looks) {
     await shot(page, "InboxAlign");
   });
 
+  test(`links screens${suffix}`, async ({ page }) => {
+    await open(page, "/w/ws0001/links");
+    await expect(page.getByLabel("Contract note: Invoices REST v2")).toHaveCount(0);
+    await page.getByRole("button", { name: /^web-app calls its API/ }).click();
+    await expect(page.getByLabel("Contract note: Invoices REST v2")).toBeVisible();
+    await shot(page, "Links");
+    await page.getByRole("button", { name: "Detect again" }).click();
+    await expect(page.getByText("2 links found")).toBeVisible();
+    await shot(page, "Links-found");
+    await page.getByRole("button", { name: "Choose tasks" }).click();
+    await expect(page.getByRole("checkbox", { name: /BIL-32/ })).toBeChecked();
+    await shot(page, "Links-tasks");
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Add link" }).click();
+    await shot(page, "Links-add");
+    await open(page, "/w/ws0002/links");
+    await expect(page.getByRole("button", { name: "Detect links" })).toBeVisible();
+    await shot(page, "Links-empty");
+  });
+
   test(`board screens${suffix}`, async ({ page }) => {
     await open(page, "/p/pr0004/board");
     await expect(page.getByText("BIL-35")).toBeVisible();

@@ -1091,6 +1091,45 @@
   .gnode:hover {
     background: var(--raise);
   }
+  .gnode.picked {
+    background: var(--sel);
+    border-color: var(--acc);
+  }
+  /* the map of the links: lines for the eyes, projects as buttons */
+  .linkmap {
+    max-height: max(320px, calc(100vh - 232px));
+  }
+  .linkmap .line {
+    fill: none;
+    stroke: var(--line2);
+    stroke-width: 1.5;
+  }
+  .linkmap .line.on {
+    stroke: var(--acc);
+    stroke-width: 2.5;
+  }
+  .linkmap .line.found {
+    stroke-dasharray: 6 4;
+  }
+  .linkmap .head {
+    fill: var(--line2);
+  }
+  .linkmap .head.on {
+    fill: var(--acc);
+  }
+  /* hides the line below its name */
+  .linkmap .behind {
+    fill: var(--bg);
+  }
+  .linkmap .name {
+    fill: var(--fg2);
+    font-size: 12px;
+    text-anchor: middle;
+    dominant-baseline: central;
+  }
+  .linkmap .name.on {
+    fill: var(--fg);
+  }
   /* a list beside what is open: it scrolls by itself, so that what is opened stays in view */
   .beside {
     max-height: max(240px, calc(100vh - 232px));

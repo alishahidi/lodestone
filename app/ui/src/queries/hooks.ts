@@ -149,6 +149,7 @@ export function useDeleteProject() {
       usePlanning.getState().forget(v.id);
       qc.invalidateQueries({ queryKey: qk.workNow(v.workspaceId) });
       qc.invalidateQueries({ queryKey: qk.budget });
+      qc.invalidateQueries({ queryKey: qk.links });
       return qc.invalidateQueries({ queryKey: qk.projects(v.workspaceId) });
     },
   });
@@ -518,6 +519,7 @@ function refreshWork(qc: QueryClient, projectId: string): Promise<void> {
   qc.invalidateQueries({ queryKey: qk.tasks });
   qc.invalidateQueries({ queryKey: qk.activity(projectId) });
   qc.invalidateQueries({ queryKey: qk.allProjects });
+  qc.invalidateQueries({ queryKey: qk.links });
   qc.invalidateQueries({ queryKey: qk.budget });
   return qc.invalidateQueries({ queryKey: qk.allWorkNow });
 }

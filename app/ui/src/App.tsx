@@ -13,6 +13,7 @@ import { ApplyDrop } from "@/screens/inbox/ApplyDrop";
 import { DropScreen } from "@/screens/inbox/DropScreen";
 import { InboxScreen } from "@/screens/inbox/InboxScreen";
 import { LibraryScreen } from "@/screens/library/LibraryScreen";
+import { LinksScreen } from "@/screens/links/LinksScreen";
 import { LiveScreen } from "@/screens/live/LiveScreen";
 import { ProjectsScreen } from "@/screens/ProjectsScreen";
 import { ProjectScreen } from "@/screens/project/ProjectScreen";
@@ -64,6 +65,7 @@ export function App() {
         <Route path="w/:ws/inbox/:drop" element={<DropScreen />} />
         <Route path="w/:ws/inbox/:drop/apply" element={<ApplyDrop />} />
         <Route path="w/:ws/library/:tab?" element={<LibraryScreen />} />
+        <Route path="w/:ws/links" element={<LinksScreen />} />
         <Route path="w/:ws/budget" element={<BudgetScreen />} />
         <Route path="p/:id/:tab?" element={<ProjectScreen />} />
         <Route path="workspaces" element={<WorkspacesScreen />} />
