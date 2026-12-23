@@ -13,8 +13,8 @@ use crate::form::{plain, Form};
 use crate::order::{lookup_text, order_text, Ranked};
 use crate::secret::find_secret;
 
-const ORDER_FILE: &str = ".claude/rules/lodestone-order.md";
-const LOOKUP_FILE: &str = ".claude/rules/lodestone-lookup.md";
+pub(crate) const ORDER_FILE: &str = ".claude/rules/lodestone-order.md";
+pub(crate) const LOOKUP_FILE: &str = ".claude/rules/lodestone-lookup.md";
 const SETTINGS_FILE: &str = ".claude/settings.json";
 const SERVERS_FILE: &str = ".mcp.json";
 
@@ -184,7 +184,12 @@ impl Draft {
                 command,
                 timeout_secs,
                 status_message,
+                known_failures,
             } => {
+                if !known_failures.trim().is_empty() {
+                    let path = format!(".claude/hooks/{slug}-known-failures.txt");
+                    self.file(item, path, plain(known_failures));
+                }
                 let group = hook(matcher, command, *timeout_secs, status_message);
                 let groups = self.hooks.value.entry(event).or_insert_with(|| json!([]));
                 if let Value::Array(groups) = groups {

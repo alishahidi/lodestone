@@ -38,6 +38,9 @@ pub enum LibraryError {
     /// The copy of a file is gone, so nothing was undone.
     #[error("The backup of {0} is gone, so nothing was undone.")]
     NoBackup(String),
+    /// A path that is not in the project.
+    #[error("{0} is not in this project. Write the path from the project's folder.")]
+    Outside(String),
     /// A change cannot be taken into the library.
     #[error("{0}")]
     NotPulled(String),
@@ -111,7 +114,7 @@ pub struct ProjectLibrary<'a> {
 /// What is needed to look at a project.
 pub(crate) struct State {
     pub(crate) items: Vec<LibraryItem>,
-    order: Vec<InstructionSource>,
+    pub(crate) order: Vec<InstructionSource>,
     known: Known,
 }
 
@@ -381,8 +384,8 @@ impl<'a> ProjectLibrary<'a> {
 
     /// Which files of the library, or of the last apply, are not in the last commit. The tasks of the
     /// project start from there. `None` when the project has no commit of its own.
-    pub async fn uncommitted(&self, look: &Look) -> Result<Option<Uncommitted>> {
-        let mut paths: Vec<String> = look.files.iter().map(|f| f.path.clone()).collect();
+    pub async fn uncommitted(&self, files: &[FileLook]) -> Result<Option<Uncommitted>> {
+        let mut paths: Vec<String> = files.iter().map(|f| f.path.clone()).collect();
         if let Some(last) = self.last_apply().await? {
             let changed: Vec<ChangedFile> = serde_json::from_str(&last.files)?;
             paths.extend(changed.into_iter().map(|c| c.path));

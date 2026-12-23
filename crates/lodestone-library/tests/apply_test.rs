@@ -9,7 +9,10 @@ use std::process::Command;
 
 use common::{item, library};
 use lodestone_domain::{InstructionFile, ItemBody, LibraryItem, Project, ProjectSettings};
-use lodestone_library::{Choice, FileLook, FileState, LibraryError, Look, ProjectLibrary, PullTo};
+use lodestone_library::{
+    Choice, FileLook, FileState, Instruction, InstructionFrom, LibraryError, Look, ProjectLibrary,
+    PullTo,
+};
 use lodestone_store::{ItemDraft, NewProject, Store, DB_FILE_NAME};
 
 struct Setup {
@@ -533,23 +536,43 @@ async fn when_one_file_fails_none_is_changed() {
 async fn files_that_no_task_sees_are_named() {
     let setup = Setup::new(vec![claude("Be kind."), rule("Tests", "Test.")]).await;
     let look = setup.look().await;
-    assert!(setup.library().uncommitted(&look).await.unwrap().is_none());
+    assert!(setup
+        .library()
+        .uncommitted(&look.files)
+        .await
+        .unwrap()
+        .is_none());
     setup.write(".gitignore", ".claude/\n");
     setup.commit();
     setup.apply(Choice::default()).await;
     let look = setup.look().await;
-    let found = setup.library().uncommitted(&look).await.unwrap().unwrap();
+    let found = setup
+        .library()
+        .uncommitted(&look.files)
+        .await
+        .unwrap()
+        .unwrap();
     let rules = [".claude/rules/lodestone-order.md", RULE];
     assert_eq!(found.files, [&rules[..], &["CLAUDE.md"]].concat());
     assert_eq!(found.ignored, rules);
     setup.git(&["add", "--force", ".claude"]);
     setup.commit();
-    let found = setup.library().uncommitted(&look).await.unwrap().unwrap();
+    let found = setup
+        .library()
+        .uncommitted(&look.files)
+        .await
+        .unwrap()
+        .unwrap();
     assert!(found.files.is_empty(), "{found:?}");
     // What was taken away is a change too.
     setup.undo().await;
     let look = setup.look().await;
-    let found = setup.library().uncommitted(&look).await.unwrap().unwrap();
+    let found = setup
+        .library()
+        .uncommitted(&look.files)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(found.files.len(), 3);
 }
 
@@ -573,4 +596,105 @@ async fn a_folder_that_is_gone_is_said() {
     fs::remove_dir(&setup.root).unwrap();
     let look = setup.library().look().await;
     assert!(matches!(look, Err(LibraryError::NoFolder(_))));
+}
+
+fn told(all: &[Instruction]) -> Vec<(InstructionFrom, &str)> {
+    all.iter().map(|i| (i.from, i.name.as_str())).collect()
+}
+
+#[tokio::test]
+async fn what_a_session_is_told_about_a_file() {
+    use InstructionFrom::*;
+    let mut items = library();
+    let tests = ItemBody::Rule {
+        paths: vec!["*test*".into()],
+        priority: 90,
+        text: "Test behaviour.".into(),
+    };
+    items.push(item("Tests", tests));
+    items.push(rule("Commits", "Short."));
+    let setup = Setup::new(items).await;
+    setup.write("CLAUDE.md", "# Mine\n");
+    setup.write("src/db/CLAUDE.md", "Postgres 16.\n");
+    setup.write(
+        ".claude/rules/own/sql.md",
+        "---\npaths: \"*.sql\"\n---\nCapital letters.\n",
+    );
+    setup.write(".claude/rules/broken.md", "---\npaths: [\n---\nNever.\n");
+    let library = setup.library();
+    let all = library
+        .instructions_for("src/db/invoices.sql")
+        .await
+        .unwrap();
+    let expected = [
+        (WholeRule, "Money and rounding"),
+        (WholeRule, "Commits"),
+        (Instructions, "Acme Platform"),
+        (Project, "CLAUDE.md"),
+        (Instructions, "For every tool"),
+        (Project, "src/db/CLAUDE.md"),
+        (ScopedRule, "Persistence"),
+        (Project, ".claude/rules/own/sql.md"),
+        (Lodestone, ".claude/rules/lodestone-lookup.md"),
+        (Lodestone, ".claude/rules/lodestone-order.md"),
+    ];
+    assert_eq!(told(&all), expected);
+    assert_eq!(all[0].priority, Some(80));
+    assert_eq!(all[3].text, "# Mine");
+    assert_eq!(all[7].text, "Capital letters.");
+
+    // The same after it is applied, and with another file and another order.
+    setup.apply(Choice::default()).await;
+    let again = library.instructions_for("./src/db/invoices.sql").await;
+    assert_eq!(told(&again.unwrap()), expected);
+    let mut order = lodestone_domain::library::default_order();
+    order.swap(1, 2);
+    let workspace = &setup.project.workspace_id;
+    setup
+        .store
+        .set_instruction_order(workspace, &order)
+        .await
+        .unwrap();
+    let other = library
+        .instructions_for("tests/invoice_test.py")
+        .await
+        .unwrap();
+    assert_eq!(
+        told(&other)[..2],
+        [(ScopedRule, "Tests"), (WholeRule, "Money and rounding")]
+    );
+    assert!(!told(&other).contains(&(ScopedRule, "Persistence")));
+
+    // What somebody changed by hand is what a session gets.
+    let money = ".claude/rules/money-and-rounding.md";
+    setup.write(money, "Round down.\n");
+    let all = library.instructions_for("a.py").await.unwrap();
+    assert_eq!(
+        (all[0].text.as_str(), all[0].by_hand),
+        ("Round down.", true)
+    );
+    fs::remove_file(setup.root.join(money)).unwrap();
+    let all = library.instructions_for("a.py").await.unwrap();
+    assert_ne!(all[0].name, "Money and rounding");
+
+    let outside = library.instructions_for("../other/a.py").await;
+    assert!(matches!(outside, Err(LibraryError::Outside(_))));
+}
+
+#[tokio::test]
+async fn agents_md_that_nobody_reads_is_not_told() {
+    let setup = Setup::new(vec![agents("Run the tests.")]).await;
+    let library = setup.library();
+    assert_eq!(library.instructions_for("a.py").await.unwrap().len(), 2);
+    setup.write("CLAUDE.md", "# Mine\n");
+    let all = library.instructions_for("a.py").await.unwrap();
+    assert!(!told(&all).iter().any(|(_, name)| *name == "For every tool"));
+}
+
+#[tokio::test]
+async fn lines_changed_by_hand_are_counted() {
+    let setup = Setup::new(vec![rule("Tests", "One.\nTwo.")]).await;
+    setup.apply(Choice::default()).await;
+    setup.write(RULE, "One.\nThree.\nFour.\n");
+    assert_eq!(setup.file(RULE).await.lines_by_hand(), (2, 1));
 }

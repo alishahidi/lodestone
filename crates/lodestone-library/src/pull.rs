@@ -95,6 +95,10 @@ fn changed_item(
             Err("Values in a JSON file cannot be taken over. Change them in the library.".into())
         }
         (Some(Content::Whole(wanted)), [id, ..]) => {
+            let item = items.iter().find(|i| i.id == *id);
+            if item.is_none_or(|i| i.body.text().is_none()) {
+                return Err("This list belongs to a hook. Change it in the library.".into());
+            }
             let text = text_below_fields(wanted, &disk)?;
             Ok((id.clone(), said(text)?))
         }

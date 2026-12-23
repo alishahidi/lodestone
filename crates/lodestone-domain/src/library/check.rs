@@ -117,6 +117,7 @@ impl ItemBody {
                 command,
                 timeout_secs,
                 status_message,
+                known_failures,
             } => {
                 for value in [&mut *event, &mut *matcher, &mut *status_message] {
                     one_line(value)?;
@@ -127,6 +128,9 @@ impl ItemBody {
                 needed("The command", command)?;
                 if timeout_secs.is_some_and(|s| !(1..=MAX_TIMEOUT).contains(&s)) {
                     return Err("A hook can take from 1 second to 1 hour.".into());
+                }
+                if !known_failures.trim().is_empty() {
+                    needed("The list", known_failures)?;
                 }
             }
             Self::Command {
@@ -341,6 +345,7 @@ mod tests {
             command: "make test".into(),
             timeout_secs,
             status_message: " Testing ".into(),
+            known_failures: String::new(),
         }
     }
 

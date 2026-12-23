@@ -1,0 +1,117 @@
+import type { ReactNode } from "react";
+import { Navigate, useNavigate, useParams } from "react-router";
+import type { Project, ProjectLibraryState } from "@/bindings";
+import { LinkButton } from "@/components/Button";
+import { EmptyState, ErrorState, LoadingState } from "@/components/Feedback";
+import { PageHeader } from "@/components/PageHeader";
+import { Tabs } from "@/components/Tabs";
+import { useProjects, useWorkspaces } from "@/queries/hooks";
+import { useLibraryProjects } from "@/queries/library";
+import { Apply } from "./Apply";
+import { Drift } from "./Drift";
+import { Effective } from "./Effective";
+import { Items } from "./Items";
+import { Precedence } from "./Precedence";
+
+const tabs = [
+  { value: "items", label: "Items" },
+  { value: "precedence", label: "Precedence" },
+  { value: "apply", label: "Apply" },
+  { value: "drift", label: "Drift" },
+  { value: "effective", label: "Effective instructions" },
+];
+
+/** Reads every project of the workspace beside the library, for the tabs that need it. */
+function Beside({ workspaceId, children }: {
+  workspaceId: string;
+  children: (projects: ProjectLibraryState[], again: { busy: boolean; run: () => void }) => ReactNode;
+}) {
+  const found = useLibraryProjects(workspaceId);
+  if (found.data) {
+    if (found.data.length === 0) {
+      return (
+        <EmptyState
+          text="The library goes into projects, and this workspace has none yet."
+          action={<LinkButton to={`/w/${workspaceId}/projects`}>Open Projects</LinkButton>}
+        />
+      );
+    }
+    return children(found.data, { busy: found.isFetching, run: () => void found.refetch() });
+  }
+  if (found.isError) {
+    return <ErrorState title="Could not compare your projects" error={found.error} onRetry={() => found.refetch()} />;
+  }
+  return <LoadingState label="Comparing your projects with the library" rows={8} />;
+}
+
+function EffectiveTab({ workspaceId }: { workspaceId: string }) {
+  const projects = useProjects(workspaceId);
+  if (projects.data) return <Effective projects={projects.data} itemPath={(id) => `/w/${workspaceId}/library?item=${id}`} />;
+  if (projects.isError) {
+    return <ErrorState title="Could not load the projects" error={projects.error} onRetry={() => projects.refetch()} />;
+  }
+  return <LoadingState label="Loading the projects" rows={8} />;
+}
+
+function TabContent({ tab, workspaceId }: { tab: string; workspaceId: string }) {
+  switch (tab) {
+    case "precedence":
+      return <Precedence workspaceId={workspaceId} />;
+    case "apply":
+      return <Beside workspaceId={workspaceId}>{(projects) => <Apply projects={projects} />}</Beside>;
+    case "drift":
+      return (
+        <Beside workspaceId={workspaceId}>
+          {(projects, { busy, run }) => (
+            <Drift projects={projects} busy={busy} onCheck={run} applyPath={(id) => `/w/${workspaceId}/library/apply?project=${id}`} />
+          )}
+        </Beside>
+      );
+    case "effective":
+      return <EffectiveTab workspaceId={workspaceId} />;
+    default:
+      return <Items shelf={{ workspaceId, project: null }} />;
+  }
+}
+
+/** Everything that guides the agents of a workspace. The open tab is in the route. */
+export function LibraryScreen() {
+  const { ws = "", tab = "items" } = useParams();
+  const navigate = useNavigate();
+  const name = useWorkspaces().data?.find((w) => w.id === ws)?.name;
+  const home = `/w/${ws}/library`;
+  if (!tabs.some((t) => t.value === tab)) return <Navigate to={home} replace />;
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      <PageHeader title="Library" note={name && `Everything that guides the agents in ${name}`}>
+        {tab === "items" && (
+          <LinkButton variant="primary" to={`${home}/apply`}>
+            Apply to projects
+          </LinkButton>
+        )}
+      </PageHeader>
+      <Tabs
+        label="Library"
+        value={tab}
+        onValueChange={(t) => navigate(t === "items" ? home : `${home}/${t}`)}
+        items={tabs.map((t) => ({ ...t, content: <TabContent key={ws} tab={t.value} workspaceId={ws} /> }))}
+      />
+    </div>
+  );
+}
+
+/** The library as one project has it. A change here is only for this project. */
+export function ProjectLibrary({ project }: { project: Project }) {
+  const workspace = useWorkspaces().data?.find((w) => w.id === project.workspace_id);
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+        <p className="min-w-0 flex-1 text-fg2">
+          {`Inherited items come from the ${workspace?.name ?? "workspace"} library. Editing one here creates an override for this project only.`}
+        </p>
+        <LinkButton to={`/w/${project.workspace_id}/library/apply?project=${project.id}`}>Apply to this project</LinkButton>
+      </div>
+      <Items shelf={{ workspaceId: project.workspace_id, project: { id: project.id, name: project.name } }} />
+    </div>
+  );
+}

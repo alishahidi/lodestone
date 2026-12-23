@@ -37,6 +37,7 @@ fn real_claude_reads_the_library() {
         command: "touch hook-ran".into(),
         timeout_secs: Some(10),
         status_message: "Testing".into(),
+        known_failures: String::new(),
     };
     // `make test` has nothing to test here.
     items.retain(|i| i.name != "Test changed modules");

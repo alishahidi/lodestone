@@ -85,6 +85,7 @@ fn hooks_and_servers_are_values_for_files_of_the_project() {
             command: name.into(),
             timeout_secs: None,
             status_message: String::new(),
+            known_failures: String::new(),
         };
         item(name, body)
     };

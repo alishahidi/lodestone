@@ -29,7 +29,11 @@ pub fn find_secret(body: &ItemBody) -> Option<String> {
         | ItemBody::Command {
             description, text, ..
         } => in_text("the description", description).or_else(|| in_text("the text", text)),
-        ItemBody::Hook { command, .. } => in_text("the command", command),
+        ItemBody::Hook {
+            command,
+            known_failures,
+            ..
+        } => in_text("the command", command).or_else(|| in_text("the list", known_failures)),
         ItemBody::McpServer { server } => in_server(server),
     }
 }
@@ -175,6 +179,7 @@ mod tests {
             command: format!("TOKEN={key} ./report"),
             timeout_secs: None,
             status_message: String::new(),
+            known_failures: String::new(),
         };
         assert_eq!(find_secret(&hook).as_deref(), Some("the command"));
     }

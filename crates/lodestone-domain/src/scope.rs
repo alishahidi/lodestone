@@ -168,7 +168,7 @@ pub fn is_reserved(path: &str) -> bool {
 }
 
 /// The globs that one with groups stands for: `{a,b}/*.rs` is `a/*.rs` and `b/*.rs`.
-fn choices(glob: &str) -> Result<Vec<String>, String> {
+pub(crate) fn choices(glob: &str) -> Result<Vec<String>, String> {
     let mut open = vec![glob.to_owned()];
     let mut done = Vec::new();
     while let Some(glob) = open.pop() {

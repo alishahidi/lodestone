@@ -92,6 +92,7 @@ pub fn library() -> Vec<LibraryItem> {
                 command: "make test".into(),
                 timeout_secs: Some(120),
                 status_message: "Testing".into(),
+                known_failures: String::new(),
             },
         ),
         item(

@@ -11,7 +11,7 @@ import { useHealth, useProjects, useWorkNow, useWorkspaces } from "@/queries/hoo
 
 /**
  * The workspace's sections. Only the ones that are built are listed; each later phase adds its own
- * (Library in 11, Inbox in 12, Links in 13, Reports in 16).
+ * (Inbox in 12, Links in 13, Reports in 16).
  */
 const sections: {
   label: string;
@@ -22,6 +22,7 @@ const sections: {
   { label: "Home", icon: "home", path: (ws) => `/w/${ws}` },
   { label: "Projects", icon: "folder", path: (ws) => `/w/${ws}/projects`, count: "projects" },
   { label: "Live", icon: "activity", path: (ws) => `/w/${ws}/live`, count: "running" },
+  { label: "Library", icon: "library", path: (ws) => `/w/${ws}/library` },
   { label: "Budget", icon: "gauge", path: (ws) => `/w/${ws}/budget` },
 ];
 
@@ -89,7 +90,7 @@ function Sections({ workspaceId }: { workspaceId: string }) {
   };
   const said = asks === 1 ? "1 question for you" : `${asks} questions for you`;
   const links = sections.map((s) => (
-    <NavItem key={s.label} to={s.path(workspaceId)} end title={s.count === "running" && asks > 0 ? `${s.label}, ${said}` : s.label}>
+    <NavItem key={s.label} to={s.path(workspaceId)} end={s.label === "Home"} title={s.count === "running" && asks > 0 ? `${s.label}, ${said}` : s.label}>
       <Icon name={s.icon} />
       {s.label}
       {s.count && counts[s.count] !== undefined && (

@@ -717,3 +717,16 @@ is given could be read. Eight times two rules disagreed for the real model.
   file can be from a stranger, the library is the user's own. Their tools are asked about like commands. Claude Code fills in `${NAME}` there too
   (measured with 2.1.356).
 - `lodestone-files` is a crate of its own now: the planner had the careful reading, and the library needs it too.
+
+## D61. The Library screen (phase 11-5)
+- **Which rules reach a file is worked out as Claude Code does it** (`rule_covers`), not with the scope of a task. 27 patterns against 29 paths were
+  measured with 2.1.356 and are a fixture of the test.
+- **"Effective instructions" says what a session gets once the library is applied:** the rules that match, `CLAUDE.md` and `AGENTS.md` with the project's own lines, and
+  what Lodestone writes itself. What somebody changed by hand is shown as it is. The user's own `~/.claude` is not read, and the screen says so.
+- **A secret is refused before it is saved,** with the place where it stands. It is not masked: the text would be wrong without a word.
+- **A hook's known failures are a field of the hook.** They become `.claude/hooks/<name>-known-failures.txt`, and the command must read that file.
+  Lodestone cannot know how a test tool skips a test.
+- **What is typed is kept until it is saved or discarded,** also while another item is open, but not after the app closes. Saving over a newer version is refused.
+- **Saving does not write into projects.** Applying is always its own step, with the changes to look at first.
+- **Switching an item off in a project makes a version for that project** that is off. The item of the workspace stays as it is.
+- **Reverting a file asks once more in the same button,** and keeps a copy.

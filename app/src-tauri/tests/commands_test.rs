@@ -8,13 +8,13 @@ use std::path::Path;
 use std::time::Duration;
 
 use lodestone_app_lib::commands::{
-    approval, budget, documents, health, plan, project, settings, task, workspace,
+    approval, budget, documents, health, library, plan, project, settings, task, workspace,
 };
 use lodestone_app_lib::error::AppError;
 use lodestone_app_lib::state::AppState;
 use lodestone_domain::{
-    BudgetRules, BudgetScope, Checkpoint, CheckpointKind, DocumentKind, GoBack, JobSize, Project,
-    ProjectSettings, ProjectStatus, RunExitStatus, RunKind, Task, TaskStatus, Usage,
+    BudgetRules, BudgetScope, Checkpoint, CheckpointKind, DocumentKind, GoBack, ItemBody, JobSize,
+    Project, ProjectSettings, ProjectStatus, RunExitStatus, RunKind, Task, TaskStatus, Usage,
 };
 use lodestone_orchestrator::schedule::WorkEvent;
 use lodestone_runner::Activity;
@@ -173,6 +173,90 @@ async fn settings_that_make_no_sense_are_refused() {
     };
     let err = project::project_update_settings(t.state(), p.id, bad).await;
     assert_eq!(err.unwrap_err().code, "invalid");
+}
+
+fn rule(text: &str) -> ItemBody {
+    ItemBody::Rule {
+        paths: vec!["*.py".into()],
+        priority: 40,
+        text: text.into(),
+    }
+}
+
+#[tokio::test]
+async fn the_library_goes_into_a_project_and_back() {
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let folder = t.folder("billing-api");
+    let p = t.add(&ws, "billing-api", &folder).await.unwrap();
+    let gone = t.folder("gone");
+    t.add(&ws, "gone", &gone).await.unwrap();
+    std::fs::remove_dir(&gone).unwrap();
+
+    let key = format!("ghp_{}", "a1B2c3D4e5F6".repeat(3));
+    let secret = rule(&format!("Use {key}."));
+    let refused = library::library_create(t.state(), ws.clone(), None, "Keys".into(), None, secret);
+    let refused = refused.await.unwrap_err();
+    assert_eq!(refused.code, "secret");
+    assert!(refused.message.starts_with("The text looks like") && !refused.message.contains(&key));
+
+    let made = library::library_create(
+        t.state(),
+        ws.clone(),
+        None,
+        "Python".into(),
+        None,
+        rule("Types."),
+    );
+    let made = made.await.unwrap();
+    let states = library::library_projects(t.state(), ws.clone())
+        .await
+        .unwrap();
+    let of = |name: &str| states.iter().find(|s| s.name == name).unwrap().clone();
+    assert!(of("gone").error.unwrap().contains("not there"));
+    let first = of("billing-api");
+    assert!(!first.applied && first.files.iter().all(|f| f.changes));
+
+    let id = p.id.clone();
+    let apply = |stamp: String| library::library_apply(t.state(), id.clone(), stamp, None, vec![]);
+    assert_eq!(apply("old".into()).await.unwrap_err().code, "changed");
+    let applied = apply(first.stamp).await.unwrap();
+    assert_eq!(applied.files.len(), 2);
+    assert_eq!(applied.backup, None);
+    let told = library::library_effective(t.state(), id.clone(), "a.py".into()).await;
+    assert_eq!(told.unwrap()[0].name, "Python");
+
+    let path = ".claude/rules/python.md";
+    let file = folder.join(path);
+    let changed = std::fs::read_to_string(&file).unwrap() + "And tests.\n";
+    std::fs::write(&file, changed).unwrap();
+    let states = library::library_projects(t.state(), ws.clone())
+        .await
+        .unwrap();
+    let now = states.iter().find(|s| s.name == "billing-api").unwrap();
+    let state = now.files.iter().find(|f| f.path == path).unwrap();
+    assert_eq!(
+        (state.added, state.removed, &state.not_pulled),
+        (1, 0, &None)
+    );
+    let texts = library::library_file(t.state(), id.clone(), path.into())
+        .await
+        .unwrap();
+    assert_eq!(texts.before, texts.after);
+    assert_ne!(texts.before, texts.library);
+    let own = library::library_pull(t.state(), id.clone(), path.into(), true, now.stamp.clone());
+    let own = own.await.unwrap();
+    assert_eq!(own.overrides_id, Some(made.id.clone()));
+
+    // An item can be switched off for one project only.
+    library::library_delete(t.state(), own.id).await.unwrap();
+    let off = library::library_override(t.state(), made.id, id.clone(), rule("Types."), false);
+    assert!(!off.await.unwrap().enabled);
+
+    let undo = now.undo.as_ref().unwrap().id.clone();
+    let undone = library::library_undo(t.state(), id, undo).await.unwrap();
+    assert_eq!(undone.left, [path]);
+    assert_eq!(undone.back.len(), 1);
 }
 
 #[tokio::test]

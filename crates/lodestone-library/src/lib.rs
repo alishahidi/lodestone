@@ -4,6 +4,7 @@
 //! merged, and what is kept, is decision D60.
 
 mod apply;
+mod effective;
 mod files;
 mod form;
 mod json;
@@ -15,6 +16,7 @@ mod pull;
 mod secret;
 
 pub use apply::{Applied, Choice, LibraryError, ProjectLibrary, Uncommitted, Undone};
+pub use effective::{Instruction, InstructionFrom};
 pub use files::{project_files, session_servers, Content, LibraryFile, ProjectFiles};
 pub use look::{FileLook, Look};
 pub use merge::FileState;

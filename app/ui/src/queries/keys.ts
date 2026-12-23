@@ -38,5 +38,12 @@ export const qk = {
   planVersions: (projectId: string, kind: string) => ["plan-documents", projectId, kind] as const,
   planSize: (projectId: string) => ["plan-size", projectId] as const,
   planAnswers: (projectId: string) => ["plan-answers", projectId] as const,
+  /** Everything about the library: one change can touch its items, every project and every file. */
+  library: ["library"] as const,
+  libraryItems: (workspaceId: string) => ["library", "items", workspaceId] as const,
+  libraryOrder: (workspaceId: string) => ["library", "order", workspaceId] as const,
+  libraryProjects: (workspaceId: string) => ["library", "projects", workspaceId] as const,
+  libraryFile: (projectId: string, path: string, stamp: string) => ["library", "file", projectId, path, stamp] as const,
+  libraryEffective: (projectId: string, path: string) => ["library", "effective", projectId, path] as const,
   activity: (projectId: string | null) => ["activity", projectId] as const,
 };

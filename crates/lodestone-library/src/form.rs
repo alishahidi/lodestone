@@ -48,6 +48,59 @@ impl Form {
     }
 }
 
+/// Splits a file into the paths of its fields, and its text. `None` for the paths when Claude Code would
+/// not read the file, because its fields are broken.
+pub(crate) fn split_rule(file: &str) -> (Option<Vec<String>>, &str) {
+    let file = file.trim_start_matches('\u{feff}');
+    let begin = file
+        .strip_prefix("---\n")
+        .or_else(|| file.strip_prefix("---\r\n"));
+    let Some(rest) = begin else {
+        return (Some(vec![]), file);
+    };
+    let mut at = 0;
+    for line in rest.split_inclusive('\n') {
+        if line.trim_end() == "---" {
+            return (paths_in(&rest[..at]), &rest[at + line.len()..]);
+        }
+        at += line.len();
+    }
+    (Some(vec![]), file)
+}
+
+/// The field `paths`: a value, a list in brackets, or a list with a line for each.
+fn paths_in(fields: &str) -> Option<Vec<String>> {
+    let mut lines = fields.lines().skip_while(|l| !l.starts_with("paths:"));
+    let Some(first) = lines.next() else {
+        return Some(vec![]);
+    };
+    let first = first["paths:".len()..].trim();
+    if first.is_empty() {
+        let below = lines.take_while(|l| l.trim_start().starts_with("- ") || l.trim().is_empty());
+        let values = below.filter_map(|l| l.trim_start().strip_prefix("- "));
+        return values.map(unquoted).collect();
+    }
+    match first.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+        Some(list) => list.split(',').map(unquoted).collect(),
+        // A list in brackets that goes on in the next line is seldom, and not read here.
+        None if first.starts_with('[') => None,
+        None => first.split(',').map(unquoted).collect(),
+    }
+}
+
+/// A value without its quotes. Without quotes a `*` at the beginning means something else in YAML, and
+/// Claude Code then skips the file.
+fn unquoted(value: &str) -> Option<String> {
+    let value = value.trim();
+    if value.starts_with('"') {
+        return serde_json::from_str(value).ok();
+    }
+    if let Some(inner) = value.strip_prefix('\'') {
+        return inner.strip_suffix('\'').map(str::to_owned);
+    }
+    Some(value.to_owned())
+}
+
 /// A value in quotes. What JSON quotes, YAML reads the same way.
 fn quoted(value: &str) -> String {
     Value::from(value).to_string()
@@ -78,6 +131,22 @@ mod tests {
             "---\n\nGo.\nNow.\n",
         );
         assert_eq!(file, expected);
+    }
+
+    #[test]
+    fn the_paths_of_a_rule_are_found() {
+        let two = Some(vec!["src/**".to_owned(), "a b".to_owned()]);
+        for fields in [
+            "name: x\npaths:\n  - \"src/**\"\n  - 'a b'\nother: 1\n",
+            "paths: [\"src/**\", a b]\n",
+            "paths: src/**, a b\n",
+        ] {
+            let file = format!("---\n{fields}---\n\nText.\n");
+            assert_eq!(split_rule(&file), (two.clone(), "\nText.\n"), "{fields}");
+        }
+        assert_eq!(split_rule("Text.\n---\n"), (Some(vec![]), "Text.\n---\n"));
+        assert_eq!(split_rule("---\nname: x\n---\nT"), (Some(vec![]), "T"));
+        assert_eq!(split_rule("---\npaths: [\n---\nT").0, None);
     }
 
     #[test]

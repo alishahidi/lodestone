@@ -92,3 +92,6 @@ Surprises that cost time once. Add one when it happens; remove it when it is gon
 - `git worktree list` can fail while git makes another worktree of the same project. Look again after a moment, as `open_folder` does.
 - With `feature.manyFiles` a copy of an index shares a part with its original, and changes are not seen. Lodestone sets
   `core.splitIndex=false`.
+- Two branches of a React condition with the same component in the same place share its state: the field for "Headers" showed the old "Arguments". Give
+  each its own `key`.
+- react-router changes the address in a transition: for a moment the old form is still there. A browser test waits for the new form before it types.

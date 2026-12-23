@@ -1,0 +1,133 @@
+import { useState } from "react";
+import { useSearchParams } from "react-router";
+import type { LibraryItem, ProjectSummary } from "@/bindings";
+import { Button } from "@/components/Button";
+import { EmptyState, ErrorState, LoadingState } from "@/components/Feedback";
+import { Icon } from "@/components/Icon";
+import { cn } from "@/lib/cn";
+import { useProjects } from "@/queries/hooks";
+import { useLibraryItems } from "@/queries/library";
+import { draftKey, useLibraryDrafts } from "@/stores/library";
+import { ItemEditor, originOf, type Shelf } from "./ItemEditor";
+import { itemsIn, kinds, type Kind } from "./kinds";
+
+/** Who uses an item, in a few words. */
+function usersOf(item: LibraryItem, projects: ProjectSummary[]): string {
+  if (!item.used_by) return "every project";
+  const names = projects.filter((p) => item.used_by?.includes(p.project.id)).map((p) => p.project.name);
+  return names.join(", ") || "no project";
+}
+
+function Row({ item, shelf, projects, open, onOpen }: {
+  item: LibraryItem;
+  shelf: Shelf;
+  projects: ProjectSummary[];
+  open: boolean;
+  onOpen: () => void;
+}) {
+  const unsaved = useLibraryDrafts((s) => s.drafts[draftKey(shelf.project?.id ?? shelf.workspaceId, item)] !== undefined);
+  const about = [
+    shelf.project ? originOf(item) : usersOf(item, projects),
+    ...(item.enabled ? [] : ["off"]),
+    ...(unsaved ? ["not saved"] : []),
+  ].join(", ");
+  return (
+    <li>
+      <button type="button" className={cn("rowbtn block px-3 py-2", open && "on")} aria-current={open || undefined} onClick={onOpen}>
+        <span className={cn("block truncate", !item.enabled && "text-fg3")}>{item.name}</span>
+        <span className="block truncate text-xs text-fg3" title={about}>
+          {about}
+        </span>
+      </button>
+    </li>
+  );
+}
+
+function Content({ all, shelf, projects }: { all: LibraryItem[]; shelf: Shelf; projects: ProjectSummary[] }) {
+  const [params, setParams] = useSearchParams();
+  const items = itemsIn(all, shelf.project?.id ?? null);
+  const asked = params.get("item");
+  // A link can name an item that this project has its own version of.
+  const named = asked ? items.find((i) => i.id === asked || i.overrides_id === asked) : undefined;
+  const kind: Kind = named?.body.kind ?? kinds.find((k) => k.kind === params.get("kind"))?.kind ?? "rule";
+  const isNew = !named && params.has("new");
+  const own = items.filter((i) => i.body.kind === kind);
+  const item = isNew ? null : (named ?? own[0] ?? null);
+  const { title, one } = kinds.find((k) => k.kind === kind) ?? { title: "", one: "" };
+
+  const openKind = (next: Kind) => setParams({ kind: next }, { replace: true });
+  const openNew = () => setParams({ kind, new: "1" }, { replace: true });
+  const [created, setCreated] = useState<string | null>(null);
+  const openItem = (id: string | null, isCreated = false) => {
+    setCreated(isCreated ? id : null);
+    setParams(id ? { item: id } : { kind }, { replace: true });
+  };
+  const versions = all.filter((i) => item && !item.project_id && i.overrides_id === item.id).map((i) => i.project_id);
+
+  return (
+    <div className="grid min-h-[480px] grid-cols-[152px_minmax(200px,280px)_minmax(0,1fr)] gap-6 max-[1100px]:grid-cols-[136px_minmax(160px,200px)_minmax(0,1fr)] max-[1100px]:gap-4 max-[760px]:grid-cols-1">
+      <nav className="flex min-w-0 flex-col" aria-label="Kinds">
+        {kinds.map((k) => (
+          <button
+            key={k.kind}
+            type="button"
+            className={cn("nav", k.kind === kind && "on")}
+            aria-current={k.kind === kind || undefined}
+            onClick={() => openKind(k.kind)}
+          >
+            {k.title}
+            <span className="n">{items.filter((i) => i.body.kind === k.kind).length}</span>
+          </button>
+        ))}
+      </nav>
+      <section className="flex min-w-0 flex-col border-x border-line max-[760px]:border-0" aria-label={title}>
+        <div className="hd pl-3">
+          <b>{title}</b>
+          <Button variant="quiet" className="ml-auto" aria-label={`New ${one}`} onClick={openNew}>
+            <Icon name="plus" />
+            New
+          </Button>
+        </div>
+        <ul>
+          {own.map((i) => (
+            <Row key={i.id} item={i} shelf={shelf} projects={projects} open={i.id === item?.id} onOpen={() => openItem(i.id)} />
+          ))}
+        </ul>
+        {own.length === 0 && <p className="p-3 text-fg2">Nothing here yet.</p>}
+      </section>
+      {item || isNew ? (
+        <ItemEditor
+          key={draftKey(shelf.project?.id ?? shelf.workspaceId, item ?? kind)}
+          isCreated={item !== null && item.id === created}
+          item={item}
+          kind={kind}
+          shelf={shelf}
+          projects={projects}
+          ownVersions={projects.filter((p) => versions.includes(p.project.id)).map((p) => p.project.name)}
+          onOpen={openItem}
+        />
+      ) : (
+        <EmptyState
+          text={`Nothing under ${title} yet.`}
+          action={
+            <Button variant="primary" onClick={openNew}>
+              <Icon name="plus" />
+              {`New ${one}`}
+            </Button>
+          }
+        />
+      )}
+    </div>
+  );
+}
+
+/** The items by kind, the ones of a kind, and the one that is open. */
+export function Items({ shelf }: { shelf: Shelf }) {
+  const items = useLibraryItems(shelf.workspaceId);
+  const projects = useProjects(shelf.workspaceId);
+  if (items.data) return <Content all={items.data} shelf={shelf} projects={projects.data ?? []} />;
+  if (items.isError) {
+    return <ErrorState title="Could not load the library" error={items.error} onRetry={() => items.refetch()} />;
+  }
+  return <LoadingState label="Loading the library" rows={8} />;
+}

@@ -100,6 +100,41 @@ for (const { suffix, theme, width, height } of looks) {
     await shot(page, "Budget-new");
   });
 
+  test(`library screens${suffix}`, async ({ page }) => {
+    await open(page, "/w/ws0001/library");
+    const kinds = page.getByRole("navigation", { name: "Kinds" });
+    await expect(page.getByRole("form", { name: "Java style" })).toBeVisible();
+    await shot(page, "Library");
+    for (const [kind, name] of [["Agents", "LibraryAgents"], ["Hooks", "LibraryHooks"], ["MCP servers", "Library-servers"], ["Requests", "Library-requests"]] as const) {
+      await kinds.getByRole("button", { name: kind }).click();
+      if (kind === "Hooks") await page.getByRole("button", { name: /^Test changed modules/ }).click();
+      await shot(page, name);
+    }
+    await page.getByRole("button", { name: "New requests" }).click();
+    await shot(page, "Library-new");
+    for (const tab of ["Precedence", "Apply", "Drift"]) {
+      await page.getByRole("tab", { name: tab }).click();
+      if (tab !== "Precedence") await expect(page.getByText("infra").nth(1)).toBeVisible();
+      await shot(page, `Library${tab}`);
+    }
+    await page.getByRole("tab", { name: "Apply" }).click();
+    await page.getByRole("button", { name: /^web-app/ }).click();
+    await page.getByRole("button", { name: /CLAUDE\.md/ }).click();
+    await shot(page, "LibraryApply-by-hand");
+    await page.getByRole("button", { name: /^Apply to/ }).click();
+    await expect(page.getByText("Library applied")).toBeVisible();
+    await shot(page, "LibraryApply-done");
+    await page.getByRole("tab", { name: "Effective instructions" }).click();
+    await page.getByLabel("File path").fill("src/main/java/acme/db/InvoiceRepository.java");
+    await expect(page.getByText(/tokens/)).toBeVisible();
+    await shot(page, "LibraryEffective");
+    await open(page, "/p/pr0006/library");
+    await page.getByRole("button", { name: /overridden here/ }).click();
+    await shot(page, "ProjectLibrary");
+    await open(page, "/w/ws0002/library");
+    await shot(page, "Library-empty");
+  });
+
   test(`board screens${suffix}`, async ({ page }) => {
     await open(page, "/p/pr0004/board");
     await expect(page.getByText("BIL-35")).toBeVisible();

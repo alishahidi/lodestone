@@ -820,3 +820,63 @@ test("in a tiny window the band and the panes can both be reached", async ({ pag
   await expect(box).toBeInViewport({ ratio: 1 });
   await box.click({ trial: true });
 });
+
+test("the keyboard alone changes a rule, applies it and takes it back", async ({ page }) => {
+  await open(page, "/w/ws0001/library");
+  const name = page.getByLabel("Name", { exact: true });
+  await name.fill("Java code");
+  await name.press("Enter");
+  await expect(page.getByRole("heading", { name: "Java code" })).toBeVisible();
+  await expect(name).toBeFocused();
+
+  // A new one: the form changes, and the keyboard is still on it.
+  await page.getByRole("button", { name: "New rule" }).press("Enter");
+  await expect(page.getByRole("form", { name: "New rule" })).toBeVisible();
+  await page.getByLabel("Name", { exact: true }).fill("Logging");
+  await page.getByLabel("Content").fill("Never log a customer's name.");
+  await page.getByRole("button", { name: "Save", exact: true }).press("Enter");
+  await expect(page.getByRole("form", { name: "Logging" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save" })).toBeFocused();
+
+  await page.getByRole("tab", { name: "Items" }).focus();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  const apply = page.getByRole("button", { name: "Apply to 6 projects" });
+  await apply.press("Enter");
+  await expect(page.getByText("Library applied")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Nothing to apply" })).toBeFocused();
+  await page.getByRole("button", { name: "Undo", exact: true }).press("Enter");
+  await expect(page.locator("#main")).toBeFocused();
+  await expect(apply).toBeVisible();
+});
+
+test("sources change places with the mouse and with the keyboard", async ({ page }) => {
+  await open(page, "/w/ws0001/library/precedence");
+  const rows = page.getByRole("list", { name: /^Sources/ }).getByRole("listitem");
+  await expect(rows).toHaveCount(6);
+  const up = page.getByRole("button", { name: "Move Module conventions up" });
+  await up.focus();
+  await page.keyboard.press("Alt+ArrowUp");
+  await page.keyboard.press("Alt+ArrowUp");
+  await expect(rows.nth(1)).toContainText("Module conventions");
+  await expect(up).toBeFocused();
+  await expect(page.getByText(/Module conventions win/)).toBeVisible();
+  const [from, to] = [await rows.nth(1).boundingBox(), await rows.nth(3).boundingBox()];
+  if (!from || !to) throw new Error("no rows");
+  await page.mouse.move(from.x + 60, from.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 60, to.y + to.height, { steps: 8 });
+  await page.mouse.up();
+  await expect(rows.nth(3)).toContainText("Module conventions");
+  await expect(page.getByText(/Workspace rules win/)).toBeVisible();
+});
+
+test("the library fits into the smallest window and a very narrow one", async ({ page }) => {
+  for (const size of [{ width: 960, height: 600 }, { width: 640, height: 410 }]) {
+    for (const route of ["library", "library?kind=hook", "library?kind=agent", "library/precedence", "library/apply", "library/drift", "library/effective?path=src/db/A.java"]) {
+      await open(page, `/w/ws0001/${route}`, size);
+      await expect(page.getByRole("tabpanel").getByRole("button").or(page.getByRole("tabpanel").getByRole("textbox")).first()).toBeVisible();
+      expect(await overflow(page, "#main"), `${route} at ${size.width}`).toBeLessThanOrEqual(0);
+    }
+  }
+});

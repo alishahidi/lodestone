@@ -199,3 +199,25 @@ Screens of phase 8:
   What the project's open tasks still need is a row of its own, and the warnings count it.
 - **A task that used 150% of its estimate** says "far over its estimate" on the board, in its drawer, on Live and in the
   most expensive tasks. The drawer shows its tokens. The design has no such mark.
+
+Screens of phase 11:
+
+- **Library:**
+  - No "Packs" until chat 13, and no "Align everything" until phase 12.
+  - An item has a "Name" field and a delete button. "Used by" is a choice, every project or some of them, instead of a text.
+  - The text under the slider says that a priority counts among rules of one sort: the order of the sources comes first (D58). Instructions have no priority.
+  - A hook's list of known failures is edited here, instead of "Replace list". A server has its own fields. A request says `{{token}}`, without the keychain.
+  - Skills have a name, a description and a text. Where they come from, "Install" and "Check for updates" come with step 11-6.
+  - "not saved" stands in the list at an item with changes, and "Discard" next to "Save".
+- **Precedence:** each row has buttons for up and down beside the drag, so that it works without a mouse. The example names no real module, and a line
+  says that Claude Code is told the order but is not forced to follow it.
+- **Apply:**
+  - A project is opened by its name and chosen by its box. In sync, it cannot be chosen.
+  - Files that somebody changed have a box to replace them. Without it they stay, and the change that would be made is shown.
+  - The project's own lines are counted ("2 lines of yours kept") and not marked one by one in the change.
+  - Ours: files that must be committed before tasks see them, files that git ignores, and "Undo the last time".
+- **Drift:** "Check now" is ours. Changes in a JSON file and in the fields at the top of a file cannot be pulled, and the reason is shown.
+- **Effective instructions:** a text is a whole rule or file, not one line of it, so no line number is shown. The conventions of a module are not listed:
+  only the model sees them, so nothing can be shown as "overruled".
+- **ProjectLibrary:** no "Used by", because it is about one project. An arrow back deletes the project's version of an item.
+- **Below 1100 px** the lists are narrower, and below 760 px everything stands in one column. A path that is too long loses its beginning.

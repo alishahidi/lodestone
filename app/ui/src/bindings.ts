@@ -162,6 +162,40 @@ export const commands = {
 	budgetSetLimit: (scope: BudgetScope, scopeId: string | null, tokens: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("budget_set_limit", { scope, scopeId, tokens }, options),
 	/** Changes what happens near a limit. */
 	budgetSetRules: (rules: BudgetRules, options?: InvokeOptions) => __TAURI_INVOKE<null>("budget_set_rules", { rules }, options),
+	/** Every item of a workspace, also those that only one project has. */
+	libraryItems: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<LibraryItem[]>("library_items", { workspaceId }, options),
+	/** Adds an item to a workspace, or to one project only. */
+	libraryCreate: (workspaceId: string, projectId: string | null, name: string, usedBy: string[] | null, body: ItemBody, options?: InvokeOptions) => __TAURI_INVOKE<LibraryItem>("library_create", { workspaceId, projectId, name, usedBy, body }, options),
+	/** Changes an item. `version` is the one that the user began with. */
+	libraryUpdate: (id: string, version: number, name: string, usedBy: string[] | null, body: ItemBody, options?: InvokeOptions) => __TAURI_INVOKE<LibraryItem>("library_update", { id, version, name, usedBy, body }, options),
+	/**
+	 * Gives a project its own version of an item of the workspace. One that is not `enabled` switches the
+	 * item off there.
+	 */
+	libraryOverride: (id: string, projectId: string, body: ItemBody, enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<LibraryItem>("library_override", { id, projectId, body, enabled }, options),
+	/** Switches an item on or off. */
+	librarySetEnabled: (id: string, enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("library_set_enabled", { id, enabled }, options),
+	/** Deletes an item. Files that it became stay until the library is applied again. */
+	libraryDelete: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("library_delete", { id }, options),
+	/** Which source of instructions wins, the strongest first. */
+	libraryOrder: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<InstructionSource[]>("library_order", { workspaceId }, options),
+	/** Changes which source of instructions wins. */
+	librarySetOrder: (workspaceId: string, order: InstructionSource[], options?: InvokeOptions) => __TAURI_INVOKE<null>("library_set_order", { workspaceId, order }, options),
+	/** Compares every project of a workspace with the library. */
+	libraryProjects: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectLibraryState[]>("library_projects", { workspaceId }, options),
+	/** Reads one file of a project beside the library. */
+	libraryFile: (projectId: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<LibraryFileTexts>("library_file", { projectId, path }, options),
+	/**
+	 * Writes the library into a project, or only the files in `only`. `replace` names those where it wins over
+	 * what somebody else wrote. The code is `changed` when something is not as the user has seen it.
+	 */
+	libraryApply: (projectId: string, stamp: string, only: string[] | null, replace: string[], options?: InvokeOptions) => __TAURI_INVOKE<LibraryApplied>("library_apply", { projectId, stamp, only, replace }, options),
+	/** Puts the files back as they were before the library was applied the last time. */
+	libraryUndo: (projectId: string, id: string, options?: InvokeOptions) => __TAURI_INVOKE<LibraryUndone>("library_undo", { projectId, id }, options),
+	/** Takes what somebody changed by hand into the library, or into a version for this project. */
+	libraryPull: (projectId: string, path: string, onlyHere: boolean, stamp: string, options?: InvokeOptions) => __TAURI_INVOKE<LibraryItem>("library_pull", { projectId, path, onlyHere, stamp }, options),
+	/** What a session that works on a file is told when the library is applied, the strongest first. */
+	libraryEffective: (projectId: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<Instruction[]>("library_effective", { projectId, path }, options),
 	/** Reads the app settings. */
 	settingsGetApp: (options?: InvokeOptions) => __TAURI_INVOKE<AppSettings>("settings_get_app", undefined, options),
 	/** Saves the UI theme. */
@@ -502,6 +536,25 @@ export type Event = {
 	updated_at: number,
 };
 
+/**  What applying the library does to a file. */
+export type FileState = 
+/**  It says what the library says. */
+"same" | 
+/**  It is not there yet. */
+"new" | 
+/**  The project has the file. Lodestone's part comes into it. */
+"merged" | 
+/**  Lodestone wrote it, and the library changed. */
+"updated" | 
+/**  Lodestone wrote it, and the library does not have it any more. */
+"removed" | 
+/**  Lodestone wrote it, and somebody changed it since. It stays so. */
+"by_hand" | 
+/**  The project has something else there. It stays. */
+"yours" | 
+/**  Lodestone cannot use it. It stays. */
+"refused";
+
 /**  How a task goes on after its files went back to a checkpoint. */
 export type GoBack = 
 /**  Paused: the same session can go on, and is told that its files are older than it thinks. */
@@ -527,6 +580,135 @@ export type HealthReport = {
 	os: string,
 };
 
+/**  One text that a session is given. */
+export type Instruction = {
+	/**  Whose text it is. */
+	from: InstructionFrom,
+	/**  The name of the item, or the file. */
+	name: string,
+	/**  The item of the library. */
+	item_id?: string | null,
+	/**  The file it stands in. */
+	path: string,
+	/**  The priority of a rule of the library. */
+	priority?: number | null,
+	/**  The text without its fields. */
+	text: string,
+	/**  Whether somebody changed it by hand, so that the library says something else. */
+	by_hand: boolean,
+};
+
+/**  A file with the main instructions of a project. */
+export type InstructionFile = 
+/**  `CLAUDE.md`, which Claude Code reads first. */
+"CLAUDE.md" | 
+/**  `AGENTS.md`, which other tools read too. */
+"AGENTS.md";
+
+/**  Whose text it is. */
+export type InstructionFrom = 
+/**  A rule of the library for every file. */
+"whole_rule" | 
+/**  A rule of the library for certain paths. */
+"scoped_rule" | 
+/**  Instructions of the library for `CLAUDE.md` or `AGENTS.md`. */
+"instructions" | 
+/**  A file of the project. */
+"project" | 
+/**  What Lodestone writes itself: the order, and where to look things up. */
+"lodestone";
+
+/**  Where an instruction can come from. */
+export type InstructionSource = 
+/**  What the user asks for. */
+"request" | 
+/**  Rules for every file, and the main instruction files. */
+"workspace_rules" | 
+/**  Rules for certain files. */
+"scoped_rules" | 
+/**  How the files that are edited are written already. */
+"module_conventions" | 
+/**  What the model would do on its own. */
+"best_practice" | 
+/**  What comes with an installed plugin. */
+"plugins";
+
+/**  What an item says, by its kind. */
+export type ItemBody = 
+/**  See [`LibraryKind::Rule`]. */
+{ kind: "rule"; 
+/**  The files it is for, as in a `.gitignore`. None means every file. */
+paths: string[]; 
+/**  From 0 to [`MAX_PRIORITY`]. The higher one wins when two rules of one sort disagree. */
+priority: number; 
+/**  The rule. */
+text: string } | 
+/**  See [`LibraryKind::Instructions`]. */
+{ kind: "instructions"; 
+/**  Where the text goes. */
+file: InstructionFile; 
+/**  The text. */
+text: string } | 
+/**  See [`LibraryKind::Agent`]. */
+{ kind: "agent"; 
+/**  When to use it. Claude Code decides by this. */
+description: string; 
+/**  Its model. Without one Claude Code chooses. */
+model?: string | null; 
+/**  The only tools it has. None means all of them. */
+tools: string[]; 
+/**  Its prompt. */
+text: string } | 
+/**  See [`LibraryKind::Skill`]. */
+{ kind: "skill"; 
+/**  When to use it. Claude Code decides by this. */
+description: string; 
+/**  What `SKILL.md` says. */
+text: string } | 
+/**  See [`LibraryKind::Hook`]. */
+{ kind: "hook"; 
+/**  When it runs, by Claude Code's own name, such as `Stop`. */
+event: string; 
+/**  Which tools it is for, such as `Edit|Write`. Empty means all. */
+matcher: string; 
+/**  The command line. */
+command: string; 
+/**  Seconds until it is stopped. Without a number Claude Code decides. */
+timeout_secs?: number | null; 
+/**  What the user sees while it runs. */
+status_message: string; 
+/**
+ *  A list for the command, such as tests that are known to fail. It becomes a file next to the
+ *  settings.
+ */
+known_failures?: string } | 
+/**  See [`LibraryKind::Command`]. */
+{ kind: "command"; 
+/**  What it does. */
+description: string; 
+/**  What can be written after its name. */
+argument_hint: string; 
+/**  The prompt. */
+text: string } | 
+/**  See [`LibraryKind::McpServer`]. */
+{ kind: "mcp_server"; 
+/**  How it is reached. */
+server: McpServer } | 
+/**  See [`LibraryKind::Context`]. */
+{ kind: "context"; 
+/**  The file it becomes, from the project's folder. */
+path: string; 
+/**  The document. */
+text: string } | 
+/**  See [`LibraryKind::Template`]. */
+{ kind: "template"; 
+/**  The template. */
+text: string } | 
+/**  See [`LibraryKind::Request`]. */
+{ kind: "request"; 
+/**  The requests, in the form of an `.http` file. */
+text: string };
+
 /**  Size verdict from the router. */
 export type JobSize = 
 /**  One task, run immediately. */
@@ -546,6 +728,88 @@ export type Level =
 "pause" | 
 /**  What runs is stopped. */
 "stop";
+
+/**  What came of applying the library. */
+export type LibraryApplied = {
+	/**  The files that changed. */
+	files: string[],
+	/**  The folder with the copies, from the project's folder. `None` when nothing was there before. */
+	backup?: string | null,
+};
+
+/**  One file of a project beside the library. */
+export type LibraryFileState = {
+	/**  Its path from the project's folder. */
+	path: string,
+	/**  What applying the library does to it. */
+	state: FileState,
+	/**  Why Lodestone cannot use the file. */
+	why?: string | null,
+	/**  Whether applying the library changes it, also without "replace". */
+	changes: boolean,
+	/**  The project's own lines in it, when Lodestone has only a part of it. */
+	own_lines: number,
+	/**  Whether it is there now. */
+	exists: boolean,
+	/**  Lines that somebody added, compared with the library. */
+	added: number,
+	/**  Lines that somebody took out, compared with the library. */
+	removed: number,
+	/**  Why a change by hand cannot be taken into the library. `None` when it can. */
+	not_pulled?: string | null,
+};
+
+/**  The texts of one file, to compare them. */
+export type LibraryFileTexts = {
+	/**  Now. `None` when it is not there. */
+	before?: string | null,
+	/**  After the library is applied. */
+	after?: string | null,
+	/**  When the library also wins over what somebody else wrote there. */
+	library?: string | null,
+};
+
+/**  One item of a workspace's library. */
+export type LibraryItem = {
+	/**  ULID. */
+	id: string,
+	/**  The workspace whose library it is in. */
+	workspace_id: string,
+	/**  The only project it is for. `None` for an item of the workspace. */
+	project_id?: string | null,
+	/**  The item of the workspace that it replaces in its project. */
+	overrides_id?: string | null,
+	/**  Name. */
+	name: string,
+	/**  Whether it is used at all. */
+	enabled: boolean,
+	/**  The projects that use it. `None` means every one, also those that come later. */
+	used_by?: string[] | null,
+	/**  What it says. */
+	body: ItemBody,
+	/**  Counts up each time its name or body changes. */
+	version: number,
+	/**  Creation time (Unix ms). */
+	created_at: number,
+	/**  Last change (Unix ms). */
+	updated_at: number,
+};
+
+/**  The last time that the library was applied to a project. */
+export type LibraryUndo = {
+	/**  Names it for `library_undo`. */
+	id: string,
+	/**  When it was. */
+	at: number,
+};
+
+/**  What came of undoing it. */
+export type LibraryUndone = {
+	/**  The files that are as they were. */
+	back: string[],
+	/**  Those that somebody changed since. They stayed. */
+	left: string[],
+};
 
 /**  One place that can have a limit, with what it used. */
 export type LimitRow = {
@@ -615,6 +879,29 @@ export type LogPage = {
 	/**  There is more already. */
 	more: boolean,
 };
+
+/**  How a session reaches an MCP server. Secrets stand in it only as `${NAME}`. */
+export type McpServer = 
+/**  A program on this computer. */
+{ type: "stdio"; 
+/**  The program. */
+command: string; 
+/**  What it is started with. */
+args: string[]; 
+/**  Its environment. */
+env: { [key in string]: string } } | 
+/**  An address. */
+{ type: "http"; 
+/**  The address. */
+url: string; 
+/**  Headers of each request. */
+headers: { [key in string]: string } } | 
+/**  An address that speaks the older protocol. */
+{ type: "sse"; 
+/**  The address. */
+url: string; 
+/**  Headers of each request. */
+headers: { [key in string]: string } };
 
 /**  Token usage reported on one assistant message or on the final result. */
 export type MessageUsage = {
@@ -898,6 +1185,30 @@ export type ProjectBudget = {
 	expensive: TaskUse[],
 	/**  What happens near a limit. */
 	rules: BudgetRules,
+};
+
+/**  A project beside the library. */
+export type ProjectLibraryState = {
+	/**  The project. */
+	project_id: string,
+	/**  Its name. */
+	name: string,
+	/**  Why it could not be compared, such as a folder that is gone. */
+	error?: string | null,
+	/**  Whether anything in it is from the library. */
+	applied: boolean,
+	/**  Every file of the library, by path. */
+	files: LibraryFileState[],
+	/**  What the user should know, such as an item that was left out. */
+	notes: string[],
+	/**  Names this look at the project. Only what was seen is written. */
+	stamp: string,
+	/**  Files that are not in the last commit as they are now, so no task sees them. */
+	uncommitted: string[],
+	/**  Those of them that git ignores. */
+	ignored: string[],
+	/**  What can be undone. */
+	undo?: LibraryUndo | null,
 };
 
 /**  Per-project settings. */

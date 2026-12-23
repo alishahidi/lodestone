@@ -12,8 +12,8 @@ use crate::part::Parted;
 
 pub(crate) const CLAUDE_FILE: &str = "CLAUDE.md";
 pub(crate) const AGENTS_FILE: &str = "AGENTS.md";
-const CLAUDE_IN_FOLDER: &str = ".claude/CLAUDE.md";
-const CLAUDE_LOCAL: &str = "CLAUDE.local.md";
+pub(crate) const CLAUDE_IN_FOLDER: &str = ".claude/CLAUDE.md";
+pub(crate) const CLAUDE_LOCAL: &str = "CLAUDE.local.md";
 /// Makes Claude Code read `AGENTS.md` too.
 pub(crate) const READ_AGENTS: &str = "@AGENTS.md\n";
 
@@ -46,6 +46,24 @@ pub struct FileLook {
 }
 
 impl FileLook {
+    /// How many lines somebody added to the file, and how many they took out, compared with the library.
+    pub fn lines_by_hand(&self) -> (usize, usize) {
+        let mut added = 0;
+        let mut left: Vec<&str> = self
+            .library
+            .as_deref()
+            .unwrap_or_default()
+            .lines()
+            .collect();
+        for line in self.before.as_deref().unwrap_or_default().lines() {
+            match left.iter().position(|l| *l == line) {
+                Some(at) => drop(left.swap_remove(at)),
+                None => added += 1,
+            }
+        }
+        (added, left.len())
+    }
+
     /// Whether applying the library changes the file.
     pub fn is_changed(&self) -> bool {
         self.before != self.after
@@ -207,7 +225,7 @@ fn why_agents_are_not_read(root: &Path, wanted: &BTreeMap<String, LibraryFile>) 
     ))
 }
 
-fn names_agents(text: &str) -> bool {
+pub(crate) fn names_agents(text: &str) -> bool {
     let mut words = text.split_whitespace();
     words.any(|word| {
         word.starts_with('@')

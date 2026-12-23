@@ -61,6 +61,7 @@ export const icons = {
   eye: L.Eye,
   cloudoff: L.CloudOff,
   bug: L.Bug,
+  grip: L.GripVertical,
 } satisfies Record<string, LucideIcon>;
 
 /** A name from {@link icons}. */

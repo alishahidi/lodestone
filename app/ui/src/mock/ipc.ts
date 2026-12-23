@@ -77,6 +77,7 @@ import type {
 } from "@/bindings";
 import { MAX_NAME_LENGTH, MAX_PREFIX_LENGTH } from "@/lib/names";
 import { folderName } from "@/lib/path";
+import { handleLibrary, seedLibrary, type MockLibrary } from "./library";
 
 type Args = Record<string, unknown>;
 
@@ -110,6 +111,7 @@ interface ProjectRow {
 }
 
 interface Db {
+  library: MockLibrary;
   workspaces: Workspace[];
   projects: ProjectRow[];
   events: Event[];
@@ -252,6 +254,7 @@ function seed(mode: string | null): Db {
   seq = 0;
   const foundHealth = mode === "setup" ? missingHealth() : readyHealth();
   const db: Db = {
+    library: seedLibrary([]),
     workspaces: [],
     projects: [],
     events: [],
@@ -304,6 +307,7 @@ function seed(mode: string | null): Db {
     project(sandbox, "invoice-import", `${code}/sandbox/invoice-import`, "Go", "archived", 5, 5, 0, null, 504),
   ];
   db.projects.push(...rows);
+  db.library = seedLibrary(rows.map((r) => r.project));
   const garden = rows.find(({ project }) => project.name === "garden-planner")?.project.id ?? "";
   db.plans.set(garden, {
     project_id: garden, request: "Plan the beds for next spring", answer: sizeAnswer, size: "medium",
@@ -1731,6 +1735,10 @@ function handle(db: Db, cmd: string, a: Args): unknown {
       return "/home/you/code/new-project";
 
     default:
+      if (cmd.startsWith("library_")) {
+        if (db.broken) throw err("storage", "Lodestone could not read its database.", "database is locked");
+        return handleLibrary(db.library, db.projects.map((r) => r.project), cmd, a);
+      }
       throw err("unknown_command", `Mock IPC has no handler for \`${cmd}\`.`);
   }
 }

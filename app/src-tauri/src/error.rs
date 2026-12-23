@@ -5,6 +5,7 @@
 
 use lodestone_domain::RunExitStatus;
 use lodestone_files::FileError;
+use lodestone_library::LibraryError;
 use lodestone_orchestrator::run::TaskError;
 use lodestone_planner::approve::ApprovalError;
 use lodestone_planner::documents::DocumentError;
@@ -128,6 +129,25 @@ impl From<DocumentError> for AppError {
                 AppError::new("file", "Lodestone couldn't read or write a document.")
                     .with_details(e.to_string())
             }
+            _ => AppError::new("invalid", e.to_string()),
+        }
+    }
+}
+
+impl From<LibraryError> for AppError {
+    fn from(e: LibraryError) -> Self {
+        match e {
+            LibraryError::Changed => AppError::new("changed", e.to_string()),
+            LibraryError::File(ref cause) => AppError::new(
+                "file",
+                "Lodestone couldn't read or write a file of this project.",
+            )
+            .with_details(cause.to_string()),
+            LibraryError::Known(ref cause) => {
+                AppError::new("storage", "Lodestone couldn't read or write its database.")
+                    .with_details(cause.to_string())
+            }
+            LibraryError::Store(e) => e.into(),
             _ => AppError::new("invalid", e.to_string()),
         }
     }
