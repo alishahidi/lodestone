@@ -1114,3 +1114,15 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **A line that says nothing new is left out:** when C waits for B and B for A, there is none from A to C.
 - **Finished tasks that nobody waits for are hidden** until the user asks for them, because they grow and say nothing about what is left.
 - Every box says its lines in words for a screen reader.
+
+## D94. All settings of a project (phase 16-3)
+- **Every setting on the screen works, and nothing is there that does not.** The design also has a permission mode and a line with the allowed tools. They are left out: a wrong word there makes every session fail, or
+  lets it write anywhere, because a tool that is named is allowed outside the folder too (D44). What people need of them has a switch of its own: subagents and full autonomy.
+- **A command that checks the work is found, the user's own, or none.** The screen shows what Lodestone finds now (`project_found_commands`), because a project that never chose follows its files.
+- **A command is one line.** A shell takes a second line as another command, and nobody would see it in the list of the trust question.
+- **Changing a command does not ask for trust again:** the user typed it themselves.
+- **A blocked command has no comma and no brackets.** Claude Code gets all of them in one list with such signs, so one of them would change what the others say.
+- **Limits have a largest value** (1,000 turns, 10 attempts), against a slip of the finger that costs a day's tokens.
+- **Full autonomy needs a second step to turn on, and none to turn off.** The guard, the blocked commands and the scope stay (D44).
+- Choices and numbers are saved at once, texts with "Save". A change inside a list is made on top of the newest settings, so two quick ones both count.
+- The model of the Inbox belongs to the workspace, so it is not here.

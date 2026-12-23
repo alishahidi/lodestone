@@ -90,7 +90,7 @@ describe("App", () => {
   });
 
   it("goes home after deleting a project, and never lists it again", async () => {
-    open("/p/pr0004");
+    open("/p/pr0004/settings");
     await sidebar().findByRole("link", { name: /billing-api/ });
     await userEvent.click(await screen.findByRole("button", { name: "Delete project" }));
     // Home opens at once, so a list that was not refreshed before would still show the project.

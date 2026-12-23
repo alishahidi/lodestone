@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   projectDelete: vi.fn(),
   projectUpdate: vi.fn(),
   healthCheck: vi.fn(),
+  projectFoundCommands: vi.fn(),
 }));
 vi.mock("@/bindings", () => ({ commands: mocks, events: {} }));
 
@@ -25,6 +26,7 @@ describe("ProjectScreen", () => {
     mocks.projectList.mockResolvedValue([aSummary(billing, { tasks_done: 31, tasks_total: 48, weighted_tokens: 4_820_000 })]);
     mocks.activityList.mockResolvedValue([]);
     mocks.healthCheck.mockResolvedValue(healthy);
+    mocks.projectFoundCommands.mockResolvedValue({ build: [], test: [], lint: [], contract: [] });
   });
 
   it("shows the header, the numbers and a composer", async () => {
@@ -45,7 +47,7 @@ describe("ProjectScreen", () => {
   it("edits the task prefix, and says why one is refused", async () => {
     mocks.projectUpdate.mockRejectedValueOnce({ code: "invalid", message: "web-app already uses WEB.", details: null });
     mocks.projectUpdate.mockResolvedValueOnce({ ...billing, key_prefix: "PAY" });
-    show("/p/p1");
+    show("/p/p1/settings");
     await userEvent.click(await screen.findByRole("button", { name: "Edit project" }));
     const prefix = screen.getByLabelText("Task prefix");
     expect(prefix).toHaveValue("BIL");
@@ -65,7 +67,7 @@ describe("ProjectScreen", () => {
 
   it("deletes only after the name is typed", async () => {
     mocks.projectDelete.mockResolvedValue(null);
-    show("/p/p1");
+    show("/p/p1/settings");
     await userEvent.click(await screen.findByRole("button", { name: "Delete project" }));
     const confirm = screen.getByRole("button", { name: "Delete project" });
     expect(confirm).toBeDisabled();

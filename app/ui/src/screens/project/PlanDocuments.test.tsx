@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   planSizeRequest: vi.fn(),
   planAnswer: vi.fn(),
   projectUpdate: vi.fn(),
+  projectFoundCommands: vi.fn(),
   budgetCheck: vi.fn(),
 }));
 const toast = vi.hoisted(() => ({ warning: vi.fn(), success: vi.fn(), error: vi.fn() }));
@@ -466,13 +467,17 @@ describe("The written plan", () => {
     mocks.planApproved.mockResolvedValue(milestones);
     show();
     await screen.findByText("BIL-49");
-    await userEvent.click(screen.getByRole("button", { name: "Edit project" }));
+    mocks.projectFoundCommands.mockResolvedValue({ build: [], test: [], lint: [], contract: [] });
+    await userEvent.click(screen.getByRole("tab", { name: "Settings" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Edit project" }));
     const prefix = await screen.findByLabelText("Task prefix");
     await userEvent.clear(prefix);
     await userEvent.type(prefix, "INV");
     mocks.projectUpdate.mockResolvedValue({ ...aProject("p1", "w1", "billing-api", "draft"), key_prefix: "INV" });
     mocks.planApproved.mockResolvedValue([{ ...milestones[0]!, tasks: [aTask("INV-49", "Read", "todo")] }]);
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await userEvent.click(screen.getByRole("tab", { name: "Plan" }));
     expect(await screen.findByText("INV-49")).toBeInTheDocument();
   });
 

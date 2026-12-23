@@ -67,7 +67,7 @@ test("the settings keep the keyboard after Save, and a long page address inside"
   expect(await cut(page)).toEqual([]);
   await page.getByLabel("Pages, one on each line").fill("/invoices");
   await page.getByLabel("Dev server command").fill("npm run dev");
-  await page.getByRole("button", { name: "Save", exact: true }).press("Enter");
+  await page.getByRole("region", { name: "Look and feel" }).getByRole("button", { name: "Save", exact: true }).press("Enter");
   await expect(page.getByText("Saved.")).toBeVisible();
   expect(await focused(page)).toContain("BUTTON");
   await expect(page.getByText(/No pictures are taken/)).toBeHidden();

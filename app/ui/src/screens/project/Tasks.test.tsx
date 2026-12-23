@@ -216,13 +216,4 @@ describe("The tasks of an approved plan", () => {
     expect(mocks.taskRetry).toHaveBeenCalledWith("t1", "");
     await waitFor(() => expect(mocks.projectGoOn).toHaveBeenCalledWith("p1", "t1"));
   });
-
-  it("chooses how many tasks run at once", async () => {
-    mocks.projectUpdateSettings.mockResolvedValue({ ...project, settings: { concurrency: 3 } });
-    show();
-    const choice = await screen.findByRole("group", { name: "Tasks at once" });
-    await userEvent.click(within(choice).getByRole("button", { name: "3" }));
-    expect(mocks.projectUpdateSettings).toHaveBeenCalledWith("p1", { concurrency: 3 });
-    await waitFor(() => expect(within(choice).getByRole("button", { name: "3" })).toHaveAttribute("aria-pressed", "true"));
-  });
 });

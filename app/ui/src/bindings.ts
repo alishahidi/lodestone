@@ -38,6 +38,8 @@ export const commands = {
 	projectCreate: (input: CreateProjectInput, options?: InvokeOptions) => __TAURI_INVOKE<Project>("project_create", { input }, options),
 	/** Updates a project's name, stack hint and the prefix of its task keys. */
 	projectUpdate: (id: string, name: string, stackHint: string, keyPrefix: string, options?: InvokeOptions) => __TAURI_INVOKE<Project>("project_update", { id, name, stackHint, keyPrefix }, options),
+	/** Looks for the commands of a project in its files. */
+	projectFoundCommands: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<FoundCommands>("project_found_commands", { projectId }, options),
 	/** Replaces a project's settings. */
 	projectUpdateSettings: (id: string, settings: ProjectSettings, options?: InvokeOptions) => __TAURI_INVOKE<Project>("project_update_settings", { id, settings }, options),
 	/** Deletes a project's records and ends the work on it. Its folder on disk is untouched. */
@@ -891,6 +893,18 @@ export type FindingKind =
 "private_host" | 
 /**  The user's own folder, which has their name in it. */
 "home_folder";
+
+/**  What Lodestone finds by itself to check the work in a project, without what the user chose. Runs nothing. */
+export type FoundCommands = {
+	/**  What builds it. A project with two build tools has two. */
+	build: string[],
+	/**  What tests it. */
+	test: string[],
+	/**  What lints it. */
+	lint: string[],
+	/**  What runs its contract tests. */
+	contract: string[],
+};
 
 /**  A link that was found and that the user has not decided about. */
 export type FoundLink = {

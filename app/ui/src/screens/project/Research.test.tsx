@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   researchSave: vi.fn(),
   researchVersions: vi.fn(),
   projectUpdateSettings: vi.fn(),
+  projectFoundCommands: vi.fn(),
   projectGet: vi.fn(),
   taskDetail: vi.fn(),
   taskDiff: vi.fn(),
@@ -46,6 +47,7 @@ describe("Research", () => {
     mocks.researchDocuments.mockResolvedValue([found(), found({ id: "d2", title: "Old one", task_id: null, task_key: null })]);
     mocks.runLog.mockResolvedValue({ lines: [], next: 0, cut: false, more: false });
     mocks.projectGet.mockResolvedValue(aProject("p1", "w1", "billing-api"));
+    mocks.projectFoundCommands.mockResolvedValue({ build: [], test: [], lint: [], contract: [] });
   });
 
   it("lists what was found out, and saves what the user makes of it", async () => {
@@ -123,7 +125,7 @@ describe("Research", () => {
     const settings = { design_screenshots: true };
     mocks.projectUpdateSettings.mockResolvedValue(project);
     renderWithProviders(<Settings project={{ ...project, settings }} />);
-    const save = screen.getByRole("button", { name: "Save" });
+    const save = within(screen.getByRole("region", { name: "Look and feel" })).getByRole("button", { name: "Save" });
     // It keeps the focus, so it is not `disabled`.
     expect(save).toHaveAttribute("aria-disabled", "true");
     await userEvent.type(screen.getByLabelText("Dev server command"), " npm run dev ");

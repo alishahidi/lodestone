@@ -529,6 +529,11 @@ export function useTrustInfo(projectId: string) {
   return useQuery({ queryKey: qk.trust(projectId), queryFn: () => commands.projectTrustInfo(projectId), gcTime: 0 });
 }
 
+/** The commands that Lodestone finds by itself in a project's files. They change with the files, so they are read each time. */
+export function useFoundCommands(projectId: string) {
+  return useQuery({ queryKey: qk.foundCommands(projectId), queryFn: () => commands.projectFoundCommands(projectId), gcTime: 0 });
+}
+
 /** Keeps that the user trusts the project. */
 export function useTrustProject(projectId: string) {
   const qc = useQueryClient();
@@ -919,6 +924,9 @@ export function useWorkError(projectId: string): unknown {
   }).at(-1);
 }
 
+/** Some settings of a project, or what makes them from the newest ones. */
+export type SettingsChange = Partial<ProjectSettings> | ((now: ProjectSettings) => Partial<ProjectSettings>);
+
 /**
  * Changes some of a project's settings. The backend keeps all of them at once, so changes are made one after the other, each
  * on top of what the one before it left.
@@ -927,9 +935,10 @@ export function useProjectSettings({ id, settings }: Project) {
   const qc = useQueryClient();
   return useMutation({
     scope: { id: `settings/${id}` },
-    mutationFn: (change: Partial<ProjectSettings>) => {
+    // A function gets the newest settings, for a change inside a list or a table.
+    mutationFn: (change: SettingsChange) => {
       const newest = qc.getQueryData<Project>(qk.project(id))?.settings ?? settings;
-      return commands.projectUpdateSettings(id, { ...newest, ...change });
+      return commands.projectUpdateSettings(id, { ...newest, ...(typeof change === "function" ? change(newest) : change) });
     },
     onSuccess: (project) => qc.setQueryData(qk.project(id), project),
   });

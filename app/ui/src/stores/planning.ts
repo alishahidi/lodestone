@@ -37,6 +37,8 @@ interface Planning {
   edits: Record<string, DocumentEdit | undefined>;
   /** The dev server of each project, as it was typed and not saved. */
   devServers: Record<string, DevServerDraft | undefined>;
+  /** Other settings of projects, as they were typed and not saved, by project and form: see {@link useSettingDraft}. */
+  settingDrafts: Record<string, Record<string, string> | undefined>;
   /** The project whose Plan tab is on the screen. */
   open: string | null;
   setOpen: (projectId: string | null) => void;
@@ -50,12 +52,32 @@ interface Planning {
   setEdit: (key: string, edit: DocumentEdit | undefined) => void;
   /** Keeps what was typed about the dev server, or forgets it. */
   setDevServer: (projectId: string, draft: DevServerDraft | undefined) => void;
+  /** Keeps what was typed in a form of the settings, or forgets it. */
+  setSettingDraft: (key: string, draft: Record<string, string> | undefined) => void;
   /** Forgets everything written for a project that was deleted. */
   forget: (projectId: string) => void;
 }
 
 /** Where a document's edit is kept in {@link usePlanning}. There is one document of each kind, but many of research. */
 export const editKey = (projectId: string, kind: DocumentKind, researchId?: string) => [projectId, kind, ...(researchId ? [researchId] : [])].join("/");
+
+/**
+ * What is typed in one form of a project's settings, on top of what is saved. It stays when the user leaves the tab.
+ */
+export function useSettingDraft<T extends Record<string, string>>(projectId: string, form: string, saved: T) {
+  const key = `${projectId}/${form}`;
+  const draft = usePlanning((s) => s.settingDrafts[key]);
+  const setDraft = usePlanning((s) => s.setSettingDraft);
+  const typed: T = { ...saved, ...draft };
+  return {
+    typed,
+    write: (change: Partial<T>) => setDraft(key, { ...typed, ...change }),
+    forgetSaved: () => {
+      // What was typed while it was saved stays.
+      if (usePlanning.getState().settingDrafts[key] === draft) setDraft(key, undefined);
+    },
+  };
+}
 
 /** The entries whose key is not the project's, nor starts with it. */
 function without<T>(all: Record<string, T>, projectId: string): Record<string, T> {
@@ -74,6 +96,7 @@ export const usePlanning = create<Planning>()(
       views: {},
       edits: {},
       devServers: {},
+      settingDrafts: {},
       open: null,
       setOpen: (open) => set({ open }),
       setText: (projectId, text) => set((s) => ({ texts: { ...s.texts, [projectId]: text } })),
@@ -90,17 +113,19 @@ export const usePlanning = create<Planning>()(
       showView: (projectId, view) => set((s) => ({ views: { ...s.views, [projectId]: view } })),
       setEdit: (key, edit) => set((s) => ({ edits: { ...s.edits, [key]: edit } })),
       setDevServer: (projectId, draft) => set((s) => ({ devServers: { ...s.devServers, [projectId]: draft } })),
+      setSettingDraft: (key, draft) => set((s) => ({ settingDrafts: { ...s.settingDrafts, [key]: draft } })),
       forget: (projectId) =>
         set((s) => ({
           texts: without(s.texts, projectId),
           edits: without(s.edits, projectId),
           devServers: without(s.devServers, projectId),
+          settingDrafts: without(s.settingDrafts, projectId),
         })),
     }),
     {
       name: "lodestone.planning",
       storage: createJSONStorage(() => ({ getItem: readStored, setItem: writeStored, removeItem: () => {} })),
-      partialize: ({ texts, edits, devServers }) => ({ texts, edits, devServers }),
+      partialize: ({ texts, edits, devServers, settingDrafts }) => ({ texts, edits, devServers, settingDrafts }),
     },
   ),
 );

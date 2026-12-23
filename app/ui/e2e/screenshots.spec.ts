@@ -80,6 +80,7 @@ for (const { suffix, theme, width, height } of looks) {
     await page.getByRole("table").getByRole("link", { name: "billing-api" }).click();
     await expect(page.getByText("31 of 48")).toBeVisible();
     await shot(page, "Overview");
+    await page.getByRole("tab", { name: "Settings" }).click();
     await page.getByRole("button", { name: "Edit project" }).click();
     await shot(page, "Project-edit");
     await page.keyboard.press("Escape");
@@ -649,5 +650,12 @@ for (const { suffix, theme, width, height } of looks) {
     await page.getByRole("tab", { name: "Graph" }).click();
     await expect(page.getByRole("region", { name: "Task dependencies" })).toBeVisible();
     await shot(page, "Graph");
+    await page.getByRole("tab", { name: "Settings" }).click();
+    await expect(page.getByLabel("Build", { exact: true })).toBeVisible();
+    await shot(page, "ProjectSettings-full");
+    await page.getByLabel("Lint", { exact: true }).selectOption("own");
+    await page.getByRole("button", { name: "Full autonomy" }).click();
+    await page.locator("#main").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    await shot(page, "ProjectSettings-end");
   });
 }

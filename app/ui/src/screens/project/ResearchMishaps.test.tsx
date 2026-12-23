@@ -19,7 +19,7 @@ import { Pane } from "@/screens/live/Pane";
 
 const mocks = vi.hoisted((): Record<string, ReturnType<typeof vi.fn>> => ({}));
 const fn = vi.hoisted(() => [
-  "researchDocuments","researchSave","researchVersions","projectUpdateSettings","projectGet","taskDetail","taskDiff","runLog","taskCheckpoints","workNow","healthCheck","planApproved","projectTrustInfo",
+  "researchDocuments","researchSave","researchVersions","projectUpdateSettings","projectGet","taskDetail","taskDiff","runLog","taskCheckpoints","workNow","healthCheck","planApproved","projectTrustInfo","projectFoundCommands",
 ]);
 vi.mock("@/bindings", () => { for (const n of fn) mocks[n] = vi.fn(); return { commands: mocks, events: {} }; });
 

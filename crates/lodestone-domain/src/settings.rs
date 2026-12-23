@@ -69,6 +69,43 @@ pub struct VerifyCommands {
     pub contract: Option<String>,
 }
 
+impl VerifyCommands {
+    /// Checks that each is one line, because a shell would take a second one as another command.
+    fn validate(&self) -> Result<(), String> {
+        let all = [&self.build, &self.test, &self.lint, &self.contract];
+        for line in all.into_iter().flatten() {
+            if line.trim().contains(['\n', '\r', '\0']) {
+                return Err("A command must be one line. Use && between two of them.".into());
+            }
+            if line.chars().count() > MAX_COMMAND {
+                return Err(format!("A command has at most {MAX_COMMAND} characters."));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Most characters of a command.
+const MAX_COMMAND: usize = 1000;
+/// Most attempts that a task can have. Each costs a whole session.
+pub const MAX_ATTEMPTS: u32 = 10;
+/// Most turns that a session can have.
+pub const MAX_TURNS: u32 = 1000;
+/// Most commands that a project can block.
+const MAX_BLOCKED: usize = 100;
+
+/// What is wrong with a command that is always blocked, if something is. Claude Code gets all of them in one list with
+/// commas between them and brackets around each, so one with such signs would change what the others say.
+fn blocked_problem(rule: &str) -> Option<String> {
+    if rule.trim().is_empty() {
+        return Some("A blocked command cannot be empty.".into());
+    }
+    let is_bad = |c: char| matches!(c, ',' | '(' | ')') || c.is_control();
+    (rule.contains(is_bad) || rule.chars().count() > MAX_COMMAND).then(|| {
+        format!("\"{rule}\" cannot be blocked: use one line without commas and brackets, and * for any text.")
+    })
+}
+
 /// Per-project settings.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
@@ -190,6 +227,19 @@ impl ProjectSettings {
         if self.max_attempts == 0 {
             return Err("A task needs at least one attempt.".into());
         }
+        if self.max_attempts > MAX_ATTEMPTS {
+            return Err(format!("A task has at most {MAX_ATTEMPTS} attempts."));
+        }
+        if self.max_turns.values().any(|t| *t > MAX_TURNS) {
+            return Err(format!("A session has at most {MAX_TURNS} turns."));
+        }
+        self.verify.validate()?;
+        if self.bash_denylist.len() > MAX_BLOCKED {
+            return Err(format!("At most {MAX_BLOCKED} commands can be blocked."));
+        }
+        if let Some(why) = self.bash_denylist.iter().find_map(|r| blocked_problem(r)) {
+            return Err(why);
+        }
         if self.max_turns.values().any(|t| *t == 0) {
             return Err("A run needs at least one turn.".into());
         }
@@ -284,9 +334,21 @@ mod tests {
     fn validation_names_the_problem() {
         assert_eq!(ProjectSettings::default().validate(), Ok(()));
         type Change = fn(&mut ProjectSettings);
-        let broken: [(Change, &str); 6] = [
+        let broken: [(Change, &str); 13] = [
             (|s| s.concurrency = 200, "at once"),
             (|s| s.max_attempts = 0, "attempt"),
+            (|s| s.max_attempts = 11, "at most 10"),
+            (
+                |s| {
+                    s.max_turns.insert(TaskSize::S, 1001);
+                },
+                "at most 1000",
+            ),
+            (|s| s.verify.test = Some("a\nb".into()), "one line"),
+            (|s| s.verify.lint = Some("a".repeat(1001)), "1000"),
+            (|s| s.bash_denylist = vec![" ".into()], "empty"),
+            (|s| s.bash_denylist = vec!["a) b".into()], "brackets"),
+            (|s| s.bash_denylist = vec!["a".into(); 101], "At most 100"),
             (|s| s.cache_read_weight = -1000.0, "weight"),
             (|s| s.cache_read_weight = f64::NAN, "weight"),
             (
@@ -304,6 +366,18 @@ mod tests {
             let reason = s.validate().unwrap_err();
             assert!(reason.contains(expected), "{reason}");
         }
+    }
+
+    #[test]
+    fn usual_commands_can_be_set_and_blocked() {
+        let mut s = ProjectSettings::default();
+        // An empty text means that there is nothing to run.
+        s.verify.build = Some(String::new());
+        s.verify.test = Some("npm run a && npm run b | tee log\n".into());
+        s.bash_denylist = ["curl * | sh", "npm run deploy:*"]
+            .map(str::to_owned)
+            .to_vec();
+        assert_eq!(s.validate(), Ok(()));
     }
 
     #[test]

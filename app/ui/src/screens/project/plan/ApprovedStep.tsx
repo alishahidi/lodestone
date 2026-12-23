@@ -2,11 +2,9 @@ import type { PlanDraft, Project, Task } from "@/bindings";
 import { Button, LinkButton } from "@/components/Button";
 import { ErrorState, LoadingState } from "@/components/Feedback";
 import { Section } from "@/components/Section";
-import { Segmented } from "@/components/Segmented";
 import { StatusLabel, type Status } from "@/components/Status";
-import { errorMessage } from "@/lib/errors";
 import { isActive, isOver, isResearch } from "@/lib/tasks";
-import { useApprovedPlan, useHealth, useProjectSettings, useStartProject, useStopProject, useWorkError } from "@/queries/hooks";
+import { useApprovedPlan, useHealth, useStartProject, useStopProject, useWorkError } from "@/queries/hooks";
 import { usePlanning } from "@/stores/planning";
 import { StepTitle } from "./Progress";
 import { TaskRow } from "./TaskRow";
@@ -62,25 +60,6 @@ function StopNow({ projectId }: { projectId: string }) {
   );
 }
 
-const counts = [1, 2, 3].map((n) => ({ value: String(n), label: String(n) }));
-
-function AtOnce({ project }: { project: Project }) {
-  const save = useProjectSettings(project);
-  const now = String(project.settings.concurrency ?? 1);
-  return (
-    <span className="flex min-w-0 flex-wrap items-center gap-2">
-      <span className="text-fg2">Tasks at once</span>
-      <Segmented
-        label="Tasks at once"
-        options={counts}
-        value={now}
-        onChange={(n) => save.mutate({ concurrency: Number(n) })}
-      />
-      {save.error && <span role="alert">{errorMessage(save.error)}</span>}
-    </span>
-  );
-}
-
 /** What the user can do about the work. "Pause project" is in the header, on every tab. */
 function Controls({ project, tasks }: { project: Project; tasks: Task[] }) {
   const start = useStartProject(project.id);
@@ -102,7 +81,6 @@ function Controls({ project, tasks }: { project: Project; tasks: Task[] }) {
       )}
       {tasks.some(isActive) && <LinkButton to={`/w/${project.workspace_id}/live`}>Watch live</LinkButton>}
       {paused && tasks.some(isActive) && <StopNow projectId={project.id} />}
-      <AtOnce project={project} />
       {dialog}
     </div>
   );

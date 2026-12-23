@@ -1,10 +1,13 @@
 import type { Project } from "@/bindings";
-import { Button } from "@/components/Button";
-import { Field, Input, Switch, Textarea } from "@/components/Field";
+import { Field, Input, Textarea } from "@/components/Field";
 import { Section } from "@/components/Section";
-import { errorMessage } from "@/lib/errors";
 import { useProjectSettings } from "@/queries/hooks";
 import { usePlanning } from "@/stores/planning";
+import { CheckCommands } from "./settings/CheckCommands";
+import { Limits, Models } from "./settings/Limits";
+import { Autonomy, Permissions } from "./settings/Permissions";
+import { ProjectItself } from "./settings/ProjectItself";
+import { SaveLine, SettingSwitch } from "./settings/parts";
 
 type SwitchName = "research_web" | "design_review" | "design_screenshots";
 
@@ -16,25 +19,7 @@ const maxPages = 4;
 
 /** A setting that is on or off, with what it does. */
 function Toggle({ project, name, label, text }: { project: Project; name: SwitchName; label: string; text: string }) {
-  const change = useProjectSettings(project);
-  return (
-    <div className="li flex-wrap">
-      <span className="min-w-0 flex-1 basis-60">
-        <span className="block">{label}</span>
-        <span className="block text-xs text-fg2">{text}</span>
-        {change.error && (
-          <span role="alert" className="block text-xs text-failed">
-            It was not changed. {errorMessage(change.error)}
-          </span>
-        )}
-      </span>
-      <Switch
-        label={label}
-        checked={project.settings[name] ?? usual[name]}
-        onChange={(on) => !change.isPending && change.mutate({ [name]: on })}
-      />
-    </div>
-  );
+  return <SettingSwitch project={project} label={label} text={text} checked={project.settings[name] ?? usual[name]} change={(on) => ({ [name]: on })} />;
 }
 
 /** What is wrong with the pages that somebody typed, if something is. */
@@ -86,26 +71,13 @@ function DevServer({ project }: { project: Project }) {
           <Textarea id={id} aria-describedby={describedBy} aria-invalid={invalid} rows={3} value={text} placeholder="/" spellCheck={false} onChange={(e) => write({ pages: e.target.value })} />
         )}
       </Field>
-      <div className="flex flex-wrap items-center gap-3">
-        {/* Not `disabled`: that would lose the focus. */}
-        <Button type="submit" aria-disabled={cannot}>
-          Save
-        </Button>
-        <span role="status" className="text-xs text-fg2">
-          {change.isSuccess && isSame && "Saved."}
-        </span>
-        {change.error && (
-          <span role="alert" className="text-xs text-failed">
-            It was not saved. {errorMessage(change.error)}
-          </span>
-        )}
-      </div>
+      <SaveLine cannot={cannot} isSaved={change.isSuccess && isSame} error={change.error} />
     </form>
   );
 }
 
-/** The settings of a project that can be changed so far. */
-export function Settings({ project }: { project: Project }) {
+/** What the review of the design looks at. */
+function LookAndFeel({ project }: { project: Project }) {
   const { design_screenshots: pictures = false, design_review = usual.design_review, dev_server } = project.settings;
   const missing = !pictures
     ? null
@@ -113,34 +85,51 @@ export function Settings({ project }: { project: Project }) {
       ? "No pictures are taken while the design review is off."
       : !dev_server && "No pictures are taken before you save the command of the dev server.";
   return (
-    <div className="cols grid-cols-[repeat(2,minmax(0,1fr))] gap-10">
-      <div className="flex min-w-0 flex-col gap-6">
-        <Section title="Research">
-          <Toggle
-            project={project}
-            name="research_web"
-            label="Look on the web"
-            text="A task with the tag research may search and open pages. Its searches leave this computer. When this is off, it reads only the files of the project."
-          />
-        </Section>
-        <Section title="Look and feel">
-          <Toggle
-            project={project}
-            name="design_review"
-            label="Design review"
-            text="A task with the tag ui gets a second review, of its design, on a strong model. What must be corrected goes back into the task. This costs more tokens."
-          />
-          <Toggle
-            project={project}
-            name="design_screenshots"
-            label="Pictures for the design review"
-            text="Lodestone starts the project with the command below, takes pictures of its pages with the project's own Playwright, and ends it again. The pictures go to Claude Code. Nothing is started before you trust the project."
-          />
-          {missing && <p className="pb-2 text-xs text-fg2">{missing}</p>}
-          {pictures && <DevServer project={project} />}
-        </Section>
+    <Section title="Look and feel">
+      <Toggle
+        project={project}
+        name="design_review"
+        label="Design review"
+        text="A task with the tag ui gets a second review, of its design, on a strong model. What must be corrected goes back into the task. This costs more tokens."
+      />
+      <Toggle
+        project={project}
+        name="design_screenshots"
+        label="Pictures for the design review"
+        text="Lodestone starts the project with the command below, takes pictures of its pages with the project's own Playwright, and ends it again. The pictures go to Claude Code. Nothing is started before you trust the project."
+      />
+      {missing && <p className="pb-2 text-xs text-fg2">{missing}</p>}
+      {pictures && <DevServer project={project} />}
+    </Section>
+  );
+}
+
+/** How Lodestone works on this project. */
+export function Settings({ project }: { project: Project }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      <p className="text-fg2">What you change here counts for the next session that starts.</p>
+      <div className="cols grid-cols-[repeat(2,minmax(0,1fr))] gap-10">
+        <div className="flex min-w-0 flex-col gap-6">
+          <Models project={project} />
+          <Limits project={project} />
+          <Section title="Research">
+            <Toggle
+              project={project}
+              name="research_web"
+              label="Look on the web"
+              text="A task with the tag research may search and open pages. Its searches leave this computer. When this is off, it reads only the files of the project."
+            />
+          </Section>
+          <LookAndFeel project={project} />
+        </div>
+        <div className="flex min-w-0 flex-col gap-6">
+          <CheckCommands project={project} />
+          <Permissions project={project} />
+          <Autonomy project={project} />
+          <ProjectItself project={project} />
+        </div>
       </div>
-      <p className="text-fg2">Models, limits and the commands that check the work are not built yet.</p>
     </div>
   );
 }

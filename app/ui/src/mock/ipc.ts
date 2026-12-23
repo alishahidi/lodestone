@@ -1839,6 +1839,9 @@ function handle(db: Db, cmd: string, a: Args): unknown {
         claude_settings: true,
         prompts: [],
       };
+    case "project_found_commands":
+      findProject(db, a.projectId);
+      return { build: ["sh ./gradlew --no-daemon classes testClasses"], test: ["sh ./gradlew --no-daemon test"], lint: [], contract: [] };
     case "project_trust": {
       const { project } = findProject(db, a.projectId);
       project.trusted_at ??= now();

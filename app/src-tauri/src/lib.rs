@@ -50,6 +50,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::project::project_get,
             commands::project::project_create,
             commands::project::project_update,
+            commands::project::project_found_commands,
             commands::project::project_update_settings,
             commands::project::project_delete,
             commands::project::activity_list,

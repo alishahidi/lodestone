@@ -103,8 +103,7 @@ Screens of phase 4b. A part whose feature is not built says so in one line, or i
 - **Workspaces:** while projects load, or cannot be read, the row says so instead of "idle". "Tokens" is the total, not this week's. Days and months are on the Budget screen.
 - **Project:**
   - No branch in the header (phase 7). "Pause project" is disabled.
-  - An edit button (name, stack, task prefix) and a delete button sit in the header until project settings are built
-    (phase 16).
+  - "Edit project" (name, stack, task prefix) and "Delete project" are in its settings, under "Project". The design has no place for them.
   - Activity names a task by its key. Runs say "Run", and a deleted task says "Task".
 - **Setup:** after a folder is chosen, "Import a setup" shows the review of the Library, with a field above it for the library that gets the items. The design
   ends at the choice of the folder. Without an import, the last step leads to Workspaces when there is none yet. Missing git
@@ -142,7 +141,7 @@ Screens of phase 5:
 - **Plan started:** "Work has started" lists every milestone and task: a running one with its step and time, a finished
   one with its commit, and one that needs a person with the reason and "Try again". "Watch live" and "Open roadmap" come
   with their screens. Ours: the same place says "Your tasks are saved", "Work is paused" with the reason, or "All tasks are
-  done"; "Stop now" while a pause waits for a task; and "Tasks at once", until the project's settings have their screen.
+  done"; and "Stop now" while a pause waits for a task.
 - **ProjectBoard:**
   - "To do" is grouped by milestone when it holds more than one, and a task changes places only inside its own: one
     milestone is done after the other, so any other order would not be followed.
@@ -297,7 +296,8 @@ Screens of phase 15:
 - **Overview:** ours: "Research" lists what research found out. The design has no place for it.
 - **Drawer:** a research task has "Result" in the place of "Diff", and no branch, commit or checkpoints.
 - **Verifier:** the findings of the design review are sentences, each with "To correct" or "Could be better".
-- **ProjectSettings:** only what works already is there. "Look on the web" and "Pages" are ours, and the design review and its pictures have a switch each. The rest comes in phase 16.
+- **ProjectSettings:** "Look on the web", "Pages", "Contract tests", "Subagents" and "Project" are ours, and the design review and its pictures have a switch each. Each command has a choice of what is found, an own one,
+  or nothing. All eight kinds of work have a model. There is no permission mode and no list of tools (D94). "Runs at once" is called "Tasks at once" and is not in the plan any more.
 
 Screens of phase 16:
 

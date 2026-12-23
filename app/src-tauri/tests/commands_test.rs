@@ -1661,7 +1661,19 @@ async fn what_a_project_brings_along_is_named_before_it_is_trusted() {
         std::fs::write(path, text).unwrap();
     }
     let p = t.add(&ws, "", &folder).await.unwrap();
+    // What is found stays the same when the user chose something else.
+    let mut settings = p.settings.clone();
+    settings.verify.test = Some("make test".into());
+    project::project_update_settings(t.state(), p.id.clone(), settings)
+        .await
+        .unwrap();
+    let found = project::project_found_commands(t.state(), p.id.clone()).await;
+    let found = found.unwrap();
+    assert_eq!(found.test, ["go test ./..."]);
+    assert_eq!(found.build, ["go build ./..."]);
+    assert!(found.contract.is_empty());
     let info = task::project_trust_info(t.state(), p.id).await.unwrap();
+    assert!(info.commands.contains(&"make test".to_owned()));
     assert!(info.claude_settings);
     assert_eq!(info.prompts, [".lodestone/prompts/task.md"]);
     assert_eq!(info.commands.len(), 3);

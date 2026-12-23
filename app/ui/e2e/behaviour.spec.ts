@@ -93,7 +93,7 @@ test("focus is never lost when a dialog closes", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(page.getByRole("dialog")).toBeHidden();
   await expect(main).toBeFocused();
-  await page.goto("/#/p/pr0004");
+  await page.goto("/#/p/pr0004/settings");
   await page.getByRole("button", { name: "Delete project" }).click();
   await page.keyboard.type("billing-api");
   await page.keyboard.press("Enter");
@@ -106,6 +106,8 @@ test("a new task prefix shows in the activity", async ({ page }) => {
   // Both in the activity and among the tasks that run.
   await expect(page.getByText("BIL-32")).toHaveCount(2);
   const opener = page.getByRole("button", { name: "Edit project" });
+  const tab = (name: string) => page.getByRole("tab", { name }).click();
+  await tab("Settings");
   await opener.click();
   await page.getByLabel("Task prefix").fill("web");
   await page.keyboard.press("Enter");
@@ -113,13 +115,17 @@ test("a new task prefix shows in the activity", async ({ page }) => {
   await page.getByLabel("Task prefix").fill("pay");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("dialog")).toBeHidden();
-  await expect(page.getByText("PAY-32")).toHaveCount(2);
   await expect(opener).toBeFocused();
+  await tab("Overview");
+  await expect(page.getByText("PAY-32")).toHaveCount(2);
 
   // The longest key pushes the text aside instead of covering it.
+  await tab("Settings");
   await opener.click();
   await page.getByLabel("Task prefix").fill("WWWWWWWW");
   await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await tab("Overview");
   const row = page.getByRole("listitem").filter({ hasText: "now in progress" });
   const key = await row.getByText("WWWWWWWW-32").boundingBox();
   const text = await row.getByText("now in progress").boundingBox();

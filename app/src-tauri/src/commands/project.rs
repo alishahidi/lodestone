@@ -2,7 +2,9 @@
 
 use std::path::{Path, PathBuf};
 
-use lodestone_domain::{Event, Project, ProjectSettings, Usage};
+use lodestone_domain::verify::CheckKind;
+use lodestone_domain::{Event, Project, ProjectSettings, Usage, VerifyCommands};
+use lodestone_orchestrator::detect;
 use lodestone_store::NewProject;
 use serde::{Deserialize, Serialize};
 use tauri::State;
@@ -162,6 +164,45 @@ pub async fn project_update_settings(
     settings: ProjectSettings,
 ) -> AppResult<Project> {
     Ok(state.store.update_project_settings(&id, &settings).await?)
+}
+
+/// What Lodestone finds by itself to check the work in a project, without what the user chose. Runs nothing.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, specta::Type)]
+pub struct FoundCommands {
+    /// What builds it. A project with two build tools has two.
+    pub build: Vec<String>,
+    /// What tests it.
+    pub test: Vec<String>,
+    /// What lints it.
+    pub lint: Vec<String>,
+    /// What runs its contract tests.
+    pub contract: Vec<String>,
+}
+
+/// Looks for the commands of a project in its files.
+#[tauri::command]
+pub async fn project_found_commands(
+    state: State<'_, AppState>,
+    project_id: String,
+) -> AppResult<FoundCommands> {
+    let project = state.store.get_project(&project_id).await?;
+    let root = Path::new(&project.root_path);
+    let none = VerifyCommands::default();
+    let mut found = FoundCommands::default();
+    let contract = detect::contract(root, &none, root);
+    for command in detect::commands(root, &none, root)
+        .into_iter()
+        .chain(contract)
+    {
+        match command.kind {
+            CheckKind::Build => found.build.push(command.line),
+            CheckKind::Test => found.test.push(command.line),
+            CheckKind::Lint => found.lint.push(command.line),
+            CheckKind::Contract => found.contract.push(command.line),
+            _ => {}
+        }
+    }
+    Ok(found)
 }
 
 /// Deletes a project's records and ends the work on it. Its folder on disk is untouched.
