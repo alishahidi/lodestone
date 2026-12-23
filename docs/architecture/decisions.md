@@ -1074,3 +1074,14 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **When it cannot be made, the task waits for a person,** like after an acceptance review that could not be made. The other checks are kept.
 - It can be turned off for each project (`design_review`, on at first). The report says so then.
 - When another task reached the plan's branch in between, the work is verified again, and with it the design.
+
+## D90. Pictures for the design review (phase 15-3)
+- **Off until the user turns it on** (`design_screenshots`) and gives the command of the dev server. Nothing is started in a project that is not trusted. The question about trust names the command.
+- **The dev server runs in the task's folder,** so the pictures show the change. It starts only for them, after all other checks passed, and ends right after: also with "Stop", and when Lodestone is
+  killed. What it writes is no part of the work.
+- **Lodestone reads the address from what the server prints,** and takes nothing else. A fixed address could be the user's own server, which shows other code.
+- **The Playwright is the project's own,** also from the user's folder, where the browsers can be kept inside `node_modules`. Without a browser of its own it takes the Chrome of the computer.
+  Lodestone installs nothing and brings no browser along: that would be hundreds of megabytes.
+- **At most 4 pages, each wide, narrow, and in the dark theme** when that looks different, and at most 2,000 pixels high. A page that leads to another computer is not taken.
+- **No pictures is no failure.** The review is made from the code then, and the report says why there were none.
+- The pictures go to Claude Code and are deleted. They are not kept.

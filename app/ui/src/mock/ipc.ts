@@ -1805,8 +1805,8 @@ function handle(db: Db, cmd: string, a: Args): unknown {
       return null;
 
     case "project_trust_info":
-      findProject(db, a.projectId);
       return {
+        dev_server: findProject(db, a.projectId).project.settings.design_screenshots ? findProject(db, a.projectId).project.settings.dev_server : null,
         commands: ["sh ./gradlew --no-daemon classes testClasses", "sh ./gradlew --no-daemon test"],
         claude_settings: true,
         prompts: [],

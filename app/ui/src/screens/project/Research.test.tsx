@@ -113,6 +113,33 @@ describe("Research", () => {
     expect(mocks.projectUpdateSettings).toHaveBeenCalledWith("p1", { design_review: false });
   });
 
+  it("asks how the project is started only when the user wants pictures", async () => {
+    const project = { ...aProject("p1", "w1", "billing-api"), settings: {} };
+    const { unmount } = renderWithProviders(<Settings project={project} />);
+    expect(screen.getByRole("button", { name: "Pictures for the design review" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByLabelText("Dev server command")).toBeNull();
+    unmount();
+
+    const settings = { design_screenshots: true };
+    mocks.projectUpdateSettings.mockResolvedValue(project);
+    renderWithProviders(<Settings project={{ ...project, settings }} />);
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("Dev server command"), " npm run dev ");
+    const pages = screen.getByLabelText("Pages, one on each line");
+    await userEvent.type(pages, "https://acme.example");
+    expect(screen.getByRole("alert")).toHaveTextContent("is no page of the project");
+    expect(save).toBeDisabled();
+    await userEvent.clear(pages);
+    await userEvent.type(pages, "/invoices{Enter}{Enter}/customers");
+    await userEvent.click(save);
+    expect(mocks.projectUpdateSettings).toHaveBeenCalledWith("p1", {
+      design_screenshots: true,
+      dev_server: "npm run dev",
+      design_pages: ["/invoices", "/customers"],
+    });
+  });
+
   it("looks on the web until the user turns that off", async () => {
     const project = { ...aProject("p1", "w1", "billing-api"), settings: { max_attempts: 3 } };
     mocks.projectUpdateSettings.mockRejectedValue({ code: "db", message: "The disk is full." });

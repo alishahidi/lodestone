@@ -12,6 +12,7 @@ use lodestone_runner::AgentRunner;
 
 use crate::commands::{run_commands, Env};
 use crate::detect::{commands, CheckCommand};
+use crate::pictures;
 use crate::run::listed;
 use crate::scope::check_scope;
 use crate::stop::Stop;
@@ -202,7 +203,7 @@ pub async fn verify<R: AgentRunner>(
     };
     if work.task.is_ui() {
         let design = match is_right {
-            true => design(planner, work, stop, on_event).await,
+            true => design(planner, work, &before.env, stop, on_event).await,
             false => Ok(skipped_design("waits for the acceptance review")),
         };
         match design {
@@ -225,6 +226,7 @@ fn skipped_design(why: &str) -> Check {
 async fn design<R: AgentRunner>(
     planner: &Planner<R>,
     work: Work<'_>,
+    env: &Env,
     stop: &Stop,
     on_event: impl FnMut(PlanningEvent) + Send,
 ) -> Result<Check, PlanningError> {
@@ -232,17 +234,20 @@ async fn design<R: AgentRunner>(
         return Ok(skipped_design("is turned off for this project"));
     }
     stop.check()?;
+    let folder = &work.tree.path;
+    let shown = pictures::take(work.project, folder, work.changes, env);
+    let shown = stop.or(shown).await?;
     let look = Look {
         rules: work.rules,
         scope: &listed(&work.task.scope_paths),
         change: &shortened(work.patch),
-        about: "There are none. Judge from the code, and do not claim to have seen the screen.",
-        pictures: &[],
+        about: &shown.about,
+        pictures: &shown.taken,
     };
-    let answer = planner.review_design(work.project, work.task, &work.tree.path, look, on_event);
+    let answer = planner.review_design(work.project, work.task, folder, look, on_event);
     Ok(lodestone_domain::design::judged(
         &answer.await?,
-        "From the code, without pictures.",
+        &shown.seen,
     ))
 }
 

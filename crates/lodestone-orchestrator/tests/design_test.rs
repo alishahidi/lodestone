@@ -33,8 +33,9 @@ async fn screen(setup: &Setup, tag: &str) -> Task {
     made.expect("the test can be set up")
 }
 
-fn builds(text: &'static str) -> FakeScript {
-    works(move |p| write(p, "invoice.txt", text))
+fn builds(text: impl Into<String>) -> FakeScript {
+    let text = text.into();
+    works(move |p| write(p, "invoice.txt", &text))
 }
 
 /// A reviewer of the design with findings of these weights.
@@ -169,4 +170,214 @@ async fn work_whose_design_was_not_reviewed_waits_for_it() {
         (CheckStatus::Skipped, "was not made")
     );
     assert_eq!(runner.specs().len(), 2);
+}
+
+/// A dev server that says its address the way Vite does, and leaves a file behind.
+const SERVER: &str = r#"
+const http = require("node:http");
+const fs = require("node:fs");
+fs.writeFileSync("left-behind.txt", "x");
+fs.writeFileSync(process.env.SEEN + "/pid", process.pid + "\n" + process.env.BROWSER);
+const page = () => "<!doctype html><title>Acme</title><h1>" + fs.readFileSync("invoice.txt") + "</h1>";
+const server = http.createServer((ask, answer) => {
+  answer.statusCode = ask.url === "/gone" ? 404 : 200;
+  answer.setHeader("content-type", "text/html");
+  answer.end(page());
+});
+server.listen(0, "127.0.0.1", () => console.log("  Local:   http://127.0.0.1:\x1b[1m" + server.address().port + "\x1b[22m/"));
+"#;
+
+/// A Playwright that keeps the page's text as the picture.
+const PLAYWRIGHT: &str = r#"
+exports.chromium = { launch: async () => ({ close: async () => {}, newContext: async (options) => {
+  let answer, text;
+  return { close: async () => {}, newPage: async () => ({
+    on: () => {}, waitForLoadState: async () => {}, evaluate: async () => 9000, url: () => answer.url,
+    goto: async (url) => { answer = await fetch(url); text = await answer.text(); return { status: () => answer.status }; },
+    screenshot: async ({ clip }) => Buffer.from(options.viewport.width + "x" + clip.height + " " + text),
+  }) };
+} }) };
+"#;
+
+/// A project with a dev server, where the user turned the pictures on.
+async fn with_pictures(pages: &[&str], playwright: Option<&str>) -> Setup {
+    let mut setup = trusted().await;
+    write(setup.root(), "server.cjs", SERVER);
+    write(setup.root(), "package.json", "{}");
+    write(setup.root(), ".gitignore", "node_modules\n");
+    git(setup.root(), &["add", "-A"]);
+    git(setup.root(), &["commit", "-qm", "A dev server"]);
+    if let Some(code) = playwright {
+        write(setup.root(), "node_modules/playwright/index.js", code);
+    }
+    let mut settings = setup.project.settings.clone();
+    settings.design_screenshots = true;
+    settings.design_pages = pages.iter().map(|p| (*p).to_owned()).collect();
+    let seen = setup.dir.path().display();
+    settings.dev_server = Some(format!("SEEN='{seen}' node server.cjs"));
+    let id = setup.project.id.clone();
+    let project = setup.store.update_project_settings(&id, &settings).await;
+    setup.project = project.expect("the test can be set up");
+    setup
+}
+
+/// Whether the dev server is gone, and what it was told about the browser.
+async fn server_is_gone(setup: &Setup) -> bool {
+    let seen = std::fs::read_to_string(setup.dir.path().join("pid"));
+    let seen = seen.expect("the server started");
+    let (pid, browser) = seen.split_once('\n').expect("two lines");
+    assert_eq!(browser, "none");
+    let status = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+    status.is_empty() || status.contains(") Z ")
+}
+
+fn reviewed_once() -> FakeRunner {
+    FakeRunner::new([builds("rate: 2\n"), review(true, "Yes."), designs(&[])])
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn the_reviewer_sees_the_screens_with_the_change() {
+    let setup = with_pictures(&["/", "/gone"], Some(PLAYWRIGHT)).await;
+    let task = screen(&setup, "ui").await;
+    let runner = reviewed_once();
+    let done = run(&setup, &runner, &task).await;
+    assert_eq!(done.status, TaskStatus::Done, "{done:?}");
+    let spec = &runner.specs()[2];
+    let names: Vec<_> = spec.attachments.iter().map(|a| a.name.as_str()).collect();
+    // The dark theme looks the same, so it is there once.
+    assert_eq!(
+        names,
+        [
+            "/, wide, 1280 pixels",
+            "/, narrow, 390 pixels",
+            "/gone, wide, 1280 pixels",
+            "/gone, narrow, 390 pixels"
+        ]
+    );
+    let first = String::from_utf8_lossy(&spec.attachments[0].bytes);
+    assert!(first.starts_with("1280x2000 "), "{first}");
+    assert!(first.contains("rate: 2"), "it is the change: {first}");
+    assert!(
+        spec.prompt.contains("/gone answered with 404."),
+        "{}",
+        spec.prompt
+    );
+    assert!(spec.prompt.contains("only the first 2000 of 9000 pixels"));
+    let check = check(&setup, &task).await.unwrap();
+    assert!(
+        check.detail.contains("Seen in 4 pictures of /, /gone."),
+        "{}",
+        check.detail
+    );
+    assert!(server_is_gone(&setup).await);
+    // What the server wrote is no part of the work.
+    let files = git(setup.root(), &["ls-tree", "--name-only", "lodestone/tasks"]);
+    assert!(!files.contains("left-behind"), "{files}");
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn without_pictures_the_review_is_made_from_the_code_and_says_why() {
+    // No Playwright.
+    let setup = with_pictures(&[], None).await;
+    let why = |setup: Setup| async move {
+        let task = screen(&setup, "ui").await;
+        let work = builds(format!("rate of {}\n", task.key));
+        let runner = FakeRunner::new([work, review(true, "Yes."), designs(&[])]);
+        let done = run(&setup, &runner, &task).await;
+        assert_eq!(done.status, TaskStatus::Done, "{done:?}");
+        assert!(runner.specs()[2].attachments.is_empty());
+        assert!(runner.specs()[2]
+            .prompt
+            .contains("do not claim to have seen"));
+        let detail = check(&setup, &task).await.unwrap().detail;
+        assert!(detail.contains("without pictures"), "{detail}");
+        (detail, setup)
+    };
+    let (detail, mut setup) = why(setup).await;
+    assert!(detail.contains("has no Playwright"), "{detail}");
+    assert!(server_is_gone(&setup).await);
+
+    // A server that ends at once, and none at all.
+    for (command, expected) in [
+        (Some("echo the port is taken; exit 1"), "the port is taken"),
+        (None, "no command for the dev server"),
+    ] {
+        let mut settings = setup.project.settings.clone();
+        settings.dev_server = command.map(str::to_owned);
+        let id = setup.project.id.clone();
+        let project = setup.store.update_project_settings(&id, &settings).await;
+        setup.project = project.unwrap();
+        let detail;
+        (detail, setup) = why(setup).await;
+        assert!(detail.contains(expected), "{detail}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn no_server_is_started_unless_the_user_turned_it_on() {
+    let mut setup = with_pictures(&[], Some(PLAYWRIGHT)).await;
+    let mut settings = setup.project.settings.clone();
+    settings.design_screenshots = false;
+    let id = setup.project.id.clone();
+    let project = setup.store.update_project_settings(&id, &settings).await;
+    setup.project = project.unwrap();
+    let task = screen(&setup, "ui").await;
+    let runner = reviewed_once();
+    run(&setup, &runner, &task).await;
+    assert!(runner.specs()[2].attachments.is_empty());
+    assert!(!setup.dir.path().join("pid").exists());
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn stopping_the_task_ends_the_server() {
+    // A page that never answers.
+    let hangs = PLAYWRIGHT.replace(
+        "answer = await fetch(url);",
+        "await new Promise(() => setInterval(() => {}, 1000));",
+    );
+    let setup = with_pictures(&[], Some(&hangs)).await;
+    let task = screen(&setup, "ui").await;
+    let runner = reviewed_once();
+    let all = TaskLoop::new(setup.planner(&runner), Git).with_limit(LIMIT);
+    let stop = Stop::default();
+    let asks = async {
+        while !setup.dir.path().join("pid").exists() {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        stop.ask();
+    };
+    let (_, ()) = tokio::join!(all.run(&task.id, &stop, |_| {}), asks);
+    assert_eq!(runner.specs().len(), 2);
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert!(server_is_gone(&setup).await);
+}
+
+/// With the Playwright and the Chromium of this repository. `cargo test ... -- --ignored`.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+#[ignore = "needs the browser of the UI tests"]
+async fn the_real_playwright_takes_the_pictures() {
+    let setup = with_pictures(&["/"], None).await;
+    let own = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../app/ui/node_modules/@playwright"
+    );
+    std::fs::create_dir_all(setup.root().join("node_modules")).unwrap();
+    std::os::unix::fs::symlink(own, setup.root().join("node_modules/@playwright")).unwrap();
+    let task = screen(&setup, "ui").await;
+    let runner = reviewed_once();
+    run(&setup, &runner, &task).await;
+    let pictures = &runner.specs()[2].attachments;
+    let detail = check(&setup, &task).await.unwrap().detail;
+    assert_eq!(pictures.len(), 2, "{detail}");
+    // JPEG files.
+    assert!(pictures
+        .iter()
+        .all(|p| p.bytes.starts_with(&[0xff, 0xd8, 0xff])));
+    assert!(server_is_gone(&setup).await);
 }

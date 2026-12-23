@@ -1921,6 +1921,8 @@ export type ProjectSettings = {
 	design_screenshots?: boolean,
 	/**  Dev server command used for screenshots. */
 	dev_server?: string | null,
+	/**  Pages that are photographed, such as `/invoices`. See [`ProjectSettings::pages`]. */
+	design_pages?: string[],
 	/**  Lets research look on the web: it searches, and opens pages. Without it, it reads only the project. */
 	research_web?: boolean,
 	/**  Claude Code settings sources to load (`--setting-sources`). Empty means all. */
@@ -2707,6 +2709,8 @@ export type TrustInfo = {
 	commands: string[],
 	/**  It has settings for Claude Code, which can start programs. */
 	claude_settings: boolean,
+	/**  The command of its dev server, when it is started for pictures of the screens. */
+	dev_server?: string | null,
 	/**  Files with which it replaces Lodestone's own prompts. */
 	prompts: string[],
 };

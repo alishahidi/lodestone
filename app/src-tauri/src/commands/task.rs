@@ -80,6 +80,8 @@ pub struct TrustInfo {
     pub commands: Vec<String>,
     /// It has settings for Claude Code, which can start programs.
     pub claude_settings: bool,
+    /// The command of its dev server, when it is started for pictures of the screens.
+    pub dev_server: Option<String>,
     /// Files with which it replaces Lodestone's own prompts.
     pub prompts: Vec<String>,
 }
@@ -97,7 +99,11 @@ pub async fn project_trust_info(
     commands.extend(detect::contract(root, own, root));
     let has = |file: &str| root.join(file).exists();
     let prompts = Template::ALL.iter().map(|t| t.file_name());
+    let settings = &project.settings;
+    let shows = settings.design_review && settings.design_screenshots;
+    let dev_server = settings.dev_server.clone().filter(|_| shows);
     Ok(TrustInfo {
+        dev_server,
         commands: commands.into_iter().map(|c| c.line).collect(),
         claude_settings: has(".claude/settings.json") || has(".claude/settings.local.json"),
         prompts: prompts

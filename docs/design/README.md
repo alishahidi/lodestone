@@ -297,4 +297,4 @@ Screens of phase 15:
 - **Overview:** ours: "Research" lists what research found out. The design has no place for it.
 - **Drawer:** a research task has "Result" in the place of "Diff", and no branch, commit or checkpoints.
 - **Verifier:** the findings of the design review are sentences, each with "To correct" or "Could be better".
-- **ProjectSettings:** only what works already is there. "Look on the web" is ours. The rest comes in phase 16.
+- **ProjectSettings:** only what works already is there. "Look on the web" and "Pages" are ours, and the design review and its pictures have a switch each. The rest comes in phase 16.

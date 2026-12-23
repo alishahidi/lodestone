@@ -12,7 +12,7 @@ function WhatRuns({ projectId }: { projectId: string }) {
     if (!info.isError) return <LoadingState label="Looking at the project" rows={2} />;
     return <ErrorState title="Could not look at the project" error={info.error} onRetry={() => info.refetch()} />;
   }
-  const { commands, claude_settings, prompts } = info.data;
+  const { commands, claude_settings, dev_server, prompts } = info.data;
   return (
     <div className="flex min-w-0 flex-col gap-2">
       {commands.length > 0 ? (
@@ -28,6 +28,11 @@ function WhatRuns({ projectId }: { projectId: string }) {
         </>
       ) : (
         <p>No build, test or lint command was found. Claude Code can still run commands of its own.</p>
+      )}
+      {dev_server && (
+        <p>
+          For pictures of the screens it is started with <code>{dev_server}</code>
+        </p>
       )}
       {claude_settings && <p>The project has its own Claude Code settings. They can start programs too.</p>}
       {prompts.length > 0 && <p>The project replaces what Lodestone tells Claude Code: {prompts.join(", ")}.</p>}

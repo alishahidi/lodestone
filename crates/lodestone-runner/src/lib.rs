@@ -23,7 +23,7 @@ pub use circles::{normalize_error, LoopDetector, Repeated, ToolUsed};
 pub use log::{read_log, LogKind, LogLine, LogPage};
 pub use process::{ClaudeRunner, CANCEL_GRACE};
 pub use session::{CancelReason, Canceller, RunHandle, RunOutcome, RunnerEvent};
-pub use shell::{run_shell, ShellOutcome};
+pub use shell::{run_shell, Server, ShellOutcome};
 pub use spec::{Attachment, RunSpec, DEFAULT_LOOP_THRESHOLD};
 pub use steering::{Message, Steering};
 pub use tracking::UsageTracker;

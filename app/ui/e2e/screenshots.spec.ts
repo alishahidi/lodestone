@@ -636,5 +636,9 @@ for (const { suffix, theme, width, height } of looks) {
     await page.evaluate(() => (window.location.hash = "/p/pr0004/settings"));
     await expect(page.getByRole("button", { name: "Look on the web" })).toBeVisible();
     await shot(page, "ProjectSettings");
+    await page.getByRole("button", { name: "Pictures for the design review" }).click();
+    await page.getByLabel("Dev server command").fill("npm run dev");
+    await page.getByLabel("Pages, one on each line").fill("/invoices\n/customers");
+    await shot(page, "ProjectSettings-pictures");
   });
 }

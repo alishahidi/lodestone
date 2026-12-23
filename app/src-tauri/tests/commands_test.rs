@@ -1317,6 +1317,14 @@ esac"#,
     // Its own test command, so that this needs no Python.
     let mut settings = p.settings.clone();
     settings.verify.test = Some("grep -q changed invoice.py || true".into());
+    // Named only when it is started.
+    settings.dev_server = Some("npm run dev".into());
+    project::project_update_settings(t.state(), p.id.clone(), settings.clone())
+        .await
+        .unwrap();
+    let info = task::project_trust_info(t.state(), p.id.clone()).await;
+    assert_eq!(info.unwrap().dev_server, None);
+    settings.design_screenshots = true;
     project::project_update_settings(t.state(), p.id.clone(), settings)
         .await
         .unwrap();
@@ -1325,6 +1333,7 @@ esac"#,
         .await
         .unwrap();
     assert_eq!(info.commands, ["grep -q changed invoice.py || true"]);
+    assert_eq!(info.dev_server.as_deref(), Some("npm run dev"));
     assert!(!info.claude_settings && info.prompts.is_empty());
     let refused = task::start_work(&t.state(), &p.id, |_| {})
         .await

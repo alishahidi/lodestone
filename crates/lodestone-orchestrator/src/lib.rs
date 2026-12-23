@@ -9,6 +9,7 @@ pub mod detect;
 mod drift;
 mod goback;
 pub mod guard;
+mod pictures;
 pub mod recover;
 mod review;
 pub mod run;

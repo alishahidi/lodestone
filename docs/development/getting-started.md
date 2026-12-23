@@ -51,6 +51,7 @@ cargo run -p lodestone-planner --example check_plan crates/lodestone-planner/exa
 cargo run -p lodestone-orchestrator --example repo_map -- /path/to/project "src/billing/**"   # the map a task there would get
 cargo run -p lodestone-planner --example planning_run -- size "Add a dark theme" /path/to/project   # real claude, spends tokens
 cargo test -p lodestone-runner --test fixtures_test -- --ignored real_claude_hello   # real claude, spends tokens
+cargo test -p lodestone-orchestrator --test design_test -- --ignored   # pictures with the real Playwright, needs the Chromium of the UI tests, spends nothing
 cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude_does   # does one small task in a temporary repository, spends tokens
 cargo test -p lodestone-app --test commands_test -- --ignored --nocapture stopped_by_a_budget   # a limit stops a session, then the work goes on, spends tokens
 cargo test -p lodestone-app --test commands_test -- --ignored --nocapture reports_a_blocker   # a task that cannot be done, spends tokens

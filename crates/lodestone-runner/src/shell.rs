@@ -7,7 +7,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
-use tokio::process::Command;
+use tokio::process::{Child, Command};
+use tokio::task::JoinSet;
 
 use crate::process::{isolate_process_group, kill_tree_now, signal_tree};
 use crate::session::TailBuffer;
@@ -19,6 +20,8 @@ const MAX_LINES: usize = 120;
 const MAX_LINE: usize = 400;
 /// How long to wait for more output once the command has ended.
 const DRAIN: Duration = Duration::from_secs(1);
+/// How long a server has to end by itself when it is asked to.
+const GRACE: Duration = Duration::from_secs(3);
 
 /// How a command ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,40 +44,15 @@ pub async fn run_shell(
     env: &[(&str, &str)],
     limit: Duration,
 ) -> io::Result<ShellOutcome> {
-    let mut command = shell(line);
-    command
-        .current_dir(folder)
-        .envs(env.iter().copied())
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
-    isolate_process_group(&mut command);
     let started = Instant::now();
-    let mut child = command.spawn()?;
-    let mut group = Group(child.id());
-    let watcher = Watcher::of(child.id());
-    let tail = Arc::new(Mutex::new(TailBuffer::new(MAX_LINES)));
-    let mut readers = tokio::task::JoinSet::new();
-    if let Some(stdout) = child.stdout.take() {
-        readers.spawn(collect(stdout, Arc::clone(&tail)));
-    }
-    if let Some(stderr) = child.stderr.take() {
-        readers.spawn(collect(stderr, Arc::clone(&tail)));
-    }
-
-    let ended = tokio::time::timeout(limit, child.wait()).await;
+    let mut server = Server::start(folder, line, env)?;
+    let ended = tokio::time::timeout(limit, server.child.wait()).await;
     let took = started.elapsed();
     // Helpers it left behind would go on, and can keep the output open for ever.
-    if let Some(pid) = group.0.take() {
-        signal_tree(pid, true).await;
-    }
-    if let Some(watcher) = watcher {
-        watcher.release();
-    }
-    let all_read = async { while readers.join_next().await.is_some() {} };
+    server.end_group().await;
+    let all_read = async { while server.readers.join_next().await.is_some() {} };
     let _ = tokio::time::timeout(DRAIN, all_read).await;
-    let output = tail.lock().unwrap_or_else(PoisonError::into_inner).joined();
+    let output = server.output();
     let timed_out = ended.is_err();
     let code = match ended {
         Ok(status) => status?.code(),
@@ -88,7 +66,81 @@ pub async fn run_shell(
     })
 }
 
+/// A command that goes on until it is stopped, such as a project's dev server. Dropped, it ends too, with everything it
+/// started, and also when Lodestone itself is killed.
+#[derive(Debug)]
+pub struct Server {
+    child: Child,
+    group: Group,
+    watcher: Option<Watcher>,
+    tail: Arc<Mutex<TailBuffer>>,
+    readers: JoinSet<()>,
+}
+
+impl Server {
+    /// Starts one line of the system's shell in `folder`, without input.
+    pub fn start(folder: &Path, line: &str, env: &[(&str, &str)]) -> io::Result<Self> {
+        let mut command = shell(line);
+        command
+            .current_dir(folder)
+            .envs(env.iter().copied())
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        isolate_process_group(&mut command);
+        let mut child = command.spawn()?;
+        let group = Group(child.id());
+        let watcher = Watcher::of(child.id());
+        let tail = Arc::new(Mutex::new(TailBuffer::new(MAX_LINES)));
+        let mut readers = JoinSet::new();
+        if let Some(stdout) = child.stdout.take() {
+            readers.spawn(collect(stdout, Arc::clone(&tail)));
+        }
+        if let Some(stderr) = child.stderr.take() {
+            readers.spawn(collect(stderr, Arc::clone(&tail)));
+        }
+        Ok(Self {
+            child,
+            group,
+            watcher,
+            tail,
+            readers,
+        })
+    }
+
+    /// The last lines it printed so far, errors included.
+    pub fn output(&self) -> String {
+        let tail = self.tail.lock();
+        tail.unwrap_or_else(PoisonError::into_inner).joined()
+    }
+
+    /// Whether it ended by itself.
+    pub fn has_ended(&mut self) -> bool {
+        !matches!(self.child.try_wait(), Ok(None))
+    }
+
+    /// Asks it to end, and ends it with everything it started when it does not.
+    pub async fn stop(mut self) {
+        if let Some(pid) = self.group.0 {
+            signal_tree(pid, false).await;
+        }
+        let _ = tokio::time::timeout(GRACE, self.child.wait()).await;
+        self.end_group().await;
+    }
+
+    async fn end_group(&mut self) {
+        if let Some(pid) = self.group.0.take() {
+            signal_tree(pid, true).await;
+        }
+        if let Some(watcher) = self.watcher.take() {
+            watcher.release();
+        }
+    }
+}
+
 /// Ends the command's processes when nobody waits for it any more.
+#[derive(Debug)]
 struct Group(Option<u32>);
 
 impl Drop for Group {
@@ -204,6 +256,27 @@ mod tests {
             _ = run_shell(dir.path(), &line, &[], long) => panic!("it ended"),
             pid = pid_in(&file) => pid,
         };
+        assert!(is_gone(&pid).await);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_server_goes_on_until_it_is_stopped_or_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("pid");
+        // It does not listen when it is asked to end, and has a helper.
+        let line = "trap '' TERM; echo ready; sleep 60 & echo $! > pid; wait; sleep 60";
+        let mut server = Server::start(dir.path(), line, &[]).unwrap();
+        let pid = pid_in(&file).await;
+        assert!(!server.has_ended());
+        assert!(server.output().contains("ready"));
+        server.stop().await;
+        assert!(is_gone(&pid).await);
+
+        std::fs::remove_file(&file).unwrap();
+        let server = Server::start(dir.path(), line, &[]).unwrap();
+        let pid = pid_in(&file).await;
+        drop(server);
         assert!(is_gone(&pid).await);
     }
 }

@@ -117,7 +117,7 @@ describe("The tasks of an approved plan", () => {
     mocks.activityList.mockResolvedValue([]);
     mocks.planGet.mockResolvedValue(draft);
     mocks.planApproved.mockResolvedValue(plan(task(1), task(2)));
-    mocks.projectTrustInfo.mockResolvedValue({ commands: ["make test"], claude_settings: true, prompts: [] });
+    mocks.projectTrustInfo.mockResolvedValue({ commands: ["make test"], claude_settings: true, dev_server: "npm run dev", prompts: [] });
   });
 
   /** A command after which the project is like this. */
@@ -138,6 +138,7 @@ describe("The tasks of an approved plan", () => {
     await userEvent.click(await button("Start"));
     const dialog = await screen.findByRole("dialog", { name: "Do you trust billing-api?" });
     expect(await within(dialog).findByText("make test")).toBeInTheDocument();
+    expect(within(dialog).getByText("npm run dev")).toBeInTheDocument();
     expect(within(dialog).getByText(/its own Claude Code settings/)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Not now" }));
     expect(mocks.projectTrust).not.toHaveBeenCalled();

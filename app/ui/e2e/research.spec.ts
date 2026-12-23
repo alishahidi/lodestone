@@ -30,6 +30,9 @@ for (const theme of ["light", "dark"] as const) {
     await open(page, "/p/pr0004/settings", { width: 1024, height: 700 });
     await showTheme(page, theme);
     await expect(page.getByRole("button", { name: "Look on the web" })).toBeVisible();
+    await page.getByRole("button", { name: "Pictures for the design review" }).click();
+    await page.getByLabel("Pages, one on each line").fill("invoices");
+    await expect(page.getByRole("alert")).toBeVisible();
     // A change of the theme fades in.
     await page.waitForTimeout(400);
     expect(await contrast(page)).toEqual([]);

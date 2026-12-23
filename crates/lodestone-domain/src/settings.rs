@@ -100,12 +100,30 @@ pub struct ProjectSettings {
     pub design_screenshots: bool,
     /// Dev server command used for screenshots.
     pub dev_server: Option<String>,
+    /// Pages that are photographed, such as `/invoices`. See [`ProjectSettings::pages`].
+    pub design_pages: Vec<String>,
     /// Lets research look on the web: it searches, and opens pages. Without it, it reads only the project.
     pub research_web: bool,
     /// Claude Code settings sources to load (`--setting-sources`). Empty means all.
     pub setting_sources: Vec<String>,
     /// Tool calls between drift checks. Zero turns them off.
     pub drift_check_every: u32,
+}
+
+/// Most pages that one design review looks at. Each is up to three pictures.
+pub const MAX_PAGES: usize = 4;
+
+impl ProjectSettings {
+    /// The pages for the design review: the first ones that are a path on the dev server, or the start page.
+    pub fn pages(&self) -> Vec<String> {
+        let all = self.design_pages.iter().map(|p| p.trim());
+        let own = all.filter(|p| p.starts_with('/') && !p.starts_with("//") && !p.contains('\\'));
+        let pages: Vec<_> = own.take(MAX_PAGES).map(str::to_owned).collect();
+        if pages.is_empty() {
+            return vec!["/".into()];
+        }
+        pages
+    }
 }
 
 impl Default for ProjectSettings {
@@ -153,6 +171,7 @@ impl Default for ProjectSettings {
             design_review: true,
             design_screenshots: false,
             dev_server: None,
+            design_pages: Vec::new(),
             research_web: true,
             setting_sources: vec!["project".to_owned(), "local".to_owned()],
             drift_check_every: 15,
@@ -315,5 +334,24 @@ mod tests {
             s.execute_permission_mode(),
             PermissionMode::BypassPermissions
         );
+    }
+
+    #[test]
+    fn pages_are_paths_on_the_dev_server() {
+        let mut settings = ProjectSettings::default();
+        assert_eq!(settings.pages(), ["/"]);
+        let given = [
+            "https://acme.example",
+            "//acme.example",
+            " /a?b=1 ",
+            "/\\acme.example",
+            "",
+            "/b",
+            "/c",
+            "/d",
+            "/e",
+        ];
+        settings.design_pages = given.map(str::to_owned).to_vec();
+        assert_eq!(settings.pages(), ["/a?b=1", "/b", "/c", "/d"]);
     }
 }
