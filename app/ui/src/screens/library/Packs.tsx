@@ -1,5 +1,5 @@
 import { open as openFolder } from "@tauri-apps/plugin-dialog";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import type { LibraryItem, LibrarySource, SourceKind } from "@/bindings";
 import { Button } from "@/components/Button";
@@ -87,13 +87,13 @@ function RemoveSource({ source, onClose }: { source: LibrarySource; onClose: () 
       onConfirm={() =>
         remove.mutate(source.id, {
           onSuccess: (left) => {
-            toast.success(left.length > 0 ? `${source.name} removed. You changed ${left.join(", ")}, so that stays.` : `${source.name} removed.`);
+            toast.success(left.length > 0 ? `${source.name} removed. What is yours stays: ${left.join(", ")}.` : `${source.name} removed.`);
             onClose();
           },
         })
       }
     >
-      This removes the items that came from it. What you changed since stays in your library. Files in your projects stay as they
+      This removes the items that came from it. What you changed since stays in your library, and what you had before it comes back. Files in your projects stay as they
       are until you apply the library again.
     </DeleteDialog>
   );
@@ -143,6 +143,19 @@ function Installed({ sources, items, busy, onLook }: {
   );
 }
 
+/** While a source is read. Reading from git can take minutes, so it can be left. */
+export function Reading({ onCancel }: { onCancel: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  // Not the button: a held Enter would press it.
+  useEffect(() => box.current?.focus(), []);
+  return (
+    <div ref={box} tabIndex={-1} className="flex min-w-0 flex-col items-start gap-4 [&>[role=status]]:w-full">
+      <LoadingState label="Reading the source" rows={8} />
+      <Button onClick={onCancel}>Cancel</Button>
+    </div>
+  );
+}
+
 /** Where items come from, and the library as a folder for other people. `name` is the workspace's. */
 export function Packs({ workspaceId, name }: { workspaceId: string; name: string }) {
   const sources = useLibrarySources(workspaceId);
@@ -150,6 +163,19 @@ export function Packs({ workspaceId, name }: { workspaceId: string; name: string
   const look = useLookAt();
   const take = useTakeItems();
   const [typed, setTyped] = useState("");
+  const review = look.data;
+  const isAway = look.isPending || Boolean(review);
+  const wasAway = useRef(false);
+  const box = useRef<HTMLDivElement>(null);
+  const typedFailed = look.isError && !look.variables.kind;
+  // The form or the button that had the keyboard was hidden.
+  useEffect(() => {
+    if (wasAway.current && !isAway) {
+      const field = typedFailed ? box.current?.querySelector<HTMLElement>("[aria-invalid=true]") : null;
+      (field ?? document.getElementById("main"))?.focus();
+    }
+    wasAway.current = isAway;
+  }, [isAway, typedFailed]);
   const read = (place: Pick<Place, "kind" | "address">) => {
     take.reset();
     look.mutate({ workspaceId, kind: place.kind, address: place.address }, {
@@ -158,14 +184,14 @@ export function Packs({ workspaceId, name }: { workspaceId: string; name: string
     });
   };
 
-  if (look.isPending) return <LoadingState label="Reading the source" rows={8} />;
-  const review = look.data;
-  if (review) {
+  const away = () => {
+    if (look.isPending) return <Reading onCancel={() => look.reset()} />;
+    if (!review) return null;
     return (
       <Review
         key={review.id}
         review={review}
-        busy={take.isPending}
+        busy={take.isPending ? "Taking" : null}
         error={take.error}
         onAgain={() => read({ kind: review.kind, address: review.address })}
         onBack={() => look.reset()}
@@ -177,30 +203,35 @@ export function Packs({ workspaceId, name }: { workspaceId: string; name: string
                 toast.success(`${countsOf(chosen.flatMap((at) => review.items[at]?.kind ?? []))} from ${review.name}. Apply the library, so that your projects get them.`);
                 look.reset();
                 setTyped("");
-                document.getElementById("main")?.focus();
               },
             },
           )
         }
       />
     );
-  }
+  };
   const failed = [sources, items].find((q) => q.isError);
   if (failed) return <ErrorState title="Could not load the packs" error={failed.error} onRetry={() => void failed.refetch()} />;
   if (!sources.data || !items.data) return <LoadingState label="Loading the packs" rows={8} />;
   return (
-    <div className="cols grid-cols-2 max-[1000px]:grid-cols-1">
-      <Export workspaceId={workspaceId} name={name} items={items.data} />
-      <div className="flex min-w-0 flex-col gap-6">
-      <Import
-        typed={typed}
-        onType={setTyped}
-        busy={look.isPending}
-        error={look.variables?.kind ? null : look.error}
-        onLook={() => read({ kind: null, address: typed })}
-      />
-      <Installed sources={sources.data} items={items.data} busy={look.isPending} onLook={read} />
+    <>
+      {away()}
+      {/* Hidden and not gone: what was typed for a pack stays. */}
+      <div ref={box} hidden={isAway}>
+        <div className="cols grid-cols-2 max-[1000px]:grid-cols-1">
+          <Export workspaceId={workspaceId} name={name} items={items.data} />
+          <div className="flex min-w-0 flex-col gap-6">
+            <Import
+              typed={typed}
+              onType={setTyped}
+              busy={look.isPending}
+              error={look.variables?.kind ? null : look.error}
+              onLook={() => read({ kind: null, address: typed })}
+            />
+            <Installed sources={sources.data} items={items.data} busy={look.isPending} onLook={read} />
+          </div>
+        </div>
       </div>
-    </div>
+    </>
   );
 }

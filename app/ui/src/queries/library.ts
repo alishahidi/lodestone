@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { commands, type InstructionSource, type LibraryItem, type ProjectLibraryState } from "@/bindings";
 import { errorMessage } from "@/lib/errors";
@@ -33,7 +33,13 @@ export function useSaveItem(workspaceId: string, projectId: string | null) {
       return commands.libraryUpdate(item.id, version, name, usedBy, body);
     },
     onSettled: async (saved, _error, { draft, key }) => {
-      // First the list: without the draft the editor shows what stands there.
+      // First the list: without the draft the editor shows what stands there, also when the list cannot be read again.
+      if (saved) {
+        qc.setQueryData<LibraryItem[]>(qk.libraryItems(workspaceId), (all) => {
+          const isThere = all?.some((i) => i.id === saved.id);
+          return isThere ? all?.map((i) => (i.id === saved.id ? saved : i)) : all && [...all, saved];
+        });
+      }
       await refresh(qc);
       if (!saved) return;
       toast.success(`${saved.name} saved. Apply the library, so that your projects get it.`);
@@ -42,7 +48,7 @@ export function useSaveItem(workspaceId: string, projectId: string | null) {
       const { drafts, write } = useLibraryDrafts.getState();
       const latest = drafts[key];
       write(key, undefined);
-      if (latest && latest !== draft) write(draftKey(projectId ?? workspaceId, saved), { ...latest, version: saved.version });
+      if (latest && latest !== draft) write(draftKey(projectId ?? workspaceId, saved), { ...latest, itemId: saved.id, version: saved.version });
     },
   });
 }
@@ -202,8 +208,8 @@ export function useEffective(projectId: string, path: string) {
     queryKey: qk.libraryEffective(projectId, path),
     queryFn: () => commands.libraryEffective(projectId, path),
     enabled: projectId !== "" && path !== "",
-    // While a path is typed, the last answer stays.
-    placeholderData: keepPreviousData,
+    // While a path is typed, the last answer stays, but not that of another project.
+    placeholderData: (last, query) => (query?.queryKey[2] === projectId ? last : undefined),
   });
 }
 

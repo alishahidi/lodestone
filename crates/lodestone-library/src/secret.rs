@@ -1,16 +1,10 @@
 //! Secrets do not belong into the library: its files are committed, and it is shared as a pack.
 
-use lodestone_context::secrets::{is_secret, mask};
+use lodestone_context::secrets::{is_likely_name, is_secret, mask};
 use lodestone_domain::{ItemBody, ItemFile, McpServer};
 
-/// Headers whose value lets somebody in.
-const KEY_HEADERS: [&str; 5] = [
-    "authorization",
-    "proxy-authorization",
-    "cookie",
-    "x-api-key",
-    "x-auth-token",
-];
+/// A shorter value of a name such as `NEXT_TOKEN` is an ordinary word too often.
+const MIN_VALUE: usize = 8;
 
 /// Where an item holds a secret that can be told by its form, in words for the user. A value that comes
 /// from the environment, such as `${TOKEN}`, is none.
@@ -74,7 +68,10 @@ fn in_server(server: &McpServer) -> Option<String> {
 pub(crate) fn is_secret_value(name: &str, value: &str) -> bool {
     // As one word, so that its name counts too.
     let word = value.split_whitespace().collect::<Vec<_>>().join("-");
-    let lets_in = KEY_HEADERS.contains(&name.to_lowercase().as_str());
+    let lower = name.to_lowercase();
+    let lets_in = ["authorization", "cookie", "x-api-key", "x-auth-token"]
+        .iter()
+        .any(|header| lower.ends_with(header));
     // `Bearer ${TOKEN}` has nothing but the name of the method.
     let rest = without_names(value);
     let rest = rest
@@ -83,6 +80,7 @@ pub(crate) fn is_secret_value(name: &str, value: &str) -> bool {
     holds_secret(value)
         || holds_secret(&format!("{}={word}", name.replace('-', "_")))
         || (lets_in && !rest.trim().is_empty())
+        || (is_likely_name(name) && without_names(value).trim().len() >= MIN_VALUE)
 }
 
 pub(crate) fn holds_secret(text: &str) -> bool {

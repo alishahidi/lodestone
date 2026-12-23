@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO library_origins (item_id, source_id, name, body, before_version)\n                 VALUES (?, ?, ?, ?, ?)\n                 ON CONFLICT (item_id) DO UPDATE SET source_id = excluded.source_id,\n                    name = excluded.name, body = excluded.body,\n                    before_version = excluded.before_version",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "03f1b945b661f4dcd870d6a9facf810ce17c98f16713781e86c374310b12be9a"
+}

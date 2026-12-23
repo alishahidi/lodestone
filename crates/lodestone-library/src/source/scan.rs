@@ -5,9 +5,9 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 use std::path::Path;
 
-use lodestone_context::secrets::{find, is_secret_name};
+use lodestone_context::secrets::{find, is_likely_name};
 use lodestone_domain::ItemBody;
-use lodestone_files::read;
+use lodestone_files::read_own;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -108,7 +108,12 @@ impl Known {
                 if !name.to_string_lossy().starts_with(".env") {
                     continue;
                 }
-                let text = read(&entry.path()).ok().flatten().unwrap_or_default();
+                // Often a link to one file for several projects. Its text goes nowhere.
+                let text = read_own(&entry.path()).unwrap_or_else(|e| {
+                    tracing::warn!(error = %e, "the values of this file are not looked for");
+                    None
+                });
+                let text = text.unwrap_or_default();
                 values.extend(text.lines().filter_map(secret_value));
             }
         }
@@ -130,7 +135,13 @@ fn secret_value(line: &str) -> Option<String> {
         .strip_prefix("export ")
         .unwrap_or(line)
         .split_once('=')?;
-    let value = value.trim().trim_matches(['"', '\'']);
+    let value = value.trim();
+    let quoted = ['"', '\''].into_iter().find_map(|quote| {
+        let inside = value.strip_prefix(quote)?;
+        Some(inside.split(quote).next().unwrap_or(inside))
+    });
+    // A comment begins after a space.
+    let value = quoted.unwrap_or_else(|| value.split(" #").next().unwrap_or(value).trim());
     let name = name.trim();
     let has = |test: fn(&char) -> bool| value.chars().any(|c| test(&c));
     let is_random = value.len() >= 16
@@ -138,7 +149,7 @@ fn secret_value(line: &str) -> Option<String> {
         && has(char::is_ascii_alphabetic)
         && !value.contains(char::is_whitespace);
     let lower = name.to_lowercase();
-    let is_named = is_secret_name(name) || ["token", "key"].iter().any(|n| lower.ends_with(n));
+    let is_named = is_likely_name(name) || lower.ends_with("key");
     let fits = value.len() >= MIN_VALUE && !name.starts_with('#');
     (fits && (is_named || is_random)).then(|| value.to_owned())
 }
@@ -192,8 +203,13 @@ fn walk(value: &mut Value, place: &str, change: &mut dyn FnMut(&str, &str, &str)
                 .and_then(Value::as_str)
                 .map(str::to_owned);
             for (field, value) in fields.iter_mut() {
-                // These say what it is, and where it goes.
-                if ["kind", "type", "event", "file"].contains(&field.as_str()) {
+                // These say what it is, and where it goes. In the environment they are names like any other.
+                let says_what = match place {
+                    "" => ["kind", "event", "file"].contains(&field.as_str()),
+                    "server" => field == "type",
+                    _ => false,
+                };
+                if says_what {
                     continue;
                 }
                 let field = match &path {
@@ -307,7 +323,7 @@ fn is_private(before: &str, host: &str, after: &str) -> bool {
         // No `/` in between: it would be a path of that address.
         !word[at + 3..].contains('/') && (word.ends_with("://") || word.ends_with('@'))
     });
-    let is_address = address.is_some_and(|at| {
+    let is_known = address.is_some_and(|at| {
         let letters = |c: char| !c.is_ascii_alphanumeric();
         let scheme = word[..at].rsplit(letters).next().unwrap_or_default();
         SCHEMES.contains(&scheme.to_lowercase().as_str())
@@ -318,7 +334,7 @@ fn is_private(before: &str, host: &str, after: &str) -> bool {
     let lower = host.to_lowercase();
     if PRIVATE_ENDS.iter().any(|end| lower.ends_with(end)) {
         // `com.acme.internal` is a package, and `settings.local` a file.
-        return is_address || has_port || word.ends_with('@');
+        return address.is_some() || has_port || word.ends_with('@');
     }
     // `app` in `postgres://app:password@db` is a person.
     let rest = after.split(|c: char| c == '/' || c.is_whitespace()).next();
@@ -326,7 +342,7 @@ fn is_private(before: &str, host: &str, after: &str) -> bool {
         return false;
     }
     // `http://jenkins/`: no name without a dot is known everywhere.
-    is_address && !host.is_empty() && !host.contains('.') && lower != "localhost"
+    is_known && !host.is_empty() && !host.contains('.') && lower != "localhost"
 }
 
 #[cfg(test)]
@@ -394,6 +410,9 @@ mod tests {
             ("API_TOKEN=abcdefgh", Some("abcdefgh")),
             ("export DB_PASSWORD='correct horse'", Some("correct horse")),
             ("SESSION=\"a1b2c3d4e5f6a7b8c9\"", Some("a1b2c3d4e5f6a7b8c9")),
+            ("API_TOKEN=abcdefgh # from Bob", Some("abcdefgh")),
+            ("API_TOKEN=\"abc # defgh\" # from Bob", Some("abc # defgh")),
+            ("DB_PASS=correcthorse", Some("correcthorse")),
             ("NODE_ENV=production", None),
             ("API_KEY=short", None),
             ("# API_KEY=abcdefghij", None),

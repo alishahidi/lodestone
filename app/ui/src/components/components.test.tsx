@@ -1,8 +1,9 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { DataTable, type Column } from "./DataTable";
+import { Dialog, Drawer } from "./Dialog";
 import { DiffView } from "./DiffView";
 import { ErrorState } from "./Feedback";
 import { Field, Input, Switch } from "./Field";
@@ -145,4 +146,23 @@ describe("Field and Switch", () => {
     expect(sw).toHaveAttribute("aria-pressed", "true");
     expect(sw).toHaveTextContent("On");
   });
+});
+
+it("Esc right when a dialog opens over a drawer does not close the drawer", async () => {
+  const onDrawer = vi.fn();
+  const both = (inner: boolean) => (
+    <Drawer open onOpenChange={onDrawer} title="Task">
+      <Dialog open={inner} onOpenChange={() => {}} title="Go back" careful />
+    </Drawer>
+  );
+  const { rerender } = render(both(false));
+  // The keyboard is in the dialog a moment before the drawer stops to listen.
+  const escape = (e: FocusEvent) => {
+    if (e.target instanceof HTMLElement && e.target.classList.contains("dlg")) fireEvent.keyDown(e.target, { key: "Escape" });
+  };
+  document.addEventListener("focusin", escape);
+  rerender(both(true));
+  expect(await screen.findByRole("dialog", { name: "Go back" })).toHaveFocus();
+  document.removeEventListener("focusin", escape);
+  expect(onDrawer).not.toHaveBeenCalled();
 });

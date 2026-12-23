@@ -24,4 +24,14 @@ app/src-tauri           thin shell: commands + events
 Binaries: `bins/lodestone-hook` (Claude Code hook handler) and `bins/lodestone-mcp-server` (stdio MCP server), started by Claude Code
 for each session that works on a task. They are looked up next to the app, and become Tauri sidecars in phase 18.
 
+## The way of the library
+
+1. **In:** an item is written on the Library screen, or comes from a source: a folder, a git address, or Lodestone's own skills in `skills-builtin/`.
+   `lodestone-library/src/source` reads a source into memory, the user looks at each item, and `lodestone-store` takes all chosen ones in one step (D63).
+2. **Kept:** items with versions, a project's own versions of them, and the order of the sources are in SQLite. The database is the truth, not the files.
+3. **Into a project:** `files.rs` turns items into the files that Claude Code reads, `look.rs` compares them with the folder, and `apply.rs` writes them, with a
+   copy of what was there (D60).
+4. **Into a session:** MCP servers, and skills whose tags the task has, go to the session directly and not through the project's folder (`session.rs`, D62).
+5. **Out:** `source/export.rs` writes a pack, after `source/scan.rs` has looked for what is private (D64).
+
 The rest of this document fills in as phases land.

@@ -225,7 +225,7 @@ impl<'a> ProjectLibrary<'a> {
                 false => (&file.after, &file.known_after),
             };
             set(&mut known, &file.path, ours.clone());
-            if *after != file.before {
+            if *after != file.before || file.starts {
                 changes.push((file, after.as_deref()));
             }
         }
@@ -380,9 +380,8 @@ impl<'a> ProjectLibrary<'a> {
             back.push((file, copy, before));
         }
         let mut known = self.state().await?.known;
-        for (file, copy, before) in &back {
-            self.put(&file.path, before.as_deref())?;
-            self.permit_as(&file.path, copy)?;
+        self.put_back(&back)?;
+        for (file, ..) in &back {
             set(&mut known, &file.path, file.known_before.clone());
         }
         self.keep(&known).await?;
@@ -391,6 +390,39 @@ impl<'a> ProjectLibrary<'a> {
             back: back.into_iter().map(|(file, ..)| file.path).collect(),
             left,
         })
+    }
+
+    /// Writes the copies back. When one fails, those before it become again what they were a moment ago.
+    fn put_back(
+        &self,
+        back: &[(ChangedFile, String, Option<String>)],
+    ) -> std::result::Result<(), FileError> {
+        let mut done = Vec::new();
+        for (file, copy, before) in back {
+            let now = read_file(self.root(), &file.path)?;
+            let mode = place(self.root(), &file.path, false)?
+                .and_then(|p| fs::metadata(p).ok())
+                .map(|m| m.permissions());
+            done.push((&file.path, now, mode));
+            let one = self
+                .put(&file.path, before.as_deref())
+                .and_then(|()| self.permit_as(&file.path, copy));
+            let Err(e) = one else { continue };
+            for (path, now, mode) in done {
+                let again = self.put(path, now.as_deref()).and_then(|()| {
+                    let place = place(self.root(), path, false)?.filter(|p| p.exists());
+                    match (place, mode) {
+                        (Some(p), Some(mode)) => fs::set_permissions(&p, mode).map_err(at(&p)),
+                        _ => Ok(()),
+                    }
+                });
+                if let Err(e) = again {
+                    tracing::error!(error = %e, "a file was not put back");
+                }
+            }
+            return Err(e);
+        }
+        Ok(())
     }
 
     /// Lets the same people read a file as its copy. A file that was gone is a new one now.

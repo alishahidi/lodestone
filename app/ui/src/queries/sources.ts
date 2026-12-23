@@ -73,8 +73,11 @@ export interface PackTo {
 
 /** Writes a pack, and gives its folder. */
 export function useExportPack(workspaceId: string) {
+  const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ kinds, name, folder, placeholders, replace }: PackTo) =>
       commands.libraryPackExport(workspaceId, kinds, name, folder, placeholders, replace),
+    // It looks again itself, and can find what was not there before. Then the screen must show it.
+    onError: () => qc.invalidateQueries({ queryKey: qk.libraryPack(workspaceId, []) }),
   });
 }

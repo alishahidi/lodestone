@@ -174,7 +174,9 @@ export function Apply({ projects }: { projects: ProjectLibraryState[] }) {
       {
         onSuccess: (done) => {
           setResults(done);
-          setReplace({});
+          // One that failed keeps what was chosen for it.
+          const failed = done.filter((r) => r.error).map((r) => r.projectId);
+          setReplace(Object.fromEntries(Object.entries(replace).filter(([id]) => failed.includes(id))));
         },
       },
     );
@@ -239,7 +241,7 @@ export function Apply({ projects }: { projects: ProjectLibraryState[] }) {
           ) : files.length === 0 ? (
             <SectionEmpty>The library has nothing for this project.</SectionEmpty>
           ) : (
-            <ul>
+            <ul className="beside">
               {files.map((f) => (
                 <FileRow key={f.path} file={f} replaced={isReplaced(f)} open={f === file} onOpen={() => setPath(f.path)} />
               ))}

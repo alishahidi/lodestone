@@ -2,6 +2,8 @@
 
 #![allow(dead_code)]
 
+pub mod project;
+
 use std::collections::BTreeMap;
 
 use lodestone_domain::{InstructionFile, ItemBody, LibraryItem, McpServer};

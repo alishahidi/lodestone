@@ -7,7 +7,8 @@ export interface ItemDraft {
   /** The projects that use it. `null` means every one. */
   usedBy: string[] | null;
   body: ItemBody;
-  /** The version it was begun with. 0 for a new item. */
+  /** The item it was begun with, and its version. `null` and 0 for a new item. */
+  itemId: string | null;
   version: number;
 }
 

@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { LibraryItem, ProjectSummary } from "@/bindings";
 import { Button } from "@/components/Button";
-import { EmptyState, ErrorState, LoadingState } from "@/components/Feedback";
+import { EmptyState, ErrorState, LoadingState, OldData } from "@/components/Feedback";
 import { Icon } from "@/components/Icon";
 import { cn } from "@/lib/cn";
 import { useProjects } from "@/queries/hooks";
@@ -15,7 +15,8 @@ import { itemsIn, kinds, type Kind } from "./kinds";
 function usersOf(item: LibraryItem, projects: ProjectSummary[]): string {
   if (!item.used_by) return "every project";
   const names = projects.filter((p) => item.used_by?.includes(p.project.id)).map((p) => p.project.name);
-  return names.join(", ") || "no project";
+  // The projects can be loading, or not readable.
+  return names.join(", ") || (item.used_by.length > 0 ? "some projects" : "no project");
 }
 
 function Row({ item, shelf, projects, open, onOpen }: {
@@ -32,10 +33,15 @@ function Row({ item, shelf, projects, open, onOpen }: {
     ...(item.enabled ? [] : ["off"]),
     ...(unsaved ? ["not saved"] : []),
   ].join(", ");
+  const row = useRef<HTMLLIElement>(null);
+  // A link can open an item far down the list.
+  useEffect(() => {
+    if (open) row.current?.scrollIntoView?.({ block: "nearest" });
+  }, [open]);
   return (
-    <li>
+    <li ref={row}>
       <button type="button" className={cn("rowbtn block px-3 py-2", open && "on")} aria-current={open || undefined} onClick={onOpen}>
-        <span className={cn("block truncate", !item.enabled && "text-fg3")}>{item.name}</span>
+        <span className={cn("block truncate", !item.enabled && "text-fg3")} title={item.name}>{item.name}</span>
         <span className="block truncate text-xs text-fg3" title={about}>
           {about}
         </span>
@@ -54,7 +60,15 @@ function Content({ all, shelf, projects }: { all: LibraryItem[]; shelf: Shelf; p
   const isNew = !named && params.has("new");
   const own = items.filter((i) => i.body.kind === kind);
   const item = isNew ? null : (named ?? own[0] ?? null);
+  const last = useRef(item?.id);
+  useEffect(() => {
+    // An item that was deleted takes the button with it that opened the dialog.
+    if (last.current !== item?.id && document.activeElement === document.body) document.getElementById("main")?.focus();
+    last.current = item?.id;
+  }, [item?.id]);
   const { title, one } = kinds.find((k) => k.kind === kind) ?? { title: "", one: "" };
+
+  const hasNew = useLibraryDrafts((s) => s.drafts[draftKey(shelf.project?.id ?? shelf.workspaceId, kind)] !== undefined);
 
   const openKind = (next: Kind) => setParams({ kind: next }, { replace: true });
   const openNew = () => setParams({ kind, new: "1" }, { replace: true });
@@ -89,7 +103,15 @@ function Content({ all, shelf, projects }: { all: LibraryItem[]; shelf: Shelf; p
             New
           </Button>
         </div>
-        <ul>
+        <ul className="beside">
+          {hasNew && (
+            <li>
+              <button type="button" className={cn("rowbtn block px-3 py-2", isNew && "on")} aria-current={isNew || undefined} onClick={openNew}>
+                <span className="block truncate">{`New ${one}`}</span>
+                <span className="block truncate text-xs text-fg3">not saved</span>
+              </button>
+            </li>
+          )}
           {own.map((i) => (
             <Row key={i.id} item={i} shelf={shelf} projects={projects} open={i.id === item?.id} onOpen={() => openItem(i.id)} />
           ))}
@@ -131,7 +153,14 @@ function Content({ all, shelf, projects }: { all: LibraryItem[]; shelf: Shelf; p
 export function Items({ shelf }: { shelf: Shelf }) {
   const items = useLibraryItems(shelf.workspaceId);
   const projects = useProjects(shelf.workspaceId);
-  if (items.data) return <Content all={items.data} shelf={shelf} projects={projects.data ?? []} />;
+  if (items.data) {
+    return (
+      <div className="flex min-w-0 flex-col gap-4">
+        <OldData title="Could not load the library again" query={items} />
+        <Content all={items.data} shelf={shelf} projects={projects.data ?? []} />
+      </div>
+    );
+  }
   if (items.isError) {
     return <ErrorState title="Could not load the library" error={items.error} onRetry={() => items.refetch()} />;
   }

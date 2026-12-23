@@ -145,6 +145,8 @@ impl Store {
         for item in items {
             let body = item.body.checked().map_err(StoreError::Invalid)?;
             let raw = to_json("library_origins.body", &body)?;
+            // What the user wrote before, and must not lose when the source is removed.
+            let mut before = None;
             let id = match item.replaces {
                 Some((id, version)) => {
                     let old = read_item(&mut tx, &id).await?;
@@ -152,6 +154,21 @@ impl Store {
                         let why = "Only an item of the workspace can get a version from a source.";
                         return Err(StoreError::Invalid(why.into()));
                     }
+                    let origin = sqlx::query!(
+                        "SELECT source_id, body, before_version FROM library_origins WHERE item_id = ?",
+                        id
+                    )
+                    .fetch_optional(&mut *tx)
+                    .await?;
+                    before = match origin {
+                        Some(o)
+                            if o.source_id == source_id
+                                && o.body == to_json("library_origins.body", &old.body)? =>
+                        {
+                            o.before_version
+                        }
+                        _ => Some(old.version),
+                    };
                     let draft = ItemDraft {
                         name: old.name,
                         used_by: old.used_by,
@@ -175,13 +192,16 @@ impl Store {
                 }
             };
             sqlx::query!(
-                "INSERT INTO library_origins (item_id, source_id, name, body) VALUES (?, ?, ?, ?)
+                "INSERT INTO library_origins (item_id, source_id, name, body, before_version)
+                 VALUES (?, ?, ?, ?, ?)
                  ON CONFLICT (item_id) DO UPDATE SET source_id = excluded.source_id,
-                    name = excluded.name, body = excluded.body",
+                    name = excluded.name, body = excluded.body,
+                    before_version = excluded.before_version",
                 id,
                 source_id,
                 item.name,
-                raw
+                raw,
+                before
             )
             .execute(&mut *tx)
             .await?;
@@ -191,12 +211,13 @@ impl Store {
     }
 
     /// Forgets a source, and deletes its items. Those that somebody changed or renamed since stay in
-    /// the library.
+    /// the library, and an item that was there before the source says again what it said then.
     /// Gives the names of what stays.
     pub async fn remove_library_source(&self, id: &str) -> StoreResult<Vec<String>> {
         let mut tx = self.begin_write().await?;
         let origins = sqlx::query!(
-            "SELECT item_id, name, body FROM library_origins WHERE source_id = ? ORDER BY item_id",
+            "SELECT item_id, name, body, before_version FROM library_origins WHERE source_id = ?
+             ORDER BY item_id",
             id
         )
         .fetch_all(&mut *tx)
@@ -205,11 +226,29 @@ impl Store {
         for origin in origins {
             let item = read_item(&mut tx, &origin.item_id).await?;
             let body: ItemBody = from_json("library_origins.body", &origin.body)?;
-            if item.body == body && item.name == origin.name {
-                delete(&mut tx, &item.id).await?;
-            } else {
-                left.push(item.name);
+            match origin.before_version {
+                Some(version) if item.body == body => {
+                    let old = sqlx::query_scalar!(
+                        "SELECT body FROM library_item_versions WHERE item_id = ? AND version = ?",
+                        item.id,
+                        version
+                    )
+                    .fetch_one(&mut *tx)
+                    .await?;
+                    let draft = ItemDraft {
+                        name: item.name.clone(),
+                        used_by: item.used_by,
+                        body: from_json("library_item_versions.body", &old)?,
+                    };
+                    update(&mut tx, &item.id, item.version, draft).await?;
+                }
+                None if item.body == body && item.name == origin.name => {
+                    delete(&mut tx, &item.id).await?;
+                    continue;
+                }
+                _ => {}
             }
+            left.push(item.name);
         }
         let done = sqlx::query!("DELETE FROM library_sources WHERE id = ?", id)
             .execute(&mut *tx)
@@ -325,6 +364,56 @@ mod tests {
         assert!(items.len() == 2 && items.iter().all(|i| i.source_id.is_none()));
         let gone = store.remove_library_source(&sources[0].id).await;
         assert!(matches!(gone, Err(StoreError::NotFound { .. })));
+    }
+
+    #[tokio::test]
+    async fn what_was_there_before_a_source_comes_back() {
+        let (store, _dir) = temp_store().await;
+        let ws = store.create_workspace("Acme", "").await.unwrap().id;
+        let mine = |text: &str| ItemDraft {
+            name: "Style".into(),
+            used_by: None,
+            body: rule(text),
+        };
+        let item = store.create_library_item(&ws, mine("Mine.")).await.unwrap();
+        // Taken twice. What comes back is the text of the user, and not the first one of the source.
+        for (version, text) in [(1, "Theirs."), (2, "Theirs, new.")] {
+            let next = vec![taken("Style", text, Some((&item.id, version)))];
+            store
+                .take_library_items(&ws, &source("a"), next)
+                .await
+                .unwrap();
+        }
+        let id = store.library_sources(&ws).await.unwrap().remove(0).id;
+        assert_eq!(store.remove_library_source(&id).await.unwrap(), ["Style"]);
+        let now = store.get_library_item(&item.id).await.unwrap();
+        assert_eq!((now.body, now.version), (rule("Mine."), 4));
+
+        // What the user made of an item of the source comes back too.
+        let first = vec![taken("Tests", "Theirs.", None)];
+        store
+            .take_library_items(&ws, &source("a"), first)
+            .await
+            .unwrap();
+        let all = store.list_library(&ws).await.unwrap();
+        let tests = all.iter().find(|i| i.name == "Tests").unwrap();
+        let draft = ItemDraft {
+            name: "Tests".into(),
+            ..mine("Better.")
+        };
+        store
+            .update_library_item(&tests.id, 1, draft)
+            .await
+            .unwrap();
+        let next = vec![taken("Tests", "Theirs, new.", Some((&tests.id, 2)))];
+        store
+            .take_library_items(&ws, &source("a"), next)
+            .await
+            .unwrap();
+        let id = store.library_sources(&ws).await.unwrap().remove(0).id;
+        store.remove_library_source(&id).await.unwrap();
+        let now = store.get_library_item(&tests.id).await.unwrap();
+        assert_eq!(now.body, rule("Better."));
     }
 
     #[tokio::test]

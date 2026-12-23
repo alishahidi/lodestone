@@ -46,7 +46,7 @@ function OpenItem({ item }: { item: ReviewItem }) {
   return (
     <section className="flex min-w-0 flex-col gap-2" aria-label={item.name}>
       <div className="hd">
-        <h2 className="min-w-0 truncate">{item.name}</h2>
+        <h2 className="min-w-0 truncate" title={item.name}>{item.name}</h2>
         <span className="min-w-0 truncate text-xs text-fg3" title={item.place}>
           {item.place}
         </span>
@@ -80,9 +80,16 @@ function Notes({ notes }: { notes: string[] }) {
 }
 
 /** Shows each item of a source beside the library. Nothing is taken before the user has seen it and says so. */
-export function Review({ review, busy, error, keepsFocus = false, onTake, onAgain, onBack }: {
+export function Review({ review, busy, error, isOld = false, left = [], onLeave, keepsFocus = false, onTake, onAgain, onBack }: {
   review: SourceReview;
-  busy: boolean;
+  /** What is going on, as the word on the button. */
+  busy: "Reading" | "Taking" | null;
+  /** It was compared with another library than the one that is chosen now, so nothing can be taken. */
+  isOld?: boolean;
+  /** The places of the items that the user did not want when this source was shown before. */
+  left?: string[];
+  /** Is told these places when they change. */
+  onLeave?: (places: string[]) => void;
   /** Why taking the items did not work. */
   error: unknown;
   /** Whether the keyboard stays where it is, and does not go to the name of the source. */
@@ -93,7 +100,8 @@ export function Review({ review, busy, error, keepsFocus = false, onTake, onAgai
   onBack: () => void;
 }) {
   const { items, notes, gone, name } = review;
-  const [chosen, setChosen] = useState(() => firstChoice(review));
+  const placeOf = (at: number) => `${items[at]?.kind} ${items[at]?.place} ${items[at]?.name}`;
+  const [chosen, setChosen] = useState(() => firstChoice(review).filter((at) => !left.includes(placeOf(at))));
   const [open, setOpen] = useState<number | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   // The form that had the keyboard is gone.
@@ -102,14 +110,22 @@ export function Review({ review, busy, error, keepsFocus = false, onTake, onAgai
     if (takesFocus) heading.current?.focus();
   }, [takesFocus]);
 
-  const flip = (at: number, on: boolean) => setChosen(on ? [...chosen, at] : chosen.filter((c) => c !== at));
   const all = items.flatMap((item, at) => (canTake(item) ? [at] : []));
+  const choose = (next: number[]) => {
+    setChosen(next);
+    const wanted = next.map(placeOf);
+    const others = all.filter((at) => chosen.includes(at)).map(placeOf);
+    onLeave?.([...new Set([...left, ...others])].filter((place) => !wanted.includes(place)));
+  };
+  const flip = (at: number, on: boolean) => choose(on ? [...chosen, at] : chosen.filter((c) => c !== at));
   const groups = kinds
     .map((k) => ({ ...k, rows: items.flatMap((item, at) => (item.kind === k.kind ? [{ item, at }] : [])) }))
     .filter((k) => k.rows.length > 0);
   const shown = items[open ?? groups[0]?.rows[0]?.at ?? 0];
   const isUpdate = chosen.length > 0 && chosen.every((at) => items[at]?.state !== "new");
-  const button = busy ? "Taking" : chosen.length === 0 ? "Nothing chosen" : `${isUpdate ? "Update" : "Add"} ${plural(chosen.length, "item")}`;
+  const button =
+    busy ?? (chosen.length === 0 ? "Nothing chosen" : `${isUpdate ? "Update" : "Add"} ${plural(chosen.length, "item")}`);
+  const canRun = !busy && !isOld && chosen.length > 0;
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -124,11 +140,11 @@ export function Review({ review, busy, error, keepsFocus = false, onTake, onAgai
               : "Look at the items before they join your library. Your projects get them when you apply the library."}
           </p>
         </div>
-        <Button variant="quiet" disabled={busy} onClick={onBack}>
+        <Button variant="quiet" disabled={busy === "Taking"} onClick={onBack}>
           Back
         </Button>
         {all.length > 0 && (
-          <Button variant="primary" aria-disabled={busy || chosen.length === 0} onClick={() => !busy && chosen.length > 0 && onTake(chosen)}>
+          <Button variant="primary" aria-disabled={!canRun} onClick={() => canRun && onTake(chosen)}>
             {button}
           </Button>
         )}
@@ -148,10 +164,10 @@ export function Review({ review, busy, error, keepsFocus = false, onTake, onAgai
           <div className="flex min-w-0 flex-col gap-4">
             {all.length > 0 && (
               <div className="flex gap-2">
-                <Button variant="quiet" onClick={() => setChosen(all)}>
+                <Button variant="quiet" onClick={() => choose(all)}>
                   Choose all
                 </Button>
-                <Button variant="quiet" onClick={() => setChosen([])}>
+                <Button variant="quiet" onClick={() => choose([])}>
                   Choose none
                 </Button>
               </div>
@@ -166,7 +182,7 @@ export function Review({ review, busy, error, keepsFocus = false, onTake, onAgai
                           type="checkbox"
                           aria-label={`Take ${item.name}`}
                           checked={chosen.includes(at)}
-                          disabled={busy || !canTake(item)}
+                          disabled={busy !== null || !canTake(item)}
                           onChange={(e) => flip(at, e.target.checked)}
                         />
                       </label>
@@ -176,7 +192,7 @@ export function Review({ review, busy, error, keepsFocus = false, onTake, onAgai
                         aria-current={item === shown || undefined}
                         onClick={() => setOpen(at)}
                       >
-                        <span className="block truncate">{item.name}</span>
+                        <span className="block truncate" title={item.name}>{item.name}</span>
                         <span className="block truncate text-xs text-fg3">
                           {[words[item.state], ...(runsProgram(item) ? ["runs a program"] : [])].join(", ")}
                         </span>

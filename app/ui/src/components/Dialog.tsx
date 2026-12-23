@@ -24,16 +24,22 @@ function container(): HTMLElement | null {
   return document.querySelector<HTMLElement>(".app");
 }
 
-/** The dialog that is open now. The screen behind it does not take the keyboard. */
-const dialogBelow = () => [...document.querySelectorAll<HTMLElement>('[role="dialog"][data-state="open"]')].at(-1);
+/** The dialog that is open now, the one on top when there are more. The screen behind it does not take the keyboard. */
+const topDialog = () => [...document.querySelectorAll<HTMLElement>('[role="dialog"][data-state="open"]')].at(-1);
 
 /**
  * Gives focus back to whatever had it before the dialog opened. If that is gone, for example because it was deleted,
- * and nothing else took the focus, it goes to the dialog below, or to the start of the screen.
+ * and nothing else took the focus, it goes to the dialog below, or to the start of the screen. Esc closes only the dialog on top.
  */
-function useReturnFocus(careful = false) {
+function useKeyboard(careful = false) {
   const opener = useRef<HTMLElement | null>(null);
+  const content = useRef<HTMLDivElement>(null);
   return {
+    ref: content,
+    // For a moment after another dialog opens over this one, both hear the key.
+    onEscapeKeyDown: (e: Event) => {
+      if (topDialog() !== content.current) e.preventDefault();
+    },
     onOpenAutoFocus: (e: Event) => {
       const now = document.activeElement;
       // On the page itself there is no focus, for example when the link that opened this went with its screen.
@@ -48,7 +54,7 @@ function useReturnFocus(careful = false) {
       if (e.target instanceof Node && e.target.isConnected) return;
       // The screen may have given it a better place already.
       const lost = document.activeElement === document.body;
-      const target = opener.current?.isConnected ? opener.current : lost && (dialogBelow() ?? document.getElementById("main"));
+      const target = opener.current?.isConnected ? opener.current : lost && (topDialog() ?? document.getElementById("main"));
       if (target) target.focus();
       opener.current = null;
     },
@@ -57,13 +63,13 @@ function useReturnFocus(careful = false) {
 
 /** A modal dialog: focus is trapped inside and Esc closes it. */
 export function Dialog({ open, onOpenChange, title, description, children, footer, busy, careful }: Props) {
-  const returnFocus = useReturnFocus(careful);
+  const keyboard = useKeyboard(careful);
   return (
     <D.Root open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
       <D.Portal container={container()}>
         <D.Overlay className={scrim} />
         <D.Content
-          {...returnFocus}
+          {...keyboard}
           className="dlg scroll fixed top-(--top) left-1/2 z-50 flex max-h-[calc(100vh-var(--top)-16px)] w-[480px] max-w-[90vw] -translate-x-1/2 flex-col gap-4 p-6 wrap-anywhere [--top:min(160px,20vh)]"
         >
           <D.Title className="text-base font-bold">{title}</D.Title>
@@ -83,12 +89,12 @@ interface DrawerProps extends Props {
 
 /** A panel that slides over the right side of the screen, for detail views. */
 export function Drawer({ open, onOpenChange, title, description, children, footer, busy, above }: DrawerProps) {
-  const returnFocus = useReturnFocus();
+  const keyboard = useKeyboard();
   return (
     <D.Root open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
       <D.Portal container={container()}>
         <D.Overlay className={scrim} />
-        <D.Content {...returnFocus} className="drawer fixed! z-50!">
+        <D.Content {...keyboard} className="drawer fixed! z-50!">
           <div className="flex min-w-0 items-center gap-2 px-6 pt-4">
             {above ?? <D.Title className="text-xl font-bold">{title}</D.Title>}
             <D.Close asChild>

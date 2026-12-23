@@ -78,7 +78,7 @@ export function Drift({ projects, applyPath, busy, onCheck }: {
 }) {
   const changed = (p: ProjectLibraryState) => p.files.filter((f) => f.changes);
   const columns: Column<ProjectLibraryState>[] = [
-    { key: "project", header: "Project", width: "16%", cell: (p) => <b>{p.name}</b> },
+    { key: "project", header: "Project", width: "16%", cell: (p) => <b className="block truncate" title={p.name}>{p.name}</b> },
     {
       key: "state",
       header: "State",
@@ -131,7 +131,11 @@ export function Drift({ projects, applyPath, busy, onCheck }: {
           {busy ? "Checking" : "Check now"}
         </Button>
       </div>
-      <DataTable columns={columns} rows={projects} rowKey={(p) => p.project_id} label="Projects beside the library" />
+      <div className="min-w-0 overflow-x-auto">
+        <div className="min-w-[720px]">
+          <DataTable columns={columns} rows={projects} rowKey={(p) => p.project_id} label="Projects beside the library" />
+        </div>
+      </div>
       {byHand.map(({ project, file }) => (
         <ByHand
           key={`${project.project_id} ${file.path}`}

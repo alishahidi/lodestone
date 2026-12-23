@@ -44,7 +44,7 @@ const defaultOrder: InstructionSource[] = [
 ];
 
 export const err = (code: string, message: string) => ({ code, message, details: null });
-export const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9_]+/g, "-").replace(/^-+|-+$/g, "");
+export const slug = (name: string) => name.toLowerCase().replace(/[^\p{L}\p{N}_]+/gu, "-").replace(/^-+/, "").slice(0, 60).replace(/-+$/, "");
 
 export const rule = (priority: number, paths: string[], text: string): ItemBody => ({ kind: "rule", paths, priority, text });
 const agent = (model: string, tools: string[], description: string, text: string): ItemBody => ({ kind: "agent", description, model, tools, text });
@@ -313,6 +313,9 @@ function effective(lib: MockLibrary, project: Project, file: string): Instructio
 /** What looks like a key. The real check knows more forms. */
 export const secret = /\b(sk-[a-z0-9-]{16,}|ghp_[a-z0-9]{20,}|AKIA[A-Z0-9]{16})/i;
 
+/** Commands and skills are both called with a slash, so they share their names. */
+const sharesNames = (kind: ItemBody["kind"]) => (kind === "command" ? "skill" : kind);
+
 function checkItem(lib: MockLibrary, next: LibraryItem): void {
   const { name, body } = next;
   if (secret.test(JSON.stringify(body))) {
@@ -326,7 +329,7 @@ function checkItem(lib: MockLibrary, next: LibraryItem): void {
   if (body.kind === "hook" && body.command.trim() === "") throw err("invalid", "The command is empty.");
   const same = (i: LibraryItem) =>
     i.id !== next.id && i.id !== next.overrides_id && i.overrides_id !== next.id && i.workspace_id === next.workspace_id &&
-    i.body.kind === body.kind && slug(i.name) === slug(name) && (!i.project_id || !next.project_id || i.project_id === next.project_id);
+    sharesNames(i.body.kind) === sharesNames(body.kind) && slug(i.name) === slug(name) && (!i.project_id || !next.project_id || i.project_id === next.project_id);
   if (lib.items.some(same)) throw err("invalid", `"${name}" is already there. Choose another name.`);
 }
 

@@ -2299,6 +2299,101 @@ async fn real_claude_goes_back() {
     assert_eq!(git(root, &["status", "--porcelain"]).trim(), "");
 }
 
+/// A setup is imported, applied and committed. Then a task follows its rule, gets its skill by a tag, and its hook
+/// runs. Spends tokens: `cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude_works_with`.
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "runs the real Claude Code"]
+async fn real_claude_works_with_an_imported_library() {
+    let t = TestApp::new().await;
+    let (p, made) = a_task(&t).await;
+    let (root, ws) = (Path::new(&p.root_path), &p.workspace_id);
+    let setup = t.folder("setup");
+    let marks = t.folder("marks").join("hook-ran");
+    let hooks = serde_json::json!({ "hooks": { "PostToolUse": [{ "matcher": "Edit|Write|Bash", "hooks": [
+        { "type": "command", "command": format!("touch '{}'", marks.display()) }
+    ] }] } });
+    for (file, text) in [
+        (".claude/rules/comments.md", "---\npaths:\n  - \"**/*.py\"\n---\nEvery new function ends its docstring with `(Acme Billing)`.\n".to_owned()),
+        (".claude/skills/money-tests/SKILL.md", "---\nname: money-tests\ndescription: How tests of amounts are written. Use it before you write a test.\n---\nThe name of each new test starts with `test_money_`.\n".to_owned()),
+        (".claude/settings.json", hooks.to_string()),
+    ] {
+        let path = setup.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let typed = setup.display().to_string();
+    let review = source::library_look_at(t.state(), Some(ws.clone()), None, typed).await;
+    let review = review.unwrap();
+    assert_eq!(review.items.len(), 3, "{:?}", review.items);
+    let all = (0..3).collect();
+    source::library_take(t.state(), review.id, ws.clone(), review.stamp, all)
+        .await
+        .unwrap();
+    // Claude Code's own files know no tags, so the user gives the skill one.
+    let items = library::library_items(t.state(), ws.clone()).await.unwrap();
+    let skill = items
+        .into_iter()
+        .find(|i| i.body.kind() == LibraryKind::Skill);
+    let mut skill = skill.unwrap();
+    let ItemBody::Skill { tags, .. } = &mut skill.body else {
+        panic!("it is a skill")
+    };
+    *tags = vec!["Money".into()];
+    library::library_update(
+        t.state(),
+        skill.id,
+        skill.version,
+        skill.name,
+        None,
+        skill.body,
+    )
+    .await
+    .unwrap();
+    let states = library::library_projects(t.state(), ws.clone())
+        .await
+        .unwrap();
+    let applied = library::library_apply(
+        t.state(),
+        p.id.clone(),
+        states[0].stamp.clone(),
+        None,
+        vec![],
+    );
+    let files = applied.await.unwrap().files;
+    println!("Applied: {files:?}");
+    assert!(!files.iter().any(|f| f.contains("skills")), "it has a tag");
+    git(root, &["add", "."]);
+    git(root, &["commit", "--quiet", "-m", "The library"]);
+
+    let patch = TaskPatch {
+        tags: Some(vec!["money".into()]),
+        ..Default::default()
+    };
+    t.state().store.update_task(&made.id, &patch).await.unwrap();
+    task::project_trust(t.state(), p.id.clone()).await.unwrap();
+    task::start_work(&t.state(), &p.id, |_| {}).await.unwrap();
+    assert!(t.state().work.wait(&p.id, Duration::from_secs(600)).await);
+    let detail = task::task_detail(t.state(), made.id.clone()).await.unwrap();
+    let mut used = String::new();
+    for run in &detail.runs {
+        println!("===== {} {} {:?}", run.kind, run.exit_status, run.usage);
+        let log = said(&t, &run.id).await;
+        println!("{log}");
+        used += &log;
+    }
+    println!("{} {:?}", detail.task.status, detail.task.status_reason);
+    println!("{}", git(root, &["diff", "main", "lodestone/tasks"]));
+    assert_eq!(detail.task.status, TaskStatus::Done);
+    assert!(used.contains("money-tests"), "the skill was used");
+    let tests = git(root, &["show", "lodestone/tasks:test_invoice.py"]);
+    assert!(tests.contains("def test_money_"), "{tests}");
+    assert!(marks.exists(), "the hook ran");
+    // The skill is no part of the change, and its folder is gone.
+    let changed = git(root, &["diff", "--name-only", "main", "lodestone/tasks"]);
+    assert_eq!(changed.trim(), "invoice.py\ntest_invoice.py");
+}
+
 /// Keeps what the Live view gets now, in the folder that `LODESTONE_REAL_SEEN` names.
 #[cfg(unix)]
 async fn keep_seen(t: &TestApp, p: &Project, moment: &str) {

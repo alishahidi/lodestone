@@ -81,10 +81,20 @@ pub async fn look_at(kind: SourceKind, address: &str) -> Result<SourceLook> {
                     "There is no place for a copy of the repository: {e}"
                 ))
             })?;
-            let commit = copy(address, into.path()).await?;
+            let copied = copy(address, into.path()).await?;
             let name = address.trim_end_matches('/').rsplit(['/', ':']).next();
             let name = name.unwrap_or(address).trim_end_matches(".git").to_owned();
-            read(into.path().to_owned(), address, kind, name, Some(commit)).await
+            let folder = into.path().to_owned();
+            let mut look = read(folder, address, kind, name, Some(copied.commit)).await?;
+            if copied.too_large > 0 {
+                let what = match copied.too_large {
+                    1 => "One file of the repository is".to_owned(),
+                    n => format!("{n} files of the repository are"),
+                };
+                look.notes
+                    .push(format!("{what} larger than 1 MB and left out."));
+            }
+            Ok(look)
         }
     }
 }

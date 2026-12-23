@@ -1,5 +1,5 @@
 import { open as openFolder } from "@tauri-apps/plugin-dialog";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import type { Finding, FindingKind, LibraryItem } from "@/bindings";
 import { Button } from "@/components/Button";
@@ -54,6 +54,12 @@ export function Export({ workspaceId, name: workspace, items }: { workspaceId: s
   const check = usePackCheck(workspaceId, chosen);
   const run = useExportPack(workspaceId);
   const [placeholders, setPlaceholders] = useState(false);
+  const exportButton = useRef<HTMLButtonElement>(null);
+  const setHidden = (on: boolean) => {
+    setPlaceholders(on);
+    // What was pressed is gone then.
+    exportButton.current?.focus();
+  };
   const findings = check.data?.findings ?? [];
   const blocked = findings.length > 0 && !placeholders;
   const exists = isAppError(run.error) && run.error.code === "pack_exists";
@@ -104,11 +110,11 @@ export function Export({ workspaceId, name: workspace, items }: { workspaceId: s
               </label>
             ))}
           </fieldset>
-          {blocked && <Blocked findings={findings} onReplace={() => setPlaceholders(true)} />}
+          {blocked && <Blocked findings={findings} onReplace={() => setHidden(true)} />}
           {placeholders && findings.length > 0 && (
             <p className="text-fg2">
               {`${plural(findings.length, "private value")} will be a placeholder in the pack. Your library stays as it is. `}
-              <button type="button" className="lk" onClick={() => setPlaceholders(false)}>
+              <button type="button" className="lk" onClick={() => setHidden(false)}>
                 Show {findings.length === 1 ? "it" : "them"}
               </button>
             </p>
@@ -134,7 +140,7 @@ export function Export({ workspaceId, name: workspace, items }: { workspaceId: s
             </p>
           )}
           <div>
-            <Button variant="primary" aria-disabled={!canExport} onClick={() => void choose()}>
+            <Button ref={exportButton} variant="primary" aria-disabled={!canExport} onClick={() => void choose()}>
               {run.isPending ? "Exporting" : check.isPending && chosen.length > 0 ? "Checking for secrets" : "Choose a folder and export"}
             </Button>
           </div>

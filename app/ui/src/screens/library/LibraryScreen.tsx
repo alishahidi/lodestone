@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Navigate, useNavigate, useParams } from "react-router";
 import type { Project, ProjectLibraryState } from "@/bindings";
 import { LinkButton } from "@/components/Button";
-import { EmptyState, ErrorState, LoadingState } from "@/components/Feedback";
+import { EmptyState, ErrorState, LoadingState, OldData } from "@/components/Feedback";
 import { PageHeader } from "@/components/PageHeader";
 import { Tabs } from "@/components/Tabs";
 import { useProjects, useWorkspaces } from "@/queries/hooks";
@@ -38,7 +38,12 @@ function Beside({ workspaceId, children }: {
         />
       );
     }
-    return children(found.data, { busy: found.isFetching, run: () => void found.refetch() });
+    return (
+      <div className="flex min-w-0 flex-col gap-4">
+        <OldData title="Could not compare again" query={found} />
+        {children(found.data, { busy: found.isFetching, run: () => void found.refetch() })}
+      </div>
+    );
   }
   if (found.isError) {
     return <ErrorState title="Could not compare your projects" error={found.error} onRetry={() => found.refetch()} />;

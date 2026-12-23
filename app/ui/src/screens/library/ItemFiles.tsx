@@ -1,3 +1,4 @@
+import type { MouseEvent } from "react";
 import type { ItemFile } from "@/bindings";
 import { Button } from "@/components/Button";
 import { Icon } from "@/components/Icon";
@@ -10,6 +11,13 @@ export function ItemFiles({ files, title, onChange }: {
   onChange: (files: ItemFile[]) => void;
 }) {
   if (files.length === 0) return null;
+  const remove = (file: ItemFile, { currentTarget }: MouseEvent<HTMLButtonElement>) => {
+    // The button goes with its file, so the keyboard goes to the next one, or to the text above.
+    const row = currentTarget.closest("li");
+    const next = (row?.nextElementSibling ?? row?.previousElementSibling)?.querySelector("button");
+    (next ?? currentTarget.closest("form")?.querySelector("textarea"))?.focus();
+    onChange(files.filter((f) => f !== file));
+  };
   return (
     <section className="flex min-w-0 flex-col" aria-label={title}>
       <h3 className="text-xs text-fg2">{`${title}: ${plural(files.length, "file")}`}</h3>
@@ -30,7 +38,7 @@ export function ItemFiles({ files, title, onChange }: {
               iconOnly
               aria-label={`Remove ${file.path}`}
               title={`Remove ${file.path}`}
-              onClick={() => onChange(files.filter((f) => f !== file))}
+              onClick={(e) => remove(file, e)}
             >
               <Icon name="x" />
             </Button>

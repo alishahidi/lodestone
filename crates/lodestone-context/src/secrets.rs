@@ -139,6 +139,15 @@ const SECRET_NAMES: [&str; 7] = [
     "secret_key",
 ];
 
+/// Ends of names whose value often is a secret, but not always: `next_token=page2`.
+const LIKELY_NAMES: [&str; 5] = ["token", "_pat", "_pass", "pwd", "passphrase"];
+
+/// Headers whose value lets somebody in, and that no list above has.
+const KEY_HEADERS: [&str; 3] = ["authorization", "proxy_authorization", "cookie"];
+
+/// A shorter value after a likely name is an ordinary word too often.
+const MIN_VALUE: usize = 8;
+
 /// Whether the file at `path` may hold a secret, by its name. In doubt it says yes: a file that is
 /// missing on the map costs little.
 pub fn is_secret(path: &str) -> bool {
@@ -207,10 +216,17 @@ pub fn find(text: &str) -> Vec<Range<usize>> {
             continue;
         }
         let mut at = begin;
+        // Whether the word before was a name whose value comes now: `password:` or `--token`.
+        let mut is_named = false;
         for word in line.split_inclusive(char::is_whitespace) {
             let secret = in_address(word)
                 .or_else(|| token(word))
-                .or_else(|| in_assignment(word));
+                .or_else(|| in_assignment(word))
+                .or_else(|| after_name(word).filter(|_| is_named));
+            // `Authorization: Bearer` has its value after the name of the method.
+            let is_method =
+                ["bearer", "basic", "token"].contains(&word.trim().to_lowercase().as_str());
+            is_named = names_next(word) || (is_named && is_method);
             found.extend(secret.map(|s| at + s.start..at + s.end));
             at += word.len();
         }
@@ -222,6 +238,37 @@ pub fn find(text: &str) -> Vec<Range<usize>> {
 pub fn is_secret_name(name: &str) -> bool {
     let name = name.to_lowercase().replace('-', "_");
     SECRET_NAMES.iter().any(|end| name.ends_with(end))
+}
+
+/// Whether a value may be a secret when it has this name, such as `JIRA_TOKEN` or `DB_PASS`.
+pub fn is_likely_name(name: &str) -> bool {
+    let name = format!("_{}", name.to_lowercase().replace('-', "_"));
+    is_secret_name(&name)
+        || LIKELY_NAMES.iter().any(|end| name.ends_with(end))
+        || KEY_HEADERS.contains(&&name[1..])
+}
+
+/// Whether this word is a name, and its value is the next word.
+fn names_next(word: &str) -> bool {
+    let word = word.trim();
+    let name = word.strip_suffix(':').or_else(|| word.strip_prefix("--"));
+    name.is_some_and(|name| is_likely_name(name.trim_matches(['"', '\'', '-'])))
+}
+
+/// The value in the word after a name. Somebody can also write about a password: `password: string`.
+fn after_name(word: &str) -> Option<Range<usize>> {
+    let value = word.trim_end();
+    let begin = value.len() - value.trim_start_matches(['"', '\'']).len();
+    let value = value[begin..].trim_end_matches(['"', '\'', ',', ';']);
+    looks_random(value).then_some(begin..begin + value.len())
+}
+
+/// Whether a value can be a key: long, with a digit or the end of base64, and without a sign that only code has.
+fn looks_random(value: &str) -> bool {
+    let fits = |c: char| c.is_ascii_alphanumeric() || "+/=_.-!@#%^*~:".contains(c);
+    value.len() >= MIN_VALUE
+        && value.chars().all(fits)
+        && (value.contains(|c: char| c.is_ascii_digit()) || value.ends_with('='))
 }
 
 /// The password in `postgres://app:password@db`.
@@ -257,7 +304,17 @@ fn in_assignment(word: &str) -> Option<Range<usize>> {
     let begin = name.len() + 1;
     // `==` compares.
     let is_value = !value.is_empty() && !value.starts_with('=');
-    (is_secret && is_value).then_some(begin..begin + value.len())
+    if is_secret && is_value {
+        return Some(begin..begin + value.len());
+    }
+    // Any of the pairs in `https://host/x?page=2&token=value`, and `--token=value`.
+    word.match_indices('=').find_map(|(at, _)| {
+        let part = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-');
+        let name = word[..at].rsplit(|c| !part(c)).next().unwrap_or_default();
+        let value = word[at + 1..].split(['&', '#']).next().unwrap_or_default();
+        let value = after_name(value).filter(|_| is_likely_name(name))?;
+        Some(at + 1 + value.start..at + 1 + value.end)
+    })
 }
 
 /// Whether `word` is a whole part of a name: `prod.secrets` and `db-secrets`, but not `secretary`.
@@ -359,7 +416,27 @@ mod tests {
         ] {
             assert_eq!(mask(text), hidden);
         }
+        let key = "9f86d081884c7d659a2f";
+        for around in [
+            ("Authorization: Bearer ", ""),
+            ("authorization: Basic ", "\nnext"),
+            ("X-Api-Key: ", ""),
+            ("Private-Token: ", ""),
+            ("  \"password\": \"", "\","),
+            ("run --api-key ", " --port 80801234"),
+            ("run --token=", ""),
+            ("https://a.test/x?page=2&token=", "&b=1"),
+            ("JIRA_TOKEN=", " make"),
+        ] {
+            let (before, after) = around;
+            assert_eq!(
+                mask(&format!("{before}{key}{after}")),
+                format!("{before}[hidden]{after}")
+            );
+        }
         for text in [
+            "password: string, token: required and Cookie: none",
+            "password: string(255) or next_token=page2",
             "expected token: Identifier\n\tat a.ts:1  é",
             "assert password == other",
             "see https://acme.example/a@b?c=d and sk-loading-spinner-wrapper",

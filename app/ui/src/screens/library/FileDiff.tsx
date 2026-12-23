@@ -30,6 +30,13 @@ export function FileDiff({ project, file, show }: {
   const { before = null, after = null, library = null } = texts.data;
   const lines =
     show === "by_hand" ? changesOf(library, before) : changesOf(before, show === "replace" ? library : after);
-  if (lines.length === 0) return <p className="py-3 text-fg2">Nothing changes in this file.</p>;
+  if (lines.length === 0) {
+    const isMode = show === "apply" && file.changes;
+    return (
+      <p className="py-3 text-fg2">
+        {isMode ? "Only how it ends its lines, or that it can be started as a program, changes in this file." : "Nothing changes in this file."}
+      </p>
+    );
+  }
   return <DiffView lines={lines} label={`Changes in ${file.path}`} />;
 }

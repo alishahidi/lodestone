@@ -755,10 +755,11 @@ is given could be read. Eight times two rules disagreed for the real model.
 - **Reading is careful:** only known folders, no links, no program of the source is started, and limits for number and size. What is left out is named:
   pictures, unknown fields, settings that are not hooks. A hook that would do something else without one of its fields is left out as a whole.
 - **Git copies only the newest commit** into a temporary folder that is deleted after reading. `https`, `ssh` and `file` are allowed. `http`, helpers such as
-  `ext::` and addresses with a password are refused. Submodules and large files are not fetched, and nobody is asked for a password: git must be able
+  `ext::` and addresses with a password are refused. Submodules and large files (LFS) are not fetched, files
+  above 1 MB are left out, and a repository above 200 MB is refused (D66). Nobody is asked for a password: git must be able
   to sign in by itself.
 - **Claude Code's own files know no priority and no tags.** Those of the library stay when such a source is updated.
-- **Removing a source deletes its items,** but not those that the user changed or renamed.
+- **Removing a source deletes its items,** but not those that the user changed or renamed. An item that was there before the source comes back (D66).
 - **A project that already says the same in `CLAUDE.md`** gets Lodestone's comments around these lines instead of the text twice. This is so for a project whose
   own file was taken into the library.
 
@@ -780,3 +781,16 @@ is given could be read. Eight times two rules disagreed for the real model.
 - **A new workspace comes with its items or not at all.** When the items cannot be taken, the workspace is deleted again, so a failed import leaves nothing behind.
 - **Only folders,** by choosing or by dropping one on the window. Git addresses and Lodestone's own skills are in the Library.
 - **The step can always be left out,** and Setup can be opened again later for another folder.
+
+## D66. What the review of phase 11 changed (phase 11-10)
+Two fresh reviewers tried to break the library and its screens. What they proved is fixed, and most of it has a test that failed before.
+- **A secret is also found by its name:** a value that looks random, behind a name such as `password`, `token` or `Authorization`, in fields, headers, arguments and
+  addresses. The values of `.env` files are read with comments, quotes and links.
+- **What was there before a source comes back** when the source is removed. The store keeps the version that the source replaced.
+- **An undo is all or nothing,** like applying. When one file cannot be put back, the others get back what they had.
+- **A `CLAUDE.md` that begins with `@AGENTS.md` keeps that line,** so the project does not lose what it had.
+- **A path cannot be a file and a folder at once,** and such items are refused before anything is written.
+- **Git writes no file that was not measured first:** the sizes are asked before the files are written, and files that are too large are left out and counted.
+- **Saving over a newer version shows the newest version** and what the user's text changes in it. "Keep mine" goes on from there. Nothing typed is lost.
+- **A read or a list that fails keeps what was there on the screen,** and says that it is old.
+- **Left as it is, on purpose:** of two headers with one name, only the last is kept.

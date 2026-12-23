@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use lodestone_domain::library::slug;
 use lodestone_domain::{ItemBody, LibraryItem, LibraryKind};
-use lodestone_files::{at, make_executable, write, FileError};
+use lodestone_files::{at, is_executable, make_executable, write, FileError};
 use lodestone_store::{new_id, MAX_NAME_CHARS};
 
 use super::pack::{folder_of, place_of, Pack, PackItem, FORMAT, PACK_FILE};
@@ -129,6 +129,12 @@ fn files_there(root: &Path) -> Result<Option<BTreeSet<String>>> {
             root.display()
         )));
     };
+    if pack.lodestone_pack > FORMAT {
+        return Err(LibraryError::Source(format!(
+            "The pack in {} was written by a newer Lodestone, so it stays. Choose another name.",
+            root.display()
+        )));
+    }
     let mut files = BTreeSet::from([PACK_FILE.to_owned()]);
     for item in pack.items.iter().filter(|i| !slug(&i.name).is_empty()) {
         // Somebody else can have written this. A path that is not checked could lead out of the folder.
@@ -203,7 +209,9 @@ fn replace_files(
     for path in old.iter().chain(new.keys()).collect::<BTreeSet<_>>() {
         let before = read_file(root, path)?;
         let after = new.get(path);
-        if before.as_ref() != after.map(|(text, _)| text) {
+        let is_program = place(root, path, false)?.is_some_and(|file| is_executable(&file));
+        let same_mode = !cfg!(unix) || after.is_none_or(|(_, starts)| *starts == is_program);
+        if before.as_ref() != after.map(|(text, _)| text) || !same_mode {
             changes.push((path, before, after));
         }
     }
@@ -219,6 +227,11 @@ fn replace_files(
             // `pack.json` is the last one: until then the folder is what it was.
             Some(_) if path == PACK_FILE => {}
             Some((text, executable)) => {
+                // Writing keeps who may start a file, so one that was a program begins anew.
+                let old = place(root, path, false)?.filter(|file| is_executable(file));
+                if let Some(old) = old.filter(|_| !*executable) {
+                    fs::remove_file(&old).map_err(at(&old))?;
+                }
                 let file = put(root, path, text)?;
                 if *executable {
                     make_executable(&file)?;

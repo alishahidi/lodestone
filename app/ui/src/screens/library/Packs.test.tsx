@@ -98,7 +98,7 @@ it("updates a source, and removes it but for what the user changed", async () =>
   const dialog = await screen.findByRole("dialog");
   await userEvent.type(within(dialog).getByRole("textbox"), "accessible-ui");
   await userEvent.click(within(dialog).getByRole("button", { name: "Delete its items" }));
-  expect(await screen.findByText(/You changed Focus, so that stays/)).toBeInTheDocument();
+  expect(await screen.findByText(/What is yours stays: Focus/)).toBeInTheDocument();
   expect(await named("React components")).toBeUndefined();
 });
 

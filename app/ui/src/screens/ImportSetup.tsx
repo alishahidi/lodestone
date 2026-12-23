@@ -15,11 +15,13 @@ import { Review } from "@/screens/library/Review";
 const NEW = "";
 
 /** Says which library gets the items. */
-function Where({ workspaces, into, name, error, onInto, onName }: {
+function Where({ workspaces, into, name, error, busy, onInto, onName }: {
   workspaces: Workspace[];
   into: string;
   name: string;
   error: string | null;
+  /** The items are on their way into the library that is chosen. */
+  busy: boolean;
   onInto: (id: string) => void;
   onName: (name: string) => void;
 }) {
@@ -28,7 +30,7 @@ function Where({ workspaces, into, name, error, onInto, onName }: {
       {workspaces.length > 0 && (
         <Field label="Into the library of">
           {({ id }) => (
-            <Select id={id} value={into} onChange={(e) => onInto(e.target.value)}>
+            <Select id={id} value={into} disabled={busy} onChange={(e) => onInto(e.target.value)}>
               {workspaces.map((w) => (
                 <option key={w.id} value={w.id}>
                   {w.name}
@@ -47,6 +49,7 @@ function Where({ workspaces, into, name, error, onInto, onName }: {
               aria-describedby={describedBy}
               aria-invalid={invalid}
               value={name}
+              disabled={busy}
               maxLength={MAX_NAME_LENGTH}
               onChange={(e) => onName(e.target.value)}
               placeholder="Acme Platform"
@@ -86,12 +89,14 @@ export function ImportSetup({ workspaces, onBack, onDone }: {
   const [asked, setAsked] = useState(false);
   /** The same folder beside another library. The keyboard stays where that was chosen. */
   const [isAgain, setIsAgain] = useState(false);
+  /** What the user did not want, also beside another library. */
+  const [left, setLeft] = useState<string[]>([]);
   const [review, setReview] = useState<SourceReview | null>(null);
   const look = useLookAt();
   const take = useTakeItems();
   const takeIntoNew = useTakeIntoNew();
   const heading = useRef<HTMLHeadingElement>(null);
-  const busy = look.isPending || take.isPending || takeIntoNew.isPending;
+  const isTaking = take.isPending || takeIntoNew.isPending;
   // The button that had the keyboard is gone.
   const isReading = review === null;
   useEffect(() => {
@@ -111,7 +116,7 @@ export function ImportSetup({ workspaces, onBack, onDone }: {
       toast.error(errorMessage(e));
     }
   };
-  useDroppedFolder((path) => !busy && isReading && read(path, into));
+  useDroppedFolder((path) => !look.isPending && isReading && read(path, into));
 
   const run = (chosen: number[]) => {
     if (!review) return;
@@ -130,6 +135,7 @@ export function ImportSetup({ workspaces, onBack, onDone }: {
           workspaces={workspaces}
           into={into}
           name={name}
+          busy={isTaking}
           error={asked && !name.trim() ? "Give the new workspace a name." : null}
           onInto={(id) => {
             setInto(id);
@@ -141,11 +147,16 @@ export function ImportSetup({ workspaces, onBack, onDone }: {
         <Review
           key={review.id}
           review={review}
-          busy={busy}
+          busy={isTaking ? "Taking" : look.isPending ? "Reading" : null}
+          isOld={look.isError}
+          left={left}
+          onLeave={setLeft}
           error={look.error ?? take.error ?? takeIntoNew.error}
           keepsFocus={isAgain}
           onAgain={() => read(review.address, into)}
           onBack={() => {
+            look.reset();
+            setLeft([]);
             setReview(null);
             setIsAgain(false);
           }}
@@ -168,9 +179,16 @@ export function ImportSetup({ workspaces, onBack, onDone }: {
       <div className="flex min-w-0 flex-col items-start gap-3 rounded border border-dashed border-line2 bg-sunk p-8">
         <Icon name="folder" />
         <p>Drop a folder here, or choose one.</p>
-        <Button aria-disabled={busy} onClick={() => !busy && void choose()}>
-          {look.isPending ? "Reading" : "Choose folder"}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button aria-disabled={look.isPending} onClick={() => !look.isPending && void choose()}>
+            {look.isPending ? "Reading" : "Choose folder"}
+          </Button>
+          {look.isPending && (
+            <Button variant="quiet" onClick={() => look.reset()}>
+              Cancel
+            </Button>
+          )}
+        </div>
         {look.error && (
           <p role="alert" className="wrap-anywhere text-failed">
             {errorMessage(look.error)}

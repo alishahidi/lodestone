@@ -87,7 +87,7 @@ export const writePairs = (pairs: Record<string, string>, sign: "=" | ":"): stri
 
 /** The name of the file that keeps a hook's list, as the backend makes it. */
 export function listPath(name: string): string {
-  const slug = name.toLowerCase().replace(/[^\p{L}\p{N}_]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+  const slug = name.toLowerCase().replace(/[^\p{L}\p{N}_]+/gu, "-").replace(/^-+/, "").slice(0, 60).replace(/-+$/, "");
   return `.claude/hooks/${slug || "<name>"}-known-failures.txt`;
 }
 

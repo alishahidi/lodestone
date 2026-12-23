@@ -211,6 +211,7 @@ Screens of phase 11:
   - Skills have a name, a description, tags, a text and files. An item from a source says so, with "Check for updates", which opens the tab "Packs". Nothing
     is installed with one click: every way into the library shows the items first.
   - "not saved" stands in the list at an item with changes, and "Discard" next to "Save".
+  - When an item changed since the user began to type, the newest version is shown with what the user's text changes in it, and "Keep mine".
 - **Precedence:** each row has buttons for up and down beside the drag, so that it works without a mouse. The example names no real module, and a line
   says that Claude Code is told the order but is not forced to follow it.
 - **Apply:**

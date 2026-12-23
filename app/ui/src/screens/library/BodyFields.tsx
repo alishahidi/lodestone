@@ -37,17 +37,19 @@ export function Text({ label, hint, value, onChange, placeholder, rows, maxLengt
   );
 }
 
-/** A text that stands for several values. It keeps what is typed, such as a comma at the end. */
-function Parsed<T>({ value, write, parse, ...rest }: Omit<TextProps, "value" | "onChange"> & {
-  value: string;
+/** A text that stands for several values. It keeps what is typed, such as a comma at the end, as long as it means `value`. */
+function Parsed<T>({ value, write, parse, format, ...rest }: Omit<TextProps, "value" | "onChange"> & {
+  value: T;
   write: (value: T) => void;
   parse: (text: string) => T;
+  format: (value: T) => string;
 }) {
-  const [text, setText] = useState(value);
+  const [text, setText] = useState(() => format(value));
+  const now = format(value);
   return (
     <Text
       {...rest}
-      value={text}
+      value={format(parse(text)) === now ? text : now}
       onChange={(typed) => {
         setText(typed);
         write(parse(typed));
@@ -55,6 +57,8 @@ function Parsed<T>({ value, write, parse, ...rest }: Omit<TextProps, "value" | "
     />
   );
 }
+
+const commas = (values: string[]) => values.join(", ");
 
 type Body<K extends ItemBody["kind"]> = Extract<ItemBody, { kind: K }>;
 interface Props<K extends ItemBody["kind"]> {
@@ -69,7 +73,8 @@ function RuleFields({ body, onChange }: Props<"rule">) {
         label="Paths"
         hint="The files it is for, matched as in a .gitignore. Separate them with commas. Empty means every file."
         placeholder="every file"
-        value={body.paths.join(", ")}
+        value={body.paths}
+        format={commas}
         parse={parseList}
         write={(paths) => onChange({ ...body, paths })}
       />
@@ -119,11 +124,26 @@ function InstructionsFields({ body, onChange }: Props<"instructions">) {
 const models = ["opus", "sonnet", "haiku"];
 const tools = ["Read", "Grep", "Glob", "Edit", "Write", "Bash"];
 
+/** The tools of an agent: those with a box, and those that are typed. */
+interface AgentTools {
+  boxes: string[];
+  typed: string[];
+}
+const allOf = ({ boxes, typed }: AgentTools) => [...new Set([...boxes, ...typed])];
+
 function AgentFields({ body, onChange }: Props<"agent">) {
-  const other = body.tools.filter((t) => !tools.includes(t));
+  // Half of a typed name can be the name of a box: "Bash" on the way to "BashOutput". So the two are kept apart.
+  const [parts, setParts] = useState<AgentTools>({ boxes: [], typed: [] });
+  const isNow = commas([...allOf(parts)].sort()) === commas([...new Set(body.tools)].sort());
+  const { boxes, typed } = isNow
+    ? parts
+    : { boxes: body.tools.filter((t) => tools.includes(t)), typed: body.tools.filter((t) => !tools.includes(t)) };
+  const allow = (next: AgentTools) => {
+    setParts(next);
+    onChange({ ...body, tools: allOf(next) });
+  };
   const named = body.model && !models.includes(body.model) ? [...models, body.model] : models;
-  const flip = (tool: string, on: boolean) =>
-    onChange({ ...body, tools: on ? [...body.tools, tool] : body.tools.filter((t) => t !== tool) });
+  const flip = (tool: string, on: boolean) => allow({ typed, boxes: on ? [...boxes, tool] : boxes.filter((t) => t !== tool) });
   return (
     <>
       <Text
@@ -148,7 +168,7 @@ function AgentFields({ body, onChange }: Props<"agent">) {
         <div className="flex min-w-0 flex-wrap items-center gap-x-4">
           {tools.map((tool) => (
             <label key={tool} className="ck">
-              <input type="checkbox" checked={body.tools.includes(tool)} onChange={(e) => flip(tool, e.target.checked)} />
+              <input type="checkbox" checked={boxes.includes(tool)} onChange={(e) => flip(tool, e.target.checked)} />
               {tool}
             </label>
           ))}
@@ -157,9 +177,10 @@ function AgentFields({ body, onChange }: Props<"agent">) {
           label="Other tools"
           hint={body.tools.length === 0 ? "Nothing is chosen, so it may use every tool." : "It may use only what is chosen here."}
           placeholder="WebFetch, mcp__postgres-local"
-          value={other.join(", ")}
+          value={typed}
+          format={commas}
           parse={parseList}
-          write={(more) => onChange({ ...body, tools: [...body.tools.filter((t) => tools.includes(t)), ...more] })}
+          write={(more) => allow({ boxes, typed: more })}
         />
       </fieldset>
     </>
@@ -185,7 +206,8 @@ function SkillFields({ body, onChange }: Props<"skill">) {
             : "A task with one of them gets it by itself. It is not written into your projects."
         }
         placeholder="db, api"
-        value={tags.join(", ")}
+        value={tags}
+        format={commas}
         parse={parseList}
         write={(next) => onChange({ ...body, tags: next })}
       />
@@ -271,9 +293,14 @@ function ServerFields({ body, onChange }: Props<"mcp_server">) {
   const { server } = body;
   const change = (next: McpServer) => onChange({ ...body, server: next });
   const secret = "Write a secret as ${NAME}. Its value comes from your environment.";
+  /** What was typed for the other way comes back when the user goes back. */
+  const [other, setOther] = useState<McpServer | null>(null);
   const reach = (type: McpServer["type"]) => {
-    if (type === "stdio") return change({ type, command: "", args: [], env: {} });
-    const { url, headers } = server.type === "stdio" ? { url: "", headers: {} } : server;
+    const isProgram = type === "stdio";
+    if (isProgram !== (server.type === "stdio")) setOther(server);
+    if (isProgram) return change(other?.type === "stdio" ? other : { type, command: "", args: [], env: {} });
+    const from = server.type === "stdio" ? other : server;
+    const { url, headers } = from && from.type !== "stdio" ? from : { url: "", headers: {} };
     change({ type, url, headers });
   };
   return (
@@ -297,7 +324,8 @@ function ServerFields({ body, onChange }: Props<"mcp_server">) {
             label="Arguments"
             hint="One on each line."
             rows={4}
-            value={server.args.join("\n")}
+            value={server.args}
+            format={(args) => args.join("\n")}
             parse={parseLines}
             write={(args) => change({ ...server, args })}
           />
@@ -306,7 +334,8 @@ function ServerFields({ body, onChange }: Props<"mcp_server">) {
             label="Environment"
             hint={`NAME=value on each line. ${secret}`}
             rows={3}
-            value={writePairs(server.env, "=")}
+            value={server.env}
+            format={(env) => writePairs(env, "=")}
             parse={(text) => parsePairs(text, "=")}
             write={(env) => change({ ...server, env })}
           />
@@ -319,7 +348,8 @@ function ServerFields({ body, onChange }: Props<"mcp_server">) {
             label="Headers"
             hint={`Name: value on each line. ${secret}`}
             rows={4}
-            value={writePairs(server.headers, ":")}
+            value={server.headers}
+            format={(headers) => writePairs(headers, ":")}
             parse={(text) => parsePairs(text, ":")}
             write={(headers) => change({ ...server, headers })}
           />

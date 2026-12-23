@@ -82,7 +82,8 @@ describe("Items", () => {
     await userEvent.type(name, "Zero{Enter}");
     expect(await screen.findByRole("form", { name: "Zero" })).toBeInTheDocument();
     expect(name).toHaveFocus();
-    expect(within(list("Rules")).getAllByRole("button").at(-1)).toHaveAttribute("aria-current", "true");
+    // The list is read again a moment later.
+    await waitFor(() => expect(within(list("Rules")).getAllByRole("button").at(-1)).toHaveAttribute("aria-current", "true"));
   });
 
   it("refuses a secret, and keeps the text", async () => {

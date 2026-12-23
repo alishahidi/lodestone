@@ -107,7 +107,9 @@ enum Now<'a> {
 impl<'a> Place<'a> {
     fn decide(&self, replace: bool) -> (FileState, Now<'a>) {
         let same = |a: Option<&str>, b: Option<&str>| a.map(plain) == b.map(plain);
-        if same(self.now, self.wanted) {
+        // The ends of lines count only when the library changed them, such as in a script that did not start.
+        let repairs = self.now.is_some() && self.now == self.known && self.known != self.wanted;
+        if same(self.now, self.wanted) && !repairs {
             return (FileState::Same, Now::Stays);
         }
         let state = match (self.now, self.known) {
@@ -320,6 +322,7 @@ impl ValueMerge {
                 self.kept = Some(FileState::ByHand);
                 if self.replace {
                     self.remove(&theirs)?;
+                    self.leave_others(&theirs, old)?;
                 }
             }
         }
@@ -345,7 +348,10 @@ impl ValueMerge {
         if self.replace {
             self.ours.push(new.clone());
             return match theirs {
-                Some(theirs) => self.exchange(&theirs, new),
+                Some(theirs) => {
+                    self.exchange(&theirs, new)?;
+                    self.leave_others(&theirs, new)
+                }
                 None => self.add(new),
             };
         }
@@ -367,6 +373,22 @@ impl ValueMerge {
             self.file.add(&[section, name], None, &new.value)?;
         }
         self.theirs.push(new.clone());
+        Ok(())
+    }
+
+    /// Puts back the hooks that stood in one group with the one that was replaced. They are somebody else's.
+    fn leave_others(&mut self, theirs: &Entry, ours: &Entry) -> Result<(), String> {
+        if !theirs.in_list {
+            return Ok(());
+        }
+        let mut group = theirs.clone();
+        let is_ours = |hook: &Value| share_a_command(&json!({ "hooks": [hook] }), &ours.value);
+        if let Some(hooks) = group.value["hooks"].as_array_mut() {
+            hooks.retain(|hook| !is_ours(hook));
+            if !hooks.is_empty() {
+                return self.add(&group);
+            }
+        }
         Ok(())
     }
 

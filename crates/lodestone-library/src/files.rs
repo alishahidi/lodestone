@@ -48,6 +48,8 @@ pub struct LibraryFile {
     pub items: Vec<String>,
     /// Whether it can be started as a program.
     pub executable: bool,
+    /// The texts of the items, one by one, when it is a part of a file.
+    pub(crate) texts: Vec<String>,
 }
 
 /// What a project gets from the library.
@@ -230,11 +232,24 @@ impl Draft {
             self.problems.push(why);
             return false;
         }
+        // A file cannot be a folder too.
+        let above =
+            |one: &str, other: &str| other.strip_prefix(one).is_some_and(|r| r.starts_with('/'));
+        let there = self.files.keys().find(|k| above(k, &key) || above(&key, k));
+        if let Some(there) = there {
+            let why = format!(
+                "\"{}\" is left out: {path} and {there} cannot both be there.",
+                item.name
+            );
+            self.problems.push(why);
+            return false;
+        }
         let file = LibraryFile {
             path,
             content: Content::Whole(text),
             items: vec![item.id.clone()],
             executable: false,
+            texts: vec![],
         };
         self.files.insert(key, file);
         true
@@ -275,22 +290,23 @@ impl Draft {
     fn finish(mut self, order: &[InstructionSource]) -> ProjectFiles {
         let instructions = !self.claude.value.is_empty() || !self.agents.value.is_empty();
         let mut files: Vec<LibraryFile> = self.files.into_values().collect();
-        let mut add = |path: &str, content: Content, items: Vec<String>| {
+        let mut add = |path: &str, content: Content, items: Vec<String>, texts: Vec<String>| {
             files.push(LibraryFile {
                 path: path.into(),
                 content,
                 items,
                 executable: false,
+                texts,
             });
         };
         if instructions || !self.whole.is_empty() || !self.scoped.is_empty() {
             let text = order_text(order, self.whole, self.scoped);
-            add(ORDER_FILE, Content::Whole(text), vec![]);
+            add(ORDER_FILE, Content::Whole(text), vec![], vec![]);
         }
         if !self.lookup.is_empty() {
             self.lookup.sort();
             let text = lookup_text(&self.lookup);
-            add(LOOKUP_FILE, Content::Whole(text), vec![]);
+            add(LOOKUP_FILE, Content::Whole(text), vec![], vec![]);
         }
         if !self.claude.value.is_empty() && !self.agents.value.is_empty() {
             // Claude Code reads AGENTS.md only when there is no CLAUDE.md, or when that one names it.
@@ -305,6 +321,7 @@ impl Draft {
                     file.as_str(),
                     Content::Part(part.value.join("\n")),
                     part.ids,
+                    part.value,
                 );
             }
         }
@@ -314,7 +331,7 @@ impl Draft {
         ] {
             if !values.value.is_empty() {
                 let content = Content::Values(json!({ key: values.value }));
-                add(path, content, values.ids);
+                add(path, content, values.ids, vec![]);
             }
         }
         files.sort_by(|a, b| a.path.cmp(&b.path));

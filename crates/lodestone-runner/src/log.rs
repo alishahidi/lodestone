@@ -244,6 +244,7 @@ fn given(tool: &str, input: &Value) -> String {
         "query",
         "url",
         "path",
+        "skill",
         // Lodestone's own tools.
         "title",
         "what",
@@ -398,6 +399,12 @@ mod tests {
         let file = fixture("real_subagents_foreground.jsonl");
         let lines = read_log(Path::new(&file), None).await.unwrap().lines;
         assert!(lines.iter().all(|l| l.kind != LogKind::You));
+    }
+
+    #[test]
+    fn a_skill_is_named() {
+        let input = json!({ "skill": "lodestone:money-tests" });
+        assert_eq!(given("Skill", &input), "lodestone:money-tests");
     }
 
     #[test]

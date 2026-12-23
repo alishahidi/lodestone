@@ -179,7 +179,10 @@ fn compare(
     }
     let same_file = |i: &&LibraryItem| is_same_file(i.body.kind(), &i.name, found);
     let kind = body.kind();
-    if let Some(item) = of_workspace().find(|i| i.body.kind() == kind && same_file(i)) {
+    // One that came from this source under another name belongs to that item of the source.
+    let is_other = |i: &LibraryItem| origins.iter().any(|o| o.item_id == i.id);
+    let same_kind = |i: &&LibraryItem| i.body.kind() == kind && !is_other(i);
+    if let Some(item) = of_workspace().filter(same_kind).find(same_file) {
         return state(FoundState::Changed, None, like(item), item);
     }
     if let Some(item) = library.iter().find(same_file) {

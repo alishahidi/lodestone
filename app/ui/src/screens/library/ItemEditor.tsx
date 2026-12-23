@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import type { LibraryItem, ProjectSummary } from "@/bindings";
 import { Button } from "@/components/Button";
+import { DiffView } from "@/components/DiffView";
 import { DeleteDialog } from "@/components/DeleteDialog";
 import { Field, Select, Switch } from "@/components/Field";
 import { Icon } from "@/components/Icon";
@@ -12,6 +13,8 @@ import { useDeleteItem, useSaveItem, useSwitchItem } from "@/queries/library";
 import { useLibrarySources } from "@/queries/sources";
 import { draftKey, useLibraryDrafts, type ItemDraft } from "@/stores/library";
 import { BodyFields, Text } from "./BodyFields";
+import { changesOf } from "./FileDiff";
+import { itemText } from "./itemText";
 import { emptyBody, kinds, listPath, type Kind } from "./kinds";
 
 /** Where the items stand that are shown: in a workspace, or in one of its projects. */
@@ -106,6 +109,21 @@ function FromSource({ sourceId, workspaceId }: { sourceId: string; workspaceId: 
   );
 }
 
+/** Says that the item is not what the draft began with, and shows how the two differ. */
+function NewerVersion({ item, draft, onKeep }: { item: LibraryItem; draft: ItemDraft; onKeep: () => void }) {
+  const changes = changesOf(itemText(item.body), itemText(draft.body));
+  return (
+    <div className="flex min-w-0 flex-col gap-2 rounded bg-warnbg p-3" role="alert">
+      <p>This was changed in the meantime. Here is the newest version, with what your text changes in it.</p>
+      {changes.length > 0 && <DiffView lines={changes} label="Your text beside the newest version" />}
+      <div>
+        <Button onClick={onKeep}>Keep mine</Button>
+      </div>
+      <p className="text-fg2">To take the newest version instead, discard yours. Or keep yours, and write what is missing into it.</p>
+    </div>
+  );
+}
+
 /** Reads and changes one item, or writes a new one when `item` is `null`. Mount it anew for another item. */
 export function ItemEditor({ item, kind, shelf, projects, ownVersions, isCreated, onOpen }: {
   item: LibraryItem | null;
@@ -134,13 +152,18 @@ export function ItemEditor({ item, kind, shelf, projects, ownVersions, isCreated
   }, [isCreated]);
 
   const saved: ItemDraft = item
-    ? { name: item.name, usedBy: item.used_by ?? null, body: item.body, version: item.version }
-    : { name: "", usedBy: null, body: emptyBody(kind), version: 0 };
+    ? { name: item.name, usedBy: item.used_by ?? null, body: item.body, itemId: item.id, version: item.version }
+    : { name: "", usedBy: null, body: emptyBody(kind), itemId: null, version: 0 };
   const shown = draft ?? saved;
   const change = (part: Partial<ItemDraft>) => {
-    save.reset();
+    // Not while it is saved: its answer says which item this is now.
+    if (save.isError) save.reset();
     write(key, { ...shown, ...part });
   };
+  /** Somebody else saved this item since, or the project has its own version now. */
+  const isBehind = Boolean(
+    draft && item && !save.isPending && !flip.isPending && (draft.itemId !== item.id || draft.version !== item.version),
+  );
   const what = kinds.find((k) => k.kind === kind)?.one ?? "item";
   const inherited = Boolean(project && item && !item.project_id);
 
@@ -149,11 +172,12 @@ export function ItemEditor({ item, kind, shelf, projects, ownVersions, isCreated
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!draft || save.isPending) return;
+    if (!draft || save.isPending || isBehind) return;
     stayHere();
     save.mutate(
       { item, draft, key },
-      { onSuccess: (now) => onOpen(now.id, !item) },
+      // An item that is open already is not opened again: the user can be on the way to another one.
+      { onSuccess: (now) => now.id !== item?.id && onOpen(now.id, !item) },
     );
   };
 
@@ -166,7 +190,8 @@ export function ItemEditor({ item, kind, shelf, projects, ownVersions, isCreated
         onSuccess: (id) => {
           // The project has its own version now. What is typed goes on from there.
           const latest = useLibraryDrafts.getState().drafts[key];
-          if (id !== item.id && latest) write(key, { ...latest, version: 1 });
+          if (id === item.id) return;
+          if (latest) write(key, { ...latest, itemId: id, version: 1 });
           onOpen(id);
         },
       },
@@ -176,7 +201,7 @@ export function ItemEditor({ item, kind, shelf, projects, ownVersions, isCreated
   return (
     <form className="flex min-w-0 flex-col gap-4" aria-label={item ? item.name : `New ${what}`} onSubmit={submit}>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <h2 className="min-w-0 truncate text-base font-bold">{item ? item.name : `New ${what}`}</h2>
+        <h2 className="min-w-0 truncate text-base font-bold" title={item?.name}>{item ? item.name : `New ${what}`}</h2>
         {project && item && <span className={item.overrides_id ? "text-accent" : "text-fg3"}>{originOf(item)}</span>}
         <span className="ml-auto flex items-center gap-2">
           {item && <Switch checked={item.enabled} onChange={switchTo} label={`Use ${item.name}`} />}
@@ -209,14 +234,21 @@ export function ItemEditor({ item, kind, shelf, projects, ownVersions, isCreated
             variant="primary"
             type="submit"
             // Not `disabled`: that would lose the focus.
-            aria-disabled={!draft || save.isPending}
+            aria-disabled={!draft || save.isPending || isBehind}
             title={draft ? undefined : "Nothing is changed"}
           >
             {save.isPending ? "Saving" : "Save"}
           </Button>
         </span>
       </div>
-      {save.error && (
+      {draft && item && isBehind && (
+        <NewerVersion item={item} draft={draft} onKeep={() => {
+          save.reset();
+          write(key, { ...draft, itemId: item.id, version: item.version });
+          saveButton.current?.focus();
+        }} />
+      )}
+      {save.error && !isBehind && (
         <p role="alert" className="text-failed">
           {errorMessage(save.error)}
         </p>

@@ -26,6 +26,13 @@ impl<'a> Parted<'a> {
         for line in text.split_inclusive('\n') {
             let start = line.trim_start();
             if start.starts_with(BEGINS) || start.starts_with(ENDS) {
+                // Whatever somebody wrote behind the comment would be lost.
+                if start
+                    .split_once("-->")
+                    .is_some_and(|(_, rest)| !rest.trim().is_empty())
+                {
+                    return Err("There is text behind one of the comments around Lodestone's part. Put it on a line of its own.".into());
+                }
                 marks.push((start.starts_with(BEGINS), at, at + line.len()));
             }
             at += line.len();
@@ -107,6 +114,23 @@ impl<'a> Parted<'a> {
         let (start, end) = (ends[at], ends[at + wanted.len()]);
         Some((&self.before[..start], &self.before[end..]))
     }
+}
+
+/// A project's file without these texts, when it has several items' texts already, one here and one there.
+/// `None` when that is not so, or when the part of Lodestone is there.
+pub(crate) fn without_texts(file: &str, texts: &[String]) -> Option<String> {
+    let whole = Parted::new(file).ok().filter(|p| p.part.is_none())?;
+    if texts.len() < 2 || whole.around(&texts.join("\n")).is_some() {
+        return None;
+    }
+    let mut left = file.to_owned();
+    for text in texts {
+        let parted = Parted::new(&left).ok()?;
+        if let Some((before, after)) = parted.around(text) {
+            left = format!("{before}{after}");
+        }
+    }
+    (left != file).then_some(left)
 }
 
 /// Whether a text would be taken for one of the comments.

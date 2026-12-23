@@ -727,7 +727,11 @@ test("the drawer goes back to a checkpoint, and keeps the focus", async ({ page 
   await first.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Go back in BIL-32" });
   await expect(dialog).toBeFocused();
-  await page.keyboard.press("Escape");
+  // In the first moment the dialog does not hear the key. Nobody is that fast, but this test is.
+  await expect(async () => {
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0, { timeout: 1000 });
+  }).toPass();
   await expect(first).toBeFocused();
   await first.press("Enter");
   const box = dialog.getByRole("textbox");

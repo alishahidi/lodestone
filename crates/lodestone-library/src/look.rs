@@ -4,11 +4,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use lodestone_domain::{InstructionSource, LibraryItem};
-use lodestone_files::{folder, read, FileError};
+use lodestone_files::{folder, is_executable, read, FileError};
 
 use crate::files::{project_files, Content, LibraryFile};
 use crate::merge::{merge, FileState, Merge};
-use crate::part::Parted;
+use crate::part::{without_texts, Parted};
 
 pub(crate) const CLAUDE_FILE: &str = "CLAUDE.md";
 pub(crate) const AGENTS_FILE: &str = "AGENTS.md";
@@ -41,6 +41,8 @@ pub struct FileLook {
     pub library: Option<String>,
     /// Whether it can be started as a program after the library is applied.
     pub(crate) executable: bool,
+    /// Whether applying the library makes it a program that is none now.
+    pub(crate) starts: bool,
     /// What the library says about it.
     pub(crate) wanted: Option<Content>,
     pub(crate) known_after: Option<Content>,
@@ -68,7 +70,7 @@ impl FileLook {
 
     /// Whether applying the library changes the file.
     pub fn is_changed(&self) -> bool {
-        self.before != self.after
+        self.before != self.after || self.starts
     }
 }
 
@@ -130,6 +132,7 @@ fn look_at(
         after: None,
         library: None,
         executable: wanted.is_some_and(|f| f.executable),
+        starts: false,
         wanted: content.cloned(),
         known_after: known.cloned(),
         known_library: known.cloned(),
@@ -144,8 +147,14 @@ fn look_at(
     if let (Some(Content::Part(_)), Some(text)) = (content.or(known), &disk) {
         look.own_lines = Parted::new(text).map_or(0, |p| p.own_lines());
     }
-    let both = merge(disk.as_deref(), known, content, false).and_then(|stays| {
-        let wins = merge(disk.as_deref(), known, content, true)?;
+    // The project can say already what several items say, such as after its own file was taken over.
+    let told = match (known, wanted, &disk) {
+        (None, Some(wanted), Some(text)) => without_texts(text, &wanted.texts),
+        _ => None,
+    };
+    let from = told.as_deref().or(disk.as_deref());
+    let both = merge(from, known, content, false).and_then(|stays| {
+        let wins = merge(from, known, content, true)?;
         Ok((stays, wins))
     });
     match both {
@@ -165,6 +174,13 @@ fn look_at(
             look.why = Some(why);
             look.after = disk.clone();
             look.library = disk.clone();
+        }
+    }
+    if cfg!(unix) && look.state == FileState::Same && look.executable {
+        let file = place(root, path, false).ok().flatten();
+        look.starts = file.is_some_and(|f| !is_executable(&f));
+        if look.starts {
+            look.state = FileState::Updated;
         }
     }
     look.before = disk;
@@ -197,13 +213,20 @@ fn own_text(root: &Path, path: &str) -> String {
 }
 
 /// Claude Code reads `AGENTS.md` only when there is no `CLAUDE.md`, or when that one names it (decision
-/// D57). So a new `CLAUDE.md` must not take away what the project had.
+/// D57). So a new `CLAUDE.md` must not take away what the project had. It stays so when the user writes
+/// something of their own into that file.
 fn keep_agents_read(root: &Path, wanted: &mut BTreeMap<String, LibraryFile>) {
     let has = |path: &str| !own_text(root, path).trim().is_empty();
     let is_new = !has(CLAUDE_FILE) && !root.join(CLAUDE_IN_FOLDER).exists();
+    let now = read_file(root, CLAUDE_FILE).ok().flatten();
+    let names_it = now.as_deref().is_some_and(|text| {
+        let part = Parted::new(text).ok().and_then(|p| p.part);
+        part.is_some_and(|part| part.starts_with(READ_AGENTS.trim_end()))
+    });
+    let keeps = names_it && !names_agents(&own_text(root, CLAUDE_FILE));
     let has_agents = wanted.contains_key(AGENTS_FILE) || has(AGENTS_FILE);
     let file = wanted.get_mut(CLAUDE_FILE).map(|f| &mut f.content);
-    if let (Some(Content::Part(text)), true, true) = (file, is_new, has_agents) {
+    if let (Some(Content::Part(text)), true, true) = (file, is_new || keeps, has_agents) {
         if !text.starts_with(READ_AGENTS) {
             text.insert_str(0, &format!("{READ_AGENTS}\n"));
         }

@@ -54,6 +54,18 @@ export function ErrorState({ title, error, onRetry }: { title: string; error: un
   );
 }
 
+/** A band above data that could not be loaded again, so that nobody takes it for the newest. Nothing when all is well. */
+export function OldData({ title, query }: { title: string; query: { isError: boolean; error: unknown; refetch: () => unknown } }) {
+  if (!query.isError) return null;
+  return (
+    <div className="band" role="alert">
+      <StatusLabel status="failed">{title}</StatusLabel>
+      <span className="min-w-0 flex-1">{`${errorMessage(query.error)} What you see can be old.`}</span>
+      <Button onClick={() => void query.refetch()}>Try again</Button>
+    </div>
+  );
+}
+
 /** A band under the top bar when Claude Code cannot be reached: reading still works, runs wait. */
 export function OfflineBand({ action }: { action?: ReactNode }) {
   return (

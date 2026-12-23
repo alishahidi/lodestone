@@ -95,3 +95,6 @@ Surprises that cost time once. Add one when it happens; remove it when it is gon
 - Two branches of a React condition with the same component in the same place share its state: the field for "Headers" showed the old "Arguments". Give
   each its own `key`.
 - react-router changes the address in a transition: for a moment the old form is still there. A browser test waits for the new form before it types.
+- For the same reason a form must not open its own item again when a save ends: the user can be on the way to another one, and would be brought back.
+- Radix gives Esc to the dialog below for a moment after another one opens over it. `Dialog.tsx` refuses it there, and a browser test
+  presses the key again until the dialog on top hears it.
