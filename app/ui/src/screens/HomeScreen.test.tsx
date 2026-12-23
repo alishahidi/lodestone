@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Task } from "@/bindings";
 import { aBudget, anAsk, aProject, aRun, aSummary, aTask, aWorkspace } from "@/test/data";
 import { renderWithProviders } from "@/test/render";
+import { useTaskRuns } from "@/stores/tasks";
 import { HomeScreen, homeSummary } from "./HomeScreen";
 
 const mocks = vi.hoisted(() => ({ workspaceGet: vi.fn(), projectList: vi.fn(), projectCreate: vi.fn(), workNow: vi.fn(), budgetWorkspace: vi.fn() }));
@@ -49,6 +50,16 @@ describe("HomeScreen", () => {
     expect(needs).toHaveTextContent("docker compose up -d");
     expect(within(needs).getByRole("link", { name: "Answer BIL-1: docker compose up -d" })).toHaveAttribute("href", "/p/p1/board?task=t1");
     expect(screen.getByRole("link", { name: /e41f0a9/ })).toHaveTextContent("Task 3");
+  });
+
+  it("counts no time and says no step for a task that is paused", async () => {
+    useTaskRuns.setState({ runs: { t1: { attempt: 1, step: "working", startedAt: Date.now() - 125_000, activity: { kind: "reading", file: "Rate.java" } } } });
+    const paused = { task: aTask(1, { status: "paused" }), project: "billing-api", run: aRun("r1", { exit_status: "paused" }) };
+    mocks.workNow.mockResolvedValue({ running: [], paused: [paused], plans: [], needs_you: [], commits: [], asks: [] });
+    show();
+    const row = await screen.findByRole("link", { name: /^BIL-1/ });
+    expect(row).toHaveTextContent("paused");
+    expect(row).not.toHaveTextContent(/2 min|reading Rate\.java/);
   });
 
   it("still lists the projects when what runs cannot be read", async () => {
@@ -113,7 +124,7 @@ describe("homeSummary", () => {
     expect(homeSummary([billing, web], work)).toBe("1 project running, 1 awaiting approval");
     expect(homeSummary([billing], { ...work, asks: [anAsk()] })).toBe("1 project running, 1 question for you, 1 awaiting approval");
     expect(homeSummary([], undefined)).toBe("Nothing running");
-    const finishing = { ...work, plans: [], running: [{ task: aTask(1), project: "web-app", run: null, over_estimate: false, unread: [], pausing: false }] };
+    const finishing = { ...work, plans: [], running: [{ task: aTask(1), project: "web-app", run: null, over_estimate: false, unread: [], pausing: false, cancelling: false }] };
     expect(homeSummary([web], finishing)).toBe("1 task running");
   });
 });

@@ -7,8 +7,8 @@ use std::time::Duration;
 use lodestone_budget::is_over_estimate;
 use lodestone_domain::packet::Packet;
 use lodestone_domain::{
-    Answer, Checkpoint, GoBack, Milestone, Permission, Project, ProjectStatus, Run, RunKind, Task,
-    TaskMessage, TaskStatus,
+    Answer, Checkpoint, GoBack, Milestone, Permission, Project, Run, RunKind, Task, TaskMessage,
+    TaskStatus,
 };
 use lodestone_git::Git;
 use lodestone_orchestrator::checkpoints::checkpoints_of;
@@ -198,7 +198,8 @@ pub async fn task_cancel(
 /// Whether anything runs, or was paused with everything else.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 pub struct AllWork {
-    /// How many projects are worked on, in all workspaces.
+    /// How many projects are worked on, in all workspaces. Also one that was paused while a task goes on
+    /// to its end.
     pub running: usize,
     /// How many projects wait because everything was paused.
     pub paused: usize,
@@ -207,9 +208,8 @@ pub struct AllWork {
 /// What "Pause all" and "Resume all" would change.
 #[tauri::command]
 pub async fn work_all(state: State<'_, AppState>) -> AppResult<AllWork> {
-    let running = ProjectStatus::Running;
     Ok(AllWork {
-        running: state.store.list_projects_by_status(running).await?.len(),
+        running: state.work.at_work().await?,
         paused: state.work.paused_with_all().await?.len(),
     })
 }
@@ -268,6 +268,8 @@ pub struct TaskDetail {
     pub messages: Vec<TaskMessage>,
     /// Whether it was asked to pause and still finishes its step.
     pub pausing: bool,
+    /// Whether it was cancelled and its session has not ended yet.
+    pub cancelling: bool,
 }
 
 /// One task, for its drawer.
@@ -285,6 +287,7 @@ pub async fn task_detail(state: State<'_, AppState>, task_id: String) -> AppResu
     Ok(TaskDetail {
         messages: state.store.list_messages(&task_id).await?,
         pausing: state.work.is_pausing(&task_id).await,
+        cancelling: state.work.is_cancelling(&task_id).await,
         asks,
         runs,
         tokens,
@@ -408,6 +411,8 @@ pub struct WorkItem {
     pub unread: Vec<TaskMessage>,
     /// Whether it was asked to pause and still finishes its step.
     pub pausing: bool,
+    /// Whether it was cancelled and its session has not ended yet.
+    pub cancelling: bool,
     /// How its session went in circles, when it waits for the user because of that.
     pub circles: Option<Circles>,
 }
@@ -492,6 +497,7 @@ async fn with_runs(state: &AppState, tasks: Vec<(String, Task)>) -> AppResult<Ve
             circles: circles_of(store, &task).await?,
             unread,
             pausing: state.work.is_pausing(&task.id).await,
+            cancelling: state.work.is_cancelling(&task.id).await,
             over_estimate: is_over_estimate(own.copied().unwrap_or(0), task.token_estimate),
             task,
             project,

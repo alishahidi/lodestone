@@ -1,6 +1,6 @@
 //! Tasks whose files were put back to a checkpoint and that did not go on yet.
 
-use lodestone_domain::{GoBack, Id};
+use lodestone_domain::{GoBack, Id, Timestamp};
 use serde_json::json;
 
 use crate::events::{event_kinds, insert_event, NewEvent};
@@ -18,31 +18,39 @@ pub struct TaskReturn {
     pub how: GoBack,
     /// The commit with the files as the last session knows them.
     pub known_sha: String,
+    /// The snapshot with the files as they were before they went back.
+    pub from_sha: String,
+    /// When it began.
+    pub created_at: Timestamp,
     /// False when the files may not all be back.
     pub put_back: bool,
 }
 
 impl Store {
     /// Notes where the files of a task are about to be put, before anything is changed. `words` are
-    /// its new description. When it did not go on since the last way back, its last session still
-    /// knows the files from before that one.
+    /// its new description. A way back that did not go on yet is replaced, and also that the task was
+    /// resumed.
     pub async fn begin_return(&self, new: &TaskReturn, words: Option<&str>) -> StoreResult<()> {
         let project = self.get_task(&new.task_id).await?.project_id;
         let mut tx = self.begin_write().await?;
         let how = new.how.as_str();
         sqlx::query!(
-            "INSERT INTO task_returns (task_id, checkpoint_id, how, known_sha, put_back)
-             VALUES (?, ?, ?, ?, ?)
-             ON CONFLICT (task_id) DO UPDATE SET checkpoint_id = excluded.checkpoint_id,
-                how = excluded.how, put_back = excluded.put_back",
+            "INSERT OR REPLACE INTO task_returns
+                (task_id, checkpoint_id, how, known_sha, from_sha, created_at, put_back)
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
             new.task_id,
             new.checkpoint_id,
             how,
             new.known_sha,
+            new.from_sha,
+            new.created_at,
             new.put_back
         )
         .execute(&mut *tx)
         .await?;
+        sqlx::query!("DELETE FROM task_resumes WHERE task_id = ?", new.task_id)
+            .execute(&mut *tx)
+            .await?;
         if let Some(words) = words {
             let now = now_ms();
             sqlx::query!(
@@ -76,7 +84,7 @@ impl Store {
     /// The way back that a task did not go on from yet.
     pub async fn get_return(&self, task_id: &str) -> StoreResult<Option<TaskReturn>> {
         let row = sqlx::query!(
-            r#"SELECT checkpoint_id, how, known_sha, put_back AS "put_back: bool"
+            r#"SELECT checkpoint_id, how, known_sha, from_sha, created_at, put_back AS "put_back: bool"
                FROM task_returns WHERE task_id = ?"#,
             task_id
         )
@@ -88,18 +96,12 @@ impl Store {
                 checkpoint_id: r.checkpoint_id,
                 how: parse(&r.how)?,
                 known_sha: r.known_sha,
+                from_sha: r.from_sha,
+                created_at: r.created_at,
                 put_back: r.put_back,
             })
         })
         .transpose()
-    }
-
-    /// Forgets a way back: the task went on from there, or will not.
-    pub async fn forget_return(&self, task_id: &str) -> StoreResult<()> {
-        sqlx::query!("DELETE FROM task_returns WHERE task_id = ?", task_id)
-            .execute(&self.pool)
-            .await?;
-        Ok(())
     }
 
     /// Forgets the session of a run that never began, with its checkpoints. The name that Claude Code
@@ -124,7 +126,7 @@ mod tests {
     use crate::test_util::temp_store;
 
     #[tokio::test]
-    async fn a_way_back_remembers_what_the_last_session_knows_until_it_goes_on() {
+    async fn a_way_back_is_known_until_the_task_goes_on() {
         let (store, _dir) = temp_store().await;
         let new = seed(&store).await;
         let one = store.add_checkpoint(&new).await.unwrap();
@@ -136,13 +138,21 @@ mod tests {
             checkpoint_id: one.id,
             how: GoBack::Fork,
             known_sha: "known".into(),
+            from_sha: "from".into(),
+            created_at: 5,
             put_back: false,
         };
+        let resumed = crate::TaskResume {
+            task_id: id.to_owned(),
+            session_id: Some("s".into()),
+        };
+        store.note_resume(&resumed).await.unwrap();
         store
             .begin_return(&first, Some("Use cents."))
             .await
             .unwrap();
         assert_eq!(store.get_return(id).await.unwrap(), Some(first.clone()));
+        assert_eq!(store.get_resume(id).await.unwrap(), None, "replaced");
         assert_eq!(store.get_task(id).await.unwrap().description, "Use cents.");
         let events = store.list_task_events(id).await.unwrap();
         assert_eq!(
@@ -159,16 +169,12 @@ mod tests {
             ..first
         };
         store.begin_return(&second, None).await.unwrap();
-        let known = TaskReturn {
-            known_sha: "known".into(),
-            ..second
-        };
-        assert_eq!(store.get_return(id).await.unwrap(), Some(known));
+        assert_eq!(store.get_return(id).await.unwrap(), Some(second));
         assert_eq!(store.get_task(id).await.unwrap().description, "Use cents.");
         // It goes with its checkpoint, and when it is forgotten.
         store.forget_checkpoints(id).await.unwrap();
         assert_eq!(store.get_return(id).await.unwrap(), None);
-        store.forget_return(id).await.unwrap();
+        store.forget_going_on(id).await.unwrap();
     }
 
     #[tokio::test]

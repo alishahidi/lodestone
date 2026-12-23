@@ -125,20 +125,48 @@ describe("mock IPC", () => {
     await expect(commands.taskCheckpoints("nope")).rejects.toMatchObject({ code: "not_found" });
   });
 
+  const until = (id: string, state: object) => vi.waitFor(async () => expect(await commands.taskDetail(id)).toMatchObject(state), 4000);
+
+  it("needs a moment to cancel a task", async () => {
+    await commands.taskCancel("task-32", "Wrong file.");
+    expect(await commands.taskDetail("task-32")).toMatchObject({ cancelling: true, task: { status: "in_progress" } });
+    expect((await commands.workNow("ws0001")).running.find((i) => i.task.id === "task-32")).toMatchObject({ cancelling: true });
+    await until("task-32", { cancelling: false, task: { status: "needs_human", status_reason: "You cancelled it: Wrong file." } });
+  });
+
+  it("refuses texts that are longer than the backend takes", async () => {
+    // One character, but two for JavaScript.
+    const [most, long] = ["\u{1F9ED}".repeat(4000), "x".repeat(4001)];
+    const [first] = await commands.taskCheckpoints("task-32");
+    await expect(commands.taskMessage("task-32", long)).rejects.toMatchObject({ code: "invalid" });
+    await expect(commands.taskCancel("task-32", long)).rejects.toMatchObject({ code: "invalid" });
+    await expect(commands.taskGoBack("task-32", first?.id ?? "", "retry", long)).rejects.toMatchObject({ code: "invalid" });
+    expect(await commands.taskMessage("task-32", most)).toMatchObject({ text: most });
+  });
+
   it("goes back to a checkpoint, and keeps what was there", async () => {
     const [first] = await commands.taskCheckpoints("task-32");
     const to = first?.id ?? "";
     expect(await commands.taskGoBack("task-32", to, "files", null)).toMatchObject({ status: "paused", status_reason: "Its files are back at a checkpoint." });
     const kept = await commands.taskCheckpoints("task-32");
     expect(kept.at(-1)).toMatchObject({ kind: "before" });
-    expect(await commands.taskResume("task-32")).toMatchObject({ status: "in_progress" });
+    // It waits for its turn first, like every task that is ready.
+    expect(await commands.taskResume("task-32")).toMatchObject({ status: "ready" });
+    await until("task-32", { task: { status: "in_progress" } });
     await expect(commands.taskGoBack("task-32", to, "retry", "  ")).rejects.toMatchObject({ code: "invalid" });
     await expect(commands.taskGoBack("task-32", "nope", "files", null)).rejects.toMatchObject({ code: "not_found" });
-    const again = await commands.taskGoBack("task-32", to, "retry", "Only the filter.");
+    const going = commands.taskGoBack("task-32", to, "retry", "Only the filter.");
+    // Its session is ended first.
+    await until("task-32", { task: { status: "needs_human" } });
+    const again = await going;
     expect(again).toMatchObject({ status: "ready", attempts: 0, description: "Only the filter." });
     await expect(commands.taskGoBack("task-32", to, "files", null)).rejects.toMatchObject({ code: "invalid" });
     expect(await commands.taskCheckpoints("task-32")).toHaveLength(kept.length + 1);
-  });
+    // The new session keeps its own, each with an id that no older one has.
+    await until("task-32", { task: { status: "in_progress" } });
+    const ids = (await commands.taskCheckpoints("task-32")).map((c) => c.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  }, 10_000);
 
   it("offers a checkpoint that exists to a task that went in circles", async () => {
     clearMocks();

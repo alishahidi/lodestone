@@ -26,6 +26,8 @@ pub struct ToolUsed {
     pub tool: String,
     /// What it worked on: the file, the command, or all that it was given.
     given: String,
+    /// The program that a command runs and what that does, such as `npm test`. Empty for other tools.
+    program: String,
 }
 
 impl ToolUsed {
@@ -35,13 +37,26 @@ impl ToolUsed {
         let file = text("file_path").or_else(|| text("notebook_path"));
         let command =
             || text("command").map(|c| c.split_whitespace().collect::<Vec<_>>().join(" "));
-        let given = file.map(str::to_owned).or_else(command);
+        let command = command();
+        let program = command.as_deref().map(program_of).unwrap_or_default();
+        let given = file.map(str::to_owned).or(command);
         Self {
             by: by.map(str::to_owned),
             tool: tool.to_owned(),
             given: given.unwrap_or_else(|| input.to_string()),
+            program,
         }
     }
+}
+
+/// The first two words of what a command does: `npm test` in `cd web && CI=1 npm test -- --run`.
+fn program_of(command: &str) -> String {
+    let mut rest = command;
+    while let Some((_, after)) = rest.split_once("&& ").filter(|_| rest.starts_with("cd ")) {
+        rest = after;
+    }
+    let words = rest.split(' ').skip_while(|w| w.contains('='));
+    words.take(2).collect::<Vec<_>>().join(" ")
 }
 
 /// An error, by whom and with which tool. Two that are equal are the same for people too.
@@ -55,22 +70,23 @@ struct Kind {
     counts: Vec<String>,
 }
 
-/// How often something came, and the call it came from first.
+/// A tool call that failed.
 #[derive(Debug, Clone)]
-struct Seen {
-    count: u32,
-    first_call: String,
+struct Failure {
+    call: String,
+    given: String,
+    program: String,
 }
 
 /// Detects a run stuck repeating the same tool error. The session itself and each of its subagents
-/// count for themselves.
+/// count for themselves. What was put right does not count any more.
 #[derive(Debug, Clone)]
 pub struct LoopDetector {
     threshold: u32,
-    /// The same error of the same command, or for the same file.
-    same: HashMap<(Kind, String), Seen>,
-    /// The same error, whatever the tool was given.
-    any: HashMap<Kind, Seen>,
+    /// The failures that nothing put right yet: of the same command or for the same file.
+    same: HashMap<(Kind, String), Vec<String>>,
+    /// The same, whatever the tool was given.
+    any: HashMap<Kind, Vec<Failure>>,
 }
 
 impl LoopDetector {
@@ -94,32 +110,43 @@ impl LoopDetector {
             line: normalize_error(&line),
             counts: failure_counts(error),
         };
+        let repeated = |calls: Vec<&String>, most: u32| {
+            let count = u32::try_from(calls.len()).unwrap_or(u32::MAX);
+            (count >= most).then(|| Repeated {
+                error: start_of(&line),
+                count,
+                first_call: calls[0].clone(),
+            })
+        };
         let key = (kind.clone(), used.given.clone());
-        let same = again(&mut self.same, key, call, self.threshold);
-        // Only an exit code: two commands have nothing in common then.
-        let any = says_what.then(|| again(&mut self.any, kind, call, self.threshold * 2));
-        let seen = same.or(any.flatten())?;
-        Some(Repeated {
-            error: start_of(&line),
-            count: seen.count,
-            first_call: seen.first_call,
-        })
+        let same = self.same.entry(key).or_default();
+        same.push(call.to_owned());
+        let same = repeated(same.iter().collect(), self.threshold);
+        if !says_what {
+            // Only an exit code: two commands have nothing in common then.
+            return same;
+        }
+        let any = self.any.entry(kind).or_default();
+        any.push(Failure {
+            call: call.to_owned(),
+            given: used.given.clone(),
+            program: used.program.clone(),
+        });
+        let any = any.iter().map(|f| &f.call).collect();
+        same.or_else(|| repeated(any, self.threshold * 2))
     }
-}
 
-/// Counts it once more. Returns it when it came at least `most` times.
-fn again<K: std::hash::Hash + Eq>(
-    all: &mut HashMap<K, Seen>,
-    key: K,
-    call: &str,
-    most: u32,
-) -> Option<Seen> {
-    let seen = all.entry(key).or_insert_with(|| Seen {
-        count: 0,
-        first_call: call.to_owned(),
-    });
-    seen.count += 1;
-    (seen.count >= most).then(|| seen.clone())
+    /// Records that a tool did its work. The same command, or the same file, starts from nothing
+    /// then. Failures with other words or for other files are over when the same program worked, or
+    /// the same tool for a file: `ls` says nothing about a test that fails.
+    pub fn record_success(&mut self, used: &ToolUsed) {
+        let is_same = |kind: &Kind| kind.by == used.by && kind.tool == used.tool;
+        self.same
+            .retain(|(kind, given), _| !(is_same(kind) && *given == used.given));
+        for (_, failures) in self.any.iter_mut().filter(|(kind, _)| is_same(kind)) {
+            failures.retain(|f| f.given != used.given && f.program != used.program);
+        }
+    }
 }
 
 /// Normalizes an error message so cosmetic differences (numbers, line and
@@ -225,6 +252,95 @@ mod tests {
         let said = said(&errors);
         assert!(said[..5].iter().all(Option::is_none), "{said:?}");
         assert_eq!(said[5], Some((6, "0".into())));
+    }
+
+    /// What the detector says to each call of a story, by its number. `None` is a call that worked.
+    fn story(calls: &[(ToolUsed, Option<&str>)]) -> Vec<(usize, u32, String)> {
+        let mut detector = LoopDetector::new(3);
+        let mut said = Vec::new();
+        for (n, (used, error)) in calls.iter().enumerate() {
+            match error {
+                None => detector.record_success(used),
+                Some(error) => {
+                    let repeated = detector.record_error(&n.to_string(), used, error);
+                    said.extend(repeated.map(|r| (n, r.count, r.first_call)));
+                }
+            }
+        }
+        said
+    }
+
+    #[test]
+    fn what_worked_in_between_ends_the_count_of_the_same_command_only() {
+        let error = Some("TypeError: rate is null");
+        let edit = || {
+            let input = json!({"file_path": "src/rate.ts"});
+            (ToolUsed::new(None, "Edit", &input), None)
+        };
+        let fails = || (runs("npm test"), error);
+        // Edits and a look around put nothing right.
+        let circle = [
+            fails(),
+            edit(),
+            (runs("ls"), None),
+            fails(),
+            edit(),
+            fails(),
+        ];
+        assert_eq!(story(&circle), [(5, 3, "0".into())]);
+        // The test passed once, so it counts from there.
+        let passes = || (runs("npm test"), None);
+        let twice = [fails(), fails(), passes(), fails(), fails()];
+        assert!(story(&twice).is_empty());
+        let again = [fails(), fails(), passes(), fails(), fails(), fails()];
+        assert_eq!(story(&again), [(5, 3, "3".into())]);
+    }
+
+    #[test]
+    fn six_other_commands_are_a_circle_until_one_of_that_program_works() {
+        let error = Some("TypeError: rate is null");
+        let test = |n: usize| runs(&format!("cd web && CI=1 npm test -- --run {n}"));
+        let mut calls = Vec::new();
+        for n in 0..6 {
+            calls.push((test(n), error));
+            // None of these says that the test works now.
+            calls.push((runs("ls"), None));
+            calls.push((runs("cd web && npm run build"), None));
+        }
+        assert_eq!(story(&calls), [(15, 6, "0".into())]);
+        calls[7] = (runs("npm test -- src/money"), None);
+        assert!(story(&calls).is_empty());
+    }
+
+    #[test]
+    fn missing_files_are_over_when_a_file_is_found() {
+        let error = Some("File does not exist.");
+        let mut calls: Vec<_> = (0..6).map(|n| (reads(&n.to_string()), error)).collect();
+        assert_eq!(story(&calls), [(5, 6, "0".into())]);
+        calls.insert(4, (reads("there"), None));
+        assert!(story(&calls).is_empty());
+    }
+
+    #[test]
+    fn what_a_subagent_does_right_is_not_the_work_of_the_session() {
+        let error = Some("TypeError: rate is null");
+        let input = json!({"command": "npm test"});
+        let sub = || (ToolUsed::new(Some("x"), "Bash", &input), None);
+        let own = || (runs("npm test"), error);
+        assert_eq!(story(&[own(), sub(), own(), sub(), own()]).len(), 1);
+    }
+
+    #[test]
+    fn a_program_is_found_behind_what_comes_before_it() {
+        for (command, program) in [
+            ("npm test", "npm test"),
+            ("cd web && CI=1 npm test -- --run", "npm test"),
+            ("cd a && cd b && ls", "ls"),
+            ("make", "make"),
+            ("", ""),
+        ] {
+            assert_eq!(program_of(command), program);
+        }
     }
 
     #[test]

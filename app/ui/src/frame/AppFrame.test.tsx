@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readLastWorkspace, writeLastWorkspace } from "@/lib/lastWorkspace";
+import { toast } from "sonner";
 import { aBudget, aProject, aSummary, aWorkspace, healthy } from "@/test/data";
 import { AppFrame } from "./AppFrame";
 import { healthLine } from "./Sidebar";
@@ -19,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   workPauseAll: vi.fn(),
   workResumeAll: vi.fn(),
 }));
+vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() } }));
 vi.mock("@/bindings", () => ({ commands: mocks }));
 
 const { rules } = aBudget();
@@ -95,6 +97,42 @@ describe("AppFrame", () => {
     await userEvent.click(resume);
     expect(await screen.findByRole("button", { name: "Pause all" })).toHaveFocus();
     expect(mocks.workResumeAll).toHaveBeenCalledOnce();
+  });
+
+  it("can still pause tasks that run in a project that is paused already", async () => {
+    // "Pause project" lets its tasks finish, so tasks can run while no project does.
+    mocks.workAll.mockResolvedValue({ running: 0, paused: 0 });
+    renderAt("/w/w1");
+    expect(await screen.findByRole("link", { name: "2 running" })).toBeInTheDocument();
+    const pause = screen.getByRole("button", { name: "Pause all" });
+    expect(pause).not.toHaveAttribute("title", "Nothing is running");
+    expect(pause).toHaveAttribute("aria-disabled", "false");
+  });
+
+  it("goes on with nothing while Claude Code is missing", async () => {
+    mocks.workAll.mockResolvedValue({ running: 0, paused: 2 });
+    mocks.workNow.mockResolvedValue({ running: [], paused: [], plans: [], needs_you: [], commits: [], asks: [] });
+    mocks.healthCheck.mockResolvedValue({ ...healthy, ready: false, claude: { ...healthy.claude, found: false } });
+    renderAt("/w/w1");
+    const resume = await screen.findByRole("button", { name: "Resume all" });
+    await waitFor(() => expect(resume).toHaveAttribute("title", "Claude Code is not found"));
+    expect(resume).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(resume);
+    expect(mocks.workResumeAll).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["Pause all", "Not everything was paused", { running: 2, paused: 0 }, mocks.workPauseAll],
+    ["Resume all", "Not everything goes on", { running: 0, paused: 2 }, mocks.workResumeAll],
+  ])("says why %s did not work", async (name, words, all, command) => {
+    mocks.workAll.mockResolvedValue(all);
+    mocks.workNow.mockResolvedValue({ running: [], paused: [], plans: [], needs_you: [], commits: [], asks: [] });
+    command.mockRejectedValue({ code: "storage", message: "The database is locked.", details: null });
+    renderAt("/w/w1");
+    const button = await screen.findByRole("button", { name });
+    await waitFor(() => expect(button).toHaveAttribute("aria-disabled", "false"));
+    await userEvent.click(button);
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(words, { description: "The database is locked." }));
   });
 
   it("builds the breadcrumb from the route", async () => {

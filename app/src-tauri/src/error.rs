@@ -105,7 +105,7 @@ impl From<TaskError> for AppError {
                 AppError::new("checks", "This project cannot be checked on this computer.")
                     .with_details(why.clone())
             }
-            TaskError::Broken => AppError::new("internal", e.to_string()),
+            TaskError::Unread | TaskError::Broken => AppError::new("internal", e.to_string()),
             TaskError::Guard(e) => {
                 AppError::new("incomplete", "The guard of a session cannot be set up.")
                     .with_details(e.to_string())

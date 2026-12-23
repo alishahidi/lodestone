@@ -21,7 +21,9 @@ export function useStepText(task: Task): string {
 
 /** A task that runs, on Home. */
 export function RunningRow({ item: { task, project, run } }: { item: WorkItem }) {
-  const progress = useTaskRuns((s) => s.runs[task.id]);
+  const latest = useTaskRuns((s) => s.runs[task.id]);
+  // How it went before the pause is over.
+  const progress = task.status === "paused" ? undefined : latest;
   const step = useStepText(task);
   return (
     <li>

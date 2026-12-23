@@ -631,3 +631,17 @@ Tried first with the real Claude Code 2.1.356, in temporary projects.
   could be wrong. Both come from `model_usage_since_last_result` now.
 - **Subagents stay off by default:** `Agent` is not in a project's allowed tools.
 - The error of a run is stored without secrets: it can repeat what a program printed.
+
+## D56. What the review of phase 10 changed (phase 10-9)
+- **How a task goes on is in the database** (`task_resumes`, beside `task_returns`) until the next session uses its first tool. Before,
+  a restart while the project was prepared, or a pause while the work was checked, threw the work away.
+- **The check begins in one write, only when every message was read.** Otherwise the same session goes on once more. When it leaves the
+  same message unread five times, a person is asked and the folder stays.
+- **A success ends the count of errors it put right** (D55): the same command or file, and for differently worded commands the same
+  program. An edit or `ls` puts nothing right, so a real circle still stops at 3.
+- **Going back keeps ignored files that are in its way.** It is refused when a repository of its own is in the way.
+- **More git settings of the user do not count:** following submodules, `core.safecrlf`, split index, and a sparse checkout except when a
+  folder is made.
+- **"Try again" for a task that waits to go on** keeps its place. The words come to its session as a message.
+- **A cancelled task says "Cancelling" until its session has ended.** Half-written messages and prompts are kept while the app is open.
+- "Pause all" also works for a task that goes on in a project that was paused.

@@ -301,3 +301,78 @@ async fn a_real_program_gets_each_message_as_a_line_and_the_end_of_them() {
         "{args}"
     );
 }
+
+/// One edit that does not match, then a look at the file and the same edit done right.
+fn missed_and_done(n: usize) -> Vec<Value> {
+    let call = |id: String, name: &str| {
+        let input = json!({"file_path": "src/rate.ts", "old_string": format!("part {n}")});
+        let call = json!({"type": "tool_use", "id": id, "name": name, "input": input});
+        json!({"type": "assistant", "message": {"id": id, "content": [call]}})
+    };
+    let result = |id: String, is_error: bool, text: String| {
+        let result = json!({"type": "tool_result", "tool_use_id": id, "is_error": is_error, "content": text});
+        json!({"type": "user", "message": {"content": [result]}})
+    };
+    let missed = format!(
+        "<tool_use_error>String to replace not found in file.\nString: part {n}</tool_use_error>"
+    );
+    vec![
+        call(format!("miss-{n}"), "Edit"),
+        result(format!("miss-{n}"), true, missed),
+        call(format!("read-{n}"), "Read"),
+        result(format!("read-{n}"), false, "text".into()),
+        call(format!("done-{n}"), "Edit"),
+        result(
+            format!("done-{n}"),
+            false,
+            "The file has been updated.".into(),
+        ),
+    ]
+}
+
+#[tokio::test]
+async fn an_error_that_was_put_right_each_time_is_no_circle() {
+    let mut lines = vec![json!({"type": "system", "subtype": "init", "session_id": "s"})];
+    // A long session: three different edits missed once each, and each was done at the second try.
+    lines.extend((0..3).flat_map(missed_and_done));
+    lines.push(ends(0.02));
+    let text: Vec<_> = lines.iter().map(Value::to_string).collect();
+    let runner = FakeRunner::new([FakeScript::from_text(&text.join("\n"))]);
+    let outcome = runner.start(steerable()).unwrap().wait().await;
+    assert_eq!(
+        outcome.exit_status,
+        RunExitStatus::Success,
+        "{:?}",
+        outcome.error
+    );
+}
+
+#[tokio::test]
+async fn a_test_that_passed_in_between_is_no_circle() {
+    let mut lines = vec![json!({"type": "system", "subtype": "init", "session_id": "s"})];
+    for n in 0..3 {
+        for (step, is_error) in [("red", true), ("green", false)] {
+            let id = format!("{step}-{n}");
+            let input = json!({"command": "npx jest"});
+            let call = json!({"type": "tool_use", "id": id, "name": "Bash", "input": input});
+            lines.push(json!({"type": "assistant", "message": {"id": id, "content": [call]}}));
+            let text = if is_error {
+                format!("Exit code 1\nFAIL src/rate.test.ts\n  ● rate › case {}\n    expect(received).toBe(expected)\nTests: 1 failed, {n} passed", ["eur", "usd", "gbp"][n])
+            } else {
+                format!("PASS src/rate.test.ts\nTests: {} passed", n + 1)
+            };
+            let result = json!({"type": "tool_result", "tool_use_id": id, "is_error": is_error, "content": text});
+            lines.push(json!({"type": "user", "message": {"content": [result]}}));
+        }
+    }
+    lines.push(ends(0.02));
+    let text: Vec<_> = lines.iter().map(Value::to_string).collect();
+    let runner = FakeRunner::new([FakeScript::from_text(&text.join("\n"))]);
+    let outcome = runner.start(steerable()).unwrap().wait().await;
+    assert_eq!(
+        outcome.exit_status,
+        RunExitStatus::Success,
+        "{:?}",
+        outcome.error
+    );
+}

@@ -19,7 +19,7 @@ function Band({ task, circles, more }: { task: Task; circles: Circles; more: num
   // It pushes the panes down, or takes the place of the one before.
   const wait = !useSettled();
   return (
-    <div ref={band} className="band shrink-0" role="alert">
+    <div ref={band} className="band shrink-0" role="region" aria-label={`${task.key} stopped`}>
       <StatusLabel status="failed">
         <span>
           <Link className="lk" to={taskPath(task)}>
@@ -29,8 +29,10 @@ function Band({ task, circles, more }: { task: Task; circles: Circles; more: num
         </span>
       </StatusLabel>
       <span className="min-w-60 flex-1">
-        <span className="line-clamp-3 [overflow-wrap:anywhere]" title={circles.error}>
-          The same error came back {plural(circles.count, "time")}: "{circles.error}"
+        {/* Only this is announced. The number of other tasks can change while the user reads. */}
+        <span role="alert" className="line-clamp-3 [overflow-wrap:anywhere]" title={circles.error || undefined}>
+          <span className="sr-only">{task.key} stopped. </span>
+          {`The same error came back ${plural(circles.count, "time")}${circles.error ? `: "${circles.error}"` : "."}`}
         </span>
         {more > 0 && <span className="text-xs text-fg2">{plural(more, "more task")} after this one</span>}
       </span>

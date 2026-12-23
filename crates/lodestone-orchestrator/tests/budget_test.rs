@@ -327,6 +327,52 @@ async fn work_that_was_not_reviewed_starts_from_nothing_when_the_person_says_som
     assert!(sessions[1].prompt.contains("Use another name."));
 }
 
+/// A session with a step, after which it reads what the user said.
+fn reads_a_message() -> FakeScript {
+    let call = json!({"type": "tool_use", "id": "a", "name": "Bash", "input": {"command": "ls"}});
+    let result = json!({"type": "tool_result", "tool_use_id": "a", "content": "x"});
+    let lines = [
+        json!({"type": "system", "subtype": "init", "session_id": "s"}),
+        json!({"type": "assistant", "message": {"id": "a", "content": [call]}}),
+        json!({"type": "user", "message": {"content": [result]}}),
+    ];
+    let mut script = works(|p| write(p, "a/a.txt", "y\n"));
+    let lines = lines.iter().map(ToString::to_string);
+    script.lines = lines.chain(script.lines).collect();
+    script.with_delay(Duration::from_millis(20))
+}
+
+#[tokio::test]
+async fn a_message_to_work_that_waits_for_its_review_is_read_first() {
+    let work = Work::new().await;
+    let task = work.task("a").await;
+    work.limit(BudgetScope::Daily, 15).await;
+    let runner = FakeRunner::answering(|spec| {
+        if spec.json_schema.is_some() {
+            return does(spec);
+        }
+        reads_a_message()
+    });
+    work.run(&runner).await;
+    work.scheduler.retry(&task.id, "").await.unwrap();
+    // It comes while the task is prepared for the review.
+    let store = &work.setup.store;
+    let id = &task.id;
+    let reason = work.now(&task).await.status_reason;
+    let to = |status| store.set_task_status(id, status, reason.as_deref());
+    to(TaskStatus::InProgress).await.unwrap();
+    store.add_message(id, "Also the README.").await.unwrap();
+    to(TaskStatus::Ready).await.unwrap();
+    work.limit(BudgetScope::Daily, 1_000).await;
+    work.run(&runner).await;
+    assert_eq!(work.now(&task).await.status, TaskStatus::Done);
+    let sessions = sessions(&runner);
+    assert_eq!(sessions.len(), 2);
+    assert!(sessions[1].resume.is_some(), "the same one goes on");
+    let messages = store.list_messages(id).await.unwrap();
+    assert!(messages.iter().all(|m| m.heard_at.is_some()));
+}
+
 #[tokio::test]
 async fn an_attempt_after_a_budget_pause_still_knows_what_was_wrong() {
     let work = Work::new().await;

@@ -114,6 +114,13 @@ impl Desk {
         }
     }
 
+    /// The projects with a task that goes on until it is asked to pause.
+    pub(crate) fn can_pause(&self) -> impl Iterator<Item = &str> {
+        let goes_on = |s: &Session| s.tasks.values().any(|stop| !stop.is_pausing());
+        let projects = self.projects.iter().filter(move |(_, s)| goes_on(s));
+        projects.map(|(id, _)| id.as_str())
+    }
+
     /// Makes the work on a project look at the database again, while somebody works on it.
     pub(crate) fn wake(&self, project_id: &str) {
         if let Some(session) = self.projects.get(project_id) {
@@ -235,7 +242,8 @@ impl Scheduler {
     }
 
     /// Makes a task ready again that needed a person, with all its attempts. What the person says
-    /// about it goes into the next prompts. It may be ready already: then only the words change.
+    /// about it goes into the next prompts. It may be ready already. Then only the words change when it
+    /// is to go on in its folder, where it was paused or went back to: they come to that session.
     pub async fn retry(&self, task_id: &str, feedback: &str) -> Result<Task, TaskError> {
         let desk = self.desk.lock().await;
         let task = self.store.get_task(task_id).await?;
@@ -253,6 +261,12 @@ impl Scheduler {
             let why = format!("Use at most {MAX_FEEDBACK} characters.");
             return Err(TaskError::NotReady(why));
         }
+        if task.status == Ready && self.store.is_to_go_on(task_id).await? {
+            if let Some(words) = feedback {
+                self.store.add_message_for_later(task_id, words).await?;
+            }
+            return Ok(task);
+        }
         // What was said to the sessions so far comes first: the newest words count.
         let messages = self.store.list_messages(task_id).await?;
         let mut words: Vec<&str> = messages.iter().map(|m| m.text.as_str()).collect();
@@ -264,7 +278,7 @@ impl Scheduler {
             .set_task_feedback(task_id, words.as_deref())
             .await?;
         self.store.forget_messages(task_id).await?;
-        self.store.forget_return(task_id).await?;
+        self.store.forget_going_on(task_id).await?;
         // Work that only waits for its review goes on there. With new words it is done again.
         let waits = task
             .status_reason

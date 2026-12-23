@@ -6,7 +6,7 @@ mod common;
 use std::time::Duration;
 
 use common::{ends_with, review, write, Setup, LIMIT};
-use lodestone_domain::{ProjectStatus, RunKind, Task, TaskMessage, TaskStatus};
+use lodestone_domain::{BudgetScope, ProjectStatus, RunKind, Task, TaskMessage, TaskStatus, Usage};
 use lodestone_git::Git;
 use lodestone_orchestrator::recover::recover;
 use lodestone_orchestrator::run::TaskLoop;
@@ -380,6 +380,47 @@ async fn everything_pauses_and_goes_on_where_it_was() {
 }
 
 #[tokio::test]
+async fn a_task_that_goes_on_in_a_paused_project_can_be_paused_with_everything() {
+    let work = Work::new().await;
+    let runner = all_well();
+    assert_eq!(work.scheduler.at_work().await.unwrap(), 0);
+    work.start(&runner).await;
+    work.sessions(1).await;
+    assert_eq!(work.scheduler.at_work().await.unwrap(), 1);
+    work.scheduler.pause(&work.setup.project.id).await.unwrap();
+    assert_eq!(work.scheduler.at_work().await.unwrap(), 1, "its task runs");
+    work.scheduler.pause_all().await.unwrap();
+    assert_eq!(work.scheduler.at_work().await.unwrap(), 0);
+    assert_eq!(work.ended().await.status, TaskStatus::Paused);
+    // It is the project that the user goes on with.
+    assert!(work.scheduler.paused_with_all().await.unwrap().is_empty());
+    work.start(&runner).await;
+    assert_eq!(work.ended().await.status, TaskStatus::Done);
+}
+
+#[tokio::test]
+async fn a_project_whose_last_task_ends_after_everything_was_paused_is_done() {
+    let work = Work::new().await;
+    let runner = FakeRunner::answering(|spec| {
+        if is_review(spec) {
+            // Time to pause everything while the work is checked.
+            review(true, "Yes.").with_delay(Duration::from_millis(400))
+        } else {
+            session()
+        }
+    });
+    work.start(&runner).await;
+    while !runner.specs().iter().any(is_review) {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    work.scheduler.pause_all().await.unwrap();
+    assert_eq!(work.ended().await.status, TaskStatus::Done);
+    assert_eq!(work.project().await.status, ProjectStatus::Completed);
+    let waits = work.scheduler.paused_with_all().await.unwrap();
+    assert!(waits.is_empty(), "nothing is left to resume");
+}
+
+#[tokio::test]
 async fn resuming_everything_at_once_does_not_leave_a_task_behind() {
     let work = Work::new().await;
     let runner = all_well();
@@ -428,9 +469,13 @@ async fn a_cancelled_task_needs_a_person_and_keeps_why_and_its_work() {
     let runner = all_well();
     work.start(&runner).await;
     work.sessions(1).await;
-    let cancelled = work.scheduler.cancel_task(&work.task.id, " Wrong file. ");
+    let id = &work.task.id;
+    assert!(!work.scheduler.is_cancelling(id).await);
+    let cancelled = work.scheduler.cancel_task(id, " Wrong file. ");
     cancelled.await.unwrap();
+    assert!(work.scheduler.is_cancelling(id).await, "its session ends");
     let task = work.ended().await;
+    assert!(!work.scheduler.is_cancelling(id).await, "it has ended");
     assert_eq!(task.status, TaskStatus::NeedsHuman);
     let why = "You cancelled it: Wrong file.";
     assert_eq!(task.status_reason.as_deref(), Some(why));
@@ -460,4 +505,145 @@ async fn a_paused_task_can_be_cancelled_but_not_one_that_waits() {
     let why = format!("{} needs you.", work.task.key);
     assert_eq!(work.project().await.status_reason, Some(why));
     assert!(cancel("Again").await.is_err());
+}
+
+/// A message that is accepted is read by a session, whenever it comes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn no_message_is_lost_when_the_check_begins() {
+    let mut taken = 0;
+    for _ in 0..40 {
+        let work = Work::new().await;
+        work.start(&all_well()).await;
+        work.sessions(1).await;
+        let (store, id) = (work.setup.store.clone(), work.task.id.clone());
+        loop {
+            let runs = store.list_task_runs(&id).await.unwrap();
+            if runs.iter().any(|r| r.ended_at.is_some()) {
+                break;
+            }
+        }
+        let said = work.say("Also the README.").await;
+        let done = work.ended().await;
+        if said.is_ok() {
+            taken += 1;
+            assert_eq!(done.status, TaskStatus::Done);
+            let heard = work.messages().await[0].heard_at;
+            assert!(
+                heard.is_some(),
+                "accepted (number {taken}), never read, and the task is done"
+            );
+        }
+    }
+}
+
+/// What the file of the task says when each of its sessions begins.
+type Found = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
+
+/// The first review is slow and refuses the work, every other agrees.
+fn refused_once(found: &Found) -> FakeRunner {
+    let reviews = std::sync::atomic::AtomicUsize::new(0);
+    let found = found.clone();
+    FakeRunner::answering(move |spec| {
+        if is_review(spec) {
+            let first = reviews.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0;
+            let answer = review(!first, "It does not name the euro.");
+            return answer.with_delay(Duration::from_millis(if first { 500 } else { 0 }));
+        }
+        let found = found.clone();
+        session().on_start(move |spec| {
+            let file = spec.cwd.join("invoice.txt");
+            found
+                .lock()
+                .expect("the test can be set up")
+                .push(std::fs::read_to_string(&file).expect("the test can be set up"));
+            write(&spec.cwd, "invoice.txt", "total, rate\n");
+        })
+    })
+}
+
+#[tokio::test]
+async fn pausing_everything_while_work_is_checked_keeps_the_work() {
+    // Without a pause the second attempt corrects what the first one did.
+    let found = Found::default();
+    let work = Work::new().await;
+    work.start(&refused_once(&found)).await;
+    assert_eq!(work.ended().await.status, TaskStatus::Done);
+    assert_eq!(*found.lock().unwrap(), ["total\n", "total, rate\n"]);
+
+    // With one it must find the same.
+    let found = Found::default();
+    let runner = refused_once(&found);
+    let work = Work::new().await;
+    work.start(&runner).await;
+    while work.task().await.status != TaskStatus::Verifying {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    work.scheduler.pause_all().await.unwrap();
+    let paused = work.ended().await;
+    assert_eq!((paused.status, paused.attempts), (TaskStatus::Paused, 1));
+    let file = runner.specs()[0].cwd.join("invoice.txt");
+    assert_eq!(std::fs::read_to_string(file).unwrap(), "total, rate\n");
+    work.start(&runner).await;
+    assert_eq!(work.ended().await.status, TaskStatus::Done);
+    assert_eq!(*found.lock().unwrap(), ["total\n", "total, rate\n"]);
+}
+
+#[tokio::test]
+async fn a_resumed_task_keeps_its_session_when_lodestone_is_killed_before_it_goes_on() {
+    let runner = all_well();
+    let mut work = Work::paused(&runner).await;
+    let folder = runner.specs()[0].cwd.clone();
+    work.scheduler.resume_task(&work.task.id).await.unwrap();
+    // Its start writes these two. Then the project is prepared, which takes a build and all its
+    // tests, and Lodestone is killed meanwhile.
+    let (store, dir) = (work.setup.store.clone(), work.setup.dir.path().to_owned());
+    for to in [TaskStatus::Ready, TaskStatus::InProgress] {
+        store
+            .set_task_status(&work.task.id, to, None)
+            .await
+            .unwrap();
+    }
+    recover(&store, &Git, &dir).await.unwrap();
+    assert!(folder.exists(), "its folder stays");
+    work.scheduler = Scheduler::new(store.clone());
+    work.start(&runner).await;
+    assert_eq!(work.ended().await.status, TaskStatus::Done);
+    assert_eq!(runner.specs()[1].resume.as_deref(), Some("s"));
+}
+
+#[tokio::test]
+async fn somebody_who_always_says_one_thing_more_is_heard_each_time() {
+    let work = Work::new().await;
+    work.start(&all_well()).await;
+    for n in 1..=7 {
+        work.sessions(n).await;
+        let store = &work.setup.store;
+        let text = format!("Part {n}");
+        store.add_message(&work.task.id, &text).await.unwrap();
+    }
+    assert_eq!(work.ended().await.status, TaskStatus::Done);
+    let messages = work.messages().await;
+    assert_eq!(messages.len(), 7);
+    assert!(messages.iter().all(|m| m.heard_at.is_some()));
+}
+
+#[tokio::test]
+async fn a_resumed_task_over_its_budget_waits_with_its_session() {
+    let runner = all_well();
+    let work = Work::paused(&runner).await;
+    let (store, project) = (&work.setup.store, &work.setup.project.id);
+    let limit = |tokens| store.set_limit(BudgetScope::Task, Some(project), tokens);
+    let run = &store.list_task_runs(&work.task.id).await.unwrap()[0];
+    let used = Usage {
+        input_tokens: 100,
+        ..Default::default()
+    };
+    store.set_run_usage(&run.id, &used).await.unwrap();
+    limit(Some(50)).await.unwrap();
+    let paused = work.goes_on(&runner).await;
+    assert_eq!(paused.status, TaskStatus::Paused);
+    assert!(paused.status_reason.unwrap().contains("the budget"));
+    limit(None).await.unwrap();
+    assert_eq!(work.goes_on(&runner).await.status, TaskStatus::Done);
+    assert_eq!(runner.specs()[1].resume.as_deref(), Some("s"));
 }

@@ -44,6 +44,28 @@ impl Store {
         })
     }
 
+    /// Keeps something for the next session of a task that is ready to go on.
+    pub async fn add_message_for_later(&self, task_id: &str, text: &str) -> StoreResult<()> {
+        let project = self.get_task(task_id).await?.project_id;
+        let (id, now) = (new_id(), now_ms());
+        let mut tx = self.begin_write().await?;
+        sqlx::query!(
+            "INSERT INTO task_messages (id, task_id, text, sent_at) VALUES (?, ?, ?, ?)",
+            id,
+            task_id,
+            text,
+            now
+        )
+        .execute(&mut *tx)
+        .await?;
+        let payload = json!({ "text": text });
+        let kind = event_kinds::MESSAGE_SENT;
+        let event = NewEvent::new(kind, Some(&project), Some(task_id), payload);
+        insert_event(&mut tx, &event).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// Everything the user said to the sessions of a task, the oldest first.
     pub async fn list_messages(&self, task_id: &str) -> StoreResult<Vec<TaskMessage>> {
         let rows = sqlx::query_as!(
@@ -116,6 +138,15 @@ mod tests {
         assert_eq!(store.list_messages(&task.id).await.unwrap(), first);
         let events = store.list_task_events(&task.id).await.unwrap();
         assert_eq!(events.last().unwrap().payload["text"], "And the notes");
+
+        // Nobody reads one that comes while the work is checked, so all must be read before.
+        let status = || async { store.get_task(&task.id).await.unwrap().status };
+        assert!(!store.begin_check(&task.id).await.unwrap());
+        assert_eq!(status().await, TaskStatus::InProgress);
+        store.message_heard(&two.id).await.unwrap();
+        assert!(store.begin_check(&task.id).await.unwrap());
+        assert_eq!(status().await, TaskStatus::Verifying);
+        assert!(store.add_message(&task.id, "Too late").await.is_err());
 
         store.forget_messages(&task.id).await.unwrap();
         assert!(store.list_messages(&task.id).await.unwrap().is_empty());

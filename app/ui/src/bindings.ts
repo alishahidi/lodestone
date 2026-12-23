@@ -251,7 +251,10 @@ status?: number | null };
 
 /**  Whether anything runs, or was paused with everything else. */
 export type AllWork = {
-	/**  How many projects are worked on, in all workspaces. */
+	/**
+	 *  How many projects are worked on, in all workspaces. Also one that was paused while a task goes on
+	 *  to its end.
+	 */
 	running: number,
 	/**  How many projects wait because everything was paused. */
 	paused: number,
@@ -1359,6 +1362,8 @@ export type TaskDetail = {
 	messages: TaskMessage[],
 	/**  Whether it was asked to pause and still finishes its step. */
 	pausing: boolean,
+	/**  Whether it was cancelled and its session has not ended yet. */
+	cancelling: boolean,
 };
 
 /**  The change of a task. */
@@ -1555,6 +1560,8 @@ export type WorkItem = {
 	unread: TaskMessage[],
 	/**  Whether it was asked to pause and still finishes its step. */
 	pausing: boolean,
+	/**  Whether it was cancelled and its session has not ended yet. */
+	cancelling: boolean,
 	/**  How its session went in circles, when it waits for the user because of that. */
 	circles?: Circles | null,
 };

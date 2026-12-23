@@ -6,7 +6,7 @@ use std::time::Duration;
 use lodestone_context::packet::{packet, Piece};
 use lodestone_domain::packet::Packet;
 use lodestone_domain::{
-    Checkpoint, CheckpointKind, GoBack, RunKind, Task, TaskMessage, TaskStatus, Timestamp,
+    Checkpoint, CheckpointKind, GoBack, Run, RunKind, Task, TaskMessage, TaskStatus, Timestamp,
 };
 use lodestone_git::{Change, ChangeKind, Vcs, Worktree};
 use lodestone_planner::run::PlanningError;
@@ -154,7 +154,19 @@ pub(crate) async fn opening(
             let Some(resume) = copy_until(store, &all[..=at]).await? else {
                 return Ok(Opening::new(afresh));
             };
-            (look_first(&tree.base), resume)
+            // Its files may have gone back after that line, and it remembers them as they were then.
+            let changes = match remembered(&all[..=at]) {
+                Some(step) => {
+                    let changes = vcs.compare(tree, &step.commit_sha, &there.commit_sha);
+                    changes.await?
+                }
+                None => Vec::new(),
+            };
+            let text = match changes.is_empty() {
+                true => look_first(&tree.base),
+                false => files_are_back(&changes),
+            };
+            (text, resume)
         }
     };
     Ok(Opening {
@@ -171,6 +183,14 @@ async fn last_session(store: &Store, task_id: &str) -> Result<Option<String>, St
     Ok(work.find_map(|r| r.session_id))
 }
 
+/// The step that ended at the same line as the last of these checkpoints. Its files are those that the
+/// session remembers there. `None` when it had said nothing yet.
+fn remembered(until: &[Checkpoint]) -> Option<&Checkpoint> {
+    let there = until.last().filter(|c| c.message.is_some())?;
+    let mut steps = until.iter().rev().filter(|c| c.call.is_some());
+    steps.find(|c| c.message == there.message)
+}
+
 /// The session of the last of these checkpoints, until there. `None` when it had said nothing yet.
 async fn copy_until(store: &Store, until: &[Checkpoint]) -> Result<Option<Resume>, StoreError> {
     let Some(there) = until.last() else {
@@ -181,15 +201,13 @@ async fn copy_until(store: &Store, until: &[Checkpoint]) -> Result<Option<Resume
         return Ok(None);
     };
     // Only the time of a step is the time of its line. Other checkpoints are later than that.
-    let step = |c: &&Checkpoint| c.call.is_some() && c.message == there.message;
-    let step = until.iter().rev().find(step);
-    let at = step.map_or(run.started_at, |c| c.created_at);
+    let at = remembered(until).map_or(run.started_at, |c| c.created_at);
     let from = Some(Place { message, at });
     Ok(Some(Resume { session, from }))
 }
 
 /// What a new session is told that starts with files of an earlier one.
-fn already_begun(prompt: &str, base: &str) -> String {
+pub(crate) fn already_begun(prompt: &str, base: &str) -> String {
     format!(
         "{prompt}\n\nAn earlier session has begun this task already, and its work is in the folder. Do \
          not start again from nothing: look at what is there, for example with `git diff {base}`, and \
@@ -213,7 +231,7 @@ fn files_are_back(changes: &[Change]) -> String {
         let what = match c.kind {
             ChangeKind::Modified => "back to an earlier state",
             ChangeKind::Deleted => "gone, it did not exist yet",
-            ChangeKind::Added => "there again, you had deleted it",
+            ChangeKind::Added => "there now, also when you remember it as gone or do not know it",
         };
         format!("- {}: {what}", c.path)
     };
@@ -226,20 +244,19 @@ fn files_are_back(changes: &[Change]) -> String {
 }
 
 /// Puts the files of a task where it goes back to. It can be done again when something came in
-/// between. `from` is the snapshot with the files as they are now. Gives the folder with its base.
+/// between. Gives the folder with its base.
 pub(crate) async fn files_back(
     store: &Store,
     vcs: &impl Vcs,
     tree: &Worktree,
     back: &TaskReturn,
-    from: &str,
 ) -> Result<Worktree, TaskError> {
     let all = store.list_checkpoints(&back.task_id).await?;
     let there = all.iter().find(|c| c.id == back.checkpoint_id);
     let Some(there) = there else {
         return refuse(NOT_THERE);
     };
-    Ok(vcs.go_to(tree, from, &there.commit_sha).await?)
+    Ok(vcs.go_to(tree, &back.from_sha, &there.commit_sha).await?)
 }
 
 /// Puts the files of a task back, and gives it the status for that. See [`files_back`].
@@ -248,9 +265,8 @@ pub(crate) async fn put_back(
     vcs: &impl Vcs,
     tree: &Worktree,
     back: &TaskReturn,
-    from: &str,
 ) -> Result<(), TaskError> {
-    files_back(store, vcs, tree, back, from).await?;
+    files_back(store, vcs, tree, back).await?;
     store.set_task_result(&back.task_id, None, None).await?;
     let (to, reason) = match back.how {
         GoBack::Files => (TaskStatus::Paused, BACK),
@@ -368,19 +384,25 @@ impl Scheduler {
             let key = &task.key;
             return refuse(format!("{key} has no folder with its work any more."));
         };
-        let known_sha = self.keep_what_is_there(vcs, &tree, task).await?;
+        let from_sha = self.keep_what_is_there(vcs, &tree, task).await?;
+        let known_sha = match self.store.get_return(&task.id).await? {
+            Some(back) => self.still_known(&back).await?,
+            None => from_sha.clone(),
+        };
         // It fails when git does not have the files any more. Then nothing may change.
         let there = self.place(task, wish.checkpoint_id).await?;
-        vcs.compare(&tree, &known_sha, &there.commit_sha).await?;
+        vcs.compare(&tree, &from_sha, &there.commit_sha).await?;
         let back = TaskReturn {
             task_id: task.id.clone(),
             checkpoint_id: wish.checkpoint_id.to_owned(),
             how: wish.how,
             known_sha,
+            from_sha,
+            created_at: now_ms(),
             put_back: false,
         };
         self.store.begin_return(&back, wish.words).await?;
-        put_back(&self.store, vcs, &tree, &back, &back.known_sha).await?;
+        put_back(&self.store, vcs, &tree, &back).await?;
         self.settle(desk, &project.id, &before).await?;
         desk.wake(&project.id);
         Ok(())
@@ -414,7 +436,25 @@ impl Scheduler {
         }
     }
 
-    /// Keeps the files as they are now as a checkpoint, and gives its commit.
+    /// The files as the last session knows them, when the task did not go on since this way back.
+    async fn still_known(&self, back: &TaskReturn) -> Result<String, StoreError> {
+        let runs = self.store.list_task_runs(&back.task_id).await?;
+        let mut work = runs.into_iter().filter(|r| r.kind == RunKind::Execute);
+        let last = work.find(|r| r.session_id.is_some());
+        // A new session, or a copy, has been there without a step. It knows only where it began.
+        let began = |r: &Run| back.how != GoBack::Files && r.started_at >= back.created_at;
+        if let Some(run) = last.filter(began) {
+            let all = self.store.list_checkpoints(&back.task_id).await?;
+            let start = |c: &Checkpoint| c.run_id == run.id && c.kind == CheckpointKind::Start;
+            if let Some(at) = all.iter().position(start) {
+                let known = remembered(&all[..=at]).unwrap_or(&all[at]);
+                return Ok(known.commit_sha.clone());
+            }
+        }
+        Ok(back.known_sha.clone())
+    }
+
+    /// Keeps the files as they are now as a checkpoint, and gives the snapshot that has them.
     async fn keep_what_is_there(
         &self,
         vcs: &impl Vcs,
@@ -429,9 +469,10 @@ impl Scheduler {
         if let Some(back) = self.store.get_return(&task.id).await? {
             // It did not go on since it went back. Then only what somebody changed by hand is new.
             let there = all.iter().find(|c| c.id == back.checkpoint_id);
-            let there = there.map_or(back.known_sha.as_str(), |c| &c.commit_sha);
+            let there = there.map_or(back.from_sha.as_str(), |c| &c.commit_sha);
             if vcs.compare(tree, there, &now.commit).await?.is_empty() {
-                return Ok(now.commit);
+                // Not the new snapshot: what was ignored there comes back only with that one.
+                return Ok(there.to_owned());
             }
         }
         let new = NewCheckpoint {
@@ -467,7 +508,9 @@ mod tests {
             change("b.py".into(), ChangeKind::Deleted),
         ];
         let told = files_are_back(&changes);
-        assert!(told.contains("\n- a.py: there again, you had deleted it\n"));
+        assert!(told.contains(
+            "\n- a.py: there now, also when you remember it as gone or do not know it\n"
+        ));
         assert!(told.contains("\n- b.py: gone, it did not exist yet\n"));
         assert!(told.ends_with(GO_ON) && !told.contains("more\n"));
 

@@ -180,6 +180,11 @@ for (const { suffix, theme, width, height } of looks) {
     await page.getByRole("button", { name: "Pause all" }).click();
     await expect(page.getByRole("button", { name: /^Resume SHA/ })).toBeVisible({ timeout: 10_000 });
     await shot(page, "Live-all-paused");
+    await open(page, "/w/ws0001/live", "many");
+    await page.getByRole("button", { name: "Cancel BIL-32" }).click();
+    await page.getByRole("button", { name: "Cancel the task" }).click();
+    await expect(page.getByRole("button", { name: "Cancelling BIL-32" })).toBeVisible();
+    await shot(page, "Live-cancelling");
   });
 
   test(`checkpoints${suffix}`, async ({ page }) => {
@@ -206,7 +211,7 @@ for (const { suffix, theme, width, height } of looks) {
 
   test(`circles and subagents${suffix}`, async ({ page }) => {
     await open(page, "/w/ws0001/live", "circles");
-    await expect(page.getByRole("alert")).toContainText("WEB-19 stopped");
+    await expect(page.getByRole("region", { name: "WEB-19 stopped" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Roll back 2 steps" })).toHaveAttribute("aria-disabled", "false");
     await expect(page.getByRole("log").first()).toContainText("The 409 answer has its own part now.", { timeout: 15_000 });
     await shot(page, "Live-circles");

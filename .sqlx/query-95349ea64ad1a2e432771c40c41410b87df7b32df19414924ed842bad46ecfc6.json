@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO task_resumes (task_id, session_id) VALUES (?, ?)\n             ON CONFLICT (task_id)\n             DO UPDATE SET session_id = COALESCE(excluded.session_id, session_id)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "95349ea64ad1a2e432771c40c41410b87df7b32df19414924ed842bad46ecfc6"
+}

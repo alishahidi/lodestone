@@ -596,9 +596,25 @@ test("a cancelled task goes from Live to what needs the user, with the reason", 
   const dialog = page.getByRole("dialog", { name: "Cancel BIL-32?" });
   await dialog.getByRole("textbox", { name: "Why?" }).fill("It changes the wrong filter.");
   await dialog.getByRole("button", { name: "Cancel the task" }).click();
+  await expect(dialog).toHaveCount(0);
+  const cancelling = page.getByRole("button", { name: "Cancelling BIL-32" });
+  await expect(cancelling).toBeFocused();
+  await expect(page.getByRole("textbox", { name: "Message to BIL-32" })).toHaveAttribute("readonly");
   await expect(page.getByRole("article", { name: "BIL-32 live" })).toHaveCount(0);
   await page.getByRole("link", { name: "Home" }).click();
   await expect(page.getByText(/You cancelled it: It changes the wrong filter\./)).toBeVisible();
+});
+
+test("a message that is half written outlives the moment in which its task is ready", async ({ page }) => {
+  await open(page, "/w/ws0001/live");
+  const pane = page.getByRole("article", { name: "BIL-32 live" });
+  await pane.getByRole("button", { name: "Pause BIL-32" }).click();
+  const resume = pane.getByRole("button", { name: "Resume BIL-32" });
+  await expect(resume).toBeVisible({ timeout: 10_000 });
+  await pane.getByRole("textbox", { name: "Message to BIL-32" }).fill("Also the");
+  await resume.click();
+  await expect(pane).toHaveCount(0);
+  await expect(pane.getByRole("textbox", { name: "Message to BIL-32" })).toHaveValue("Also the", { timeout: 10_000 });
 });
 
 /** How far anything in a pane sticks out of it sideways. */
@@ -637,6 +653,11 @@ test("the narrowest pane has room for its buttons and the end of its tape", asyn
   expect(Math.round((await pane.boundingBox())!.width)).toBe(280);
   expect(await wider(page)).toBeLessThanOrEqual(0);
   const now = pane.locator(".tape > .now");
+  // The longest words that its buttons can have.
+  await pane.getByRole("button", { name: "Cancel BIL-32" }).click();
+  await page.getByRole("button", { name: "Cancel the task" }).click();
+  await expect(pane.getByRole("button", { name: "Cancelling BIL-32" })).toBeVisible();
+  expect(await wider(page)).toBeLessThanOrEqual(0);
   const inside = (await pane.boundingBox())!;
   const tick = (await now.boundingBox())!;
   // The sample's tape is short, so it begins at the left.
@@ -715,14 +736,16 @@ test("the drawer goes back to a checkpoint, and keeps the focus", async ({ page 
   await expect(dialog).toHaveCount(0);
   const drawer = page.getByRole("dialog");
   await expect(drawer.getByText("Only the filter.")).toBeVisible();
-  expect(await drawer.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+  // Its row loses the button when the task is ready, and the drawer takes the keyboard right after.
+  await expect(drawer.getByRole("button", { name: /^Roll back to here/ })).toHaveCount(0);
+  await expect.poll(() => drawer.evaluate((el) => el.contains(document.activeElement))).toBe(true);
 });
 
 for (const [width, height] of [[1024, 700], [1280, 820]] as const)
   test(`the band about circles leaves the panes their room at ${width} px`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await page.goto("/?mock=circles#/w/ws0001/live");
-    const band = page.getByRole("alert");
+    const band = page.getByRole("region", { name: /stopped$/ });
     await expect(band).toContainText("WEB-19 stopped");
     await expect(band).toContainText("1 more task after this one");
     expect(await band.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
@@ -788,7 +811,7 @@ test("lines of two subagents come in below their own line, and the reader keeps 
 test("in a tiny window the band and the panes can both be reached", async ({ page }) => {
   await page.setViewportSize({ width: 640, height: 410 });
   await page.goto("/?mock=circles#/w/ws0001/live");
-  const band = page.getByRole("alert");
+  const band = page.getByRole("region", { name: /stopped$/ });
   await expect(band).toBeVisible();
   expect(await band.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
   await expect(band.getByRole("button", { name: "Roll back 2 steps" })).toBeInViewport({ ratio: 1 });

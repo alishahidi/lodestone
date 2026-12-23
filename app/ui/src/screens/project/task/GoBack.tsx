@@ -5,6 +5,7 @@ import { Field, Textarea } from "@/components/Field";
 import { filesAt } from "@/lib/checkpoints";
 import { errorMessage } from "@/lib/errors";
 import { useGoBack, useGoesBack } from "@/queries/hooks";
+import { useDrafts } from "@/stores/drafts";
 
 /** Most characters the backend takes. */
 const MAX_PROMPT = 4000;
@@ -22,17 +23,12 @@ const Note = ({ id, children }: { id: string; children: ReactNode }) => (
 );
 
 /**
- * What the user can do with a checkpoint: only the files go back, or the work goes on from there. `prompt` is what was
- * typed, or null. It belongs to the parent, so that it is still there after a look at something else.
+ * What the user can do with a checkpoint: only the files go back, or the work goes on from there.
  */
-export function GoBack({ task, checkpoint, prompt, onPrompt, onDone }: {
-  task: Task;
-  checkpoint: Checkpoint;
-  prompt: string | null;
-  onPrompt: (words: string) => void;
-  onDone: () => void;
-}) {
-  const { goBack, error } = useGoBack(task);
+export function GoBack({ task, checkpoint, onDone }: { task: Task; checkpoint: Checkpoint; onDone: () => void }) {
+  const prompt = useDrafts((s) => s.drafts[task.id]?.prompt);
+  const write = useDrafts((s) => s.write);
+  const { goBack, error, failedAt } = useGoBack(task);
   const busy = useGoesBack(task.id);
   const id = useId();
   const words = prompt ?? (task.description || task.title);
@@ -70,13 +66,13 @@ export function GoBack({ task, checkpoint, prompt, onPrompt, onDone }: {
       <div className="flex min-w-0 flex-col gap-1 pt-1">
         <Field label="Or try again from here with an edited prompt">
           {(ids) => (
-            <Textarea id={ids.id} rows={2} maxLength={MAX_PROMPT} value={words} readOnly={busy} onChange={(e) => onPrompt(e.target.value)} />
+            <Textarea id={ids.id} rows={2} maxLength={MAX_PROMPT} value={words} readOnly={busy} onChange={(e) => write(task.id, { prompt: e.target.value })} />
           )}
         </Field>
         <Button {...action("retry", words.trim() === "")}>Retry with this prompt</Button>
         <Note id={`${id}-retry`}>Starts a new session, with this as the task.</Note>
       </div>
-      {error && !busy && (
+      {failedAt === checkpoint.id && !busy && (
         <p role="alert" className="text-xs text-failed [overflow-wrap:anywhere]">
           {errorMessage(error)}
         </p>

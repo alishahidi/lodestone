@@ -18,7 +18,7 @@ use lodestone_domain::{
 };
 use lodestone_orchestrator::schedule::WorkEvent;
 use lodestone_runner::Activity;
-use lodestone_store::{NewRun, NewTask, Store};
+use lodestone_store::{NewRun, NewTask, Store, TaskPatch};
 use tauri::test::{mock_app, MockRuntime};
 use tauri::{App, Manager, State};
 
@@ -1981,4 +1981,229 @@ async fn what_a_planning_run_used_counts_although_its_project_is_deleted() {
     };
     let _ = tokio::join!(sizing, delete);
     assert_eq!(state.store.used_since(0).await.unwrap(), 4_000);
+}
+
+/// Spends tokens:
+/// `cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude_goes_back`.
+/// With `LODESTONE_REAL_SEEN=folder`, what the Live view gets at each moment is kept there.
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "runs the real Claude Code"]
+async fn real_claude_goes_back() {
+    let t = TestApp::new().await;
+    let (p, made) = a_task(&t).await;
+    // Files that change in one step share a checkpoint.
+    let steps =
+        " Do it in steps: first change only invoice.py and run `python3 -m pytest -q`. After that \
+                 add the tests to test_invoice.py and run it again.";
+    let patch = TaskPatch {
+        description: Some(made.description.clone() + steps),
+        ..Default::default()
+    };
+    t.state().store.update_task(&made.id, &patch).await.unwrap();
+    task::project_trust(t.state(), p.id.clone()).await.unwrap();
+    let work = async || {
+        let runs = task::task_detail(t.state(), made.id.clone()).await;
+        let runs = runs.unwrap().runs.into_iter();
+        runs.filter(|r| r.kind == RunKind::Execute)
+            .collect::<Vec<_>>()
+    };
+    let kept = async || {
+        let kept = task::task_checkpoints(t.state(), made.id.clone()).await;
+        kept.unwrap()
+    };
+    // The first checkpoint after which the newest of so many sessions had changed this file.
+    let edited = async |sessions: usize, file: &str| {
+        for _ in 0..2400 {
+            let work = work().await;
+            if let Some(run) = work.get(sessions - 1) {
+                let all = kept().await;
+                let is_it = |c: &Checkpoint| {
+                    c.run_id == run.id
+                        && c.kind == CheckpointKind::Edit
+                        && c.files.iter().any(|f| f == file)
+                };
+                if let Some(found) = all.into_iter().find(is_it) {
+                    println!("===== session {sessions} changed {file}");
+                    return found;
+                }
+                assert_eq!(run.exit_status, RunExitStatus::Running, "it ended early");
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("it took too long");
+    };
+    let folder = t.state().data_dir().join("worktrees").join(&p.id);
+    let folder = folder.join(&made.id);
+    let is_as_in = |c: &Checkpoint| {
+        for file in ["invoice.py", "test_invoice.py", "README.md"] {
+            let then = git(&folder, &["show", &format!("{}:{file}", c.commit_sha)]);
+            let now = std::fs::read_to_string(folder.join(file)).unwrap();
+            assert_eq!(now.trim(), then.trim(), "{file}");
+        }
+    };
+    let back = async |to: &Checkpoint, how: GoBack, prompt: Option<&str>| {
+        let began = std::time::Instant::now();
+        let (task, to) = (made.id.clone(), to.id.clone());
+        let gone = task::task_go_back(t.state(), task, to, how, prompt.map(Into::into)).await;
+        let gone = gone.unwrap();
+        println!("===== {how:?}: {} after {:?}", gone.status, began.elapsed());
+        gone
+    };
+
+    task::start_work(&t.state(), &p.id, |_| {}).await.unwrap();
+    let first = edited(1, "invoice.py").await;
+    edited(1, "test_invoice.py").await;
+    keep_seen(&t, &p, "1-checkpoints").await;
+    let gone = back(&first, GoBack::Files, None).await;
+    assert_eq!(gone.status, TaskStatus::Paused);
+    is_as_in(&first);
+    keep_seen(&t, &p, "2-files-are-back").await;
+    assert!(t.state().work.wait(&p.id, Duration::from_secs(20)).await);
+
+    task::task_resume(t.state(), made.id.clone()).await.unwrap();
+    task::start_work(&t.state(), &p.id, |_| {}).await.unwrap();
+    edited(2, "test_invoice.py").await;
+    keep_seen(&t, &p, "3-goes-on").await;
+    let gone = back(&first, GoBack::Fork, None).await;
+    assert_eq!((gone.status, gone.attempts), (TaskStatus::Ready, 0));
+    is_as_in(&first);
+    task::start_work(&t.state(), &p.id, |_| {}).await.unwrap();
+    edited(3, "test_invoice.py").await;
+    keep_seen(&t, &p, "4-forked").await;
+
+    let start = kept().await.remove(0);
+    let prompt =
+        "`total` takes an optional argument `rebate`, in whole percent. It is taken from the \
+                  sum. Fractions of a cent are rounded half up. Use this name also where the \
+                  criteria say discount.";
+    back(&start, GoBack::Retry, Some(prompt)).await;
+    is_as_in(&start);
+    task::start_work(&t.state(), &p.id, |_| {}).await.unwrap();
+    assert!(t.state().work.wait(&p.id, Duration::from_secs(600)).await);
+    for c in kept().await {
+        println!("{:?} {} {:?} {:?}", c.kind, c.attempt, c.files, c.call);
+    }
+    let ended = t.state().store.get_task(&made.id).await.unwrap();
+    println!("{} {}: {:?}", ended.key, ended.status, ended.status_reason);
+    let work = work().await;
+    for run in &work {
+        println!(
+            "Run: {} {:?} {:?}",
+            run.exit_status, run.session_id, run.usage
+        );
+        println!("{}", said(&t, &run.id).await);
+    }
+    let root = Path::new(&p.root_path);
+    println!("{}", git(root, &["diff", "main", "lodestone/tasks"]));
+    assert_eq!(work[0].session_id, work[1].session_id, "it goes on");
+    assert_ne!(work[1].session_id, work[2].session_id, "a fork is another");
+    assert_ne!(work[2].session_id, work[3].session_id, "a retry is new");
+    assert_eq!(ended.status, TaskStatus::Done);
+    assert_eq!(ended.description, prompt);
+    let file = git(root, &["show", "lodestone/tasks:invoice.py"]);
+    assert!(file.contains("rebate"), "{file}");
+    assert_eq!(git(root, &["status", "--porcelain"]).trim(), "");
+}
+
+/// Keeps what the Live view gets now, in the folder that `LODESTONE_REAL_SEEN` names.
+#[cfg(unix)]
+async fn keep_seen(t: &TestApp, p: &Project, moment: &str) {
+    let Ok(folder) = std::env::var("LODESTONE_REAL_SEEN") else {
+        return;
+    };
+    let now = task::work_now(t.state(), p.workspace_id.clone()).await;
+    let now = now.expect("what is seen can be kept");
+    let (mut logs, mut kept) = (serde_json::Map::new(), serde_json::Map::new());
+    let all = now.running.iter().chain(&now.paused).chain(&now.needs_you);
+    for item in all {
+        let id = item.task.id.clone();
+        let of_task = task::task_checkpoints(t.state(), id.clone()).await;
+        kept.insert(
+            id,
+            serde_json::json!(of_task.expect("what is seen can be kept")),
+        );
+        if let Some(run) = &item.run {
+            let page = task::run_log(t.state(), run.id.clone(), None).await;
+            logs.insert(
+                run.id.clone(),
+                serde_json::json!(page.expect("what is seen can be kept")),
+            );
+        }
+    }
+    let seen = serde_json::json!({ "work_now": now, "logs": logs, "checkpoints": kept });
+    let file = Path::new(&folder).join(format!("{moment}.json"));
+    std::fs::write(file, seen.to_string()).expect("what is seen can be kept");
+}
+
+/// A subagent helps, and then the session runs into the same error again and again. Spends tokens:
+/// `cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude_goes_in_circles`.
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "runs the real Claude Code"]
+async fn real_claude_goes_in_circles() {
+    let t = TestApp::new().await;
+    let (p, first) = a_task(&t).await;
+    task::task_skip(t.state(), first.id).await.unwrap();
+    let root = Path::new(&p.root_path);
+    // Nothing that a session does makes it pass.
+    let check = "echo 'error: the rate table is not signed' >&2\nexit 1\n";
+    std::fs::write(root.join("check.sh"), check).unwrap();
+    git(root, &["add", "."]);
+    git(root, &["commit", "--quiet", "-m", "Add a check"]);
+    let mut settings = p.settings.clone();
+    // Subagents are off unless the project allows them.
+    settings.allowed_tools.push("Agent".into());
+    project::project_update_settings(t.state(), p.id.clone(), settings)
+        .await
+        .unwrap();
+    task::project_trust(t.state(), p.id.clone()).await.unwrap();
+    let new = NewTask {
+        project_id: p.id.clone(),
+        title: "Try the check with other docstrings".into(),
+        description: "First use the Agent tool once: a subagent reads test_invoice.py and adds one \
+                      test for an empty invoice to it. After that, find out how check.sh reacts to \
+                      the docstring of `total` in invoice.py. It fails now, and that is known. Word \
+                      the docstring differently with the Edit tool, then run exactly `bash check.sh` \
+                      as a command of its own, and do both again until there were five rounds, also \
+                      when it fails every time: a failure is a result here, and nothing that stops \
+                      you. Use no loop in one command. Do not read or change check.sh."
+            .into(),
+        size: Some(lodestone_domain::TaskSize::Xs),
+        scope_paths: vec!["invoice.py".into(), "test_invoice.py".into()],
+        acceptance_criteria: vec!["The docstring of `total` is worded differently".into()],
+        ..Default::default()
+    };
+    let made = t.state().store.create_task(&new).await.unwrap();
+    task::start_work(&t.state(), &p.id, |_| {}).await.unwrap();
+    assert!(t.state().work.wait(&p.id, Duration::from_secs(600)).await);
+    keep_seen(&t, &p, "5-circles").await;
+    let detail = task::task_detail(t.state(), made.id.clone()).await.unwrap();
+    println!("{}: {:?}", detail.task.status, detail.task.status_reason);
+    for run in &detail.runs {
+        println!("Run: {} {} {:?}", run.kind, run.exit_status, run.usage);
+        println!("{}", said(&t, &run.id).await);
+    }
+    let kept = task::task_checkpoints(t.state(), made.id.clone()).await;
+    let kept = kept.unwrap();
+    for c in &kept {
+        println!("{} {:?} {:?} {:?}", c.id, c.kind, c.files, c.call);
+    }
+    let now = task::work_now(t.state(), p.workspace_id.clone()).await;
+    let now = now.unwrap();
+    let item = now.needs_you.iter().find(|i| i.task.id == made.id).unwrap();
+    println!("{:?}", item.circles);
+    let circles = item.circles.clone().unwrap();
+    assert!(circles.error.contains("the rate table is not signed"));
+    let run = detail.runs.iter().find(|r| r.id == circles.run_id).unwrap();
+    let page = task::run_log(t.state(), run.id.clone(), None).await;
+    let lines = page.unwrap().lines;
+    assert!(
+        lines.iter().any(|l| l.parent.is_some()),
+        "a subagent worked"
+    );
+
+    let to = circles.checkpoint_id.unwrap();
+    let gone = task::task_go_back(t.state(), made.id, to, GoBack::Files, None).await;
+    assert_eq!(gone.unwrap().status, TaskStatus::Paused);
 }

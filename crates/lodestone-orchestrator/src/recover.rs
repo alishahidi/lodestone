@@ -13,7 +13,6 @@ use crate::goback::put_back;
 use crate::guard::WATCH_FILES;
 use crate::run::{waits_for_review, worktree_of, worktrees_of};
 use crate::schedule::CLOSED;
-use crate::steer::is_resumed;
 
 /// Marks interrupted runs, makes their tasks ready again, or done when their commit is on the
 /// branch, and removes their folders; what was in those is kept in git. Projects that were worked
@@ -74,14 +73,12 @@ async fn recover_project(
     }
     // A person may want to look at what is in these, or the work goes on there.
     let waits = |t: &&Task| {
-        matches!(t.status, TaskStatus::NeedsHuman | TaskStatus::Paused)
-            || waits_for_review(t)
-            || is_resumed(t)
+        matches!(t.status, TaskStatus::NeedsHuman | TaskStatus::Paused) || waits_for_review(t)
     };
     let mut keep: Vec<&str> = tasks.iter().filter(waits).map(|t| t.id.as_str()).collect();
     for task in tasks.iter().filter(|t| t.status == TaskStatus::Ready) {
-        // It goes on from a checkpoint.
-        if store.get_return(&task.id).await?.is_some() {
+        // It was resumed, or goes on from a checkpoint.
+        if store.is_to_go_on(&task.id).await? {
             keep.push(&task.id);
         }
     }
@@ -104,7 +101,7 @@ async fn finish_going_back(
     let folder = worktree_of(data_dir, project, task);
     let tree = vcs.open_worktree(Path::new(&project.root_path), &folder);
     let done = match tree.await {
-        Ok(Some(tree)) => put_back(store, vcs, &tree, &back, &back.known_sha).await,
+        Ok(Some(tree)) => put_back(store, vcs, &tree, &back).await,
         // It starts from nothing then.
         Ok(None) => return Ok(()),
         Err(e) => Err(e.into()),

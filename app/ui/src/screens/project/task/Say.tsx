@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useId, useRef, type FormEvent } from "react";
 import type { Task, TaskMessage } from "@/bindings";
 import { Button } from "@/components/Button";
 import { Input } from "@/components/Field";
@@ -6,26 +6,32 @@ import { Icon } from "@/components/Icon";
 import { cn } from "@/lib/cn";
 import { errorMessage } from "@/lib/errors";
 import { useSayToTask } from "@/queries/hooks";
+import { useDrafts } from "@/stores/drafts";
 
 /** Most characters the backend takes. */
 const MAX_MESSAGE = 4000;
 
 /** Says something to the session of a task, also while it is paused, and shows what it has not read yet. */
-export function Say({ task, unread, className }: { task: Task; unread: TaskMessage[]; className?: string }) {
-  const [words, setWords] = useState("");
+export function Say({ task, unread, cancelling, className }: { task: Task; unread: TaskMessage[]; cancelling: boolean; className?: string }) {
+  const words = useDrafts((s) => s.drafts[task.id]?.message ?? "");
+  const write = useDrafts((s) => s.write);
   const note = useId();
   const box = useRef<HTMLInputElement>(null);
   const say = useSayToTask(task.id);
-  const checking = task.status === "verifying";
+  const nobody = cancelling
+    ? "Its session ends now, so nobody reads messages."
+    : task.status === "verifying"
+      ? "The work is checked now, so nobody reads messages."
+      : null;
   const until = task.status === "paused" ? "Waits until it goes on: " : "Waits for the end of its step: ";
-  const cannot = checking || say.isPending;
+  const cannot = nobody !== null || say.isPending;
 
   function send(e: FormEvent) {
     e.preventDefault();
     // Also after a click on the button: the next message is written in the same place.
     box.current?.focus();
     if (cannot || !words.trim()) return;
-    say.mutate(words, { onSuccess: () => setWords("") });
+    say.mutate(words);
   }
 
   return (
@@ -47,21 +53,21 @@ export function Say({ task, unread, className }: { task: Task; unread: TaskMessa
           maxLength={MAX_MESSAGE}
           // Not `disabled`: that would lose the focus and hide what was written.
           readOnly={cannot}
-          onChange={(e) => setWords(e.target.value)}
+          onChange={(e) => write(task.id, { message: e.target.value })}
           aria-label={`Message to ${task.key}`}
-          aria-describedby={checking || say.error ? note : undefined}
+          aria-describedby={nobody || say.error ? note : undefined}
           placeholder="Add a message to this run"
         />
         <Button iconOnly type="submit" aria-label={`Send to ${task.key}`} aria-disabled={cannot || !words.trim()}>
           <Icon name="send" />
         </Button>
       </form>
-      {checking && (
+      {nobody && (
         <p id={note} className="text-xs text-fg3">
-          The work is checked now, so nobody reads messages.
+          {nobody}
         </p>
       )}
-      {!checking && say.error && (
+      {!nobody && say.error && (
         <p id={note} role="alert" className="text-xs text-failed">
           {errorMessage(say.error)}
         </p>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatPercent, formatUsed, parseTokens, formatAge, formatDuration, formatEstimate, formatMillions, formatMoment, formatRelative, formatTokens, formatUsd, formatWhen, percent } from "./format";
+import { formatPercent, formatUsed, parseTokens, formatAge, formatDuration, formatEstimate, formatExact, formatMillions, formatMoment, formatRelative, formatTokens, formatUsd, formatWhen, percent } from "./format";
 
 describe("format", () => {
   it("tokens", () => {
@@ -53,6 +53,12 @@ describe("format", () => {
     expect(percent(50, 200)).toBe(25);
     expect(percent(5, 0)).toBe(0);
   });
+});
+
+it("tells moments of one minute apart", () => {
+  const now = new Date(2026, 11, 22, 15, 0).getTime();
+  expect(formatExact(new Date(2026, 11, 22, 14, 41, 7).getTime(), now)).toBe("14:41:07");
+  expect(formatExact(new Date(2026, 11, 3, 9, 5).getTime(), now)).toBe("3 Dec, 09:05:00");
 });
 
 describe("parseTokens", () => {

@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   projectStart: vi.fn(),
   permissionAnswer: vi.fn(),
   taskMessage: vi.fn(),
+  taskCancel: vi.fn(),
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/bindings", () => ({ commands: mocks, events: {} }));
@@ -43,7 +44,7 @@ const report = {
     { number: 2, met: false, reason: "No test." },
   ],
 };
-const detail = (t: Task, ...runs: Run[]): TaskDetail => ({ task: t, runs, branch: "lodestone/rates-7k2q", max_attempts: 2, tokens: 0, over_estimate: false, asks: [], messages: [], pausing: false });
+const detail = (t: Task, ...runs: Run[]): TaskDetail => ({ task: t, runs, branch: "lodestone/rates-7k2q", max_attempts: 2, tokens: 0, over_estimate: false, asks: [], messages: [], pausing: false, cancelling: false });
 const page = (text: string, change: Partial<LogPage> = {}): LogPage => ({
   lines: [{ kind: "said", parent: null, text }], next: 10, cut: false, more: false, ...change,
 });
@@ -69,7 +70,7 @@ describe("Task drawer", () => {
     await tab("History");
     const kept = (await screen.findByRole("heading", { name: "Checkpoints in this attempt" })).parentElement!;
     expect(within(kept).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-      "3 Feb, 09:05Start of attempt 1Roll back to here", "3 Feb, 09:05Rate.java and 1 moreRoll back to here",
+      "3 Feb, 09:05:00Start of attempt 1Roll back to here", "3 Feb, 09:05:00Rate.java and 1 moreRoll back to here",
     ]);
     unmount();
     // Of more than one attempt, "this" would be wrong.
@@ -405,5 +406,49 @@ describe("Task drawer", () => {
     mocks.taskDetail.mockRejectedValue({ code: "storage", message: "The database is locked.", details: null });
     show(task());
     expect(await screen.findByRole("alert")).toHaveTextContent("The database is locked.");
+  });
+
+  it("keeps a message that is half written while another tab is open", async () => {
+    mocks.taskDetail.mockResolvedValue(detail(task({ status: "in_progress" }), run("r1", { exit_status: "running", ended_at: null })));
+    show(task({ status: "in_progress" }));
+    await userEvent.type(await screen.findByRole("textbox", { name: "Message to BIL-1" }), "Also the");
+    await tab("Diff");
+    await tab("Live log");
+    expect(await screen.findByRole("textbox", { name: "Message to BIL-1" })).toHaveValue("Also the");
+  });
+
+  it("cancels a task that is worked on, and says that its session ends", async () => {
+    const [now, runs] = [task({ status: "in_progress" }), run("r1", { exit_status: "running", ended_at: null })];
+    mocks.taskDetail.mockResolvedValue(detail(now, runs));
+    mocks.taskCancel.mockImplementation(async () => (mocks.taskDetail.mockResolvedValue({ ...detail(now, runs), cancelling: true }), null));
+    show(now);
+    await userEvent.click(await button("Cancel BIL-1"));
+    const dialog = await screen.findByRole("dialog", { name: "Cancel BIL-1?" });
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Why?" }), "Wrong file.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel the task" }));
+    expect(mocks.taskCancel).toHaveBeenCalledExactlyOnceWith("t1", "Wrong file.");
+    expect(await button("Cancelling BIL-1")).toHaveAttribute("aria-disabled", "true");
+    expect(await button("Pause BIL-1")).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("textbox", { name: "Message to BIL-1" })).toHaveAttribute("readonly");
+  });
+
+  it("forgets a prompt that was sent, and keeps one that was not", async () => {
+    mocks.taskCheckpoints.mockResolvedValue([aCheckpoint("c1")]);
+    mocks.projectStart.mockResolvedValue({ id: "p1" });
+    show(task());
+    await tab("History");
+    const open = async () => {
+      await userEvent.click(await button(/^Roll back to here/));
+      return within(await screen.findByRole("dialog", { name: "Go back in BIL-1" }));
+    };
+    const first = await open();
+    await userEvent.type(first.getByRole("textbox"), " Half up.");
+    await userEvent.click(first.getByRole("button", { name: "Keep it as it is" }));
+    const second = await open();
+    expect(second.getByRole("textbox")).toHaveValue("Totals need a rate. Half up.");
+    mocks.taskGoBack.mockResolvedValue(task());
+    await userEvent.click(second.getByRole("button", { name: "Retry with this prompt" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Go back in BIL-1" })).toBeNull());
+    expect((await open()).getByRole("textbox")).toHaveValue("Totals need a rate.");
   });
 });

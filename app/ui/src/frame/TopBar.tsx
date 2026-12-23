@@ -127,21 +127,25 @@ function DailyBudget({ workspaceId }: { workspaceId: string | null }) {
 }
 
 /** Pauses what runs in all workspaces, or goes on with it. One button for both, so the keyboard stays on it. */
-function PauseAll() {
+function PauseAll({ workspaceId }: { workspaceId: string | null }) {
   const { data: all } = useAllWork();
+  const work = useWorkNow(workspaceId ?? "");
   const change = useChangeAllWork();
   const claudeMissing = useHealth().data?.claude.found === false;
   const running = all?.running ?? 0;
   const paused = running === 0 && (all?.paused ?? 0) > 0;
+  // Tasks finish also in a project that is paused already, and can pause after their step.
+  const finishing = !paused && (work.data?.running.length ?? 0) > 0;
   const missing = paused && claudeMissing;
-  const runs = `${plural(running, "project")} ${running === 1 ? "runs" : "run"}, in all workspaces. Each task finishes its step first.`;
+  const count = running > 0 ? `${plural(running, "project")} ${running === 1 ? "runs" : "run"}, in all workspaces. ` : "";
+  const runs = `${count}Each task finishes its step first.`;
   const goesOn = missing ? "Claude Code is not found" : `Goes on with ${plural(all?.paused ?? 0, "project")}`;
-  const busy = change.isPending || missing || (running === 0 && !paused);
+  const busy = change.isPending || missing || (running === 0 && !paused && !finishing);
   return (
     <Button
       // Not `disabled`: that would lose the focus.
       aria-disabled={busy}
-      title={running > 0 ? runs : paused ? goesOn : "Nothing is running"}
+      title={running > 0 || finishing ? runs : paused ? goesOn : "Nothing is running"}
       onClick={() => busy || change.mutate(paused ? "resume" : "pause")}
     >
       <Icon name={paused ? "play" : "pause"} />
@@ -162,7 +166,7 @@ export function TopBar({ workspaceId }: { workspaceId: string | null }) {
       </Button>
       {workspaceId && <RunningCount workspaceId={workspaceId} />}
       <DailyBudget workspaceId={workspaceId} />
-      <PauseAll />
+      <PauseAll workspaceId={workspaceId} />
     </header>
   );
 }

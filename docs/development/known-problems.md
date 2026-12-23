@@ -87,3 +87,6 @@ Surprises that cost time once. Add one when it happens; remove it when it is gon
   moved, the tests of `lodestone-hook` need a new build: the path of the program is compiled in.
 - Claude Code does not notice after `--resume` that files changed on disk. An unknown line for `--resume-session-at` ends with exit code 1 and
   names a new session that does not exist: never keep that name.
+- `git worktree list` can fail while git makes another worktree of the same project. Look again after a moment, as `open_folder` does.
+- With `feature.manyFiles` a copy of an index shares a part with its original, and changes are not seen. Lodestone sets
+  `core.splitIndex=false`.

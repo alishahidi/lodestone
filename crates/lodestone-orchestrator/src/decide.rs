@@ -2,13 +2,18 @@
 //! look at before that: the change it made.
 
 use std::path::Path;
+use std::time::Duration;
 
 use lodestone_domain::{Project, Task, TaskStatus};
-use lodestone_git::{Merged, Vcs, Worktree};
+use lodestone_git::{GitError, Merged, Vcs, Worktree};
 use lodestone_store::Store;
 
 use crate::run::{branch_of, message, worktree_of, TaskError, MAX_MOVES};
 use crate::schedule::{Desk, Scheduler};
+
+/// How often a folder is looked for when git fails, and the pause in between.
+const LOOKS: u32 = 6;
+const LOOK_AGAIN: Duration = Duration::from_millis(50);
 
 /// What the next tasks are told about a task without a summary of its own.
 const ACCEPTED: &str = "A person looked at this change and accepted it.";
@@ -62,6 +67,13 @@ pub(crate) async fn open_folder(
 ) -> Result<Option<Worktree>, TaskError> {
     let folder = worktree_of(data_dir, project, task);
     let root = Path::new(&project.root_path);
+    for _ in 1..LOOKS {
+        match vcs.open_worktree(root, &folder).await {
+            // Git makes the folder of another task right now, and stumbles over its lock.
+            Err(GitError::Failed { .. }) => tokio::time::sleep(LOOK_AGAIN).await,
+            done => return Ok(done?),
+        }
+    }
     Ok(vcs.open_worktree(root, &folder).await?)
 }
 
@@ -188,8 +200,8 @@ impl Scheduler {
 
     /// Removes the task's folder. What was in it is kept in git.
     async fn tidy(&self, vcs: &impl Vcs, data_dir: &Path, project: &Project, task: &Task) {
-        if let Err(e) = self.store.forget_return(&task.id).await {
-            tracing::warn!(error = %e, "a way back to a checkpoint was not forgotten");
+        if let Err(e) = self.store.forget_going_on(&task.id).await {
+            tracing::warn!(error = %e, "how a task was to go on was not forgotten");
         }
         let _changing = self.repository.lock().await;
         let folder = worktree_of(data_dir, project, task);

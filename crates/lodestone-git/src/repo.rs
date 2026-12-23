@@ -1,10 +1,10 @@
 //! [`Vcs`] with the `git` program.
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 use crate::command::{
-    failed, git, git_with, repository_around, try_git, try_git_here, GitError, Output,
+    failed, git, git_with, path_of, repository_around, try_git, try_git_here, GitError, Output,
 };
 use crate::snapshot::{compare, go_to, snapshot, Look};
 use crate::{
@@ -12,7 +12,7 @@ use crate::{
 };
 
 /// The mode git gives a repository inside a repository.
-const REPOSITORY_MODE: &str = "160000";
+pub(crate) const REPOSITORY_MODE: &str = "160000";
 
 /// The commit that a worktree's changes are compared with. Each worktree has its own.
 pub(crate) const BASE: &str = "refs/worktree/lodestone-base";
@@ -118,7 +118,7 @@ impl Vcs for Git {
         Ok(found
             .into_iter()
             .chain(inner.into_iter().map(|path| Change {
-                path,
+                path: path.to_string_lossy().into_owned(),
                 kind: ChangeKind::Added,
                 is_repository: true,
             }))
@@ -321,17 +321,21 @@ impl Vcs for Git {
 
 /// Adds everything that changed to the index, but no repository inside the project, and gives the
 /// paths of those. Git would keep only their commit id, and fails for one without a commit.
-pub(crate) async fn add(path: &Path, env: &[(&str, &OsStr)]) -> Result<Vec<String>, GitError> {
+pub(crate) async fn add(path: &Path, env: &[(&str, &OsStr)]) -> Result<Vec<PathBuf>, GitError> {
     let others = ["ls-files", "--others", "--exclude-standard", "-z"];
-    let others = git_with(path, &others, env).await?.parts();
+    let others = git_with(path, &others, env).await?;
     // Of all that is new, only a repository is named as a folder.
-    let inner: Vec<String> = others
-        .iter()
-        .filter_map(|p| p.strip_suffix('/').map(str::to_owned))
-        .filter(|p| !p.split('/').any(|part| part == "node_modules"))
+    let inner: Vec<PathBuf> = others
+        .raw_parts()
+        .filter_map(|p| p.strip_suffix(b"/").map(path_of))
+        .filter(|p| !p.iter().any(|part| part == "node_modules"))
         .collect();
-    let mut args = ADD.map(str::to_owned).to_vec();
-    args.extend(inner.iter().map(|p| format!(":(exclude,literal){p}")));
+    let mut args = ADD.map(OsString::from).to_vec();
+    args.extend(inner.iter().map(|p| {
+        let mut left_out = OsString::from(":(exclude,literal)");
+        left_out.push(p);
+        left_out
+    }));
     git_with(path, &args, env).await?;
     Ok(inner)
 }

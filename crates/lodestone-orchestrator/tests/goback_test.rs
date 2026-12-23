@@ -10,12 +10,14 @@ use std::time::Duration;
 use common::session::Work;
 use common::{git, write};
 use lodestone_domain::{
-    Checkpoint, CheckpointKind, GoBack, RunExitStatus, RunKind, Task, TaskStatus,
+    BudgetScope, Checkpoint, CheckpointKind, GoBack, RunExitStatus, RunKind, Task, TaskStatus,
+    Usage,
 };
 use lodestone_git::{Git, PlanBranch, Vcs};
 use lodestone_orchestrator::recover::recover;
 use lodestone_orchestrator::run::TaskError;
 use lodestone_orchestrator::schedule::Scheduler;
+use lodestone_store::NewTask;
 
 /// Two steps, and then it waits.
 const TWO_STEPS: &str = r#"
@@ -568,4 +570,331 @@ exit 1
     work.start().await;
     assert_eq!(work.ended().await.status, TaskStatus::Ready);
     assert!(!work.file("args-3").exists(), "it went on as itself");
+}
+
+#[tokio::test]
+async fn a_copy_from_where_files_were_older_is_told_so() {
+    // Both steps, then back to the first one, and the same session goes on from there.
+    let (work, seen) = after_two_steps().await;
+    back(&work, &seen[1], GoBack::Files).await.unwrap();
+    work.ended().await;
+    work.plays(
+        "tool four Write; mkdir -p src; echo four > src/four.txt; result four\nwait_for four",
+    );
+    work.scheduler.resume_task(&work.task.id).await.unwrap();
+    work.start().await;
+    work.is_at("four").await;
+    let all = work.has(6).await;
+    // The start of the second part: the files of step one, and a conversation that has step two.
+    let start = &all[4];
+    assert_eq!(start.kind, CheckpointKind::Start);
+    assert_eq!(start.message.as_deref(), Some("line-two"));
+    work.plays(FINISHES);
+    back(&work, start, GoBack::Fork).await.unwrap();
+    work.start().await;
+    work.ended().await;
+    let (args, told) = work.asked(3);
+    assert!(args.contains("--resume-session-at line-two"), "{args}");
+    assert!(
+        told.contains("src/two.txt"),
+        "it remembers a file that is gone: {told}"
+    );
+}
+
+#[tokio::test]
+async fn an_ignored_file_comes_back_also_after_two_ways_back() {
+    let steps = r#"
+tool one Edit; mkdir -p src; echo "src/keep.log" > .gitignore; echo mine > src/keep.log; result one
+wait_for one
+tool two Edit; echo two > src/two.txt; result two
+wait_for two
+"#;
+    let work = Work::new(steps).await;
+    work.start().await;
+    work.has(2).await;
+    work.go("one");
+    let seen = work.has(3).await;
+    work.is_at("two").await;
+    // Commits of the same second can be one and the same.
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    back(&work, &seen[1], GoBack::Files).await.unwrap();
+    assert_eq!(text(&work, "src/keep.log").as_deref(), Some("mine"));
+    // It was not ignored at the start, so it is taken away there, and kept for the way forward.
+    back(&work, &seen[0], GoBack::Files).await.unwrap();
+    back(&work, &seen[1], GoBack::Files).await.unwrap();
+    assert_eq!(text(&work, "src/keep.log").as_deref(), Some("mine"));
+}
+
+#[tokio::test]
+async fn words_for_a_task_that_is_ready_do_not_lose_where_it_goes_on() {
+    let (work, seen) = after_two_steps().await;
+    work.scheduler.pause(&work.setup.project.id).await.unwrap();
+    back(&work, &seen[1], GoBack::Fork).await.unwrap();
+    work.ended().await;
+    let id = &work.task.id;
+    let ready = work.scheduler.retry(id, "Use cents.").await.unwrap();
+    assert_eq!(ready.status, TaskStatus::Ready);
+    // Without words nothing changes.
+    work.scheduler.retry(id, "").await.unwrap();
+    // It says that it has read each, as the real one does.
+    let hears = r#"while read -r -t 1 more; do
+  echo "$more" >> "$here/said"; echo "${more%\}},\"isReplay\":true}"
+done"#;
+    work.plays(&format!("{hears}\n{FINISHES}"));
+    work.start().await;
+    work.until(|| work.file("args-2").exists()).await;
+    let said = || std::fs::read_to_string(work.file("said")).unwrap_or_default();
+    work.until(|| said().contains("Use cents.")).await;
+    assert!(work.asked(2).0.contains("--fork-session"));
+    assert_eq!(work.ended().await.status, TaskStatus::Done);
+    assert_eq!(on_branch(&work, "invoice.txt"), "total, rate");
+}
+
+#[tokio::test]
+async fn a_copy_that_goes_forward_again_is_told_what_it_does_not_know() {
+    let (work, seen) = after_two_steps().await;
+    let says = r#"echo '{"type":"assistant","message":{"id":"m","content":[{"type":"text","text":"I look at it."}]},"parent_tool_use_id":null,"uuid":"e"}'"#;
+    work.plays_raw(&format!("begins\n{says}\nwait_for copy\nuntil_paused\n"));
+    back(&work, &seen[1], GoBack::Fork).await.unwrap();
+    work.start().await;
+    work.is_at("copy").await;
+    let id = &work.task.id;
+    work.scheduler.pause_task(id).await.unwrap();
+    work.go("copy");
+    work.ended().await;
+    assert_eq!(work.task().await.status, TaskStatus::Paused);
+    // Paused before its first step, so it knows only the first one of the other session.
+    back(&work, &seen[2], GoBack::Files).await.unwrap();
+    work.plays(FINISHES);
+    work.scheduler.resume_task(id).await.unwrap();
+    work.start().await;
+    work.ended().await;
+    let (args, told) = work.asked(3);
+    assert!(args.contains("--resume copy"), "{args}");
+    assert!(told.contains("- src/two.txt: there now"), "{told}");
+    assert!(told.contains("- invoice.txt: "), "{told}");
+}
+
+#[tokio::test]
+async fn nobody_else_decides_about_a_task_while_it_goes_back() {
+    let (work, seen) = after_two_steps().await;
+    let (tasks, id) = (&work.scheduler, &work.task.id);
+    let ended = std::cell::Cell::new(false);
+    let gone = async {
+        let gone = back(&work, &seen[1], GoBack::Files).await;
+        ended.set(true);
+        gone
+    };
+    let others = async {
+        let why = tasks.cancel_task(id, "").await.unwrap_err().to_string();
+        assert!(why.contains("goes back to a checkpoint"), "{why}");
+        let why = tasks.resume_task(id).await.unwrap_err().to_string();
+        assert!(why.contains("goes back to a checkpoint"), "{why}");
+        // Also in the moment after its session has ended.
+        while !ended.get() {
+            let tried = tasks.retry(id, "").await;
+            assert!(tried.is_err() || ended.get(), "{tried:?}");
+            tokio::task::yield_now().await;
+        }
+    };
+    let (gone, ()) = tokio::join!(gone, others);
+    assert_eq!(gone.unwrap().status, TaskStatus::Paused);
+}
+
+/// The files of a task as they are when Lodestone was closed in the middle of the way back.
+async fn half_way(work: &Work) {
+    let store = &work.setup.store;
+    let back = store.get_return(&work.task.id).await;
+    let mut half = back.expect("it can be read").expect("it went back");
+    half.put_back = false;
+    let noted = store.begin_return(&half, None).await;
+    noted.expect("the test can be set up");
+    write(&work.folder(), "src/two.txt", "half\n");
+}
+
+#[tokio::test]
+async fn files_that_are_only_half_back_are_never_taken_as_done() {
+    let (work, seen) = after_two_steps().await;
+    back(&work, &seen[1], GoBack::Files).await.unwrap();
+    work.ended().await;
+    half_way(&work).await;
+    let (dir, id) = (work.setup.dir.path(), &work.task.id);
+    let refused = work.scheduler.accept(&Git, dir, id).await;
+    let why = refused.unwrap_err().to_string();
+    assert!(why.contains("files of two checkpoints"), "{why}");
+    assert_eq!(committed_branch(&work), "");
+
+    // It finishes that before its session goes on.
+    work.plays(FINISHES);
+    work.scheduler.resume_task(id).await.unwrap();
+    work.start().await;
+    assert_eq!(work.ended().await.status, TaskStatus::Done);
+    assert_eq!(committed(&work), "invoice.txt\nsrc/four.txt");
+}
+
+#[tokio::test]
+async fn a_task_over_its_budget_waits_where_its_files_went_back_to() {
+    let (work, seen) = after_two_steps().await;
+    back(&work, &seen[1], GoBack::Fork).await.unwrap();
+    work.scheduler.stop(&work.setup.project.id).await.unwrap();
+    work.ended().await;
+    let (store, project) = (&work.setup.store, &work.setup.project.id);
+    let limit = |tokens| store.set_limit(BudgetScope::Task, Some(project), tokens);
+    // What the session used is not known: it was ended. So say it.
+    let run = &store.list_task_runs(&work.task.id).await.unwrap()[0];
+    let used = Usage {
+        input_tokens: 100,
+        ..Default::default()
+    };
+    store.set_run_usage(&run.id, &used).await.unwrap();
+    limit(Some(50)).await.unwrap();
+    work.start().await;
+    let paused = work.ended().await;
+    assert_eq!(paused.status, TaskStatus::Paused);
+    assert!(paused.status_reason.unwrap().contains("the budget"));
+    limit(None).await.unwrap();
+    work.plays(FINISHES);
+    work.scheduler.resume_task(&work.task.id).await.unwrap();
+    work.start().await;
+    assert_eq!(work.ended().await.status, TaskStatus::Done);
+    assert!(work.asked(2).0.contains("--fork-session"));
+    assert_eq!(committed(&work), "invoice.txt\nsrc/four.txt");
+}
+
+#[tokio::test]
+async fn in_a_plan_only_the_one_task_goes_back() {
+    let steps = format!(
+        r#"case "$prompt" in
+*"Write the notes"*) mkdir -p notes
+  tool notes Write; echo notes > notes/a.md; result notes; wait_for notes ;;
+*"Write the guide"*) mkdir -p guide
+  tool guide Write; cat invoice.txt src/four.txt > guide/a.md; result guide ;;
+*"put back"*) {FINISHES} ;;
+*) {TWO_STEPS} ;;
+esac"#
+    );
+    let work = Work::new(&steps).await;
+    let (store, project) = (&work.setup.store, &work.setup.project);
+    let mut settings = project.settings.clone();
+    settings.concurrency = 2;
+    let set = store.update_project_settings(&project.id, &settings);
+    set.await.unwrap();
+    let new = |what: &str, needs: &[&Task]| NewTask {
+        project_id: project.id.clone(),
+        title: format!("Write the {what}"),
+        scope_paths: vec![format!("{what}/**")],
+        acceptance_criteria: vec!["It is there".into()],
+        depends_on: needs.iter().map(|t| t.id.clone()).collect(),
+        ..Default::default()
+    };
+    let notes = store.create_task(&new("notes", &[])).await.unwrap();
+    let guide = new("guide", &[&work.task]);
+    let guide = store.create_task(&guide).await.unwrap();
+    let status = |task: &Task| {
+        let id = task.id.clone();
+        async move { store.get_task(&id).await.unwrap().status }
+    };
+    work.start().await;
+    work.has(2).await;
+    work.go("one");
+    let seen = work.has(3).await;
+    work.is_at("notes").await;
+    work.is_at("two").await;
+
+    let gone = back(&work, &seen[1], GoBack::Files).await.unwrap();
+    assert_eq!(gone.status, TaskStatus::Paused);
+    assert_eq!(status(&notes).await, TaskStatus::InProgress);
+    assert_eq!(status(&guide).await, TaskStatus::Todo);
+    // The project still runs, so it goes on at once.
+    work.scheduler.resume_task(&work.task.id).await.unwrap();
+    for _ in 0..2000 {
+        if status(&guide).await == TaskStatus::Done {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(status(&guide).await, TaskStatus::Done);
+    assert_eq!(status(&notes).await, TaskStatus::InProgress);
+    work.go("notes");
+    assert_eq!(work.ended().await.status, TaskStatus::Done);
+    assert_eq!(status(&notes).await, TaskStatus::Done);
+    let files = "guide/a.md\ninvoice.txt\nnotes/a.md\nsrc/four.txt";
+    assert_eq!(committed(&work), files);
+    // What waited for it began with its files.
+    assert_eq!(on_branch(&work, "guide/a.md"), "total, rate\nfour");
+}
+
+#[tokio::test]
+async fn a_session_that_is_gone_does_not_lose_the_work_of_a_paused_task() {
+    let work = Work::new(
+        "tool one Edit; echo \"total, rate\" > invoice.txt; result one\nwait_for one\nuntil_paused",
+    )
+    .await;
+    work.start().await;
+    work.has(2).await;
+    let id = &work.task.id;
+    work.scheduler.pause_task(id).await.unwrap();
+    work.go("one");
+    assert_eq!(work.ended().await.status, TaskStatus::Paused);
+    let gone = r#"echo '{"type":"result","subtype":"error_during_execution","is_error":true,"num_turns":0,"session_id":"useless","total_cost_usd":0,"usage":{"input_tokens":0,"output_tokens":0},"errors":["No conversation found with session ID: s"]}'; exit 1"#;
+    work.plays_raw(&cannot(gone));
+    work.scheduler.resume_task(id).await.unwrap();
+    work.start().await;
+    let task = work.ended().await;
+    assert_eq!((task.status, task.attempts), (TaskStatus::Done, 1));
+    let (args, told) = work.asked(3);
+    assert!(!args.contains("--resume"), "{args}");
+    assert!(told.contains("An earlier session has begun this task already"));
+    assert_eq!(committed(&work), "invoice.txt\nsrc/four.txt");
+}
+
+#[tokio::test]
+async fn work_that_ended_while_it_was_paused_is_corrected_and_not_made_again() {
+    // The pause comes too late for this session: it is done with its work.
+    let steps = "tool one Edit; echo \"total, rate\" > invoice.txt; result one\nwait_for one";
+    let mut work = Work::new(steps).await;
+    write(work.setup.dir.path(), "refuse", "");
+    work.start().await;
+    work.has(2).await;
+    let id = work.task.id.clone();
+    work.scheduler.pause_task(&id).await.unwrap();
+    work.go("one");
+    let paused = work.ended().await;
+    assert_eq!((paused.status, paused.attempts), (TaskStatus::Paused, 1));
+    assert_eq!(text(&work, "invoice.txt").as_deref(), Some("total, rate"));
+    work.scheduler.resume_task(&id).await.unwrap();
+    // Killed before it went on.
+    let store = work.setup.store.clone();
+    for to in [TaskStatus::Ready, TaskStatus::InProgress] {
+        store.set_task_status(&id, to, None).await.unwrap();
+    }
+    recover(&store, &Git, work.setup.dir.path()).await.unwrap();
+    work.scheduler = Scheduler::new(store);
+    work.plays(FINISHES);
+    work.start().await;
+    let done = work.ended().await;
+    assert_eq!((done.status, done.attempts), (TaskStatus::Done, 2));
+    let (args, told) = work.asked(2);
+    assert!(!args.contains("--resume"), "{args}");
+    assert!(told.contains("git diff"), "{told}");
+    assert_eq!(committed(&work), "invoice.txt\nsrc/four.txt");
+}
+
+#[tokio::test]
+async fn a_message_that_is_never_read_does_not_cost_the_work() {
+    let work =
+        Work::new("tool one Edit; echo \"total, rate\" > invoice.txt; result one\nwait_for one")
+            .await;
+    work.start().await;
+    work.has(2).await;
+    let id = &work.task.id;
+    // This Claude Code never says that it read something.
+    work.scheduler.say(id, "Use cents.").await.unwrap();
+    work.go("one");
+    let task = work.ended().await;
+    assert_eq!(task.status, TaskStatus::NeedsHuman);
+    let why = task.status_reason.unwrap();
+    assert!(why.contains("did not read what you said"), "{why}");
+    assert_eq!(text(&work, "invoice.txt").as_deref(), Some("total, rate"));
+    assert!(work.file("args-5").exists() && !work.file("args-6").exists());
 }

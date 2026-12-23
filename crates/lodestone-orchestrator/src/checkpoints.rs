@@ -15,7 +15,6 @@ use crate::circles::{note, Round};
 use crate::decide::{open_folder, work_in_folder};
 use crate::goback::Resume;
 use crate::run::{waits_for_review, TaskError};
-use crate::steer::is_resumed;
 
 /// The tools after which the files are looked at. A failed one may have changed some too.
 const CHANGE_FILES: [&str; 5] = ["Edit", "MultiEdit", "Write", "NotebookEdit", "Bash"];
@@ -32,8 +31,7 @@ pub async fn checkpoints_of(
     task: &Task,
 ) -> Result<Vec<Checkpoint>, TaskError> {
     let project = store.get_project(&task.project_id).await?;
-    let back = store.get_return(&task.id).await?.is_some();
-    let goes_on = back || is_resumed(task) || waits_for_review(task);
+    let goes_on = store.is_to_go_on(&task.id).await? || waits_for_review(task);
     let tree = if goes_on && task.status == TaskStatus::Ready {
         open_folder(vcs, data_dir, &project, task).await?
     } else {

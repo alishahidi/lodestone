@@ -621,3 +621,301 @@ async fn how_long_a_snapshot_takes() {
     task.keep(Some(&last)).await;
     println!("nothing changed: {:?}", began.elapsed());
 }
+
+#[tokio::test]
+async fn an_ignored_file_in_the_way_is_not_lost() {
+    let task = Task::new().await;
+    task.write("out.txt", "one\n");
+    let one = task.keep(None).await;
+    // The file goes away and is ignored from now on; then it is made again.
+    std::fs::remove_file(task.tree.path.join("out.txt")).unwrap();
+    task.write(".gitignore", "out.txt\n");
+    let two = task.keep(Some(&one)).await;
+    task.write("out.txt", "precious\n");
+    let three = task.keep(Some(&two)).await;
+    Git.go_to(&task.tree, &three.commit, &one.commit)
+        .await
+        .unwrap();
+    Git.go_to(&task.tree, &one.commit, &three.commit)
+        .await
+        .unwrap();
+    let text = std::fs::read_to_string(task.tree.path.join("out.txt"));
+    assert_eq!(text.ok().as_deref(), Some("precious\n"));
+}
+
+/// A project with a submodule, and a person whose git follows submodules by itself.
+#[tokio::test]
+async fn going_back_works_when_the_persons_git_follows_submodules() {
+    for (recurse, inside) in [("false", false), ("true", false), ("true", true)] {
+        let task = Task::new().await;
+        let lib = task.root.with_file_name("lib");
+        std::fs::create_dir(&lib).unwrap();
+        run(&lib, &["init", "--quiet", "--initial-branch=main"]);
+        write(&lib, "l.py", "l\n");
+        run(&lib, &["add", "."]);
+        let who = ["-c", "user.name=A", "-c", "user.email=a@acme.example"];
+        run(
+            &lib,
+            &[&who[..], &["commit", "--quiet", "-m", "x"]].concat(),
+        );
+        let from = lib.to_str().unwrap();
+        let add = [
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "--quiet",
+            "add",
+            from,
+            "lib",
+        ];
+        run(&task.root, &add);
+        run(&task.root, &["commit", "--quiet", "-m", "sub"]);
+        run(&task.root, &["config", "submodule.recurse", recurse]);
+        let head = run(&task.root, &["rev-parse", "HEAD"]);
+        let place = task.root.with_file_name("wt");
+        let tree = Git.add_worktree(&task.root, &place, &head).await.unwrap();
+        let one = Git.snapshot(&tree, None).await.unwrap();
+        write(&place, "n.py", "n\n");
+        if inside {
+            write(&place, "lib/in.py", "n\n");
+        }
+        // What every task does, also before there were checkpoints.
+        Git.collect(&tree).await.unwrap();
+        Git.restore(&tree).await.unwrap();
+        let two = Git.snapshot(&tree, Some(&one.commit)).await.unwrap();
+        let gone = Git.go_to(&tree, &two.commit, &one.commit).await;
+        assert!(gone.is_ok(), "submodule.recurse={recurse}: {gone:?}");
+        assert!(!place.join("n.py").exists());
+
+        // The way into the plan's branch takes away what the checks left.
+        Git.go_to(&tree, &one.commit, &two.commit).await.unwrap();
+        Git.collect(&tree).await.unwrap();
+        Git.commit(&tree, "BIL-1").await.unwrap();
+        write(&place, "left.log", "x\n");
+        let head = run(&task.root, &["rev-parse", branch().name()]);
+        assert_ne!(head, tree.base, "so the commit is rebased");
+        let merged = Git.merge(&task.root, &tree, &branch()).await;
+        assert!(merged.is_ok(), "submodule.recurse={recurse}: {merged:?}");
+        assert!(!place.join("left.log").exists());
+    }
+}
+
+/// Goes back to `one` and forward again to `two`.
+async fn there_and_back(task: &Task, two: &Snapshot, one: &Snapshot) {
+    let back = Git.go_to(&task.tree, &two.commit, &one.commit).await;
+    back.expect("it goes back");
+    let forward = Git.go_to(&task.tree, &one.commit, &two.commit).await;
+    forward.expect("it goes forward");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn ignored_folders_and_files_in_the_way_of_each_other_are_not_lost() {
+    let task = Task::with(|root| write(root, ".gitignore", "a\nb\n")).await;
+    let path = &task.tree.path;
+    std::fs::remove_file(path.join(".gitignore")).unwrap();
+    task.write("a", "kept\n");
+    task.write("b/deep/kept", "kept\n");
+    let one = task.keep(None).await;
+    std::fs::remove_file(path.join("a")).unwrap();
+    std::fs::remove_dir_all(path.join("b")).unwrap();
+    task.write("before", "a snapshot without the two\n");
+    let between = task.keep(Some(&one)).await;
+    // The other way round, and ignored from the beginning.
+    task.write(".gitignore", "a\nb\n");
+    task.write("a/deep/own", "own\n");
+    task.write("b", "own\n");
+    let two = task.keep(Some(&between)).await;
+    let second = all_in(path);
+    for _ in 0..2 {
+        there_and_back(&task, &two, &one).await;
+        assert_eq!(all_in(path), second);
+    }
+}
+
+#[tokio::test]
+async fn a_repository_in_the_way_is_not_taken_away() {
+    let task = Task::new().await;
+    task.write("lib", "a file\n");
+    let one = task.keep(None).await;
+    std::fs::remove_file(task.tree.path.join("lib")).unwrap();
+    let between = task.keep(Some(&one)).await;
+    task.write(".gitignore", "lib\n");
+    let lib = task.tree.path.join("lib/inner");
+    write(&lib, "l.py", "l\n");
+    run(&lib, &["init", "--quiet"]);
+    let two = task.keep(Some(&between)).await;
+    let who = ["-c", "user.name=A", "-c", "user.email=a@acme.example"];
+    for commits in [false, true] {
+        if commits {
+            run(&lib, &["add", "."]);
+            let commit = ["commit", "--quiet", "-m", "x"];
+            run(&lib, &[&who[..], &commit].concat());
+        }
+        let before = everything_in(&task.tree.path);
+        let refused = Git.go_to(&task.tree, &two.commit, &one.commit).await;
+        let why = refused.unwrap_err().to_string();
+        assert!(why.contains("lib"), "{why}");
+        assert_eq!(everything_in(&task.tree.path), before);
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn names_that_are_no_text_go_back_and_forward_too() {
+    use std::os::unix::ffi::OsStrExt;
+    let task = Task::new().await;
+    let path = &task.tree.path;
+    let name = |text: &[u8]| path.join(std::ffi::OsStr::from_bytes(text));
+    std::fs::write(name(b"kept \xff"), "kept\n").unwrap();
+    let one = task.keep(None).await;
+    task.write(".gitignore", "own*\nkept*\n");
+    std::fs::write(name(b"own \xe9"), "own\n").unwrap();
+    let two = task.keep(Some(&one)).await;
+    assert_eq!(task.files(&two).len(), 3, "what was kept before still is");
+    let second = all_in(path);
+    there_and_back(&task, &two, &one).await;
+    assert_eq!(all_in(path), second);
+
+    // A repository inside with such a name is left out as every other.
+    let inner = name(b"inner \xfe");
+    std::fs::create_dir(&inner).unwrap();
+    run(&inner, &["init", "--quiet"]);
+    assert!(task.keep(Some(&two)).await.files.is_empty());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_project_that_is_checked_out_in_part_can_be_worked_on() {
+    let task = Task::with(|root| {
+        write(root, "in/a.py", "a\n");
+        write(root, "out/b.py", "b\n");
+    })
+    .await;
+    run(&task.root, &["sparse-checkout", "set", "in"]);
+    let tip = run(&task.root, &["rev-parse", "HEAD"]);
+    let place = task.root.with_file_name("part");
+    let tree = Git.add_worktree(&task.root, &place, &tip).await.unwrap();
+    assert!(!place.join("out").exists(), "it is a part here too");
+    let one = Git.snapshot(&tree, None).await.unwrap();
+    write(&place, "in/a.py", "changed\n");
+    write(&place, "out/new.py", "new\n");
+    let two = Git.snapshot(&tree, Some(&one.commit)).await.unwrap();
+    assert_eq!(two.files, ["in/a.py", "out/new.py"]);
+    let second = all_in(&place);
+    Git.go_to(&tree, &two.commit, &one.commit).await.unwrap();
+    assert!(!place.join("out/new.py").exists());
+    Git.go_to(&tree, &one.commit, &two.commit).await.unwrap();
+    assert_eq!(all_in(&place), second);
+
+    // The same for what every task does.
+    assert_eq!(Git.collect(&tree).await.unwrap().len(), 2);
+    std::fs::remove_file(place.join("out/new.py")).unwrap();
+    Git.restore(&tree).await.unwrap();
+    assert_eq!(all_in(&place), second);
+    let commit = Git.commit(&tree, "BIL-1").await.unwrap();
+    let changed = ["diff", "--name-only", &tip, &commit];
+    assert_eq!(run(&place, &changed), "in/a.py\nout/new.py");
+}
+
+/// A task with two folders that only its second snapshot ignores.
+async fn with_two_ignored() -> (Task, Snapshot, Snapshot) {
+    let task = Task::new().await;
+    let one = task.keep(None).await;
+    task.write(".gitignore", "/cache\n/local\n");
+    task.write("cache/a", "a\n");
+    task.write("local/b", "b\n");
+    let two = task.keep(Some(&one)).await;
+    (task, one, two)
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_second_try_after_half_of_the_files_were_taken_away_forgets_none() {
+    use std::os::unix::fs::PermissionsExt;
+    let (task, one, two) = with_two_ignored().await;
+    let second = all_in(&task.tree.path);
+    // Nothing can be taken away from this one, so it stops in the middle.
+    let local = task.tree.path.join("local");
+    let may = |mode| std::fs::set_permissions(&local, std::fs::Permissions::from_mode(mode));
+    may(0o555).unwrap();
+    let stopped = Git.go_to(&task.tree, &two.commit, &one.commit).await;
+    may(0o755).unwrap();
+    assert!(stopped.is_err());
+    assert!(!task.tree.path.join("cache").exists() && local.join("b").exists());
+    there_and_back(&task, &two, &one).await;
+    assert_eq!(all_in(&task.tree.path), second);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_second_try_keeps_what_the_first_one_did_not_get_to() {
+    let (task, one, two) = with_two_ignored().await;
+    let second = all_in(&task.tree.path);
+    // Lodestone was killed when the files were there, and nothing else was done yet.
+    task.git(&["add", "--all"]);
+    let files = format!("{}^{{tree}}", one.commit);
+    let on_the_way = "refs/worktree/lodestone-on-the-way";
+    task.git(&["update-ref", on_the_way, &two.commit]);
+    task.git(&["read-tree", "--reset", "-u", &files]);
+    there_and_back(&task, &two, &one).await;
+    assert_eq!(all_in(&task.tree.path), second);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn what_was_deleted_in_the_meantime_does_not_come_back() {
+    let (task, one, two) = with_two_ignored().await;
+    there_and_back(&task, &two, &one).await;
+    std::fs::remove_dir_all(task.tree.path.join("cache")).unwrap();
+    task.write("local/b", "newer\n");
+    let second = all_in(&task.tree.path);
+    there_and_back(&task, &two, &one).await;
+    assert_eq!(all_in(&task.tree.path), second);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn it_works_with_whatever_the_person_has_set() {
+    let settings = [
+        ("submodule.recurse", "true"),
+        ("core.safecrlf", "true"),
+        ("core.splitIndex", "true"),
+        ("core.untrackedCache", "true"),
+        ("core.sparseCheckout", "true"),
+        ("feature.manyFiles", "true"),
+        ("index.version", "4"),
+        ("index.skipHash", "true"),
+        ("clean.requireForce", "true"),
+        ("checkout.workers", "4"),
+        ("diff.ignoreSubmodules", "all"),
+        ("diff.renames", "copies"),
+        ("status.showUntrackedFiles", "no"),
+        ("rebase.autoSquash", "true"),
+        ("commit.verbose", "true"),
+        ("color.ui", "always"),
+    ];
+    let task = Task::with(|root| {
+        write(root, ".gitattributes", "*.txt text\n");
+        write(root, "a.py", "a\n");
+    })
+    .await;
+    for (name, value) in settings {
+        run(&task.root, &["config", name, value]);
+    }
+    let one = task.keep(None).await;
+    task.write("lines.txt", "one\r\ntwo\n");
+    task.write("b/new.py", "new\n");
+    task.write(".gitignore", "own\n");
+    task.write("own", "own\n");
+    let two = task.keep(Some(&one)).await;
+    assert_eq!(two.files.len(), 3);
+    there_and_back(&task, &two, &one).await;
+    let own = std::fs::read_to_string(task.tree.path.join("own"));
+    assert_eq!(own.unwrap(), "own\n");
+    assert_eq!(Git.collect(&task.tree).await.unwrap().len(), 3);
+    Git.restore(&task.tree).await.unwrap();
+    Git.commit(&task.tree, "BIL-1").await.unwrap();
+    let merged = Git.merge(&task.root, &task.tree, &branch()).await;
+    assert!(matches!(merged, Ok(Merged::Done(_))), "{merged:?}");
+}

@@ -92,6 +92,12 @@ export function formatMoment(ms: number, now: number = Date.now()): string {
   return day === time ? time : `${day}, ${time}`;
 }
 
+/** "14:41:07" for today, "3 Dec, 14:41:07" for earlier days. For things that happen more than once a minute. */
+export function formatExact(ms: number, now: number = Date.now()): string {
+  const today = new Date(ms).toDateString() === new Date(now).toDateString();
+  return today ? formatClock(ms) : `${formatWhen(ms, now)}, ${formatClock(ms)}`;
+}
+
 /** How long something has been going: "45 s", "1 min 20 s", "1 h 5 min". */
 export function formatDuration(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000));

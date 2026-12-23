@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO task_messages (id, task_id, text, sent_at) VALUES (?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "a5be9485c2a9016fee88fc9e64a4ced70e9bb6a767871dcd7b94db1913d7da06"
+}

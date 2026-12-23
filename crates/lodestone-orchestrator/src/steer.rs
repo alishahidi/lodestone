@@ -1,22 +1,17 @@
 //! What the user does while a session works on a task.
 
-use lodestone_domain::{Id, ProjectStatus, Task, TaskMessage, TaskStatus};
+use std::collections::HashSet;
+
+use lodestone_domain::{Id, ProjectStatus, RunExitStatus, RunKind, Task, TaskMessage, TaskStatus};
 use lodestone_runner::Message;
-use lodestone_store::StoreError;
+use lodestone_store::{StoreError, TaskResume};
 
 use crate::run::TaskError;
 use crate::schedule::{Scheduler, MAX_FEEDBACK};
 use crate::stop::Stop;
 
-/// How the reason begins of a task that was resumed and did not go on yet. While a task is ready with
-/// it, its session goes on in its folder.
+/// How the reason begins of a task that was resumed and did not go on yet.
 pub(crate) const RESUMED: &str = "It goes on where it was paused";
-
-/// True for a task that was resumed and whose session did not go on yet.
-pub(crate) fn is_resumed(task: &Task) -> bool {
-    let reason = task.status_reason.as_deref();
-    task.status == TaskStatus::Ready && reason.is_some_and(|r| r.starts_with(RESUMED))
-}
 
 /// Why a project is paused together with all others.
 const ALL_PAUSED: &str = "You paused everything.";
@@ -126,6 +121,24 @@ impl Scheduler {
         desk.stop_of(task_id).is_some_and(Stop::is_pausing)
     }
 
+    /// True while a task was cancelled and its session has not ended yet.
+    pub async fn is_cancelling(&self, task_id: &str) -> bool {
+        let desk = self.desk.lock().await;
+        let stop = desk.stop_of(task_id).filter(|_| !desk.goes_back(task_id));
+        stop.is_some_and(|stop| stop.cancelled().is_some())
+    }
+
+    /// How many projects [`Scheduler::pause_all`] would pause something in: those that run, and those
+    /// that were paused while a task goes on to its end.
+    pub async fn at_work(&self) -> Result<usize, StoreError> {
+        let desk = self.desk.lock().await;
+        let running = ProjectStatus::Running;
+        let running = self.store.list_projects_by_status(running).await?;
+        let mut all: HashSet<&str> = running.iter().map(|p| p.id.as_str()).collect();
+        all.extend(desk.can_pause());
+        Ok(all.len())
+    }
+
     /// Makes a paused task ready to go on where it was. Its project has to run for it to start.
     pub async fn resume_task(&self, task_id: &str) -> Result<Task, TaskError> {
         let desk = self.desk.lock().await;
@@ -144,11 +157,35 @@ impl Scheduler {
 
     /// Makes a paused task ready.
     pub(crate) async fn resume(&self, task: &Task) -> Result<Task, StoreError> {
+        self.note_how_it_goes_on(task).await?;
         let reason = format!("{RESUMED}.");
         let ready = self
             .store
             .set_task_status(&task.id, TaskStatus::Ready, Some(&reason));
         ready.await
+    }
+
+    /// Keeps that the work in the folder of a paused task goes on. It has to outlive Lodestone: the
+    /// project is prepared first, and that can take minutes.
+    async fn note_how_it_goes_on(&self, task: &Task) -> Result<(), StoreError> {
+        if self.store.get_return(&task.id).await?.is_some() {
+            // It goes on from a checkpoint.
+            return Ok(());
+        }
+        let runs = self.store.list_task_runs(&task.id).await?;
+        let last = runs.into_iter().find(|r| r.kind == RunKind::Execute);
+        let paused = last.filter(|r| r.exit_status == RunExitStatus::Paused);
+        let session_id = paused.and_then(|r| r.session_id);
+        // Without a session or an attempt that was refused, nothing is done yet.
+        if session_id.is_none() && task.attempts == 0 {
+            return Ok(());
+        }
+        let task_id = task.id.clone();
+        let how = TaskResume {
+            task_id,
+            session_id,
+        };
+        self.store.note_resume(&how).await
     }
 
     /// Says something to the session that works on a task. It reads it after the step that runs now. The

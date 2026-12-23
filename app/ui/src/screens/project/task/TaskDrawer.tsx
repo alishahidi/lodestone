@@ -7,7 +7,7 @@ import { StatusDot, StatusLabel } from "@/components/Status";
 import { Tabs } from "@/components/Tabs";
 import { formatEstimate, formatTokens } from "@/lib/format";
 import { hasSession, isActive, needsPerson } from "@/lib/tasks";
-import { useProject, useTask, useWorkNow } from "@/queries/hooks";
+import { useGoesBack, useProject, useTask, useWorkNow } from "@/queries/hooks";
 import { useTaskRuns } from "@/stores/tasks";
 import { Asks } from "./Asks";
 import { CancelTask } from "./CancelTask";
@@ -113,6 +113,8 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
   /** The run whose packet is shown. The newest work, until the user chooses. */
   const [packetOf, setPacketOf] = useState<string | null>(null);
   const runs = detail.data?.runs ?? [];
+  const cancelling = detail.data?.cancelling ?? false;
+  const ends = useGoesBack(task.id) || cancelling;
   const body = useRef<HTMLDivElement>(null);
   /** The button that opened another tab went away with its own, so the keyboard goes on from the tab that opened. */
   const fromHistory = useRef(false);
@@ -143,7 +145,7 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
       return (
         <>
           <RunLog task={task} run={runs.find((r) => r.id === chosen) ?? lastShown(runs)} />
-          {hasSession(task) && <Say task={task} unread={unread} className="mt-2 border-t-0 px-0" />}
+          {hasSession(task) && <Say task={task} unread={unread} cancelling={cancelling} className="mt-2 border-t-0 px-0" />}
         </>
       );
     }
@@ -184,9 +186,9 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
       }
       footer={task.status === "done" || task.status === "skipped" ? undefined : (
           <>
-            {hasSession(task) && <PauseTask task={task} pausing={detail.data?.pausing ?? false} />}
+            {hasSession(task) && <PauseTask task={task} pausing={detail.data?.pausing ?? false} ends={ends} />}
             <Decide task={task} branch={detail.data?.branch} />
-            {hasSession(task) && <CancelTask task={task} />}
+            {hasSession(task) && <CancelTask task={task} cancelling={cancelling} ends={ends} />}
           </>
         )}
     >

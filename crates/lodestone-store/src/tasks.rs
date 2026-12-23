@@ -382,37 +382,27 @@ impl Store {
         reason: Option<&str>,
     ) -> StoreResult<Task> {
         let mut tx = self.begin_write().await?;
-        let row = sqlx::query!("SELECT status, project_id FROM tasks WHERE id = ?", id)
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or_else(|| StoreError::not_found("task", id))?;
-        let from: TaskStatus = parse(&row.status)?;
-        from.transition(to)?;
-        let now = now_ms();
-        let to_str = to.as_str();
-        sqlx::query!(
-            "UPDATE tasks SET status = ?, status_reason = ?, updated_at = ? WHERE id = ?",
-            to_str,
-            reason,
-            now,
-            id
-        )
-        .execute(&mut *tx)
-        .await?;
-        if from != to {
-            insert_event(
-                &mut tx,
-                &NewEvent::new(
-                    event_kinds::TASK_STATUS,
-                    Some(&row.project_id),
-                    Some(id),
-                    json!({ "from": from, "to": to, "reason": reason }),
-                ),
-            )
-            .await?;
-        }
+        change_status(&mut tx, id, to, reason).await?;
         tx.commit().await?;
         self.get_task(id).await
+    }
+
+    /// Moves a task to `verifying`, unless a message of the user waits for a session to read it. False
+    /// when one does. From then on none is accepted, so none can come in between.
+    pub async fn begin_check(&self, id: &str) -> StoreResult<bool> {
+        let mut tx = self.begin_write().await?;
+        let unread = sqlx::query_scalar!(
+            "SELECT COUNT(*) FROM task_messages WHERE task_id = ? AND heard_at IS NULL",
+            id
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        if unread > 0 {
+            return Ok(false);
+        }
+        change_status(&mut tx, id, TaskStatus::Verifying, None).await?;
+        tx.commit().await?;
+        Ok(true)
     }
 
     /// Increments the attempt counter and returns the new value.
@@ -536,6 +526,45 @@ impl Store {
         }
         Ok(())
     }
+}
+
+/// Moves a task to `to` inside a write that is going on, and records an event.
+async fn change_status(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    id: &str,
+    to: TaskStatus,
+    reason: Option<&str>,
+) -> StoreResult<()> {
+    let row = sqlx::query!("SELECT status, project_id FROM tasks WHERE id = ?", id)
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or_else(|| StoreError::not_found("task", id))?;
+    let from: TaskStatus = parse(&row.status)?;
+    from.transition(to)?;
+    let now = now_ms();
+    let to_str = to.as_str();
+    sqlx::query!(
+        "UPDATE tasks SET status = ?, status_reason = ?, updated_at = ? WHERE id = ?",
+        to_str,
+        reason,
+        now,
+        id
+    )
+    .execute(&mut **tx)
+    .await?;
+    if from != to {
+        insert_event(
+            tx,
+            &NewEvent::new(
+                event_kinds::TASK_STATUS,
+                Some(&row.project_id),
+                Some(id),
+                json!({ "from": from, "to": to, "reason": reason }),
+            ),
+        )
+        .await?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

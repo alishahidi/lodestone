@@ -43,13 +43,22 @@ function Reason({ task, onClose }: { task: Task; onClose: () => void }) {
   );
 }
 
-/** Ends the work on a task, and asks why. */
-export function CancelTask({ task }: { task: Task }) {
+/** Ends the work on a task, and asks why. `ends` while its session ends already: it was cancelled, or it goes back to a checkpoint. */
+export function CancelTask({ task, cancelling, ends = cancelling }: { task: Task; cancelling: boolean; ends?: boolean }) {
   const [asks, setAsks] = useState(false);
+  const word = cancelling ? "Cancelling" : "Cancel";
   return (
     <>
-      <Button variant="quietDanger" className="ml-auto" aria-label={`Cancel ${task.key}`} onClick={() => setAsks(true)}>
-        Cancel
+      <Button
+        variant="quietDanger"
+        className="ml-auto"
+        // Not `disabled`: that would lose the focus.
+        aria-disabled={ends}
+        aria-label={`${word} ${task.key}`}
+        title={ends ? "Its session ends now" : undefined}
+        onClick={() => ends || setAsks(true)}
+      >
+        {word}
       </Button>
       {asks && <Reason task={task} onClose={() => setAsks(false)} />}
     </>

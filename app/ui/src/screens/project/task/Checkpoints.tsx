@@ -3,8 +3,8 @@ import type { Checkpoint, Task } from "@/bindings";
 import { Button } from "@/components/Button";
 import { Dialog } from "@/components/Dialog";
 import { ErrorState, LoadingState } from "@/components/Feedback";
-import { labelOf } from "@/lib/checkpoints";
-import { formatMoment } from "@/lib/format";
+import { labelOf, partsOf } from "@/lib/checkpoints";
+import { formatExact } from "@/lib/format";
 import { canGoBack, isActive } from "@/lib/tasks";
 import { useCheckpoints, useGoesBack } from "@/queries/hooks";
 import { GoBack } from "./GoBack";
@@ -14,11 +14,23 @@ const Failed = ({ error, onRetry }: { error: unknown; onRetry: () => void }) => 
 );
 
 /** What a checkpoint is called, with the paths of all its files behind the mouse. */
-const Label = ({ checkpoint }: { checkpoint: Checkpoint }) => (
-  <span className="min-w-0 flex-1 truncate" title={checkpoint.files.join("\n") || undefined}>
-    {labelOf(checkpoint)}
-  </span>
-);
+function Label({ checkpoint }: { checkpoint: Checkpoint }) {
+  const label = labelOf(checkpoint);
+  const [start, end] = partsOf(label);
+  return (
+    <span className="flex min-w-0 flex-1" title={checkpoint.files.join("\n") || undefined}>
+      {end ? (
+        <>
+          <span className="sr-only">{label}</span>
+          <span aria-hidden className="truncate">{start}</span>
+          <span aria-hidden className="shrink-0 whitespace-pre">{end}</span>
+        </>
+      ) : (
+        start
+      )}
+    </span>
+  );
+}
 
 /** One of them can be chosen. The newest is at the end, and in view. */
 function Choice({ task, kept, chosen, onChoose }: { task: Task; kept: Checkpoint[]; chosen: Checkpoint; onChoose: (id: string) => void }) {
@@ -33,24 +45,15 @@ function Choice({ task, kept, chosen, onChoose }: { task: Task; kept: Checkpoint
         <label key={c.id} className="ck min-h-10 border-b border-line">
           <input type="radio" name={name} checked={c.id === chosen.id} onChange={() => onChoose(c.id)} />
           <Label checkpoint={c} />
-          <span className="shrink-0 text-xs text-fg3">{formatMoment(c.created_at)}</span>
+          <span className="shrink-0 text-xs text-fg3">{formatExact(c.created_at)}</span>
         </label>
       ))}
     </div>
   );
 }
 
-interface PanelProps {
-  task: Task;
-  /** The prompt as the user edited it. */
-  prompt: string | null;
-  onPrompt: (words: string) => void;
-  /** It went back. */
-  onDone: () => void;
-}
-
-/** The checkpoints of a task in its pane on Live, where its log was, and the ways to go back to one. */
-export function CheckpointsPanel({ task, ...rest }: PanelProps) {
+/** The checkpoints of a task in its pane on Live, where its log was, and the ways to go back to one. `onDone` when it went back. */
+export function CheckpointsPanel({ task, onDone }: { task: Task; onDone: () => void }) {
   const kept = useCheckpoints(task.id, isActive(task));
   const [id, choose] = useState<string | null>(null);
   const newest = kept.data?.at(-1);
@@ -65,7 +68,7 @@ export function CheckpointsPanel({ task, ...rest }: PanelProps) {
         <>
           <Choice task={task} kept={kept.data} chosen={chosen} onChoose={choose} />
           <div className="shrink-0 border-t border-line p-3">
-            <GoBack task={task} checkpoint={chosen} {...rest} />
+            <GoBack task={task} checkpoint={chosen} onDone={onDone} />
           </div>
         </>
       )}
@@ -77,7 +80,6 @@ export function CheckpointsPanel({ task, ...rest }: PanelProps) {
 }
 
 function GoBackDialog({ task, checkpoint, onClose }: { task: Task; checkpoint: Checkpoint; onClose: () => void }) {
-  const [prompt, setPrompt] = useState<string | null>(null);
   const busy = useGoesBack(task.id);
   return (
     <Dialog
@@ -93,7 +95,7 @@ function GoBackDialog({ task, checkpoint, onClose }: { task: Task; checkpoint: C
         </Button>
       }
     >
-      <GoBack task={task} checkpoint={checkpoint} prompt={prompt} onPrompt={setPrompt} onDone={onClose} />
+      <GoBack task={task} checkpoint={checkpoint} onDone={onClose} />
     </Dialog>
   );
 }
@@ -111,10 +113,10 @@ export function CheckpointsInHistory({ task }: { task: Task }) {
       <ul>
         {kept.data.map((c) => (
           <li key={c.id} className="li">
-            <span className="w-26 shrink-0 text-fg3">{formatMoment(c.created_at)}</span>
+            <span className="w-30 shrink-0 text-fg3">{formatExact(c.created_at)}</span>
             <Label checkpoint={c} />
             {canGoBack(task) && (
-              <Button variant="quiet" aria-label={`Roll back to here: ${labelOf(c)}, ${formatMoment(c.created_at)}`} onClick={() => setTo(c)}>
+              <Button variant="quiet" aria-label={`Roll back to here: ${labelOf(c)}, ${formatExact(c.created_at)}`} onClick={() => setTo(c)}>
                 Roll back to here
               </Button>
             )}

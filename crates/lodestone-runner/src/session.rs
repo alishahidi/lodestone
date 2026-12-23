@@ -508,9 +508,13 @@ async fn handle_line(
                 let used = st.tools.remove(tool_use_id).unwrap_or_else(|| {
                     ToolUsed::new(parent_tool_use_id.as_deref(), "", &serde_json::Value::Null)
                 });
-                if let Some(loops) = st.loops.as_mut().filter(|_| *is_error && !quiet) {
-                    let repeated = loops.record_error(tool_use_id, &used, content);
-                    handled.circles = handled.circles.or(repeated);
+                match st.loops.as_mut().filter(|_| !quiet) {
+                    Some(loops) if *is_error => {
+                        let repeated = loops.record_error(tool_use_id, &used, content);
+                        handled.circles = handled.circles.or(repeated);
+                    }
+                    Some(loops) => loops.record_success(&used),
+                    None => {}
                 }
             }
             StreamEvent::Subagents { running } => st.subagents = *running,

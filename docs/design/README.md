@@ -162,7 +162,7 @@ Screens of phase 5:
   beginning when it is too long, not its newest end. In a pane under 300 px "Pause" shows only its icon.
   Going back has no confirmation: what is there is kept, and a line says that a running session ends at once. In the drawer the same
   choice opens as a dialog. The band about circles shows one task at a time, the one that waits longest first, and its buttons work after
-  0.6 seconds, because it pushes the panes down. A message that the session has not read yet stands above the box as
+  0.6 seconds, because it pushes the panes down. Checkpoints show seconds, because one file often changes twice in a minute. A message that the session has not read yet stands above the box as
   "Waits for the end of its step"; read, it is a "You" line in the log. While the work is checked nobody reads messages,
   and the box says so. The drawer has the same box below its log. "Pause" says "Pausing" until the step ends. A paused task
   keeps its pane in its place, stands in "In progress" on the board, and among what runs on Home. "Cancel" asks why in a dialog. A question about a command

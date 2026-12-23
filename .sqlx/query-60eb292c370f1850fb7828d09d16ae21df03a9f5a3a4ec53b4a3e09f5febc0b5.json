@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR REPLACE INTO task_returns\n                (task_id, checkpoint_id, how, known_sha, from_sha, created_at, put_back)\n             VALUES (?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "60eb292c370f1850fb7828d09d16ae21df03a9f5a3a4ec53b4a3e09f5febc0b5"
+}

@@ -29,16 +29,17 @@ use tokio::sync::{mpsc, watch, Mutex};
 use crate::checkpoints::Keeper;
 use crate::commands::{environment, COMMAND_LIMIT};
 use crate::context::{dependencies, documents, Asking, Mapper};
+use crate::decide::open_folder;
 use crate::drift::Watch;
-use crate::goback::{cannot_go_on_there, files_back, opening, Opening, Resume};
+use crate::goback::{already_begun, cannot_go_on_there, files_back, opening, Opening, Resume};
 use crate::guard::Programs;
-use crate::steer::{is_resumed, PAUSED_WITH_ALL, RESUMED};
+use crate::steer::{PAUSED_WITH_ALL, RESUMED};
 use crate::stop::Stop;
 use crate::verify::{verify, Before, Unverified, Work};
 
 /// Most characters of a summary that are kept.
 const MAX_SUMMARY: usize = 1_000;
-/// How often a session may have missed a message and goes on for it.
+/// How often a session goes on for the same message that it did not read.
 const MAX_ROUNDS: u32 = 5;
 /// Most ignored files that a check names.
 const MAX_NAMED: usize = 5;
@@ -72,6 +73,9 @@ pub enum TaskError {
     /// A document cannot be read.
     #[error(transparent)]
     Document(#[from] DocumentError),
+    /// The session ends again and again without a look at what the user said.
+    #[error("Claude Code did not read what you said to it. What it did is in the task's folder.")]
+    Unread,
     /// Lodestone itself has a fault.
     #[error("Lodestone made a mistake while it worked on a task. Its log says more.")]
     Broken,
@@ -227,7 +231,6 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         if project.trusted_at.is_none() {
             return Err(TaskError::NotTrusted);
         }
-        let resumed = is_resumed(&task);
         let kept = self.kept(&project, &task).await?;
         let task = self.start(task).await?;
         let waited = matches!(
@@ -241,8 +244,8 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             // Only this task used too much. The others can go on.
             let (to, reason) = match kept.map(|k| k.from) {
                 Some(From::Work(..)) => (TaskStatus::NeedsHuman, not_reviewed(&why)),
-                Some(From::Session(_) | From::Back(_)) => (TaskStatus::Paused, why.to_string()),
-                _ => (TaskStatus::NeedsHuman, why.to_string()),
+                Some(_) => (TaskStatus::Paused, why.to_string()),
+                None => (TaskStatus::NeedsHuman, why.to_string()),
             };
             return Ok(self.set(task_id, to, Some(&reason)).await?);
         }
@@ -266,8 +269,8 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
                     reason = format!("{NOT_REVIEWED}. {reason}");
                 } else if self.store().get_return(task_id).await?.is_some() {
                     // No session began there yet, so one still can.
-                } else if resumed && self.paused_session(task_id).await?.is_some() {
-                    // Its session did not go on yet, so it still can.
+                } else if self.store().get_resume(task_id).await?.is_some() {
+                    // It did not go on yet, so it still can.
                     reason = format!("{RESUMED}. {reason}");
                 } else {
                     self.store().set_task_result(task_id, None, None).await?;
@@ -307,47 +310,31 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         self.attempts(job, kept.tree, kept.from, on_event).await
     }
 
-    /// The session of the task's latest work, when that was paused.
-    async fn paused_session(&self, task_id: &str) -> Result<Option<String>, StoreError> {
-        let runs = self.store().list_task_runs(task_id).await?;
-        let last = runs.into_iter().find(|r| r.kind == RunKind::Execute);
-        let paused = last.filter(|r| r.exit_status == RunExitStatus::Paused);
-        Ok(paused.and_then(|r| r.session_id))
-    }
-
     /// The work of an earlier try that goes on: only its review is missing, it was paused, or its files
     /// went back to a checkpoint.
     async fn kept(&self, project: &Project, task: &Task) -> Result<Option<Kept>, TaskError> {
+        let data_dir = self.planner.data_dir();
         let ready = task.status == TaskStatus::Ready;
         if let Some(back) = self.store().get_return(&task.id).await?.filter(|_| ready) {
-            let folder = worktree_of(self.planner.data_dir(), project, task);
-            let root = Path::new(&project.root_path);
-            let tree = self.vcs.open_worktree(root, &folder).await?;
-            let Some(mut tree) = tree else {
+            let Some(mut tree) = open_folder(&self.vcs, data_dir, project, task).await? else {
                 return Ok(None);
             };
             if !back.put_back {
-                tree = files_back(self.store(), &self.vcs, &tree, &back, &back.known_sha).await?;
+                tree = files_back(self.store(), &self.vcs, &tree, &back).await?;
                 self.store().files_are_back(&task.id).await?;
             }
             let from = From::Back(Box::new(back));
             return Ok(Some(Kept { tree, from }));
         }
-        let session = if is_resumed(task) {
-            self.paused_session(&task.id).await?
-        } else {
-            None
-        };
-        if session.is_none() && !waits_for_review(task) {
+        let resumed = self.store().get_resume(&task.id).await?.filter(|_| ready);
+        if resumed.is_none() && !waits_for_review(task) {
             return Ok(None);
         }
-        let folder = worktree_of(self.planner.data_dir(), project, task);
-        let root = Path::new(&project.root_path);
-        let Some(tree) = self.vcs.open_worktree(root, &folder).await? else {
+        let Some(tree) = open_folder(&self.vcs, data_dir, project, task).await? else {
             return Ok(None);
         };
-        if let Some(session) = session {
-            let from = From::Session(session);
+        if let Some(resumed) = resumed {
+            let from = resumed.session_id.map_or(From::Nothing, From::Session);
             return Ok(Some(Kept { tree, from }));
         }
         let runs = self.store().list_task_runs(&task.id).await?;
@@ -460,6 +447,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         if base.is_none() {
             // They were in the folder that is made afresh.
             self.store().forget_checkpoints(&task.id).await?;
+            self.store().forget_going_on(&task.id).await?;
         }
         let tip = base.unwrap_or(tip);
         let tree = self.vcs.add_worktree(root, &folder, &tip).await?;
@@ -609,13 +597,25 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         job.stop.check()?;
         let number = job.task.attempts + 1;
         let worked = match from {
-            From::Work(run, summary) => Ok((*run, summary)),
+            From::Work(run, summary) if self.store().begin_check(&job.task.id).await? => {
+                Ok((*run, summary))
+            }
+            // The user said something since then.
+            From::Work(run, _) => {
+                let opening = run.session_id.map_or(Opening::new(told), Opening::going_on);
+                self.work(job, tree, opening, &mut *on_event).await
+            }
             From::Nothing => {
                 self.work(job, tree, Opening::new(told), &mut *on_event)
                     .await
             }
             From::Session(session) => {
-                let opening = Opening::going_on(session);
+                let mut opening = Opening::going_on(session);
+                opening.otherwise = Some(match job.task.attempts {
+                    0 => packet(already_begun(&job.prompt, &tree.base), &job.pieces),
+                    // It tells about the folder and what was wrong there.
+                    _ => told,
+                });
                 self.work(job, tree, opening, &mut *on_event).await
             }
             From::Back(back) => {
@@ -649,12 +649,13 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             Err(TaskError::Run(PlanningError::Budget(why))) if why.scope == BudgetScope::Task => {
                 return Ok(Attempt::Stuck(why.to_string()))
             }
+            // It is no reason to throw the work away.
+            Err(e @ TaskError::Unread) => return Ok(Attempt::Stuck(e.to_string())),
             Err(e) => return Err(e),
         };
         if let Some(what) = self.blocker(&run).await? {
             return Ok(Attempt::Stuck(cannot_go_on(&what)));
         }
-        self.set(&job.task.id, TaskStatus::Verifying, None).await?;
         self.check(job, tree, &run, summary, number, on_event).await
     }
 
@@ -669,7 +670,8 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         Ok(said.and_then(|e| e.payload["what"].as_str().map(str::to_owned)))
     }
 
-    /// Works on the task until its session is done and has read everything that the user said.
+    /// Works on the task until its session is done and has read everything that the user said. The
+    /// task is `verifying` then, unless something is in its way.
     async fn work(
         &self,
         job: &Job<'_>,
@@ -679,7 +681,8 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
     ) -> Result<(Run, String), TaskError> {
         on_event(TaskEvent::Step(TaskStep::Working, job.task.attempts + 1));
         job.stop.check_pause()?;
-        for _ in 0..MAX_ROUNDS {
+        let (mut unread, mut rounds) = (Vec::new(), 0);
+        loop {
             let session = self.session(job, tree, &opening, &mut *on_event).await;
             let otherwise = opening.otherwise.take();
             let (run, outcome) = match (session, otherwise) {
@@ -695,19 +698,32 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
                 (session, _) => session?,
             };
             let messages = self.store().list_messages(&job.task.id).await?;
-            let missed = messages.iter().any(|m| m.heard_at.is_none());
-            let Some(session) = outcome.session_id.filter(|_| missed) else {
+            let missed = messages.into_iter().filter(|m| m.heard_at.is_none());
+            let missed: Vec<_> = missed.map(|m| m.id).collect();
+            // One more can come until the check begins.
+            if missed.is_empty()
+                && (self.blocker(&run).await?.is_some()
+                    || self.store().begin_check(&job.task.id).await?)
+            {
                 let said = outcome.result_text.unwrap_or_default();
                 return Ok((run, start_of(said.trim(), MAX_SUMMARY)));
-            };
-            opening = Opening::going_on(session);
+            }
+            // What comes new each time is no reason to give up.
+            let again = missed.iter().any(|id| unread.contains(id));
+            rounds = if again { rounds + 1 } else { 1 };
+            if rounds >= MAX_ROUNDS {
+                return Err(TaskError::Unread);
+            }
+            unread = missed;
+            if let Some(session) = outcome.session_id {
+                opening = Opening::going_on(session);
+            }
         }
-        Err(TaskError::Broken)
     }
 
-    /// True while no session has gone on yet from where the files of the task went back to.
+    /// True while no session has gone on yet where the task was paused or went back to.
     async fn waits_to_begin(&self, job: &Job<'_>) -> Result<bool, StoreError> {
-        Ok(self.store().get_return(&job.task.id).await?.is_some())
+        self.store().is_to_go_on(&job.task.id).await
     }
 
     /// Forgets how the newest session of a task began: it did not. Its run stays, with the reason.
@@ -836,7 +852,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             while let Some(noted) = reads.recv().await {
                 let kept = match &noted {
                     Noted::Heard(message) => self.store().message_heard(message).await,
-                    Noted::Begun => self.store().forget_return(&job.task.id).await,
+                    Noted::Begun => self.store().forget_going_on(&job.task.id).await,
                 };
                 if let Err(e) = kept {
                     tracing::warn!(?noted, error = %e, "it was not kept what a session did");
@@ -862,7 +878,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         self.store()
             .finish_run(&run.id, RunExitStatus::Success, None)
             .await?;
-        self.store().forget_return(&job.task.id).await?;
+        self.store().forget_going_on(&job.task.id).await?;
         Ok((run, outcome))
     }
 

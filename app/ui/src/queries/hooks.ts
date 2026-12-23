@@ -2,10 +2,11 @@ import { useIsMutating, useMutation, useMutationState, useQueries, useQuery, use
 import { homeDir } from "@tauri-apps/api/path";
 import { useEffect } from "react";
 import { toast } from "sonner";
-import { commands, type Board, type BudgetRules, type BudgetScope, type CreateProjectInput, type LogPage, type DocumentKind, type GoBack, type JobSize, type PlanDraft, type Project, type ProjectSettings, type ProjectSummary, type Task, type Theme } from "@/bindings";
+import { commands, type Board, type BudgetRules, type BudgetScope, type CreateProjectInput, type LogPage, type DocumentKind, type GoBack, type JobSize, type PlanDraft, type Project, type ProjectSettings, type ProjectSummary, type Task, type Theme, type WorkItem, type WorkNow } from "@/bindings";
 import { errorMessage, isAppError } from "@/lib/errors";
 import { isActive } from "@/lib/tasks";
 import { editKey, listenForProgress, usePlanning } from "@/stores/planning";
+import { useDrafts } from "@/stores/drafts";
 import { followWork } from "@/stores/tasks";
 import { qk } from "./keys";
 
@@ -506,22 +507,22 @@ export function useTrustProject(projectId: string) {
   });
 }
 
-/** Reads again what the work on a project changes. */
-function refreshWork(qc: QueryClient, projectId: string) {
+/** Reads again what the work on a project changes. It ends when Live and Home are up to date. */
+function refreshWork(qc: QueryClient, projectId: string): Promise<void> {
   qc.invalidateQueries({ queryKey: qk.project(projectId) });
   qc.invalidateQueries({ queryKey: qk.planApproved(projectId) });
   qc.invalidateQueries({ queryKey: qk.board(projectId) });
   qc.invalidateQueries({ queryKey: qk.tasks });
-  qc.invalidateQueries({ queryKey: qk.allWorkNow });
   qc.invalidateQueries({ queryKey: qk.activity(projectId) });
   qc.invalidateQueries({ queryKey: qk.allProjects });
   qc.invalidateQueries({ queryKey: qk.budget });
+  return qc.invalidateQueries({ queryKey: qk.allWorkNow });
 }
 
 /** Keeps every screen up to date while projects are worked on. Used once, by the whole app. */
 export function useFollowWork() {
   const qc = useQueryClient();
-  useEffect(() => followWork((projectId) => refreshWork(qc, projectId)), [qc]);
+  useEffect(() => followWork((projectId) => void refreshWork(qc, projectId)), [qc]);
 }
 
 /** Changes whether a project is worked on. The last change is known on every screen: see {@link useWorkError}. */
@@ -598,15 +599,14 @@ export function useResumeTask({ id, key, project_id }: Task) {
   });
 }
 
-/** Ends the session of a task at once. The task needs a person then. */
+/** Ends the session of a task, which can take some seconds. The task needs a person then. */
 export function useCancelTask(taskId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (reason: string) => commands.taskCancel(taskId, reason),
-    onSettled: () => {
-      qc.invalidateQueries({ queryKey: qk.allWorkNow });
-      qc.invalidateQueries({ queryKey: qk.tasks });
-    },
+    // The dialog waits for it: before, the task would look as if nobody had cancelled it.
+    onSettled: () =>
+      Promise.all([qc.invalidateQueries({ queryKey: qk.allWorkNow }), qc.invalidateQueries({ queryKey: qk.task(taskId), exact: true })]),
   });
 }
 
@@ -631,6 +631,8 @@ export function useSayToTask(taskId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (text: string) => commands.taskMessage(taskId, text),
+    // Here and not beside the box, which can go away before the answer comes.
+    onSuccess: () => useDrafts.getState().write(taskId, { message: undefined }),
     onSettled: () => {
       qc.invalidateQueries({ queryKey: qk.allWorkNow });
       qc.invalidateQueries({ queryKey: qk.tasks });
@@ -644,6 +646,7 @@ export function useDecideTask(projectId: string) {
   return useMutation({
     mutationFn: ({ taskId, as }: { taskId: string; as: "skipped" | "done" }) =>
       as === "done" ? commands.taskAccept(taskId) : commands.taskSkip(taskId),
+    onSuccess: (_task, { taskId }) => useDrafts.getState().forget([taskId]),
     onSettled: () => refreshWork(qc, projectId),
   });
 }
@@ -652,7 +655,11 @@ export function useDecideTask(projectId: string) {
 export function useWorkNow(workspaceId: string) {
   return useQuery({
     queryKey: qk.workNow(workspaceId),
-    queryFn: () => commands.workNow(workspaceId),
+    queryFn: async () => {
+      const work = await commands.workNow(workspaceId);
+      useDrafts.getState().forget(work.commits?.map((i) => i.task.id) ?? []);
+      return work;
+    },
     enabled: workspaceId !== "",
     refetchInterval: (query) => ((query.state.data?.running.length ?? 0) > 0 ? 3000 : false),
   });
@@ -762,10 +769,14 @@ const wentBack: Record<GoBack, (key: string) => string> = {
 export function useGoBack({ id, key, project_id }: Task) {
   const qc = useQueryClient();
   const mutationKey = qk.goBack(id);
-  const { mutate, error } = useMutation({
+  const { mutate, error, variables } = useMutation({
     mutationKey,
+    onMutate: () => paneOf(qc, id),
     mutationFn: ({ checkpointId, how, prompt }: GoBackTo) => commands.taskGoBack(id, checkpointId, how, prompt ?? null),
+    // Also beside the buttons, but those can be gone: the session was ended first, so the task may have left the screen.
+    onError: (error) => toast.error(`The files of ${key} did not go back`, { description: errorMessage(error) }),
     onSuccess: async (_task, { how }) => {
+      if (how === "retry") useDrafts.getState().write(id, { prompt: undefined });
       if (how !== "files") {
         try {
           await commands.projectStart(project_id);
@@ -777,15 +788,43 @@ export function useGoBack({ id, key, project_id }: Task) {
       }
       toast.success(wentBack[how](key));
     },
+    // Until then the pane is held, so it does not go away and come back.
     onSettled: () => refreshWork(qc, project_id),
   });
   return {
     error,
+    /** The checkpoint that the error is about. */
+    failedAt: error ? variables.checkpointId : undefined,
     /** Does nothing while another one is on its way, also one that another screen started. */
     goBack: (to: GoBackTo, onSuccess?: () => void) => {
       if (qc.isMutating({ mutationKey }) === 0) mutate(to, { onSuccess });
     },
   };
+}
+
+/** What Live showed of a task when it began to go back. */
+interface HeldPane {
+  workspaceId: unknown;
+  item: WorkItem;
+}
+
+function paneOf(qc: QueryClient, taskId: string): HeldPane | undefined {
+  const all = qc.getQueriesData<WorkNow>({ queryKey: qk.allWorkNow, predicate: ({ queryKey }) => queryKey[1] !== qk.allWork[1] });
+  return all.flatMap(([[, workspaceId], work]) => {
+    const item = [...(work?.running ?? []), ...(work?.paused ?? [])].find((i) => i.task.id === taskId);
+    return item ? [{ workspaceId, item }] : [];
+  })[0];
+}
+
+/**
+ * The tasks of a workspace that go back to a checkpoint now, as Live showed them before. On the way they need a person
+ * for a moment, or are ready, and their panes must not go away for that.
+ */
+export function useHeldPanes(workspaceId: string): WorkItem[] {
+  return useMutationState({
+    filters: { mutationKey: qk.goingBack, status: "pending" },
+    select: (m) => m.state.context as HeldPane | undefined,
+  }).flatMap((held) => (held?.workspaceId === workspaceId ? [held.item] : []));
 }
 
 /** Whether a task goes back to a checkpoint now. */

@@ -26,7 +26,10 @@ function inGroups(lines: RawLine[]): number[] {
   const started = new Set(lines.flatMap((l) => (l.kind === "tool" && l.call ? [l.call] : [])));
   const groups = new Map<string, number[]>();
   lines.forEach(({ parent }, i) => {
-    if (parent) groups.set(parent, [...(groups.get(parent) ?? []), i]);
+    if (!parent) return;
+    const group = groups.get(parent);
+    if (group) group.push(i);
+    else groups.set(parent, [i]);
   });
   const order: number[] = [];
   const addGroup = (call: string) => {

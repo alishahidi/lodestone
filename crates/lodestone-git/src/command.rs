@@ -73,10 +73,14 @@ impl Output {
 
     /// The parts between zero bytes. Paths can hold anything else.
     pub(crate) fn parts(&self) -> Vec<String> {
-        let parts = self.stdout.split(|b| *b == 0).filter(|p| !p.is_empty());
-        parts
+        self.raw_parts()
             .map(|p| String::from_utf8_lossy(p).into_owned())
             .collect()
+    }
+
+    /// Like [`Self::parts`], for paths that git gets back: some are no text.
+    pub(crate) fn raw_parts(&self) -> impl Iterator<Item = &[u8]> {
+        self.stdout.split(|b| *b == 0).filter(|p| !p.is_empty())
     }
 
     /// What git said about a failure.
@@ -85,8 +89,20 @@ impl Output {
     }
 }
 
+/// A path as git writes it. Only on Unix can it be no text.
+pub(crate) fn path_of(name: &[u8]) -> PathBuf {
+    #[cfg(unix)]
+    return <OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(name).into();
+    #[cfg(not(unix))]
+    return String::from_utf8_lossy(name).into_owned().into();
+}
+
+/// A project that is checked out in part. Git would then not take in a new file outside that part,
+/// and not put it back either. Files there that nobody touched stay away without it too.
+const IN_PART: &str = "core.sparseCheckout=false";
+
 /// Settings that win over the repository's and the person's.
-const SETTINGS: [&str; 6] = [
+const SETTINGS: [&str; 9] = [
     // A commit of Lodestone starts no program of the repository. The verifier does the checking.
     "core.hooksPath=/dev/null",
     "core.fsmonitor=false",
@@ -95,6 +111,13 @@ const SETTINGS: [&str; 6] = [
     "rebase.autoStash=false",
     "rebase.updateRefs=false",
     "gc.auto=0",
+    // Git would look for the files of submodules, and a task's worktree has none.
+    "submodule.recurse=false",
+    // Git would refuse a file whose line ends it changes.
+    "core.safecrlf=false",
+    // With `index.skipHash` the shared part of every index has one name. A copy of the index would
+    // write over that of the worktree, and changes would not be seen.
+    "core.splitIndex=false",
 ];
 
 /// Runs git in `folder` and gives what came of it, also when it failed.
@@ -105,7 +128,8 @@ pub(crate) async fn try_git<S: AsRef<OsStr>>(
 ) -> Result<Output, GitError> {
     // Only a repository right here counts. One around the folder is not ours.
     let above = folder.parent().unwrap_or(folder).as_os_str();
-    run(folder, args, input, &[("GIT_CEILING_DIRECTORIES", above)]).await
+    let env = [("GIT_CEILING_DIRECTORIES", above)];
+    run(folder, args, input.as_bytes(), &env).await
 }
 
 /// Like [`try_git`], but git does not get what is missing from another computer. A clone can leave
@@ -120,12 +144,12 @@ pub(crate) async fn try_git_here<S: AsRef<OsStr>>(
         ("GIT_CEILING_DIRECTORIES", above),
         ("GIT_NO_LAZY_FETCH", OsStr::new("1")),
     ];
-    run(folder, args, input, &env).await
+    run(folder, args, input.as_bytes(), &env).await
 }
 
 /// Where the repository begins that a folder without one of its own is in.
 pub(crate) async fn repository_around(folder: &Path) -> Result<Output, GitError> {
-    run(folder, &["rev-parse", "--show-toplevel"], "", &[]).await
+    run(folder, &["rev-parse", "--show-toplevel"], b"", &[]).await
 }
 
 /// Like [`git`], with these in its environment, such as another file as the index.
@@ -134,14 +158,14 @@ pub(crate) async fn git_with<S: AsRef<OsStr>>(
     args: &[S],
     env: &[(&str, &OsStr)],
 ) -> Result<Output, GitError> {
-    git_told(folder, args, "", env).await
+    git_told(folder, args, b"", env).await
 }
 
 /// Like [`git_with`], for a command that reads `input`.
 pub(crate) async fn git_told<S: AsRef<OsStr>>(
     folder: &Path,
     args: &[S],
-    input: &str,
+    input: &[u8],
     env: &[(&str, &OsStr)],
 ) -> Result<Output, GitError> {
     let above = folder.parent().unwrap_or(folder).as_os_str();
@@ -156,12 +180,16 @@ pub(crate) async fn git_told<S: AsRef<OsStr>>(
 async fn run<S: AsRef<OsStr>>(
     folder: &Path,
     args: &[S],
-    input: &str,
+    input: &[u8],
     env: &[(&str, &OsStr)],
 ) -> Result<Output, GitError> {
     let mut command = Command::new("git");
     for setting in SETTINGS {
         command.args(["-c", setting]);
+    }
+    // A new worktree is still made with the same part as the project.
+    if name_of(args) != "worktree" {
+        command.args(["-c", IN_PART]);
     }
     command
         .args(args)
@@ -184,7 +212,7 @@ async fn run<S: AsRef<OsStr>>(
     let write = async {
         if let Some(mut stdin) = stdin {
             // Git may end without reading it. Then its own message says why.
-            let _ = stdin.write_all(input.as_bytes()).await;
+            let _ = stdin.write_all(input).await;
         }
     };
     // Both at once: git may wait for its output to be read before it reads on.

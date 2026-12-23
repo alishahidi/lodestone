@@ -292,4 +292,41 @@ async fn circles_name_the_last_checkpoint_before_the_error() {
     work.scheduler.retry(&task.id, "Import it.").await.unwrap();
     let task = work.task().await;
     assert_eq!(circles_of(store, &task).await.unwrap(), None);
+
+    // Cancelled before its next session: it waits for the person because of that.
+    let mut settings = work.setup.project.settings.clone();
+    settings.verify.test = Some("sleep 20".into());
+    let project = &work.setup.project.id;
+    store
+        .update_project_settings(project, &settings)
+        .await
+        .unwrap();
+    work.start().await;
+    while work.task().await.status != TaskStatus::InProgress {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    work.scheduler.cancel_task(&task.id, "").await.unwrap();
+    let task = work.ended().await;
+    assert_eq!(task.status, TaskStatus::NeedsHuman);
+    assert_eq!(circles_of(store, &task).await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn a_folder_that_git_makes_meanwhile_is_no_trouble() {
+    let work = Work::new("tool a Edit; echo a > invoice.txt; result a\nwait_for one").await;
+    work.start().await;
+    work.has(2).await;
+    // Git locks each folder while it makes it, and any look at that moment fails: it finds the lock,
+    // and then cannot read it.
+    let entry = git(&work.folder(), &["rev-parse", "--absolute-git-dir"]);
+    let lock = std::path::Path::new(&entry).join("locked");
+    std::os::unix::fs::symlink("gone", &lock).unwrap();
+    let opened = async {
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        std::fs::remove_file(&lock).unwrap();
+    };
+    let (seen, ()) = tokio::join!(work.seen(), opened);
+    assert_eq!(seen.len(), 2);
+    work.go("one");
+    work.ended().await;
 }

@@ -1,6 +1,6 @@
 //! Notes when a session was stopped for going in circles, and how far back it was still fine.
 
-use lodestone_domain::{Checkpoint, RunExitStatus, RunKind, Task, TaskStatus, Timestamp};
+use lodestone_domain::{Checkpoint, Run, RunExitStatus, RunKind, Task, TaskStatus, Timestamp};
 use lodestone_store::{event_kinds, NewEvent, Store, StoreError};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -70,7 +70,11 @@ pub async fn circles_of(store: &Store, task: &Task) -> Result<Option<Circles>, S
     }
     let runs = store.list_task_runs(&task.id).await?;
     let last = runs.into_iter().find(|r| r.kind == RunKind::Execute);
-    let Some(run) = last.filter(|r| r.exit_status == RunExitStatus::LoopDetected) else {
+    // It may wait for another reason since then, such as that the user cancelled the next attempt.
+    let why = task.status_reason.as_deref().unwrap_or_default();
+    let is_why = |r: &Run| r.error.as_deref().is_some_and(|e| why == e);
+    let looped = last.filter(|r| r.exit_status == RunExitStatus::LoopDetected);
+    let Some(run) = looped.filter(is_why) else {
         return Ok(None);
     };
     let events = store.list_task_events(&task.id).await?;

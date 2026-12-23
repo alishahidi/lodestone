@@ -24,9 +24,12 @@ function container(): HTMLElement | null {
   return document.querySelector<HTMLElement>(".app");
 }
 
+/** The dialog that is open now. The screen behind it does not take the keyboard. */
+const dialogBelow = () => [...document.querySelectorAll<HTMLElement>('[role="dialog"][data-state="open"]')].at(-1);
+
 /**
  * Gives focus back to whatever had it before the dialog opened. If that is gone, for example because it was deleted,
- * and nothing else took the focus, it goes to the start of the screen.
+ * and nothing else took the focus, it goes to the dialog below, or to the start of the screen.
  */
 function useReturnFocus(careful = false) {
   const opener = useRef<HTMLElement | null>(null);
@@ -45,7 +48,7 @@ function useReturnFocus(careful = false) {
       if (e.target instanceof Node && e.target.isConnected) return;
       // The screen may have given it a better place already.
       const lost = document.activeElement === document.body;
-      const target = opener.current?.isConnected ? opener.current : lost && document.getElementById("main");
+      const target = opener.current?.isConnected ? opener.current : lost && (dialogBelow() ?? document.getElementById("main"));
       if (target) target.focus();
       opener.current = null;
     },

@@ -57,6 +57,8 @@ cargo test -p lodestone-app --test commands_test -- --ignored --nocapture report
 cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude_asks   # asks before it works outside its folder, spends tokens
 cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude_is_told   # is led away from its task and told so, spends tokens
 cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude_is_steered   # gets messages, is paused, goes on, and another is cancelled, spends tokens
+cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude_goes_back   # goes back to a checkpoint in three ways, spends tokens
+cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude_goes_in_circles   # a subagent, then the same error again and again, spends tokens
 cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude_plans   # plans a large request, takes minutes, spends tokens
 # a whole plan on a copy of a project, spends tokens; with LODESTONE_REAL_KILL=2 Lodestone is killed during the second task
 LODESTONE_REAL_PROJECT=/path/to/project LODESTONE_REAL_REQUEST="What to build" cargo test -p lodestone-app --test real_plan_test -- --ignored --nocapture

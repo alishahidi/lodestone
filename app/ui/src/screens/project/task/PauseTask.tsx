@@ -4,15 +4,15 @@ import { Button } from "@/components/Button";
 import { Icon } from "@/components/Icon";
 import { usePauseTask, useResumeTask } from "@/queries/hooks";
 
-/** Pauses one task after its step, or goes on with it. One button for all, so the keyboard stays on it. */
-export function PauseTask({ task, pausing }: { task: Task; pausing: boolean }) {
+/** Pauses one task after its step, or goes on with it. One button for all, so the keyboard stays on it. `ends` while its session ends. */
+export function PauseTask({ task, pausing, ends }: { task: Task; pausing: boolean; ends: boolean }) {
   const pause = usePauseTask(task);
   const resume = useResumeTask(task);
   const note = useId();
   const paused = task.status === "paused";
-  const waits = !paused && (pausing || pause.isPending);
+  const waits = !paused && !ends && (pausing || pause.isPending);
   const checking = task.status === "verifying";
-  const why = waits ? "It finishes its step first" : checking ? "The work is checked now, and no session runs" : undefined;
+  const why = ends ? "Its session ends now" : waits ? "It finishes its step first" : checking ? "The work is checked now, and no session runs" : undefined;
   const word = paused ? "Resume" : waits ? "Pausing" : "Pause";
   const busy = Boolean(why) || resume.isPending;
   return (
