@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM inbox_material WHERE drop_id = ?1\n             AND EXISTS (SELECT 1 FROM inbox_proposals WHERE drop_id = ?1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "9756d7cfa6930acc9bd5370af59f49e17a4723c07fdbbd9f8ae831643d331e76"
+}

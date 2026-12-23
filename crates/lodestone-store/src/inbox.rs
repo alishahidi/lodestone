@@ -1,5 +1,6 @@
 //! The Inbox of a workspace: what was dropped, and the proposals that were made of it.
 
+use lodestone_domain::inbox::NOTHING_FOUND;
 use lodestone_domain::{
     InboxDrop, InboxKind, InboxState, Material, MaterialContent, Proposal, ProposalDraft,
     ProposalState,
@@ -243,10 +244,14 @@ impl Store {
             .fetch_optional(&mut *tx)
             .await?
             .ok_or_else(|| StoreError::not_found("drop", drop_id))?;
-        if parse::<InboxState>(&before.state)? != InboxState::Unread {
+        let earlier = read_proposals(&mut tx, drop_id).await?;
+        // One that gave nothing can be read again.
+        let is_empty = earlier.is_empty();
+        if parse::<InboxState>(&before.state)? != InboxState::Unread && !is_empty {
             return Err(StoreError::Invalid("This was read already.".into()));
         }
         let mut all: Vec<String> = from_json("inbox_drops.notes", &before.notes)?;
+        all.retain(|note| note != NOTHING_FOUND && !notes.contains(note));
         all.extend_from_slice(notes);
         let all = to_json("inbox_drops.notes", &all)?;
         let (now, state) = (now_ms(), InboxState::ToReview.as_str());
@@ -363,8 +368,8 @@ impl Store {
     }
 }
 
-/// Says whether something of a drop still waits for the user. When nothing does, its material goes: a picture
-/// would otherwise stay in every backup.
+/// Says whether something of a drop still waits for the user. When all of its proposals are decided, its material goes:
+/// a picture would otherwise stay in every backup. When there was none, it stays, to be read again or deleted.
 pub(crate) async fn settle(tx: &mut SqliteConnection, drop_id: &str) -> StoreResult<()> {
     let waiting = sqlx::query_scalar!(
         r#"SELECT COUNT(*) AS "n!: i64" FROM inbox_proposals
@@ -387,9 +392,13 @@ pub(crate) async fn settle(tx: &mut SqliteConnection, drop_id: &str) -> StoreRes
     .execute(&mut *tx)
     .await?;
     if waiting == 0 {
-        sqlx::query!("DELETE FROM inbox_material WHERE drop_id = ?", drop_id)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query!(
+            "DELETE FROM inbox_material WHERE drop_id = ?1
+             AND EXISTS (SELECT 1 FROM inbox_proposals WHERE drop_id = ?1)",
+            drop_id
+        )
+        .execute(&mut *tx)
+        .await?;
     }
     Ok(())
 }

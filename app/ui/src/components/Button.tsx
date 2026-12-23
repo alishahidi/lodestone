@@ -10,7 +10,7 @@ const base =
 const variants: Record<ButtonVariant, string> = {
   default: "border-line2 text-fg enabled:hover:border-fg3 enabled:hover:bg-raise enabled:active:bg-over",
   primary:
-    "border-fill bg-fill font-bold text-onfill enabled:hover:border-transparent enabled:hover:bg-[color-mix(in_srgb,var(--fill)_88%,#fff)]",
+    "border-fill bg-fill font-bold text-onfill enabled:hover:border-transparent enabled:hover:bg-[color-mix(in_srgb,var(--fill)_94%,#fff)]",
   quiet: "border-transparent text-fg2 enabled:hover:bg-raise enabled:hover:text-fg enabled:active:bg-over",
   danger: "border-line2 text-failed enabled:hover:border-fg3 enabled:hover:bg-raise",
   quietDanger: "border-transparent text-failed enabled:hover:bg-raise",

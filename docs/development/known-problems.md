@@ -75,7 +75,11 @@ Surprises that cost time once. Add one when it happens; remove it when it is gon
 - A connection that fails is a `system` event `api_retry` (checked with 2.1.355), with `error_status: null` when there was
   no connection at all. One that drops in the middle of an answer may give no event: only the time goes on.
 - TanStack Query: a callback given to `mutate()` is skipped when its component is gone or `mutate()` is called again.
-  What must always happen belongs in `useMutation`; `mutateAsync()` reports every call.
+  What must always happen belongs in `useMutation`; `mutateAsync()` reports every call. A refetch in `onSettled` can take the component away first,
+  so this fails only now and then.
+- TanStack Query: a fetch that is still on its way overwrites what `setQueryData` wrote. Call `cancelQueries` before it.
+- After a click that brings a new button to the same place, the second half of a double click hits that one. Ignore `event.detail > 1` there.
+- `emulateMedia({ colorScheme })` does not change the theme in the browser tests, because the stand-in is set to dark. Use `showTheme` in `e2e/page.ts`.
 - The guard lets sessions write to the computer's temporary folder, and test projects stand there. A test that needs a
   question uses `CARGO_TARGET_TMPDIR`.
 - Some UI tests wait one second for a button and fail while Rust compiles beside them. Run them before compiling. When

@@ -54,6 +54,9 @@ export const qk = {
   inboxProjects: (dropId: string, stamp: string) => ["inbox", "projects", dropId, stamp] as const,
   inboxFile: (dropId: string, projectId: string, path: string, stamp: string) => ["inbox", "file", dropId, projectId, path, stamp] as const,
   inboxReading: ["inbox-reading"] as const,
+  inboxAdding: (workspaceId: string) => ["inbox-adding", workspaceId] as const,
+  inboxAligning: (workspaceId: string) => ["inbox-aligning", workspaceId] as const,
+  inboxSaving: (proposalId: string) => ["inbox-saving", proposalId] as const,
   taskDrafts: (projectId: string) => ["task-drafts", projectId] as const,
   activity: (projectId: string | null) => ["activity", projectId] as const,
 };

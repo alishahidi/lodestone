@@ -1708,6 +1708,10 @@ export type Removal = {
 	item_id: string,
 	/**  The version that was read. What somebody wrote after it must not get lost. */
 	version: number,
+	/**  The item that stays in its place. */
+	stays_id: string,
+	/**  What that one said when it was read. It must go on saying it. */
+	stays_text: string,
 };
 
 /**  Every check of one attempt, in the order they ran. */

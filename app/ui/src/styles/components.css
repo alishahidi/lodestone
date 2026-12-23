@@ -417,7 +417,7 @@
   .app .btn.pri:hover,
   .sheet .btn.pri:hover,
   .btn.pri.is-hover {
-    background: color-mix(in srgb, var(--fill) 88%, #fff);
+    background: color-mix(in srgb, var(--fill) 94%, #fff);
     border-color: transparent;
   }
   .btn.qui {

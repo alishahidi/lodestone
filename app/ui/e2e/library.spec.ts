@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { cut, focused, invoke, open } from "./page";
+import { contrast, cut, focused, invoke, open, showTheme } from "./page";
 
 // The library in a real browser: focus, contrast, long names, long lists and small windows.
 
@@ -100,26 +100,13 @@ test("three hundred items stay quick to type in", async ({ page }) => {
 
 for (const theme of ["light", "dark"] as const)
   test(`texts have a contrast of 4.5 in ${theme}`, async ({ page }) => {
-    await page.emulateMedia({ colorScheme: theme });
     const low: string[] = [];
     for (const route of ["/w/ws0001/library", "/w/ws0001/library?kind=agent", "/w/ws0001/library/apply", "/w/ws0001/library/drift", "/w/ws0001/library/packs", "/p/pr0006/library"]) {
       await open(page, route);
+      await showTheme(page, theme);
       await page.waitForTimeout(600);
-      low.push(...(await page.locator("#main").evaluate((main, r) => {
-        const cv = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
-        const rgba = (c: string) => { cv.clearRect(0, 0, 1, 1); cv.fillStyle = c; cv.fillRect(0, 0, 1, 1); return [...cv.getImageData(0, 0, 1, 1).data] as [number, number, number, number]; };
-        const lum = (c: number[]) => { const [a, b, d] = c.slice(0, 3).map((v) => { const x = v / 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }) as [number, number, number]; return 0.2126 * a + 0.7152 * b + 0.0722 * d; };
-        const out = new Set<string>();
-        for (const el of main.querySelectorAll<HTMLElement>("*")) {
-          if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent?.trim()) || el.closest("[aria-disabled=true],:disabled,.sr-only")) continue;
-          let bg: number[] = [255, 255, 255, 255];
-          for (let p: HTMLElement | null = el; p; p = p.parentElement) { const c = rgba(getComputedStyle(p).backgroundColor); if (c[3] > 250) { bg = c; break; } }
-          const [x, y] = [lum(rgba(getComputedStyle(el).color)), lum(bg)];
-          const ratio = (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
-          if (ratio < 4.5) out.add(`${r} ${ratio.toFixed(2)} "${el.textContent?.slice(0, 30)}"`);
-        }
-        return [...out];
-      }, route)));
+      expect(await page.evaluate(() => document.documentElement.className)).toContain(theme);
+      low.push(...(await contrast(page)).map((c) => `${route} ${c}`));
     }
     expect(low).toEqual([]);
   });

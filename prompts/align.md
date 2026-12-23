@@ -27,6 +27,8 @@ What to look for, the most important first:
 
 What to respect:
 
+- Only a rule, or a skill without files, can go. For everything else change words, or leave it.
+- When an item goes, the one that stays must go on saying what it says now: no other proposal may take words out of it.
 - An item can only go when the one that stays is for the same projects and the same files, or for more. Otherwise change words
   instead.
 - An item that belongs to one project can say something else than the others on purpose.
@@ -38,7 +40,7 @@ What to respect:
 How to write it:
 
 - `old` is copied exactly from the text of the item, and stands there only once. Take enough words. The lines with
-  `Description:`, `Paths:`, `File:`, `Event:`, `Matcher:` and `Command:` are not part of the text and cannot be changed.
+  `Description:`, `Files:`, `Paths:`, `File:`, `Event:`, `Matcher:` and `Command:` are not part of the text and cannot be changed.
 - `excerpt` is copied word for word from one item, with the words that show why.
 - The user does not know the numbers of the library, such as L3. In every text, call an item by its name.
 - Write plain and short English.

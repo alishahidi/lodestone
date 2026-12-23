@@ -3,13 +3,16 @@
 use std::path::PathBuf;
 
 use lodestone_context::secrets::mask;
-use lodestone_domain::inbox::{check_alignment, check_proposals, Checked, KnownHere};
+use lodestone_domain::inbox::{
+    check_alignment, check_proposals, Checked, KnownHere, NOTHING_FOUND,
+};
 use lodestone_domain::{InboxDrop, InboxKind, InboxState, ProposalDraft, RunExitStatus};
 use lodestone_planner::answer::Rejected;
 use lodestone_planner::run::{Planner, PlanningError, PlanningEvent};
 use lodestone_runner::AgentRunner;
 use lodestone_store::{Store, StoreError};
 
+use crate::hidden::{visible, visible_draft};
 use crate::known::{
     as_material, attachments, library_text, material_text, names_of, projects_text, that_fit,
 };
@@ -65,7 +68,8 @@ impl<R: AgentRunner> Inbox<R> {
         on_event: impl FnMut(PlanningEvent) + Send,
     ) -> Result<InboxDrop, InboxError> {
         let dropped = self.store.get_drop(drop_id).await?;
-        if dropped.state != InboxState::Unread {
+        let is_empty = dropped.kind == InboxKind::Dropped && dropped.proposals == 0;
+        if dropped.state != InboxState::Unread && !is_empty {
             return Err(InboxError::ReadAlready);
         }
         let proposed = match dropped.kind {
@@ -77,9 +81,7 @@ impl<R: AgentRunner> Inbox<R> {
                 let mut notes = checked.left_out;
                 if checked.drafts.is_empty() {
                     let nothing = match dropped.kind {
-                        InboxKind::Dropped => {
-                            "Claude Code found nothing here that is worth keeping."
-                        }
+                        InboxKind::Dropped => NOTHING_FOUND,
                         InboxKind::Alignment => "Claude Code found nothing that it would change.",
                     };
                     notes.push(nothing.into());
@@ -92,9 +94,9 @@ impl<R: AgentRunner> Inbox<R> {
             }
             Err(why) => {
                 if !is_cancelled(&why) {
-                    self.store
-                        .set_drop_problem(drop_id, &why.to_string())
-                        .await?;
+                    // It can quote what Claude Code read in a picture.
+                    let words = mask(&why.to_string());
+                    self.store.set_drop_problem(drop_id, &words).await?;
                 }
                 Err(why)
             }
@@ -171,7 +173,18 @@ fn is_cancelled(error: &InboxError) -> bool {
 
 /// Leaves out proposals with secrets. An answer of which nothing is left is worth asking again.
 fn usable(mut checked: Checked) -> Result<Checked, Rejected> {
-    let (good, bad): (Vec<_>, Vec<_>) = checked.drafts.into_iter().partition(|d| !has_secret(d));
+    let mut seen = Vec::new();
+    for draft in checked.drafts {
+        let (draft, had_hidden) = visible_draft(draft);
+        if had_hidden {
+            let title = mask(&draft.title);
+            checked.left_out.push(format!(
+                "\"{title}\" had characters that nobody can see. They were taken out."
+            ));
+        }
+        seen.push(draft);
+    }
+    let (good, bad): (Vec<_>, Vec<_>) = seen.into_iter().partition(|d| !has_secret(d));
     checked.drafts = good.into_iter().map(without_secrets).collect();
     let why = "it would write a secret, or the place of one that was taken out.";
     let left_out = bad.iter().map(|d| {
@@ -179,6 +192,9 @@ fn usable(mut checked: Checked) -> Result<Checked, Rejected> {
         format!("\"{title}\" was left out: {why}")
     });
     checked.left_out.extend(left_out);
+    for why in &mut checked.left_out {
+        *why = visible(&mask(why));
+    }
     if checked.drafts.is_empty() && !checked.left_out.is_empty() {
         return Err(Rejected {
             reasons: checked.left_out,

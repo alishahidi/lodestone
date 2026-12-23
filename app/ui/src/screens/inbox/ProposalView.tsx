@@ -1,10 +1,11 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type MouseEvent, type ReactNode } from "react";
 import type { ItemBody, LibraryItem, ProjectSummary, ProposalLook, ProposalState } from "@/bindings";
 import { Button } from "@/components/Button";
 import { DiffView } from "@/components/DiffView";
 import { Icon } from "@/components/Icon";
 import { StatusLabel, type Status } from "@/components/Status";
 import { moments } from "@/screens/library/BodyFields";
+import { programOf, startsProgram } from "@/screens/library/kinds";
 import { useInboxStore } from "@/stores/inbox";
 import { EditProposal } from "./EditProposal";
 import { filesOf, isAboutProgram, linesOf, sureness, whereOf, type Names } from "./words";
@@ -18,17 +19,22 @@ function Band({ status, word, children }: { status: Status; word: string; childr
   );
 }
 
-/** Says plainly what an accepted hook or server would run, or what would not run any more: a stranger can have written what was dropped. */
+/** When Claude Code runs what an item starts. */
+function whenOf(body: ItemBody): string {
+  if (body.kind === "hook") return `${moments[body.event] ?? `at ${body.event}`}${body.matcher ? `, for ${body.matcher}` : ""}`;
+  return body.kind === "mcp_server" ? "in each session" : `each time the ${body.kind} is used`;
+}
+
+/** Says plainly what an accepted proposal would run, or what would not run any more: a stranger can have written what was dropped. */
 function Program({ body, goes }: { body: ItemBody; goes: boolean }) {
-  const command = body.kind === "hook" ? body.command : body.kind === "mcp_server" && body.server.type === "stdio" ? [body.server.command, ...body.server.args].join(" ") : "";
-  const when = body.kind === "hook" ? `${moments[body.event] ?? `at ${body.event}`}${body.matcher ? `, for ${body.matcher}` : ""}` : "in each session";
+  const when = whenOf(body);
   return (
     <Band status="needs_human" word={goes ? "Removes a program" : "Starts a program"}>
       {goes
         ? `Claude Code runs this on your computer ${when} now, and would not do it any more.`
         : `Claude Code would run this on your computer ${when}, without asking. Accept it only when you know what it does.`}
       <code className="mt-1 block whitespace-pre-wrap text-fg" aria-label="Command">
-        {command}
+        {programOf(body)}
       </code>
     </Band>
   );
@@ -76,8 +82,9 @@ function Bands({ look, items }: { look: ProposalLook; items: LibraryItem[] }) {
         </Band>
       )}
       {programs.map(({ before, after }, i) => {
-        const body = after ?? before;
-        return body && <Program key={i} body={body} goes={!after} />;
+        const goes = !after || !startsProgram(after);
+        const body = goes ? before : after;
+        return body && <Program key={i} body={body} goes={goes} />;
       })}
       {overlap && (
         <Band status="blocked" word="Overlap">
@@ -102,13 +109,14 @@ function Actions({ look, busy, onEdit, onDecide }: {
   onDecide: (decision: ProposalState) => void;
 }) {
   const { proposal: { state }, problem } = look;
-  const decide = (decision: ProposalState) => !busy && onDecide(decision);
+  // The second half of a double click would decide the next proposal, which nobody has read.
+  const decide = (e: MouseEvent, decision: ProposalState) => !busy && e.detail < 2 && onDecide(decision);
   if (state === "applied") return <StatusLabel status="done">applied</StatusLabel>;
   if (state !== "open") {
     return (
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <StatusLabel status={state === "accepted" ? "done" : "skipped"}>{state}</StatusLabel>
-        <Button aria-disabled={busy} onClick={() => decide("open")}>
+        <Button aria-disabled={busy} onClick={(e) => decide(e, "open")}>
           Decide again
         </Button>
       </div>
@@ -120,13 +128,13 @@ function Actions({ look, busy, onEdit, onDecide }: {
         variant="primary"
         aria-disabled={busy || Boolean(problem)}
         title={problem ? "It does not fit the library" : undefined}
-        onClick={() => !problem && decide("accepted")}
+        onClick={(e) => !problem && decide(e, "accepted")}
       >
         <Icon name="check" />
         Accept
       </Button>
       <Button onClick={onEdit}>Edit</Button>
-      <Button variant="quietDanger" aria-disabled={busy} onClick={() => decide("rejected")}>
+      <Button variant="quietDanger" aria-disabled={busy} onClick={(e) => decide(e, "rejected")}>
         Reject
       </Button>
     </div>
@@ -134,7 +142,7 @@ function Actions({ look, busy, onEdit, onDecide }: {
 }
 
 /** One proposal: where it goes, the words it comes from, and what it changes. Mount it anew for another one. */
-export function ProposalView({ dropId, isLibrary, look, items, projects, takesFocus, busy, onDecide }: {
+export function ProposalView({ dropId, isLibrary, look, items, projects, arrives, busy, onDecide }: {
   dropId: string;
   /** The library itself was read, and nothing that somebody dropped. */
   isLibrary: boolean;
@@ -142,8 +150,8 @@ export function ProposalView({ dropId, isLibrary, look, items, projects, takesFo
   /** The library as it is now. */
   items: LibraryItem[];
   projects: ProjectSummary[];
-  /** The button that had the keyboard is gone with the last proposal. */
-  takesFocus: boolean;
+  /** The user chose it, so it comes into view. With "focus" the button that had the keyboard is gone with the last one. */
+  arrives: "focus" | "view" | undefined;
   busy: boolean;
   onDecide: (decision: ProposalState) => void;
 }) {
@@ -153,14 +161,17 @@ export function ProposalView({ dropId, isLibrary, look, items, projects, takesFo
   const heading = useRef<HTMLHeadingElement>(null);
   // Also when only its buttons changed, so the state is asked too.
   useEffect(() => {
-    if (takesFocus) heading.current?.focus();
-  }, [takesFocus, state]);
+    if (arrives === "focus") heading.current?.focus();
+    if (arrives === "view") heading.current?.scrollIntoView?.({ block: "nearest" });
+  }, [arrives, state]);
   const names: Names = Object.fromEntries(projects.map(({ project }) => [project.id, project.name]));
   const isEditing = edit !== undefined && state === "open";
-  const leave = () => {
-    setEdit(id, undefined);
-    heading.current?.focus();
-  };
+  const wasEditing = useRef(isEditing);
+  useEffect(() => {
+    // The form is gone, and what had the keyboard with it.
+    if (wasEditing.current && !isEditing) heading.current?.focus();
+    wasEditing.current = isEditing;
+  }, [isEditing]);
   return (
     <article className="flex min-w-0 flex-col gap-4" aria-label={draft.title}>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -172,10 +183,10 @@ export function ProposalView({ dropId, isLibrary, look, items, projects, takesFo
       <About look={look} isLibrary={isLibrary} names={names} items={items} />
       <Bands look={look} items={items} />
       {isEditing ? (
-        <EditProposal dropId={dropId} id={id} draft={edit} items={items} projects={projects} onChange={(next) => setEdit(id, next)} onDone={leave} />
+        <EditProposal dropId={dropId} id={id} draft={edit} items={items} projects={projects} onChange={(next) => setEdit(id, next)} />
       ) : (
         <>
-          <DiffView lines={linesOf(look, names)} label={`What ${draft.title} changes`} wraps />
+          <DiffView lines={linesOf(look, names, items)} label={`What ${draft.title} changes`} wraps />
           <Actions look={look} busy={busy} onEdit={() => setEdit(id, draft)} onDecide={onDecide} />
         </>
       )}

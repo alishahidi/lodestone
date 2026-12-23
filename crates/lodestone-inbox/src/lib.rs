@@ -3,6 +3,7 @@
 
 mod edit;
 mod gather;
+mod hidden;
 mod known;
 mod read;
 mod secret;

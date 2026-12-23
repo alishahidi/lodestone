@@ -797,7 +797,7 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 
 ## D67. What goes into the Inbox (phase 12-1)
 - **A drop is text, files, or a folder, kept as parts in the database:** a text, or the bytes of a picture or a PDF. The first bytes of a file say what it
-  is, not its name. Anything else is refused by name. The parts are deleted when every proposal is decided, so that no picture stays in the backups for long.
+  is, not its name. Anything else is refused by name. The parts are deleted when every proposal is decided, so that no picture stays in the backups for long. When nothing was found they stay (D72).
 - **Secrets are hidden before anything is kept,** with the same check as everywhere, and the user is told in which file. Nobody can look into a picture or a
   PDF, and the user is told that too. A file whose name says that it holds secrets is refused.
 - **Too much is refused and not cut:** 400 kB of text, 50 parts, 10 pictures and PDFs. A text that is cut without a word would give proposals about half
@@ -852,13 +852,31 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 
 ## D71. "Align everything" (phase 12-5)
 - **It is a drop of a kind of its own.** The library takes the place of the notes, and everything after that is the same: the review, "Accept all", the stamp and the
-  applying. There is one at a time for a workspace: the button opens the one that waits, and begins a new one only when that is decided.
+  applying. The button opens the newest one that waits, and begins a new one only when none does.
 - **The button starts the reading at once,** without a question. It writes nothing, and the review comes before every change.
 - **An answer can only change words and remove items.** It cannot add an item, or change the paths, the projects or the kind of one. Moving a rule to other files changes who
   hears it, and Claude Code cannot know that from the library alone. So the design's "re-scopes rules" is left out for now.
-- **An item goes only when another one that stays covers it:** the same projects or more, the same files or more, switched on, and named by the proposal. Lodestone checks that, not
+- **An item goes only when another one that stays covers it** (only a rule, or a skill without files, see D72)**:** the same projects or more, the same files or more, switched on, and named by the proposal. Lodestone checks that, not
   Claude Code. Whether it says the same is for the user, who sees both texts.
 - **An item is removed only in the version that was read.** What somebody wrote after that, or what another accepted proposal wrote into it, would be lost without a word.
 - **What belongs to one project stays,** and so does an item that a project has its own version of.
 - **What did not fit into the reading is named and never touched.** That begins at 200 kB of text.
 - A removed hook or server is kept out of "Accept all" like a new one: what it guards would be open.
+
+## D72. What the review of the Inbox changed (phase 12-6)
+- **Only a rule, or a skill without files, can be removed as a double.** Of a hook, a command or a document nobody can tell from the words whether another one does the same. A rule can
+  be covered by another rule, by `CLAUDE.md` or by a skill, but not by `AGENTS.md`, which not every session reads.
+- **The item that stays is written down with what it said.** It must still say each of those lines when the proposal is accepted, and no later proposal may take them out. It does not
+  count for a project that has its own version of it. The screen shows its text when it does not change itself.
+- **A command or a skill can start a program too:** Claude Code runs the lines marked with an exclamation mark in a shell. They are shown like the command of a hook, and "Accept all" leaves
+  them out.
+- **What nobody can see is taken out:** signs that turn the direction of a text around, tag characters and spaces without a width. The joiners that Persian and emoji need stay. A note names the file.
+- **Dropped text cannot leave its place in the prompt.** Names stand on one line, and the marks around each part are escaped inside it.
+- **Secrets are found in more places:** every one of a word, in quotes, tables, JSON and Markdown, in the names of files, and in what a run without tools writes to its log or gives as its error.
+- **Nothing is deleted because nothing was found.** The material stays until the user deletes the drop, and it can be read again.
+- **What a folder leaves out is named:** links, other files, folders that are too deep or locked.
+- **The second click of a double click, and a key that is held down, decide nothing** where the next thing would take the place of the last one.
+- **A proposal that is being changed stops "Accept all".** Its old words would be accepted, and the new ones lost.
+- **What goes wrong is said wherever the user is.** The work is in the hooks and not on the screen, so a drop is also read, and the box emptied, when the user has left.
+- **When something changed since the user looked, applying needs another look at the proposals.** A second click is not enough.
+- **Two task drafts with one title** are told apart by their words. Only the one that was planned goes.

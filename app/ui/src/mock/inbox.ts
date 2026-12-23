@@ -101,7 +101,7 @@ function fromLibrary({ library }: Around, workspaceId: string): ProposalDraft[] 
     drafts.push({
       ...quoted, title: "How to write a commit, once", adds: { adds: "nothing" }, place: commits.name, excerpt: "Imperative mood, under 72 characters, task id in the footer.",
       edits: [{ item_id: guide.id, old, new: `${old}\n- Commit messages: imperative mood, under 72 characters, task id in the footer.` }],
-      removes: [{ item_id: commits.id, version: commits.version }],
+      removes: [{ item_id: commits.id, version: commits.version, stays_id: guide.id, stays_text: "text" in guide.body ? guide.body.text : "" }],
       overlap: { item_id: guide.id, why: "Both are read in every session, and the rule is a single line.", merge: "Put the line into the instructions, and remove the rule." },
     });
   }
@@ -209,11 +209,17 @@ function edited(items: LibraryItem[], { item_id, old, new: words }: ItemEdit): P
 }
 
 /** An item that goes. The backend also asks whether the one that stays reaches as much. */
-function removed(items: LibraryItem[], { item_id, version }: Removal): Placed {
+function removed(items: LibraryItem[], { item_id, version, stays_id, stays_text }: Removal): Placed {
   const it = items.find((i) => i.id === item_id);
   if (!it) throw err("invalid", "An item that it removes is not in the library any more.");
   if (it.version !== version) throw err("invalid", `"${it.name}" was changed since Claude Code read it, and removing it could lose that.`);
   if (items.some((i) => i.overrides_id === item_id)) throw err("invalid", `A project has its own version of "${it.name}".`);
+  const stays = items.find((i) => i.id === stays_id);
+  if (!stays) throw err("invalid", `No item that stays reaches the same projects and files as "${it.name}", so something would be lost.`);
+  const now = "text" in stays.body ? stays.body.text : "";
+  if (!stays_text.split("\n").every((line) => now.includes(line.trim()))) {
+    throw err("invalid", `"${stays.name}" does not say any more what it said when Claude Code read it, so "${it.name}" cannot go.`);
+  }
   return { item_id, name: it.name, used_by: it.used_by, before: it.body, after: null };
 }
 
@@ -297,7 +303,8 @@ function draftsOf(around: Around, drop: Drop): ProposalDraft[] {
 async function read(around: Around, drop: Drop): Promise<InboxDrop> {
   const { inbox } = around;
   if (inbox.reading.has(drop.id)) throw err("busy", "Claude Code is reading this already.");
-  if (drop.state !== "unread") throw err("invalid", "This was read already.");
+  const isEmpty = drop.kind === "dropped" && drop.state === "done" && !inbox.proposals.some((p) => p.drop_id === drop.id);
+  if (drop.state !== "unread" && !isEmpty) throw err("invalid", "This was read already.");
   const cancelled = new Promise<never>((_, reject) => inbox.reading.set(drop.id, () => reject(err("cancelled", "The run was cancelled."))));
   try {
     for (let attempt = 1; attempt <= inbox.tries; attempt += 1) {
@@ -314,7 +321,8 @@ async function read(around: Around, drop: Drop): Promise<InboxDrop> {
   }
   drop.problem = null;
   const drafts = draftsOf(around, drop);
-  if (drafts.length === 0) drop.notes.push("Claude Code found nothing here that is worth keeping.");
+  const nothing = "Claude Code found nothing here that is worth keeping.";
+  drop.notes = [...drop.notes.filter((n) => n !== nothing), ...(drafts.length === 0 ? [nothing] : [])];
   propose(inbox, drop.id, drafts);
   settle(around, drop);
   return countsOf(around, drop);
@@ -372,7 +380,10 @@ function projectsOf(around: Around, drop: Drop): InboxProject[] {
 /** Drafts of tasks go when a plan that asked for them is approved. */
 export function forgetPlanned(inbox: MockInbox, projectId: string, request: string): void {
   const lines = request.split("\n").map((l) => l.trim());
-  inbox.tasks = inbox.tasks.filter((t) => t.project_id !== projectId || !lines.includes(t.title));
+  const own = inbox.tasks.filter((t) => t.project_id === projectId);
+  const hasTwin = (t: TaskDraft) => own.some((o) => o.id !== t.id && o.title === t.title);
+  const isPlanned = (t: TaskDraft) => lines.includes(t.title) && (!hasTwin(t) || request.includes(t.description));
+  inbox.tasks = inbox.tasks.filter((t) => t.project_id !== projectId || !isPlanned(t));
 }
 
 /** Answers the `inbox_*` commands. */

@@ -4,7 +4,8 @@ import { Button } from "@/components/Button";
 import { Field, Select } from "@/components/Field";
 import { errorMessage } from "@/lib/errors";
 import { MAX_NAME_LENGTH } from "@/lib/names";
-import { useEditProposal } from "@/queries/inbox";
+import { useEditProposal, useIsSaving } from "@/queries/inbox";
+import { useInboxStore } from "@/stores/inbox";
 import { BodyFields, Pair, Parsed, Text } from "@/screens/library/BodyFields";
 import { UsedBy } from "@/screens/library/ItemEditor";
 import { listPath, parseLines } from "@/screens/library/kinds";
@@ -141,22 +142,23 @@ function EditField({ edit, name, onChange }: { edit: ItemEdit; name: string; onC
 }
 
 /** Changes what a proposal says before it is accepted. The words it comes from stay as they are. */
-export function EditProposal({ dropId, id, draft, items, projects, onChange, onDone }: {
+export function EditProposal({ dropId, id, draft, items, projects, onChange }: {
   dropId: string;
   id: string;
   draft: ProposalDraft;
   items: LibraryItem[];
   projects: ProjectSummary[];
   onChange: (draft: ProposalDraft) => void;
-  onDone: () => void;
 }) {
-  const save = useEditProposal(dropId);
+  const save = useEditProposal(dropId, id);
+  const isSaving = useIsSaving(id);
+  const setEditing = useInboxStore((s) => s.setEdit);
   const form = useRef<HTMLFormElement>(null);
   // The button that opened it is gone.
   useEffect(() => form.current?.querySelector("input")?.focus(), []);
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!save.isPending) save.mutate({ id, draft }, { onSuccess: onDone });
+    if (!isSaving) save.mutate(draft);
   };
   const setEdit = (at: number, text: string) => onChange({ ...draft, edits: draft.edits.map((e, i) => (i === at ? { ...e, new: text } : e)) });
   return (
@@ -172,10 +174,10 @@ export function EditProposal({ dropId, id, draft, items, projects, onChange, onD
         </p>
       )}
       <div className="flex flex-wrap gap-2">
-        <Button variant="primary" type="submit" aria-disabled={save.isPending}>
-          {save.isPending ? "Saving" : "Save"}
+        <Button variant="primary" type="submit" aria-disabled={isSaving}>
+          {isSaving ? "Saving" : "Save"}
         </Button>
-        <Button variant="quiet" onClick={onDone}>
+        <Button variant="quiet" aria-disabled={isSaving} onClick={() => !isSaving && setEditing(id, undefined)}>
           Cancel
         </Button>
       </div>

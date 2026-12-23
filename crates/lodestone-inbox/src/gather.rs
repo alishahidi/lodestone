@@ -10,6 +10,8 @@ use lodestone_domain::{LibraryKind, Material, MaterialContent, SourceKind};
 use lodestone_library::look_at;
 use lodestone_store::NewDrop;
 
+use crate::hidden::visible;
+
 /// Most text of one drop, in bytes: about 100,000 tokens, which one session still reads with care.
 const MAX_TEXT: usize = 400_000;
 
@@ -119,6 +121,7 @@ fn read_all(text: &str, paths: &[PathBuf]) -> Result<NewDrop, GatherError> {
         };
         return Err(GatherError(why));
     }
+    let names: Vec<_> = names.iter().map(|name| plain_name(name)).collect();
     let name = match names.as_slice() {
         [] => String::new(),
         [one] => one.clone(),
@@ -130,6 +133,12 @@ fn read_all(text: &str, paths: &[PathBuf]) -> Result<NewDrop, GatherError> {
         material: found.parts,
         notes: found.notes,
     })
+}
+
+/// A name in one line, without a secret and without what nobody sees.
+fn plain_name(name: &str) -> String {
+    let words: Vec<&str> = name.split_whitespace().collect();
+    mask(&visible(&words.join(" ")))
 }
 
 /// What a text is called: its first line, without the signs of a title.
@@ -174,8 +183,10 @@ struct Gathered {
     hidden: Vec<(String, usize)>,
     /// Files that no check for secrets can look into.
     unseen: Vec<String>,
-    /// Files that were left out.
+    /// Files that were left out, each with the reason.
     left_out: Vec<String>,
+    /// What else is in the folders: links, code, other formats, and folders that are too deep.
+    others: Vec<String>,
 }
 
 impl Gathered {
@@ -185,6 +196,7 @@ impl Gathered {
                 "These are more than {MAX_PARTS} files. Drop those that matter."
             )));
         }
+        let name = &plain_name(name);
         // Two files of different folders can have one name. A proposal says which one it is from.
         let is_taken = |name: &str| self.parts.iter().any(|p| p.name == name);
         let name = match is_taken(name) {
@@ -206,8 +218,15 @@ impl Gathered {
         if self.text > MAX_TEXT {
             return Err(too_much());
         }
-        let secrets = find(text).len();
-        let name = self.add(name, MaterialContent::Text(mask(text)))?;
+        let plain = visible(text);
+        let secrets = find(&plain).len();
+        let is_plain = plain.len() == text.len();
+        let name = self.add(name, MaterialContent::Text(mask(&plain)))?;
+        if !is_plain {
+            self.notes.push(format!(
+                "Characters in {name} that nobody can see were taken out."
+            ));
+        }
         if secrets > 0 {
             self.hidden.push((name, secrets));
         }
@@ -260,7 +279,14 @@ impl Gathered {
         let mut open = BTreeSet::from([(String::new(), 0)]);
         while let Some((inside, depth)) = open.pop_first() {
             let folder = root.join(&inside);
-            let entries = fs::read_dir(&folder).map_err(|e| unread(&inside, &e))?;
+            let entries = match fs::read_dir(&folder) {
+                Ok(entries) => entries,
+                Err(e) if inside.is_empty() => return Err(unread("The folder", &e)),
+                Err(e) => {
+                    self.left_out.push(format!("{inside} was left out: {e}."));
+                    continue;
+                }
+            };
             let mut entries: Vec<_> = entries.flatten().take(MAX_NAMES + 1).collect();
             entries.sort_by_key(fs::DirEntry::file_name);
             names += entries.len();
@@ -285,13 +311,16 @@ impl Gathered {
                     continue;
                 }
                 if kind.is_dir() {
-                    if depth < MAX_DEPTH {
-                        open.insert((whole, depth + 1));
+                    match depth < MAX_DEPTH {
+                        true => drop(open.insert((whole, depth + 1))),
+                        false => self.others.push(whole),
                     }
                 } else if kind.is_file() && is_material(&name) {
                     if let Err(why) = self.file(&entry.path(), &whole)? {
                         self.left_out.push(format!("{whole} was left out: {why}."));
                     }
+                } else {
+                    self.others.push(whole);
                 }
             }
         }
@@ -317,6 +346,15 @@ impl Gathered {
         self.notes.extend(self.left_out.drain(..).take(NAMED));
         if more > 0 {
             self.notes.push(format!("{more} more files were left out."));
+        }
+        if !self.others.is_empty() {
+            let more = self.others.len().saturating_sub(NAMED);
+            let mut names: Vec<_> = self.others.iter().take(NAMED).cloned().collect();
+            names.extend((more > 0).then(|| format!("{more} more")));
+            let names = plain_name(&names.join(", "));
+            self.notes.push(format!(
+                "Only texts, pictures and PDFs of a folder are read, and no links. Not read: {names}."
+            ));
         }
     }
 }

@@ -4,7 +4,8 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use super::{place, Addition, Placed, Proposal, ProposalDraft, ProposalState};
+use super::place::{keeps, relies_on};
+use super::{place, Addition, Placed, Proposal, ProposalDraft, ProposalState, MAX_TITLE};
 use crate::entities::Id;
 use crate::fingerprint::fingerprint;
 use crate::library::LibraryItem;
@@ -58,18 +59,20 @@ pub fn acceptable(
     projects: &BTreeSet<Id>,
 ) -> Vec<Id> {
     let mut ids = Vec::new();
+    let mut relied = relied_before(&proposals);
     for proposal in proposals {
         let is_open = proposal.state == ProposalState::Open;
         if !is_open && proposal.state != ProposalState::Accepted {
             continue;
         }
-        let Ok(changes) = look(&proposal, &items, projects) else {
+        let Ok(changes) = look(&proposal, &items, projects, &relied) else {
             continue;
         };
         if is_open && changes.iter().any(Placed::is_about_program) {
             continue;
         }
         take_in(&mut items, &proposal, &changes);
+        relied.extend(relies_on(&proposal.draft));
         if is_open {
             ids.push(proposal.id);
         }
@@ -83,13 +86,15 @@ fn walk(
     projects: &BTreeSet<Id>,
 ) -> (DropReview, Vec<LibraryItem>) {
     let mut looks = Vec::new();
+    let mut relied = relied_before(&proposals);
     for proposal in proposals {
-        let (changes, problem) = match look(&proposal, &items, projects) {
+        let (changes, problem) = match look(&proposal, &items, projects, &relied) {
             Ok(changes) => (changes, None),
             Err(why) => (vec![], Some(why)),
         };
         if proposal.state == ProposalState::Accepted {
             take_in(&mut items, &proposal, &changes);
+            relied.extend(relies_on(&proposal.draft));
         }
         looks.push(ProposalLook {
             proposal,
@@ -111,10 +116,19 @@ fn walk(
     (review, items)
 }
 
+/// What the proposals that are applied already rely on.
+fn relied_before(proposals: &[Proposal]) -> Vec<(Id, String)> {
+    let applied = proposals
+        .iter()
+        .filter(|p| p.state == ProposalState::Applied);
+    applied.flat_map(|p| relies_on(&p.draft)).collect()
+}
+
 fn look(
     proposal: &Proposal,
     items: &[LibraryItem],
     projects: &BTreeSet<Id>,
+    relied: &[(Id, String)],
 ) -> Result<Vec<Placed>, String> {
     if proposal.state == ProposalState::Applied {
         return Ok(vec![]);
@@ -128,7 +142,9 @@ fn look(
     {
         return Err("A project that it names is not in this workspace any more.".into());
     }
-    place(draft, items)
+    let changes = place(draft, items)?;
+    keeps(&changes, relied)?;
+    Ok(changes)
 }
 
 /// Puts what a proposal makes into the items.
@@ -190,6 +206,11 @@ impl ProposalDraft {
         }
         if title.contains(['\n', '\r']) {
             return Err("The title must be one line.".into());
+        }
+        if title.chars().count() > MAX_TITLE {
+            return Err(format!(
+                "The title can have at most {MAX_TITLE} characters."
+            ));
         }
         let adds = match new.adds {
             Addition::Nothing if new.edits.is_empty() && self.removes.is_empty() => {
@@ -373,6 +394,8 @@ mod tests {
             merge.draft.removes = vec![Removal {
                 item_id: goes.into(),
                 version: 1,
+                stays_id: stays.into(),
+                stays_text: "Use records.\nUse BigDecimal.".into(),
             }];
             merge.draft.overlap = Some(Overlap {
                 item_id: stays.into(),
@@ -389,11 +412,8 @@ mod tests {
             merge("2", "records", "java"),
             merge("3", "java", "records"),
         ];
-        // The first one changed "Java style", so it stays, and then "Records" can go.
-        assert_eq!(
-            acceptable(all.clone(), items.clone(), &projects),
-            ["0", "2"]
-        );
+        // The first one changed "Java style": it stays, and does not say any more what "Records" would go for.
+        assert_eq!(acceptable(all.clone(), items.clone(), &projects), ["0"]);
         // Two that remove each other do not both fit.
         assert_eq!(
             acceptable(all[1..].to_vec(), items.clone(), &projects),
@@ -406,11 +426,25 @@ mod tests {
         assert_eq!(left.len(), 1);
         assert_eq!(left[0].id, "records");
 
-        // A hook that would go needs a look of its own too.
-        for item in &mut items {
-            item.body = hook("make test");
+        // "Records" went because "Java style" says it, so "Java style" must go on saying it.
+        for state in [ProposalState::Accepted, ProposalState::Applied] {
+            let mut first = merge("1", "records", "java");
+            first.state = state;
+            let mut left = items.clone();
+            if state == ProposalState::Applied {
+                left.pop();
+            }
+            let edit = |id, words, new| proposal(id, "x", Addition::Nothing, &[(words, new)]);
+            let less = edit("2", "Use BigDecimal.", "");
+            let more = edit("3", "Use BigDecimal.", "Use BigDecimal. Always.");
+            let looks = review(vec![first, less, more], left, &projects).proposals;
+            assert!(looks[1]
+                .problem
+                .as_ref()
+                .unwrap()
+                .contains("Only one of the two"));
+            assert_eq!(looks[2].problem, None);
         }
-        assert!(acceptable(all[1..2].to_vec(), items, &projects).is_empty());
 
         // The user can change its title, but not what it removes.
         let old = all[1].draft.clone();
@@ -462,7 +496,7 @@ mod tests {
             why: String::new(),
         };
         assert!(refused(with(nowhere)).contains("at least one project"));
-        for title in ["  ", "a\nb"] {
+        for title in ["  ", "a\nb", &"x".repeat(MAX_TITLE + 1)] {
             new.title = title.into();
             assert!(old.changed_to(new.clone()).is_err());
         }

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import type { LibraryItem, OpenDrop, ProjectSummary, ProposalLook } from "@/bindings";
@@ -6,11 +6,11 @@ import { Button, LinkButton } from "@/components/Button";
 import { ErrorState, LoadingState } from "@/components/Feedback";
 import { StatusDot } from "@/components/Status";
 import { cn } from "@/lib/cn";
-import { errorMessage } from "@/lib/errors";
 import { plural } from "@/lib/format";
 import { useProjects } from "@/queries/hooks";
 import { useAcceptAll, useDecide } from "@/queries/inbox";
 import { useLibraryItems } from "@/queries/library";
+import { useInboxStore } from "@/stores/inbox";
 import { Notes } from "./DropScreen";
 import { ProposalView } from "./ProposalView";
 import { isAboutProgram, kindOf, stateOf } from "./words";
@@ -18,11 +18,17 @@ import { isAboutProgram, kindOf, stateOf } from "./words";
 const stateIn = (look: ProposalLook) => look.proposal.state;
 
 function Row({ look, open, onOpen }: { look: ProposalLook; open: boolean; onOpen: () => void }) {
-  const { status, word } = stateOf(look);
+  const isEdited = useInboxStore((s) => s.edits[look.proposal.id] !== undefined) && stateIn(look) === "open";
+  const { status, word } = isEdited ? { status: "in_progress" as const, word: "being edited" } : stateOf(look);
   const { title } = look.proposal.draft;
   const about = `${kindOf(look.proposal.draft)}, ${word}`;
+  const row = useRef<HTMLLIElement>(null);
+  // The next one can be far down the list.
+  useEffect(() => {
+    if (open) row.current?.scrollIntoView?.({ block: "nearest" });
+  }, [open]);
   return (
-    <li>
+    <li ref={row}>
       <button
         type="button"
         className={cn("rowbtn flex min-h-14 items-center gap-2 p-2", open && "on")}
@@ -55,7 +61,11 @@ interface Props {
   deleteIt: ReactNode;
 }
 
-function Header({ open, home, deleteIt, onAccepted }: Props & { onAccepted: (now: OpenDrop) => void }) {
+function Header({ open, home, deleteIt, onAccepted, onShow }: Props & {
+  onAccepted: (now: OpenDrop) => void;
+  /** Opens one of the proposals. */
+  onShow: (id: string) => void;
+}) {
   const { dropped } = open.entry;
   const isLibrary = dropped.kind === "alignment";
   const all = open.review.proposals;
@@ -65,17 +75,26 @@ function Header({ open, home, deleteIt, onAccepted }: Props & { onAccepted: (now
   const accepted = all.filter((l) => stateIn(l) === "accepted");
   const doesFit = accepted.every((l) => !l.problem);
   const canApply = accepted.length > 0 && doesFit;
+  const edits = useInboxStore((s) => s.edits);
   const run = () => {
     if (acceptAll.isPending || left === 0) return;
+    const edited = all.find((l) => stateIn(l) === "open" && edits[l.proposal.id]);
+    if (edited) {
+      // Its old words would be accepted, and the new ones lost.
+      toast.warning(`You are still changing "${edited.proposal.draft.title}". Save it or cancel first.`);
+      return onShow(edited.proposal.id);
+    }
     acceptAll.mutate(undefined, {
       onSuccess: (now) => {
         const stays = now.review.proposals.filter((l) => stateIn(l) === "open");
         const programs = stays.filter((l) => l.changes.some(isAboutProgram)).length;
         if (programs > 0) toast.warning(`${plural(programs, "proposal")} would ${isLibrary ? "remove" : "start"} a program. Look at the command first.`);
-        if (stays.length > programs) toast.warning(`${plural(stays.length - programs, "proposal")} does not fit your library.`);
+        if (stays.length > programs) {
+          const misfits = stays.length - programs;
+          toast.warning(`${plural(misfits, "proposal")} ${misfits === 1 ? "does" : "do"} not fit your library.`);
+        }
         onAccepted(now);
       },
-      onError: (e) => toast.error(errorMessage(e)),
     });
   };
   if (dropped.state === "done") {
@@ -120,21 +139,34 @@ function Content({ open, home, deleteIt, items, projects }: Props & { items: Lib
   const asked = params.get("proposal");
   const shown = all.find((l) => l.proposal.id === asked) ?? all.find((l) => stateIn(l) === "open") ?? all[0];
   const decide = useDecide(open.entry.dropped.id);
-  /** The proposal whose title gets the keyboard, because the last one was decided. */
-  const [follow, setFollow] = useState<string | null>(null);
-  const show = (id: string | undefined, isFollowing = false) => {
+  /** The proposal that was opened last, and how. */
+  const [arrived, setArrived] = useState<{ id: string; how: "focus" | "view" } | null>(null);
+  const show = (id: string | undefined, how: "focus" | "view" = "view") => {
     if (!id) return;
-    setFollow(isFollowing ? id : null);
+    setArrived({ id, how });
     setParams({ proposal: id }, { replace: true });
   };
+  const newest = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    newest.current = shown?.proposal.id;
+  });
   if (!shown) return null;
   const { id } = shown.proposal;
   return (
     <>
-      <Header open={open} home={home} deleteIt={deleteIt} onAccepted={(now) => show(nextOpen(now.review.proposals, ""))} />
+      <Header
+        open={open}
+        home={home}
+        deleteIt={deleteIt}
+        onShow={show}
+        onAccepted={(now) => {
+          const isOpen = now.review.proposals.some((l) => l.proposal.id === newest.current && stateIn(l) === "open");
+          if (!isOpen) show(nextOpen(now.review.proposals, ""));
+        }}
+      />
       <Notes notes={open.entry.dropped.notes} />
       <div className="grid grid-cols-[minmax(232px,288px)_minmax(0,1fr)] items-start gap-8 max-[760px]:grid-cols-1">
-        <ul className="border-t border-line" aria-label="Proposals">
+        <ul className="beside border-t border-line" aria-label="Proposals">
           {all.map((look) => (
             <Row key={look.proposal.id} look={look} open={look === shown} onOpen={() => show(look.proposal.id)} />
           ))}
@@ -146,20 +178,23 @@ function Content({ open, home, deleteIt, items, projects }: Props & { items: Lib
           look={shown}
           items={items}
           projects={projects}
-          takesFocus={follow === id}
+          arrives={arrived?.id === id ? arrived.how : undefined}
           busy={decide.isPending}
-          onDecide={(decision) =>
+          onDecide={(decision) => {
+            // It stays on the screen until the answer is there, also when it was only the first one that waits.
+            if (asked !== id) setParams({ proposal: id }, { replace: true });
             decide.mutate(
               { id, decision },
               {
                 onSuccess: (now) => {
+                  // Who opened another one meanwhile stays there.
+                  if (newest.current !== id) return;
                   const next = decision === "open" ? undefined : nextOpen(now.review.proposals, id);
-                  show(next ?? id, true);
+                  show(next ?? id, "focus");
                 },
-                onError: (e) => toast.error(errorMessage(e)),
               },
-            )
-          }
+            );
+          }}
         />
       </div>
     </>

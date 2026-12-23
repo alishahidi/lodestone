@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Navigate, useParams } from "react-router";
 import type { InboxProject, LibraryItem, OpenDrop, ProjectLibraryState, ProposalLook } from "@/bindings";
 import { Button, LinkButton } from "@/components/Button";
-import { ErrorState, LoadingState } from "@/components/Feedback";
+import { ErrorState, LoadingState, OldData } from "@/components/Feedback";
 import { PageHeader } from "@/components/PageHeader";
 import { Section, SectionEmpty } from "@/components/Section";
 import { StatusLabel } from "@/components/Status";
@@ -91,13 +91,13 @@ function Projects({ projects, chosen, shown, onChoose, onShow }: {
 }
 
 /** The files of one project as they would be written. */
-function Files({ dropId, project }: { dropId: string; project: ProjectLibraryState }) {
+function Files({ dropId, project, isChosen }: { dropId: string; project: ProjectLibraryState; isChosen: boolean }) {
   const [path, setPath] = useState<string | null>(null);
   const files = [...project.files].sort((a, b) => Number(b.changes) - Number(a.changes)).filter((f) => f.changes || f.state !== "same");
   const file = files.find((f) => f.path === path) ?? files[0];
   if (!file) return null;
   return (
-    <Section title={`Files in ${project.name}`}>
+    <Section title={`Files in ${project.name}`} note={isChosen ? undefined : "not chosen, so nothing is written here"}>
       <div className="grid grid-cols-[minmax(180px,300px)_minmax(0,1fr)] items-start gap-6 pt-2 max-[760px]:grid-cols-1">
         <ul className="beside">
           {files.map((f) => (
@@ -116,9 +116,26 @@ function OneFile({ dropId, project, file }: { dropId: string; project: ProjectLi
   return <FileChanges texts={texts} file={file} show="apply" />;
 }
 
-/** What came of it, with the way on. */
-function Done({ count, isLibrary, applied, workspaceId, dropId, left }: {
+/** What was accepted when the user applied it. */
+interface Taken {
   count: number;
+  /** Whether the library changed. A decision, a task and a link are kept elsewhere. */
+  hasItems: boolean;
+}
+
+/** What the projects have of it now. */
+function outcome({ results }: AppliedDrop, hasItems: boolean): string {
+  const written = results.filter((r) => !r.error).length;
+  if (written === 0) {
+    const nothing = "No file of a project changed.";
+    return hasItems ? `${nothing} Your projects get what changed when you apply the library.` : nothing;
+  }
+  return `The next session in ${written === results.length ? "each of these projects" : "each project that was written"} picks up what changed.`;
+}
+
+/** What came of it, with the way on. */
+function Done({ taken: { count, hasItems }, isLibrary, applied, workspaceId, dropId, left }: {
+  taken: Taken;
   isLibrary: boolean;
   applied: AppliedDrop;
   workspaceId: string;
@@ -126,7 +143,8 @@ function Done({ count, isLibrary, applied, workspaceId, dropId, left }: {
   /** How many proposals of the drop still wait. */
   left: number;
 }) {
-  const projects = useLibraryProjects(workspaceId).data ?? [];
+  const found = useLibraryProjects(workspaceId);
+  const projects = found.data ?? [];
   const [isUndone, setIsUndone] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
@@ -141,12 +159,13 @@ function Done({ count, isLibrary, applied, workspaceId, dropId, left }: {
           {`${plural(count, "proposal")} taken over`}
         </h1>
         <p className="text-fg2">
-          {results.length > 0 && !isUndone
-            ? "The next session in each of these projects picks up what changed."
-            : "No file of a project changed. Your projects get the new items when you apply the library."}
+          {outcome(isUndone ? { results: [] } : applied, hasItems)}
         </p>
       </div>
       {results.length > 0 && !isUndone && <Result results={results} projects={projects} onUndone={() => setIsUndone(true)} />}
+      {!isUndone && results.some((r) => !r.error) && found.isError && (
+        <ErrorState title="Could not look at the projects, so what to commit and the way back are missing" error={found.error} onRetry={() => void found.refetch()} />
+      )}
       {!isUndone && written.map((p) => <ToCommit key={p.project_id} project={p} />)}
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         {left > 0 && (
@@ -166,12 +185,14 @@ function Done({ count, isLibrary, applied, workspaceId, dropId, left }: {
   );
 }
 
-function Content({ open, items, names, workspaceId, back }: {
+function Content({ open, items, names, workspaceId, back, notice }: {
   open: OpenDrop;
   items: LibraryItem[];
   names: Names;
   workspaceId: string;
   back: string;
+  /** Says when what is shown can be old. */
+  notice: ReactNode;
 }) {
   const { dropped } = open.entry;
   const { stamp, proposals } = open.review;
@@ -181,10 +202,12 @@ function Content({ open, items, names, workspaceId, back }: {
   /** What the user chose. Before that: where nothing else waits that the user did not come here for. */
   const [asked, setAsked] = useState<string[] | null>(null);
   const [shown, setShown] = useState<string | null>(null);
-  const [count, setCount] = useState(0);
+  const [taken, setTaken] = useState<Taken>({ count: 0, hasItems: false });
+  /** What the user looked at before coming here. */
+  const [seen] = useState(stamp);
   const apply = useApplyDrop(dropped.id);
 
-  if (apply.data) return <Done count={count} isLibrary={dropped.kind === "alignment"} applied={apply.data} workspaceId={workspaceId} dropId={dropped.id} left={dropped.open} />;
+  if (apply.data) return <Done taken={taken} isLibrary={dropped.kind === "alignment"} applied={apply.data} workspaceId={workspaceId} dropId={dropped.id} left={dropped.open} />;
   // A failed write keeps the screen. Only somebody who comes here without anything accepted is sent back.
   if (accepted.length === 0 && !apply.isPending) return <Navigate to={back} replace />;
 
@@ -194,10 +217,12 @@ function Content({ open, items, names, workspaceId, back }: {
   const chosenIds = chosen.map((p) => p.library.project_id);
   const one = projects.find((p) => p.library.project_id === shown) ?? chosen[0] ?? projects.find((p) => hasChanges(p.library));
   // Without the projects nobody has seen what is written into them.
-  const isReady = !apply.isPending && !found.isPending;
-  const run = () => {
-    if (!isReady) return;
-    setCount(accepted.length);
+  const isChanged = stamp !== seen && !apply.isPending;
+  const isReady = !apply.isPending && !found.isPending && !isChanged;
+  const run = (e: MouseEvent) => {
+    // The second half of a double click on the screen before is no answer to this one.
+    if (!isReady || e.detail > 1) return;
+    setTaken({ count: accepted.length, hasItems: accepted.some((l) => l.changes.length > 0) });
     apply.mutate({ stamp, projects: chosen.map((p) => p.library) });
   };
   return (
@@ -211,10 +236,13 @@ function Content({ open, items, names, workspaceId, back }: {
         </Button>
       </PageHeader>
       <p className="text-fg2">Existing files are merged and backed up first. What you or somebody else wrote by hand stays.</p>
-      {apply.error && (
+      {notice}
+      {(apply.error || isChanged) && (
         <div className="band" role="alert">
           <StatusLabel status="failed">Nothing was changed</StatusLabel>
-          <span className="min-w-0 flex-1">{errorMessage(apply.error)}</span>
+          <span className="min-w-0 flex-1">
+            {apply.error ? errorMessage(apply.error) : "Something changed since you looked at this. Look at it again first."}
+          </span>
           <LinkButton to={back}>Look at the proposals</LinkButton>
         </div>
       )}
@@ -228,7 +256,7 @@ function Content({ open, items, names, workspaceId, back }: {
           <LoadingState label="Looking at the projects" rows={6} />
         )}
       </div>
-      {one && <Files key={one.library.project_id} dropId={dropped.id} project={one.library} />}
+      {one && <Files key={one.library.project_id} dropId={dropped.id} project={one.library} isChosen={chosenIds.includes(one.library.project_id)} />}
     </>
   );
 }
@@ -248,5 +276,7 @@ export function ApplyDrop() {
   if (failed) return <ErrorState title="Could not load it" error={failed.error} onRetry={() => void failed.refetch()} />;
   if (!open.data || !items.data || !projects.data) return <LoadingState label="Loading the proposals" rows={8} />;
   const names: Names = Object.fromEntries(projects.data.map(({ project }) => [project.id, project.name]));
-  return <Content key={drop} open={open.data} items={items.data} names={names} workspaceId={ws} back={back} />;
+  const old = [open, items, projects].find((q) => q.isError);
+  const notice = old && <OldData title="Could not load it again" query={old} />;
+  return <Content key={drop} notice={notice} open={open.data} items={items.data} names={names} workspaceId={ws} back={back} />;
 }

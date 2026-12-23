@@ -7,60 +7,55 @@ import { StatusLabel } from "@/components/Status";
 import { SureButton } from "@/components/SureButton";
 import { errorMessage } from "@/lib/errors";
 import { plural } from "@/lib/format";
+import { useKeepFocus } from "@/lib/useKeepFocus";
 import { useApplyLibrary, usePullFile } from "@/queries/library";
 import { FileDiff } from "./FileDiff";
 import { handWords, isByHand, syncOf } from "./states";
 
 /** One file that somebody changed, with the three things that can be done about it. */
-function ByHand({ project, file, onDone }: { project: ProjectLibraryState; file: LibraryFileState; onDone: () => void }) {
+function ByHand({ project, file }: { project: ProjectLibraryState; file: LibraryFileState }) {
   const pull = usePullFile(project);
   const apply = useApplyLibrary();
   const busy = pull.isPending || apply.isPending;
   const failed = (e: unknown) => void toast.error(errorMessage(e));
+  const part = useKeepFocus<HTMLDivElement>();
+  // Promises, and no callbacks of `mutate`: this part can be gone before they are called, because the file is fine again.
   const take = (onlyHere: boolean) => {
     if (busy) return;
-    pull.mutate(
-      { path: file.path, onlyHere },
-      {
-        onSuccess: (item) => {
-          toast.success(onlyHere ? `${project.name} has its own ${item.name} now.` : `${item.name} is changed in the library.`);
-          onDone();
-        },
-        onError: failed,
-      },
-    );
+    void pull.mutateAsync({ path: file.path, onlyHere }).then((item) => {
+      toast.success(onlyHere ? `${project.name} has its own ${item.name} now.` : `${item.name} is changed in the library.`);
+    }, failed);
   };
   const revert = () => {
-    apply.mutate([{ project, only: [file.path], replace: [file.path] }], {
-      onSuccess: ([result]) => {
-        if (result?.error) return failed(result.error);
-        toast.success(`${file.path} is as in the library. A copy is in .lodestone/backups.`);
-        onDone();
-      },
-    });
+    void apply.mutateAsync([{ project, only: [file.path], replace: [file.path] }]).then(([result]) => {
+      if (result?.error) return failed(result.error);
+      toast.success(`${file.path} is as in the library. A copy is in .lodestone/backups.`);
+    }, failed);
   };
   const cannot = Boolean(file.not_pulled);
   return (
-    <Section
-      title={`${project.name}: ${handWords(file)}`}
-      action={
-        <span className="flex flex-wrap items-center justify-end gap-2">
-          <Button disabled={cannot} aria-disabled={busy} onClick={() => take(false)}>
-            Pull into library
-          </Button>
-          <Button variant="quiet" disabled={cannot} aria-disabled={busy} onClick={() => take(true)}>
-            Keep only here
-          </Button>
-          {/* Taking the library's text throws somebody's work out of the file. */}
-          <SureButton sure="Replace it now" busy={busy} onConfirm={revert}>
-            Revert to library
-          </SureButton>
-        </span>
-      }
-    >
-      {file.not_pulled && <p className="py-3 text-fg2">{file.not_pulled}</p>}
-      <FileDiff project={project} file={file} show="by_hand" />
-    </Section>
+    <div ref={part}>
+      <Section
+        title={`${project.name}: ${handWords(file)}`}
+        action={
+          <span className="flex flex-wrap items-center justify-end gap-2">
+            <Button disabled={cannot} aria-disabled={busy} onClick={() => take(false)}>
+              Pull into library
+            </Button>
+            <Button variant="quiet" disabled={cannot} aria-disabled={busy} onClick={() => take(true)}>
+              Keep only here
+            </Button>
+            {/* Taking the library's text throws somebody's work out of the file. */}
+            <SureButton sure="Replace it now" busy={busy} onConfirm={revert}>
+              Revert to library
+            </SureButton>
+          </span>
+        }
+      >
+        {file.not_pulled && <p className="py-3 text-fg2">{file.not_pulled}</p>}
+        <FileDiff project={project} file={file} show="by_hand" />
+      </Section>
+    </div>
   );
 }
 
@@ -133,12 +128,7 @@ export function Drift({ projects, applyPath, busy, onCheck }: {
         </div>
       </div>
       {byHand.map(({ project, file }) => (
-        <ByHand
-          key={`${project.project_id} ${file.path}`}
-          project={project}
-          file={file}
-          onDone={() => document.getElementById("main")?.focus()}
-        />
+        <ByHand key={`${project.project_id} ${file.path}`} project={project} file={file} />
       ))}
     </div>
   );

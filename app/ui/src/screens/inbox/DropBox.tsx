@@ -9,7 +9,7 @@ import { errorMessage } from "@/lib/errors";
 import { folderName, shortPath } from "@/lib/path";
 import { useDroppedPaths } from "@/lib/useDroppedPaths";
 import { useHealth, useHomeDir } from "@/queries/hooks";
-import { useAddToInbox, useReadDrop } from "@/queries/inbox";
+import { useAddToInbox, useIsAdding } from "@/queries/inbox";
 import { useInboxStore, useNewDrop } from "@/stores/inbox";
 
 /** What is chosen, each with the way to leave it out again. */
@@ -45,7 +45,7 @@ export function DropBox({ workspaceId, onRead, onSetup }: {
   const { text, paths } = useNewDrop(workspaceId);
   const write = useInboxStore((s) => s.write);
   const add = useAddToInbox(workspaceId);
-  const read = useReadDrop();
+  const isAdding = useIsAdding(workspaceId);
   const claudeMissing = useHealth().data?.claude.found === false;
   const box = useRef<HTMLTextAreaElement>(null);
 
@@ -54,7 +54,10 @@ export function DropBox({ workspaceId, onRead, onSetup }: {
     write(workspaceId, next);
   };
   const addPaths = (more: string[]) => {
-    if (add.isPending) return;
+    if (isAdding) {
+      toast.warning("Lodestone still adds what you dropped before. Drop this again in a moment.");
+      return;
+    }
     // From the newest list: a dialog can be open for a long time.
     const now = useInboxStore.getState().drafts[workspaceId]?.paths ?? [];
     change({ paths: [...new Set([...now, ...more])] });
@@ -68,7 +71,7 @@ export function DropBox({ workspaceId, onRead, onSetup }: {
       toast.error(errorMessage(e));
     }
   };
-  const canRead = !add.isPending && !claudeMissing && (text.trim() !== "" || paths.length > 0);
+  const canRead = !isAdding && !claudeMissing && (text.trim() !== "" || paths.length > 0);
   const start = () =>
     add.mutate(
       { text, paths },
@@ -78,8 +81,6 @@ export function DropBox({ workspaceId, onRead, onSetup }: {
             write(workspaceId, { paths: [] });
             return onSetup(added.address);
           }
-          write(workspaceId, { text: "", paths: [] });
-          read.mutate(added.drop_id);
           onRead(added.drop_id);
         },
       },
@@ -93,7 +94,7 @@ export function DropBox({ workspaceId, onRead, onSetup }: {
       </p>
       <Chosen
         paths={paths}
-        busy={add.isPending}
+        busy={isAdding}
         onRemove={(path) => {
           change({ paths: paths.filter((p) => p !== path) });
           box.current?.focus();
@@ -108,18 +109,18 @@ export function DropBox({ workspaceId, onRead, onSetup }: {
             aria-describedby={describedBy}
             aria-invalid={invalid}
             value={text}
-            readOnly={add.isPending}
+            readOnly={isAdding}
             onChange={(e) => change({ text: e.target.value })}
             placeholder="Meeting notes, a chat, a list of complaints"
           />
         )}
       </Field>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <Button disabled={add.isPending} onClick={() => void choose(false)}>
+        <Button disabled={isAdding} onClick={() => void choose(false)}>
           <Icon name="file" />
           Add files
         </Button>
-        <Button disabled={add.isPending} onClick={() => void choose(true)}>
+        <Button disabled={isAdding} onClick={() => void choose(true)}>
           <Icon name="folder" />
           Import a folder
         </Button>
@@ -130,7 +131,7 @@ export function DropBox({ workspaceId, onRead, onSetup }: {
           title={claudeMissing ? "Claude Code is not found" : undefined}
           onClick={() => canRead && start()}
         >
-          {add.isPending ? "Adding" : "Read and propose"}
+          {isAdding ? "Adding" : "Read and propose"}
         </Button>
       </div>
       <p className="text-xs text-fg3">

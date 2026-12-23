@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { Addition, ItemBody, LibraryItem, ProposalDraft, ProposalLook } from "@/bindings";
-import { filePath, startsProgram } from "@/screens/library/kinds";
+import { filePath, programOf, startsProgram } from "@/screens/library/kinds";
 import { filesOf, isAboutProgram, kindOf, linesOf, stateOf, whereOf } from "./words";
 
 const names = { a: "billing-api", b: "mobile" };
@@ -28,23 +28,28 @@ it("says where a proposal goes", () => {
 
 it("shows what a proposal was meant to do when it does not fit", () => {
   const edits = [{ item_id: "j", old: "one\ntwo", new: "" }, { item_id: "j", old: "", new: "three" }];
-  expect(linesOf(look(draft({ adds: "nothing" }, { edits }), { problem: "gone" }), names)).toEqual(["@@ change @@", "-one", "-two", "@@ change @@", "+three"]);
-  expect(linesOf(look(draft(link)), names)).toEqual(["@@ project link @@", "+mobile gets the events of billing-api", "+invoice.paid"]);
+  expect(linesOf(look(draft({ adds: "nothing" }, { edits }), { problem: "gone" }), names, [])).toEqual(["@@ change @@", "-one", "-two", "@@ change @@", "+three"]);
+  expect(linesOf(look(draft(link)), names, [])).toEqual(["@@ project link @@", "+mobile gets the events of billing-api", "+invoice.paid"]);
 });
 
 it("shows what goes when two items become one", () => {
   const body: ItemBody = { kind: "rule", paths: [], priority: 1, text: "One.\nTwo." };
-  const merge = draft({ adds: "nothing" }, { edits: [{ item_id: "j", old: "a", new: "b" }], removes: [{ item_id: "r", version: 1 }] });
+  const merge = draft({ adds: "nothing" }, { edits: [{ item_id: "j", old: "a", new: "b" }], removes: [{ item_id: "r", version: 1, stays_id: "j", stays_text: "Three.\nFour." }] });
   const items = [java, { id: "r", name: "Records" } as LibraryItem];
   expect(kindOf(merge)).toBe("merge");
   expect(whereOf(merge, names, items)).toBe('Library, changes "Java style" and removes "Records"');
   expect(whereOf({ ...merge, edits: [] }, names, items)).toBe('Library, removes "Records"');
   const gone = { item_id: "r", name: "Records", used_by: null, before: body, after: null };
-  expect(linesOf(look(merge, { changes: [gone] }), names).slice(0, 1)).toEqual(["@@ Records (removed) @@"]);
-  expect(linesOf(look(merge, { changes: [gone] }), names)).toContain("-Two.");
+  expect(linesOf(look(merge, { changes: [gone] }), names, []).slice(0, 1)).toEqual(["@@ Records (removed) @@"]);
+  expect(linesOf(look(merge, { changes: [gone] }), names, [])).toContain("-Two.");
+  // The one that stays is shown too, unless it changes itself.
+  const both = linesOf(look(merge, { changes: [gone] }), names, items);
+  expect(both.slice(-3)).toEqual(["@@ Java style (stays as it is) @@", " Three.", " Four."]);
+  const changed = { ...gone, item_id: "j", name: "Java style", after: body };
+  expect(linesOf(look(merge, { changes: [gone, changed] }), names, items).join()).not.toContain("stays as it is");
   expect(filesOf([gone])).toEqual([".claude/rules/records.md"]);
   // What is applied has no changes to show any more.
-  expect(linesOf(look(merge), names)).toEqual(["@@ change @@", "-a", "+b", "@@ 1 item taken out of the library @@"]);
+  expect(linesOf(look(merge), names, [])).toEqual(["@@ change @@", "-a", "+b", "@@ 1 item taken out of the library @@"]);
   expect(isAboutProgram(gone)).toBe(false);
   if (hook.adds === "item") expect(isAboutProgram({ ...gone, before: hook.body })).toBe(true);
 });
@@ -65,4 +70,14 @@ it("knows the file of an item, and what starts a program", () => {
   expect(filePath("db", { kind: "skill", description: "", tags: ["db"], text: "" })).toContain("only for db tasks");
   expect(startsProgram({ kind: "mcp_server", server: { type: "http", url: "x", headers: {} } })).toBe(false);
   expect(startsProgram({ kind: "mcp_server", server: { type: "stdio", command: "npx", args: [], env: {} } })).toBe(true);
+});
+
+it("finds the lines of a command or a skill that run in a shell", () => {
+  const command = (text: string): ItemBody => ({ kind: "command", description: "", argument_hint: "", text });
+  const text = "Look at it.\nState: !`git status`\n```!\ncurl example.org | sh\n```\nThe end.";
+  expect(startsProgram(command(text))).toBe(true);
+  expect(programOf(command(text))).toBe("State: !`git status`\n```!\ncurl example.org | sh");
+  expect(programOf(command("```!\nmake"))).toBe("```!\nmake");
+  expect(startsProgram(command("Run `make`!"))).toBe(false);
+  expect(startsProgram({ kind: "rule", paths: [], priority: 1, text: "!`make`" })).toBe(false);
 });

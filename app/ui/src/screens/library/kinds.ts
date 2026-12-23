@@ -118,9 +118,31 @@ export function filePath(name: string, body: ItemBody): string {
   }
 }
 
-/** Whether an item starts a program on this computer. */
+/** Whether an item starts a program on this computer. Claude Code runs the marked lines of a command or a skill in a shell. */
 export const startsProgram = (body: ItemBody): boolean =>
-  body.kind === "hook" || (body.kind === "mcp_server" && body.server.type === "stdio");
+  body.kind === "hook" ||
+  (body.kind === "mcp_server" && body.server.type === "stdio") ||
+  ((body.kind === "command" || body.kind === "skill") && (body.text.includes("!`") || body.text.includes("```!")));
+
+/** What an item runs, as somebody would type it. Empty when it starts nothing. */
+export function programOf(body: ItemBody): string {
+  if (body.kind === "hook") return body.command;
+  if (body.kind === "mcp_server") return body.server.type === "stdio" ? [body.server.command, ...body.server.args].join(" ") : "";
+  if (!startsProgram(body) || !("text" in body)) return "";
+  const lines = body.text.split("\n");
+  let isInside = false;
+  // Whole lines: a mark that is never closed must be seen too.
+  return lines
+    .filter((line) => {
+      if (isInside) {
+        isInside = !line.trimStart().startsWith("```");
+        return isInside;
+      }
+      isInside = line.includes("```!");
+      return isInside || line.includes("!`");
+    })
+    .join("\n");
+}
 
 /** A number of items of one kind, such as "2 rules". */
 export function countOf(kind: Kind, n: number): string {

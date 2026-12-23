@@ -13,7 +13,8 @@ pub(crate) fn has_secret(draft: &ProposalDraft) -> bool {
     let adds = match &draft.adds {
         Addition::Nothing => false,
         Addition::Item { body, .. } => {
-            find_secret(body).is_some() || body.text().is_some_and(|t| t.contains(HIDDEN))
+            find_secret(body).is_some()
+                || serde_json::to_string(body).is_ok_and(|all| all.contains(HIDDEN))
         }
         Addition::Decision { why, .. } => bad(why),
         Addition::Task {

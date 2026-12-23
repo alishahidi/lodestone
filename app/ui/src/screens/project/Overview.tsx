@@ -2,7 +2,7 @@ import { useRef, type RefObject } from "react";
 import { Link, useNavigate } from "react-router";
 import type { Project, ProjectSummary, TaskDraft } from "@/bindings";
 import { Button } from "@/components/Button";
-import { ErrorState, LoadingState } from "@/components/Feedback";
+import { ErrorState, LoadingState, OldData } from "@/components/Feedback";
 import { Icon } from "@/components/Icon";
 import { Section, SectionEmpty } from "@/components/Section";
 import { MarkdownLine } from "@/components/Markdown";
@@ -34,16 +34,21 @@ function FromInbox({ projectId, box }: { projectId: string; box: RefObject<HTMLT
   }
   if (!drafts.data?.length) return null;
   const lines = text.split("\n").map((l) => l.trim());
+  const all = drafts.data;
+  // The user can have changed the words below the title. Two drafts with one title are told apart by the whole text.
+  const isIn = (draft: TaskDraft) =>
+    all.filter((d) => d.title === draft.title).length > 1 ? text.includes(requestOf(draft)) : lines.includes(draft.title);
   const plan = (draft: TaskDraft) => {
     if (running) return;
     // What is typed already stays, and nothing is asked for twice.
-    if (!lines.includes(draft.title)) setText(projectId, [text.trimEnd(), requestOf(draft)].filter(Boolean).join("\n\n"));
+    if (!isIn(draft)) setText(projectId, [text.trimEnd(), requestOf(draft)].filter(Boolean).join("\n\n"));
     box.current?.focus();
   };
   return (
-    <Section title="From the Inbox" note={drafts.data.length}>
+    <Section title="From the Inbox" note={all.length}>
+      <OldData title="Could not load them again" query={drafts} />
       <ul>
-        {drafts.data.map((draft) => (
+        {all.map((draft) => (
           <li key={draft.id} className="li flex-wrap">
             <div className="min-w-0 flex-1 basis-60">
               <p className="wrap-anywhere">{draft.title}</p>
@@ -59,7 +64,7 @@ function FromInbox({ projectId, box }: { projectId: string; box: RefObject<HTMLT
               Delete
             </SureButton>
             <Button aria-label={`Plan ${draft.title}`} aria-disabled={running} onClick={() => plan(draft)}>
-              {lines.includes(draft.title) ? "In your request" : "Plan it"}
+              {isIn(draft) ? "In your request" : "Plan it"}
             </Button>
           </li>
         ))}

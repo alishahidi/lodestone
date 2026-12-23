@@ -1,7 +1,9 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { cleanup, configure, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, configure, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { MemoryRouter } from "react-router";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { commands } from "@/bindings";
 import { installMockIpc } from "@/mock/ipc";
 import { usePlanning } from "@/stores/planning";
@@ -19,6 +21,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   clearMocks();
 });
 
@@ -43,4 +46,35 @@ it("deletes a draft after a second click", async () => {
   await userEvent.click(await button(`Delete ${title}: Delete it now`));
   await waitFor(() => expect(screen.queryByText("From the Inbox")).not.toBeInTheDocument());
   expect(await commands.inboxTaskDrafts(project.id)).toEqual([]);
+});
+
+it("can plan two drafts with one title", async () => {
+  const project = await web();
+  const [one] = await commands.inboxTaskDrafts(project.id);
+  if (!one) throw new Error("the example is there");
+  vi.spyOn(commands, "inboxTaskDrafts").mockResolvedValue([one, { ...one, id: "td2", description: "Also for refunds." }]);
+  renderWithProviders(<Overview project={project} />);
+  const [first, second] = await screen.findAllByRole("button", { name: `Plan ${title}` });
+  if (first) await userEvent.click(first);
+  expect(first).toHaveTextContent("In your request");
+  expect(second).toHaveTextContent("Plan it");
+  if (second) await userEvent.click(second);
+  expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toContain("Also for refunds.");
+});
+
+it("says when the drafts could not be loaded again", async () => {
+  const project = await web();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <Overview project={project} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await screen.findByText("From the Inbox");
+  vi.spyOn(commands, "inboxTaskDrafts").mockRejectedValue({ code: "storage", message: "The database is locked.", details: null });
+  await client.invalidateQueries({ queryKey: ["task-drafts"] });
+  expect(await screen.findByText(/The database is locked/)).toBeInTheDocument();
+  expect(screen.getByText(title)).toBeInTheDocument();
 });

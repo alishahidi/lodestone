@@ -25,6 +25,8 @@ export function SureButton({ children, sure, label, variant = "quietDanger", bus
       aria-disabled={busy}
       aria-label={label && `${label}${isAsking ? `: ${sure}` : ""}`}
       onClick={press}
+      // A key that is held down repeats by itself, and that is no answer either.
+      onKeyDown={(e) => e.repeat && e.preventDefault()}
       onBlur={() => setIsAsking(false)}
     >
       {isAsking ? sure : children}

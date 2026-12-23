@@ -74,7 +74,7 @@ export const filesOf = (changes: Placed[]): string[] =>
 /** Whether a change adds, changes or removes something that starts a program. */
 export const isAboutProgram = ({ before, after }: Placed): boolean => [before, after].some((body) => body && startsProgram(body));
 
-const signed = (sign: "+" | "-", text: string) => text.trimEnd().split("\n").map((line) => `${sign}${line}`);
+const signed = (sign: "+" | "-" | " ", text: string) => text.trimEnd().split("\n").map((line) => `${sign}${line}`);
 const plus = (text: string) => signed("+", text);
 
 function addedLines({ title, adds }: ProposalDraft, names: Names): string[] {
@@ -91,9 +91,15 @@ function addedLines({ title, adds }: ProposalDraft, names: Names): string[] {
 }
 
 /** What a proposal does, as lines of a change. One that does not fit, or is applied, shows what it was meant to do. */
-export function linesOf({ proposal: { draft }, changes }: ProposalLook, names: Names): string[] {
+export function linesOf({ proposal: { draft }, changes }: ProposalLook, names: Names, items: LibraryItem[]): string[] {
   const own = addedLines(draft, names);
   if (changes.length > 0) {
+    // What stands in the place of an item that goes. When it changes itself, that is shown anyway.
+    const staying = new Map((draft.removes ?? []).map((r) => [r.stays_id, r.stays_text]));
+    for (const { item_id } of changes) if (item_id) staying.delete(item_id);
+    for (const [id, text] of staying) {
+      own.push(`@@ ${items.find((i) => i.id === id)?.name ?? "an item that is gone"} (stays as it is) @@`, ...signed(" ", text));
+    }
     return changes.flatMap(({ name, before, after }) => {
       if (!after) return [`@@ ${name} (removed) @@`, ...(before ? signed("-", itemText(before)) : [])];
       return [

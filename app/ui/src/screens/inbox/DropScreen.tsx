@@ -63,13 +63,14 @@ function Reading({ dropped }: { dropped: InboxDrop }) {
   );
 }
 
-/** Something that nobody has read, or that could not be read. */
-function Unread({ dropped, children }: { dropped: InboxDrop; children: ReactNode }) {
+/** Something that nobody has read, that could not be read, or in which nothing was found. */
+function Unread({ dropped, home, children }: { dropped: InboxDrop; home: string; children: ReactNode }) {
   const read = useReadDrop();
   const error = useReading(dropped.id)?.error;
   const claudeMissing = useHealth().data?.claude.found === false;
   const isCancelled = isAppError(error) && error.code === "cancelled";
   const problem = error && !isCancelled ? errorMessage(error) : dropped.problem;
+  const foundNothing = dropped.state === "done";
   return (
     <>
       <PageHeader title={dropped.name} />
@@ -80,13 +81,22 @@ function Unread({ dropped, children }: { dropped: InboxDrop; children: ReactNode
         </div>
       ) : (
         <p className="text-fg2">
-          {isCancelled ? "You stopped it. Nothing was kept of the reading." : `Claude Code has not read ${dropped.kind === "alignment" ? "your library" : "this"} yet.`}
+          {isCancelled
+            ? "You stopped it. Nothing was kept of the reading."
+            : foundNothing
+              ? "What you dropped is kept until you delete it, so Claude Code can read it again."
+              : `Claude Code has not read ${dropped.kind === "alignment" ? "your library" : "this"} yet.`}
         </p>
       )}
       <Notes notes={dropped.notes} />
       <div className="flex flex-wrap gap-2">
-        <Button variant="primary" disabled={claudeMissing} onClick={() => read.mutate(dropped.id)}>
-          {problem ? "Read again" : "Read and propose"}
+        {foundNothing && (
+          <LinkButton variant="primary" to={home}>
+            Drop something else
+          </LinkButton>
+        )}
+        <Button variant={foundNothing ? "default" : "primary"} disabled={claudeMissing} onClick={() => read.mutate(dropped.id)}>
+          {problem || foundNothing ? "Read again" : "Read and propose"}
         </Button>
         {children}
       </div>
@@ -114,14 +124,20 @@ function Content({ open, home }: { open: OpenDrop; home: string }) {
     </SureButton>
   );
   if (view === "reading") return <Reading dropped={dropped} />;
-  if (view === "unread") return <Unread dropped={dropped}>{deleteIt}</Unread>;
   if (open.review.proposals.length > 0) return <ReviewDrop open={open} home={home} deleteIt={deleteIt} />;
+  if (view === "unread" || dropped.kind === "dropped") {
+    return (
+      <Unread dropped={dropped} home={home}>
+        {deleteIt}
+      </Unread>
+    );
+  }
   return (
     <>
       <PageHeader title={dropped.name} />
       <Notes notes={dropped.notes} />
       <div className="flex flex-wrap gap-2">
-        <LinkButton to={home}>{dropped.kind === "alignment" ? "Back to the Inbox" : "Drop something else"}</LinkButton>
+        <LinkButton to={home}>Back to the Inbox</LinkButton>
         {deleteIt}
       </div>
     </>

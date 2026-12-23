@@ -228,6 +228,10 @@ impl ItemBody {
         match self {
             Self::Hook { .. } => true,
             Self::McpServer { server } => matches!(server, McpServer::Stdio { .. }),
+            // Claude Code runs these lines in a shell before the model reads the text.
+            Self::Command { text, .. } | Self::Skill { text, .. } => {
+                text.contains("!`") || text.contains("```!")
+            }
             _ => false,
         }
     }

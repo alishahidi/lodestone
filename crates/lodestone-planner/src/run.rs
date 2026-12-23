@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use lodestone_budget::Blocked;
+use lodestone_context::secrets::mask;
 use lodestone_domain::inbox::answer::{AlignmentAnswer, ProposalsAnswer};
 use lodestone_domain::plan::{DocumentsAnswer, QuestionsAnswer, Roadmap, SizeAnswer};
 use lodestone_domain::purposes::PurposesAnswer;
@@ -479,14 +480,18 @@ impl<R: AgentRunner> Planner<R> {
                 log_path,
             }),
         };
-        let recorded = run_recorded(&self.runner, &self.store, new_run, spec, on_event);
-        let (run, outcome) = recorded.await?;
+        let log = spec.log_path.clone().filter(|_| job.has_no_tools());
+        let recorded = run_recorded(&self.runner, &self.store, new_run, spec, on_event).await;
+        if let Some(log) = log {
+            hide_secrets_in(&log);
+        }
+        let (run, outcome) = recorded?;
         let answer = answer_text(outcome);
         let result = read(&answer);
         // A run whose answer cannot be used did not succeed, whatever Claude Code reports.
         let (status, error) = match &result {
             Ok(_) => (RunExitStatus::Success, None),
-            Err(rejected) => (RunExitStatus::Failed, Some(rejected.to_string())),
+            Err(rejected) => (RunExitStatus::Failed, Some(mask(&rejected.to_string()))),
         };
         run.finish(&self.store, status, error.as_deref()).await?;
         Ok((answer, result))
@@ -511,6 +516,21 @@ impl<R: AgentRunner> Planner<R> {
         spec.json_schema = Some(job.schema.clone());
         spec.log_path = Some(self.new_log_path());
         spec
+    }
+}
+
+/// Takes the secrets out of the log of a run that read what somebody dropped: they can stand in a picture, which nobody
+/// could look into before. A log that cannot be cleaned is deleted.
+fn hide_secrets_in(log: &Path) {
+    let Ok(text) = std::fs::read(log) else { return };
+    let text = String::from_utf8_lossy(&text);
+    let clean = mask(&text);
+    if clean == text {
+        return;
+    }
+    if let Err(error) = std::fs::write(log, clean) {
+        tracing::warn!(%error, "a log could not be cleaned, so it is deleted");
+        let _ = std::fs::remove_file(log);
     }
 }
 

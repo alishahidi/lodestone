@@ -2,8 +2,10 @@
 //! and its words must stand in the material: otherwise the user could not check them.
 
 use super::answer::{AddsAnswer, AlignAnswer, AlignmentAnswer, ProposalAnswer, ProposalsAnswer};
+use super::place::covering;
 use super::{
     place, Addition, ItemEdit, Material, MaterialContent, Overlap, ProposalDraft, Removal,
+    MAX_TITLE,
 };
 use crate::entities::Id;
 use crate::library::{ItemBody, LibraryItem};
@@ -12,7 +14,6 @@ use crate::library::{ItemBody, LibraryItem};
 const PRIORITY: u8 = 50;
 
 /// Longest title, and longest excerpt, in characters.
-const MAX_TITLE: usize = 120;
 const MAX_EXCERPT: usize = 2_000;
 
 /// Why words cannot be shown to the user.
@@ -120,21 +121,7 @@ impl KnownHere<'_> {
             })
         });
         let edits: Vec<ItemEdit> = edits.collect::<Result<_, String>>()?;
-        let mut gone = Vec::new();
-        for number in removes {
-            let item = self.item(number)?;
-            let removal = Removal {
-                item_id: item.id.clone(),
-                version: item.version,
-            };
-            if !gone.contains(&removal) {
-                gone.push(removal);
-            }
-        }
-        let adds = self.addition(answer.adds)?;
-        if adds == Addition::Nothing && edits.is_empty() && gone.is_empty() {
-            return Err("it changes nothing.".into());
-        }
+        let edits: Vec<_> = edits.into_iter().filter(|e| e.old != e.new).collect();
         // Only a remark, so one that names nothing is no reason to lose the proposal.
         let overlap = answer.overlap.and_then(|o| {
             Some(Overlap {
@@ -143,6 +130,31 @@ impl KnownHere<'_> {
                 merge: one_line(&o.merge),
             })
         });
+        let all_gone: Vec<&Id> = removes
+            .iter()
+            .filter_map(|number| Some(&self.item(number).ok()?.id))
+            .collect();
+        let named = edits.iter().map(|e| &e.item_id);
+        let named = named.chain(overlap.iter().map(|o| &o.item_id));
+        let named: Vec<&Id> = named.filter(|id| !all_gone.contains(id)).collect();
+        let mut gone: Vec<Removal> = Vec::new();
+        for number in removes {
+            let item = self.item(number)?;
+            if gone.iter().any(|g| g.item_id == item.id) {
+                continue;
+            }
+            let stays = covering(item, &named, self.items)?;
+            gone.push(Removal {
+                item_id: item.id.clone(),
+                version: item.version,
+                stays_id: stays.id.clone(),
+                stays_text: stays.body.text().unwrap_or_default().to_owned(),
+            });
+        }
+        let adds = self.addition(answer.adds)?;
+        if adds == Addition::Nothing && edits.is_empty() && gone.is_empty() {
+            return Err("it changes nothing.".into());
+        }
         let draft = ProposalDraft {
             title,
             adds,
@@ -560,6 +572,8 @@ mod tests {
         let gone = Removal {
             item_id: "i2".into(),
             version: 4,
+            stays_id: "i1".into(),
+            stays_text: "Use BigDecimal for money.".into(),
         };
         assert_eq!(draft.removes, [gone]);
         // The words are said by both, and the item that is named counts.

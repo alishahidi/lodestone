@@ -109,7 +109,17 @@ pub struct Removal {
     pub item_id: Id,
     /// The version that was read. What somebody wrote after it must not get lost.
     pub version: i64,
+    /// The item that stays in its place.
+    pub stays_id: Id,
+    /// What that one said when it was read. It must go on saying it.
+    pub stays_text: String,
 }
+
+/// Said when a drop was read and gave no proposal.
+pub const NOTHING_FOUND: &str = "Claude Code found nothing here that is worth keeping.";
+
+/// The longest title of a proposal, in characters. It can become the name of an item.
+pub const MAX_TITLE: usize = 120;
 
 /// Something that was dropped into the Inbox of a workspace.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

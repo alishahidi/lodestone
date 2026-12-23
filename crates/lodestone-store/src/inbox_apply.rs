@@ -148,7 +148,12 @@ pub(crate) async fn forget_planned_drafts(
     request: &str,
 ) -> StoreResult<()> {
     let drafts = read_task_drafts(&mut *tx, project_id).await?;
-    for draft in drafts.iter().filter(|d| d.is_in(request)) {
+    // Of two with one title only the one whose words are there too: the other one may never have been asked for.
+    let has_twin = |d: &TaskDraft| drafts.iter().any(|o| o.id != d.id && o.title == d.title);
+    let is_planned = |d: &TaskDraft| {
+        d.is_in(request) && (!has_twin(d) || request.contains(d.description.trim()))
+    };
+    for draft in drafts.iter().filter(|d| is_planned(d)) {
         sqlx::query!("DELETE FROM task_drafts WHERE id = ?", draft.id)
             .execute(&mut *tx)
             .await?;
@@ -224,7 +229,7 @@ async fn apply_change(
         let id = change.item_id.as_deref().unwrap_or_default();
         return delete(tx, id).await;
     };
-    let draft = ItemDraft {
+    let mut draft = ItemDraft {
         name: change.name.clone(),
         used_by: change.used_by.clone(),
         body,
@@ -238,8 +243,9 @@ async fn apply_change(
         return insert(tx, &place, draft).await.map(drop);
     };
     // An earlier proposal may have changed it just now. This one was looked at with that change in it.
-    let version = read_item(tx, id).await?.version;
-    update(tx, id, version, draft).await
+    let now = read_item(tx, id).await?;
+    draft.used_by = now.used_by;
+    update(tx, id, now.version, draft).await
 }
 
 /// Adds what is no item of the library.
@@ -519,6 +525,8 @@ mod tests {
         merge.removes = vec![Removal {
             item_id: twin.id.clone(),
             version: twin.version,
+            stays_id: s.java.clone(),
+            stays_text: "Use records.\nUse BigDecimal.".into(),
         }];
         let id = s.dropped(&[merge]).await;
         s.store.accept_open_proposals(&id).await.unwrap();
@@ -649,6 +657,30 @@ mod tests {
         let left = s.store.list_task_drafts(&s.billing).await.unwrap();
         let left: Vec<_> = left.iter().map(|d| d.title.as_str()).collect();
         assert_eq!(left, ["Remove"]);
+    }
+
+    #[tokio::test]
+    async fn of_two_drafts_with_one_title_only_the_planned_one_goes() {
+        let s = Setup::new().await;
+        let task = |description: &str| {
+            let adds = Addition::Task {
+                project_id: s.billing.clone(),
+                description: description.into(),
+                done_when: vec![],
+            };
+            draft("Sort invoices", adds, vec![])
+        };
+        let id = s.dropped(&[task("By date."), task("By name.")]).await;
+        s.store.accept_open_proposals(&id).await.unwrap();
+        s.store.apply_drop(&id, &s.stamp(&id).await).await.unwrap();
+        let mut tx = s.store.begin_write().await.unwrap();
+        forget_planned_drafts(&mut tx, &s.billing, "Sort invoices\n\nBy name.")
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        let left = s.store.list_task_drafts(&s.billing).await.unwrap();
+        let left: Vec<_> = left.iter().map(|d| d.description.as_str()).collect();
+        assert_eq!(left, ["By date."]);
     }
 
     #[tokio::test]

@@ -2,9 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{Addition, ItemEdit, ProposalDraft};
+use super::{Addition, ItemEdit, ProposalDraft, Removal};
 use crate::entities::Id;
-use crate::library::{same_file, ItemBody, LibraryItem};
+use crate::library::{same_file, InstructionFile, ItemBody, LibraryItem};
 
 /// One item that a proposal adds, changes or removes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -52,6 +52,18 @@ pub fn place(draft: &ProposalDraft, items: &[LibraryItem]) -> Result<Vec<Placed>
                 twin.body.kind().as_str().replace('_', " ")
             ));
         }
+        if let ItemBody::Context { path, .. } = &body {
+            let is_there = |i: &&LibraryItem| match &i.body {
+                ItemBody::Context { path: other, .. } => {
+                    other.to_lowercase() == path.to_lowercase() && overlaps(&users(i), projects)
+                }
+                _ => false,
+            };
+            if let Some(there) = items.iter().find(is_there) {
+                let name = &there.name;
+                return Err(format!("\"{name}\" is the file {path} already."));
+            }
+        }
         placed.push(Placed {
             item_id: None,
             name: draft.title.clone(),
@@ -73,7 +85,7 @@ pub fn place(draft: &ProposalDraft, items: &[LibraryItem]) -> Result<Vec<Placed>
         placed.push(Placed {
             item_id: Some(item.id.clone()),
             name: item.name.clone(),
-            used_by: item.used_by.clone(),
+            used_by: users(item),
             before: Some(item.body.clone()),
             after: Some(in_item(&item.name, &item.body, edit)?),
         });
@@ -87,11 +99,11 @@ pub fn place(draft: &ProposalDraft, items: &[LibraryItem]) -> Result<Vec<Placed>
                 item.name
             ));
         }
-        can_go(item, draft, &placed, items)?;
+        can_go(item, gone, draft, items)?;
         placed.push(Placed {
             item_id: Some(item.id.clone()),
             name: item.name.clone(),
-            used_by: item.used_by.clone(),
+            used_by: users(item),
             before: Some(item.body.clone()),
             after: None,
         });
@@ -99,63 +111,161 @@ pub fn place(draft: &ProposalDraft, items: &[LibraryItem]) -> Result<Vec<Placed>
     Ok(placed)
 }
 
-/// Whether an item can go without a project losing what it says: another one that the proposal names must stand
-/// in its place.
+/// Whether an item can go without a project losing what it says: the one that the proposal names must still stand
+/// in its place, and still say what it said.
 fn can_go(
     item: &LibraryItem,
+    gone: &Removal,
     draft: &ProposalDraft,
-    placed: &[Placed],
     items: &[LibraryItem],
 ) -> Result<(), String> {
+    let name = &item.name;
+    if draft.edits.iter().any(|e| e.item_id == item.id) {
+        return Err(format!("It changes \"{name}\" and removes it too."));
+    }
+    if draft.removes.iter().any(|g| g.item_id == gone.stays_id) {
+        return Err(no_cover(item));
+    }
+    let stays = covering(item, &[&gone.stays_id], items)?;
+    let now = stays.body.text().unwrap_or_default();
+    match lines(&gone.stays_text).all(|line| now.contains(line)) {
+        true => Ok(()),
+        false => Err(format!(
+            "\"{}\" does not say any more what it said when Claude Code read it, so \"{name}\" cannot go.",
+            stays.name
+        )),
+    }
+}
+
+/// The first of the named items that can stand in the place of `item`, or why it must stay.
+pub(super) fn covering<'a>(
+    item: &LibraryItem,
+    named: &[&Id],
+    items: &'a [LibraryItem],
+) -> Result<&'a LibraryItem, String> {
     let name = &item.name;
     if item.project_id.is_some() {
         return Err(format!(
             "\"{name}\" belongs to one project. Delete it there."
         ));
     }
-    if items
-        .iter()
-        .any(|i| i.overrides_id.as_ref() == Some(&item.id))
-    {
+    let is_text = match &item.body {
+        ItemBody::Rule { .. } => true,
+        ItemBody::Skill { files, .. } => files.is_empty(),
+        _ => false,
+    };
+    if !is_text {
+        // Nobody can tell from the words whether another one does the same.
+        return Err(format!(
+            "Only a rule, or a skill without files, can be merged into another item. Delete \"{name}\" in the Library."
+        ));
+    }
+    let has_version = |of: &Id| items.iter().any(|i| i.overrides_id.as_ref() == Some(of));
+    if has_version(&item.id) {
         return Err(format!("A project has its own version of \"{name}\"."));
     }
-    if placed.iter().any(|p| p.item_id.as_ref() == Some(&item.id)) {
-        return Err(format!("It changes \"{name}\" and removes it too."));
-    }
-    let edited = draft.edits.iter().map(|e| &e.item_id);
-    let named = edited.chain(draft.overlap.iter().map(|o| &o.item_id));
-    let stays = named.filter(|id| draft.removes.iter().all(|gone| gone.item_id != **id));
-    let mut stays = stays.filter_map(|id| items.iter().find(|i| i.id == *id));
-    if stays.any(|other| stands_for(other, item)) {
-        return Ok(());
-    }
-    Err(format!(
-        "No item that stays reaches the same projects and files as \"{name}\", so something would be lost."
-    ))
+    let mut named = named
+        .iter()
+        .filter_map(|id| items.iter().find(|i| i.id == **id));
+    named
+        .find(|other| other.id != item.id && stands_for(other, item, items))
+        .ok_or_else(|| no_cover(item))
+}
+
+fn no_cover(item: &LibraryItem) -> String {
+    format!(
+        "No item that stays reaches the same projects and files as \"{}\", so something would be lost.",
+        item.name
+    )
 }
 
 /// Whether `other` reaches every session that `item` reaches.
-fn stands_for(other: &LibraryItem, item: &LibraryItem) -> bool {
+fn stands_for(other: &LibraryItem, item: &LibraryItem, items: &[LibraryItem]) -> bool {
     let is_on = other.project_id.is_none() && (other.enabled || !item.enabled);
     let has_projects = match (&other.used_by, &item.used_by) {
         (None, _) => true,
         (Some(_), None) => false,
         (Some(others), Some(own)) => own.iter().all(|id| others.contains(id)),
     };
+    // A project with its own version of `other` does not get what the library says there.
+    let is_replaced = items
+        .iter()
+        .filter(|i| i.overrides_id.as_ref() == Some(&other.id))
+        .any(|version| share_a_project(version, item));
     let has_files = match (&other.body, &item.body) {
         (ItemBody::Rule { paths: others, .. }, ItemBody::Rule { paths, .. }) => {
             let is_there = |path: &String| others.contains(path);
             others.is_empty() || (!paths.is_empty() && paths.iter().all(is_there))
         }
-        // Every session of a project reads its instructions.
-        (ItemBody::Instructions { .. }, ItemBody::Rule { .. }) => true,
+        // Every session of a project reads this file. `AGENTS.md` is not read by all.
+        (ItemBody::Instructions { file, .. }, ItemBody::Rule { .. }) => {
+            *file == InstructionFile::Claude
+        }
         // A task gets a skill by its tags.
         (ItemBody::Skill { tags: others, .. }, ItemBody::Skill { tags, .. }) => {
             others.is_empty() || (!tags.is_empty() && tags.iter().all(|t| others.contains(t)))
         }
-        (others, own) => others.kind() == own.kind(),
+        _ => false,
     };
-    is_on && has_projects && has_files
+    is_on && has_projects && !is_replaced && has_files
+}
+
+/// The projects that have an item. `None` means every one.
+fn users(item: &LibraryItem) -> Option<Vec<Id>> {
+    match &item.project_id {
+        Some(only) => Some(vec![only.clone()]),
+        None => item.used_by.clone(),
+    }
+}
+
+fn share_a_project(one: &LibraryItem, other: &LibraryItem) -> bool {
+    overlaps(&users(one), &users(other))
+}
+
+fn overlaps(one: &Option<Vec<Id>>, other: &Option<Vec<Id>>) -> bool {
+    match (one, other) {
+        (Some(one), Some(other)) => one.iter().any(|id| other.contains(id)),
+        _ => true,
+    }
+}
+
+/// The lines of a text that say something.
+fn lines(text: &str) -> impl Iterator<Item = &str> {
+    text.lines().map(str::trim).filter(|line| !line.is_empty())
+}
+
+/// What the items that stay must go on saying, because this proposal removes others for it.
+pub(super) fn relies_on(draft: &ProposalDraft) -> Vec<(Id, String)> {
+    let said = |gone: &Removal| {
+        let own = draft.edits.iter().filter(|e| e.item_id == gone.stays_id);
+        let text = own.fold(gone.stays_text.clone(), |text, edit| {
+            edited(&text, edit).unwrap_or(text)
+        });
+        (gone.stays_id.clone(), text)
+    };
+    draft.removes.iter().map(said).collect()
+}
+
+/// Whether a proposal takes away what an earlier one relied on.
+pub(super) fn keeps(changes: &[Placed], relied: &[(Id, String)]) -> Result<(), String> {
+    let text = |body: &Option<ItemBody>| {
+        let text = body.as_ref().and_then(ItemBody::text);
+        text.unwrap_or_default().to_owned()
+    };
+    for change in changes {
+        let (before, after) = (text(&change.before), text(&change.after));
+        let mut said = relied
+            .iter()
+            .filter(|(id, _)| change.item_id.as_ref() == Some(id))
+            .flat_map(|(_, text)| lines(text));
+        if said.any(|line| before.contains(line) && !after.contains(line)) {
+            return Err(format!(
+                "Another proposal removes an item because \"{}\" says this too. Only one of the two can be accepted.",
+                change.name
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn in_item(name: &str, body: &ItemBody, edit: &ItemEdit) -> Result<ItemBody, String> {
@@ -172,6 +282,20 @@ pub fn edited(text: &str, edit: &ItemEdit) -> Result<String, String> {
     if edit.old.trim().is_empty() {
         return Ok(format!("{}\n{}", text.trim_end(), edit.new.trim_end()));
     }
+    if text.contains("\r\n") && !edit.old.contains('\r') {
+        // Windows ends its lines with two signs, and whoever quotes a text writes one.
+        let whole = |words: &str| words.replace("\r\n", "\n").replace('\n', "\r\n");
+        let edit = ItemEdit {
+            old: whole(&edit.old),
+            new: whole(&edit.new),
+            ..edit.clone()
+        };
+        return replaced(text, &edit);
+    }
+    replaced(text, edit)
+}
+
+fn replaced(text: &str, edit: &ItemEdit) -> Result<String, String> {
     let mut places = text.match_indices(&edit.old).map(|(at, _)| at);
     let Some(at) = places.next() else {
         return Err(format!(
@@ -204,8 +328,8 @@ fn start_of(words: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::inbox::{Confidence, Overlap, Removal};
-    use crate::library::InstructionFile;
+    use crate::inbox::{Confidence, Overlap};
+    use crate::library::ItemFile;
 
     fn rule(id: &str, name: &str, text: &str) -> LibraryItem {
         LibraryItem {
@@ -317,6 +441,8 @@ mod tests {
         merge.removes = vec![Removal {
             item_id: goes.into(),
             version: 1,
+            stays_id: stays.into(),
+            stays_text: "One.".into(),
         }];
         merge.overlap = Some(Overlap {
             item_id: stays.into(),
@@ -340,10 +466,6 @@ mod tests {
             (placed[1].name.as_str(), &placed[1].after),
             ("Records", &None)
         );
-        // The item that is changed counts as the one that stays, also without a remark.
-        both.overlap = None;
-        assert!(place(&both, &library).is_ok());
-
         let why = |draft: &ProposalDraft, items: &[LibraryItem]| place(draft, items).unwrap_err();
         both.edits.push(edit("b", "Two.", "Three."));
         assert!(why(&both, &library).contains("removes it too"));
@@ -360,6 +482,94 @@ mod tests {
         own[1].project_id = None;
         own[0].overrides_id = Some("b".into());
         assert!(why(&merge("b", "a"), &own).contains("its own version"));
+
+        // The one that stays can say more by now, but not less.
+        let mut other = library.clone();
+        other[0].body = body("Zero.\nOne. And more.");
+        assert!(place(&merge("b", "a"), &other).is_ok());
+        other[0].body = body("Zero.");
+        assert!(why(&merge("b", "a"), &other).contains("does not say any more"));
+
+        // A project has its own version of the one that stays, so it would not get the words.
+        let mut version = rule("v", "Java style", "Three.");
+        (version.project_id, version.overrides_id) = (Some("p".into()), Some("a".into()));
+        let mut own = [library.to_vec(), vec![version]].concat();
+        assert!(why(&merge("b", "a"), &own).contains("something would be lost"));
+        own[1].used_by = Some(vec!["q".into()]);
+        assert!(place(&merge("b", "a"), &own).is_ok());
+    }
+
+    #[test]
+    fn only_words_can_be_covered_by_other_words() {
+        let hook = |event: &str| ItemBody::Hook {
+            event: event.into(),
+            matcher: String::new(),
+            command: "make test".into(),
+            timeout_secs: None,
+            status_message: String::new(),
+            known_failures: String::new(),
+            files: vec![],
+        };
+        let ItemBody::Skill {
+            description,
+            tags,
+            text,
+            ..
+        } = with_tags(&[])
+        else {
+            panic!("it is a skill");
+        };
+        let script = ItemFile {
+            path: "release.sh".into(),
+            text: "make".into(),
+            executable: true,
+        };
+        let with_file = ItemBody::Skill {
+            description,
+            tags,
+            text,
+            files: vec![script],
+        };
+        let document = |path: &str| ItemBody::Context {
+            path: path.into(),
+            text: "x".into(),
+        };
+        for (goes, stays) in [
+            (hook("PreToolUse"), hook("Stop")),
+            (with_file, with_tags(&[])),
+            (document("a.md"), document("b.md")),
+        ] {
+            let (mut a, mut b) = (rule("a", "A", ""), rule("b", "B", ""));
+            (a.body, b.body) = (stays, goes);
+            let why = place(&merge("b", "a"), &[a, b]).unwrap_err();
+            assert!(why.contains("Only a rule"), "{why}");
+        }
+    }
+
+    #[test]
+    fn a_new_document_is_not_the_file_of_an_old_one() {
+        let document = |path: &str| ItemBody::Context {
+            path: path.into(),
+            text: "x".into(),
+        };
+        let mut old = rule("a", "Glossary", "");
+        (old.body, old.used_by) = (document("docs/glossary.md"), Some(vec!["p".into()]));
+        let new = |projects: Option<Vec<Id>>| {
+            let body = document("docs/Glossary.md");
+            draft("Words", Addition::Item { body, projects }, vec![])
+        };
+        for projects in [None, Some(vec!["p".into()])] {
+            let why = place(&new(projects), std::slice::from_ref(&old)).unwrap_err();
+            assert!(why.contains("already"), "{why}");
+        }
+        assert!(place(&new(Some(vec!["q".into()])), &[old]).is_ok());
+    }
+
+    #[test]
+    fn lines_of_windows_are_changed_too() {
+        let of = |old: &str, new: &str| edited("One.\r\nTwo.\r\nThree.", &edit("a", old, new));
+        assert_eq!(of("One.\nTwo.", "a\nb").unwrap(), "a\r\nb\r\nThree.");
+        assert_eq!(of("Two.", "").unwrap(), "One.\r\nThree.");
     }
 
     #[test]
@@ -367,7 +577,9 @@ mod tests {
         let fits = |change: fn(&mut LibraryItem, &mut LibraryItem)| {
             let (mut stays, mut goes) = (rule("a", "A", "One."), rule("b", "B", "Two."));
             change(&mut stays, &mut goes);
-            place(&merge("b", "a"), &[stays, goes]).is_ok()
+            let mut merge = merge("b", "a");
+            merge.removes[0].stays_text = String::new();
+            place(&merge, &[stays, goes]).is_ok()
         };
         assert!(fits(|_, _| ()));
         assert!(fits(|_, goes| goes.used_by = Some(vec!["p".into()])));
@@ -394,12 +606,20 @@ mod tests {
         assert!(!fits(
             |stays, _| stays.body = ItemBody::Template { text: "x".into() }
         ));
-        assert!(fits(|stays, _| {
-            stays.body = ItemBody::Instructions {
-                file: InstructionFile::Claude,
-                text: "x".into(),
-            };
-        }));
+        let instructions = |file| ItemBody::Instructions {
+            file,
+            text: "x".into(),
+        };
+        for (file, is_read) in [
+            (InstructionFile::Claude, true),
+            (InstructionFile::Agents, false),
+        ] {
+            let (mut stays, goes) = (rule("a", "A", ""), rule("b", "B", "Two."));
+            stays.body = instructions(file);
+            let mut merge = merge("b", "a");
+            merge.removes[0].stays_text = "x".into();
+            assert_eq!(place(&merge, &[stays, goes]).is_ok(), is_read);
+        }
         assert!(!fits(|stays, goes| {
             (stays.body, goes.body) = (with_tags(&["db"]), with_tags(&[]));
         }));

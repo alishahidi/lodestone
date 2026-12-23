@@ -240,8 +240,10 @@ Screens of phase 12:
   - A proposal that starts a program has a band with its command. "Accept all" leaves it open.
   - "Edit" opens the fields of the library, and not one text. A decided proposal has "Decide again". "Delete" throws the whole drop away.
   - The change breaks long lines, so that a rule can be read to its end.
+  - A long list scrolls by itself, so that the open proposal stays in view. A proposal with an edit that is not saved says "being edited" in the list.
+  - A drop in which nothing was found offers "Read again", and says that what was dropped is kept until it is deleted.
 - **"Align everything"** (D71): the library is read like a drop, with the same screens. The title says "3 proposals for your library", the quoted words are "It says now", and an item that goes is
-  shown whole, as removed. The design has only the button.
+  shown whole, as removed. The item that stays is shown too, also when it does not change. The design has only the button.
 - **InboxApply:** the files of one project show below the two lists, before they are written. Each project says how many files change, and how many waited already. The last page
-  has "Undo" and the files to commit, as in the Library.
+  has "Undo" and the files to commit, as in the Library. A project that is only looked at says "not chosen, so nothing is written here".
 - **Overview:** "From the Inbox" lists the task drafts of a project. The design puts them on the board under "To do" (D69).
