@@ -153,6 +153,10 @@ for (const { suffix, theme, width, height } of looks) {
   test(`inbox screens${suffix}`, async ({ page }) => {
     await open(page, "/w/ws0001/inbox");
     await expect(page.getByText("architecture-chat.txt")).toBeVisible();
+    await page.getByRole("button", { name: /^Message from shared-lib, waits for a task/ }).click();
+    await expect(page.getByRole("button", { name: "Send to BIL-32 now" })).toBeVisible();
+    await shot(page, "Inbox-message");
+    await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Add files" }).click();
     await page.getByLabel("Or paste text").fill(notes);
     await shot(page, "Inbox");

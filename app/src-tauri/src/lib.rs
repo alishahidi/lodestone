@@ -142,6 +142,10 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::links::link_detect,
             commands::links::link_keep,
             commands::links::link_dismiss,
+            commands::messages::message_list,
+            commands::messages::message_dismiss,
+            commands::messages::message_tell_again,
+            commands::messages::message_send_now,
             commands::settings::settings_get_app,
             commands::settings::settings_set_theme,
         ])

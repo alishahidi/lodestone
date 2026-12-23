@@ -57,6 +57,20 @@ impl LinkDraft {
     }
 }
 
+/// How a linked project depends on this one, or the other way round, as the end of a sentence about it. `uses_this` is
+/// true when the linked project is the one that uses something.
+pub fn seen_from_here(kind: LinkKind, uses_this: bool) -> &'static str {
+    match (kind, uses_this) {
+        (LinkKind::Library, true) => "uses the code of this project",
+        (LinkKind::Library, false) => "gives this project its code",
+        (LinkKind::Api, true) => "calls the API of this project",
+        (LinkKind::Api, false) => "has the API that this project calls",
+        (LinkKind::Events, true) => "gets the events of this project",
+        (LinkKind::Events, false) => "sends events to this project",
+        (LinkKind::SharedConfig, _) => "shares configuration with this project",
+    }
+}
+
 /// Longest reason of a link that was found, in characters.
 const MAX_WHY: usize = 300;
 

@@ -7,11 +7,11 @@ use std::time::Duration;
 use lodestone_budget::{standing, Blocked, Period};
 use lodestone_context::packet::{packet, Piece};
 use lodestone_context::secrets::is_secret;
-use lodestone_domain::packet::Packet;
+use lodestone_domain::packet::{Packet, PartKind};
 use lodestone_domain::scope::Scope;
 use lodestone_domain::verify::{Check, CheckKind, CheckStatus, Report};
 use lodestone_domain::{
-    readiness, BudgetScope, Event, PermissionMode, Project, Run, RunExitStatus, RunKind, Task,
+    readiness, BudgetScope, Event, Id, PermissionMode, Project, Run, RunExitStatus, RunKind, Task,
     TaskStatus,
 };
 use lodestone_git::{GitError, Merged, PlanBranch, Vcs, Worktree};
@@ -29,7 +29,7 @@ use tokio::sync::{mpsc, watch, Mutex};
 
 use crate::checkpoints::Keeper;
 use crate::commands::{environment, COMMAND_LIMIT};
-use crate::context::{dependencies, documents, Asking, Mapper};
+use crate::context::{dependencies, documents, links, messages, Asking, Mapper};
 use crate::decide::open_folder;
 use crate::drift::Watch;
 use crate::goback::{already_begun, cannot_go_on_there, files_back, opening, Opening, Resume};
@@ -168,6 +168,8 @@ struct Job<'a> {
     /// What the first attempt is told, and what that is made of.
     prompt: String,
     pieces: Vec<Piece>,
+    /// The messages of other projects among them.
+    messages: Vec<Id>,
     retry: LoadedTemplate,
     stop: &'a Stop,
 }
@@ -493,6 +495,8 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
 
         let (rules, architecture) = documents(self.store(), project).await?;
         let done = dependencies(&task, &all);
+        let agreed = links(self.store(), project, &task).await?;
+        let (told, messages) = messages(self.store(), project).await?;
         let (text, criteria) = (task_text(&task), numbered(&task.acceptance_criteria));
         let scope = listed(&task.scope_paths);
         // Not even the name of a file with secrets: it would be read first.
@@ -507,12 +511,14 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             ("scope", &scope),
             ("files", &files),
             ("dependencies", &done.text),
+            ("links", &agreed.text),
+            ("messages", &told.text),
             ("map", &map.text),
             ("checks", &before.for_prompt()),
         ]);
         let whole = [text, criteria, scope, files].join("\n");
         let own = Piece::task(whole, task.feedback.is_some());
-        let pieces = vec![rules, architecture, own, done, map];
+        let pieces = vec![rules, architecture, own, done, agreed, told, map];
         let job = Job {
             project,
             task,
@@ -521,6 +527,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             ignored,
             prompt,
             pieces,
+            messages,
             retry,
             stop,
         };
@@ -785,6 +792,8 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             None => None,
         };
         spec.log_path = Some(log);
+        // A session that goes on is not told them: it knows only what it was told at its beginning.
+        let has_messages = told.parts.iter().any(|p| p.kind == PartKind::Messages);
         let new_run = NewRun {
             project_id: job.project.id.clone(),
             task_id: Some(job.task.id.clone()),
@@ -861,6 +870,12 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
                     Noted::Heard(message) => self.store().message_heard(message).await,
                     Noted::Begun => self.store().forget_going_on(&job.task.id).await,
                 };
+                if matches!(noted, Noted::Begun) && has_messages {
+                    let told = self.store().messages_told(&job.messages, &job.task.id);
+                    if let Err(e) = told.await {
+                        tracing::warn!(error = %e, "it was not kept that a task was told messages");
+                    }
+                }
                 if let Err(e) = kept {
                     tracing::warn!(?noted, error = %e, "it was not kept what a session did");
                 }

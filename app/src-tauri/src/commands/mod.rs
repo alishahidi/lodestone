@@ -8,6 +8,7 @@ pub mod health;
 pub mod inbox;
 pub mod library;
 pub mod links;
+pub mod messages;
 pub mod plan;
 pub mod project;
 pub mod settings;

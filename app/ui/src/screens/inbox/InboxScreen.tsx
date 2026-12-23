@@ -1,15 +1,19 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import type { InboxEntry } from "@/bindings";
+import type { InboxEntry, ProjectMessage } from "@/bindings";
 import { ErrorState, LoadingState, OldData } from "@/components/Feedback";
 import { PageHeader } from "@/components/PageHeader";
 import { Section, SectionEmpty } from "@/components/Section";
 import { StatusDot, type Status } from "@/components/Status";
 import { SureButton } from "@/components/SureButton";
 import { formatRelative, plural } from "@/lib/format";
+import { useProjects } from "@/queries/hooks";
 import { useDeleteDrop, useInbox } from "@/queries/inbox";
+import { isOpen, useMessages } from "@/queries/messages";
 import { AlignButton } from "./AlignButton";
 import { DropBox } from "./DropBox";
+import { MessageDialog } from "./MessageDialog";
+import { messageStates } from "./messageWords";
 
 /** How far a drop is: a glyph, its word and a line about it. */
 function stateOf({ dropped: { kind, state, open, proposals, problem, created_at }, reading }: InboxEntry): { status: Status; word: string; about: string } {
@@ -36,42 +40,92 @@ function Row({ entry, to }: { entry: InboxEntry; to: string }) {
   );
 }
 
-function Lists({ entries, home }: { entries: InboxEntry[]; home: string }) {
+/** What a task of one project told another one. It opens over the Inbox, because there is nothing to review. */
+function MessageRow({ message, names, onOpen }: { message: ProjectMessage; names: Map<string, string>; onOpen: () => void }) {
+  const { status, word } = messageStates[message.state];
+  const title = `Message from ${names.get(message.from.project_id) ?? "another project"}`;
+  const about = `to ${names.get(message.to_id) ?? "another project"}: ${message.text.split("\n")[0]}`;
+  return (
+    <button
+      type="button"
+      aria-label={`${title}, ${word}, ${about}`}
+      className="rowbtn flex min-h-14 w-full min-w-0 items-center gap-2 text-left"
+      onClick={onOpen}
+    >
+      <StatusDot status={status}>{word}</StatusDot>
+      <span className="min-w-0 flex-1">
+        <span className="flex min-w-0 gap-2">
+          <span className="min-w-0 flex-1 truncate" title={title}>{title}</span>
+          <span aria-hidden className="shrink-0 text-xs text-fg3">{word}</span>
+        </span>
+        <span className="block truncate text-xs text-fg3" title={about}>{about}</span>
+      </span>
+    </button>
+  );
+}
+
+type Item = { id: string; at: number; entry: InboxEntry } | { id: string; at: number; message: ProjectMessage };
+
+/** Drops and messages as one list, the newest first. */
+function inOrder(entries: InboxEntry[], messages: ProjectMessage[]): Item[] {
+  const items: Item[] = [
+    ...entries.map((entry) => ({ id: entry.dropped.id, at: entry.dropped.created_at, entry })),
+    ...messages.map((message) => ({ id: message.id, at: message.sent_at, message })),
+  ];
+  return items.sort((a, b) => b.at - a.at);
+}
+
+function Lists({ workspaceId, entries, messages, home }: { workspaceId: string; entries: InboxEntry[]; messages: ProjectMessage[]; home: string }) {
   const remove = useDeleteDrop();
-  const waiting = entries.filter((e) => e.dropped.state !== "done");
-  const done = entries.filter((e) => e.dropped.state === "done");
+  const [openId, setOpenId] = useState<string | null>(null);
+  const names = new Map(useProjects(workspaceId).data?.map(({ project }) => [project.id, project.name]));
+  const isDone = (e: InboxEntry) => e.dropped.state === "done";
+  const waiting = inOrder(entries.filter((e) => !isDone(e)), messages.filter(isOpen));
+  const done = inOrder(entries.filter(isDone), messages.filter((m) => !isOpen(m)));
+  // It can be gone: a message goes with the work that it is about.
+  const open = messages.find((m) => m.id === openId);
+  const row = (message: ProjectMessage) => <MessageRow message={message} names={names} onOpen={() => setOpenId(message.id)} />;
   return (
     <>
       <Section title="Waiting" note={waiting.length > 0 ? waiting.length : undefined}>
         {waiting.length === 0 && <SectionEmpty>Nothing waits for you.</SectionEmpty>}
         <ul>
-          {waiting.map((entry) => (
-            <li key={entry.dropped.id} className="rowbtn flex">
-              <Row entry={entry} to={`${home}/${entry.dropped.id}`} />
-            </li>
-          ))}
+          {waiting.map((item) =>
+            "message" in item ? (
+              <li key={item.id}>{row(item.message)}</li>
+            ) : (
+              <li key={item.id} className="rowbtn flex">
+                <Row entry={item.entry} to={`${home}/${item.id}`} />
+              </li>
+            ),
+          )}
         </ul>
       </Section>
       {done.length > 0 && (
         <details>
           <summary className="cursor-pointer py-1 text-fg2">{`${done.length} done`}</summary>
           <ul>
-            {done.map((entry) => (
-              <li key={entry.dropped.id} className="flex items-center gap-2 border-b border-line">
-                <Row entry={entry} to={`${home}/${entry.dropped.id}`} />
-                <SureButton
-                  sure="Delete it now"
-                  label={`Delete ${entry.dropped.name}`}
-                  busy={remove.isPending}
-                  onConfirm={() => remove.mutate(entry.dropped, { onSuccess: () => document.getElementById("main")?.focus() })}
-                >
-                  Delete
-                </SureButton>
-              </li>
-            ))}
+            {done.map((item) =>
+              "message" in item ? (
+                <li key={item.id}>{row(item.message)}</li>
+              ) : (
+                <li key={item.id} className="flex items-center gap-2 border-b border-line">
+                  <Row entry={item.entry} to={`${home}/${item.id}`} />
+                  <SureButton
+                    sure="Delete it now"
+                    label={`Delete ${item.entry.dropped.name}`}
+                    busy={remove.isPending}
+                    onConfirm={() => remove.mutate(item.entry.dropped, { onSuccess: () => document.getElementById("main")?.focus() })}
+                  >
+                    Delete
+                  </SureButton>
+                </li>
+              ),
+            )}
           </ul>
         </details>
       )}
+      {open && <MessageDialog workspaceId={workspaceId} message={open} names={names} onClose={() => setOpenId(null)} />}
     </>
   );
 }
@@ -81,6 +135,7 @@ export function InboxScreen() {
   const { ws = "" } = useParams();
   const navigate = useNavigate();
   const inbox = useInbox(ws);
+  const messages = useMessages(ws);
   const home = `/w/${ws}/inbox`;
   useEffect(() => {
     // The button that led here is gone with its screen.
@@ -98,8 +153,11 @@ export function InboxScreen() {
         />
         <div className="flex min-w-0 flex-col gap-6">
           <OldData title="Could not load the Inbox again" query={{ ...inbox, isError: inbox.isError && Boolean(inbox.data) }} />
+          {messages.isError && (
+            <ErrorState title="Could not load the messages between projects" error={messages.error} onRetry={() => void messages.refetch()} />
+          )}
           {inbox.data ? (
-            <Lists entries={inbox.data} home={home} />
+            <Lists key={ws} workspaceId={ws} entries={inbox.data} messages={messages.data ?? []} home={home} />
           ) : inbox.isError ? (
             <ErrorState title="Could not load the Inbox" error={inbox.error} onRetry={() => void inbox.refetch()} />
           ) : (

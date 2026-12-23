@@ -5,7 +5,9 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use lodestone_domain::packet::Packet;
-use lodestone_domain::{Answer, BudgetScope, LinkDraft, LinkKind, RunExitStatus, RunKind, Task};
+use lodestone_domain::{
+    Answer, BudgetScope, LinkDraft, LinkKind, RunExitStatus, RunKind, Task, TaskStatus,
+};
 use lodestone_guard::{Rules, Unsure};
 use lodestone_store::{event_kinds, NewProject, NewRun, NewTask, Store};
 use serde_json::{json, Value};
@@ -275,6 +277,28 @@ async fn a_session_tells_a_linked_project_what_changed() {
     ] {
         assert!(client.call("tell_project", wrong).await.1);
     }
+    // What the other project told is there to look up when its task is done, and not before.
+    let new = NewTask {
+        project_id: web.id.clone(),
+        title: "Show the total".into(),
+        ..Default::default()
+    };
+    let theirs = t.store.create_task(&new).await.unwrap();
+    let leave = t
+        .store
+        .leave_message(&theirs.id, &own.id, "We sort by total.");
+    leave.await.unwrap();
+    let (context, _) = client.call("get_context", json!({})).await;
+    assert!(!context.contains("We sort by total."), "{context}");
+    use TaskStatus::{Done, InProgress, Ready, Verifying};
+    for to in [Ready, InProgress, Verifying, Done] {
+        t.store.set_task_status(&theirs.id, to, None).await.unwrap();
+    }
+    let (context, _) = client.call("get_context", json!({})).await;
+    assert!(
+        context.contains("- web-app (WEB-1): We sort by total."),
+        "{context}"
+    );
     // When the session is over, nobody stands by what it says.
     let done = RunExitStatus::Success;
     t.store.finish_run(&t.run_id, done, None).await.unwrap();

@@ -272,6 +272,14 @@ export const commands = {
 	linkKeep: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectLink>("link_keep", { id }, options),
 	/** Dismisses a link that was found. It is not suggested again. */
 	linkDismiss: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("link_dismiss", { id }, options),
+	/** Every message between the projects of a workspace, the newest first. */
+	messageList: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectMessage[]>("message_list", { workspaceId }, options),
+	/** Dismisses a message: no other task is told it. */
+	messageDismiss: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectMessage>("message_dismiss", { id }, options),
+	/** Lets the next task that starts be told a message, also when it was dismissed or read before. */
+	messageTellAgain: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectMessage>("message_tell_again", { id }, options),
+	/** Tells a message to the session that works on a task now. It reads it after the step that runs. */
+	messageSendNow: (id: string, taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskMessage>("message_send_now", { id, taskId }, options),
 	/** Reads the app settings. */
 	settingsGetApp: (options?: InvokeOptions) => __TAURI_INVOKE<AppSettings>("settings_get_app", undefined, options),
 	/** Saves the UI theme. */
@@ -1288,6 +1296,17 @@ url: string;
 /**  Headers of each request. */
 headers: { [key in string]: string } };
 
+/**  How far a message is. */
+export type MessageState = 
+/**  The task that wrote it is not done, so what it says is not true yet. */
+"held" | 
+/**  The next task that starts is told it. */
+"waiting" | 
+/**  A task that was told it is done. */
+"read" | 
+/**  Nobody is told it any more. */
+"dismissed";
+
 /**  Token usage reported on one assistant message or on the final result. */
 export type MessageUsage = {
 	/**  Uncached input tokens. */
@@ -1385,6 +1404,10 @@ export type PartKind =
 "task" | 
 /**  What the tasks it depends on did. */
 "dependencies" | 
+/**  What was agreed on with linked projects, where the task touches it. */
+"links" | 
+/**  What tasks of linked projects told this one. */
+"messages" | 
 /**  The project's files, and what is in the closest ones. */
 "map" | 
 /**  What was wrong with the attempt before. */
@@ -1654,6 +1677,24 @@ export type ProjectLink = {
 	tasks: LinkedTask[],
 	/**  Creation time. */
 	created_at: number,
+};
+
+/**  Something that a task of one project tells a linked project. */
+export type ProjectMessage = {
+	/**  Entity id. */
+	id: string,
+	/**  The project that it is for. */
+	to_id: string,
+	/**  The task that wrote it. Its project is the one that the message is from. */
+	from: LinkedTask,
+	/**  The words of its session. */
+	text: string,
+	/**  When it was written. */
+	sent_at: number,
+	/**  How far it is. */
+	state: MessageState,
+	/**  The tasks that were told it, the first one first. */
+	readers: LinkedTask[],
 };
 
 /**  Per-project settings. */

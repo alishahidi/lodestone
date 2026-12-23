@@ -154,7 +154,7 @@ Screens of phase 5:
   - The log says which files were changed, without "+18 -4": Claude Code does not report that. It has no "4 of 6 done".
   - "Retry with feedback" is there only for a task that needs a person. A task that runs must be stopped first.
   - **Context packet:** the parts stand in the order of the packet, so rules and architecture are two rows of one colour.
-    Lodestone's instructions are everything around the other parts, so they stand last. "Messages from other projects" comes in phase 13. Ours: what was wrong before, Lodestone's own instructions, so
+    Lodestone's instructions are everything around the other parts, so they stand last. "Messages from other projects" is there since phase 13. Ours: what was agreed on with linked projects, what was wrong before, Lodestone's own instructions, so
     that the parts add up to the whole, and a line on what Claude Code adds itself. The packet of an earlier attempt opens
     from History.
   - **Checkpoints** stand in the history, below the attempts. The heading says "in this attempt" only when they are all of one. "Edit", "Revert commit", and "Stage" and "Revert" for one
@@ -232,7 +232,8 @@ Screens of phase 11:
 Screens of phase 12:
 
 - **Inbox:** what is chosen is listed above the text, and only read at "Read and propose". A line below says what happens to it. What is done is folded together below "Waiting".
-  "Message from shared-lib" comes with phase 13.
+  A message between projects says also for which project it is and how far it is, in words ("held", "waits for a task"). It opens as a dialog, which has no design: its words, who was
+  told it, "Dismiss", "Tell the next task" and "Send to BIL-32 now".
 - **Reading:** the design counts lines and things that were found. Claude Code gives its whole answer at the end, so ours says what it does and for how long, with "Stop". There is no
   "Skip ahead".
 - **InboxReview:**

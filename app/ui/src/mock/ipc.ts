@@ -80,6 +80,7 @@ import { folderName } from "@/lib/path";
 import { forgetPlanned, handleInbox, seedInbox, type MockInbox } from "./inbox";
 import { handleLibrary, seedLibrary, type MockLibrary } from "./library";
 import { handleLinks, seedLinks, type MockLinks } from "./links";
+import { handleMessages, seedMessages, type AroundMessages } from "./messages";
 
 type Args = Record<string, unknown>;
 
@@ -116,6 +117,8 @@ interface Db {
   library: MockLibrary;
   inbox: MockInbox;
   links: MockLinks;
+  /** What projects tell each other. */
+  told: AroundMessages["messages"];
   workspaces: Workspace[];
   projects: ProjectRow[];
   events: Event[];
@@ -263,6 +266,7 @@ function seed(mode: string | null): Db {
     library,
     inbox: seedInbox(library, [], reading),
     links: seedLinks([]),
+    told: [],
     workspaces: [],
     projects: [],
     events: [],
@@ -318,6 +322,7 @@ function seed(mode: string | null): Db {
   db.library = seedLibrary(rows.map((r) => r.project));
   db.inbox = seedInbox(db.library, rows.map((r) => r.project), reading);
   db.links = seedLinks(rows.map((r) => r.project));
+  db.told = seedMessages(rows.map((r) => r.project));
   const garden = rows.find(({ project }) => project.name === "garden-planner")?.project.id ?? "";
   db.plans.set(garden, {
     project_id: garden, request: "Plan the beds for next spring", answer: sizeAnswer, size: "medium",
@@ -338,6 +343,7 @@ function seed(mode: string | null): Db {
   // The same kinds and payloads as the store writes.
   const main = rows[0]?.project.id ?? "";
   db.events.push(
+    event(main, "project_message.received", 1, { from: "shared-lib", task: "SHA-9", text: "amount became amountMinor in Money and InvoiceLine." }),
     event(main, "run.started", 0.03, { run_id: "r3", kind: "execute", model: "sonnet" }),
     event(main, "task.status_changed", 0.04, { from: "ready", to: "in_progress", reason: null }, 32),
     event(main, "task.status_changed", 0.4, { from: "verifying", to: "done", reason: null }, 31),
@@ -1058,6 +1064,8 @@ function packetOf(db: Db, runId: string): Packet | null {
     ["architecture", "ARCHITECTURE.md", "# Architecture\n\nFilters come first, then controllers, then services. Only services talk to the database."],
     ["task", "from the approved plan", `${task.title}\n\n${task.description}\n\n${criteria}\n\n${task.scope_paths.map((p) => `- ${p}`).join("\n")}`],
     ["dependencies", before.map((t) => t.key).join(", "), before.map((t) => `${t.key}, ${t.title}:\nThe table is there, with an index on the key.`).join("\n\n")],
+    ["links", "1 link that this task touches", task.id === "task-32" ? "web-app calls the API of this project: Invoices REST v2:\nInvoiceLine.amountMinor is a whole number of minor units." : ""],
+    ["messages", "shared-lib: Money.format is now exported.", task.id === "task-31" ? "From shared-lib, by its task SHA-8:\nMoney.format is now exported." : ""],
     ["map", "3 of 214 files, the closest first", "- src/main/java/acme/IdempotencyFilter.java: Answers a repeated request with its first response.\n    public class IdempotencyFilter extends OncePerRequestFilter\n      protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)\n- src/main/java/acme/InvoiceController.java: The endpoints for invoices.\n    public class InvoiceController\n      public Invoice create(NewInvoice invoice)\n- README.md: billing-api\n211 more files are not listed."],
   ];
   if (attempt > 1) texts.push(["problems", `what was found in attempt ${attempt - 1}`, "Tests: ./gradlew test ended with code 1 after 21.4 s.\nIdempotencyTest > expires after 24 hours FAILED"]);
@@ -1756,11 +1764,15 @@ function handle(db: Db, cmd: string, a: Args): unknown {
       return (a.options as { multiple?: boolean }).multiple ? ["/home/you/notes/thursday.md"] : "/home/you/code/new-project";
 
     default:
-      if (/^(library|inbox|link)_/.test(cmd)) {
+      if (/^(library|inbox|link|message)_/.test(cmd)) {
         if (db.broken) throw err("storage", "Lodestone could not read its database.", "database is locked");
         const projects = db.projects.map((r) => r.project);
         if (cmd.startsWith("inbox_")) return handleInbox({ inbox: db.inbox, library: db.library, links: db.links, projects }, cmd, a);
         if (cmd.startsWith("link_")) return handleLinks({ links: db.links, projects, tasksOf: (p) => boardOf(db, p).tasks }, cmd, a);
+        if (cmd.startsWith("message_")) {
+          const say = (taskId: string, text: string) => sayTo(db, taskId, text);
+          return handleMessages({ messages: db.told, projects, tasksOf: (p) => boardOf(db, p).tasks, say }, cmd, a);
+        }
         return handleLibrary(db.library, projects, cmd, a);
       }
       throw err("unknown_command", `Mock IPC has no handler for \`${cmd}\`.`);

@@ -354,9 +354,11 @@ it("shows the shell line of a command, and does not accept it with all the other
 
 it("keeps what is done, folded together", async () => {
   show();
-  await userEvent.click(await screen.findByText("1 done"));
+  // The other one is a message that was read.
+  await userEvent.click(await screen.findByText("2 done"));
   await click("Delete retro-november.md");
   await click("Delete retro-november.md: Delete it now");
-  await waitFor(() => expect(screen.queryByText("1 done")).not.toBeInTheDocument());
+  expect(await screen.findByText("1 done")).toBeInTheDocument();
+  expect(screen.queryByText("retro-november.md")).not.toBeInTheDocument();
   expect(document.getElementById("main")).toHaveFocus();
 });

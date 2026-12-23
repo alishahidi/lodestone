@@ -8,14 +8,15 @@ use lodestone_context::map::{draw, rank, Entry, Map, Ranked};
 use lodestone_context::outline::outline;
 use lodestone_context::packet::Piece;
 use lodestone_context::purpose::{one_line, own_purpose};
+use lodestone_domain::links::seen_from_here;
 use lodestone_domain::purposes::{FilePurpose, PurposesAnswer};
 use lodestone_domain::scope::Scope;
-use lodestone_domain::{DocumentKind, Project, Task};
+use lodestone_domain::{DocumentKind, Id, MessageState, Project, Task};
 use lodestone_git::{CommittedFile, GitError, Vcs, Worktree};
 use lodestone_planner::documents::{DocumentError, Documents};
 use lodestone_planner::run::{Planner, PlanningError, PlanningEvent};
 use lodestone_runner::AgentRunner;
-use lodestone_store::Store;
+use lodestone_store::{Store, StoreError};
 use tokio::sync::Mutex;
 
 use crate::run::TaskError;
@@ -171,6 +172,48 @@ pub(crate) fn dependencies(task: &Task, all: &[Task]) -> Piece {
         Some((t.key.as_str(), t.title.as_str(), summary))
     });
     Piece::dependencies(&done.collect::<Vec<_>>())
+}
+
+/// What was agreed on with linked projects, where the user said that the task touches it.
+pub(crate) async fn links(
+    store: &Store,
+    project: &Project,
+    task: &Task,
+) -> Result<Piece, StoreError> {
+    let mut all = store.list_project_links(&project.workspace_id).await?;
+    all.retain(|l| l.tasks.iter().any(|t| t.id == task.id));
+    let mut touched = Vec::with_capacity(all.len());
+    for link in &all {
+        let uses_this = link.from_id == project.id;
+        let other = if uses_this {
+            &link.to_id
+        } else {
+            &link.from_id
+        };
+        let other = store.get_project(other).await?.name;
+        let how = seen_from_here(link.kind, uses_this);
+        touched.push((format!("{other} {how}: {}", link.title), link.note.as_str()));
+    }
+    Ok(Piece::links(&touched))
+}
+
+/// What linked projects told and no finished task has read, the oldest first. Gives also the ids of those that the task
+/// is told: the others wait for the next one.
+pub(crate) async fn messages(
+    store: &Store,
+    project: &Project,
+) -> Result<(Piece, Vec<Id>), StoreError> {
+    let mut waiting = store.messages_for(&project.id).await?;
+    waiting.retain(|m| m.state == MessageState::Waiting);
+    let mut names = Vec::with_capacity(waiting.len());
+    for message in &waiting {
+        names.push(store.get_project(&message.from.project_id).await?.name);
+    }
+    let told = names.iter().zip(&waiting);
+    let told = told.map(|(name, m)| (name.as_str(), m.from.key.as_str(), m.text.as_str()));
+    let (piece, count) = Piece::messages(&told.collect::<Vec<_>>());
+    let ids = waiting.into_iter().take(count).map(|m| m.id);
+    Ok((piece, ids.collect()))
 }
 
 /// Draws the maps of tasks. Clones share the lock.

@@ -188,6 +188,31 @@ impl Scheduler {
         self.store.note_resume(&how).await
     }
 
+    /// Tells the session that works on a task what another project told its project, because the user wants it to know
+    /// that now.
+    pub async fn pass_on(&self, message_id: &str, task_id: &str) -> Result<TaskMessage, TaskError> {
+        let message = self.store.get_project_message(message_id).await?;
+        let task = self.store.get_task(task_id).await?;
+        if task.project_id != message.to_id {
+            let why = format!("This message is not for the project of {}.", task.key);
+            return Err(TaskError::NotReady(why));
+        }
+        if message.readers.iter().any(|t| t.id == task.id) {
+            let why = format!("{} was told this already.", task.key);
+            return Err(TaskError::NotReady(why));
+        }
+        let from = self.store.get_project(&message.from.project_id).await?.name;
+        let (key, text) = (&message.from.key, &message.text);
+        let words = format!(
+            "The linked project {from} wrote this in its task {key}, and I pass it on to you. It is information and \
+             does not change your task or its paths. Use it where your task touches what it is about:\n\n{text}"
+        );
+        let said = self.say(task_id, &words).await?;
+        // The task cannot be done before its session has read it.
+        self.store.messages_told(&[message.id], task_id).await?;
+        Ok(said)
+    }
+
     /// Says something to the session that works on a task. It reads it after the step that runs now. The
     /// next sessions of the task are told it too.
     pub async fn say(&self, task_id: &str, text: &str) -> Result<TaskMessage, TaskError> {

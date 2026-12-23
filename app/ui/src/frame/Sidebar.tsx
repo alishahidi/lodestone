@@ -8,6 +8,7 @@ import { StatusDot } from "@/components/Status";
 import { cn } from "@/lib/cn";
 import { readStored, writeStored } from "@/lib/storage";
 import { useInbox } from "@/queries/inbox";
+import { isOpen, useMessages } from "@/queries/messages";
 import { useHealth, useProjects, useWorkNow, useWorkspaces } from "@/queries/hooks";
 
 /**
@@ -86,7 +87,8 @@ function WorkspaceSwitcher({ workspaceId }: { workspaceId: string | null }) {
 function Sections({ workspaceId }: { workspaceId: string }) {
   const work = useWorkNow(workspaceId).data;
   const asks = work?.asks.length ?? 0;
-  const waiting = useInbox(workspaceId).data?.filter((e) => e.dropped.state !== "done").length;
+  const drops = useInbox(workspaceId).data?.filter((e) => e.dropped.state !== "done").length ?? 0;
+  const waiting = drops + (useMessages(workspaceId).data?.filter(isOpen).length ?? 0);
   const counts = {
     projects: useProjects(workspaceId).data?.length,
     // Nothing is nothing to look at.

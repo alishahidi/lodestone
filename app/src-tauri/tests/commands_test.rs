@@ -8,15 +8,15 @@ use std::path::Path;
 use std::time::Duration;
 
 use lodestone_app_lib::commands::{
-    approval, budget, documents, health, inbox, library, links, plan, project, settings, source,
-    task, workspace,
+    approval, budget, documents, health, inbox, library, links, messages, plan, project, settings,
+    source, task, workspace,
 };
 use lodestone_app_lib::error::AppError;
 use lodestone_app_lib::state::AppState;
 use lodestone_domain::{
     BudgetRules, BudgetScope, Checkpoint, CheckpointKind, DocumentKind, GoBack, InboxState,
-    ItemBody, JobSize, LibraryKind, LinkDraft, LinkKind, Project, ProjectSettings, ProjectStatus,
-    ProposalState, RunExitStatus, RunKind, Task, TaskStatus, Usage,
+    ItemBody, JobSize, LibraryKind, LinkDraft, LinkKind, MessageState, Project, ProjectSettings,
+    ProjectStatus, ProposalState, RunExitStatus, RunKind, Task, TaskStatus, Usage,
 };
 use lodestone_library::FoundState;
 use lodestone_orchestrator::schedule::WorkEvent;
@@ -410,6 +410,51 @@ async fn links_are_kept_without_secrets() {
     let gone = links::link_delete(t.state(), link.id).await.unwrap_err();
     assert_eq!(gone.message, "That link no longer exists.");
     let nowhere = links::link_list(t.state(), "gone".into()).await;
+    assert_eq!(nowhere.unwrap_err().code, "not_found");
+}
+
+#[tokio::test]
+async fn the_user_dismisses_a_message_of_another_project_and_brings_it_back() {
+    let t = TestApp::new().await;
+    let billing = a_project(&t).await;
+    let ws = billing.workspace_id.clone();
+    let web = t.add(&ws, "web-app", &t.folder("web-app")).await.unwrap();
+    let draft = LinkDraft {
+        from_id: billing.id.clone(),
+        to_id: web.id.clone(),
+        kind: LinkKind::Api,
+        title: "Invoices REST v2".into(),
+        note: String::new(),
+        task_ids: vec![],
+    };
+    links::link_create(t.state(), draft).await.unwrap();
+    let store = &t.state().store;
+    let new = NewTask {
+        project_id: billing.id.clone(),
+        title: "Rename the amount".into(),
+        ..Default::default()
+    };
+    let task = store.create_task(&new).await.unwrap();
+    let text = "amount became amountMinor.";
+    store.leave_message(&task.id, &web.id, text).await.unwrap();
+
+    let all = messages::message_list(t.state(), ws.clone()).await.unwrap();
+    assert_eq!((all.len(), all[0].text.as_str()), (1, text));
+    assert_eq!(all[0].state, MessageState::Held);
+    let id = all[0].id.clone();
+    // Nobody works on a task, so nobody would read it.
+    let idle = messages::message_send_now(t.state(), id.clone(), task.id.clone()).await;
+    assert!(idle.is_err());
+    let gone = messages::message_dismiss(t.state(), id.clone()).await;
+    assert_eq!(gone.unwrap().state, MessageState::Dismissed);
+    let back = messages::message_tell_again(t.state(), id).await.unwrap();
+    assert_eq!(messages::message_list(t.state(), ws).await.unwrap(), [back]);
+    let missing = messages::message_dismiss(t.state(), "gone".into()).await;
+    assert_eq!(
+        missing.unwrap_err().message,
+        "That message no longer exists."
+    );
+    let nowhere = messages::message_list(t.state(), "gone".into()).await;
     assert_eq!(nowhere.unwrap_err().code, "not_found");
 }
 

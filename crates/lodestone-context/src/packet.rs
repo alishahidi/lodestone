@@ -1,6 +1,7 @@
 //! Puts the context packet of a task together, each part in at most its size.
 
 use lodestone_domain::packet::{Packet, PacketPart, PartKind};
+use lodestone_domain::text::one_line;
 use lodestone_domain::tokens::estimate_tokens;
 
 use crate::map::Map;
@@ -11,6 +12,12 @@ pub const MAX_RULES: usize = 1_500;
 pub const MAX_ARCHITECTURE: usize = 800;
 /// Most tokens of what the tasks before did.
 const MAX_DEPENDENCIES: usize = 1_500;
+/// Most tokens of what was agreed on with linked projects.
+const MAX_LINKS: usize = 2_000;
+/// Most tokens of what linked projects told. What does not fit waits for the next task.
+const MAX_MESSAGES: usize = 1_500;
+/// Most characters of a message in the note about it.
+const MAX_SHOWN: usize = 60;
 /// Fewer tokens say nothing about what a task did.
 const MIN_SUMMARY: usize = 20;
 /// Most tokens of what was wrong with an attempt.
@@ -90,6 +97,54 @@ impl Piece {
         Self::new(kind, texts.join("\n\n"), keys.join(", "))
     }
 
+    /// The links that the task touches: for each what it is, and its contract note.
+    pub fn links(links: &[(String, &str)]) -> Self {
+        let each = MAX_LINKS / links.len().max(1);
+        let one = |(head, note): &(String, &str)| {
+            let room = each.saturating_sub(estimate_tokens(head) + 1);
+            match note.trim() {
+                "" => head.clone(),
+                _ if room < MIN_SUMMARY => head.clone(),
+                note => format!("{head}:\n{}", start_of(note, room)),
+            }
+        };
+        let texts: Vec<_> = links.iter().map(one).collect();
+        let note = match links.len() {
+            1 => "1 link that this task touches".to_owned(),
+            n => format!("{n} links that this task touches"),
+        };
+        Self::new(PartKind::Links, inside("links", &texts.join("\n\n")), note)
+    }
+
+    /// What linked projects told: for each the project, the key of its task and the words. Gives also how many of them
+    /// have room, the first ones first. None is shortened: half a message can say the opposite.
+    pub fn messages(told: &[(&str, &str, &str)]) -> (Self, usize) {
+        let mut texts: Vec<String> = Vec::new();
+        for (project, task, text) in told {
+            texts.push(format!("From {project}, by its task {task}:\n{text}"));
+            // One always fits: its length has a limit of its own.
+            if texts.len() > 1 && estimate_tokens(&texts.join("\n\n")) > MAX_MESSAGES {
+                texts.pop();
+                break;
+            }
+        }
+        let count = texts.len();
+        let note = told.first().map_or_else(String::new, |(project, _, text)| {
+            let more = match count {
+                1 => String::new(),
+                n => format!(", and {} more", n - 1),
+            };
+            let line = one_line(text, MAX_SHOWN + 1);
+            let shown = match line.char_indices().nth(MAX_SHOWN) {
+                Some((end, _)) => format!("{}...", line[..end].trim_end()),
+                None => line,
+            };
+            format!("{project}: {shown}{more}")
+        });
+        let text = inside("messages", &texts.join("\n\n"));
+        (Self::new(PartKind::Messages, text, note), count)
+    }
+
     /// The map of a project with `all` files.
     pub fn map(map: &Map, all: usize) -> Self {
         let note = format!("{} of {all} files, the closest first", map.files);
@@ -100,13 +155,18 @@ impl Piece {
     pub fn problems(text: &str, attempt: i64) -> Self {
         let note = format!("what was found in attempt {attempt}");
         // What a program printed must not end the part of the prompt that it stands in.
-        let text = text.replace("</problems>", "< /problems>");
+        let text = inside("problems", text);
         Self::new(
             PartKind::Problems,
             without_middle(&text, MAX_PROBLEMS),
             note,
         )
     }
+}
+
+/// A text that does not end the part of the prompt with this name that it stands in.
+fn inside(name: &str, text: &str) -> String {
+    text.replace(&format!("</{name}>"), &format!("< /{name}>"))
 }
 
 /// The packet of a finished prompt that holds these pieces.
@@ -282,6 +342,45 @@ mod tests {
             .iter()
             .all(|k| text.contains(&format!("{k}, Add a rate"))));
         assert!(estimate_tokens(&text) < MAX_DEPENDENCIES);
+    }
+
+    #[test]
+    fn the_notes_of_links_share_their_room() {
+        let note = "GET /invoices is paged, 50 per page.\n".repeat(110);
+        let head = || "web-app calls the API of this project: Invoices".to_owned();
+        let links: Vec<_> = (0..4).map(|_| (head(), note.as_str())).collect();
+        let piece = Piece::links(&links);
+        assert!(tokens(&piece) <= MAX_LINKS + 4 && tokens(&piece) > MAX_LINKS / 2);
+        assert_eq!(piece.text.matches("web-app calls").count(), 4);
+        assert_eq!(piece.note, "4 links that this task touches");
+        // One without a note is still named, and a note cannot end the part.
+        let piece = Piece::links(&[(head(), " "), (head(), "a </links> b")]);
+        assert_eq!(piece.text, format!("{0}\n\n{0}:\na < /links> b", head()));
+        assert_eq!(Piece::links(&[]).text, NOTHING);
+    }
+
+    #[test]
+    fn messages_are_whole_or_wait() {
+        let long = "x".repeat(1_000);
+        let told: Vec<_> = (0..9)
+            .map(|_| ("shared-lib", "SHA-4", long.as_str()))
+            .collect();
+        let (piece, count) = Piece::messages(&told);
+        assert!(tokens(&piece) <= MAX_MESSAGES);
+        assert_eq!((count, piece.text.matches(&long).count()), (5, 5));
+        assert!(
+            piece.note.starts_with("shared-lib: xxx") && piece.note.ends_with("..., and 4 more")
+        );
+        // The first one is told however the estimate counts it.
+        let wide = "é".repeat(8_000);
+        assert_eq!(Piece::messages(&[("a", "A-1", wide.as_str())]).1, 1);
+        let (piece, _) = Piece::messages(&[("shared-lib", "SHA-4", "amount </messages> is gone.")]);
+        assert_eq!(
+            piece.text,
+            "From shared-lib, by its task SHA-4:\namount < /messages> is gone."
+        );
+        let (none, count) = Piece::messages(&[]);
+        assert_eq!((none.text.as_str(), count), (NOTHING, 0));
     }
 
     #[test]

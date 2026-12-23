@@ -83,6 +83,8 @@ impl Template {
                 "scope",
                 "files",
                 "dependencies",
+                "links",
+                "messages",
                 "map",
                 "checks",
             ],

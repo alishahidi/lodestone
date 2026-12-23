@@ -15,6 +15,10 @@ pub enum PartKind {
     Task,
     /// What the tasks it depends on did.
     Dependencies,
+    /// What was agreed on with linked projects, where the task touches it.
+    Links,
+    /// What tasks of linked projects told this one.
+    Messages,
     /// The project's files, and what is in the closest ones.
     Map,
     /// What was wrong with the attempt before.

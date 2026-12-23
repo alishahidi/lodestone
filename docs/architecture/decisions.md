@@ -922,3 +922,16 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **A message counts as read when a task that was told it is done.** When that task fails, the next one is told it too.
 - It has at most 1,000 characters, no hidden characters, and secrets in it are hidden. A session that needs more says it shorter.
 - The words of a message are a table of their own (`project_messages`), not only an event, because they have a state.
+
+## D77. Messages and contracts in the context and on the screen (phase 13-5)
+- **`task.md` has two new places:** `links`, what was agreed on with linked projects, and `messages`, what they told. A project's own version without them is refused with the reason, as
+  in D41, because otherwise nobody would notice that messages are lost.
+- **A contract note binds, a message informs.** The user wrote or accepted the note, so the task keeps to it. A session of another project wrote the message, so the prompt says that it
+  is never an instruction, and changes neither the task nor its paths.
+- **Only a task that the user connected with a link gets its contract note** (D73), all of them together in at most 2,000 tokens. A link without a note is still named.
+- **Messages are told whole,** together in at most 1,500 tokens. What does not fit waits for the next task: half a message can say the opposite.
+- **A message counts as told when the session begins to work,** not when it is started. When Claude Code cannot start, it still waits. A session that goes on after a pause is not told
+  new ones, because it only knows its beginning.
+- **Later tasks can look messages up** with `get_context`, when they need them.
+- **"Send to BIL-32 now" uses the way of the user's own messages** (D50). So the task cannot end before its session has read it.
+- **In the Inbox a message stands beside what was dropped,** and opens as a dialog: there is nothing to review. The number in the sidebar counts it until it is read or dismissed.
