@@ -41,6 +41,7 @@ export const qk = {
   /** Everything about the library: one change can touch its items, every project and every file. */
   library: ["library"] as const,
   libraryItems: (workspaceId: string) => ["library", "items", workspaceId] as const,
+  librarySources: (workspaceId: string) => ["library", "sources", workspaceId] as const,
   libraryOrder: (workspaceId: string) => ["library", "order", workspaceId] as const,
   libraryProjects: (workspaceId: string) => ["library", "projects", workspaceId] as const,
   libraryFile: (projectId: string, path: string, stamp: string) => ["library", "file", projectId, path, stamp] as const,

@@ -196,6 +196,17 @@ export const commands = {
 	libraryPull: (projectId: string, path: string, onlyHere: boolean, stamp: string, options?: InvokeOptions) => __TAURI_INVOKE<LibraryItem>("library_pull", { projectId, path, onlyHere, stamp }, options),
 	/** What a session that works on a file is told when the library is applied, the strongest first. */
 	libraryEffective: (projectId: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<Instruction[]>("library_effective", { projectId, path }, options),
+	/** Where the items of a workspace came from. */
+	librarySources: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<LibrarySource[]>("library_sources", { workspaceId }, options),
+	/**
+	 * Reads a source and compares it with the library of a workspace. Nothing is written. Without a `kind`
+	 * the address is what the user typed: a folder or a git address.
+	 */
+	libraryLookAt: (workspaceId: string, kind: SourceKind | null, address: string, options?: InvokeOptions) => __TAURI_INVOKE<SourceReview>("library_look_at", { workspaceId, kind, address }, options),
+	/** Takes the items at the places `chosen` into the library of a workspace: all of them or none. */
+	libraryTake: (id: string, workspaceId: string, stamp: string, chosen: number[], options?: InvokeOptions) => __TAURI_INVOKE<null>("library_take", { id, workspaceId, stamp, chosen }, options),
+	/** Forgets a source and deletes its items. Gives the names of those that the user changed: they stay. */
+	libraryRemoveSource: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<string[]>("library_remove_source", { id }, options),
 	/** Reads the app settings. */
 	settingsGetApp: (options?: InvokeOptions) => __TAURI_INVOKE<AppSettings>("settings_get_app", undefined, options),
 	/** Saves the UI theme. */
@@ -555,6 +566,19 @@ export type FileState =
 /**  Lodestone cannot use it. It stays. */
 "refused";
 
+/**  What an item of a source is for the library. */
+export type FoundState = 
+/**  The library does not have it. */
+"new" | 
+/**  The library has it, and there is nothing to take. */
+"same" | 
+/**  The source changed it, and the user did not. */
+"updated" | 
+/**  The library says something else. Taking it gives that item a new version. */
+"changed" | 
+/**  It cannot be taken. */
+"refused";
+
 /**  How a task goes on after its files went back to a checkpoint. */
 export type GoBack = 
 /**  Paused: the same session can go on, and is told that its files are older than it thinks. */
@@ -798,6 +822,8 @@ export type LibraryItem = {
 	project_id?: string | null,
 	/**  The item of the workspace that it replaces in its project. */
 	overrides_id?: string | null,
+	/**  The [`LibrarySource`] it came from. `None` for one that somebody wrote here. */
+	source_id?: string | null,
 	/**  Name. */
 	name: string,
 	/**  Whether it is used at all. */
@@ -811,6 +837,49 @@ export type LibraryItem = {
 	/**  Creation time (Unix ms). */
 	created_at: number,
 	/**  Last change (Unix ms). */
+	updated_at: number,
+};
+
+/**  What an item of the library is. */
+export type LibraryKind = 
+/**  What the agents must or must not do, for all files or for some. */
+"rule" | 
+/**  Text for `CLAUDE.md` or `AGENTS.md`. */
+"instructions" | 
+/**  An agent that a session can hand work to. */
+"agent" | 
+/**  Knowledge that a session loads when it needs it. */
+"skill" | 
+/**  A program that runs when something happens in a session. */
+"hook" | 
+/**  A prompt with a name, such as `/verify`. */
+"command" | 
+/**  A program or an address that gives a session more tools. */
+"mcp_server" | 
+/**  A document to look things up in. */
+"context" | 
+/**  The form of a text, such as a pull request. */
+"template" | 
+/**  Requests to an API, without secrets. */
+"request";
+
+/**  A place that items of a workspace's library came from. Looking there again finds what is new. */
+export type LibrarySource = {
+	/**  ULID. */
+	id: string,
+	/**  The workspace whose library it is for. */
+	workspace_id: string,
+	/**  What kind of place it is. */
+	kind: SourceKind,
+	/**  The folder or the git address. Empty for what comes with Lodestone. */
+	address: string,
+	/**  Its name. */
+	name: string,
+	/**  The commit it was read from the last time. */
+	revision?: string | null,
+	/**  When something was taken from it first (Unix ms). */
+	created_at: number,
+	/**  When something was taken from it last (Unix ms). */
 	updated_at: number,
 };
 
@@ -1342,6 +1411,34 @@ export type ResultEvent = {
 	round_cost_usd?: number | null,
 };
 
+/**  One item of a source, as the user sees it before it is taken. */
+export type ReviewItem = {
+	/**  Its name in the source. */
+	name: string,
+	/**  What it is. */
+	kind: LibraryKind,
+	/**  The file it is from. */
+	place: string,
+	/**  What it is for the library. */
+	state: FoundState,
+	/**  More about the state. */
+	why?: string | null,
+	/**  What the user should know, such as a file that was left out. */
+	notes: string[],
+	/**  What it would say. `None` when it is refused: it can hold a secret. */
+	body?: ItemBody | null,
+	/**  The item of the library that would change. */
+	now?: ReviewNow | null,
+};
+
+/**  What the library says now, beside an item of a source. */
+export type ReviewNow = {
+	/**  The name of the item in the library. It stays. */
+	name: string,
+	/**  What it says. */
+	body: ItemBody,
+};
+
 /**  Milestones and tasks for a request. */
 export type Roadmap = {
 	/**  The sum of the milestones' estimates. */
@@ -1533,6 +1630,35 @@ export type SizeEstimates = {
 	medium: number,
 	/**  With questions, documents and a roadmap. */
 	large: number,
+};
+
+/**  What kind of place items of the library came from. */
+export type SourceKind = 
+/**  Lodestone itself. */
+"built_in" | 
+/**  A folder on this computer. */
+"folder" | 
+/**  A git repository, by its address. */
+"git";
+
+/**  A source beside the library. */
+export type SourceReview = {
+	/**  Names what was read, for `library_take`. */
+	id: string,
+	/**  What kind of place it is. */
+	kind: SourceKind,
+	/**  The folder or the git address. */
+	address: string,
+	/**  Its name. */
+	name: string,
+	/**  Its items. */
+	items: ReviewItem[],
+	/**  What the user should know about the source as a whole. */
+	notes: string[],
+	/**  Items of the library that came from here, and are not here any more. */
+	gone: string[],
+	/**  Names what was compared. Only what was seen is taken. */
+	stamp: string,
 };
 
 /**  One typed event from the stream. */

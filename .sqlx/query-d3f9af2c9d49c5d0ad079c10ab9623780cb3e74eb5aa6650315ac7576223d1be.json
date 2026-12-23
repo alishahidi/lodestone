@@ -1,0 +1,32 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT item_id, name, body FROM library_origins WHERE source_id = ? ORDER BY item_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "item_id",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "body",
+        "ordinal": 2,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "d3f9af2c9d49c5d0ad079c10ab9623780cb3e74eb5aa6650315ac7576223d1be"
+}

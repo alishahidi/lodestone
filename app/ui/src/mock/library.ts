@@ -11,6 +11,7 @@ import type {
   Project,
   ProjectLibraryState,
 } from "@/bindings";
+import { handleSources, seedSources, type MockSources } from "./sources";
 
 type Files = Record<string, string | undefined>;
 
@@ -31,6 +32,7 @@ export interface MockLibrary {
   items: LibraryItem[];
   order: Record<string, InstructionSource[] | undefined>;
   folders: Record<string, Folder | undefined>;
+  sources: MockSources;
   seq: number;
 }
 
@@ -41,12 +43,12 @@ const defaultOrder: InstructionSource[] = [
   "request", "workspace_rules", "scoped_rules", "module_conventions", "best_practice", "plugins",
 ];
 
-const err = (code: string, message: string) => ({ code, message, details: null });
-const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9_]+/g, "-").replace(/^-+|-+$/g, "");
+export const err = (code: string, message: string) => ({ code, message, details: null });
+export const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9_]+/g, "-").replace(/^-+|-+$/g, "");
 
-const rule = (priority: number, paths: string[], text: string): ItemBody => ({ kind: "rule", paths, priority, text });
+export const rule = (priority: number, paths: string[], text: string): ItemBody => ({ kind: "rule", paths, priority, text });
 const agent = (model: string, tools: string[], description: string, text: string): ItemBody => ({ kind: "agent", description, model, tools, text });
-const hook = (event: string, matcher: string, command: string, more: Partial<Extract<ItemBody, { kind: "hook" }>> = {}): ItemBody => ({
+export const hook = (event: string, matcher: string, command: string, more: Partial<Extract<ItemBody, { kind: "hook" }>> = {}): ItemBody => ({
   kind: "hook", event, matcher, command, timeout_secs: null, status_message: "", known_failures: "", ...more,
 });
 const server = (command: string, args: string[], env: Record<string, string> = {}): ItemBody => ({
@@ -88,14 +90,14 @@ const examples: [string, string[] | null, ItemBody][] = [
   ["Invoices", ["billing-api"], { kind: "request", text: "GET {{host}}/v2/invoices?status=open\nAuthorization: Bearer {{token}}" }],
 ];
 
-const item = (id: string, workspace_id: string, name: string, body: ItemBody, more: Partial<LibraryItem> = {}): LibraryItem => ({
+export const item = (id: string, workspace_id: string, name: string, body: ItemBody, more: Partial<LibraryItem> = {}): LibraryItem => ({
   id, workspace_id, project_id: null, overrides_id: null, name, enabled: true, used_by: null, body, version: 1,
   created_at: Date.now() - 9 * DAY, updated_at: Date.now() - 2 * DAY, ...more,
 });
 
 /** The library of the design, in the first workspace. The others have none. */
 export function seedLibrary(projects: Project[]): MockLibrary {
-  const lib: MockLibrary = { items: [], order: {}, folders: {}, seq: 0 };
+  const lib: MockLibrary = { items: [], order: {}, folders: {}, sources: { all: [], origins: {}, looks: [] }, seq: 0 };
   const [first] = projects;
   if (!first) return lib;
   const acme = projects.filter((p) => p.workspace_id === first.workspace_id);
@@ -110,6 +112,7 @@ export function seedLibrary(projects: Project[]): MockLibrary {
     const body = rule(50, ["**/*.test.ts"], "Test behaviour through the public API. Every helper has a test for zero and for a negative amount.");
     lib.items.push(item("li90", first.workspace_id, "Tests", body, { project_id: named("shared-lib"), overrides_id: tests.id }));
   }
+  seedSources(lib, first.workspace_id);
   for (const p of projects) folderOf(lib, p.id);
   const own = "# billing-api\n\n- Local database runs on port 5433.\n- Ask before touching /legacy.";
   Object.assign(folderOf(lib, named("billing-api")), { own });
@@ -308,7 +311,7 @@ function effective(lib: MockLibrary, project: Project, file: string): Instructio
 }
 
 /** What looks like a key. The real check knows more forms. */
-const secret = /\b(sk-[a-z0-9-]{16,}|ghp_[a-z0-9]{20,}|AKIA[A-Z0-9]{16})/i;
+export const secret = /\b(sk-[a-z0-9-]{16,}|ghp_[a-z0-9]{20,}|AKIA[A-Z0-9]{16})/i;
 
 function checkItem(lib: MockLibrary, next: LibraryItem): void {
   const { name, body } = next;
@@ -333,7 +336,7 @@ function findItem(lib: MockLibrary, id: unknown): LibraryItem {
   return found;
 }
 
-function add(lib: MockLibrary, next: Omit<LibraryItem, "id">): LibraryItem {
+export function add(lib: MockLibrary, next: Omit<LibraryItem, "id">): LibraryItem {
   lib.seq += 1;
   const made = { ...next, id: `li${lib.seq}` };
   checkItem(lib, made);
@@ -341,7 +344,7 @@ function add(lib: MockLibrary, next: Omit<LibraryItem, "id">): LibraryItem {
   return made;
 }
 
-function update(lib: MockLibrary, id: unknown, change: Partial<LibraryItem>): LibraryItem {
+export function update(lib: MockLibrary, id: unknown, change: Partial<LibraryItem>): LibraryItem {
   const old = findItem(lib, id);
   const next = { ...old, ...change, version: old.version + 1, updated_at: Date.now() };
   checkItem(lib, next);
@@ -423,6 +426,11 @@ export function handleLibrary(lib: MockLibrary, projects: Project[], cmd: string
       return pull(lib, project(), String(a.path), a.onlyHere === true);
     case "library_effective":
       return effective(lib, project(), String(a.path));
+    case "library_sources":
+    case "library_look_at":
+    case "library_take":
+    case "library_remove_source":
+      return handleSources(lib, workspaceId, cmd, a);
     default:
       throw err("internal", `The browser stand-in does not know ${cmd}.`);
   }

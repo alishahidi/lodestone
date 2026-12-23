@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO library_items (id, workspace_id, project_id, overrides_id, kind, name, slug,\n            everywhere, body, created_at, updated_at)\n         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 11
+    },
+    "nullable": []
+  },
+  "hash": "f6ad119a2124d9b7f337f49f1ac8500ceebd685a72cae1e4e7ad34ae4f4b323b"
+}

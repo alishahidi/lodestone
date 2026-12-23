@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO library_sources (id, workspace_id, kind, address, name, revision,\n                created_at, updated_at)\n             VALUES (?, ?, ?, ?, ?, ?, ?, ?)\n             ON CONFLICT (workspace_id, kind, address)\n             DO UPDATE SET name = excluded.name, revision = excluded.revision,\n                updated_at = excluded.updated_at\n             RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5a5a0afd9a954325095036f326612d0b070adcf20cb86fc8e16dea7080ef8a45"
+}

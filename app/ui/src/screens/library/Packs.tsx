@@ -1,0 +1,202 @@
+import { open as openFolder } from "@tauri-apps/plugin-dialog";
+import { useState, type FormEvent } from "react";
+import { toast } from "sonner";
+import type { LibraryItem, LibrarySource, SourceKind } from "@/bindings";
+import { Button } from "@/components/Button";
+import { DeleteDialog } from "@/components/DeleteDialog";
+import { ErrorState, LoadingState } from "@/components/Feedback";
+import { Field, Input } from "@/components/Field";
+import { Icon } from "@/components/Icon";
+import { Section } from "@/components/Section";
+import { errorMessage } from "@/lib/errors";
+import { useLibraryItems } from "@/queries/library";
+import { useLibrarySources, useLookAt, useRemoveSource, useTakeItems, type Place } from "@/queries/sources";
+import { countsOf } from "./kinds";
+import { Review } from "./Review";
+
+const from: Record<SourceKind, string> = {
+  built_in: "comes with Lodestone",
+  folder: "from a local folder",
+  git: "from git",
+};
+
+/** Reads a folder that the user points at, or a git address. */
+function Import({ typed, onType, busy, error, onLook }: {
+  typed: string;
+  onType: (typed: string) => void;
+  busy: boolean;
+  error: unknown;
+  onLook: () => void;
+}) {
+  const choose = async () => {
+    try {
+      const picked = await openFolder({ directory: true, multiple: false, title: "Choose a pack or a setup" });
+      if (typeof picked === "string") onType(picked);
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!busy && typed.trim()) onLook();
+  };
+  return (
+    <Section title="Import a pack">
+      <form className="flex min-w-0 flex-col gap-4 pt-3" onSubmit={submit}>
+        <Field label="Folder or git URL" error={error ? errorMessage(error) : null}>
+          {({ id, describedBy, invalid }) => (
+            <Input
+              id={id}
+              aria-describedby={describedBy}
+              aria-invalid={invalid}
+              value={typed}
+              onChange={(e) => onType(e.target.value)}
+              placeholder="https://git.example.com/team/pack.git"
+              spellCheck={false}
+            />
+          )}
+        </Field>
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={() => void choose()}>
+            <Icon name="folder" />
+            Choose folder
+          </Button>
+          <Button variant="primary" type="submit" aria-disabled={busy || !typed.trim()}>
+            {busy ? "Reading" : "Preview pack"}
+          </Button>
+        </div>
+        <p className="text-fg2">
+          A pack, or any folder with CLAUDE.md, .claude, skills or .mcp.json. You review it item by item before anything joins
+          your library.
+        </p>
+      </form>
+    </Section>
+  );
+}
+
+function RemoveSource({ source, onClose }: { source: LibrarySource; onClose: () => void }) {
+  const remove = useRemoveSource();
+  return (
+    <DeleteDialog
+      name={source.name}
+      kind="its items"
+      busy={remove.isPending}
+      error={remove.error ? errorMessage(remove.error) : null}
+      onClose={onClose}
+      onConfirm={() =>
+        remove.mutate(source.id, {
+          onSuccess: (left) => {
+            toast.success(left.length > 0 ? `${source.name} removed. You changed ${left.join(", ")}, so that stays.` : `${source.name} removed.`);
+            onClose();
+          },
+        })
+      }
+    >
+      This removes the items that came from it. What you changed since stays in your library. Files in your projects stay as they
+      are until you apply the library again.
+    </DeleteDialog>
+  );
+}
+
+function Installed({ sources, items, busy, onLook }: {
+  sources: LibrarySource[];
+  items: LibraryItem[];
+  busy: boolean;
+  onLook: (place: Place) => void;
+}) {
+  const [removing, setRemoving] = useState<LibrarySource | null>(null);
+  const own = sources.find((s) => s.kind === "built_in");
+  return (
+    <Section title="Installed packs">
+      <ul>
+        {sources.map((source) => (
+          <li key={source.id} className="li flex-wrap">
+            <div className="min-w-0 flex-1 basis-40">
+              <p className="truncate">{source.name}</p>
+              <p className="truncate text-xs text-fg3" title={source.address || undefined}>
+                {[countsOf(items.filter((i) => i.source_id === source.id).map((i) => i.body.kind)) || "no items any more", from[source.kind]].join(", ")}
+              </p>
+            </div>
+            <Button variant="quiet" aria-label={`Remove ${source.name}`} onClick={() => setRemoving(source)}>
+              Remove
+            </Button>
+            <Button aria-label={`Update ${source.name}`} aria-disabled={busy} onClick={() => !busy && onLook(source)}>
+              Update
+            </Button>
+          </li>
+        ))}
+        {!own && (
+          <li className="li flex-wrap">
+            <div className="min-w-0 flex-1 basis-40">
+              <p className="truncate">Skills of Lodestone</p>
+              <p className="text-xs text-fg3">For APIs, screens, databases, errors and releases. Not in your library yet.</p>
+            </div>
+            <Button aria-label="Look at the skills of Lodestone" aria-disabled={busy} onClick={() => !busy && onLook({ kind: "built_in", address: "" })}>
+              Look at them
+            </Button>
+          </li>
+        )}
+      </ul>
+      {removing && <RemoveSource source={removing} onClose={() => setRemoving(null)} />}
+    </Section>
+  );
+}
+
+/** Where items come from: folders, git and Lodestone itself. */
+export function Packs({ workspaceId }: { workspaceId: string }) {
+  const sources = useLibrarySources(workspaceId);
+  const items = useLibraryItems(workspaceId);
+  const look = useLookAt(workspaceId);
+  const take = useTakeItems(workspaceId);
+  const [typed, setTyped] = useState("");
+  const read = (place: Place) => {
+    take.reset();
+    look.mutate(place, {
+      // What was typed has its error below the field. A button in a list has no place for one.
+      onError: (e) => place.kind && toast.error(errorMessage(e)),
+    });
+  };
+
+  if (look.isPending) return <LoadingState label="Reading the source" rows={8} />;
+  const review = look.data;
+  if (review) {
+    return (
+      <Review
+        key={review.id}
+        review={review}
+        busy={take.isPending}
+        error={take.error}
+        onAgain={() => read({ kind: review.kind, address: review.address })}
+        onBack={() => look.reset()}
+        onTake={(chosen) =>
+          take.mutate(
+            { review, chosen },
+            {
+              onSuccess: () => {
+                toast.success(`${countsOf(chosen.flatMap((at) => review.items[at]?.kind ?? []))} from ${review.name}. Apply the library, so that your projects get them.`);
+                look.reset();
+                setTyped("");
+                document.getElementById("main")?.focus();
+              },
+            },
+          )
+        }
+      />
+    );
+  }
+  const failed = [sources, items].find((q) => q.isError);
+  if (failed) return <ErrorState title="Could not load the packs" error={failed.error} onRetry={() => void failed.refetch()} />;
+  if (!sources.data || !items.data) return <LoadingState label="Loading the packs" rows={8} />;
+  return (
+    <div className="cols grid-cols-2 max-[1000px]:grid-cols-1">
+      <Import
+        typed={typed}
+        onType={setTyped}
+        busy={look.isPending}
+        error={look.variables?.kind ? null : look.error}
+        onLook={() => read({ kind: null, address: typed })}
+      />
+      <Installed sources={sources.data} items={items.data} busy={look.isPending} onLook={read} />
+    </div>
+  );
+}

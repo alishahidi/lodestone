@@ -23,7 +23,8 @@ pub mod watch;
 pub use entities::*;
 pub use enums::*;
 pub use library::{
-    InstructionFile, InstructionSource, ItemBody, ItemFile, LibraryItem, LibraryKind, McpServer,
+    InstructionFile, InstructionSource, ItemBody, ItemFile, LibraryItem, LibraryKind,
+    LibrarySource, McpServer, SourceKind,
 };
 pub use settings::{BudgetRules, ProjectSettings, VerifyCommands, MODEL_LADDER};
 pub use state::TransitionError;

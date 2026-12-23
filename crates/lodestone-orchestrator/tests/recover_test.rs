@@ -253,7 +253,10 @@ impl Vcs for NoMerge {
             .commit_sha;
         let head = git(&tree.path, &["rev-parse", "HEAD"]);
         let said = if noted == Some(head) { "noted" } else { "lost" };
-        Err(GitError::TimedOut(said.into()))
+        Err(GitError::TimedOut {
+            command: said.into(),
+            minutes: 10,
+        })
     }
     async fn remove_worktree(&self, root: &Path, path: &Path) -> Result<(), GitError> {
         Git.remove_worktree(root, path).await

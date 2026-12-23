@@ -9,5 +9,6 @@ pub mod library;
 pub mod plan;
 pub mod project;
 pub mod settings;
+pub mod source;
 pub mod task;
 pub mod workspace;

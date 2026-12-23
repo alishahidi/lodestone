@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE library_items SET name = ?, slug = ?, body = ?, version = ?, updated_at = ?\n             WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "7bd93c6efad5bb69b65b6d5d9ec5ae747c5e8b528793b09e6b0a1d0983c28ca6"
+}

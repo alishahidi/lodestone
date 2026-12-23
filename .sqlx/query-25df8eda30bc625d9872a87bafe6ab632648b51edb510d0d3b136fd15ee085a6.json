@@ -1,0 +1,32 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT o.item_id, o.name, o.body FROM library_origins o\n             JOIN library_sources s ON s.id = o.source_id\n             WHERE s.workspace_id = ? AND s.kind = ? AND s.address = ? ORDER BY o.item_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "item_id",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "body",
+        "ordinal": 2,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "25df8eda30bc625d9872a87bafe6ab632648b51edb510d0d3b136fd15ee085a6"
+}

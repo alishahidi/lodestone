@@ -11,6 +11,7 @@ import { Apply } from "./Apply";
 import { Drift } from "./Drift";
 import { Effective } from "./Effective";
 import { Items } from "./Items";
+import { Packs } from "./Packs";
 import { Precedence } from "./Precedence";
 
 const tabs = [
@@ -19,6 +20,7 @@ const tabs = [
   { value: "apply", label: "Apply" },
   { value: "drift", label: "Drift" },
   { value: "effective", label: "Effective instructions" },
+  { value: "packs", label: "Packs" },
 ];
 
 /** Reads every project of the workspace beside the library, for the tabs that need it. */
@@ -69,6 +71,8 @@ function TabContent({ tab, workspaceId }: { tab: string; workspaceId: string }) 
       );
     case "effective":
       return <EffectiveTab workspaceId={workspaceId} />;
+    case "packs":
+      return <Packs workspaceId={workspaceId} />;
     default:
       return <Items shelf={{ workspaceId, project: null }} />;
   }

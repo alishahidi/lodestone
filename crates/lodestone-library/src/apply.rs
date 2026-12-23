@@ -44,6 +44,12 @@ pub enum LibraryError {
     /// A change cannot be taken into the library.
     #[error("{0}")]
     NotPulled(String),
+    /// A source cannot be read, or nothing can be taken from it.
+    #[error("{0}")]
+    Source(String),
+    /// A repository could not be copied.
+    #[error(transparent)]
+    Git(#[from] GitError),
     /// A file could not be read or written.
     #[error(transparent)]
     File(#[from] FileError),

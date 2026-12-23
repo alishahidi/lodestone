@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Link } from "react-router";
 import type { LibraryItem, ProjectSummary } from "@/bindings";
 import { Button } from "@/components/Button";
 import { DeleteDialog } from "@/components/DeleteDialog";
@@ -8,6 +9,7 @@ import { errorMessage } from "@/lib/errors";
 import { plural } from "@/lib/format";
 import { MAX_NAME_LENGTH } from "@/lib/names";
 import { useDeleteItem, useSaveItem, useSwitchItem } from "@/queries/library";
+import { useLibrarySources } from "@/queries/sources";
 import { draftKey, useLibraryDrafts, type ItemDraft } from "@/stores/library";
 import { BodyFields, Text } from "./BodyFields";
 import { emptyBody, kinds, listPath, type Kind } from "./kinds";
@@ -87,6 +89,20 @@ function DeleteItem({ item, shelf, onClose, onDeleted }: {
         : "This removes it with its older versions from the library. "}
       Files in your projects stay as they are until you apply the library again.
     </DeleteDialog>
+  );
+}
+
+/** Where an item came from, with the way to look there again. */
+function FromSource({ sourceId, workspaceId }: { sourceId: string; workspaceId: string }) {
+  const source = useLibrarySources(workspaceId).data?.find((s) => s.id === sourceId);
+  if (!source) return null;
+  return (
+    <p className="wrap-anywhere text-fg2">
+      {`Source: ${source.name}. `}
+      <Link className="lk" to={`/w/${workspaceId}/library/packs`}>
+        Check for updates
+      </Link>
+    </p>
   );
 }
 
@@ -206,6 +222,7 @@ export function ItemEditor({ item, kind, shelf, projects, ownVersions, isCreated
         </p>
       )}
       {inherited && <p className="text-fg2">{`Saving makes a version for ${project?.name} only.`}</p>}
+      {item?.source_id && <FromSource sourceId={item.source_id} workspaceId={workspaceId} />}
       {ownVersions.length > 0 && (
         <p className="text-fg2">{`${plural(ownVersions.length, "project")} with an own version: ${ownVersions.join(", ")}. A change here does not reach ${ownVersions.length === 1 ? "it" : "them"}.`}</p>
       )}

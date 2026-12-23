@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import type { LibraryItem, ProjectSummary } from "@/bindings";
 import { Button } from "@/components/Button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/Feedback";
@@ -95,6 +95,11 @@ function Content({ all, shelf, projects }: { all: LibraryItem[]; shelf: Shelf; p
           ))}
         </ul>
         {own.length === 0 && <p className="p-3 text-fg2">Nothing here yet.</p>}
+        {kind === "skill" && !shelf.project && (
+          <Link className="lk px-3 py-2 text-xs" to={`/w/${shelf.workspaceId}/library/packs`}>
+            Get skills from Lodestone, a folder or git
+          </Link>
+        )}
       </section>
       {item || isNew ? (
         <ItemEditor

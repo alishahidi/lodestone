@@ -52,6 +52,18 @@ string_enum! {
     }
 }
 
+string_enum! {
+    /// What kind of place items of the library came from.
+    pub enum SourceKind {
+        /// Lodestone itself.
+        BuiltIn => "built_in",
+        /// A folder on this computer.
+        Folder => "folder",
+        /// A git repository, by its address.
+        Git => "git",
+    }
+}
+
 /// How a session reaches an MCP server. Secrets stand in it only as `${NAME}`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
@@ -281,6 +293,8 @@ pub struct LibraryItem {
     pub project_id: Option<String>,
     /// The item of the workspace that it replaces in its project.
     pub overrides_id: Option<String>,
+    /// The [`LibrarySource`] it came from. `None` for one that somebody wrote here.
+    pub source_id: Option<String>,
     /// Name.
     pub name: String,
     /// Whether it is used at all.
@@ -294,6 +308,28 @@ pub struct LibraryItem {
     /// Creation time (Unix ms).
     pub created_at: i64,
     /// Last change (Unix ms).
+    pub updated_at: i64,
+}
+
+/// A place that items of a workspace's library came from. Looking there again finds what is new.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct LibrarySource {
+    /// ULID.
+    pub id: String,
+    /// The workspace whose library it is for.
+    pub workspace_id: String,
+    /// What kind of place it is.
+    pub kind: SourceKind,
+    /// The folder or the git address. Empty for what comes with Lodestone.
+    pub address: String,
+    /// Its name.
+    pub name: String,
+    /// The commit it was read from the last time.
+    pub revision: Option<String>,
+    /// When something was taken from it first (Unix ms).
+    pub created_at: i64,
+    /// When something was taken from it last (Unix ms).
     pub updated_at: i64,
 }
 
@@ -326,6 +362,7 @@ mod tests {
             workspace_id: "w".into(),
             project_id: None,
             overrides_id: None,
+            source_id: None,
             name: id.into(),
             enabled: true,
             used_by: None,

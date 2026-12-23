@@ -6,6 +6,7 @@ pub mod commands;
 pub mod error;
 pub mod events;
 mod logging;
+pub mod looks;
 pub mod state;
 
 use std::fs::{File, TryLockError};
@@ -111,6 +112,10 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::library::library_undo,
             commands::library::library_pull,
             commands::library::library_effective,
+            commands::source::library_sources,
+            commands::source::library_look_at,
+            commands::source::library_take,
+            commands::source::library_remove_source,
             commands::settings::settings_get_app,
             commands::settings::settings_set_theme,
         ])

@@ -741,3 +741,23 @@ is given could be read. Eight times two rules disagreed for the real model.
 - **A session gets the tool `Skill` when the library has a skill or a command for it.** Before, no task could use one: the tool was not in the list.
 - **The plan is told which tags skills wait for,** so that tasks get them. Tags are compared in small letters.
 - **A hook can bring its scripts along.** They go to `.claude/hooks`, and hooks can share one that says the same.
+
+## D63. Where items come from (phase 11-7)
+- **One way for everything:** a source is read into memory, the user sees each item beside the library, and only then something is taken. An update is
+  the same look again. A source is a folder, a git address, or Lodestone itself, which brings five skills. Nothing is there until the user takes it.
+- **Three texts tell whose change is new,** as in D60: what the source said when the item was taken, what it says now, and what the library says. An item
+  that only the source changed is chosen beforehand. One that the user changed is not.
+- **What is taken is what was seen.** The app keeps the last five looks in memory and does not read again. When the library changed since, nothing is
+  taken. All items are taken in one step, or none.
+- **Items that start a program are not chosen beforehand when they come from git,** and the screen shows the command and the scripts. Documents are never
+  chosen beforehand.
+- **An item with a secret is refused,** and its text does not reach the screen.
+- **Reading is careful:** only known folders, no links, no program of the source is started, and limits for number and size. What is left out is named:
+  pictures, unknown fields, settings that are not hooks. A hook that would do something else without one of its fields is left out as a whole.
+- **Git copies only the newest commit** into a temporary folder that is deleted after reading. `https`, `ssh` and `file` are allowed. `http`, helpers such as
+  `ext::` and addresses with a password are refused. Submodules and large files are not fetched, and nobody is asked for a password: git must be able
+  to sign in by itself.
+- **Claude Code's own files know no priority and no tags.** Those of the library stay when such a source is updated.
+- **Removing a source deletes its items,** but not those that the user changed or renamed.
+- **A project that already says the same in `CLAUDE.md`** gets Lodestone's comments around these lines instead of the text twice. This is so for a project whose
+  own file was taken into the library.

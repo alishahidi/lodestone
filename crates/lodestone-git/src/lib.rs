@@ -4,10 +4,12 @@
 //! branches that start with `lodestone/`, works only in its own worktrees, and never pushes.
 
 mod command;
+mod copy;
 mod repo;
 mod snapshot;
 
 pub use command::GitError;
+pub use copy::{check_address, copy};
 pub use repo::Git;
 
 use std::future::Future;

@@ -128,6 +128,13 @@ for (const { suffix, theme, width, height } of looks) {
     await page.getByLabel("File path").fill("src/main/java/acme/db/InvoiceRepository.java");
     await expect(page.getByText(/tokens/)).toBeVisible();
     await shot(page, "LibraryEffective");
+    await page.getByRole("tab", { name: "Packs" }).click();
+    await expect(page.getByText("accessible-ui")).toBeVisible();
+    await shot(page, "LibraryPacks");
+    await page.getByLabel("Folder or git URL").fill("/home/you/old-setup");
+    await page.getByRole("button", { name: "Preview pack" }).click();
+    await page.getByRole("button", { name: /^Tests/ }).click();
+    await shot(page, "LibraryPacks-review");
     await open(page, "/p/pr0006/library");
     await page.getByRole("button", { name: /overridden here/ }).click();
     await shot(page, "ProjectLibrary");

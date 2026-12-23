@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id, workspace_id, project_id, overrides_id, name, enabled AS \"enabled: bool\",\n            everywhere AS \"everywhere: bool\", body, version, created_at, updated_at\n           FROM library_items WHERE id = ?",
+  "query": "SELECT id, workspace_id, project_id, overrides_id, o.source_id AS \"source_id?\", i.name,\n                enabled AS \"enabled: bool\", everywhere AS \"everywhere: bool\", i.body, version, created_at,\n                updated_at\n               FROM library_items i LEFT JOIN library_origins o ON o.item_id = i.id\n               WHERE workspace_id = ? ORDER BY kind, i.name COLLATE NOCASE, id",
   "describe": {
     "columns": [
       {
@@ -24,38 +24,43 @@
         "type_info": "Text"
       },
       {
-        "name": "name",
+        "name": "source_id?",
         "ordinal": 4,
         "type_info": "Text"
       },
       {
-        "name": "enabled: bool",
+        "name": "name",
         "ordinal": 5,
-        "type_info": "Integer"
+        "type_info": "Text"
       },
       {
-        "name": "everywhere: bool",
+        "name": "enabled: bool",
         "ordinal": 6,
         "type_info": "Integer"
       },
       {
-        "name": "body",
+        "name": "everywhere: bool",
         "ordinal": 7,
+        "type_info": "Integer"
+      },
+      {
+        "name": "body",
+        "ordinal": 8,
         "type_info": "Text"
       },
       {
         "name": "version",
-        "ordinal": 8,
-        "type_info": "Integer"
-      },
-      {
-        "name": "created_at",
         "ordinal": 9,
         "type_info": "Integer"
       },
       {
-        "name": "updated_at",
+        "name": "created_at",
         "ordinal": 10,
+        "type_info": "Integer"
+      },
+      {
+        "name": "updated_at",
+        "ordinal": 11,
         "type_info": "Integer"
       }
     ],
@@ -73,8 +78,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "1f19312a5e5ca4a45668dbd8ba38a64b2802bc032a6dbaf7e0825ea1cbb5cbe8"
+  "hash": "4985602b3534bcb85a76d56403650ef6ae02a13def577ff607b82ad25176d206"
 }

@@ -874,9 +874,36 @@ test("sources change places with the mouse and with the keyboard", async ({ page
   await expect(page.getByText(/Workspace rules win/)).toBeVisible();
 });
 
+test("a pack is looked at and taken with the keyboard alone", async ({ page }) => {
+  await open(page, "/w/ws0001/library/packs");
+  await page.getByLabel("Folder or git URL").focus();
+  await page.keyboard.type("/home/you/old-setup");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "old-setup" })).toBeFocused();
+  // Back, and then the button that takes them.
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Add 4 items" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#main")).toBeFocused();
+  await expect(page.getByText("old-setup", { exact: true })).toBeVisible();
+});
+
+test("a review of a pack fits into the smallest window", async ({ page }) => {
+  await open(page, "/w/ws0001/library/packs");
+  await page.getByLabel("Folder or git URL").fill("/home/you/old-setup");
+  await page.getByRole("button", { name: "Preview pack" }).click();
+  await page.getByRole("button", { name: /^Format/ }).click();
+  await expect(page.getByRole("region", { name: "Text of Format" })).toBeVisible();
+  for (const size of [{ width: 960, height: 600 }, { width: 640, height: 410 }]) {
+    await page.setViewportSize(size);
+    expect(await overflow(page, "#main"), `at ${size.width}`).toBeLessThanOrEqual(0);
+  }
+});
+
 test("the library fits into the smallest window and a very narrow one", async ({ page }) => {
   for (const size of [{ width: 960, height: 600 }, { width: 640, height: 410 }]) {
-    for (const route of ["library", "library?kind=hook", "library?kind=agent", "library/precedence", "library/apply", "library/drift", "library/effective?path=src/db/A.java"]) {
+    for (const route of ["library", "library?kind=hook", "library?kind=agent", "library/precedence", "library/apply", "library/drift", "library/effective?path=src/db/A.java", "library/packs"]) {
       await open(page, `/w/ws0001/${route}`, size);
       await expect(page.getByRole("tabpanel").getByRole("button").or(page.getByRole("tabpanel").getByRole("textbox")).first()).toBeVisible();
       expect(await overflow(page, "#main"), `${route} at ${size.width}`).toBeLessThanOrEqual(0);

@@ -1,0 +1,86 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id, workspace_id, project_id, overrides_id, o.source_id AS \"source_id?\", i.name,\n            enabled AS \"enabled: bool\", everywhere AS \"everywhere: bool\", i.body, version, created_at,\n            updated_at\n           FROM library_items i LEFT JOIN library_origins o ON o.item_id = i.id WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "workspace_id",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "project_id",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "overrides_id",
+        "ordinal": 3,
+        "type_info": "Text"
+      },
+      {
+        "name": "source_id?",
+        "ordinal": 4,
+        "type_info": "Text"
+      },
+      {
+        "name": "name",
+        "ordinal": 5,
+        "type_info": "Text"
+      },
+      {
+        "name": "enabled: bool",
+        "ordinal": 6,
+        "type_info": "Integer"
+      },
+      {
+        "name": "everywhere: bool",
+        "ordinal": 7,
+        "type_info": "Integer"
+      },
+      {
+        "name": "body",
+        "ordinal": 8,
+        "type_info": "Text"
+      },
+      {
+        "name": "version",
+        "ordinal": 9,
+        "type_info": "Integer"
+      },
+      {
+        "name": "created_at",
+        "ordinal": 10,
+        "type_info": "Integer"
+      },
+      {
+        "name": "updated_at",
+        "ordinal": 11,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "41bdbc2f1771d2663ca3d4c66f3974d97f6083c14bffdbaa32162456f48f4c97"
+}

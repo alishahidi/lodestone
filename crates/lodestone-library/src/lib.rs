@@ -7,6 +7,7 @@ mod apply;
 mod effective;
 mod files;
 mod form;
+mod front;
 mod json;
 mod look;
 mod merge;
@@ -15,6 +16,7 @@ mod part;
 mod pull;
 mod secret;
 mod session;
+mod source;
 
 pub use apply::{Applied, Choice, LibraryError, ProjectLibrary, Uncommitted, Undone};
 pub use effective::{Instruction, InstructionFrom};
@@ -24,3 +26,6 @@ pub use merge::FileState;
 pub use pull::PullTo;
 pub use secret::find_secret;
 pub use session::{session_servers, SessionSkills};
+pub use source::{
+    beside_library, look_at, place_of, take, Found, FoundLook, FoundState, LookBeside, SourceLook,
+};

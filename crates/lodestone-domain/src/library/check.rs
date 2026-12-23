@@ -17,8 +17,8 @@ pub const MAX_TEXT: usize = 200_000;
 /// have four.
 const MAX_SLUG: usize = 60;
 
-/// Longest description, in characters: Claude Code gives all of them to every session.
-const MAX_DESCRIPTION: usize = 1_000;
+/// Longest description, in characters, as skills have it: Claude Code gives all of them to every session.
+const MAX_DESCRIPTION: usize = 1_024;
 
 /// Longest time a hook may take, in seconds.
 const MAX_TIMEOUT: u32 = 3_600;

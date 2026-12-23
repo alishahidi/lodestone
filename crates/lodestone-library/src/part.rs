@@ -69,6 +69,16 @@ impl<'a> Parted<'a> {
             };
             return (!left.trim().is_empty()).then_some(left);
         };
+        // The project says the same already, such as after its own file was taken into the library. Twice
+        // would only cost the agents time.
+        if let Some((before, after)) = self.around(part) {
+            let there = Self {
+                before,
+                part: Some(""),
+                after,
+            };
+            return there.with(Some(part));
+        }
         let end = line_end(self.before);
         let part = part.replace("\r\n", "\n").replace('\n', end);
         let block = format!("{BEGIN}{end}{part}{END}{end}");
@@ -79,6 +89,23 @@ impl<'a> Parted<'a> {
             (None, _) => end.repeat(2),
         };
         Some(format!("{}{gap}{block}{}", self.before, self.after))
+    }
+
+    /// The project's own text before and after these lines, when it has them already.
+    fn around(&self, part: &str) -> Option<(&'a str, &'a str)> {
+        let wanted: Vec<&str> = part.trim_end().lines().map(str::trim_end).collect();
+        if self.part.is_some() || wanted.is_empty() {
+            return None;
+        }
+        let mut ends = vec![0];
+        let mut lines = Vec::new();
+        for line in self.before.split_inclusive('\n') {
+            ends.push(ends.last().unwrap_or(&0) + line.len());
+            lines.push(line.trim_end());
+        }
+        let at = lines.windows(wanted.len()).position(|w| w == wanted)?;
+        let (start, end) = (ends[at], ends[at + wanted.len()]);
+        Some((&self.before[..start], &self.before[end..]))
     }
 }
 
@@ -115,6 +142,29 @@ mod tests {
         assert!(with("no end", Some("One.\n"))
             .unwrap()
             .starts_with("no end\n\n<!--"));
+    }
+
+    #[test]
+    fn what_the_project_says_already_is_not_said_twice() {
+        for own in [
+            "# Mine\nOne.\nTwo.\nAfter.\n",
+            "One.\r\nTwo.",
+            "\nOne.\nTwo. \n\n",
+        ] {
+            let file = with(own, Some("One.\nTwo.\n")).unwrap();
+            assert_eq!(file.matches("Two.").count(), 1, "{file}");
+            assert!(Parted::new(&file).unwrap().part.is_some());
+            assert_eq!(with(&file, Some("One.\nTwo.\n")).unwrap(), file);
+        }
+        // Only whole lines, and all of them.
+        for own in [
+            "One.\nTwo. And more.\n",
+            "One.\n\nTwo.\n",
+            "Not One.\nTwo.\n",
+        ] {
+            let file = with(own, Some("One.\nTwo.\n")).unwrap();
+            assert!(file.starts_with(own), "{file}");
+        }
     }
 
     #[test]

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id, workspace_id, project_id, overrides_id, name, enabled AS \"enabled: bool\",\n                everywhere AS \"everywhere: bool\", body, version, created_at, updated_at\n               FROM library_items WHERE workspace_id = ? ORDER BY kind, name COLLATE NOCASE, id",
+  "query": "SELECT id, workspace_id, kind, address, name, revision, created_at, updated_at\n             FROM library_sources WHERE workspace_id = ? ORDER BY name COLLATE NOCASE, id",
   "describe": {
     "columns": [
       {
@@ -14,12 +14,12 @@
         "type_info": "Text"
       },
       {
-        "name": "project_id",
+        "name": "kind",
         "ordinal": 2,
         "type_info": "Text"
       },
       {
-        "name": "overrides_id",
+        "name": "address",
         "ordinal": 3,
         "type_info": "Text"
       },
@@ -29,33 +29,18 @@
         "type_info": "Text"
       },
       {
-        "name": "enabled: bool",
+        "name": "revision",
         "ordinal": 5,
-        "type_info": "Integer"
+        "type_info": "Text"
       },
       {
-        "name": "everywhere: bool",
+        "name": "created_at",
         "ordinal": 6,
         "type_info": "Integer"
       },
       {
-        "name": "body",
-        "ordinal": 7,
-        "type_info": "Text"
-      },
-      {
-        "name": "version",
-        "ordinal": 8,
-        "type_info": "Integer"
-      },
-      {
-        "name": "created_at",
-        "ordinal": 9,
-        "type_info": "Integer"
-      },
-      {
         "name": "updated_at",
-        "ordinal": 10,
+        "ordinal": 7,
         "type_info": "Integer"
       }
     ],
@@ -65,16 +50,13 @@
     "nullable": [
       false,
       false,
+      false,
+      false,
+      false,
       true,
-      true,
-      false,
-      false,
-      false,
-      false,
-      false,
       false,
       false
     ]
   },
-  "hash": "23ec2c223a4ca13c0ac616448d5abf5f935edf472ebd637c20ab83f289387cd1"
+  "hash": "dce01fa141f67221022c8f9a111b5dde001f93dc454d0f506bf938b41eb8f4e4"
 }

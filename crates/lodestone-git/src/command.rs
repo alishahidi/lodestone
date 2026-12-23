@@ -18,8 +18,16 @@ pub enum GitError {
     #[error("Git could not be started: {0}")]
     Start(#[from] std::io::Error),
     /// Git took too long.
-    #[error("git {0} did not finish in 10 minutes.")]
-    TimedOut(String),
+    #[error("git {command} did not finish in {minutes} minutes.")]
+    TimedOut {
+        /// The subcommand.
+        command: String,
+        /// How long it had.
+        minutes: u64,
+    },
+    /// An address that Lodestone does not copy from.
+    #[error("{0}")]
+    Address(&'static str),
     /// Git refused.
     #[error("git {command} failed: {reason}")]
     Failed {
@@ -129,7 +137,7 @@ pub(crate) async fn try_git<S: AsRef<OsStr>>(
     // Only a repository right here counts. One around the folder is not ours.
     let above = folder.parent().unwrap_or(folder).as_os_str();
     let env = [("GIT_CEILING_DIRECTORIES", above)];
-    run(folder, args, input.as_bytes(), &env).await
+    run(folder, args, input.as_bytes(), &env, LIMIT).await
 }
 
 /// Like [`try_git`], but git does not get what is missing from another computer. A clone can leave
@@ -144,12 +152,12 @@ pub(crate) async fn try_git_here<S: AsRef<OsStr>>(
         ("GIT_CEILING_DIRECTORIES", above),
         ("GIT_NO_LAZY_FETCH", OsStr::new("1")),
     ];
-    run(folder, args, input.as_bytes(), &env).await
+    run(folder, args, input.as_bytes(), &env, LIMIT).await
 }
 
 /// Where the repository begins that a folder without one of its own is in.
 pub(crate) async fn repository_around(folder: &Path) -> Result<Output, GitError> {
-    run(folder, &["rev-parse", "--show-toplevel"], b"", &[]).await
+    run(folder, &["rev-parse", "--show-toplevel"], b"", &[], LIMIT).await
 }
 
 /// Like [`git`], with these in its environment, such as another file as the index.
@@ -170,18 +178,19 @@ pub(crate) async fn git_told<S: AsRef<OsStr>>(
 ) -> Result<Output, GitError> {
     let above = folder.parent().unwrap_or(folder).as_os_str();
     let env = [env, &[("GIT_CEILING_DIRECTORIES", above)]].concat();
-    let output = run(folder, args, input, &env).await?;
+    let output = run(folder, args, input, &env, LIMIT).await?;
     if output.ok {
         return Ok(output);
     }
     Err(failed(args, &output))
 }
 
-async fn run<S: AsRef<OsStr>>(
+pub(crate) async fn run<S: AsRef<OsStr>>(
     folder: &Path,
     args: &[S],
     input: &[u8],
     env: &[(&str, &OsStr)],
+    limit: Duration,
 ) -> Result<Output, GitError> {
     let mut command = Command::new("git");
     for setting in SETTINGS {
@@ -217,8 +226,11 @@ async fn run<S: AsRef<OsStr>>(
     };
     // Both at once: git may wait for its output to be read before it reads on.
     let work = async { tokio::join!(child.wait_with_output(), write).0 };
-    let done = tokio::time::timeout(LIMIT, work).await;
-    let output = done.map_err(|_| GitError::TimedOut(name_of(args)))??;
+    let done = tokio::time::timeout(limit, work).await;
+    let output = done.map_err(|_| GitError::TimedOut {
+        command: name_of(args),
+        minutes: limit.as_secs() / 60,
+    })??;
     Ok(Output {
         ok: output.status.success(),
         stdout: output.stdout,

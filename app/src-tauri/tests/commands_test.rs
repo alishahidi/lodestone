@@ -8,7 +8,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use lodestone_app_lib::commands::{
-    approval, budget, documents, health, library, plan, project, settings, task, workspace,
+    approval, budget, documents, health, library, plan, project, settings, source, task, workspace,
 };
 use lodestone_app_lib::error::AppError;
 use lodestone_app_lib::state::AppState;
@@ -16,6 +16,7 @@ use lodestone_domain::{
     BudgetRules, BudgetScope, Checkpoint, CheckpointKind, DocumentKind, GoBack, ItemBody, JobSize,
     Project, ProjectSettings, ProjectStatus, RunExitStatus, RunKind, Task, TaskStatus, Usage,
 };
+use lodestone_library::FoundState;
 use lodestone_orchestrator::schedule::WorkEvent;
 use lodestone_runner::Activity;
 use lodestone_store::{NewRun, NewTask, Store, TaskPatch};
@@ -180,6 +181,58 @@ fn rule(text: &str) -> ItemBody {
         paths: vec!["*.py".into()],
         priority: 40,
         text: text.into(),
+    }
+}
+
+#[tokio::test]
+async fn a_source_is_seen_before_it_is_taken() {
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let key = format!("Use ghp_{}.", "a1".repeat(12));
+    let setup = t.folder("setup");
+    let rules = setup.join(".claude/rules");
+    std::fs::create_dir_all(&rules).unwrap();
+    std::fs::write(rules.join("tests.md"), "Test first.").unwrap();
+    std::fs::write(rules.join("key.md"), &key).unwrap();
+    let typed = setup.to_str().unwrap().to_owned();
+
+    let look =
+        |kind, address: &str| source::library_look_at(t.state(), ws.clone(), kind, address.into());
+    let review = look(None, &typed).await.unwrap();
+    // A secret does not even reach the screen.
+    let json = serde_json::to_string(&review).unwrap();
+    assert!(!json.contains("ghp_") && json.contains("Test first."));
+    let at = |name: &str| review.items.iter().position(|i| i.name == name).unwrap() as u32;
+    let take = |id: &str, stamp: &str, chosen: Vec<u32>| {
+        source::library_take(t.state(), id.into(), ws.clone(), stamp.into(), chosen)
+    };
+    let refused = take(&review.id, &review.stamp, vec![at("Key")]).await;
+    assert_eq!(refused.unwrap_err().code, "changed");
+    let gone = take("gone", &review.stamp, vec![at("Tests")]).await;
+    assert_eq!(gone.unwrap_err().code, "changed");
+    take(&review.id, &review.stamp, vec![at("Tests")])
+        .await
+        .unwrap();
+
+    let sources = source::library_sources(t.state(), ws.clone())
+        .await
+        .unwrap();
+    let again = look(Some(sources[0].kind), &sources[0].address)
+        .await
+        .unwrap();
+    let states: Vec<_> = again.items.iter().map(|i| i.state).collect();
+    assert!(states.contains(&FoundState::Same) && states.contains(&FoundState::Refused));
+    let left = source::library_remove_source(t.state(), sources[0].id.clone()).await;
+    assert!(left.unwrap().is_empty());
+    let items = library::library_items(t.state(), ws.clone()).await;
+    assert!(items.unwrap().is_empty());
+
+    for (typed, code) in [
+        ("setup", "invalid"),
+        ("http://a.test/x", "invalid"),
+        ("file:///no/where", "git"),
+    ] {
+        assert_eq!(look(None, typed).await.unwrap_err().code, code, "{typed}");
     }
 }
 

@@ -90,3 +90,15 @@ export function listPath(name: string): string {
   const slug = name.toLowerCase().replace(/[^\p{L}\p{N}_]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 60);
   return `.claude/hooks/${slug || "<name>"}-known-failures.txt`;
 }
+
+/** A number of items of one kind, such as "2 rules". */
+export function countOf(kind: Kind, n: number): string {
+  const { one, title } = kinds.find((k) => k.kind === kind) ?? { one: "item", title: "Items" };
+  return `${n} ${n === 1 ? one : title.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}`;
+}
+
+/** What is in a list of items, by kind: "5 rules, 2 skills". */
+export function countsOf(all: Kind[]): string {
+  const some = kinds.map((k) => ({ kind: k.kind, n: all.filter((kind) => kind === k.kind).length })).filter((k) => k.n > 0);
+  return some.map((k) => countOf(k.kind, k.n)).join(", ");
+}

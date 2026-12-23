@@ -7,6 +7,7 @@ use lodestone_runner::discovery::find_claude;
 use lodestone_store::Store;
 
 use crate::active_runs::ActiveRuns;
+use crate::looks::Looks;
 
 /// App-settings key for a user-chosen `claude` path.
 pub const CLAUDE_PATH_KEY: &str = "claude_path";
@@ -22,6 +23,8 @@ pub struct AppState {
     pub runs: ActiveRuns,
     /// The work on the tasks of every project.
     pub work: Scheduler,
+    /// Sources for the library that the user looks at.
+    pub looks: Looks,
 }
 
 impl AppState {
@@ -32,6 +35,7 @@ impl AppState {
             store,
             data_dir,
             runs: ActiveRuns::default(),
+            looks: Looks::default(),
         }
     }
 

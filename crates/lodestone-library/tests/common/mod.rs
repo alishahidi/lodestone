@@ -14,6 +14,7 @@ pub fn item(name: &str, body: ItemBody) -> LibraryItem {
         workspace_id: "acme".into(),
         project_id: None,
         overrides_id: None,
+        source_id: None,
         name: name.into(),
         enabled: true,
         used_by: None,

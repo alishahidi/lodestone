@@ -37,10 +37,10 @@ pub struct ItemVersion {
 }
 
 /// Where an item is: its workspace, its project if it is only for one, and what it replaces there.
-struct Place<'a> {
-    workspace_id: &'a str,
-    project_id: Option<&'a str>,
-    overrides_id: Option<&'a str>,
+pub(crate) struct Place<'a> {
+    pub(crate) workspace_id: &'a str,
+    pub(crate) project_id: Option<&'a str>,
+    pub(crate) overrides_id: Option<&'a str>,
 }
 
 struct ItemRow {
@@ -48,6 +48,7 @@ struct ItemRow {
     workspace_id: String,
     project_id: Option<String>,
     overrides_id: Option<String>,
+    source_id: Option<String>,
     name: String,
     enabled: bool,
     everywhere: bool,
@@ -64,6 +65,7 @@ impl ItemRow {
             workspace_id: self.workspace_id,
             project_id: self.project_id,
             overrides_id: self.overrides_id,
+            source_id: self.source_id,
             name: self.name,
             enabled: self.enabled,
             used_by: (!self.everywhere).then_some(projects),
@@ -136,37 +138,8 @@ impl Store {
     }
 
     async fn insert_item(&self, place: Place<'_>, draft: ItemDraft) -> StoreResult<LibraryItem> {
-        let (name, slug, body) = checked(&draft.name, draft.body)?;
-        let (id, now) = (new_id(), now_ms());
-        let raw = to_json("library_items.body", &body)?;
-        let kind = body.kind().as_str();
-        let everywhere = place.project_id.is_some() || draft.used_by.is_none();
         let mut tx = self.begin_write().await?;
-        refuse_same_name(&mut tx, &place, &id, body.kind(), &name, &slug).await?;
-        sqlx::query!(
-            "INSERT INTO library_items (id, workspace_id, project_id, overrides_id, kind, name, slug,
-                everywhere, body, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            id,
-            place.workspace_id,
-            place.project_id,
-            place.overrides_id,
-            kind,
-            name,
-            slug,
-            everywhere,
-            raw,
-            now,
-            now
-        )
-        .execute(&mut *tx)
-        .await?;
-        if !everywhere {
-            let projects = draft.used_by.unwrap_or_default();
-            set_projects(&mut tx, &id, place.workspace_id, &projects).await?;
-        }
-        insert_version(&mut tx, &id, 1, &name, &raw, now).await?;
-        insert_event(&mut tx, &changed("created", &id, &place, kind, &name)).await?;
+        let id = insert(&mut tx, &place, draft).await?;
         tx.commit().await?;
         self.get_library_item(&id).await
     }
@@ -179,69 +152,8 @@ impl Store {
         version: i64,
         draft: ItemDraft,
     ) -> StoreResult<LibraryItem> {
-        let (name, slug, body) = checked(&draft.name, draft.body)?;
-        let raw = to_json("library_items.body", &body)?;
-        let now = now_ms();
         let mut tx = self.begin_write().await?;
-        // Read inside the transaction, so that nothing changes between the check and the change.
-        let old = read_item(&mut tx, id).await?;
-        if old.version != version {
-            let why = "This was changed in the meantime. Look at the newest version first.";
-            return Err(StoreError::Invalid(why.into()));
-        }
-        if old.body.kind() != body.kind() {
-            return Err(other_kind());
-        }
-        if old.overrides_id.is_some() && old.name != name {
-            let why = "This replaces an item of the workspace, so it keeps that name.";
-            return Err(StoreError::Invalid(why.into()));
-        }
-        let place = Place {
-            workspace_id: &old.workspace_id,
-            project_id: old.project_id.as_deref(),
-            overrides_id: old.overrides_id.as_deref(),
-        };
-        if old.project_id.is_none() {
-            let everywhere = draft.used_by.is_none();
-            sqlx::query!(
-                "UPDATE library_items SET everywhere = ?, updated_at = ? WHERE id = ?",
-                everywhere,
-                now,
-                id
-            )
-            .execute(&mut *tx)
-            .await?;
-            let projects = draft.used_by.clone().unwrap_or_default();
-            set_projects(&mut tx, id, &old.workspace_id, &projects).await?;
-        }
-        if (&old.name, &old.body) != (&name, &body) {
-            refuse_same_name(&mut tx, &place, id, body.kind(), &name, &slug).await?;
-            let version = old.version + 1;
-            sqlx::query!(
-                "UPDATE library_items SET name = ?, slug = ?, body = ?, version = ?, updated_at = ?
-                 WHERE id = ?",
-                name,
-                slug,
-                raw,
-                version,
-                now,
-                id
-            )
-            .execute(&mut *tx)
-            .await?;
-            insert_version(&mut tx, id, version, &name, &raw, now).await?;
-            // What replaces it in a project goes on doing so under the new name.
-            sqlx::query!(
-                "UPDATE library_items SET name = ?, slug = ? WHERE overrides_id = ?",
-                name,
-                slug,
-                id
-            )
-            .execute(&mut *tx)
-            .await?;
-            let kind = body.kind().as_str();
-            insert_event(&mut tx, &changed("changed", id, &place, kind, &name)).await?;
-        }
+        update(&mut tx, id, version, draft).await?;
         tx.commit().await?;
         self.get_library_item(id).await
     }
@@ -267,17 +179,7 @@ impl Store {
     /// it for that project.
     pub async fn delete_library_item(&self, id: &str) -> StoreResult<()> {
         let mut tx = self.begin_write().await?;
-        let old = read_item(&mut tx, id).await?;
-        sqlx::query!("DELETE FROM library_items WHERE id = ?", id)
-            .execute(&mut *tx)
-            .await?;
-        let place = Place {
-            workspace_id: &old.workspace_id,
-            project_id: old.project_id.as_deref(),
-            overrides_id: None,
-        };
-        let kind = old.body.kind().as_str();
-        insert_event(&mut tx, &changed("deleted", id, &place, kind, &old.name)).await?;
+        delete(&mut tx, id).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -310,9 +212,11 @@ impl Store {
         }
         let rows = sqlx::query_as!(
             ItemRow,
-            r#"SELECT id, workspace_id, project_id, overrides_id, name, enabled AS "enabled: bool",
-                everywhere AS "everywhere: bool", body, version, created_at, updated_at
-               FROM library_items WHERE workspace_id = ? ORDER BY kind, name COLLATE NOCASE, id"#,
+            r#"SELECT id, workspace_id, project_id, overrides_id, o.source_id AS "source_id?", i.name,
+                enabled AS "enabled: bool", everywhere AS "everywhere: bool", i.body, version, created_at,
+                updated_at
+               FROM library_items i LEFT JOIN library_origins o ON o.item_id = i.id
+               WHERE workspace_id = ? ORDER BY kind, i.name COLLATE NOCASE, id"#,
             workspace_id
         )
         .fetch_all(&mut *tx)
@@ -403,12 +307,127 @@ fn checked(name: &str, body: ItemBody) -> StoreResult<(String, String, ItemBody)
     Ok((name, slug, body))
 }
 
-async fn read_item(connection: &mut SqliteConnection, id: &str) -> StoreResult<LibraryItem> {
+/// Adds an item, and gives its id.
+pub(crate) async fn insert(
+    tx: &mut SqliteConnection,
+    place: &Place<'_>,
+    draft: ItemDraft,
+) -> StoreResult<String> {
+    let (name, slug, body) = checked(&draft.name, draft.body)?;
+    let (id, now) = (new_id(), now_ms());
+    let raw = to_json("library_items.body", &body)?;
+    let kind = body.kind().as_str();
+    let everywhere = place.project_id.is_some() || draft.used_by.is_none();
+    refuse_same_name(tx, place, &id, body.kind(), &name, &slug).await?;
+    sqlx::query!(
+        "INSERT INTO library_items (id, workspace_id, project_id, overrides_id, kind, name, slug,
+            everywhere, body, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        id,
+        place.workspace_id,
+        place.project_id,
+        place.overrides_id,
+        kind,
+        name,
+        slug,
+        everywhere,
+        raw,
+        now,
+        now
+    )
+    .execute(&mut *tx)
+    .await?;
+    if !everywhere {
+        let projects = draft.used_by.unwrap_or_default();
+        set_projects(tx, &id, place.workspace_id, &projects).await?;
+    }
+    insert_version(tx, &id, 1, &name, &raw, now).await?;
+    insert_event(tx, &changed("created", &id, place, kind, &name)).await?;
+    Ok(id)
+}
+
+/// See [`Store::update_library_item`].
+pub(crate) async fn update(
+    tx: &mut SqliteConnection,
+    id: &str,
+    version: i64,
+    draft: ItemDraft,
+) -> StoreResult<()> {
+    let (name, slug, body) = checked(&draft.name, draft.body)?;
+    let raw = to_json("library_items.body", &body)?;
+    let now = now_ms();
+    // Read inside the transaction, so that nothing changes between the check and the change.
+    let old = read_item(tx, id).await?;
+    if old.version != version {
+        let why = "This was changed in the meantime. Look at the newest version first.";
+        return Err(StoreError::Invalid(why.into()));
+    }
+    if old.body.kind() != body.kind() {
+        return Err(other_kind());
+    }
+    if old.overrides_id.is_some() && old.name != name {
+        let why = "This replaces an item of the workspace, so it keeps that name.";
+        return Err(StoreError::Invalid(why.into()));
+    }
+    let place = Place {
+        workspace_id: &old.workspace_id,
+        project_id: old.project_id.as_deref(),
+        overrides_id: old.overrides_id.as_deref(),
+    };
+    if old.project_id.is_none() {
+        let everywhere = draft.used_by.is_none();
+        sqlx::query!(
+            "UPDATE library_items SET everywhere = ?, updated_at = ? WHERE id = ?",
+            everywhere,
+            now,
+            id
+        )
+        .execute(&mut *tx)
+        .await?;
+        let projects = draft.used_by.clone().unwrap_or_default();
+        set_projects(tx, id, &old.workspace_id, &projects).await?;
+    }
+    if (&old.name, &old.body) != (&name, &body) {
+        refuse_same_name(tx, &place, id, body.kind(), &name, &slug).await?;
+        let version = old.version + 1;
+        sqlx::query!(
+            "UPDATE library_items SET name = ?, slug = ?, body = ?, version = ?, updated_at = ?
+             WHERE id = ?",
+            name,
+            slug,
+            raw,
+            version,
+            now,
+            id
+        )
+        .execute(&mut *tx)
+        .await?;
+        insert_version(tx, id, version, &name, &raw, now).await?;
+        // What replaces it in a project goes on doing so under the new name.
+        sqlx::query!(
+            "UPDATE library_items SET name = ?, slug = ? WHERE overrides_id = ?",
+            name,
+            slug,
+            id
+        )
+        .execute(&mut *tx)
+        .await?;
+        let kind = body.kind().as_str();
+        insert_event(tx, &changed("changed", id, &place, kind, &name)).await?;
+    }
+    Ok(())
+}
+
+pub(crate) async fn read_item(
+    connection: &mut SqliteConnection,
+    id: &str,
+) -> StoreResult<LibraryItem> {
     let row = sqlx::query_as!(
         ItemRow,
-        r#"SELECT id, workspace_id, project_id, overrides_id, name, enabled AS "enabled: bool",
-            everywhere AS "everywhere: bool", body, version, created_at, updated_at
-           FROM library_items WHERE id = ?"#,
+        r#"SELECT id, workspace_id, project_id, overrides_id, o.source_id AS "source_id?", i.name,
+            enabled AS "enabled: bool", everywhere AS "everywhere: bool", i.body, version, created_at,
+            updated_at
+           FROM library_items i LEFT JOIN library_origins o ON o.item_id = i.id WHERE id = ?"#,
         id
     )
     .fetch_optional(&mut *connection)
@@ -421,6 +440,22 @@ async fn read_item(connection: &mut SqliteConnection, id: &str) -> StoreResult<L
     .fetch_all(&mut *connection)
     .await?;
     row.into_item(projects)
+}
+
+/// See [`Store::delete_library_item`].
+pub(crate) async fn delete(tx: &mut SqliteConnection, id: &str) -> StoreResult<()> {
+    let old = read_item(tx, id).await?;
+    sqlx::query!("DELETE FROM library_items WHERE id = ?", id)
+        .execute(&mut *tx)
+        .await?;
+    let place = Place {
+        workspace_id: &old.workspace_id,
+        project_id: old.project_id.as_deref(),
+        overrides_id: None,
+    };
+    let kind = old.body.kind().as_str();
+    insert_event(tx, &changed("deleted", id, &place, kind, &old.name)).await?;
+    Ok(())
 }
 
 /// Refuses a name whose file another item would write too, in any project. What an item replaces,

@@ -5,6 +5,7 @@
 
 use lodestone_domain::RunExitStatus;
 use lodestone_files::FileError;
+use lodestone_git::GitError;
 use lodestone_library::LibraryError;
 use lodestone_orchestrator::run::TaskError;
 use lodestone_planner::approve::ApprovalError;
@@ -148,6 +149,10 @@ impl From<LibraryError> for AppError {
                     .with_details(cause.to_string())
             }
             LibraryError::Store(e) => e.into(),
+            LibraryError::Git(GitError::Failed { ref reason, .. }) => {
+                AppError::new("git", "Git could not copy that repository. Check the address, and that git can sign in there.")
+                    .with_details(reason.clone())
+            }
             _ => AppError::new("invalid", e.to_string()),
         }
     }
