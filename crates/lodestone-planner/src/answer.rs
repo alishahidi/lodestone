@@ -4,6 +4,7 @@
 //! Claude Code may enforce, are in [`lodestone_domain::plan::check`] and in the descriptions the
 //! model reads.
 
+use lodestone_domain::changes::answer::ChangeSetAnswer;
 use lodestone_domain::inbox::answer::{AlignmentAnswer, ProposalsAnswer};
 use lodestone_domain::plan::check::{check_documents, check_questions, check_roadmap, check_size};
 use lodestone_domain::plan::{DocumentsAnswer, QuestionsAnswer, Roadmap, SizeAnswer};
@@ -78,6 +79,16 @@ pub fn alignment_schema() -> String {
 
 /// Reads the proposals for the library itself, like [`read_proposals`].
 pub fn read_alignment(json: &str) -> Result<AlignmentAnswer, Rejected> {
+    read(json, |_| Vec::<String>::new())
+}
+
+/// JSON Schema of [`ChangeSetAnswer`].
+pub fn change_set_schema() -> String {
+    schema_of::<ChangeSetAnswer>()
+}
+
+/// Reads how a change in several projects was planned. Whether it can be used is for the caller, who knows the projects.
+pub fn read_change_set(json: &str) -> Result<ChangeSetAnswer, Rejected> {
     read(json, |_| Vec::<String>::new())
 }
 

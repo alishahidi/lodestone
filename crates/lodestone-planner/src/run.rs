@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use lodestone_budget::Blocked;
 use lodestone_context::secrets::mask;
+use lodestone_domain::changes::answer::ChangeSetAnswer;
 use lodestone_domain::inbox::answer::{AlignmentAnswer, ProposalsAnswer};
 use lodestone_domain::plan::{DocumentsAnswer, QuestionsAnswer, Roadmap, SizeAnswer};
 use lodestone_domain::purposes::PurposesAnswer;
@@ -16,10 +17,10 @@ use lodestone_runner::{AgentRunner, Attachment, RunOutcome, RunSpec, RunnerError
 use lodestone_store::{new_id, NewRun, NewWorkspaceRun, Store, StoreError};
 
 use crate::answer::{
-    alignment_schema, documents_schema, proposals_schema, purposes_schema, questions_schema,
-    read_alignment, read_documents, read_proposals, read_purposes, read_questions, read_review,
-    read_roadmap, read_size, read_watch, review_schema, roadmap_schema, size_schema, watch_schema,
-    Rejected,
+    alignment_schema, change_set_schema, documents_schema, proposals_schema, purposes_schema,
+    questions_schema, read_alignment, read_change_set, read_documents, read_proposals,
+    read_purposes, read_questions, read_review, read_roadmap, read_size, read_watch, review_schema,
+    roadmap_schema, size_schema, watch_schema, Rejected,
 };
 use crate::documents::DocumentError;
 pub use crate::recorded::PlanningEvent;
@@ -63,6 +64,8 @@ struct Job {
     task_id: Option<String>,
     /// The folder Claude Code reads.
     folder: PathBuf,
+    /// More folders that it reads.
+    others: Vec<PathBuf>,
     kind: RunKind,
     max_turns: u32,
     schema: String,
@@ -132,6 +135,7 @@ impl<R: AgentRunner> Planner<R> {
         let job = Job {
             task_id: None,
             folder: project.root_path.clone().into(),
+            others: vec![],
             kind: RunKind::Route,
             max_turns: 20,
             schema: size_schema(),
@@ -153,6 +157,7 @@ impl<R: AgentRunner> Planner<R> {
         let job = Job {
             task_id: None,
             folder: project.root_path.clone().into(),
+            others: vec![],
             kind: RunKind::Plan,
             max_turns: 40,
             schema: questions_schema(),
@@ -183,6 +188,7 @@ impl<R: AgentRunner> Planner<R> {
         let job = Job {
             task_id: None,
             folder: project.root_path.clone().into(),
+            others: vec![],
             kind: RunKind::Plan,
             max_turns: 60,
             schema: documents_schema(),
@@ -217,6 +223,7 @@ impl<R: AgentRunner> Planner<R> {
         let job = Job {
             task_id: None,
             folder: project.root_path.clone().into(),
+            others: vec![],
             kind: RunKind::Plan,
             max_turns: 60,
             schema: roadmap_schema(),
@@ -245,6 +252,7 @@ impl<R: AgentRunner> Planner<R> {
         let job = Job {
             task_id: Some(task.id.clone()),
             folder: folder.to_owned(),
+            others: vec![],
             kind: RunKind::Verify,
             max_turns: 30,
             schema: review_schema(),
@@ -278,6 +286,7 @@ impl<R: AgentRunner> Planner<R> {
         let job = Job {
             task_id: Some(task.id.clone()),
             folder: folder.to_owned(),
+            others: vec![],
             kind: RunKind::Summarize,
             max_turns: 10,
             schema: purposes_schema(),
@@ -308,6 +317,7 @@ impl<R: AgentRunner> Planner<R> {
         let job = Job {
             task_id: Some(task.id.clone()),
             folder: folder.to_owned(),
+            others: vec![],
             kind: RunKind::Watch,
             max_turns: 5,
             schema: watch_schema(),
@@ -370,20 +380,54 @@ impl<R: AgentRunner> Planner<R> {
         schema: String,
         attachments: Vec<Attachment>,
     ) -> Result<Job, PlanningError> {
-        // An empty folder of its own: nothing that is there reaches the session.
-        let folder = self.data_dir.join("scratch");
-        std::fs::create_dir_all(&folder)
-            .map_err(lodestone_files::at(&folder))
-            .map_err(DocumentError::from)?;
         Ok(Job {
             task_id: None,
-            folder,
+            folder: self.empty_folder()?,
+            others: vec![],
             kind: RunKind::Propose,
             max_turns: 5,
             schema,
             template,
             attachments,
         })
+    }
+
+    /// An empty folder of Lodestone's own: nothing that is there reaches a session.
+    fn empty_folder(&self) -> Result<PathBuf, DocumentError> {
+        let folder = self.data_dir.join("scratch");
+        std::fs::create_dir_all(&folder).map_err(lodestone_files::at(&folder))?;
+        Ok(folder)
+    }
+
+    /// Plans one change in several projects, which are in `folders`. `request`, `projects` and `links` are texts. `check`
+    /// looks at the answer, and gives what can be used of it. `on_event` as in [`Planner::size`].
+    pub(crate) async fn change_set<T: Send>(
+        &self,
+        workspace: &Workspace,
+        folders: Vec<PathBuf>,
+        [request, projects, links]: [&str; 3],
+        check: impl Fn(ChangeSetAnswer) -> Result<T, Rejected> + Send + Sync,
+        on_event: impl FnMut(PlanningEvent) + Send,
+    ) -> Result<T, PlanningError> {
+        let job = Job {
+            task_id: None,
+            // None of the projects is more at home than the others, so every path has to be a whole one.
+            folder: self.empty_folder()?,
+            others: folders,
+            kind: RunKind::Plan,
+            max_turns: 100,
+            schema: change_set_schema(),
+            attachments: vec![],
+            template: Template::Changes,
+        };
+        let values = [
+            ("request", request),
+            ("projects", projects),
+            ("links", links),
+        ];
+        let read = |json: &str| read_change_set(json).and_then(&check);
+        self.ask(Asker::Workspace(workspace), &job, &values, read, on_event)
+            .await
     }
 
     /// What a task asks for, with what the user said while it was worked on.
@@ -514,6 +558,7 @@ impl<R: AgentRunner> Planner<R> {
         // Read-only, as every new spec.
         let mut spec = RunSpec::new(&job.folder, prompt);
         spec.attachments.clone_from(&job.attachments);
+        spec.more_folders.clone_from(&job.others);
         if job.has_no_tools() {
             // An empty name stands for no tools at all.
             spec.tools = vec![String::new()];

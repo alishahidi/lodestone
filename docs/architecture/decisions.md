@@ -969,3 +969,16 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **Other words or other projects throw the plan away,** and so does deleting a project that it changes. After approval nothing can be changed or deleted: the change set says which tasks belong
   together.
 - The branch has the same name in every project, and begins with `lodestone/` like all others (D30). The design shows `change/`.
+
+## D80. How a change set is planned (phase 14-2)
+- **One session looks into all chosen projects.** Only one that sees both sides can write down what they agree on. It starts in an empty folder and reaches the projects with `--add-dir`, so no
+  project is more at home than the others. It only reads, and loads no settings of any project, like all planning (D29).
+- **The user chooses which projects may change, and Claude Code says which of them do.** For each of the others it gives the reason. A project that was not chosen is only named with its links,
+  so that the contract keeps it working. "Only one project changes" and "none" are good answers.
+- **One task for each project, checked like the tasks of a roadmap.** Every chosen project must be named once, and two or more that change need a contract. Otherwise Claude Code is asked once
+  more, with every reason.
+- **The contract has at most 4,000 characters,** like a contract note, because each task is told all of it. Secrets in it are hidden: it goes from one project into the prompts of others.
+- **The order in the answer counts only where the links leave a choice** (D79).
+- **It is a run of the workspace** and counts for its limits, not for those of one project. It uses the model for planning.
+- **A failure is kept with the change set,** and a plan from before stays. What the user stopped is no failure. A project whose folder is gone is named before anything runs.
+- The prompt is `changes.md`. A user can have their own, but a project cannot.

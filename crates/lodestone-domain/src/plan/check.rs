@@ -307,7 +307,7 @@ fn check_milestone(problems: &mut Vec<PlanProblem>, number: usize, m: &PlannedMi
     );
 }
 
-fn check_task(problems: &mut Vec<PlanProblem>, t: &PlannedTask) {
+pub(crate) fn check_task(problems: &mut Vec<PlanProblem>, t: &PlannedTask) {
     if t.id.trim().is_empty() {
         let place = format!("The task \"{}\"", t.title);
         check_text(problems, &place, "id", &t.id);
@@ -351,7 +351,7 @@ fn check_task(problems: &mut Vec<PlanProblem>, t: &PlannedTask) {
     check_positive(problems, &place, t.token_estimate);
 }
 
-fn check_title(problems: &mut Vec<PlanProblem>, place: &str, title: &str) {
+pub(crate) fn check_title(problems: &mut Vec<PlanProblem>, place: &str, title: &str) {
     check_text(problems, place, "title", title);
     if title.chars().count() > MAX_TITLE || title.contains(char::is_control) {
         problems.push(PlanProblem::Title {

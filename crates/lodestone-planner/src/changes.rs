@@ -1,0 +1,165 @@
+//! Plans a change set: Claude Code looks at the projects that the user chose, and says which of them change, what each has
+//! to do, and what they agree on. Nothing of it starts before the user has approved it.
+
+use std::path::Path;
+
+use lodestone_context::secrets::mask;
+use lodestone_domain::changes::answer::{check_change_set, ChangeSetAnswer};
+use lodestone_domain::links::in_words;
+use lodestone_domain::messages::quoted;
+use lodestone_domain::{
+    ChangePlan, ChangeSet, ChangeSetState, Id, Project, ProjectLink, RunExitStatus,
+};
+use lodestone_runner::AgentRunner;
+use lodestone_store::StoreError;
+
+use crate::answer::Rejected;
+use crate::run::{Planner, PlanningError, PlanningEvent};
+use crate::told::{in_line, inside, names_of};
+
+/// Why a change set was not planned. The texts are for people.
+#[derive(Debug, thiserror::Error)]
+pub enum ChangeSetError {
+    /// Its tasks exist, so nothing can be planned any more.
+    #[error("This change set is approved and can no longer be changed.")]
+    Approved,
+    /// Claude Code could not look into a project. Nothing was run.
+    #[error("The folder of {name} is not there: {path}")]
+    NoFolder {
+        /// The project.
+        name: String,
+        /// Its folder.
+        path: String,
+    },
+    /// The run gave no answer that can be used.
+    #[error(transparent)]
+    Run(#[from] PlanningError),
+    /// The database said no.
+    #[error(transparent)]
+    Store(#[from] StoreError),
+}
+
+impl ChangeSetError {
+    /// The user stopped it.
+    fn is_cancel(&self) -> bool {
+        let cancelled = RunExitStatus::Cancelled;
+        matches!(self, Self::Run(PlanningError::Run { status, .. }) if *status == cancelled)
+    }
+}
+
+impl<R: AgentRunner> Planner<R> {
+    /// Plans a change set and keeps the plan. When that fails, the change set says why, and what it had stays. `on_event`
+    /// as in [`Planner::size`].
+    pub async fn plan_change_set(
+        &self,
+        id: &str,
+        on_event: impl FnMut(PlanningEvent) + Send,
+    ) -> Result<ChangeSet, ChangeSetError> {
+        let change = self.store.get_change_set(id).await?;
+        if change.state == ChangeSetState::Approved {
+            return Err(ChangeSetError::Approved);
+        }
+        let planned = match self.propose_change(&change, on_event).await {
+            Ok(plan) => self
+                .store
+                .save_change_plan(id, &plan)
+                .await
+                .map_err(Into::into),
+            Err(why) => Err(why),
+        };
+        if let Err(why) = &planned {
+            if !why.is_cancel() {
+                // It can quote what Claude Code read in a file.
+                let words = mask(&why.to_string());
+                self.store.set_change_problem(id, &words).await?;
+            }
+        }
+        planned
+    }
+
+    async fn propose_change(
+        &self,
+        change: &ChangeSet,
+        on_event: impl FnMut(PlanningEvent) + Send,
+    ) -> Result<ChangePlan, ChangeSetError> {
+        let workspace = self.store.get_workspace(&change.workspace_id).await?;
+        let all = self.store.list_projects(&workspace.id).await?;
+        let links = self.store.list_project_links(&workspace.id).await?;
+        let names = names_of(&all);
+        let is_chosen = |id: &Id| change.parts.iter().any(|p| p.project_id == *id);
+        let chosen: Vec<&Project> = all.iter().filter(|p| is_chosen(&p.id)).collect();
+        for project in &chosen {
+            if !Path::new(&project.root_path).is_dir() {
+                return Err(ChangeSetError::NoFolder {
+                    name: project.name.clone(),
+                    path: project.root_path.clone(),
+                });
+            }
+        }
+        let folders = chosen.iter().map(|p| p.root_path.clone().into()).collect();
+        let touches = |l: &&ProjectLink| is_chosen(&l.from_id) || is_chosen(&l.to_id);
+        let links = links_text(links.iter().filter(touches), &names);
+        let texts = [&change.request, &projects_text(&chosen, &names), &links];
+        let own: Vec<_> = names
+            .iter()
+            .filter(|(id, _)| is_chosen(id))
+            .cloned()
+            .collect();
+        let check = |answer: ChangeSetAnswer| {
+            check_change_set(&without_secrets(answer), &own).map_err(|problems| Rejected {
+                reasons: problems.iter().map(ToString::to_string).collect(),
+            })
+        };
+        let texts = texts.map(String::as_str);
+        Ok(self
+            .change_set(&workspace, folders, texts, check, on_event)
+            .await?)
+    }
+}
+
+/// What goes into the prompts of other projects holds no secret of one of them.
+fn without_secrets(mut answer: ChangeSetAnswer) -> ChangeSetAnswer {
+    answer.title = mask(&answer.title);
+    answer.contract = mask(&answer.contract);
+    for change in &mut answer.changes {
+        change.why = mask(&change.why);
+    }
+    for same in &mut answer.unchanged {
+        same.why = mask(&same.why);
+    }
+    answer
+}
+
+fn name_of<'a>(names: &'a [(Id, String)], id: &str) -> &'a str {
+    let name = names.iter().find(|(own, _)| own == id);
+    name.map_or("a project", |(_, name)| name)
+}
+
+/// The projects that can change, one line each, with their folders.
+fn projects_text(projects: &[&Project], names: &[(Id, String)]) -> String {
+    let line = |p: &&Project| {
+        let start = format!("- {}, in `{}`", in_line(name_of(names, &p.id)), p.root_path);
+        match p.stack_hint.trim() {
+            "" => start,
+            hint => format!("{start}: {}", in_line(hint)),
+        }
+    };
+    projects.iter().map(line).collect::<Vec<_>>().join("\n")
+}
+
+/// How the projects depend on each other, with what was agreed on before.
+fn links_text<'a>(links: impl Iterator<Item = &'a ProjectLink>, names: &[(Id, String)]) -> String {
+    let line = |l: &ProjectLink| {
+        let [from, to] = [&l.from_id, &l.to_id].map(|id| in_line(name_of(names, id)));
+        let start = format!("- {}: {}", in_words(l.kind, &from, &to), in_line(&l.title));
+        match l.note.trim() {
+            "" => start,
+            note => format!("{start}\n{}", quoted(&inside(&mask(note)))),
+        }
+    };
+    let lines: Vec<_> = links.map(line).collect();
+    match lines.is_empty() {
+        true => "Nobody has said how they depend on each other.".into(),
+        false => lines.join("\n"),
+    }
+}

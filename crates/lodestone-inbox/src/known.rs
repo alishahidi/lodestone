@@ -2,52 +2,11 @@
 
 use lodestone_context::secrets::mask;
 use lodestone_domain::{Id, ItemBody, LibraryItem, Material, MaterialContent, Project};
+use lodestone_planner::told::{in_line, inside};
 use lodestone_runner::Attachment;
 
 /// Most text of the library in one prompt, in bytes. What comes after it is only named.
 const MAX_LIBRARY: usize = 200_000;
-
-/// The names of the sections of our prompts.
-const SECTIONS: [&str; 5] = ["part", "material", "item", "library", "projects"];
-
-/// A text that cannot open or close a section of the prompt: it can be a stranger's.
-fn inside(text: &str) -> String {
-    let mut safe = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(at) = rest.find('<') {
-        let after = &rest[at + 1..];
-        safe.push_str(&rest[..=at]);
-        rest = after;
-        let name = after.trim_start_matches(['/', ' ', '\t']);
-        let is_ours = |section: &str| {
-            let start = name.get(..section.len());
-            start.is_some_and(|start| start.eq_ignore_ascii_case(section))
-        };
-        if SECTIONS.into_iter().any(is_ours) {
-            safe.push('\\');
-        }
-    }
-    safe + rest
-}
-
-/// A name in one line, to stand between quotes.
-fn in_line(name: &str) -> String {
-    let words: Vec<&str> = name.split_whitespace().collect();
-    inside(&words.join(" ").replace('"', "'"))
-}
-
-/// The projects with a name for each that no other one has.
-pub(crate) fn names_of(projects: &[Project]) -> Vec<(Id, String)> {
-    let is_twin = |p: &Project| {
-        let same = |other: &&Project| other.name.eq_ignore_ascii_case(&p.name);
-        projects.iter().filter(same).count() > 1
-    };
-    let name = |p: &Project| match is_twin(p) {
-        true => format!("{} ({})", p.name, p.key_prefix),
-        false => p.name.clone(),
-    };
-    projects.iter().map(|p| (p.id.clone(), name(p))).collect()
-}
 
 /// The projects, one line each.
 pub(crate) fn projects_text(projects: &[Project], names: &[(Id, String)]) -> String {

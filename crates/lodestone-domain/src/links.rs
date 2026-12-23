@@ -63,6 +63,16 @@ impl LinkDraft {
     }
 }
 
+/// A link in words, as a sentence about the project that gives something and the one that uses it.
+pub fn in_words(kind: LinkKind, from: &str, to: &str) -> String {
+    match kind {
+        LinkKind::Library => format!("{to} uses code of {from}"),
+        LinkKind::Api => format!("{to} calls the API of {from}"),
+        LinkKind::Events => format!("{to} gets events from {from}"),
+        LinkKind::SharedConfig => format!("{to} reads the configuration of {from}"),
+    }
+}
+
 /// How a linked project depends on this one, or the other way round, as the end of a sentence about it. `uses_this` is
 /// true when the linked project is the one that uses something.
 pub fn seen_from_here(kind: LinkKind, uses_this: bool) -> &'static str {
@@ -175,6 +185,20 @@ mod tests {
         assert_eq!(link.title, "Invoices REST v2");
         assert_eq!(link.note, "Paged, 50 per page.");
         assert_eq!(link.task_ids, ["1", "2"]);
+    }
+
+    #[test]
+    fn a_link_in_words_is_about_who_uses_it() {
+        let words = LinkKind::ALL
+            .iter()
+            .map(|kind| in_words(*kind, "billing-api", "web-app"));
+        assert!(words
+            .clone()
+            .all(|w| w.starts_with("web-app ") && w.ends_with(" billing-api")));
+        assert_eq!(
+            words.collect::<std::collections::HashSet<_>>().len(),
+            LinkKind::ALL.len()
+        );
     }
 
     #[test]

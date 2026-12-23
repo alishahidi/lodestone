@@ -31,11 +31,13 @@ pub enum Template {
     Inbox,
     /// How to bring the library in line.
     Align,
+    /// One change in several projects.
+    Changes,
 }
 
 impl Template {
     /// Every template.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Size,
         Self::Questions,
         Self::Documents,
@@ -48,6 +50,7 @@ impl Template {
         Self::Watch,
         Self::Inbox,
         Self::Align,
+        Self::Changes,
     ];
 
     /// Its file name, also for the user's own version.
@@ -65,6 +68,7 @@ impl Template {
             Self::Watch => "watch.md",
             Self::Inbox => "inbox.md",
             Self::Align => "align.md",
+            Self::Changes => "changes.md",
         }
     }
 
@@ -94,6 +98,7 @@ impl Template {
             Self::Watch => &["task", "criteria", "scope", "steps"],
             Self::Inbox => &["library", "projects", "material"],
             Self::Align => &["library", "projects"],
+            Self::Changes => &["request", "projects", "links"],
         }
     }
 
@@ -111,6 +116,7 @@ impl Template {
             Self::Watch => include_str!("../../../prompts/watch.md"),
             Self::Inbox => include_str!("../../../prompts/inbox.md"),
             Self::Align => include_str!("../../../prompts/align.md"),
+            Self::Changes => include_str!("../../../prompts/changes.md"),
         }
     }
 }

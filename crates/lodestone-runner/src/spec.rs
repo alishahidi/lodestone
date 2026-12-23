@@ -42,6 +42,8 @@ impl std::fmt::Debug for Attachment {
 pub struct RunSpec {
     /// Working directory (the project root or a worktree).
     pub cwd: PathBuf,
+    /// `--add-dir`: more folders that its tools reach.
+    pub more_folders: Vec<PathBuf>,
     /// The user prompt.
     pub prompt: String,
     /// What comes with it. Not for a session that takes messages.
@@ -103,6 +105,7 @@ impl RunSpec {
     pub fn new(cwd: impl Into<PathBuf>, prompt: impl Into<String>) -> Self {
         Self {
             cwd: cwd.into(),
+            more_folders: Vec::new(),
             prompt: prompt.into(),
             attachments: Vec::new(),
             model: None,
@@ -150,6 +153,10 @@ impl RunSpec {
             Some(tool) => a.extend(["--permission-prompt-tool".into(), tool.into()]),
             // Headless: anything that would prompt is denied, never hangs.
             None => a.extend(["--permission-prompts".into(), "none".into()]),
+        }
+        for folder in &self.more_folders {
+            a.push("--add-dir".into());
+            a.push(folder.into());
         }
         if let Some(m) = &self.model {
             a.push("--model".into());
@@ -322,6 +329,7 @@ mod tests {
     #[test]
     fn all_options_render() {
         let mut s = RunSpec::new("/p", "x");
+        s.more_folders = vec![PathBuf::from("/a"), PathBuf::from("/b")];
         s.model = Some("sonnet".into());
         s.max_turns = Some(30);
         s.append_system_prompt = Some("rules".into());
@@ -338,6 +346,8 @@ mod tests {
         s.resume = Some("6f1c".into());
         let args = strs(&s.to_args());
         for pair in [
+            ["--add-dir", "/a"],
+            ["--add-dir", "/b"],
             ["--model", "sonnet"],
             ["--max-turns", "30"],
             ["--append-system-prompt", "rules"],

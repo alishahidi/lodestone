@@ -10,12 +10,13 @@ use lodestone_domain::text::visible;
 use lodestone_domain::{InboxDrop, InboxKind, InboxState, ProposalDraft, RunExitStatus};
 use lodestone_planner::answer::Rejected;
 use lodestone_planner::run::{Planner, PlanningError, PlanningEvent};
+use lodestone_planner::told::names_of;
 use lodestone_runner::AgentRunner;
 use lodestone_store::{Store, StoreError};
 
 use crate::hidden::visible_draft;
 use crate::known::{
-    as_material, attachments, library_text, material_text, names_of, projects_text, that_fit,
+    as_material, attachments, library_text, material_text, projects_text, that_fit,
 };
 use crate::secret::has_secret;
 
