@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT n.id, n.status FROM task_dependencies d\n             JOIN tasks t ON t.id = d.task_id JOIN tasks n ON n.id = d.depends_on_id\n             WHERE t.project_id = ? AND n.project_id <> t.project_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "status",
+        "ordinal": 1,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "24a6c0c2cdcb7e027300d9471ee1078ab853701e91b89da138e619a4d6c9608d"
+}

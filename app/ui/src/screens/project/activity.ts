@@ -74,8 +74,11 @@ export function describeActivity(e: Event): ActivityLine {
       const files = plural(Number(p.files) || 0, "file");
       return { status: "done", subject: "Library", text: p.action === "undone" ? `undone, ${files} put back` : `applied, ${files} changed` };
     }
-    case "plan.approved":
-      return { status: "done", subject: "Plan", text: `approved, ${plural(Number(p.tasks) || 0, "task")}` };
+    case "plan.approved": {
+      const change = text(p, "change_set");
+      const what = plural(Number(p.tasks) || 0, "task");
+      return { status: "done", subject: "Plan", text: change ? `approved, ${what} for "${change}" in several projects` : `approved, ${what}` };
+    }
     case "budget.threshold": {
       const what = `${Number(p.percent) || 0}% of ${budgetOf[text(p, "scope") ?? ""] ?? "a budget"} is used`;
       return { status: "blocked", subject: "Budget", text: `${what}, so a run uses ${text(p, "to")} instead of ${text(p, "from")}` };

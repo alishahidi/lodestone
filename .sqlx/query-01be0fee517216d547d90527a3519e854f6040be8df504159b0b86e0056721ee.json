@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT workspace_id, request, title, contract, problem, version, planned_at, approved_at, created_at, updated_at\n         FROM change_sets WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "workspace_id",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "request",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "title",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "contract",
+        "ordinal": 3,
+        "type_info": "Text"
+      },
+      {
+        "name": "problem",
+        "ordinal": 4,
+        "type_info": "Text"
+      },
+      {
+        "name": "version",
+        "ordinal": 5,
+        "type_info": "Integer"
+      },
+      {
+        "name": "planned_at",
+        "ordinal": 6,
+        "type_info": "Integer"
+      },
+      {
+        "name": "approved_at",
+        "ordinal": 7,
+        "type_info": "Integer"
+      },
+      {
+        "name": "created_at",
+        "ordinal": 8,
+        "type_info": "Integer"
+      },
+      {
+        "name": "updated_at",
+        "ordinal": 9,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "01be0fee517216d547d90527a3519e854f6040be8df504159b0b86e0056721ee"
+}

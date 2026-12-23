@@ -399,7 +399,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         if let Err(e) = Scope::new(&task.scope_paths) {
             return not_ready(&format!("has a path that cannot be used. {e}"));
         }
-        let all = self.store().list_tasks(&task.project_id).await?;
+        let all = self.store().list_tasks_to_start(&task.project_id).await?;
         match task.status {
             TaskStatus::Todo | TaskStatus::Ready => {
                 if !readiness::ready_tasks(&all, &[])

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE change_set_parts SET why = '', plan = NULL, in_circle = 0 WHERE change_set_id IN\n            (SELECT c.id FROM change_sets c JOIN change_set_parts p ON p.change_set_id = c.id\n             WHERE p.project_id = ? AND c.planned_at IS NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "d75a7d7fe52148edee270f699c74f09a2f3e0042a84266a6115d3187bbbf1c2e"
+}

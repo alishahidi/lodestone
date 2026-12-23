@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO change_sets (id, workspace_id, request, created_at, updated_at)\n             SELECT ?, id, ?, ?, ? FROM workspaces WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "d82581abfbccd835dbe06d8fdd88dbb854eb51d2d747c719c20816048262e44d"
+}

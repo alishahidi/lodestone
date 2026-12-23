@@ -292,6 +292,30 @@ impl Store {
             .collect()
     }
 
+    /// Like [`Store::list_tasks`], for deciding what can start: what a task needs from another project and is done there
+    /// is left out. What is not done there stays, and holds the task.
+    pub async fn list_tasks_to_start(&self, project_id: &str) -> StoreResult<Vec<Task>> {
+        let mut tasks = self.list_tasks(project_id).await?;
+        let there = sqlx::query!(
+            "SELECT DISTINCT n.id, n.status FROM task_dependencies d
+             JOIN tasks t ON t.id = d.task_id JOIN tasks n ON n.id = d.depends_on_id
+             WHERE t.project_id = ? AND n.project_id <> t.project_id",
+            project_id
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        let mut done = HashSet::new();
+        for need in there {
+            if parse::<TaskStatus>(&need.status)?.satisfies_dependency() {
+                done.insert(need.id);
+            }
+        }
+        for task in &mut tasks {
+            task.depends_on.retain(|id| !done.contains(id));
+        }
+        Ok(tasks)
+    }
+
     /// Edits task fields. Only allowed while the task is editable
     /// (not running, not done).
     pub async fn update_task(&self, id: &str, patch: &TaskPatch) -> StoreResult<Task> {

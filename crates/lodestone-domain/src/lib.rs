@@ -7,6 +7,7 @@
 pub mod entities;
 #[macro_use]
 pub mod enums;
+pub mod changes;
 pub mod fingerprint;
 pub mod inbox;
 pub mod keys;
@@ -25,6 +26,7 @@ pub mod tokens;
 pub mod verify;
 pub mod watch;
 
+pub use changes::{ChangePart, ChangePlan, ChangeSet, ChangeSetState, PartPlan, PlannedChange};
 pub use entities::*;
 pub use enums::*;
 pub use inbox::{

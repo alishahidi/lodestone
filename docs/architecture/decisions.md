@@ -954,3 +954,18 @@ Two fresh reviewers tried to break the library and its screens. What they proved
   the spec of an API that the project only calls, comments, and Java packages whose group is not known. A Gradle group is also read from `gradle.properties`, and a Maven
   parent counts as used.
 - **API paths are looked up and not compared one by one.** A large API took 42 seconds.
+
+## D79. Change sets: one request for several projects (phase 14-1)
+- **One part for each project, and one task for each part.** The request, the plan and what the projects agree on (the contract) belong to the workspace. A task belongs to its project, with
+  a milestone of its own, so the board, the verifier, budgets and steering work as for every other task.
+- **The order comes from the links and not from Claude Code.** A project waits for those that give it something, whatever the kind of the link. A project between two others that does not
+  change passes on what it gets, so the two still wait for each other.
+- **A circle of links is not refused.** Projects that depend on each other run one after the other, never side by side, in the order that the plan proposes. Real projects do have
+  circles, such as an API that sends events to the web app that calls it. The contract is fixed before the first one starts, so the first can already keep to it.
+- **A task needs tasks of other projects** through the same table as inside one project. So a project that somebody starts by itself cannot run its part too early.
+- **The contract is written into the description of each task.** Its session, its review and the user then all read the same words, and nothing new has to be passed on.
+- **Nobody approves what they have not seen.** Every change of a change set gives it another version. When the links changed since it was planned, approving keeps the new order and asks the
+  user to look again.
+- **Other words or other projects throw the plan away,** and so does deleting a project that it changes. After approval nothing can be changed or deleted: the change set says which tasks belong
+  together.
+- The branch has the same name in every project, and begins with `lodestone/` like all others (D30). The design shows `change/`.

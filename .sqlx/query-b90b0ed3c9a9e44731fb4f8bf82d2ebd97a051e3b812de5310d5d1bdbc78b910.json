@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id FROM change_sets WHERE workspace_id = ? ORDER BY created_at DESC, rowid DESC",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b90b0ed3c9a9e44731fb4f8bf82d2ebd97a051e3b812de5310d5d1bdbc78b910"
+}

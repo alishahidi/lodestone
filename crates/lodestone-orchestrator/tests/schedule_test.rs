@@ -15,7 +15,7 @@ use lodestone_orchestrator::run::{TaskError, TaskLoop, TaskStep};
 use lodestone_orchestrator::schedule::{Scheduler, WorkEvent};
 use lodestone_runner::fake::{FakeRunner, FakeScript};
 use lodestone_runner::RunSpec;
-use lodestone_store::{NewMilestone, NewTask};
+use lodestone_store::{NewMilestone, NewProject, NewTask};
 use serde_json::json;
 
 const BRANCH: &str = "lodestone/rates-7k2q";
@@ -414,4 +414,48 @@ async fn a_task_that_breaks_down_does_not_hang_the_project() {
     assert_eq!(project.status, ProjectStatus::Paused);
     assert!(project.status_reason.is_some());
     assert_eq!(work.statuses().await, [TaskStatus::Ready]);
+}
+
+#[tokio::test]
+async fn a_task_waits_until_the_one_in_another_project_is_done() {
+    let work = Work::new().await;
+    let store = &work.setup.store;
+    let other = NewProject {
+        workspace_id: work.project().await.workspace_id,
+        name: "shared-lib".into(),
+        root_path: "/tmp/acme/shared-lib".into(),
+        stack_hint: String::new(),
+        settings: Default::default(),
+    };
+    let there = NewTask {
+        project_id: store.create_project(&other).await.unwrap().id,
+        title: "Rename the field".into(),
+        ..Default::default()
+    };
+    let there = store.create_task(&there).await.unwrap();
+    work.task("free", &[]).await;
+    let waits = work.task("held", &[&there]).await;
+
+    work.start(&FakeRunner::answering(does)).await.unwrap();
+    let project = work.ended().await;
+    assert_eq!(project.status, ProjectStatus::Paused);
+    let why = "What is left waits for tasks of other projects.";
+    assert_eq!(project.status_reason.as_deref(), Some(why));
+    assert_eq!(work.statuses().await, [TaskStatus::Done, TaskStatus::Todo]);
+
+    for to in [
+        TaskStatus::Ready,
+        TaskStatus::InProgress,
+        TaskStatus::Verifying,
+        TaskStatus::Done,
+    ] {
+        store.set_task_status(&there.id, to, None).await.unwrap();
+    }
+    work.start(&FakeRunner::answering(does)).await.unwrap();
+    assert_eq!(work.ended().await.status, ProjectStatus::Completed);
+    let done = store.get_task(&waits.id).await.unwrap();
+    assert_eq!(
+        (done.status, done.depends_on),
+        (TaskStatus::Done, vec![there.id])
+    );
 }

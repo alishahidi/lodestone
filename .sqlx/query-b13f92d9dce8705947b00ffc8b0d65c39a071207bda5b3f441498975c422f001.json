@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.project_id, w.waits_for_id FROM change_set_waits w\n         JOIN change_set_parts p ON p.change_set_id = w.change_set_id AND p.project_id = w.waits_for_id\n         WHERE w.change_set_id = ? ORDER BY p.position",
+  "describe": {
+    "columns": [
+      {
+        "name": "project_id",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "waits_for_id",
+        "ordinal": 1,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "b13f92d9dce8705947b00ffc8b0d65c39a071207bda5b3f441498975c422f001"
+}

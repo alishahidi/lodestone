@@ -57,6 +57,15 @@ impl TryFrom<MilestoneRow> for Milestone {
     }
 }
 
+/// The place behind every milestone that a project has.
+pub(crate) async fn next_order(conn: &mut SqliteConnection, project_id: &str) -> StoreResult<i64> {
+    let next = sqlx::query_scalar!(
+        r#"SELECT COALESCE(MAX("order") + 1, 0) AS "next!: i64" FROM milestones WHERE project_id = ?"#,
+        project_id
+    );
+    Ok(next.fetch_one(conn).await?)
+}
+
 /// Inserts a milestone made at `now`, on an existing connection or transaction. Gives its id.
 pub(crate) async fn insert_milestone(
     conn: &mut SqliteConnection,

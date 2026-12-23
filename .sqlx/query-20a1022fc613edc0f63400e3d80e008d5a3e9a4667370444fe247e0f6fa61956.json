@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR IGNORE INTO change_set_parts (change_set_id, project_id, position)\n             SELECT ?, id, ? FROM projects WHERE id = ? AND workspace_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "20a1022fc613edc0f63400e3d80e008d5a3e9a4667370444fe247e0f6fa61956"
+}

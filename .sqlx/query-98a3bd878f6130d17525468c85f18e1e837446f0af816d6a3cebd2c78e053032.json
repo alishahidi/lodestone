@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM change_set_parts WHERE change_set_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "98a3bd878f6130d17525468c85f18e1e837446f0af816d6a3cebd2c78e053032"
+}

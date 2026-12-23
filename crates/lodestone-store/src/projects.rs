@@ -4,6 +4,7 @@ use lodestone_domain::{keys, Project, ProjectSettings, ProjectStatus};
 use serde_json::json;
 use sqlx::SqliteConnection;
 
+use crate::change_sets::forget_plans_with;
 use crate::events::{event_kinds, insert_event, NewEvent};
 use crate::rows::{from_json, parse, to_json};
 use crate::spent::keep_usage;
@@ -344,6 +345,7 @@ impl Store {
         .execute(&mut *tx)
         .await?;
         keep_usage(&mut tx, None, Some(id)).await?;
+        forget_plans_with(&mut tx, id).await?;
         let name = sqlx::query_scalar!("DELETE FROM projects WHERE id = ? RETURNING name", id)
             .fetch_optional(&mut *tx)
             .await?

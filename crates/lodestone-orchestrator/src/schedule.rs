@@ -347,7 +347,7 @@ impl Scheduler {
 
     /// Gives every task and milestone the status it has because of the others.
     async fn refresh(&self, project_id: &str) -> Result<(Vec<Task>, Vec<Milestone>), StoreError> {
-        let tasks = self.store.list_tasks(project_id).await?;
+        let tasks = self.store.list_tasks_to_start(project_id).await?;
         let milestones = self.store.list_milestones(project_id).await?;
         for (id, to) in readiness::readiness_updates(&tasks, &milestones) {
             self.store.set_task_status(&id, to, None).await?;
@@ -469,7 +469,13 @@ impl Scheduler {
 
 /// Why the work ends although tasks are left.
 fn what_is_left(tasks: &[Task]) -> String {
-    waits_for_you(tasks).unwrap_or_else(|| "The tasks that are left wait for each other.".into())
+    let is_here = |id: &Id| tasks.iter().any(|t| t.id == *id);
+    let mut left = tasks.iter().filter(|t| !t.status.is_terminal());
+    let others = left.any(|t| !t.depends_on.iter().all(is_here));
+    waits_for_you(tasks).unwrap_or_else(|| match others {
+        true => "What is left waits for tasks of other projects.".into(),
+        false => "The tasks that are left wait for each other.".into(),
+    })
 }
 
 /// The tasks that go on only when a person says so, in words.

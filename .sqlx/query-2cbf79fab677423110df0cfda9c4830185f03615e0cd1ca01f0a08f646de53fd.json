@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO change_set_waits (change_set_id, project_id, waits_for_id) VALUES (?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "2cbf79fab677423110df0cfda9c4830185f03615e0cd1ca01f0a08f646de53fd"
+}

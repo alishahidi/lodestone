@@ -3,13 +3,13 @@
 use std::collections::HashMap;
 
 use lodestone_domain::plan::{PlannedTask, Roadmap};
-use lodestone_domain::{keys, Milestone, PlanDraft, ProjectStatus};
+use lodestone_domain::{keys, Milestone, PlanDraft};
 use serde_json::json;
 use sqlx::SqliteConnection;
 
 use crate::events::{event_kinds, insert_event, NewEvent};
 use crate::inbox_apply::forget_planned_drafts;
-use crate::milestones::{insert_milestone, MilestoneRow};
+use crate::milestones::{insert_milestone, next_order, MilestoneRow};
 use crate::tasks::{insert_task, replace_dependencies};
 use crate::{new_id, now_ms, NewMilestone, NewTask, Store, StoreError, StoreResult};
 
@@ -57,11 +57,7 @@ impl Store {
         )
         .await?;
         tx.commit().await?;
-        // It has work again.
-        if self.get_project(project_id).await?.status == ProjectStatus::Completed {
-            self.set_project_status(project_id, ProjectStatus::Draft, None)
-                .await?;
-        }
+        self.has_work_again(project_id).await?;
         self.require_plan_draft(project_id).await
     }
 
@@ -147,12 +143,7 @@ async fn insert_plan(
     branch: &str,
     now: i64,
 ) -> StoreResult<usize> {
-    let first = sqlx::query_scalar!(
-        r#"SELECT COALESCE(MAX("order") + 1, 0) AS "first!: i64" FROM milestones WHERE project_id = ?"#,
-        project_id
-    )
-    .fetch_one(&mut *conn)
-    .await?;
+    let first = next_order(conn, project_id).await?;
     let ids: HashMap<&str, String> = roadmap.tasks().map(|t| (t.id.as_str(), new_id())).collect();
     for (order, planned) in (first..).zip(&roadmap.milestones) {
         let milestone = NewMilestone {

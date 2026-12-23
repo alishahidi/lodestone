@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.project_id, c.why, c.plan, c.in_circle AS \"in_circle: bool\", t.id AS \"task_id?: String\",\n            k.task_key AS \"key?: String\", t.title AS \"title?: String\", t.status AS \"status?: String\"\n         FROM change_set_parts c LEFT JOIN tasks t ON t.id = c.task_id LEFT JOIN task_keys k ON k.task_id = t.id\n         WHERE c.change_set_id = ? ORDER BY c.position",
+  "describe": {
+    "columns": [
+      {
+        "name": "project_id",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "why",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "plan",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "in_circle: bool",
+        "ordinal": 3,
+        "type_info": "Integer"
+      },
+      {
+        "name": "task_id?: String",
+        "ordinal": 4,
+        "type_info": "Text"
+      },
+      {
+        "name": "key?: String",
+        "ordinal": 5,
+        "type_info": "Null"
+      },
+      {
+        "name": "title?: String",
+        "ordinal": 6,
+        "type_info": "Text"
+      },
+      {
+        "name": "status?: String",
+        "ordinal": 7,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      null,
+      false,
+      false
+    ]
+  },
+  "hash": "309f5a20499f002fdd49dd899c21ac44925ed4504e47d191a2aa3fb98fbe4092"
+}

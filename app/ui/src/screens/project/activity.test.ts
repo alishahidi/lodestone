@@ -106,6 +106,9 @@ describe("describeActivity", () => {
       subject: "Plan",
       text: "approved, 1 task",
     });
+    expect(describeActivity(ev("plan.approved", { milestones: 1, tasks: 1, change_set: "Rename amount" })).text).toBe(
+      'approved, 1 task for "Rename amount" in several projects',
+    );
   });
 
   it("stays readable for unknown kinds and odd payloads", () => {

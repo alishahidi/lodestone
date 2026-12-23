@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE change_sets SET approved_at = ?, problem = NULL WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "d215b0316d2f4854e018b0a319af5700f99d3f08cc1c043d46cf33750a2af3ba"
+}

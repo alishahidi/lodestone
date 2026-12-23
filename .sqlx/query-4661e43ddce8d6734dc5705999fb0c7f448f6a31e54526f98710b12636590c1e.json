@@ -1,10 +1,10 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT COALESCE(MAX(\"order\") + 1, 0) AS \"first!: i64\" FROM milestones WHERE project_id = ?",
+  "query": "SELECT COALESCE(MAX(\"order\") + 1, 0) AS \"next!: i64\" FROM milestones WHERE project_id = ?",
   "describe": {
     "columns": [
       {
-        "name": "first!: i64",
+        "name": "next!: i64",
         "ordinal": 0,
         "type_info": "Integer"
       }
@@ -16,5 +16,5 @@
       false
     ]
   },
-  "hash": "af36627eb8bd6d25ec02df144102da934341a4f9ef2d41efd01c17eb05c9e2ae"
+  "hash": "4661e43ddce8d6734dc5705999fb0c7f448f6a31e54526f98710b12636590c1e"
 }

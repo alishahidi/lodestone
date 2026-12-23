@@ -7,6 +7,8 @@
 mod approval;
 mod backup;
 mod budgets;
+mod change_approval;
+mod change_sets;
 mod checkpoints;
 mod decisions;
 mod documents;

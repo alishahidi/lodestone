@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM change_set_waits WHERE change_set_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "01992b996515c7d63db8775ea1f3d5931b8745b37c000f947f74df2e16df7213"
+}

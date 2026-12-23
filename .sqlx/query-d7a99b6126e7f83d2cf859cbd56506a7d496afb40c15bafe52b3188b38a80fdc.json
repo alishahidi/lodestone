@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE change_sets SET title = '', contract = '', planned_at = NULL, version = version + 1,\n            problem = 'A project that was part of the plan was deleted. Plan it again.'\n         WHERE approved_at IS NULL AND planned_at IS NOT NULL\n            AND id IN (SELECT change_set_id FROM change_set_parts WHERE project_id = ? AND plan IS NOT NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "d7a99b6126e7f83d2cf859cbd56506a7d496afb40c15bafe52b3188b38a80fdc"
+}

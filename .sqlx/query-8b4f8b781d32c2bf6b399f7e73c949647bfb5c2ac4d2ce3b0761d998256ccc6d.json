@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE change_set_parts SET position = ?, in_circle = ? WHERE change_set_id = ? AND project_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "8b4f8b781d32c2bf6b399f7e73c949647bfb5c2ac4d2ce3b0761d998256ccc6d"
+}

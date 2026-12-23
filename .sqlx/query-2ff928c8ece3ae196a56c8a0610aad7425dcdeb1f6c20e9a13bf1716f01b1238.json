@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT l.from_id, l.to_id FROM project_links l JOIN projects p ON p.id = l.from_id\n         WHERE p.workspace_id = ? ORDER BY l.created_at, l.rowid",
+  "describe": {
+    "columns": [
+      {
+        "name": "from_id",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "to_id",
+        "ordinal": 1,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "2ff928c8ece3ae196a56c8a0610aad7425dcdeb1f6c20e9a13bf1716f01b1238"
+}
