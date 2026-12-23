@@ -154,22 +154,24 @@ function PauseAll({ workspaceId }: { workspaceId: string | null }) {
   const count = running > 0 ? `${plural(running, "project")} ${running === 1 ? "runs" : "run"}, in all workspaces. ` : "";
   const runs = `${count}Each task finishes its step first.`;
   const goesOn = missing ? "Claude Code is not found" : `Goes on with ${plural(all?.paused ?? 0, "project")}`;
+  const word = paused ? "Resume all" : "Pause all";
   const busy = change.isPending || missing || (running === 0 && !paused && !finishing);
   return (
     <Button
       // Not `disabled`: that would lose the focus.
       aria-disabled={busy}
+      aria-label={word}
       title={running > 0 || finishing ? runs : paused ? goesOn : "Nothing is running"}
       onClick={() => busy || change.mutate(paused ? "resume" : "pause")}
     >
       <Icon name={paused ? "play" : "pause"} />
-      {paused ? "Resume all" : "Pause all"}
+      <span className="hide-xs">{word}</span>
     </Button>
   );
 }
 
-/** Whether a dialog is open that the palette would cover. */
-const hasDialog = () => document.querySelector('[role="dialog"][aria-modal="true"], .drawer, [role="menu"]') !== null;
+/** Whether a dialog or a menu is open that the palette would cover. The tray only closes. */
+const hasDialog = () => document.querySelector('[role="dialog"][data-state="open"]:not([data-tray]), [role="menu"]') !== null;
 
 const isMac = /Mac/.test(navigator.userAgent);
 

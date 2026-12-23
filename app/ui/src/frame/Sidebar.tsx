@@ -7,6 +7,7 @@ import { Menu } from "@/components/Menu";
 import { StatusDot } from "@/components/Status";
 import { cn } from "@/lib/cn";
 import { readStored, writeStored } from "@/lib/storage";
+import { useMediaQuery } from "@/lib/useMediaQuery";
 import { useInbox } from "@/queries/inbox";
 import { isOpen, useMessages } from "@/queries/messages";
 import { useHealth, useProjects, useWorkNow, useWorkspaces } from "@/queries/hooks";
@@ -23,9 +24,15 @@ function NavItem({ to, end, title, isOn, children }: { to: string; end?: boolean
 
 const COLLAPSED_KEY = "lodestone.sidebarCollapsed";
 
-/** Whether the sidebar is a thin strip of icons. The app remembers the choice. */
+/**
+ * Whether the sidebar is a thin strip of icons. The app remembers the choice. In a narrow window, or with large zoom, it is one
+ * until the user opens it, and that is not remembered.
+ */
 function useCollapsed(): [boolean, () => void] {
+  const isNarrow = useMediaQuery("(max-width: 800px)");
+  const [isOpened, setOpened] = useState(false);
   const [collapsed, setCollapsed] = useState(() => readStored(COLLAPSED_KEY) === "1");
+  if (isNarrow) return [!isOpened, () => setOpened(!isOpened)];
   const toggle = () => {
     writeStored(COLLAPSED_KEY, collapsed ? "0" : "1");
     setCollapsed(!collapsed);

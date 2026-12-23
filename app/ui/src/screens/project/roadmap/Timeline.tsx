@@ -1,8 +1,9 @@
 import { StatusDot } from "@/components/Status";
 import { cn } from "@/lib/cn";
-import { axisOf, placeOn, spanWords, type Axis, type Part } from "@/lib/timeline";
+import { useWidth } from "@/lib/useWidth";
+import { axisOf, marksThatFit, placeOn, spanWords, type Axis, type Part } from "@/lib/timeline";
 
-/** Marks closer to the end than this have no room for their text. In percent. */
+/** Closer to the end than this the word "Now" has no room. In percent. */
 const LAST_MARK = 90;
 
 function Bar({ part: { span, status }, axis, now }: { part: Part; axis: Axis; now: number }) {
@@ -21,19 +22,18 @@ function Bar({ part: { span, status }, axis, now }: { part: Part; axis: Axis; no
 
 /** When each milestone was worked on, from its first run to its last. */
 export function Timeline({ parts, now }: { parts: Part[]; now: number }) {
+  const [head, width] = useWidth<HTMLDivElement>();
   const axis = axisOf(parts.flatMap((p) => p.span ?? []), now);
   if (!axis) return <p className="text-fg2">Nothing was worked on yet. The timeline begins with the first run.</p>;
   const today = placeOn(axis, now);
   return (
     <section aria-label="Timeline" className="min-w-0">
-      <div aria-hidden className="relative ml-44 h-6">
-        {axis.marks
-          .filter((m) => placeOn(axis, m.at) <= LAST_MARK)
-          .map((m) => (
-            <span key={m.at} className="absolute whitespace-nowrap text-xs text-fg3" style={{ left: `${placeOn(axis, m.at)}%` }}>
-              {m.text}
-            </span>
-          ))}
+      <div ref={head} aria-hidden className="relative ml-44 h-6">
+        {marksThatFit(axis, width).map((m) => (
+          <span key={m.at} className="absolute whitespace-nowrap text-xs text-fg3" style={{ left: `${placeOn(axis, m.at)}%` }}>
+            {m.text}
+          </span>
+        ))}
       </div>
       <div className="relative">
         <ul>

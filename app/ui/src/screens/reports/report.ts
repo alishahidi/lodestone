@@ -22,8 +22,11 @@ export function totals({ tasks, other, failures }: ProjectReport) {
   };
 }
 
-/** Whether anything was done or used. */
-export const isEmpty = (report: ProjectReport) => report.tasks.length === 0 && report.other.tokens === 0 && report.other.time === 0;
+/** Whether anything was used. */
+export const isUsed = ({ time, tokens, cost_usd }: Effort) => time > 0 || tokens > 0 || (cost_usd ?? 0) > 0;
+
+/** Whether nothing was done or used. */
+export const isEmpty = (report: ProjectReport) => report.tasks.length === 0 && !isUsed(report.other);
 
 /** "under 1 min", "14 min", "1 h 50 min". Nothing for no time. */
 export function formatTime(ms: number): string {
@@ -51,14 +54,22 @@ export function finished(done: TaskReport[]): string {
   return [...names, ...(done.length > 3 ? [`${done.length - 3} more`] : [])].join(", ");
 }
 
-/** Text for one cell: a line or a bar inside would break the table, and signs of Markdown would change how it looks. */
-const cell = (text: string) => text.replace(/\s+/g, " ").replace(/[\\|*_[\]<>#]/g, "\\$&").trim();
+/** One line of text that looks in Markdown as it is. What stands between backticks is code, where signs mean nothing. */
+const plain = (text: string) =>
+  text
+    .replace(/\s+/g, " ")
+    .trim()
+    .split(/(?<!`)(`[^`]+`)(?!`)/)
+    .map((part, i) => (i % 2 ? part : part.replace(/[\\*_[\]<>#~&`]/g, "\\$&")))
+    .join("");
+/** The same for one cell: a bar would end it, also in code. */
+const cell = (text: string) => plain(text).replaceAll("|", "\\|");
 const row = (cells: string[]) => `| ${cells.join(" | ")} |`;
 const table = (head: string[], rows: string[][]) => [row(head), row(head.map(() => "---")), ...rows.map(row)].join("\n");
 const inWords = (effort: Effort) => [formatTime(effort.time), formatTokens(effort.tokens), costOf(effort)];
 
 const failuresText = (failures: Failure[], now: number) =>
-  failures.length === 0 ? "" : `\n\n## Failures\n\n${failures.map((f) => `- **${cell(f.key)}**: ${cell(whyFailed(f))} ${afterwards(f, now)}`).join("\n")}`;
+  failures.length === 0 ? "" : `\n\n## Failures\n\n${failures.map((f) => `- **${plain(f.key)}**: ${plain(whyFailed(f))} ${afterwards(f, now)}`).join("\n")}`;
 
 /** A project's report to paste elsewhere. */
 export function projectMarkdown(report: ProjectReport, title: string, now: number): string {
@@ -68,11 +79,11 @@ export function projectMarkdown(report: ProjectReport, title: string, now: numbe
   const rows = [
     ...all.done.map(task),
     ...all.open.map((t) => [cell(t.key), `${cell(t.title)} (not done)`, "", ...taskEnd(t)]),
-    ...(report.other.tokens > 0 ? [["", "Planning and other work", "", "", ...inWords(report.other)]] : []),
+    ...(isUsed(report.other) ? [["", "Planning and other work", "", "", ...inWords(report.other)]] : []),
     ["**Total**", plural(all.done.length, "task") + " done", plural(all.commits, "commit"), String(all.sessions), ...inWords(all.effort)],
   ];
   const head = ["Task", "What was done", "Commit", "Sessions", "Time", "Tokens", "Cost"];
-  return `# ${cell(report.name)}, ${title}\n\n${table(head, rows)}${failuresText(report.failures, now)}\n`;
+  return `# ${plain(report.name)}, ${title}\n\n${table(head, rows)}${failuresText(report.failures, now)}\n`;
 }
 
 /** The report of a whole workspace to paste elsewhere. */
@@ -85,11 +96,11 @@ export function workspaceMarkdown(report: WorkReport, name: string, title: strin
       const own = totals(p);
       return [cell(p.name), cell(finished(own.done)), String(own.done.length), String(own.commits), ...end(own.effort), String(own.failed)];
     }),
-    ...(report.other.tokens > 0 ? [["Other work", "", "", "", ...end(report.other), ""]] : []),
+    ...(isUsed(report.other) ? [["Other work", "", "", "", ...end(report.other), ""]] : []),
     ["**Total**", "", String(all.done), String(all.commits), ...end(all.effort), String(all.failures.length)],
   ];
   const head = ["Project", "Finished", "Tasks", "Commits", "Tokens", "Cost", "Failed"];
-  return `# ${cell(name)}, ${title}\n\n${table(head, rows)}${failuresText(all.failures, now)}\n`;
+  return `# ${plain(name)}, ${title}\n\n${table(head, rows)}${failuresText(all.failures, now)}\n`;
 }
 
 /** What a workspace's report comes to. The failures of all its projects, the oldest first. */

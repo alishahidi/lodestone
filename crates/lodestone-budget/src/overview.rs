@@ -165,7 +165,7 @@ async fn largest_task(
 }
 
 /// Names can repeat, only folders cannot. Then the prefix of the tasks says which one is meant.
-fn tell_apart(projects: &mut [Project]) {
+pub fn tell_apart(projects: &mut [Project]) {
     let names: Vec<_> = projects.iter().map(|p| p.name.clone()).collect();
     for project in projects {
         if names.iter().filter(|n| **n == project.name).count() > 1 {

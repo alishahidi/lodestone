@@ -28,11 +28,13 @@ const projectTabs = ["plan", "roadmap", "board", "graph", "budget", "library", "
 const upper = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 
 /** Everything that can be opened or done from here. Tasks are read only when somebody looks for one. */
-function useEntries(workspaceId: string | null, projectId: string | null, typed: string): { entries: Entry[]; isReading: boolean } {
+function useEntries(workspaceId: string | null, projectId: string | null, typed: string): { entries: Entry[]; isReading: boolean; isPart: boolean } {
   const navigate = useNavigate();
-  const projects = useProjects(workspaceId ?? "").data;
+  const ofProjects = useProjects(workspaceId ?? "");
+  const projects = ofProjects.data;
   const workspaces = useWorkspaces().data;
-  const items = useLibraryItems(workspaceId ?? "").data;
+  const library = useLibraryItems(workspaceId ?? "");
+  const items = library.data;
   const work = useAllWork().data;
   const change = useChangeAllWork();
   const theme = useAppSettings().data?.theme;
@@ -63,7 +65,8 @@ function useEntries(workspaceId: string | null, projectId: string | null, typed:
     ...(workspaces ?? []).filter((w) => w.id !== workspaceId).map((w) => go(w.name, "workspace", "home", `/w/${w.id}`)),
     ...(items ?? []).map((i) => go(i.name, i.body.kind.replaceAll("_", " "), "library", `/w/${workspaceId}/library?item=${i.id}`)),
   ];
-  return { entries, isReading: boards.some((b) => b.isPending) };
+  const isPart = [ofProjects, library, ...boards].some((q) => q.isError && !q.data);
+  return { entries, isReading: boards.some((b) => b.isPending), isPart };
 }
 
 function Content({ workspaceId, projectId, onClose }: { workspaceId: string | null; projectId: string | null; onClose: () => void }) {
@@ -72,7 +75,7 @@ function Content({ workspaceId, projectId, onClose }: { workspaceId: string | nu
   const id = useId();
   const list = useRef<HTMLUListElement>(null);
   const wanted = useDeferredValue(typed);
-  const { entries, isReading } = useEntries(workspaceId, projectId, wanted);
+  const { entries, isReading, isPart } = useEntries(workspaceId, projectId, wanted);
   const found = useMemo(() => search(entries, wanted), [entries, wanted]);
   const shown = found.slice(0, MOST);
   // By its id: more can come in above it while tasks are read. The first one when it is gone.
@@ -86,6 +89,16 @@ function Content({ workspaceId, projectId, onClose }: { workspaceId: string | nu
     onClose();
     entry.run();
   };
+  // Somebody who types quickly presses Enter before the list has followed. Then it waits, and never runs an old entry.
+  const isReady = typed === wanted && (!isReading || picked !== null);
+  const isPressed = useRef(false);
+  useEffect(() => {
+    if (!isPressed.current || !isReady) return;
+    isPressed.current = false;
+    choose(shown[at]);
+  });
+  // By what it is: a screen reader says it again only when this changes.
+  const idOf = (entry: Entry) => `${id}-${entry.id.replace(/\W/g, "_")}`;
   const move = (by: number) => shown.length > 0 && setPicked(shown[(at + by + shown.length) % shown.length]!.id);
   const count = isReading ? "Looking through the tasks" : found.length > MOST ? `The best ${MOST} of ${found.length}. Type more to find less.` : `${found.length} found`;
   return (
@@ -99,7 +112,7 @@ function Content({ workspaceId, projectId, onClose }: { workspaceId: string | nu
           aria-expanded
           aria-autocomplete="list"
           aria-controls={id}
-          aria-activedescendant={shown[at] && `${id}-${at}`}
+          aria-activedescendant={shown[at] && idOf(shown[at])}
           className="h-8 min-w-0 flex-1 bg-transparent outline-none placeholder:text-fg3"
           placeholder="Jump to a project, task or rule, or run an action"
           spellCheck={false}
@@ -108,14 +121,16 @@ function Content({ workspaceId, projectId, onClose }: { workspaceId: string | nu
           onChange={(e) => {
             setTyped(e.target.value);
             setPicked(null);
+            isPressed.current = false;
           }}
           onKeyDown={(e) => {
-            // Enter also ends a word that is written with an input method.
-            if (e.nativeEvent.isComposing) return;
+            // Enter also ends a word that is written with an input method. WebKit says so only by this number.
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
             const by = { ArrowDown: 1, ArrowUp: -1 }[e.key];
             if (by) move(by);
-            else if (e.key === "Enter") choose(shown[at]);
-            else return;
+            else if (e.key !== "Enter") return;
+            else if (isReady) choose(shown[at]);
+            else isPressed.current = true;
             e.preventDefault();
           }}
         />
@@ -125,7 +140,7 @@ function Content({ workspaceId, projectId, onClose }: { workspaceId: string | nu
         {shown.map((entry, i) => (
           <li
             key={entry.id}
-            id={`${id}-${i}`}
+            id={idOf(entry)}
             role="option"
             aria-selected={i === at}
             className={cn("nav cursor-pointer", i === at && "bg-raise text-fg")}
@@ -140,7 +155,12 @@ function Content({ workspaceId, projectId, onClose }: { workspaceId: string | nu
           </li>
         ))}
       </ul>
-      {shown.length === 0 && !isReading && <p className="px-4 pb-4 text-fg2">Nothing matches. Try the key of a task, such as BIL-32.</p>}
+      {isPart && !isReading && (
+        <p role="alert" className="px-4 pb-4 text-failed">
+          Some of it could not be read, so something can be missing here.
+        </p>
+      )}
+      {shown.length === 0 && !isReading && !isPart && <p className="px-4 pb-4 text-fg2">Nothing matches. Try the key of a task, such as BIL-32.</p>}
       <div className="flex shrink-0 flex-wrap gap-x-4 border-t border-line px-4 py-2 text-xs text-fg2">
         <span>↑ ↓ to move</span>
         <span>Enter to open</span>

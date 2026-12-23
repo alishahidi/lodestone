@@ -4,7 +4,7 @@ import { Button } from "@/components/Button";
 import { Field, Switch, Textarea } from "@/components/Field";
 import { Section } from "@/components/Section";
 import { StatusLabel } from "@/components/Status";
-import { useProjectSettings } from "@/queries/hooks";
+import { useProjectSettings, useSetting } from "@/queries/hooks";
 import { useSettingDraft } from "@/stores/planning";
 import { notChanged, SaveLine, SettingSwitch } from "./parts";
 
@@ -60,18 +60,16 @@ export function Permissions({ project }: { project: Project }) {
 
 /** Whether a session goes on without asking. Turning it on takes a second step, turning it off does not. */
 export function Autonomy({ project }: { project: Project }) {
-  const save = useProjectSettings(project);
+  const { value: isOn, save, error } = useSetting(project, project.settings.full_autonomy ?? false, (on) => ({ full_autonomy: on }));
   const [asks, setAsks] = useState(false);
   const corner = useRef<HTMLDivElement>(null);
-  const isOn = project.settings.full_autonomy ?? false;
   // The button that is pressed goes away, so the switch gets the focus.
   const close = () => {
     setAsks(false);
     corner.current?.querySelector("button")?.focus();
   };
   const flip = () => {
-    if (save.isPending) return;
-    if (isOn) save.mutate({ full_autonomy: false });
+    if (isOn) save(false);
     else setAsks(!asks);
   };
   return (
@@ -93,7 +91,7 @@ export function Autonomy({ project }: { project: Project }) {
             <Button
               variant="quietDanger"
               onClick={() => {
-                save.mutate({ full_autonomy: true });
+                save(true);
                 close();
               }}
             >
@@ -102,15 +100,16 @@ export function Autonomy({ project }: { project: Project }) {
           </div>
         </div>
       )}
-      {isOn && (
+      {/* What is saved, and not what is only wanted: nobody should trust a stop that is not there. */}
+      {project.settings.full_autonomy && (
         <div className="band bg-del">
           <StatusLabel status="failed">Full autonomy is on</StatusLabel>
           <span className="min-w-0 flex-1">Sessions in {project.name} act without asking.</span>
         </div>
       )}
-      {save.error && (
+      {Boolean(error) && (
         <p role="alert" className="text-xs text-failed">
-          {notChanged(save.error)}
+          {notChanged(error)}
         </p>
       )}
     </Section>

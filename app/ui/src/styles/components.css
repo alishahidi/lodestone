@@ -145,8 +145,14 @@
   .app:has(.side.mini) {
     grid-template-columns: 48px minmax(0, 1fr);
   }
+  /* In a low window, or with large zoom, all of it scrolls, so that its last entries can be reached. */
   .side {
-    overflow: hidden;
+    overflow: hidden auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line2) transparent;
+  }
+  .side > .scroll {
+    min-height: 96px;
   }
   .side .nav {
     white-space: nowrap;

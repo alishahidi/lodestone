@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { useSearchParams } from "react-router";
 import { Button } from "@/components/Button";
 import { CopyButton } from "@/components/CopyButton";
@@ -9,7 +10,8 @@ import { weekFrom, weekName, weekOf, weekTitle, type Week } from "@/lib/week";
 export function useWeek(): { week: Week; title: string; now: number } {
   const [params] = useSearchParams();
   const now = useNow();
-  const week = weekFrom(params.get("week"), now);
+  const name = params.get("week");
+  const week = weekFrom(name, now);
   return { week, title: weekTitle(week, now), now };
 }
 
@@ -18,8 +20,17 @@ export function WeekHeader({ week, title, now, since, markdown, isPage = false }
   const [, setParams] = useSearchParams();
   const isFirst = week.from <= since;
   const isLast = week.until > now;
+  // The address changes a moment after a click, and the second one of two counts too.
+  const { from: start, until: end } = week;
+  const newest = useRef({ from: start, until: end });
+  useEffect(() => {
+    newest.current = { from: start, until: end };
+  }, [start, end]);
   const go = (weeks: number) => {
-    const next = weekOf(week.from, weeks);
+    const { from, until } = newest.current;
+    if (weeks < 0 ? from <= since : until > now) return;
+    const next = weekOf(from, weeks);
+    newest.current = next;
     setParams(next.until > now ? {} : { week: weekName(next) }, { replace: true });
   };
   const Heading = isPage ? "h1" : "h2";
@@ -31,10 +42,10 @@ export function WeekHeader({ week, title, now, since, markdown, isPage = false }
       <span role="status" className="sr-only">
         {title}
       </span>
-      <Button variant="quiet" iconOnly aria-label="Previous week" aria-disabled={isFirst} onClick={() => isFirst || go(-1)}>
+      <Button variant="quiet" iconOnly aria-label="Previous week" aria-disabled={isFirst} onClick={() => go(-1)}>
         <Icon name="chev" className="rotate-180" />
       </Button>
-      <Button variant="quiet" iconOnly aria-label="Next week" aria-disabled={isLast} onClick={() => isLast || go(1)}>
+      <Button variant="quiet" iconOnly aria-label="Next week" aria-disabled={isLast} onClick={() => go(1)}>
         <Icon name="chev" />
       </Button>
       {markdown && (

@@ -510,6 +510,17 @@ pub struct WorkItem {
     pub circles: Option<Circles>,
 }
 
+/// A project whose plan waits for approval.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
+pub struct WaitingPlan {
+    /// The project.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+    /// When the plan was written.
+    pub since: i64,
+}
+
 /// What happens in a workspace.
 #[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct WorkNow {
@@ -518,7 +529,7 @@ pub struct WorkNow {
     /// The tasks that the user paused.
     pub paused: Vec<WorkItem>,
     /// Projects whose plan waits for approval.
-    pub plans: Vec<Project>,
+    pub plans: Vec<WaitingPlan>,
     /// Tasks that go on only when a person decides, the one that waits longest first.
     pub needs_you: Vec<WorkItem>,
     /// The latest tasks that became a commit, the newest first.
@@ -540,8 +551,12 @@ pub async fn work_now(state: State<'_, AppState>, workspace_id: String) -> AppRe
     // Always in the same places on the screen.
     projects.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
     let to_approve = store.projects_to_approve().await?;
-    let mut plans = projects.clone();
-    plans.retain(|p| to_approve.contains(&p.id));
+    let waiting = |p: &Project| {
+        let since = *to_approve.get(&p.id)?;
+        let (id, name) = (p.id.clone(), p.name.clone());
+        Some(WaitingPlan { id, name, since })
+    };
+    let plans = projects.iter().filter_map(waiting).collect();
     let (mut running, mut paused) = (Vec::new(), Vec::new());
     let (mut needs_you, mut commits) = (Vec::new(), Vec::new());
     for project in projects {

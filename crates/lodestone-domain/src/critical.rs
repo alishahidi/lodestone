@@ -1,10 +1,11 @@
 //! The critical path: the chain of unfinished tasks that decides how much is left before a project can be over.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
 use crate::entities::{Id, Milestone, Task};
+use crate::readiness::Places;
 
 /// Tasks that can only be done one after the other, and need the most tokens of all such chains.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,53 +28,21 @@ struct Chain<'a> {
 /// What waits for what among the unfinished tasks.
 struct Waiting<'a> {
     open: Vec<&'a Task>,
-    /// For each task everything it needs, also through others.
-    needs: HashMap<&'a str, HashSet<&'a str>>,
-    /// The plan of each milestone, and its place there.
-    places: HashMap<&'a str, (&'a str, i64)>,
+    places: Places<'a>,
 }
 
 impl<'a> Waiting<'a> {
     fn new(tasks: &'a [Task], milestones: &'a [Milestone]) -> Self {
-        let direct: HashMap<&str, &Vec<Id>> = tasks
-            .iter()
-            .map(|t| (t.id.as_str(), &t.depends_on))
-            .collect();
-        let all_of = |task: &'a Task| {
-            let mut seen: HashSet<&str> = HashSet::new();
-            let mut next: Vec<&str> = task.depends_on.iter().map(String::as_str).collect();
-            while let Some(id) = next.pop() {
-                if seen.insert(id) {
-                    let more = direct.get(id).into_iter().flat_map(|d| d.iter());
-                    next.extend(more.map(String::as_str));
-                }
-            }
-            seen
-        };
-        let place = |m: &'a Milestone| (m.id.as_str(), (m.branch.as_str(), m.order));
         Self {
             open: tasks.iter().filter(|t| !t.status.is_terminal()).collect(),
-            needs: tasks.iter().map(|t| (t.id.as_str(), all_of(t))).collect(),
-            places: milestones.iter().map(place).collect(),
+            places: Places::new(tasks, milestones),
         }
     }
 
-    fn place(&self, task: &Task) -> Option<(&'a str, i64)> {
-        self.places.get(task.milestone_id.as_deref()?).copied()
-    }
-
-    /// The same rule as in [`crate::readiness`]: a task waits for what it depends on, and for the earlier milestones
-    /// of its plan, unless something there needs the task itself.
+    /// The same rule as when tasks are started: a task waits for what it depends on, and for the earlier milestones of its
+    /// plan.
     fn waits_for(&self, task: &Task, other: &Task) -> bool {
-        if task.depends_on.contains(&other.id) {
-            return true;
-        }
-        let is_earlier = match (self.place(task), self.place(other)) {
-            (Some((plan, own)), Some((its_plan, its))) => plan == its_plan && its < own,
-            _ => false,
-        };
-        let needs = self.needs.get(other.id.as_str());
-        is_earlier && !needs.is_some_and(|n| n.contains(task.id.as_str()))
+        task.depends_on.contains(&other.id) || self.places.is_earlier(other, task)
     }
 
     /// Fills `found` with the longest chain that ends with `task`. One that waits for itself in a circle is not
@@ -150,6 +119,9 @@ pub fn critical_path(
 mod tests {
     use super::*;
     use crate::enums::TaskStatus::{self, *};
+    use std::collections::HashSet;
+
+    use crate::readiness::ready_tasks;
     use crate::readiness::tests::{milestone, task as any_task};
 
     fn task(id: &str, ms: Option<&str>, status: TaskStatus, tokens: i64, deps: &[&str]) -> Task {
@@ -245,5 +217,52 @@ mod tests {
         let began = std::time::Instant::now();
         assert_eq!(path(&tasks, &milestones).1, 1000);
         assert!(began.elapsed().as_secs() < 5, "{:?}", began.elapsed());
+    }
+
+    /// Plays the work on many plans with as many places as they need. Each has to end, exactly when its critical path says.
+    #[test]
+    fn every_plan_ends_when_its_critical_path_says() {
+        let mut seed = 7_u64;
+        let mut random = move |below: u64| {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) % below
+        };
+        let milestones = [milestone("m0", 0), milestone("m1", 1), milestone("m2", 2)];
+        for _ in 0..1000 {
+            let mut tasks: Vec<Task> = Vec::new();
+            for i in 0..2 + random(6) {
+                let needs: Vec<String> = (0..i)
+                    .filter(|_| random(4) == 0)
+                    .map(|d| format!("t{d}"))
+                    .collect();
+                let needs: Vec<&str> = needs.iter().map(String::as_str).collect();
+                let status = [Todo, Todo, Todo, Done, Skipped][usize::try_from(random(5)).unwrap()];
+                let (own, tokens) = (
+                    format!("m{}", random(3)),
+                    i64::try_from(random(4)).unwrap() * 5,
+                );
+                tasks.push(task(&format!("t{i}"), Some(&own), status, tokens, &needs));
+            }
+            let plan = tasks.clone();
+            let expected = critical_path(&tasks, &milestones, |t| t.token_estimate).tokens;
+            let mut ends: HashMap<String, i64> = HashMap::new();
+            let mut now = 0;
+            while tasks.iter().any(|t| !t.status.is_terminal()) {
+                for t in ready_tasks(&tasks, &milestones) {
+                    ends.entry(t.id.clone()).or_insert(now + t.token_estimate);
+                }
+                let open = tasks.iter().filter(|t| !t.status.is_terminal());
+                let next = open.filter_map(|t| ends.get(&t.id)).min();
+                now = *next.unwrap_or_else(|| panic!("nothing can start: {plan:#?}"));
+                for t in &mut tasks {
+                    if ends.get(&t.id).is_some_and(|end| *end <= now) {
+                        t.status = Done;
+                    }
+                }
+            }
+            assert_eq!(expected, now, "{plan:#?}");
+        }
     }
 }

@@ -1146,3 +1146,12 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **What was read is remembered on this computer, not in the database.** A new state of the same task counts as new again.
 - **There are no desktop notifications:** they need a plugin, so they wait for the owner.
 - **The filter of Projects is in the address,** so it is still there after a look at a project. Home shows the 20 last active projects and leads to the full list.
+
+## D97. After the review of phase 16 (phase 16-6)
+- **What an earlier milestone needs moves to that milestone.** So a task waits only for its dependencies and for what stands before it, and no plan can wait for itself in a circle. The scheduler and the critical path
+  use the same `Places` (`readiness.rs`). A test plays 1,000 invented plans to their end.
+- **A blocked command is compared with every command of a line, alone and with the ones that it hands its output to,** without quotes. Before, a rule with a pipe counted only at the start.
+- **Each change of a setting starts from what the database has,** not from what the screen knows. The last choice shows while it is saved. When it fails and its row is gone, a message in the corner says it.
+- **The palette runs only what fits the text that stands in the field.** After quick typing, Enter waits for the list, and for the tasks.
+- **A table keeps at least 96 px for each column and scrolls sideways in its own frame,** because a cut number is a wrong number.
+- **In a window under 800 px, or with that much zoom, the sidebar is a strip of icons** until the user opens it. That is not remembered.

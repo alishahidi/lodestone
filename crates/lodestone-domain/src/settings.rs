@@ -70,19 +70,24 @@ pub struct VerifyCommands {
 }
 
 impl VerifyCommands {
-    /// Checks that each is one line, because a shell would take a second one as another command.
     fn validate(&self) -> Result<(), String> {
         let all = [&self.build, &self.test, &self.lint, &self.contract];
-        for line in all.into_iter().flatten() {
-            if line.trim().contains(['\n', '\r', '\0']) {
-                return Err("A command must be one line. Use && between two of them.".into());
-            }
-            if line.chars().count() > MAX_COMMAND {
-                return Err(format!("A command has at most {MAX_COMMAND} characters."));
-            }
-        }
-        Ok(())
+        all.into_iter()
+            .flatten()
+            .try_for_each(|line| one_line(line))
     }
+}
+
+/// Checks that a command is one line, because a shell would take a second one as another command, and nobody would see it in
+/// the question about trust.
+fn one_line(command: &str) -> Result<(), String> {
+    if command.trim().contains(['\n', '\r', '\0']) {
+        return Err("A command must be one line. Use && between two of them.".into());
+    }
+    if command.chars().count() > MAX_COMMAND {
+        return Err(format!("A command has at most {MAX_COMMAND} characters."));
+    }
+    Ok(())
 }
 
 /// Most characters of a command.
@@ -93,6 +98,8 @@ pub const MAX_ATTEMPTS: u32 = 10;
 pub const MAX_TURNS: u32 = 1000;
 /// Most commands that a project can block.
 const MAX_BLOCKED: usize = 100;
+/// Most bytes of all of them together. They are one argument of a program, and Linux takes at most 128 KB for one.
+const MAX_BLOCKED_TEXT: usize = 50_000;
 
 /// What is wrong with a command that is always blocked, if something is. Claude Code gets all of them in one list with
 /// commas between them and brackets around each, so one with such signs would change what the others say.
@@ -234,8 +241,14 @@ impl ProjectSettings {
             return Err(format!("A session has at most {MAX_TURNS} turns."));
         }
         self.verify.validate()?;
+        self.dev_server.as_deref().map_or(Ok(()), one_line)?;
         if self.bash_denylist.len() > MAX_BLOCKED {
             return Err(format!("At most {MAX_BLOCKED} commands can be blocked."));
+        }
+        if self.bash_denylist.iter().map(String::len).sum::<usize>() > MAX_BLOCKED_TEXT {
+            return Err(
+                "The blocked commands are too long together. Use shorter ones with *.".into(),
+            );
         }
         if let Some(why) = self.bash_denylist.iter().find_map(|r| blocked_problem(r)) {
             return Err(why);
@@ -334,7 +347,7 @@ mod tests {
     fn validation_names_the_problem() {
         assert_eq!(ProjectSettings::default().validate(), Ok(()));
         type Change = fn(&mut ProjectSettings);
-        let broken: [(Change, &str); 13] = [
+        let broken: [(Change, &str); 15] = [
             (|s| s.concurrency = 200, "at once"),
             (|s| s.max_attempts = 0, "attempt"),
             (|s| s.max_attempts = 11, "at most 10"),
@@ -345,6 +358,14 @@ mod tests {
                 "at most 1000",
             ),
             (|s| s.verify.test = Some("a\nb".into()), "one line"),
+            (
+                |s| s.dev_server = Some("npm run dev\nsh x".into()),
+                "one line",
+            ),
+            (
+                |s| s.bash_denylist = vec!["ü".repeat(900); 90],
+                "too long together",
+            ),
             (|s| s.verify.lint = Some("a".repeat(1001)), "1000"),
             (|s| s.bash_denylist = vec![" ".into()], "empty"),
             (|s| s.bash_denylist = vec!["a) b".into()], "brackets"),

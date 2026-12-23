@@ -2,7 +2,7 @@ import * as D from "@radix-ui/react-dialog";
 import { useState } from "react";
 import { Link } from "react-router";
 import { Button } from "@/components/Button";
-import { ErrorState } from "@/components/Feedback";
+import { ErrorState, LoadingState } from "@/components/Feedback";
 import { Icon } from "@/components/Icon";
 import { StatusDot } from "@/components/Status";
 import { readStored, writeStored } from "@/lib/storage";
@@ -26,9 +26,12 @@ export function Tray({ workspaceId }: { workspaceId: string | null }) {
   const [open, setOpen] = useState(false);
   const [read, setRead] = useState(readIds);
   const now = useNow();
-  const workspaces = useWorkspaces().data ?? [];
+  const found = useWorkspaces();
+  const workspaces = found.data ?? [];
   const works = useWorkNows(workspaces.map((w) => w.id));
-  const today = useBudgetToday().data;
+  const budget = useBudgetToday();
+  const today = budget.data;
+  const isReading = found.isPending || works.some((w) => w.isPending);
   const failed = works.find((w) => w.isError && !w.data);
   const notices = inOrder([
     ...budgetNotice(today, workspaceId, now),
@@ -39,7 +42,7 @@ export function Tray({ workspaceId }: { workspaceId: string | null }) {
   const markRead = (ids: string[]) => {
     const all = [...new Set([...read, ...ids])];
     // Only what is still there is remembered, so the list does not grow for ever. What is not read yet may be there.
-    const isWhole = works.every((w) => w.data);
+    const isWhole = Boolean(workspaceId && today && found.data) && works.every((w) => w.data);
     const next = isWhole ? all.filter((id) => notices.some((n) => n.id === id)) : all;
     setRead(next);
     writeStored(READ_KEY, JSON.stringify(next));
@@ -54,7 +57,7 @@ export function Tray({ workspaceId }: { workspaceId: string | null }) {
         </Button>
       </D.Trigger>
       <D.Portal container={document.querySelector<HTMLElement>(".app")}>
-        <D.Content className="dlg fixed top-11 right-4 z-40 flex max-h-[calc(100vh-60px)] w-100 max-w-[calc(100vw-32px)] flex-col px-4 py-2 outline-none">
+        <D.Content data-tray className="dlg fixed top-11 right-4 z-40 flex max-h-[calc(100vh-60px)] w-100 max-w-[calc(100vw-32px)] flex-col px-4 py-2 outline-none">
           <div className="flex min-h-8 shrink-0 items-center gap-2">
             <D.Title className="font-bold">Notifications</D.Title>
             <Button variant="quiet" className="ml-auto" aria-disabled={fresh === 0} onClick={() => fresh > 0 && markRead(notices.map((n) => n.id))}>
@@ -63,7 +66,8 @@ export function Tray({ workspaceId }: { workspaceId: string | null }) {
           </div>
           <D.Description className="sr-only">What waits for you and what was finished, in all workspaces.</D.Description>
           {failed && <ErrorState title="Could not read everything" error={failed.error} onRetry={() => void failed.refetch()} />}
-          {!failed && notices.length === 0 && <p className="py-3 text-fg2">Questions, plans and finished tasks show up here.</p>}
+          {isReading && notices.length === 0 && <LoadingState label="Loading what happened" rows={2} />}
+          {!failed && !isReading && notices.length === 0 && <p className="py-3 text-fg2">Questions, plans and finished tasks show up here.</p>}
           <ul className="scroll min-h-0 flex-1">
             {notices.map((n) => (
               <li key={n.id}>

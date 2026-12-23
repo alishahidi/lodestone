@@ -84,6 +84,13 @@ pub fn judge(command: &str, cwd: Option<&Path>, rules: &Rules) -> Verdict {
         return by_user(whole, rule);
     }
     let calls = calls(command);
+    // Whatever stands before it, and whichever quotes are around its words.
+    for line in pipelines(&calls) {
+        let is_it = |r: &&String| matches(&r.replace(['"', '\''], ""), &line);
+        if let Some(rule) = rules.denylist.iter().find(is_it) {
+            return by_user(&line, rule);
+        }
+    }
     let mut folders = Folders::new(cwd);
     let mut net = Net {
         loads: calls.iter().any(is_download),
@@ -92,10 +99,6 @@ pub fn judge(command: &str, cwd: Option<&Path>, rules: &Rules) -> Verdict {
     // Where the last `find` looked, for `find ... | xargs rm`.
     let mut found: Vec<String> = Vec::new();
     for mut call in calls {
-        let line = call.words.join(" ");
-        if let Some(rule) = rules.denylist.iter().find(|r| matches(r, &line)) {
-            return by_user(&line, rule);
-        }
         let here = folders.of(&call);
         let first = call.words.iter().skip(1).find(|w| !w.starts_with('-'));
         match name(&call.words) {
@@ -148,6 +151,29 @@ pub fn judge(command: &str, cwd: Option<&Path>, rules: &Rules) -> Verdict {
         }
     }
     unsure.map_or(Verdict::Fine, Verdict::Unsure)
+}
+
+/// Each command alone, and with those that it hands its output to: `a`, `a | b`, `b`. The words have no quotes.
+fn pipelines(calls: &[Call]) -> Vec<String> {
+    let mut lines = Vec::new();
+    for (at, first) in calls.iter().enumerate() {
+        let mut line = plain(first);
+        lines.push(line.clone());
+        // What stands in brackets of its own is another command.
+        let beside = calls[at + 1..]
+            .iter()
+            .filter(|c| c.brackets == first.brackets);
+        for next in beside.take_while(|c| c.piped) {
+            line = format!("{line} | {}", plain(next));
+            lines.push(line.clone());
+        }
+    }
+    lines
+}
+
+/// The words of a command. Quotes inside a word are left out, as in the rules.
+fn plain(call: &Call) -> String {
+    call.words.join(" ").replace(['"', '\''], "")
 }
 
 /// The folder a command is in. Inside brackets it has one of its own.
@@ -947,6 +973,44 @@ mod tests {
             ("", "", false),
         ] {
             assert_eq!(matches(rule, line), expected, "{rule} / {line}");
+        }
+    }
+
+    #[test]
+    fn a_blocked_command_is_found_wherever_it_stands() {
+        for (rule, lines) in [
+            (
+                "cat * | mysql *",
+                [
+                    "cat a.sql | mysql app",
+                    "cd db && cat a.sql | mysql app",
+                    "true; (cat a.sql | mysql app | wc -l)",
+                    "cat a.sql | sort | mysql app",
+                ],
+            ),
+            (
+                "node -e \"drop*",
+                [
+                    "node -e \"drop everything\"",
+                    "cd db && node -e \"drop everything\"",
+                    "node -e 'drop everything' | cat",
+                    "CI=1 node -e \"drop it\"",
+                ],
+            ),
+        ] {
+            let rules = Rules {
+                folder: "/data/T".into(),
+                denylist: vec![rule.into()],
+                unsure: crate::Unsure::Allow,
+                ..Rules::default()
+            };
+            let judge = |line: &str| judge(line, Some(Path::new("/data/T")), &rules);
+            for line in lines {
+                assert!(matches!(judge(line), Verdict::Refused(_)), "{line}");
+            }
+            for fine in ["cat a.sql", "cat a.sql; mysql app", "node a.js"] {
+                assert_eq!(judge(fine), Verdict::Fine, "{fine}");
+            }
         }
     }
 }

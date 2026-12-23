@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT project_id, roadmap_at AS \"roadmap_at!\" FROM plan_drafts\n               WHERE approved_at IS NULL AND roadmap_at IS NOT NULL AND roadmap_size = size",
+  "describe": {
+    "columns": [
+      {
+        "name": "project_id",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "roadmap_at!",
+        "ordinal": 1,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "eb05072d35f2dff8f22cb72f3280e6b6eb869870f7961ebaa8eb393b7768f978"
+}

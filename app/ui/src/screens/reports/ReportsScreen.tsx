@@ -4,7 +4,7 @@ import { DataTable, type Column } from "@/components/DataTable";
 import { EmptyState, ErrorState, LoadingState, OldData } from "@/components/Feedback";
 import { Section } from "@/components/Section";
 import { formatTokens, plural } from "@/lib/format";
-import { costOf, finished, formatTime, isEmpty, totals, workspaceMarkdown, workspaceTotals } from "./report";
+import { costOf, finished, formatTime, isEmpty, isUsed, totals, workspaceMarkdown, workspaceTotals } from "./report";
 import { taskOnWorkspaceBoard } from "@/lib/tasks";
 import { weekName, type Week } from "@/lib/week";
 import { useReport, useWorkspaces } from "@/queries/hooks";
@@ -46,12 +46,12 @@ const columnsFor = (week: Week): Column<Row>[] => [
 
 function Content({ report, week, workspaceId, now }: { report: WorkReport; week: Week; workspaceId: string; now: number }) {
   const busy = report.projects.filter((p) => !isEmpty(p));
-  if (busy.length === 0 && report.other.tokens === 0) return <EmptyState text="Nothing was done in this week." />;
+  if (busy.length === 0 && !isUsed(report.other)) return <EmptyState text="Nothing was done in this week." />;
   const all = workspaceTotals(report);
   const nothing = { tasks: [], failures: [], other: report.other };
   const rows: Row[] = [
     ...busy.map((p) => ({ ...p, all: totals(p) })),
-    ...(report.other.tokens > 0 ? [{ project_id: "", name: "Other work", isOther: true, ...nothing, all: totals({ project_id: "", name: "", ...nothing }) }] : []),
+    ...(isUsed(report.other) ? [{ project_id: "", name: "Other work", isOther: true, ...nothing, all: totals({ project_id: "", name: "", ...nothing }) }] : []),
   ];
   const time = formatTime(all.effort.time);
   return (
@@ -83,7 +83,7 @@ export function ReportsScreen() {
   const workspace = useWorkspaces().data?.find((w) => w.id === ws);
   const query = useReport(ws, null, week);
   const report = query.data;
-  const hasSome = report && (report.other.tokens > 0 || report.projects.some((p) => !isEmpty(p)));
+  const hasSome = report && (isUsed(report.other) || report.projects.some((p) => !isEmpty(p)));
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <WeekHeader isPage week={week} title={title} now={now} since={workspace?.created_at ?? 0} markdown={hasSome ? workspaceMarkdown(report, workspace?.name ?? "Workspace", title, now) : null} />

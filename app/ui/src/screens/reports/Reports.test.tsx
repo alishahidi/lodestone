@@ -120,4 +120,13 @@ describe("Reports as Markdown", () => {
   it("says times in words", () => {
     expect([0, 20_000, 840_000, 6_600_000].map(formatTime)).toEqual(["", "under 1 min", "14 min", "1 h 50 min"]);
   });
+
+  it("writes names as they are, and rows that add up to the total", () => {
+    const task = (title: string) => ({ ...billing.tasks[0]!, title });
+    const other = { time: 30 * 60_000, tokens: 0, cost_usd: 0 };
+    const text = projectMarkdown({ ...billing, tasks: [task("Rename `user_id` | ~~old~~ &lt;b&gt; one ` tick"), task("Join `a|b`")], other, failures: [] }, "Week", now);
+    expect(text).toContain("| Rename `user_id` \\| \\~\\~old\\~\\~ \\&lt;b\\&gt; one \\` tick |");
+    expect(text).toContain("| Join `a\\|b` |");
+    expect(text).toMatch(/Planning and other work \| {2}\| {2}\| 30 min/);
+  });
 });

@@ -1,10 +1,11 @@
 import { queryOptions, useIsMutating, useMutation, useMutationState, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { homeDir } from "@tauri-apps/api/path";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { commands, type Board, type BudgetRules, type BudgetScope, type CreateProjectInput, type LogPage, type DocumentKind, type GoBack, type JobSize, type PlanDraft, type Project, type ProjectSettings, type ProjectSummary, type Task, type Theme, type WorkItem, type WorkNow } from "@/bindings";
 import { errorMessage, isAppError } from "@/lib/errors";
 import { isActive } from "@/lib/tasks";
+import { useIsHere } from "@/lib/useIsHere";
 import { editKey, listenForProgress, usePlanning } from "@/stores/planning";
 import { useDrafts } from "@/stores/drafts";
 import { followWork } from "@/stores/tasks";
@@ -943,19 +944,49 @@ export type SettingsChange = Partial<ProjectSettings> | ((now: ProjectSettings) 
 
 /**
  * Changes some of a project's settings. The backend keeps all of them at once, so changes are made one after the other, each
- * on top of what the one before it left.
+ * on top of what the backend has. What the screen knows can be older: a read that began before a save can end after it.
  */
-export function useProjectSettings({ id, settings }: Project) {
+export function useProjectSettings({ id }: Project) {
   const qc = useQueryClient();
+  const isHere = useIsHere();
   return useMutation({
     scope: { id: `settings/${id}` },
     // A function gets the newest settings, for a change inside a list or a table.
-    mutationFn: (change: SettingsChange) => {
-      const newest = qc.getQueryData<Project>(qk.project(id))?.settings ?? settings;
+    mutationFn: async (change: SettingsChange) => {
+      const newest = (await commands.projectGet(id)).settings;
       return commands.projectUpdateSettings(id, { ...newest, ...(typeof change === "function" ? change(newest) : change) });
     },
-    onSuccess: (project) => qc.setQueryData(qk.project(id), project),
+    onSuccess: async (project) => {
+      await qc.cancelQueries({ queryKey: qk.project(id) });
+      qc.setQueryData(qk.project(id), project);
+      // What was on its way can have had other news.
+      void qc.invalidateQueries({ queryKey: qk.project(id), exact: true });
+    },
+    // A number is saved when its field is left, also for another screen, and then no row is there to say it.
+    onError: (e) => {
+      if (!isHere.current) toast.error(`A setting was not changed. ${errorMessage(e)}`);
+    },
   });
+}
+
+/**
+ * One setting that is saved at once. What was chosen last shows while it is saved, so that the next choice goes on from
+ * there. When it cannot be saved, the old one shows again, with the reason.
+ */
+export function useSetting<T>(project: Project, value: T, change: (value: T) => SettingsChange) {
+  const { mutate, error, reset } = useProjectSettings(project);
+  const [chosen, setChosen] = useState<{ value: T } | null>(null);
+  return {
+    value: chosen ? chosen.value : value,
+    error,
+    /** Takes the message about the last try away. */
+    forget: reset,
+    // Only the last of several hears how it went.
+    save: (next: T, onError?: () => void) => {
+      setChosen({ value: next });
+      mutate(change(next), { onError, onSettled: () => setChosen(null) });
+    },
+  };
 }
 
 /** Stops a project's planning run. */

@@ -4,20 +4,23 @@ import { defineConfig, devices } from "@playwright/test";
 // Browsers live inside node_modules (PLAYWRIGHT_BROWSERS_PATH=0).
 process.env.PLAYWRIGHT_BROWSERS_PATH ??= "0";
 
+// Two checkouts that are tested at the same time need a port each: a server that runs already is used.
+const port = Number(process.env.LODESTONE_UI_PORT ?? 5173);
+
 export default defineConfig({
   testDir: "e2e",
   fullyParallel: true,
   workers: 4,
   reporter: "list",
   use: {
-    baseURL: "http://localhost:5173",
+    baseURL: `http://localhost:${port}`,
     viewport: { width: 1280, height: 820 },
     ...devices["Desktop Chrome"],
   },
   projects: [{ name: "chromium", use: { viewport: { width: 1280, height: 820 } } }],
   webServer: {
-    command: "pnpm dev:mock",
-    url: "http://localhost:5173",
+    command: `pnpm dev:mock --port ${port}`,
+    url: `http://localhost:${port}`,
     reuseExistingServer: true,
     timeout: 60_000,
   },

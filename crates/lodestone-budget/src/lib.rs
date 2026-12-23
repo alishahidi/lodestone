@@ -13,8 +13,8 @@ pub use chart::{DayUse, Series, UsageChart};
 pub use check::{check_plan, PlanWarning};
 pub use model::{cheaper, family};
 pub use overview::{
-    project_budget, today, workspace_budget, LimitRow, ProjectBudget, TaskUse, TodayUse,
-    WorkspaceBudget,
+    project_budget, tell_apart, today, workspace_budget, LimitRow, ProjectBudget, TaskUse,
+    TodayUse, WorkspaceBudget,
 };
 pub use period::Period;
 pub use rules::{is_over_estimate, level, percent, Level};

@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { cn } from "@/lib/cn";
 
 /** One column of a {@link DataTable}. */
@@ -24,7 +24,24 @@ function columnClass<T>(c: Column<T>): string | undefined {
   return cn(c.align === "right" && "r", c.className) || undefined;
 }
 
-/** A table on hairlines. The first cell of each row is its header for screen readers. */
+/** Whether an element is wider than its frame. Then it scrolls, and the keyboard must be able to reach it. */
+function useScrolls(): [RefObject<HTMLDivElement | null>, boolean] {
+  const box = useRef<HTMLDivElement>(null);
+  const [scrolls, setScrolls] = useState(false);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const look = new ResizeObserver(() => setScrolls(el.scrollWidth > el.clientWidth));
+    look.observe(el);
+    return () => look.disconnect();
+  }, []);
+  return [box, scrolls];
+}
+
+/** Room for a column in a narrow window. With less, numbers are cut. */
+const COLUMN = 96;
+
+/** A table on hairlines. In a narrow window it scrolls sideways in its own frame. The first cell of each row is its header for screen readers. */
 export function DataTable<T>({
   columns,
   rows,
@@ -45,8 +62,10 @@ export function DataTable<T>({
   }, [rows, columns, by]);
   const toggle = (key: string) => setBy({ key, dir: by?.key === key && by.dir === 1 ? -1 : 1 });
 
-  return (
-    <table className="tbl" aria-label={label}>
+  const [box, scrolls] = useScrolls();
+
+  const table = (
+    <table className="tbl" aria-label={label} style={{ minWidth: columns.length * COLUMN }}>
       <thead>
         <tr>
           {columns.map((c) => (
@@ -100,5 +119,10 @@ export function DataTable<T>({
         </tfoot>
       )}
     </table>
+  );
+  return (
+    <div ref={box} className="overflow-x-auto" {...(scrolls && { tabIndex: 0, role: "region", "aria-label": `${label}, scrolls sideways` })}>
+      {table}
+    </div>
   );
 }

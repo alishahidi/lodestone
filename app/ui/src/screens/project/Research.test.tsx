@@ -124,6 +124,7 @@ describe("Research", () => {
 
     const settings = { design_screenshots: true };
     mocks.projectUpdateSettings.mockResolvedValue(project);
+    mocks.projectGet.mockResolvedValue({ ...project, settings });
     renderWithProviders(<Settings project={{ ...project, settings }} />);
     const save = within(screen.getByRole("region", { name: "Look and feel" })).getByRole("button", { name: "Save" });
     // It keeps the focus, so it is not `disabled`.
@@ -148,6 +149,7 @@ describe("Research", () => {
   it("looks on the web until the user turns that off", async () => {
     const project = { ...aProject("p1", "w1", "billing-api"), settings: { max_attempts: 3 } };
     mocks.projectUpdateSettings.mockRejectedValue({ code: "db", message: "The disk is full." });
+    mocks.projectGet.mockResolvedValue(project);
     renderWithProviders(<Settings project={project} />);
     const web = screen.getByRole("button", { name: "Look on the web" });
     expect(web).toHaveAttribute("aria-pressed", "true");

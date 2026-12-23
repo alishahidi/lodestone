@@ -37,6 +37,7 @@ pub async fn report_get(
     if let Some(id) = &project_id {
         projects = vec![store.get_project(id).await?];
     } else {
+        lodestone_budget::tell_apart(&mut projects);
         let spent = store.spent_without_project(&workspace_id, from, until);
         (other.tokens, other.cost_usd) = spent.await?;
     }

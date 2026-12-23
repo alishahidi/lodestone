@@ -4,7 +4,7 @@ import { DataTable, type Column } from "@/components/DataTable";
 import { EmptyState, ErrorState, LoadingState, OldData } from "@/components/Feedback";
 import { Section } from "@/components/Section";
 import { formatTokens, plural } from "@/lib/format";
-import { costOf, formatTime, isEmpty, projectMarkdown, totals } from "./report";
+import { costOf, formatTime, isEmpty, isUsed, projectMarkdown, totals } from "./report";
 import { taskPath } from "@/lib/tasks";
 import { useReport } from "@/queries/hooks";
 import { Failures } from "./Failures";
@@ -55,7 +55,7 @@ function Content({ project, report, now }: { project: Project; report: ProjectRe
   const all = totals(report);
   const rows: Row[] = [
     ...[...all.done, ...all.open].map((t) => ({ ...t, title: t.title.replaceAll("`", ""), isDone: t.done_at != null, commit: t.commit ?? null, sessions: t.attempts })),
-    ...(report.other.tokens > 0 ? [{ id: "other", key: "", title: "Planning and other work", isDone: true, commit: null, sessions: null, effort: report.other }] : []),
+    ...(isUsed(report.other) ? [{ id: "other", key: "", title: "Planning and other work", isDone: true, commit: null, sessions: null, effort: report.other }] : []),
   ];
   return (
     <>

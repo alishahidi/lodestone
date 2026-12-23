@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import type { Project, RunKind, TaskSize } from "@/bindings";
 import { Input, Select } from "@/components/Field";
 import { Section } from "@/components/Section";
-import { useProjectSettings, type SettingsChange } from "@/queries/hooks";
+import { useSetting, type SettingsChange } from "@/queries/hooks";
 import { notChanged, SettingRow } from "./parts";
 
 /** What each model of a project does, and the usual one. The same as in the backend. The Inbox belongs to the workspace. */
@@ -21,12 +21,10 @@ const models = ["opus", "sonnet", "haiku"];
 
 function Model({ project, kind, label, usual }: { project: Project } & (typeof jobs)[number]) {
   const id = useId();
-  const save = useProjectSettings(project);
-  const now = project.settings.models?.[kind] ?? usual;
-  const choose = (model: string) => save.mutate((all) => ({ models: { ...all.models, [kind]: model } }));
+  const { value: now, save, error } = useSetting(project, project.settings.models?.[kind] ?? usual, (model) => (all) => ({ models: { ...all.models, [kind]: model } }));
   return (
-    <SettingRow id={id} label={label} error={notChanged(save.error)}>
-      <Select id={id} className="w-40" value={now} onChange={(e) => choose(e.target.value)}>
+    <SettingRow id={id} label={label} error={notChanged(error)}>
+      <Select id={id} className="w-40" value={now} onChange={(e) => save(e.target.value)}>
         {/* The full name of a model can stand here too. */}
         {[...new Set([...models, now])].map((m) => (
           <option key={m}>{m}</option>
@@ -50,17 +48,17 @@ export function Models({ project }: { project: Project }) {
 /** A whole number. It is saved when the user leaves the field or presses Enter; Escape takes it back. */
 function NumberRow({ project, label, text, value, max, change }: { project: Project; label: string; text?: string; value: number; max: number; change: (n: number) => SettingsChange }) {
   const id = useId();
-  const save = useProjectSettings(project);
+  const setting = useSetting(project, value, change);
   const [typed, setTyped] = useState<string | null>(null);
-  const shown = typed ?? String(value);
+  const shown = typed ?? String(setting.value);
   const n = Number(shown);
   const isRight = /^\d+$/.test(shown.trim()) && n >= 1 && n <= max;
-  const error = isRight ? notChanged(save.error) : `A whole number from 1 to ${max}.`;
+  const error = isRight ? notChanged(setting.error) : `A whole number from 1 to ${max}.`;
   const commit = () => {
     if (typed === null || !isRight) return;
-    if (n === value) return setTyped(null);
-    // What was typed since then stays.
-    save.mutate(change(n), { onSuccess: () => setTyped((t) => (t === typed ? null : t)) });
+    setTyped(null);
+    // What was typed stays with the reason when it cannot be saved, unless something else was typed since.
+    if (n !== setting.value) setting.save(n, () => setTyped((t) => t ?? typed));
   };
   return (
     <SettingRow id={id} label={label} text={text} error={error}>
@@ -76,7 +74,10 @@ function NumberRow({ project, label, text, value, max, change }: { project: Proj
         onBlur={commit}
         onKeyDown={(e) => {
           if (e.key === "Enter") commit();
-          if (e.key === "Escape") setTyped(null);
+          if (e.key === "Escape") {
+            setTyped(null);
+            setting.forget();
+          }
         }}
       />
     </SettingRow>
@@ -93,8 +94,8 @@ const sizes: { size: TaskSize; label: string; usual: number }[] = [
 /** How far a session may go. */
 export function Limits({ project }: { project: Project }) {
   const id = useId();
-  const save = useProjectSettings(project);
   const { max_turns, max_attempts = 2, concurrency = 1 } = project.settings;
+  const atOnce = useSetting(project, concurrency, (n) => ({ concurrency: n }));
   return (
     <Section title="Limits">
       {sizes.map(({ size, label, usual }) => (
@@ -108,8 +109,8 @@ export function Limits({ project }: { project: Project }) {
         />
       ))}
       <NumberRow project={project} label="Attempts before asking you" value={max_attempts} max={10} change={(n) => ({ max_attempts: n })} />
-      <SettingRow id={id} label="Tasks at once" error={notChanged(save.error)}>
-        <Select id={id} className="w-20" value={concurrency} onChange={(e) => save.mutate({ concurrency: Number(e.target.value) })}>
+      <SettingRow id={id} label="Tasks at once" error={notChanged(atOnce.error)}>
+        <Select id={id} className="w-20" value={atOnce.value} onChange={(e) => atOnce.save(Number(e.target.value))}>
           {[1, 2, 3].map((n) => (
             <option key={n}>{n}</option>
           ))}

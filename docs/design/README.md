@@ -83,6 +83,7 @@ Record any change from the design here, with its reason.
 - **Palette and tray (phase 16-5):**
   - The palette shows "Ctrl K", and "⌘K" only on a Mac. Each result says what it is in a word, and the bottom line says how many were found.
   - The tray closes with Esc or a click beside it. New entries are bold and are called "New" for a screen reader; there is no colour alone.
+  - In a window under 800 px the sidebar is a strip of icons, "Pause all" shows only its icon under 760 px, and tables scroll sideways.
   - Home shows the 20 last active projects when there are more, with "Show all".
 - Claude Code missing shows the offline band on every screen except Setup, not only on Home.
 - A dialog stays open while its change is being saved, and gives focus back to the button that opened it. It scrolls

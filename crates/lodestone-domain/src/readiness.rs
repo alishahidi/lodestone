@@ -4,7 +4,7 @@
 //! (or `skipped` by the user), and the milestones before its own are finished.
 //! Ready tasks are ordered by milestone order, then task order.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use crate::entities::{Id, Milestone, Task};
 use crate::enums::{MilestoneStatus, TaskStatus};
@@ -20,10 +20,56 @@ pub fn dependencies_satisfied(task: &Task, status_by_id: &HashMap<&str, TaskStat
     })
 }
 
+/// The place of each task in the order of the milestones of its plan. What an earlier task needs, also through others,
+/// moves to the place of that one: it cannot wait for a milestone that waits for it. So a task only ever waits for tasks
+/// at its own place, by a dependency, or for earlier ones, and never for itself in a circle.
+pub(crate) struct Places<'a>(HashMap<&'a str, (&'a str, i64)>);
+
+impl<'a> Places<'a> {
+    pub(crate) fn new(tasks: &'a [Task], milestones: &'a [Milestone]) -> Self {
+        let own: HashMap<&str, _> = milestones
+            .iter()
+            .map(|m| (m.id.as_str(), (m.branch.as_str(), m.order)))
+            .collect();
+        let place = |t: &'a Task| Some((t.id.as_str(), *own.get(t.milestone_id.as_deref()?)?));
+        let mut places: HashMap<&str, (&str, i64)> = tasks.iter().filter_map(place).collect();
+        let by_id: HashMap<&str, &Task> = tasks.iter().map(|t| (t.id.as_str(), t)).collect();
+        let mut open: Vec<&Task> = tasks.iter().collect();
+        // A place only ever moves forward, so this ends.
+        while let Some(task) = open.pop() {
+            let Some(&(plan, order)) = places.get(task.id.as_str()) else {
+                continue;
+            };
+            for needed in task
+                .depends_on
+                .iter()
+                .filter_map(|id| by_id.get(id.as_str()))
+            {
+                if let Some(its) = places.get_mut(needed.id.as_str()) {
+                    if its.0 == plan && its.1 > order {
+                        its.1 = order;
+                        open.push(needed);
+                    }
+                }
+            }
+        }
+        Self(places)
+    }
+
+    /// Whether `other` belongs to an earlier milestone of the plan of `task`.
+    pub(crate) fn is_earlier(&self, other: &Task, task: &Task) -> bool {
+        let of = |t: &Task| self.0.get(t.id.as_str());
+        match (of(other), of(task)) {
+            (Some((its_plan, its)), Some((plan, own))) => its_plan == plan && its < own,
+            _ => false,
+        }
+    }
+}
+
 /// What decides whether tasks can start.
 struct Plan<'a> {
     tasks: &'a [Task],
-    milestones: HashMap<&'a str, &'a Milestone>,
+    places: Places<'a>,
     status_by_id: HashMap<&'a str, TaskStatus>,
 }
 
@@ -31,63 +77,35 @@ impl<'a> Plan<'a> {
     fn new(tasks: &'a [Task], milestones: &'a [Milestone]) -> Self {
         Self {
             tasks,
-            milestones: milestones.iter().map(|m| (m.id.as_str(), m)).collect(),
+            places: Places::new(tasks, milestones),
             status_by_id: tasks.iter().map(|t| (t.id.as_str(), t.status)).collect(),
         }
     }
 
-    fn milestone(&self, task: &Task) -> Option<&'a Milestone> {
-        self.milestones.get(task.milestone_id.as_deref()?).copied()
-    }
-
+    /// Not while an earlier milestone of the same plan is unfinished. A plan does not always name every dependency, but it
+    /// does put its milestones in order.
     fn waits_for_nothing(&self, task: &Task) -> bool {
-        dependencies_satisfied(task, &self.status_by_id) && !self.is_held(task)
-    }
-
-    /// True while an earlier milestone of the same plan is not finished. A plan does not always
-    /// name every dependency, but it does put its milestones in order. What waits for `task`
-    /// itself does not count.
-    fn is_held(&self, task: &Task) -> bool {
-        let Some(own) = self.milestone(task) else {
-            return false;
-        };
-        let before = |t: &&Task| {
-            let other = self.milestone(t);
-            other.is_some_and(|m| m.branch == own.branch && m.order < own.order)
-        };
         let mut open = self.tasks.iter().filter(|t| !t.status.is_terminal());
-        open.any(|t| before(&t) && !self.waits_for(t, &task.id))
-    }
-
-    /// True when `task` needs the one with this id, directly or through others.
-    fn waits_for(&self, task: &Task, id: &str) -> bool {
-        let mut seen: HashSet<&str> = HashSet::new();
-        let mut open: Vec<&str> = task.depends_on.iter().map(String::as_str).collect();
-        while let Some(next) = open.pop() {
-            if next == id {
-                return true;
-            }
-            if seen.insert(next) {
-                let needs = self.tasks.iter().filter(|t| t.id == next);
-                open.extend(needs.flat_map(|t| t.depends_on.iter().map(String::as_str)));
-            }
-        }
-        false
+        dependencies_satisfied(task, &self.status_by_id)
+            && !open.any(|t| self.places.is_earlier(t, task))
     }
 }
 
 /// Ready tasks in scheduling order (milestone order, then task order, then id).
 pub fn ready_tasks<'a>(tasks: &'a [Task], milestones: &[Milestone]) -> Vec<&'a Task> {
     let plan = Plan::new(tasks, milestones);
+    let order_of = |t: &Task| {
+        let own = milestones
+            .iter()
+            .find(|m| t.milestone_id.as_ref() == Some(&m.id));
+        own.map_or(i64::MAX, |m| m.order)
+    };
     let mut ready: Vec<&Task> = tasks
         .iter()
         .filter(|t| matches!(t.status, TaskStatus::Todo | TaskStatus::Ready))
         .filter(|t| plan.waits_for_nothing(t))
         .collect();
-    ready.sort_by_key(|t| {
-        let milestone = plan.milestone(t).map_or(i64::MAX, |m| m.order);
-        (milestone, t.order, t.id.clone())
-    });
+    ready.sort_by_key(|t| (order_of(t), t.order, t.id.clone()));
     ready
 }
 
@@ -370,6 +388,20 @@ pub(crate) mod tests {
             task("d", Some("m2"), 1, Todo, &[]),
         ];
         assert_eq!(ids(&ready_tasks(&tasks, &milestones)), ["c"]);
+    }
+
+    #[test]
+    fn a_circle_through_a_milestone_in_between_does_not_stop_the_plan() {
+        let milestones = [milestone("m1", 1), milestone("m2", 2), milestone("m3", 3)];
+        let mut tasks = [
+            task("a", Some("m1"), 0, Todo, &["c"]),
+            task("b", Some("m2"), 0, Todo, &[]),
+            task("c", Some("m3"), 0, Todo, &[]),
+        ];
+        for next in ["c", "a", "b"] {
+            assert_eq!(ids(&ready_tasks(&tasks, &milestones)), [next]);
+            tasks.iter_mut().find(|t| t.id == next).unwrap().status = Done;
+        }
     }
 
     #[test]

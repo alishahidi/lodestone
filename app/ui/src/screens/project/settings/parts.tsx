@@ -3,7 +3,7 @@ import type { Project } from "@/bindings";
 import { Button } from "@/components/Button";
 import { Switch } from "@/components/Field";
 import { errorMessage } from "@/lib/errors";
-import { useProjectSettings, type SettingsChange } from "@/queries/hooks";
+import { useSetting, type SettingsChange } from "@/queries/hooks";
 
 /** One setting in a line: what it is, what is wrong with it, and its control at the right. */
 export function SettingRow({ label, text, id, error, children }: { label: string; text?: string; id?: string; error?: ReactNode; children: ReactNode }) {
@@ -34,10 +34,10 @@ export const notChanged = (error: unknown) => (error ? `It was not changed. ${er
 
 /** A setting that is on or off. It is saved at once. */
 export function SettingSwitch({ project, label, text, checked, change }: { project: Project; label: string; text: string; checked: boolean; change: (on: boolean) => SettingsChange }) {
-  const save = useProjectSettings(project);
+  const setting = useSetting(project, checked, change);
   return (
-    <SettingRow label={label} text={text} error={notChanged(save.error)}>
-      <Switch label={label} checked={checked} onChange={(on) => !save.isPending && save.mutate(change(on))} />
+    <SettingRow label={label} text={text} error={notChanged(setting.error)}>
+      <Switch label={label} checked={setting.value} onChange={(on) => setting.save(on)} />
     </SettingRow>
   );
 }

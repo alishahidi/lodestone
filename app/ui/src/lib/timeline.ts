@@ -137,3 +137,17 @@ export function spanWords(span: Span | null, now: number): string {
   if (!isSameDay(span.from, span.until)) return `${formatDay(span.from, now)} to ${formatDay(span.until, now)}`;
   return timeOf(span.from) === timeOf(span.until) ? start : `${start} to ${timeOf(span.until)}`;
 }
+
+/** The marks whose text has room on an axis of this width. One that would lie on the one before it is left out. */
+export function marksThatFit(axis: Axis, width: number): Axis["marks"] {
+  // Of a small text in the font of the app, where all letters are the same width.
+  const LETTER = 7;
+  let end = -Infinity;
+  return axis.marks.filter(({ at, text }) => {
+    const left = (placeOn(axis, at) / 100) * width;
+    const right = left + text.length * LETTER;
+    if (width > 0 && (left < end + LETTER || right > width)) return false;
+    end = right;
+    return true;
+  });
+}

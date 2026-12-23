@@ -33,3 +33,12 @@ for (const theme of ["dark", "light"] as const) {
     }
   });
 }
+
+test("a double click goes two weeks back", async ({ page }) => {
+  await open(page, "/w/ws0001/reports?week=2026-12-21");
+  const title = page.getByRole("heading", { level: 1 });
+  await expect(title).toBeVisible();
+  const url = () => new URL(page.url()).hash;
+  await page.getByRole("button", { name: "Previous week" }).dblclick();
+  await expect.poll(url).toContain("week=2026-12-07");
+});

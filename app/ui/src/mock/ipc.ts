@@ -18,6 +18,9 @@
  * - `?mock=human`     a task is refused twice, so it needs a person
  * - `?mock=many`      120 more projects, twenty more tasks wait on the first board, and the task that runs has 200 checkpoints
  * - `?mock=clear`     nothing is unclear, so a request has no questions
+ * - `?mock=slow`      nothing that a screen reads ever comes back
+ * - `?mock=fail`      everything that a screen reads fails
+ * - `?mock=long`      names, folders and titles are very long
  */
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { isResearch } from "@/lib/tasks";
@@ -1519,9 +1522,9 @@ function workNow(db: Db, workspaceId: string): WorkNow {
     .filter(({ project }) => project.workspace_id === workspaceId)
     .flatMap(({ project }) => boardOf(db, project.id).tasks.map((task) => itemOf(db, task)));
   const having = (...statuses: TaskStatus[]) => items.filter(({ task }) => statuses.includes(task.status));
-  const plans = db.projects.map(({ project }) => project).filter(({ id, workspace_id }) => {
+  const plans = db.projects.flatMap(({ project: { id, name, workspace_id } }) => {
     const draft = db.plans.get(id);
-    return workspace_id === workspaceId && draft?.roadmap_at && !draft.approved_at;
+    return workspace_id === workspaceId && draft?.roadmap_at && !draft.approved_at ? [{ id, name, since: draft.roadmap_at }] : [];
   });
   return {
     plans,
@@ -1993,13 +1996,32 @@ function handle(db: Db, cmd: string, a: Args): unknown {
   }
 }
 
+/** What the frame around every screen needs. The modes "slow" and "fail" leave it alone. */
+const ofFrame = new Set(["workspace_list", "health_check", "settings_get_app", "settings_set_theme"]);
+
+const veryLong = (name: string) => `${name}-with-a-very-long-name-that-somebody-really-gave-to-this-one-without-thinking`;
+
+/** Gives everything that people name a very long name. */
+function makeLong(db: Db) {
+  for (const w of db.workspaces) w.name = `${w.name} of the department for internal tools and shared platforms`;
+  for (const { project } of db.projects) {
+    project.name = veryLong(project.name);
+    project.root_path = `${project.root_path}/${veryLong("folder")}/${veryLong("deeper")}`;
+    project.stack_hint &&= `${project.stack_hint}, PostgreSQL, Flyway, Testcontainers, Gradle, Docker`;
+  }
+  for (const item of db.library.items) item.name = veryLong(item.name);
+}
+
 /** Installs the mock backend. Call before the app renders. */
 export function installMockIpc(): void {
   const mode = new URLSearchParams(window.location.search).get("mock");
   const db = seed(mode);
+  if (mode === "long") makeLong(db);
   mockWindows("main");
   mockIPC(
     (cmd, payload) => {
+      if (mode === "slow" && !ofFrame.has(cmd)) return new Promise(() => {});
+      if (mode === "fail" && !ofFrame.has(cmd)) return Promise.reject(err("db", "The database is locked by another program.", "SQLITE_BUSY: database is locked (code 5)"));
       // A short delay so loading states are visible, as with the real backend.
       return new Promise((resolve, reject) => {
         setTimeout(async () => {

@@ -61,13 +61,14 @@ impl Store {
         self.require_plan_draft(project_id).await
     }
 
-    /// The ids of the projects whose plan is written and waits for approval.
-    pub async fn projects_to_approve(&self) -> StoreResult<Vec<String>> {
-        let ids = sqlx::query_scalar!(
-            "SELECT project_id FROM plan_drafts
-             WHERE approved_at IS NULL AND roadmap_at IS NOT NULL AND roadmap_size = size"
+    /// The ids of the projects whose plan is written and waits for approval, each with the moment when it was written.
+    pub async fn projects_to_approve(&self) -> StoreResult<HashMap<String, i64>> {
+        let rows = sqlx::query!(
+            r#"SELECT project_id, roadmap_at AS "roadmap_at!" FROM plan_drafts
+               WHERE approved_at IS NULL AND roadmap_at IS NOT NULL AND roadmap_size = size"#
         );
-        Ok(ids.fetch_all(&self.pool).await?)
+        let rows = rows.fetch_all(&self.pool).await?.into_iter();
+        Ok(rows.map(|r| (r.project_id, r.roadmap_at)).collect())
     }
 
     /// The milestones of the project's approved plan, in order. Empty when it is not approved.
@@ -198,6 +199,8 @@ fn task_id(ids: &HashMap<&str, String>, planned: &str) -> StoreResult<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use lodestone_domain::plan::{
         PlannedMilestone, PlannedTask, Roadmap, SizeAnswer, SizeEstimates,
     };
@@ -347,10 +350,9 @@ mod tests {
         }
         assert!(store.projects_to_approve().await.unwrap().is_empty());
         let version = written(&store, &p, "Invoices as PDF").await;
-        assert_eq!(
-            store.projects_to_approve().await.unwrap(),
-            std::slice::from_ref(&p.id)
-        );
+        let waiting = store.projects_to_approve().await.unwrap();
+        let since = store.require_plan_draft(&p.id).await.unwrap().roadmap_at;
+        assert_eq!(waiting, HashMap::from([(p.id.clone(), since.unwrap())]));
         assert!(store.approved_milestones(&p.id).await.unwrap().is_empty());
         store.approve_plan(&p.id, &plan, version).await.unwrap();
         assert!(store.projects_to_approve().await.unwrap().is_empty());

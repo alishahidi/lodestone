@@ -28,7 +28,7 @@ export function noticesOf({ asks, plans, needs_you, commits }: WorkNow, workspac
       to: taskPath({ id: a.task_id, project_id: a.project_id }),
       at: a.asked_at,
     })),
-    ...plans.map((p): Notice => ({ id: `plan ${p.id} ${p.updated_at}`, status: "awaiting_approval", text: "A plan waits for your approval", note: where(p.name), to: `/p/${p.id}/plan`, at: p.updated_at })),
+    ...plans.map((p): Notice => ({ id: `plan ${p.id} ${p.since}`, status: "awaiting_approval", text: "A plan waits for your approval", note: where(p.name), to: `/p/${p.id}/plan`, at: p.since })),
     ...needs_you.map(({ task, project }): Notice => ({
       id: `need ${task.id} ${task.updated_at}`,
       status: task.status,

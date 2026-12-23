@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { contrast, cut, focused, open, showTheme } from "./page";
+import { contrast, cut, focused, open, showTheme, spoil } from "./page";
 
 test("the keyboard alone finds a task, a page and an action from any screen", async ({ page }) => {
   await open(page, "/p/pr0004/plan");
@@ -89,4 +89,60 @@ test("with 126 projects every screen stays quick, and the filter is still there 
   await page.keyboard.press("Control+k");
   await page.keyboard.type("service-077");
   await expect(page.getByRole("option", { selected: true })).toContainText("service-077");
+});
+
+test("the palette does not cover a dialog with something typed in it", async ({ page }) => {
+  await open(page, "/p/pr0004/settings");
+  await page.getByRole("button", { name: "Edit project" }).click();
+  const name = page.getByRole("dialog").getByRole("textbox").first();
+  await name.fill("a new name");
+  await page.keyboard.press("Control+k");
+  await page.waitForTimeout(200);
+  await expect(page.getByRole("combobox", { name: "Search or run" })).toHaveCount(0);
+  await expect(name).toHaveValue("a new name");
+});
+
+test("Enter right after quick typing opens what was typed, also when the tasks come late", async ({ page }) => {
+  await page.goto("/?mock=many#/w/ws0001");
+  await expect(page.getByText("20 last active of 126")).toBeVisible();
+  await spoil(page, { task_board: { wait: 600 } });
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("service-077");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "service-077" })).toBeVisible();
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("bil-34");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/p\/pr0004\/board\?task=/);
+});
+
+test("the palette says when something could not be read", async ({ page }) => {
+  await open(page, "/setup");
+  await spoil(page, { task_board: { fail: "The database is locked." } });
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("bil-34");
+  await expect(page.getByRole("alert")).toContainText("could not be read");
+  await expect(page.getByText("Nothing matches.")).toHaveCount(0);
+});
+
+test("the filter of the projects and the address always say the same", async ({ page }) => {
+  await open(page, "/w/ws0001/projects?text=billing");
+  const filter = page.getByLabel("Filter projects");
+  await expect(filter).toHaveValue("billing");
+  await filter.press("End");
+  await filter.pressSequentially("-api");
+  await expect(page).toHaveURL(/text=billing-api/);
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Projects/ }).click();
+  await expect(filter).toHaveValue("");
+  await filter.pressSequentially("web");
+  await expect(page).toHaveURL(/text=web/);
+  await page.goBack();
+  await expect(filter).toHaveValue("billing-api");
+});
+
+test("in a small window the bell and the search are there without scrolling", async ({ page }) => {
+  await open(page, "/p/pr0004/roadmap", { width: 640, height: 410 });
+  for (const name of [/^Notifications/, "Search or run", "Pause all"]) {
+    await expect(page.getByRole("button", { name })).toBeInViewport({ ratio: 1 });
+  }
 });

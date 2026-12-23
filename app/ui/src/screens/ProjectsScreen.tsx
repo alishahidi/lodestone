@@ -1,5 +1,5 @@
 import { useDeferredValue, useMemo, useState } from "react";
-import { useParams, useSearchParams } from "react-router";
+import { useLocation, useParams, useSearchParams } from "react-router";
 import type { ProjectStatus, ProjectSummary } from "@/bindings";
 import { Button } from "@/components/Button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/Feedback";
@@ -87,21 +87,36 @@ function FilterBar({ filter, onChange }: { filter: ProjectFilter; onChange: (fil
 
 const nothing: ProjectFilter = { text: "", status: "all", order: "active" };
 
-/**
- * The filter also stands in the address, so that it is still there when the user comes back from a project. The address
- * changes a moment later, so the fields do not read it: what is typed quickly would get lost.
- */
-function useFilter(): [ProjectFilter, (filter: ProjectFilter) => void] {
-  const [params, setParams] = useSearchParams();
-  const [filter, setFilter] = useState<ProjectFilter>(() => ({
+function filterFrom(params: URLSearchParams): ProjectFilter {
+  return {
     text: params.get("text") ?? "",
     status: statuses.find((s) => s === params.get("status")) ?? "all",
     order: (Object.keys(orders) as Order[]).find((o) => o === params.get("order")) ?? "active",
-  }));
+  };
+}
+
+/**
+ * The filter also stands in the address, so that it is still there when the user comes back from a project. The address
+ * changes a moment later, so the fields do not read it while somebody types: what is typed quickly would get lost.
+ */
+function useFilter(): [ProjectFilter, (filter: ProjectFilter) => void] {
+  const [params, setParams] = useSearchParams();
+  const { key, state } = useLocation();
+  const [filter, setFilter] = useState(() => filterFrom(params));
+  // The place in the history where the typing began. An address that comes from it says nothing new.
+  const [began, setBegan] = useState(key);
+  if (key !== began && (state as { began?: string } | null)?.began !== began) {
+    setBegan(key);
+    setFilter(filterFrom(params));
+  }
   const change = (next: ProjectFilter) => {
     setFilter(next);
     const said = Object.entries(next).filter(([key, value]) => value !== nothing[key as keyof ProjectFilter]);
-    setParams(Object.fromEntries(said), { replace: true });
+    try {
+      setParams(Object.fromEntries(said), { replace: true, state: { began } });
+    } catch {
+      // WebKit allows only so many changes in a time, for example while a key is held. The filter works without.
+    }
   };
   return [filter, change];
 }

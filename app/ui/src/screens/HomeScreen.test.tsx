@@ -32,7 +32,7 @@ describe("HomeScreen", () => {
     const item = (n: number, change: Partial<Task>) => ({ task: aTask(n, change), project: "billing-api", run: aRun(`r${n}`) });
     mocks.workNow.mockResolvedValue({
       running: [item(1, { status: "in_progress", attempts: 1 })],
-      plans: [web.project],
+      plans: [{ id: web.project.id, name: web.project.name, since: 1 }],
       needs_you: [item(2, { status: "needs_human", status_reason: "Tests: 1 failed" })],
       commits: [item(3, { status: "done", commit_sha: "e41f0a93bc52" })],
       asks: [anAsk()],
@@ -131,7 +131,7 @@ describe("HomeScreen", () => {
 
 describe("homeSummary", () => {
   it("counts projects that run or wait", () => {
-    const work = { running: [], paused: [], plans: [web.project], needs_you: [], commits: [], asks: [] };
+    const work = { running: [], paused: [], plans: [{ id: web.project.id, name: web.project.name, since: 1 }], needs_you: [], commits: [], asks: [] };
     expect(homeSummary([billing, web], work)).toBe("1 project running, 1 awaiting approval");
     expect(homeSummary([billing], { ...work, asks: [anAsk()] })).toBe("1 project running, 1 question for you, 1 awaiting approval");
     expect(homeSummary([], undefined)).toBe("Nothing running");

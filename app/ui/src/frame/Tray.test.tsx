@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkNow } from "@/bindings";
-import { aBudget, aProject, aTask, aWorkspace } from "@/test/data";
+import { aBudget, aTask, aWorkspace } from "@/test/data";
 import { renderWithProviders } from "@/test/render";
 import { Tray } from "./Tray";
 
@@ -16,7 +16,7 @@ const ask = { id: "a1", run_id: "r1", task_id: "t9", task_key: "MOB-3", project_
 const works: Record<string, WorkNow> = {
   w1: {
     ...nothing,
-    plans: [{ ...aProject("p1", "w1", "billing-api"), updated_at: 5 }],
+    plans: [{ id: "p1", name: "billing-api", since: 5 }],
     needs_you: [item(2, { status: "needs_human", status_reason: "Tests: 1 failed", updated_at: 9 })],
     commits: [item(1, { status: "done", title: "Add `Money`", updated_at: 99 })],
   },
@@ -67,7 +67,7 @@ describe("Notification tray", () => {
     await userEvent.click(screen.getByRole("button", { name: "Mark all read" }));
     unmount();
     let answer: (work: WorkNow) => void = () => {};
-    mocks.workNow.mockImplementation((id: string) => (id === "w1" ? Promise.resolve({ ...works.w1, plans: [{ ...aProject("p1", "w1", "billing-api"), updated_at: 6 }] }) : new Promise((r) => (answer = r))));
+    mocks.workNow.mockImplementation((id: string) => (id === "w1" ? Promise.resolve({ ...works.w1, plans: [{ id: "p1", name: "billing-api", since: 6 }] }) : new Promise((r) => (answer = r))));
     show();
     await userEvent.click(await screen.findByRole("button", { name: "Notifications, 1 new" }));
     await userEvent.click(screen.getByRole("button", { name: "Mark all read" }));
@@ -93,5 +93,29 @@ describe("Notification tray", () => {
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByRole("button", { name: "Notifications" })).toHaveFocus();
+  });
+
+  it("keeps what was read while the workspaces are still on their way", async () => {
+    const { unmount } = show();
+    await userEvent.click(await screen.findByRole("button", { name: "Notifications, 4 new" }));
+    await userEvent.click(screen.getByRole("button", { name: "Mark all read" }));
+    unmount();
+    let answer: (all: unknown[]) => void = () => {};
+    mocks.workspaceList.mockImplementation(() => new Promise((r) => (answer = r)));
+    mocks.budgetToday.mockResolvedValue({ used: 75, limit: { scope: "daily", used: 75, limit: 100, percent: 75, level: "warn" }, rules });
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "Notifications, 1 new" }));
+    await userEvent.click(screen.getByRole("button", { name: "Mark all read" }));
+    answer([aWorkspace("w1", "Acme"), aWorkspace("w2", "Side")]);
+    expect(await screen.findByRole("link", { name: /MOB-3/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /new$/ })).toBeNull();
+  });
+
+  it("says that it reads, and not that there is nothing", async () => {
+    mocks.workNow.mockImplementation(() => new Promise(() => {}));
+    show();
+    await userEvent.click(screen.getByRole("button", { name: "Notifications" }));
+    expect(await screen.findByText("Loading what happened")).toBeInTheDocument();
+    expect(screen.queryByText(/show up here/)).toBeNull();
   });
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Milestone } from "@/bindings";
 import { aTask } from "@/test/data";
-import { axisOf, partsOf, placeOn, spanWords } from "./timeline";
+import { axisOf, marksThatFit, partsOf, placeOn, spanWords } from "./timeline";
 
 const at = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min).getTime();
 const milestone = (id: string, title: string, order: number): Milestone => ({
@@ -78,4 +78,17 @@ it("says when the work was in words", () => {
   expect(spanWords({ from: at(2026, 12, 8, 14, 5), until: at(2026, 12, 8, 15, 30) }, now)).toBe("8 Dec, 14:05 to 15:30");
   expect(spanWords({ from: at(2026, 12, 8, 14, 5), until: at(2026, 12, 8, 14, 5) + 9000 }, now)).toBe("8 Dec, 14:05");
   expect(spanWords({ from: at(2026, 12, 21, 14, 5), until: null }, now)).toBe("Since 21 Dec, 14:05");
+});
+
+describe("marksThatFit", () => {
+  const mark = (at: number, text: string) => ({ at, text });
+  const axis = { ...axisOf([{ from: 0, until: 100 * 60_000 }], 100 * 60_000)!, from: 0, to: 100, marks: [mark(10, "21 Dec, 12:00"), mark(30, "22 Dec"), mark(70, "23 Dec"), mark(95, "24 Dec")] };
+  const fit = (width: number) => marksThatFit(axis, width).map((m) => m.text);
+
+  it("leaves out what would lie on another one or stick out", () => {
+    expect(fit(2000)).toHaveLength(4);
+    expect(fit(300)).toEqual(["21 Dec, 12:00", "23 Dec"]);
+    // Not measured yet.
+    expect(fit(0)).toHaveLength(4);
+  });
 });

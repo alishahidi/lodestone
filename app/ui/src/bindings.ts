@@ -2853,6 +2853,16 @@ export type VerifyCommands = {
 	contract?: string | null,
 };
 
+/**  A project whose plan waits for approval. */
+export type WaitingPlan = {
+	/**  The project. */
+	id: string,
+	/**  Its name. */
+	name: string,
+	/**  When the plan was written. */
+	since: number,
+};
+
 /**
  *  The status of a project or of one of its tasks may be another one. What it is now is in the
  *  database.
@@ -2889,7 +2899,7 @@ export type WorkNow = {
 	/**  The tasks that the user paused. */
 	paused: WorkItem[],
 	/**  Projects whose plan waits for approval. */
-	plans: Project[],
+	plans: WaitingPlan[],
 	/**  Tasks that go on only when a person decides, the one that waits longest first. */
 	needs_you: WorkItem[],
 	/**  The latest tasks that became a commit, the newest first. */

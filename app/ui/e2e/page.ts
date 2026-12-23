@@ -13,6 +13,20 @@ export const invoke = (page: Page, cmd: string, args: object) =>
       (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args: object) => Promise<unknown> } }).__TAURI_INTERNALS__.invoke(c, a),
     [cmd, args] as const,
   );
+/** Lets commands of the mock backend come late, fail, or both, from now on. */
+export async function spoil(page: Page, how: Record<string, { wait?: number; fail?: string }>) {
+  await page.locator("#main").waitFor();
+  await page.evaluate((spoilt) => {
+    const tauri = (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, ...rest: unknown[]) => Promise<unknown> } }).__TAURI_INTERNALS__;
+    const usual = tauri.invoke;
+    tauri.invoke = async (cmd, ...rest) => {
+      const { wait = 0, fail } = spoilt[cmd] ?? {};
+      if (wait) await new Promise((r) => setTimeout(r, wait));
+      if (fail) throw { code: "db", message: fail, details: null };
+      return usual(cmd, ...rest);
+    };
+  }, how);
+}
 /** Says yes for each project of the mock's workspace task, one dialog after the other. */
 export async function trustAll(page: Page, press: "click" | "Enter" = "click") {
   const projects = ["shared-lib", "billing-api", "web-app"];
@@ -27,15 +41,19 @@ export async function trustAll(page: Page, press: "click" | "Enter" = "click") {
 }
 /** Where the keyboard is. */
 export const focused = (page: Page) => page.evaluate(() => `${document.activeElement?.tagName}#${document.activeElement?.id}`);
-/** What is cut off without a title to read it, and what sticks out. */
+/** What is cut off without a way to read it, and what sticks out. A number must never be cut: nobody expects that. */
 export const cut = (page: Page) =>
   page.locator("#main").evaluate((main) => {
     const out: string[] = [];
     if (main.scrollWidth > main.clientWidth) out.push(`main scrolls sideways by ${main.scrollWidth - main.clientWidth}`);
     for (const el of main.querySelectorAll<HTMLElement>("*")) {
       const s = getComputedStyle(el);
-      if (s.textOverflow === "ellipsis" && el.scrollWidth > el.clientWidth + 1 && !el.closest("[title]") && el.clientWidth > 1)
-        out.push(`cut without title: ${el.tagName} "${el.textContent?.slice(0, 40)}"`);
+      if (s.textOverflow !== "ellipsis" || el.scrollWidth <= el.clientWidth + 1 || el.clientWidth <= 1) continue;
+      const text = el.textContent?.trim() ?? "";
+      // As when somebody points at it.
+      el.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+      if (!el.closest("[title]")) out.push(`cut without title: ${el.tagName} "${text.slice(0, 40)}"`);
+      if (/^[$~]?[\d.,/]+ ?[kM%]?$/.test(text)) out.push(`cut number: "${text}"`);
     }
     return [...new Set(out)];
   });
