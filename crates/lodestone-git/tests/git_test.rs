@@ -88,6 +88,18 @@ fn only_branches_of_lodestone_can_be_named() {
 }
 
 #[tokio::test]
+async fn ignored_paths_are_told_apart() {
+    let repo = Repo::new();
+    repo.write(".gitignore", ".claude/\n*.py\n");
+    let paths = [".claude/rules/a.md", "CLAUDE.md", "invoice.py", "b c.py"].map(String::from);
+    let found = Git.ignored_of(&repo.root, &paths).await.unwrap();
+    // `invoice.py` is in a commit already.
+    assert_eq!(found, [".claude/rules/a.md", "b c.py"]);
+    let none = Git.ignored_of(&repo.root, &paths[1..2]).await.unwrap();
+    assert!(none.is_empty());
+}
+
+#[tokio::test]
 async fn a_task_becomes_one_commit_and_the_persons_work_stays() {
     let repo = Repo::new();
     // Work in progress, staged and not, and a file git does not know.

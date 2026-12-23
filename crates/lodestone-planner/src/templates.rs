@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::files::{self, FileError};
+use lodestone_files::{self as files, FileError};
 
 /// What Claude Code can be asked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

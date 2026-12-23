@@ -70,6 +70,8 @@ describe("describeActivity", () => {
       subject: "Library",
       text: "Java style deleted",
     });
+    expect(describeActivity(ev("library.applied", { action: "applied", files: 4 })).text).toBe("applied, 4 files changed");
+    expect(describeActivity(ev("library.applied", { action: "undone", files: 1 })).text).toBe("undone, 1 file put back");
   });
 
   it("says in words what a run is for", () => {

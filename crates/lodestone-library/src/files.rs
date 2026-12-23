@@ -3,7 +3,10 @@
 use std::collections::BTreeMap;
 
 use lodestone_domain::library::in_project;
-use lodestone_domain::{InstructionFile, InstructionSource, ItemBody, LibraryItem, McpServer};
+use lodestone_domain::{
+    InstructionFile, InstructionSource, ItemBody, LibraryItem, LibraryKind, McpServer,
+};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use crate::form::{plain, Form};
@@ -20,7 +23,8 @@ const SERVERS_FILE: &str = ".mcp.json";
 const EVERY_FILE: [&str; 4] = ["**", "**/*", "*", "/**"];
 
 /// What the library says about one file.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "of", content = "says", rename_all = "snake_case")]
 pub enum Content {
     /// The whole file.
     Whole(String),
@@ -65,6 +69,24 @@ pub fn project_files(
         draft.add(item);
     }
     draft.finish(order)
+}
+
+/// The MCP servers that a session in the project gets from the library, by name, as Claude Code writes them.
+/// Lodestone's sessions do not read `.mcp.json`: it could be from a stranger, and the library is the
+/// user's own.
+pub fn session_servers(items: &[LibraryItem], project_id: &str) -> Map<String, Value> {
+    let is_server = |i: &&LibraryItem| i.body.kind() == LibraryKind::McpServer;
+    // An item that replaces another one is of the same kind, so none is missed.
+    let servers: Vec<LibraryItem> = items.iter().filter(is_server).cloned().collect();
+    let made = project_files(&servers, &[], project_id);
+    let file = made.files.into_iter().find(|f| f.path == SERVERS_FILE);
+    match file.map(|f| f.content) {
+        Some(Content::Values(mut values)) => match values["mcpServers"].take() {
+            Value::Object(servers) => servers,
+            _ => Map::new(),
+        },
+        _ => Map::new(),
+    }
 }
 
 /// A text or values, with the ids of the items they are from.

@@ -12,6 +12,7 @@ lodestone-context.workspace = true
 lodestone-domain.workspace = true
 lodestone-git.workspace = true
 lodestone-guard.workspace = true
+lodestone-library.workspace = true
 lodestone-mcp.workspace = true
 lodestone-planner.workspace = true
 lodestone-runner.workspace = true

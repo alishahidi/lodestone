@@ -33,6 +33,8 @@ pub mod event_kinds {
     pub const SKILL_INSTALLED: &str = "skill.installed";
     /// An item of the library was created, changed or deleted. Payload: `{item_id, action, kind, name}`.
     pub const LIBRARY_CHANGED: &str = "library.changed";
+    /// The library was written into the project, or that was undone. Payload: `{action, files}`.
+    pub const LIBRARY_APPLIED: &str = "library.applied";
     /// A budget crossed a threshold.
     pub const BUDGET_THRESHOLD: &str = "budget.threshold";
     /// The user answered a question of a session, or did not. Payload: `{what, answer}`.

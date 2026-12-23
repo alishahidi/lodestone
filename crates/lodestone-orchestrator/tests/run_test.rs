@@ -10,7 +10,9 @@ use std::time::Duration;
 
 use common::{ends_with, git, review, works, write, Setup, LIMIT};
 use lodestone_domain::verify::{CheckKind, CheckStatus};
-use lodestone_domain::{ProjectSettings, RunExitStatus, RunKind, Task, TaskStatus};
+use lodestone_domain::{
+    ItemBody, McpServer, ProjectSettings, RunExitStatus, RunKind, Task, TaskStatus,
+};
 use lodestone_git::Git;
 use lodestone_guard::{Rules, Unsure};
 use lodestone_orchestrator::guard::Programs;
@@ -18,7 +20,7 @@ use lodestone_orchestrator::run::{TaskError, TaskEvent, TaskLoop, TaskStep};
 use lodestone_orchestrator::stop::Stop;
 use lodestone_planner::run::PlanningEvent;
 use lodestone_runner::fake::{FakeRunner, FakeScript};
-use lodestone_store::{event_kinds, NewEvent, NewTask};
+use lodestone_store::{event_kinds, ItemDraft, NewEvent, NewTask};
 use serde_json::{json, Value};
 
 const BRANCH: &str = "lodestone/tasks";
@@ -217,6 +219,55 @@ async fn a_session_is_watched_with_the_rules_of_its_task() {
 
     let missing = Programs::in_folder(setup.dir.path()).unwrap_err();
     assert!(missing.contains("lodestone-hook"), "{missing}");
+}
+
+#[tokio::test]
+async fn a_session_gets_the_servers_of_the_library_that_its_project_uses() {
+    let setup = trusted().await;
+    let task = setup.task().await;
+    let server = |name: &str, used_by| ItemDraft {
+        name: name.into(),
+        used_by,
+        body: ItemBody::McpServer {
+            server: McpServer::Http {
+                url: format!("https://{name}.acme.test"),
+                headers: [("Authorization".into(), "Bearer ${TICKETS}".into())].into(),
+            },
+        },
+    };
+    let project = setup.store.get_project(&task.project_id).await.unwrap();
+    // The last one would be asked in Lodestone's place.
+    for (name, used_by) in [
+        ("tickets", None),
+        ("other", Some(vec![])),
+        ("lodestone", None),
+    ] {
+        let made = setup
+            .store
+            .create_library_item(&project.workspace_id, server(name, used_by));
+        made.await.unwrap();
+    }
+    let seen = Arc::new(Mutex::new(Value::Null));
+    let keep = Arc::clone(&seen);
+    let session = works(|p| write(p, "invoice.txt", "total, rate\n"));
+    let change = session.on_start.clone().unwrap();
+    let session = session.on_start(move |spec| {
+        change(spec);
+        let tools = std::fs::read_to_string(spec.mcp_config.as_ref().unwrap()).unwrap();
+        *keep.lock().unwrap() = serde_json::from_str(&tools).unwrap();
+        // The user is asked before one of their tools runs.
+        assert!(!spec.allowed_tools.iter().any(|t| t.contains("tickets")));
+    });
+    let runner = FakeRunner::new([session, review(true, "Yes.")]);
+    let all = TaskLoop::new(setup.planner(&runner), Git).guarded(programs(&setup));
+    all.run(&task.id, &Stop::default(), |_| {}).await.unwrap();
+    let servers = seen.lock().unwrap()["mcpServers"].take();
+    assert_eq!(servers.as_object().unwrap().len(), 2, "{servers}");
+    assert_eq!(
+        servers["tickets"]["headers"]["Authorization"],
+        "Bearer ${TICKETS}"
+    );
+    assert_eq!(servers["lodestone"]["type"], "stdio");
 }
 
 /// A session that uses `n` tools, none of which changes a file of the task, and then ends.

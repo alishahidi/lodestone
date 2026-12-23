@@ -8,10 +8,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use lodestone_domain::{Document, DocumentKind, JobSize, PlanDraft, Project};
+use lodestone_files::{self as files, FileError};
 use lodestone_store::{new_id, NewDocument, Store, StoreError};
 use tokio::sync::Mutex;
-
-use crate::files::{self, FileError};
 
 /// Folders below the project, from the outside in.
 const FOLDERS: [&str; 2] = [".lodestone", "docs"];
@@ -215,21 +214,11 @@ impl<'a> Documents<'a> {
         Ok(files::read(&folder.join(file_name(kind)?))?)
     }
 
-    /// Writes next to the file and then renames, so a crash never leaves half a document.
     fn write(&self, kind: DocumentKind, text: &str) -> Result<()> {
-        let name = file_name(kind)?;
-        let Some(folder) = self.folder(true)? else {
-            return Ok(());
-        };
-        let half = folder.join(format!(".{name}.{}", new_id()));
-        let path = folder.join(name);
-        files::check_size(&path, text.len() as u64)?;
-        let written = fs::write(&half, text).and_then(|()| fs::rename(&half, &path));
-        written.map_err(|source| {
-            // The error to report is the first one.
-            let _ = fs::remove_file(&half);
-            files::at(&path)(source).into()
-        })
+        if let Some(folder) = self.folder(true)? {
+            files::write(&folder.join(file_name(kind)?), text)?;
+        }
+        Ok(())
     }
 
     /// The folder of the documents, made when `create`. `None` when it is not there.

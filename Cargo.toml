@@ -12,6 +12,7 @@ members = [
     "crates/lodestone-guard",
     "crates/lodestone-mcp",
     "crates/lodestone-git",
+    "crates/lodestone-files",
     "bins/lodestone-hook",
     "bins/lodestone-mcp-server",
     "app/src-tauri",
@@ -35,6 +36,7 @@ lodestone-library = { path = "crates/lodestone-library" }
 lodestone-guard = { path = "crates/lodestone-guard" }
 lodestone-mcp = { path = "crates/lodestone-mcp" }
 lodestone-git = { path = "crates/lodestone-git" }
+lodestone-files = { path = "crates/lodestone-files" }
 
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 glob = "0.3.4"

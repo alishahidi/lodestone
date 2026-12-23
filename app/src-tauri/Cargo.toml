@@ -16,7 +16,9 @@ tauri-build = { version = "2.8", features = [] }
 [dependencies]
 lodestone-budget = { workspace = true, features = ["specta"] }
 lodestone-domain = { workspace = true, features = ["specta"] }
+lodestone-files.workspace = true
 lodestone-git.workspace = true
+lodestone-library = { workspace = true, features = ["specta"] }
 lodestone-orchestrator = { workspace = true, features = ["specta"] }
 lodestone-planner.workspace = true
 lodestone-runner = { workspace = true, features = ["specta"] }

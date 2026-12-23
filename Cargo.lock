@@ -1934,7 +1934,9 @@ dependencies = [
  "chrono",
  "lodestone-budget",
  "lodestone-domain",
+ "lodestone-files",
  "lodestone-git",
+ "lodestone-library",
  "lodestone-orchestrator",
  "lodestone-planner",
  "lodestone-runner",
@@ -1997,6 +1999,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "lodestone-files"
+version = "0.1.0"
+dependencies = [
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "lodestone-git"
 version = "0.1.0"
 dependencies = [
@@ -2029,10 +2039,19 @@ dependencies = [
 name = "lodestone-library"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "lodestone-context",
  "lodestone-domain",
+ "lodestone-files",
+ "lodestone-git",
+ "lodestone-store",
+ "serde",
  "serde_json",
+ "specta",
  "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -2071,6 +2090,7 @@ dependencies = [
  "lodestone-domain",
  "lodestone-git",
  "lodestone-guard",
+ "lodestone-library",
  "lodestone-mcp",
  "lodestone-planner",
  "lodestone-runner",
@@ -2091,6 +2111,7 @@ dependencies = [
  "lodestone-budget",
  "lodestone-context",
  "lodestone-domain",
+ "lodestone-files",
  "lodestone-runner",
  "lodestone-store",
  "schemars",

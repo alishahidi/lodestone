@@ -4,10 +4,10 @@
 //! carries technical context for the "Show details" disclosure.
 
 use lodestone_domain::RunExitStatus;
+use lodestone_files::FileError;
 use lodestone_orchestrator::run::TaskError;
 use lodestone_planner::approve::ApprovalError;
 use lodestone_planner::documents::DocumentError;
-use lodestone_planner::files::FileError;
 use lodestone_planner::run::PlanningError;
 use lodestone_store::StoreError;
 use serde::Serialize;

@@ -695,3 +695,25 @@ is given could be read. Eight times two rules disagreed for the real model.
 - **Templates and requests go to `.claude/templates` and `.claude/requests`,** which Claude Code does not read by itself. A document goes where the user says.
 - **An item with a secret does not become a file,** because these files are committed. `${NAME}` is fine. The same check belongs before saving (11-5).
 - **An item with the name of something built in, such as `/verify`, replaces it** in Claude Code. That is the user's choice.
+
+## D60. The library in a project's folder (phase 11-4)
+- **Three texts decide about each file:** what Lodestone wrote there last, what stands there now, and what the library says. Only what Lodestone
+  wrote, and nobody changed since, is changed or taken away. Anything else stays until the user says "replace" for that file.
+- **The database keeps only Lodestone's own part of a file** (`library_files`). The user's files can hold secrets, so the copies made before writing
+  stand in the project, in `.lodestone/backups/<time>/`. That folder has a `.gitignore` of its own, and a copy keeps who may read it.
+- **What is there already and says the same counts as Lodestone's.** So a project that another computer applied, or that was imported, goes on being
+  updated.
+- **`CLAUDE.md` and `AGENTS.md` get one block between two comments** at the end. When the comments are not one pair, the file is left alone.
+- **JSON files are changed in place, not written anew:** the user's order, spaces and numbers stay. A hook has no name, so one with the same command
+  counts as the same hook, changed by hand. It is never doubled.
+- **Nothing is written that the user has not seen:** the look has a stamp, and another folder or library has another one. When one file fails, all
+  get their old text again. The last time can be undone, but a file that changed since stays.
+- **A change by hand goes into the library, or into a version for this project,** when it is in the text of one item. The fields at the top and values in JSON
+  cannot be taken over.
+- **No link is followed,** also not one inside the project. The user is told.
+- **Tasks see only what is committed,** so the files that are not are named, also when git ignores them. The commit is read without asking git for the
+  state of the folder: that could start programs that a stranger's repository names.
+- **Lodestone's own sessions get the library's MCP servers** with `--mcp-config`, at once and without a commit. They still do not read `.mcp.json`. That
+  file can be from a stranger, the library is the user's own. Their tools are asked about like commands. Claude Code fills in `${NAME}` there too
+  (measured with 2.1.356).
+- `lodestone-files` is a crate of its own now: the planner had the careful reading, and the library needs it too.

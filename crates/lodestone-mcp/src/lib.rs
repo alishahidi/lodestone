@@ -9,7 +9,7 @@ mod tools;
 
 use std::path::Path;
 
-use serde_json::json;
+use serde_json::{json, Map, Value};
 
 use permission::CALL_LIMIT;
 
@@ -26,9 +26,15 @@ pub const SERVER: &str = "lodestone";
 pub const PERMISSION_TOOL: &str = "mcp__lodestone__permission";
 
 /// The configuration that makes Claude Code start `program` for the task, with the database `db` and
-/// the guard's `rules` of the session.
-pub fn config(program: &Path, db: &Path, task_id: &str, rules: &Path) -> String {
-    json!({ "mcpServers": { SERVER: {
+/// the guard's `rules` of the session. The session also gets the servers in `others`, by name.
+pub fn config(
+    program: &Path,
+    db: &Path,
+    task_id: &str,
+    rules: &Path,
+    mut others: Map<String, Value>,
+) -> String {
+    let own = json!({
         "type": "stdio",
         "command": program,
         "args": [json!(db), json!(task_id), json!(rules)],
@@ -36,6 +42,8 @@ pub fn config(program: &Path, db: &Path, task_id: &str, rules: &Path) -> String 
         "alwaysLoad": true,
         // In milliseconds. A question to the user ends before this.
         "timeout": CALL_LIMIT.as_millis() as u64,
-    }}})
-    .to_string()
+    });
+    // Nobody else can be asked in its place whether a command may run.
+    others.insert(SERVER.to_owned(), own);
+    json!({ "mcpServers": others }).to_string()
 }

@@ -6,6 +6,7 @@ use lodestone_domain::{Project, Task};
 use lodestone_guard::{settings, Rules, Unsure, HOOK_PROGRAM};
 use lodestone_mcp::{config, PERMISSION_TOOL, SERVER, SERVER_PROGRAM};
 use lodestone_runner::RunSpec;
+use serde_json::{Map, Value};
 
 /// The programs of Lodestone that Claude Code starts during a session.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,6 +17,14 @@ pub struct Programs {
 
 /// How the files end that a session is watched with. They stand beside its log.
 pub(crate) const WATCH_FILES: [&str; 3] = ["rules.json", "mcp.json", "advice.txt"];
+
+/// What a session is given besides its task.
+pub(crate) struct Given<'a> {
+    /// The database that Lodestone's tools use.
+    pub(crate) db: &'a Path,
+    /// The MCP servers of the user's library, by name.
+    pub(crate) servers: Map<String, Value>,
+}
 
 /// The files that one session is watched with. They go when it ends.
 #[derive(Debug)]
@@ -76,7 +85,7 @@ impl Programs {
         })
     }
 
-    /// Puts the session under the guard and gives it Lodestone's tools, which use the database `db`.
+    /// Puts the session under the guard and gives it Lodestone's tools and those of the library.
     /// `log` is the log of its run, which its files stand beside.
     pub(crate) fn watch(
         &self,
@@ -84,7 +93,7 @@ impl Programs {
         project: &Project,
         task: &Task,
         log: &Path,
-        db: &Path,
+        given: Given<'_>,
     ) -> std::io::Result<Watched> {
         let watched = Watched {
             files: WATCH_FILES.map(|end| log.with_extension(end)),
@@ -103,7 +112,8 @@ impl Programs {
             },
         };
         rules.save(path)?;
-        std::fs::write(tools, config(&self.server, db, &task.id, path))?;
+        let config = config(&self.server, given.db, &task.id, path, given.servers);
+        std::fs::write(tools, config)?;
         spec.settings = Some(settings(&self.hook, path));
         if rules.unsure == Unsure::Ask {
             spec.permission_tool = Some(PERMISSION_TOOL.to_owned());

@@ -70,6 +70,10 @@ export function describeActivity(e: Event): ActivityLine {
       return { status: "done", subject: "Document", text: `${text(p, "path") ?? "a document"} saved` };
     case "library.changed":
       return { status: "done", subject: "Library", text: `${text(p, "name") ?? "an item"} ${text(p, "action") ?? "changed"}` };
+    case "library.applied": {
+      const files = plural(Number(p.files) || 0, "file");
+      return { status: "done", subject: "Library", text: p.action === "undone" ? `undone, ${files} put back` : `applied, ${files} changed` };
+    }
     case "plan.approved":
       return { status: "done", subject: "Plan", text: `approved, ${plural(Number(p.tasks) || 0, "task")}` };
     case "budget.threshold": {

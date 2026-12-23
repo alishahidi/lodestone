@@ -10,6 +10,7 @@ rust-version.workspace = true
 lodestone-budget.workspace = true
 lodestone-context.workspace = true
 lodestone-domain = { workspace = true, features = ["schema"] }
+lodestone-files.workspace = true
 lodestone-runner.workspace = true
 lodestone-store.workspace = true
 schemars.workspace = true

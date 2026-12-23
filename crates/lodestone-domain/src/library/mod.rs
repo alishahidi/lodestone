@@ -179,6 +179,37 @@ impl ItemBody {
             Self::Request { .. } => LibraryKind::Request,
         }
     }
+
+    /// The text that agents read. A hook and a server have none.
+    pub fn text(&self) -> Option<&str> {
+        match self {
+            Self::Rule { text, .. }
+            | Self::Instructions { text, .. }
+            | Self::Agent { text, .. }
+            | Self::Skill { text, .. }
+            | Self::Command { text, .. }
+            | Self::Context { text, .. }
+            | Self::Template { text }
+            | Self::Request { text } => Some(text),
+            Self::Hook { .. } | Self::McpServer { .. } => None,
+        }
+    }
+
+    /// The same with another text. A hook and a server stay as they are.
+    pub fn with_text(mut self, new: &str) -> Self {
+        match &mut self {
+            Self::Rule { text, .. }
+            | Self::Instructions { text, .. }
+            | Self::Agent { text, .. }
+            | Self::Skill { text, .. }
+            | Self::Command { text, .. }
+            | Self::Context { text, .. }
+            | Self::Template { text }
+            | Self::Request { text } => *text = new.to_owned(),
+            Self::Hook { .. } | Self::McpServer { .. } => {}
+        }
+        self
+    }
 }
 
 /// One item of a workspace's library.

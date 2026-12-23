@@ -60,6 +60,16 @@ const PATCH: [&str; 8] = [
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Git;
 
+impl Git {
+    /// Those of the paths that git ignores in the folder and does not know yet. Only looks at names:
+    /// it runs nothing that the repository's settings name.
+    pub async fn ignored_of(&self, root: &Path, paths: &[String]) -> Result<Vec<String>, GitError> {
+        let args = ["check-ignore", "-z", "--stdin"];
+        // It also ends with an error when none is ignored.
+        Ok(try_git(root, &args, &paths.join("\0")).await?.parts())
+    }
+}
+
 impl Vcs for Git {
     async fn open_branch(&self, root: &Path, branch: &PlanBranch) -> Result<String, GitError> {
         require_own_repository(root).await?;

@@ -16,6 +16,7 @@ use lodestone_domain::{
 };
 use lodestone_git::{GitError, Merged, PlanBranch, Vcs, Worktree};
 use lodestone_guard::GIT_FORBIDDEN;
+use lodestone_library::session_servers;
 use lodestone_planner::documents::DocumentError;
 use lodestone_planner::recorded::run_recorded;
 use lodestone_planner::run::{numbered, task_text, Planner, PlanningError, PlanningEvent};
@@ -32,7 +33,7 @@ use crate::context::{dependencies, documents, Asking, Mapper};
 use crate::decide::open_folder;
 use crate::drift::Watch;
 use crate::goback::{already_begun, cannot_go_on_there, files_back, opening, Opening, Resume};
-use crate::guard::Programs;
+use crate::guard::{Given, Programs};
 use crate::steer::{PAUSED_WITH_ALL, RESUMED};
 use crate::stop::Stop;
 use crate::verify::{verify, Before, Unverified, Work};
@@ -772,8 +773,12 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         let log = self.planner.new_log_path();
         let watched = match &self.programs {
             Some(programs) => {
-                let db = self.store().file().await?;
-                Some(programs.watch(&mut spec, job.project, &job.task, &log, &db)?)
+                let library = self.store().list_library(&job.project.workspace_id).await?;
+                let given = Given {
+                    db: &self.store().file().await?,
+                    servers: session_servers(&library, &job.project.id),
+                };
+                Some(programs.watch(&mut spec, job.project, &job.task, &log, given)?)
             }
             None => None,
         };

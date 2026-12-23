@@ -4,8 +4,8 @@ use std::fs;
 use std::path::PathBuf;
 
 use lodestone_domain::{DocumentKind, Project, ProjectSettings};
+use lodestone_files::FileError;
 use lodestone_planner::documents::{DocumentError, Documents};
-use lodestone_planner::files::FileError;
 use lodestone_store::{NewProject, Store, DB_FILE_NAME};
 
 const PRD: DocumentKind = DocumentKind::Prd;
