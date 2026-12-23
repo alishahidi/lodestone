@@ -10,6 +10,7 @@ import { useChangeStart, useChangeWork, useStartChange } from "@/queries/changes
 import { Pane } from "@/screens/live/Pane";
 import { Panes } from "@/screens/live/Panes";
 import { useTrustAll } from "@/screens/project/plan/useTrustFirst";
+import { Together } from "./Together";
 import { changing, nameIn, projectsOf, waitsFor } from "./words";
 
 interface Around {
@@ -113,6 +114,7 @@ export function LiveView({ change, projects }: Around) {
           <StatusLabel status="skipped">deleted</StatusLabel> The task in {gone.join(", ")}
         </p>
       )}
+      {items.length > 0 && items.every(({ task }) => isOver(task)) && <Together changeId={change.id} work={work.data} projects={projects} />}
       {items.length > 0 && (
         <Panes layout="side">
           {items.map((item) => {

@@ -153,6 +153,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::changes::change_approve,
             commands::changes::change_start,
             commands::changes::change_work,
+            commands::changes::change_check_together,
             commands::changes::change_check,
             commands::messages::message_list,
             commands::messages::message_dismiss,

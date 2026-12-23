@@ -86,6 +86,7 @@ async fn an_old_lint_failure_is_never_held_against_a_task() {
         build: None,
         test: Some("true".into()),
         lint: Some("echo old complaint; exit 1".into()),
+        contract: None,
     }))
     .await;
     let (a, b) = (task(&s, "a").await, task(&s, "b").await);
@@ -105,6 +106,7 @@ async fn what_passed_the_checks_is_what_is_committed() {
         build: None,
         test: Some("test ! -d a || test -e a/build/rates.txt".into()),
         lint: None,
+        contract: None,
     }))
     .await;
     write(s.root(), ".gitignore", "build/\n");
@@ -310,6 +312,7 @@ async fn a_check_cannot_put_files_into_the_checked_commit() {
         build: None,
         test: None,
         lint: Some("if test -d a; then echo changed > invoice.txt; git add -A; fi".into()),
+        contract: None,
     }))
     .await;
     task(&s, "a").await;
@@ -328,6 +331,7 @@ async fn a_command_the_task_broke_is_its_fault() {
         build: None,
         test: Some("sh a/run.sh".into()),
         lint: None,
+        contract: None,
     }))
     .await;
     write(s.root(), "a/run.sh", "true\n");

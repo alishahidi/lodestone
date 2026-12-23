@@ -15,4 +15,5 @@ pub mod schedule;
 pub mod scope;
 mod steer;
 pub mod stop;
+mod together;
 pub mod verify;

@@ -155,11 +155,20 @@ export function useChangeStart(changeId: string): Tried | undefined {
   return useMutationState({ filters: { mutationKey: qk.changeStarting(changeId) }, select: tried }).at(-1);
 }
 
+/** Checks the projects of a change set together. */
+export function useCheckTogether(changeId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => commands.changeCheckTogether(changeId),
+    onSettled: () => qc.invalidateQueries({ queryKey: qk.changeWork(changeId) }),
+  });
+}
+
 /** How the work on each task of a change set goes. The tokens of what runs are read again and again. */
 export function useChangeWork(changeId: string) {
   return useQuery({
     queryKey: qk.changeWork(changeId),
     queryFn: () => commands.changeWork(changeId),
-    refetchInterval: ({ state }) => (state.data?.items.some(({ task }) => isActive(task)) ? AGAIN_MS : false),
+    refetchInterval: ({ state }) => (state.data?.checking || state.data?.items.some(({ task }) => isActive(task)) ? AGAIN_MS : false),
   });
 }

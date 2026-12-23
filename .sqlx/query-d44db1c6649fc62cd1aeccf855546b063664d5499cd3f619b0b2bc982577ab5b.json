@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT change_set_id FROM change_set_parts WHERE task_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "change_set_id",
+        "ordinal": 0,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d44db1c6649fc62cd1aeccf855546b063664d5499cd3f619b0b2bc982577ab5b"
+}

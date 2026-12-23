@@ -1,0 +1,32 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT p.project_id, t.status, t.commit_sha FROM change_set_parts p\n             JOIN tasks t ON t.id = p.task_id WHERE p.change_set_id = ? ORDER BY p.position",
+  "describe": {
+    "columns": [
+      {
+        "name": "project_id",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "status",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "commit_sha",
+        "ordinal": 2,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "4e28b13b4248e2fa86e972132fa8d153a59b31302fc8b84c677c3ab72781b770"
+}

@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT report FROM change_checks WHERE change_set_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "report",
+        "ordinal": 0,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "89e9f71c97550e4d860c41e02823539d15896c22a206642b079132eedd8e5b4d"
+}

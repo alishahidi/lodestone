@@ -77,6 +77,8 @@ pub(crate) struct Desk {
     projects: HashMap<Id, Session>,
     /// The tasks whose sessions are ended because their files go back to a checkpoint.
     going_back: HashSet<Id>,
+    /// The change sets whose projects are checked together, and the way to stop each.
+    checking: HashMap<Id, Stop>,
     /// The app is closing: nothing starts any more.
     closing: bool,
 }
@@ -106,6 +108,25 @@ impl Desk {
     /// The work on the task has ended, or does not end.
     pub(crate) fn has_ended(&mut self, task_id: &str) {
         self.going_back.remove(task_id);
+    }
+
+    /// Notes that the projects of a change set are checked together. False when they are already, or the app closes.
+    pub(crate) fn begin_check(&mut self, change_id: &str, stop: &Stop) -> bool {
+        if self.closing || self.checks(change_id) {
+            return false;
+        }
+        self.checking.insert(change_id.to_owned(), stop.clone());
+        true
+    }
+
+    /// That check has ended.
+    pub(crate) fn end_check(&mut self, change_id: &str) {
+        self.checking.remove(change_id);
+    }
+
+    /// Whether the projects of a change set are checked together now.
+    pub(crate) fn checks(&self, change_id: &str) -> bool {
+        self.checking.contains_key(change_id)
     }
 
     /// The way to reach the work on a task, while somebody works on it.
@@ -384,9 +405,12 @@ impl Scheduler {
         let mut desk = self.desk.lock().await;
         desk.closing = true;
         desk.projects.values().for_each(Session::stop);
+        desk.checking.values().for_each(Stop::ask);
         drop(desk);
-        self.wait_until(limit, |desk| desk.projects.is_empty())
-            .await
+        self.wait_until(limit, |desk| {
+            desk.projects.is_empty() && desk.checking.is_empty()
+        })
+        .await
     }
 
     pub(crate) async fn wait_until(&self, limit: Duration, is_so: impl Fn(&Desk) -> bool) -> bool {
@@ -693,8 +717,22 @@ impl<R: AgentRunner, V: Vcs + 'static> Work<R, V> {
             self.scheduler
                 .note_end(&self.project_id, &id, trouble)
                 .await?;
+            self.check_together(id);
         }
         Ok(())
+    }
+
+    /// Checks the projects of a change set together when this task was its last one. The project does not wait for that.
+    fn check_together(&self, task_id: Id) {
+        let (scheduler, tasks) = (self.scheduler.clone(), Arc::clone(&self.tasks));
+        let tell = Arc::clone(&self.on_event);
+        tokio::spawn(async move {
+            let on_change = || tell(WorkEvent::Changed);
+            let checked = tasks.check_when_over(&scheduler, &task_id, on_change);
+            if let Err(e) = checked.await {
+                tracing::warn!(error = %e, "the projects of a change set were not checked together");
+            }
+        });
     }
 
     /// A fault in Lodestone itself. The task must not stay as if somebody worked on it.

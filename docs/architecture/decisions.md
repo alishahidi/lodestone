@@ -1005,3 +1005,13 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 ## D83. What the first release supports (owner, 23 December 2026)
 - **Only Claude Code and only Linux.** Other AIs, Windows and macOS are planned [later](../product/later.md). Public texts keep "now" and "planned" apart.
 - The runner interface stays open for other AIs, and code stays portable where that costs nothing.
+
+## D84. Checking the projects of a change set together (phase 14-5)
+- **Each project is verified by its own task first,** as always. When the last task is over, all of them are checked together, once for the same commits. "Check again" does it once more.
+- **The changed projects stand side by side** below `together/` in Lodestone's own folder, placed to each other as on the user's disk, so `../shared-lib` is the changed one. Each command also finds
+  the folders in `LODESTONE_PROJECT_<NAME>`. A project whose task was skipped is there as the user has it (`HEAD`). The folders are removed afterwards.
+- **Only contract tests count.** They are found by their usual names (`test:contract` in `package.json`, `contractTest` in Gradle, `tests/contract.rs`, `tests/contract/` in Python), or given in
+  the settings (`verify.contract`). All projects are installed and built first, because one can need what another builds.
+- **Without contract tests nothing is built and nothing is claimed.** The screen says "Not verified together". Claude Code is not asked instead: that costs tokens and proves nothing.
+- **A report belongs to the commits it was made for.** When one of them changes, it is not shown any more.
+- The question about trust names the contract tests too.

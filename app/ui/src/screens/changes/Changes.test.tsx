@@ -327,3 +327,45 @@ it("says why it did not start, and can be tried again", async () => {
   await waitFor(async () => expect(await pane(/^SHA-/)).toHaveTextContent("in progress"));
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+/** A change set whose tasks are all over: done by Lodestone, by the user, or skipped. */
+const finished = async (text = request, names?: string[]) => {
+  const change = await trusted(await planned(text, names));
+  const approved = await commands.changeApprove(change.id, change.version);
+  const original = commands.changeWork;
+  const ids = approved.parts.flatMap((p) => p.task?.id ?? []);
+  for (const id of ids.slice(1)) await commands.taskSkip(id);
+  await commands.changeStart(change.id);
+  await waitFor(async () => expect((await original(change.id)).items[0]?.task.status).toBe("done"), { timeout: 5000 });
+  return change;
+};
+
+it("checks the projects together when the last task is over, and says what was run", async () => {
+  showIt(await finished());
+  expect(await screen.findByText("Checking the projects together")).toBeVisible();
+  expect(await screen.findByText("Verified together: the contract tests passed", {}, { timeout: 4000 })).toBeVisible();
+  expect(screen.getByText("Verified per project")).toBeVisible();
+  await userEvent.click(screen.getByText("What was run"));
+  expect(screen.getByText(/^npm run test:contract, 4\.2 s$/)).toBeVisible();
+  await click("Check again");
+  expect(await screen.findByText("Checking the projects together")).toBeVisible();
+}, 15_000);
+
+it("shows why projects do not fit together, and never claims what nobody checked", async () => {
+  showIt(await finished(`${request} mismatch`));
+  expect(await screen.findByText("The projects do not fit together", {}, { timeout: 4000 })).toBeVisible();
+  expect(screen.getByRole("region", { name: "Output of Contract tests" })).toHaveTextContent("lines have amountMinor FAILED");
+  cleanup();
+  showIt(await finished(request, ["shared-lib", "billing-api"]));
+  expect(await screen.findByText("Not verified together: no project has contract tests", {}, { timeout: 4000 })).toBeVisible();
+}, 20_000);
+
+it("says which task nobody verified", async () => {
+  const change = await trusted(await planned());
+  const approved = await commands.changeApprove(change.id, change.version);
+  for (const { task } of approved.parts) if (task) await commands.taskAccept(task.id);
+  showIt(change);
+  expect(await screen.findByText(/^You marked SHA-\d+, BIL-\d+, WEB-\d+ as done, so they were not verified$/)).toBeVisible();
+  // Nothing was committed, so there is nothing to check together.
+  expect(screen.queryByRole("button", { name: /^Check/ })).toBeNull();
+});

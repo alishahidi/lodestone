@@ -2,6 +2,7 @@
 
 pub mod answer;
 pub mod order;
+pub mod together;
 
 use serde::{Deserialize, Serialize};
 

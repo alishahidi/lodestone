@@ -216,6 +216,8 @@ for (const { suffix, theme, width, height } of looks) {
     await trustAll(page);
     await expect(page.getByRole("article", { name: /^BIL-/ })).toContainText("in progress");
     await shot(page, "ChangeSetLive");
+    await expect(page.getByText("Verified together: the contract tests passed")).toBeVisible({ timeout: 20_000 });
+    await shot(page, "ChangeSetLive-together");
     await page.getByRole("link", { name: "Back to Home" }).click();
     await page.getByRole("heading", { name: "Workspace tasks" }).scrollIntoViewIfNeeded();
     await shot(page, "Main-workspace-tasks");

@@ -2,7 +2,10 @@
 
 use chrono::Local;
 use lodestone_budget::check_plan;
+use lodestone_domain::changes::together::{Together, TogetherOutcome};
 use lodestone_domain::{BudgetScope, ChangeSet, ChangeSetState, Id, Permission, RunKind};
+use lodestone_git::Git;
+use lodestone_orchestrator::commands::COMMAND_LIMIT;
 use lodestone_orchestrator::schedule::WorkEvent;
 use lodestone_planner::run::Planner;
 use lodestone_runner::ClaudeRunner;
@@ -211,6 +214,12 @@ pub struct ChangeWork {
     pub items: Vec<WorkItem>,
     /// What their sessions want to do and wait to be allowed, the oldest first.
     pub asks: Vec<Permission>,
+    /// What came of checking the projects together, as they are now. `None` when that was not done yet.
+    pub together: Option<Together>,
+    /// How that ended.
+    pub outcome: Option<TogetherOutcome>,
+    /// Whether they are checked together now.
+    pub checking: bool,
 }
 
 /// How the work on each task of a change set goes.
@@ -225,10 +234,27 @@ pub async fn change_work(state: State<'_, AppState>, change_id: String) -> AppRe
     }
     let mut asks = store.open_permissions().await?;
     asks.retain(|a| tasks.iter().any(|(_, t)| t.id == a.task_id));
+    let commits = store.change_commits(&change_id).await?;
+    let together = store.get_together(&change_id).await?;
+    let together = together.filter(|t| t.is_for(&commits));
     Ok(ChangeWork {
         items: with_runs(&state, tasks).await?,
         asks,
+        outcome: together.as_ref().map(Together::outcome),
+        together,
+        checking: state.work.checks_together(&change_id).await,
     })
+}
+
+/// Checks the projects of a change set together, once more when that was done before. Its answer comes when it is done.
+#[tauri::command]
+pub async fn change_check_together(
+    state: State<'_, AppState>,
+    change_id: String,
+) -> AppResult<Together> {
+    let (work, data_dir) = (&state.work, state.data_dir());
+    let made = work.check_together(&Git, data_dir, &change_id, COMMAND_LIMIT, || {});
+    Ok(made.await?)
 }
 
 /// How the part of one project fits in the limits of that project.

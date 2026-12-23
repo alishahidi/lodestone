@@ -52,6 +52,55 @@ pub fn commands(folder: &Path, own: &VerifyCommands, root: &Path) -> Vec<CheckCo
     commands
 }
 
+/// Names of scripts that run contract tests.
+const CONTRACT_SCRIPTS: [&str; 4] = [
+    "test:contract",
+    "test:contracts",
+    "contract:test",
+    "contract",
+];
+
+/// The command that runs the project's contract tests, if it has some. `own` and `root` are as in [`commands`].
+pub fn contract(folder: &Path, own: &VerifyCommands, root: &Path) -> Option<CheckCommand> {
+    let line = match own.contract.as_deref().map(str::trim) {
+        Some("") => return None,
+        Some(line) => line.to_owned(),
+        None => find_contract(folder, root)?,
+    };
+    Some(CheckCommand::new(CheckKind::Contract, line))
+}
+
+fn find_contract(folder: &Path, root: &Path) -> Option<String> {
+    if let Some(package) = read_json(folder, "package.json") {
+        let mut names = CONTRACT_SCRIPTS.into_iter();
+        let is_there = |name: &&str| has_script(&package, name);
+        if let (Some(program), Some(name)) = (node_program(folder, &package), names.find(is_there))
+        {
+            return Some(format!("{program} run {name}"));
+        }
+    }
+    let gradle = ["build.gradle", "build.gradle.kts"].map(|name| read(folder, name));
+    if gradle.concat().contains("contractTest") {
+        let program = wrapper(folder, "gradlew", "gradle");
+        return Some(format!(
+            "{program} --no-daemon --console=plain contractTest"
+        ));
+    }
+    if has(folder, "Cargo.toml") && has(folder, "tests/contract.rs") {
+        return Some("cargo test --test contract".into());
+    }
+    for tests in ["tests/contract", "tests/contracts"] {
+        let own = names(&folder.join(tests));
+        if own
+            .iter()
+            .any(|n| n.starts_with("test_") && n.ends_with(".py"))
+        {
+            return Some(format!("{} -m pytest -q {tests}", python_program(root)));
+        }
+    }
+    None
+}
+
 fn cargo(folder: &Path) -> Vec<CheckCommand> {
     if !has(folder, "Cargo.toml") {
         return Vec::new();
@@ -69,12 +118,10 @@ fn node(folder: &Path) -> Vec<CheckCommand> {
     let Some(package) = read_json(folder, "package.json") else {
         return Vec::new();
     };
-    let manager = package["packageManager"].as_str().unwrap_or_default();
-    let pnpm = has(folder, "pnpm-lock.yaml") || manager.starts_with("pnpm@");
-    if !pnpm && (has(folder, "yarn.lock") || has(folder, "bun.lock") || has(folder, "bun.lockb")) {
+    let Some(program) = node_program(folder, &package) else {
         return Vec::new();
-    }
-    let install = match (pnpm, has(folder, "package-lock.json")) {
+    };
+    let install = match (program == "pnpm", has(folder, "package-lock.json")) {
         (true, _) => "pnpm install --frozen-lockfile --prefer-offline",
         (false, true) => "npm ci --prefer-offline --no-audit --no-fund",
         (false, false) => "npm install --no-package-lock --prefer-offline --no-audit --no-fund",
@@ -89,14 +136,27 @@ fn node(folder: &Path) -> Vec<CheckCommand> {
         (CheckKind::Test, "test"),
         (CheckKind::Lint, "lint"),
     ] {
-        let script = package["scripts"][name].as_str().unwrap_or_default();
-        // What `npm init` writes when there are no tests.
-        if !script.trim().is_empty() && !script.contains("no test specified") {
-            let program = if pnpm { "pnpm" } else { "npm" };
+        if has_script(&package, name) {
             commands.push(CheckCommand::new(kind, format!("{program} run {name}")));
         }
     }
     commands
+}
+
+/// `pnpm` or `npm`. `None` for a project of another one.
+fn node_program(folder: &Path, package: &Value) -> Option<&'static str> {
+    let manager = package["packageManager"].as_str().unwrap_or_default();
+    if has(folder, "pnpm-lock.yaml") || manager.starts_with("pnpm@") {
+        return Some("pnpm");
+    }
+    let others = ["yarn.lock", "bun.lock", "bun.lockb"];
+    (!others.iter().any(|file| has(folder, file))).then_some("npm")
+}
+
+fn has_script(package: &Value, name: &str) -> bool {
+    let script = package["scripts"][name].as_str().unwrap_or_default();
+    // What `npm init` writes when there are no tests.
+    !script.trim().is_empty() && !script.contains("no test specified")
 }
 
 fn maven(folder: &Path) -> Vec<CheckCommand> {
@@ -336,10 +396,53 @@ mod tests {
             build: Some(String::new()),
             test: Some(" make test ".into()),
             lint: None,
+            contract: None,
         };
         assert_eq!(
             found(&[("Cargo.toml", "")], &own),
             ["make test", "cargo clippy --workspace --all-targets"]
         );
+    }
+
+    #[test]
+    fn contract_tests_are_found_by_their_usual_names() {
+        let found = |files: &[(&str, &str)], own: Option<&str>| {
+            let dir = tempfile::tempdir().expect("the test can be set up");
+            for (name, text) in files {
+                let path = dir.path().join(name);
+                let parent = path.parent().expect("it has a folder");
+                std::fs::create_dir_all(parent).expect("the test can be set up");
+                std::fs::write(path, text).expect("the test can be set up");
+            }
+            let own = VerifyCommands {
+                contract: own.map(Into::into),
+                ..Default::default()
+            };
+            contract(dir.path(), &own, Path::new("/nowhere")).map(|c| c.line)
+        };
+        let node = r#"{"scripts":{"test":"vitest","test:contract":"vitest contract"}}"#;
+        let line = |text: &str| Some(text.to_owned());
+        assert_eq!(
+            found(&[("package.json", node)], None),
+            line("npm run test:contract")
+        );
+        let pnpm = [("package.json", node), ("pnpm-lock.yaml", "")];
+        assert_eq!(found(&pnpm, None), line("pnpm run test:contract"));
+        assert_eq!(found(&pnpm, Some("make contract")), line("make contract"));
+        assert_eq!(found(&pnpm, Some(" ")), None);
+        assert_eq!(
+            found(&[("package.json", r#"{"scripts":{"test":"x"}}"#)], None),
+            None
+        );
+        let gradle = [("build.gradle.kts", "tasks.register(\"contractTest\")")];
+        assert_eq!(
+            found(&gradle, None),
+            line("gradle --no-daemon --console=plain contractTest")
+        );
+        let rust = [("Cargo.toml", ""), ("tests/contract.rs", "")];
+        assert_eq!(found(&rust, None), line("cargo test --test contract"));
+        let python = found(&[("tests/contract/test_api.py", "")], None);
+        assert!(python.is_some_and(|l| l.ends_with("-m pytest -q tests/contract")));
+        assert_eq!(found(&[("go.mod", "")], None), None);
     }
 }

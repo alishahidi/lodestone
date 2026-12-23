@@ -13,6 +13,7 @@ use lodestone_domain::{
 use lodestone_git::Git;
 use lodestone_orchestrator::checkpoints::checkpoints_of;
 use lodestone_orchestrator::circles::{circles_of, Circles};
+use lodestone_orchestrator::commands::COMMAND_LIMIT;
 use lodestone_orchestrator::decide::patch_of;
 use lodestone_orchestrator::detect;
 use lodestone_orchestrator::guard::Programs;
@@ -67,7 +68,9 @@ pub async fn project_trust_info(
 ) -> AppResult<TrustInfo> {
     let project = state.store.get_project(&project_id).await?;
     let root = Path::new(&project.root_path);
-    let commands = detect::commands(root, &project.settings.verify, root);
+    let own = &project.settings.verify;
+    let mut commands = detect::commands(root, own, root);
+    commands.extend(detect::contract(root, own, root));
     let has = |file: &str| root.join(file).exists();
     let prompts = Template::ALL.iter().map(|t| t.file_name());
     Ok(TrustInfo {
@@ -258,14 +261,39 @@ pub async fn work_resume_all(app: AppHandle, state: State<'_, AppState>) -> AppR
 
 /// Leaves a task out. What waits for it can start without it.
 #[tauri::command]
-pub async fn task_skip(state: State<'_, AppState>, task_id: String) -> AppResult<Task> {
-    Ok(state.work.skip(&Git, state.data_dir(), &task_id).await?)
+pub async fn task_skip(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    task_id: String,
+) -> AppResult<Task> {
+    let task = state.work.skip(&Git, state.data_dir(), &task_id).await?;
+    check_together_after(app, &state, &task);
+    Ok(task)
 }
 
 /// Takes a task as done. What is in its folder becomes its commit.
 #[tauri::command]
-pub async fn task_accept(state: State<'_, AppState>, task_id: String) -> AppResult<Task> {
-    Ok(state.work.accept(&Git, state.data_dir(), &task_id).await?)
+pub async fn task_accept(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    task_id: String,
+) -> AppResult<Task> {
+    let task = state.work.accept(&Git, state.data_dir(), &task_id).await?;
+    check_together_after(app, &state, &task);
+    Ok(task)
+}
+
+/// Checks the projects of a change set together when this task was its last open one. Nobody waits for that.
+pub(super) fn check_together_after(app: AppHandle, state: &AppState, task: &Task) {
+    let (work, data_dir) = (state.work.clone(), state.data_dir().to_owned());
+    let (task_id, tell) = (task.id.clone(), announce(app, task.project_id.clone()));
+    tauri::async_runtime::spawn(async move {
+        let on_change = || tell(WorkEvent::Changed);
+        let checked = work.check_when_over(&Git, &data_dir, &task_id, COMMAND_LIMIT, on_change);
+        if let Err(e) = checked.await {
+            tracing::warn!(error = %e, "the projects of a change set were not checked together");
+        }
+    });
 }
 
 /// A task with everything that was done for it.

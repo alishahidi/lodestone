@@ -34,6 +34,7 @@ use crate::decide::open_folder;
 use crate::drift::Watch;
 use crate::goback::{already_begun, cannot_go_on_there, files_back, opening, Opening, Resume};
 use crate::guard::{Given, Programs};
+use crate::schedule::Scheduler;
 use crate::steer::{PAUSED_WITH_ALL, RESUMED};
 use crate::stop::Stop;
 use crate::verify::{verify, Before, Unverified, Work};
@@ -219,6 +220,19 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
 
     fn store(&self) -> &Store {
         self.planner.store()
+    }
+
+    /// Checks the projects of a change set together when this task was its last one.
+    pub(crate) async fn check_when_over(
+        &self,
+        scheduler: &Scheduler,
+        task_id: &str,
+        on_change: impl Fn(),
+    ) -> Result<bool, TaskError> {
+        let data_dir = self.planner.data_dir();
+        scheduler
+            .check_when_over(&self.vcs, data_dir, task_id, self.limit, on_change)
+            .await
     }
 
     /// Works on the task until it is done or needs a person, and gives it as it is then. After an

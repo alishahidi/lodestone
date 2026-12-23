@@ -1,5 +1,5 @@
 /** Requests for several projects in the browser's stand-in. */
-import { events, type Activity, type ChangeCheck, type ChangeEntry, type ChangePart, type ChangeSet, type ChangeWork, type LinkedTask, type PartPlan, type PlanCheck, type Project, type ProjectLink, type Task } from "@/bindings";
+import { events, type Activity, type ChangeCheck, type ChangeEntry, type ChangePart, type ChangeSet, type ChangeWork, type Check, type LinkedTask, type PartPlan, type PlanCheck, type Project, type ProjectLink, type Task, type Together } from "@/bindings";
 import { err } from "./library";
 
 type Args = Record<string, unknown>;
@@ -14,6 +14,8 @@ export interface MockChanges {
   /** What a planning does that never ends. */
   stuck: Activity | null;
   seq: number;
+  /** The checks of all projects together, by change set. Without a report it is made now. */
+  together: Map<string, { commits: string; report?: Together }>;
 }
 
 /** What change sets need to know of the rest. */
@@ -27,10 +29,10 @@ export interface AroundChanges {
   /** Works on the task of one project. */
   start: (projectId: string) => void;
   /** How the work on tasks goes. */
-  work: (tasks: Task[]) => ChangeWork;
+  work: (tasks: Task[]) => Pick<ChangeWork, "items" | "asks">;
 }
 
-export const seedChanges = (tries: number, stuck: Activity | null): MockChanges => ({ sets: [], planning: new Map(), tries, stuck, seq: 0 });
+export const seedChanges = (tries: number, stuck: Activity | null): MockChanges => ({ sets: [], planning: new Map(), tries, stuck, seq: 0, together: new Map() });
 
 const plan = (title: string, scope: string, criteria: string[], token_estimate: number, description: string): PartPlan => ({
   title, description, tags: [], size: "s", scope_paths: [scope], context_files: [], acceptance_criteria: criteria, token_estimate,
@@ -143,6 +145,43 @@ function start({ projects, start: begin }: AroundChanges, set: ChangeSet): null 
   return null;
 }
 
+const isOver = ({ status }: Task) => status === "done" || status === "skipped";
+
+/** Checks the projects together, as the backend does. In a request with "mismatch" they do not fit. */
+async function checkTogether({ changes, projects }: AroundChanges, set: ChangeSet, tasks: Task[]): Promise<Together> {
+  const commits = tasks.map((t) => t.commit_sha).join();
+  changes.together.set(set.id, { commits });
+  const [first] = tasks;
+  if (first) await events.workChanged.emit({ project_id: first.project_id });
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  const isBad = set.request.includes("mismatch");
+  const own = (t: Task): Check[] => {
+    if (projects.find((p) => p.id === t.project_id)?.name !== "web-app") return [];
+    const line = "npm run test:contract";
+    return isBad
+      ? [{ kind: "contract", status: "failed", detail: `${line} ended with code 1 after 4.2 s.`, output: "GET /invoices > lines have amountMinor FAILED" }]
+      : [{ kind: "contract", status: "passed", detail: `${line}, 4.2 s`, output: null }];
+  };
+  const parts = tasks.map((t) => ({ project_id: t.project_id, commit: t.commit_sha ?? null, checks: own(t) }));
+  const report: Together = { parts, problem: null, checked_at: Date.now() };
+  changes.together.set(set.id, { commits, report });
+  if (first) await events.workChanged.emit({ project_id: first.project_id });
+  return report;
+}
+
+/** How the tasks go. When the last one is over, the projects are checked together. */
+function workOf(around: AroundChanges, set: ChangeSet): ChangeWork {
+  const tasks = set.parts.flatMap(({ task }) => around.findTask(task?.id ?? "") ?? []);
+  const commits = tasks.map((t) => t.commit_sha).join();
+  const last = around.changes.together.get(set.id);
+  if (set.started_at && tasks.length > 1 && tasks.every(isOver) && tasks.some((t) => t.commit_sha) && last?.commits !== commits) void checkTogether(around, set, tasks);
+  const now = around.changes.together.get(set.id);
+  const report = now?.commits === commits ? now.report : undefined;
+  const checks = report?.parts.flatMap((p) => p.checks);
+  const outcome = checks && (checks.some((c) => c.status === "failed") ? "failed" : checks.length > 0 ? "passed" : "no_tests");
+  return { ...around.work(tasks), together: report ?? null, outcome: outcome ?? null, checking: now !== undefined && !now.report };
+}
+
 /** Answers the `change_*` commands. */
 export function handleChanges(around: AroundChanges, cmd: string, a: Args): unknown {
   const { changes } = around;
@@ -199,7 +238,11 @@ export function handleChanges(around: AroundChanges, cmd: string, a: Args): unkn
     case "change_start":
       return start(around, entry(find()).change);
     case "change_work":
-      return around.work(find().parts.flatMap(({ task }) => around.findTask(task?.id ?? "") ?? []));
+      return workOf(around, find());
+    case "change_check_together": {
+      const set = find();
+      return checkTogether(around, set, set.parts.flatMap(({ task }) => around.findTask(task?.id ?? "") ?? []));
+    }
     case "change_check":
       return check(around, find());
     default:

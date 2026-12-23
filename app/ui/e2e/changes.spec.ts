@@ -74,6 +74,20 @@ test("the keyboard alone describes, plans and approves, and the focus is never l
   await expect(page.getByRole("dialog", { name: "Return amountMinor from the invoice endpoints" })).toContainText(/NeedsSHA-\d+/);
 });
 
+test("the projects are checked together when all tasks are over", async ({ page }) => {
+  await describeIt(page);
+  await plan(page);
+  await approveAndStart(page);
+  await expect(page.getByText("Verified together: the contract tests passed")).toBeVisible({ timeout: 20_000 });
+  await page.getByText("What was run").click();
+  expect(await cut(page)).toEqual([]);
+  for (const theme of ["dark", "light"] as const) {
+    await showTheme(page, theme);
+    await page.waitForTimeout(300);
+    expect(await contrast(page)).toEqual([]);
+  }
+});
+
 for (const theme of ["dark", "light"] as const) {
   test(`every text of a workspace task can be read (${theme})`, async ({ page }) => {
     await describeIt(page);

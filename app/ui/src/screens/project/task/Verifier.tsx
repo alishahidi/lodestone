@@ -9,6 +9,7 @@ const names: Record<CheckKind, string> = {
   test: "Tests",
   lint: "Lint",
   review: "Acceptance review",
+  contract: "Contract tests",
 };
 
 const glyphs: Record<CheckStatus, Status> = {
@@ -21,7 +22,8 @@ const glyphs: Record<CheckStatus, Status> = {
 /** A status is always a word too. "Passed" is what one expects, so only the others say theirs. */
 const words: Record<CheckStatus, string> = { passed: "", failed: ": failed", skipped: ": skipped", unavailable: ": cannot run" };
 
-function CheckRow({ check, criteria }: { check: Check; criteria: CriterionReview[] }) {
+/** One check: what came of it, and what it said when it failed. */
+export function CheckRow({ check, criteria }: { check: Check; criteria: CriterionReview[] }) {
   const { kind, status, detail, output } = check;
   return (
     <li className="li flex-col items-stretch!">

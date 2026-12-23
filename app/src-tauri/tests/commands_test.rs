@@ -13,11 +13,13 @@ use lodestone_app_lib::commands::{
 };
 use lodestone_app_lib::error::AppError;
 use lodestone_app_lib::state::AppState;
+use lodestone_domain::changes::together::TogetherOutcome;
 use lodestone_domain::{
     BudgetRules, BudgetScope, ChangeSetState, Checkpoint, CheckpointKind, DocumentKind, GoBack,
     InboxState, ItemBody, JobSize, LibraryKind, LinkDraft, LinkKind, MessageState, Project,
     ProjectSettings, ProjectStatus, ProposalState, RunExitStatus, RunKind, Task, TaskStatus, Usage,
 };
+use lodestone_git::Git;
 use lodestone_library::FoundState;
 use lodestone_orchestrator::schedule::WorkEvent;
 use lodestone_runner::Activity;
@@ -2782,7 +2784,9 @@ async fn keep_seen(t: &TestApp, p: &Project, moment: &str) {
 async fn real_claude_goes_in_circles() {
     let t = TestApp::new().await;
     let (p, first) = a_task(&t).await;
-    task::task_skip(t.state(), first.id).await.unwrap();
+    let state = t.state();
+    let skipped = state.work.skip(&Git, state.data_dir(), &first.id).await;
+    skipped.unwrap();
     let root = Path::new(&p.root_path);
     // Nothing that a session does makes it pass.
     let check = "echo 'error: the rate table is not signed' >&2\nexit 1\n";
@@ -3245,6 +3249,15 @@ async fn the_tasks_of_a_change_run_in_all_its_projects_and_nowhere_before_all_ar
     assert_eq!(change.change.started_at, None);
 
     project_trust(&t, &both[1]).await;
+    // The user is told about the contract tests too before anything runs.
+    let mut settings = both[1].settings.clone();
+    let contract = "grep -q renamed ../billing-api/src/amount.txt";
+    settings.verify.contract = Some(contract.into());
+    project::project_update_settings(t.state(), both[1].id.clone(), settings)
+        .await
+        .unwrap();
+    let info = task::project_trust_info(t.state(), both[1].id.clone());
+    assert_eq!(info.await.unwrap().commands, [contract]);
     use_claude(
         &t,
         r#"case "$*" in *--input-format*) read -r prompt ;; *) cat > /dev/null ;; esac
@@ -3276,6 +3289,17 @@ esac"#,
             "main stays as it was"
         );
     }
+    let mut done = done;
+    for _ in 0..1_000 {
+        if done.together.is_some() && !done.checking {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        done = work().await;
+    }
+    assert_eq!(done.outcome, Some(TogetherOutcome::Passed), "{done:?}");
+    let again = changes::change_check_together(t.state(), id.clone()).await;
+    assert_eq!(again.unwrap().outcome(), TogetherOutcome::Passed);
     assert_eq!(
         start().await.unwrap_err().code,
         "invalid",

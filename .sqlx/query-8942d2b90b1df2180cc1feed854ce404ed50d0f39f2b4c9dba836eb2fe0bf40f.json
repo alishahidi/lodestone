@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO change_checks (change_set_id, report) VALUES (?, ?)\n             ON CONFLICT (change_set_id) DO UPDATE SET report = excluded.report",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "8942d2b90b1df2180cc1feed854ce404ed50d0f39f2b4c9dba836eb2fe0bf40f"
+}

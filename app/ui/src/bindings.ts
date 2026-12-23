@@ -306,6 +306,8 @@ export const commands = {
 	changeStart: (changeId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("change_start", { changeId }, options),
 	/** How the work on each task of a change set goes. */
 	changeWork: (changeId: string, options?: InvokeOptions) => __TAURI_INVOKE<ChangeWork>("change_work", { changeId }, options),
+	/** Checks the projects of a change set together, once more when that was done before. Its answer comes when it is done. */
+	changeCheckTogether: (changeId: string, options?: InvokeOptions) => __TAURI_INVOKE<Together>("change_check_together", { changeId }, options),
 	/**
 	 * Compares what the parts of a change set are expected to use with the limits. Nothing when no project changes, or when
 	 * it is approved: its tasks are counted like all others then.
@@ -620,6 +622,12 @@ export type ChangeWork = {
 	items: WorkItem[],
 	/**  What their sessions want to do and wait to be allowed, the oldest first. */
 	asks: Permission[],
+	/**  What came of checking the projects together, as they are now. `None` when that was not done yet. */
+	together?: Together | null,
+	/**  How that ended. */
+	outcome?: TogetherOutcome | null,
+	/**  Whether they are checked together now. */
+	checking: boolean,
 };
 
 /**  One check and what came of it. */
@@ -647,7 +655,9 @@ export type CheckKind =
 /**  Its linter finds nothing. */
 "lint" | 
 /**  The acceptance criteria are met. */
-"review";
+"review" | 
+/**  The projects of a change set fit together. */
+"contract";
 
 /**  How a check ended. */
 export type CheckStatus = 
@@ -2596,6 +2606,37 @@ export type TodayUse = {
 	rules: BudgetRules,
 };
 
+/**  One check of all projects of a change set together. */
+export type Together = {
+	/**  One for each project, in the order of the change set. */
+	parts: TogetherPart[],
+	/**  Why it could not be made, or not to its end. */
+	problem?: string | null,
+	/**  When it ended. */
+	checked_at: number,
+};
+
+/**  How such a check ended. */
+export type TogetherOutcome = 
+/**  The contract tests passed. */
+"passed" | 
+/**  Something is wrong when the projects are together. */
+"failed" | 
+/**  No project has contract tests, so nobody knows whether the projects fit together. */
+"no_tests" | 
+/**  It could not be found out on this computer. */
+"unknown";
+
+/**  One project in a check of all together. */
+export type TogetherPart = {
+	/**  The project. */
+	project_id: string,
+	/**  The commit of its task. `None` when the project was there without a change. */
+	commit?: string | null,
+	/**  What was run in it. */
+	checks: Check[],
+};
+
 /**  Status of one external tool. */
 export type ToolHealth = {
 	/**  Found on this machine. */
@@ -2653,6 +2694,11 @@ export type VerifyCommands = {
 	test?: string | null,
 	/**  Lint command, e.g. `cargo clippy -- -D warnings`. */
 	lint?: string | null,
+	/**
+	 *  The tests of what this project agrees on with others, e.g. `pnpm test:contract`. They run only when a request
+	 *  for several projects is checked together.
+	 */
+	contract?: string | null,
 };
 
 /**

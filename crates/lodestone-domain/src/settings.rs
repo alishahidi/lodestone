@@ -64,6 +64,9 @@ pub struct VerifyCommands {
     pub test: Option<String>,
     /// Lint command, e.g. `cargo clippy -- -D warnings`.
     pub lint: Option<String>,
+    /// The tests of what this project agrees on with others, e.g. `pnpm test:contract`. They run only when a request
+    /// for several projects is checked together.
+    pub contract: Option<String>,
 }
 
 /// Per-project settings.
