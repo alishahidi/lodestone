@@ -12,7 +12,7 @@ import { useApproveChange, useChangeCheck } from "@/queries/changes";
 import { LimitsLeft, LimitWarnings } from "../project/plan/PlanBudget";
 import { TaskWords } from "../project/plan/RoadmapView";
 import { useTrustAll } from "../project/plan/useTrustFirst";
-import { changing, nameIn, placeOf, projectsOf } from "./words";
+import { changing, isFinished, nameIn, placeOf, projectsOf } from "./words";
 
 interface PartProps {
   part: ChangePart;
@@ -125,6 +125,14 @@ function Approve({ change, projects, onBack }: { change: ChangeSet; projects: Pr
   );
 }
 
+/** Where an approved change set stands. */
+function whatFollows(change: ChangeSet): string {
+  if (isFinished(change)) return "All of its tasks are over.";
+  const where = "The tasks are on the boards of their projects.";
+  if (change.started_at == null) return `${where} Nothing works on them until you start them.`;
+  return `${where} A task starts when those before it are done.`;
+}
+
 /** A planned change set, or an approved one with its tasks. */
 export function PlanView({ change, projects, onBack }: { change: ChangeSet; projects: ProjectSummary[]; onBack?: () => void }) {
   const parts = changing(change);
@@ -171,7 +179,7 @@ export function PlanView({ change, projects, onBack }: { change: ChangeSet; proj
       <Section title={isApproved ? "What comes next" : "Before you start"}>
         {isApproved ? (
           <div className="flex flex-col gap-3 pt-3 text-fg2">
-            <p>The tasks are on the boards of their projects. A task starts when those before it are done.</p>
+            <p>{whatFollows(change)}</p>
             <Link className="lk self-start" to={{ search: "?step=live" }} replace>
               Open the live view
             </Link>

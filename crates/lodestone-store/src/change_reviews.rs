@@ -6,7 +6,71 @@ use crate::change_sets::read_change_set;
 use crate::tasks::move_status;
 use crate::{Store, StoreError, StoreResult};
 
+/// What the user decided to do with the commit of a task. Git changes first and the database after it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Move {
+    /// Off the branch.
+    RollBack,
+    /// On the branch again.
+    BringBack,
+}
+
+/// A decision that has begun and was not noted as done.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Begun {
+    /// The change set.
+    pub change_id: Id,
+    /// The task.
+    pub task: Task,
+    /// What was to happen.
+    pub to: Move,
+}
+
 impl Store {
+    /// Notes that git changes now, so that it can be finished when Lodestone is killed meanwhile. `None` when git
+    /// refused, and nothing changed.
+    pub async fn note_move(
+        &self,
+        change_id: &str,
+        task_id: &str,
+        to: Option<Move>,
+    ) -> StoreResult<()> {
+        let to = to.map(|to| match to {
+            Move::RollBack => "roll_back",
+            Move::BringBack => "bring_back",
+        });
+        sqlx::query!(
+            "UPDATE change_set_parts SET deciding = ? WHERE change_set_id = ? AND task_id = ?",
+            to,
+            change_id,
+            task_id
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// The decisions about a project that were cut off.
+    pub async fn begun_moves(&self, project_id: &str) -> StoreResult<Vec<Begun>> {
+        let rows = sqlx::query!(
+            r#"SELECT change_set_id, task_id AS "task_id!: String", deciding = 'roll_back' AS "is_back!: bool"
+               FROM change_set_parts WHERE project_id = ? AND task_id IS NOT NULL AND deciding IS NOT NULL"#,
+            project_id
+        );
+        let mut begun = Vec::new();
+        for row in rows.fetch_all(&self.pool).await? {
+            begun.push(Begun {
+                change_id: row.change_set_id,
+                task: self.get_task(&row.task_id).await?,
+                to: match row.is_back {
+                    true => Move::RollBack,
+                    false => Move::BringBack,
+                },
+            });
+        }
+        Ok(begun)
+    }
+
     /// Notes that the user approves the work of these projects. All of it or nothing: a commit that is not the one the
     /// user looked at stops everything.
     pub async fn approve_work(
@@ -24,6 +88,7 @@ impl Store {
         for ReviewedWork { project_id, commit } in works {
             let noted = sqlx::query!(
                 "UPDATE change_set_parts SET approved_commit = ?1 WHERE change_set_id = ?2 AND project_id = ?3
+                 AND deciding IS NULL
                  AND task_id IN (SELECT id FROM tasks WHERE status = 'done' AND commit_sha = ?1)",
                 commit,
                 change_id,
@@ -81,7 +146,7 @@ impl Store {
     ) -> StoreResult<Task> {
         let mut tx = self.begin_write().await?;
         sqlx::query!(
-            "UPDATE change_set_parts SET approved_commit = NULL, rolled_back_commit = ?, rolled_back_reason = ?
+            "UPDATE change_set_parts SET approved_commit = NULL, rolled_back_commit = ?, rolled_back_reason = ?, deciding = NULL
              WHERE change_set_id = ? AND task_id = ?",
             task.commit_sha,
             task.status_reason,
@@ -105,7 +170,7 @@ impl Store {
         );
         let reason = reason.fetch_optional(&mut *tx).await?.flatten();
         sqlx::query!(
-            "UPDATE change_set_parts SET rolled_back_commit = NULL, rolled_back_reason = NULL
+            "UPDATE change_set_parts SET rolled_back_commit = NULL, rolled_back_reason = NULL, deciding = NULL
              WHERE change_set_id = ? AND task_id = ?",
             change_id,
             task_id

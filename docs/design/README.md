@@ -281,7 +281,8 @@ Screens of phase 14:
 - **ChangeSetReview:**
   - "Verified together: the contract tests passed" has no number, because Lodestone does not know the output of every test tool. For the same reason "37 of 37 tests" is the list of checks that passed.
   - The whole diff is there and not one file of it, with the numbers at each file.
-  - "Contract mismatch" stands there only when a test failed. Otherwise it is "May not fit together", with what the projects agreed on.
+  - "Contract mismatch" stands there only when a test failed. Otherwise it is "May not fit together", with what the projects agreed on, also when a project was skipped.
+  - "Approved" stays, inactive, where "Approve" was, so that a second click does nothing. "Approve" waits until the change is on the screen.
   - Ours: "Check again", why something cannot be rolled back, and "What comes next" with the command to merge. "Commit 2 projects" and "merged to main" are missing, because Lodestone does not merge.
 - **Main:** "Add project" stands beside "New workspace task", which is there from the second project on. "Workspace tasks" lists them above the projects. What is finished is folded together.
 - **Board:**

@@ -762,6 +762,12 @@ export function useTaskDiff(taskId: string, live: boolean) {
   });
 }
 
+/** Which of these tasks have a change that was read, so that it is on the screen. */
+export function useReadDiffs(taskIds: string[]): string[] {
+  const reads = useQueries({ queries: taskIds.map((id) => ({ queryKey: qk.taskDiff(id), queryFn: () => commands.taskDiff(id) })) });
+  return taskIds.filter((_, i) => reads[i]?.data !== undefined);
+}
+
 /** The states of a task's files that were kept, the oldest first. While somebody works on it, they are read again and again. */
 export function useCheckpoints(taskId: string, live: boolean) {
   return useQuery({

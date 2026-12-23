@@ -29,7 +29,7 @@ export interface AroundChanges {
   addTask: (project: Project, plan: PartPlan, needs: string[]) => Task;
   check: (projectId: string, estimates: number[]) => PlanCheck;
   /** Works on the task of one project. */
-  start: (projectId: string) => void;
+  start: (projectId: string, taskId: string) => void;
   /** How the work on tasks goes. */
   work: (tasks: Task[]) => Pick<ChangeWork, "items" | "asks">;
 }
@@ -143,7 +143,7 @@ function start({ projects, start: begin }: AroundChanges, set: ChangeSet): null 
   if (left.length === 0) throw err("invalid", "This workspace task has nothing left to do.");
   if (left.some((p) => !p.trusted_at)) throw err("not_trusted", "Lodestone needs your trust in this project before it runs anything of it.");
   set.started_at ??= Date.now();
-  left.forEach((p) => begin(p.id));
+  left.forEach((p) => begin(p.id, set.parts.find(({ task }) => task?.project_id === p.id)?.task?.id ?? ""));
   return null;
 }
 

@@ -1,6 +1,6 @@
 import { Link } from "react-router";
 import type { ChangeEntry, ProjectSummary } from "@/bindings";
-import { ErrorState } from "@/components/Feedback";
+import { ErrorState, OldData } from "@/components/Feedback";
 import { MarkdownLine } from "@/components/Markdown";
 import { Section } from "@/components/Section";
 import { StatusLabel } from "@/components/Status";
@@ -47,6 +47,7 @@ export function ChangeList({ workspaceId, projects }: { workspaceId: string; pro
   const rows = (entries: ChangeEntry[]) => entries.map((entry) => <Row key={entry.change.id} entry={entry} projects={projects} />);
   return (
     <Section title="Workspace tasks" note={open.length || undefined}>
+      <OldData title="Could not load the workspace tasks again" query={changes} />
       <ul>{rows(open)}</ul>
       {finished.length > 0 && (
         <details className="pt-2">

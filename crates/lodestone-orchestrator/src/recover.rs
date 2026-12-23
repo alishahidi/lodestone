@@ -11,8 +11,10 @@ use lodestone_store::{Store, StoreError};
 
 use crate::goback::put_back;
 use crate::guard::{remove_skills, SKILLS_FOLDER, WATCH_FILES};
+use crate::review::finish_moves;
 use crate::run::{waits_for_review, worktree_of, worktrees_of};
 use crate::schedule::CLOSED;
+use crate::together::{discard, TOGETHER};
 
 /// Marks interrupted runs, makes their tasks ready again, or done when their commit is on the
 /// branch, and removes their folders; what was in those is kept in git. Projects that were worked
@@ -23,10 +25,17 @@ pub async fn recover(store: &Store, vcs: &impl Vcs, data_dir: &Path) -> Result<(
     if !interrupted.is_empty() {
         tracing::warn!(runs = interrupted.len(), "Lodestone was closed during runs");
     }
+    let mut all = Vec::new();
     for workspace in store.list_workspaces().await? {
-        for project in store.list_projects(&workspace.id).await? {
-            recover_project(store, vcs, data_dir, &project).await?;
-        }
+        all.extend(store.list_projects(&workspace.id).await?);
+    }
+    for project in &all {
+        recover_project(store, vcs, data_dir, project).await?;
+        finish_moves(store, vcs, project).await?;
+    }
+    let together = data_dir.join(TOGETHER);
+    if together.exists() {
+        discard(vcs, &all, &together).await;
     }
     Ok(())
 }

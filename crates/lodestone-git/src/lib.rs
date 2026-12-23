@@ -5,11 +5,13 @@
 
 mod command;
 mod copy;
+mod discard;
 mod repo;
 mod snapshot;
 
 pub use command::GitError;
 pub use copy::{check_address, copy};
+pub use discard::remove_folder;
 pub use repo::Git;
 
 use std::future::Future;
@@ -281,4 +283,15 @@ pub trait Vcs: Send + Sync {
         root: &Path,
         path: &Path,
     ) -> impl Future<Output = Result<(), GitError>> + Send;
+
+    /// Makes the repository forget its worktrees below `folder`, and keeps nothing of them. For folders that nobody
+    /// works in: see [`remove_folder`], which goes first.
+    fn forget_below(
+        &self,
+        root: &Path,
+        folder: &Path,
+    ) -> impl Future<Output = Result<(), GitError>> + Send;
+
+    /// The commit that the person has checked out.
+    fn head(&self, root: &Path) -> impl Future<Output = Result<String, GitError>> + Send;
 }

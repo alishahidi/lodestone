@@ -109,7 +109,7 @@ it("shows the order, the contract and what stays, and approves what was seen", a
   expect([approve.mock.calls.length, start.mock.calls.length]).toEqual([1, 0]);
   const [change] = await all();
   await userEvent.click(screen.getByRole("link", { name: "Plan" }));
-  expect(await screen.findByRole("region", { name: "What comes next" })).toHaveTextContent("A task starts when those before it are done.");
+  expect(await screen.findByRole("region", { name: "What comes next" })).toHaveTextContent("Nothing works on them until you start them.");
   const key = change?.parts[1]?.task?.key ?? "";
   expect(screen.getByRole("link", { name: key })).toHaveAttribute("href", expect.stringMatching(/^\/p\/.+\/board\?task=/));
   expect(screen.queryByRole("button", { name: /Delete|Approve|Back$/ })).toBeNull();

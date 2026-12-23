@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE change_set_parts SET approved_commit = NULL, rolled_back_commit = ?, rolled_back_reason = ?, deciding = NULL\n             WHERE change_set_id = ? AND task_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "1d14f3031bae0f774172ab444ef82dbbe01078c456aef3a04ad28109e04d3d0f"
+}

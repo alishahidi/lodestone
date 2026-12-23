@@ -28,6 +28,9 @@ pub struct TogetherPart {
     pub project_id: Id,
     /// The commit of its task. `None` when the project was there without a change.
     pub commit: Option<String>,
+    /// Without a change: the commit that the user had there, which was checked instead.
+    #[serde(default)]
+    pub own_commit: Option<String>,
     /// What was run in it.
     pub checks: Vec<Check>,
 }
@@ -63,7 +66,8 @@ impl Together {
         }
     }
 
-    /// Whether it was made for these commits. Otherwise it says nothing about the projects as they are now.
+    /// Whether it was made for these commits. Otherwise it says nothing about the projects as they are now. What the
+    /// user has in a project without a change is not compared here: see [`TogetherPart::own_commit`].
     pub fn is_for(&self, commits: &Commits) -> bool {
         let own = self.parts.iter().map(|p| (&p.project_id, &p.commit));
         own.eq(commits.iter().map(|(id, commit)| (id, commit)))
@@ -82,6 +86,7 @@ mod tests {
             parts: vec![TogetherPart {
                 project_id: "lib".into(),
                 commit: Some("a1".into()),
+                own_commit: None,
                 checks: checks.collect(),
             }],
             problem: problem.map(Into::into),

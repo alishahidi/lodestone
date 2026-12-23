@@ -49,6 +49,30 @@ pub(super) async fn end_work(state: &AppState, project_id: &str) -> AppResult<()
     Ok(())
 }
 
+/// Stops the checks of several projects together in which this one takes part, before it is deleted. Gives their change
+/// sets.
+pub(super) async fn end_checks(state: &AppState, project_id: &str) -> AppResult<Vec<String>> {
+    let ended = state.work.end_checks(project_id, STOP_LIMIT).await?;
+    ended.ok_or_else(|| {
+        let why = "Its contract tests do not stop. Try again in a moment.";
+        AppError::new("busy", why)
+    })
+}
+
+/// Checks what is left of these change sets together when that was not done. Nobody waits for it.
+pub(super) fn check_what_is_left(state: &AppState, change_ids: Vec<String>) {
+    let (work, data_dir) = (state.work.clone(), state.data_dir().to_owned());
+    tauri::async_runtime::spawn(async move {
+        for id in change_ids {
+            let limit = COMMAND_LIMIT;
+            let checked = work.check_change_when_over(&Git, &data_dir, &id, limit, || {});
+            if let Err(e) = checked.await {
+                tracing::warn!(error = %e, "the projects of a change set were not checked together");
+            }
+        }
+    });
+}
+
 /// What a project would run on this computer, for the question whether the user trusts it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct TrustInfo {
@@ -459,7 +483,7 @@ pub struct WorkItem {
     pub task: Task,
     /// The name of its project.
     pub project: String,
-    /// Its newest run. One that only looks at a session does not count.
+    /// Its newest run, or the one that did the work when the task is over. One that only looks at a session does not count.
     pub run: Option<Run>,
     /// Whether it used far more than planned.
     pub over_estimate: bool,
@@ -542,9 +566,14 @@ pub(super) async fn with_runs(
     let mut items = Vec::with_capacity(tasks.len());
     let mut used: HashMap<String, HashMap<String, i64>> = HashMap::new();
     for (project, task) in tasks {
-        let mut runs = store.list_task_runs(&task.id).await?.into_iter();
+        let mut runs = store.list_task_runs(&task.id).await?;
         // A look at a session goes on beside it, and is not what the user wants to see.
-        let run = runs.find(|r| r.kind != RunKind::Watch);
+        runs.retain(|r| r.kind != RunKind::Watch);
+        // Of a task that is over, that is the work and not its review.
+        let is_work = |r: &Run| r.kind == RunKind::Execute;
+        let work = runs.iter().position(is_work);
+        let shown = work.filter(|_| task.status.is_terminal()).unwrap_or(0);
+        let run = runs.into_iter().nth(shown);
         if !used.contains_key(&task.project_id) {
             let by_task = store.tokens_by_task(&task.project_id).await?;
             used.insert(task.project_id.clone(), by_task.into_iter().collect());

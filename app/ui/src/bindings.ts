@@ -2651,6 +2651,8 @@ export type TogetherPart = {
 	project_id: string,
 	/**  The commit of its task. `None` when the project was there without a change. */
 	commit?: string | null,
+	/**  Without a change: the commit that the user had there, which was checked instead. */
+	own_commit?: string | null,
 	/**  What was run in it. */
 	checks: Check[],
 };
@@ -2734,7 +2736,7 @@ export type WorkItem = {
 	task: Task,
 	/**  The name of its project. */
 	project: string,
-	/**  Its newest run. One that only looks at a session does not count. */
+	/**  Its newest run, or the one that did the work when the task is over. One that only looks at a session does not count. */
 	run?: Run | null,
 	/**  Whether it used far more than planned. */
 	over_estimate: boolean,

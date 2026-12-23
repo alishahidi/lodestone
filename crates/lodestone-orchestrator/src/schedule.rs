@@ -124,6 +124,12 @@ impl Desk {
         self.checking.remove(change_id);
     }
 
+    /// Asks the checks of these change sets to stop.
+    pub(crate) fn end_checks_of(&self, change_ids: &[Id]) {
+        let stops = change_ids.iter().filter_map(|id| self.checking.get(id));
+        stops.for_each(Stop::ask);
+    }
+
     /// Whether the projects of a change set are checked together now.
     pub(crate) fn checks(&self, change_id: &str) -> bool {
         self.checking.contains_key(change_id)

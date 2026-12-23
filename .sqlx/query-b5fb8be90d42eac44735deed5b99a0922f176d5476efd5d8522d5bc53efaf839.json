@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE change_set_parts SET deciding = ? WHERE change_set_id = ? AND task_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "b5fb8be90d42eac44735deed5b99a0922f176d5476efd5d8522d5bc53efaf839"
+}

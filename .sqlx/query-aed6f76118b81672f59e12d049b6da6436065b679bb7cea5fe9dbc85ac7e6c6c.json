@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM held_tasks WHERE project_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "aed6f76118b81672f59e12d049b6da6436065b679bb7cea5fe9dbc85ac7e6c6c"
+}

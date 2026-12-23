@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT task_id AS \"id!: String\" FROM chosen_tasks WHERE project_id = ?1\n               UNION\n               SELECT id FROM tasks WHERE project_id = ?1\n                 AND NOT EXISTS (SELECT 1 FROM chosen_tasks WHERE project_id = ?1)\n                 AND EXISTS (SELECT 1 FROM held_tasks WHERE project_id = ?1)\n                 AND id NOT IN (SELECT task_id FROM held_tasks)\n               ORDER BY 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: String",
+        "ordinal": 0,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b1d3f65dcf826fd37ed509614c0e5e99105233c5fe5f5c04a8ce4cc33a29ca3b"
+}

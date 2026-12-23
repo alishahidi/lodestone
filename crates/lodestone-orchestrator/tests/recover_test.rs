@@ -258,6 +258,12 @@ impl Vcs for NoMerge {
             minutes: 10,
         })
     }
+    async fn forget_below(&self, root: &Path, folder: &Path) -> Result<(), GitError> {
+        Git.forget_below(root, folder).await
+    }
+    async fn head(&self, root: &Path) -> Result<String, GitError> {
+        Git.head(root).await
+    }
     async fn remove_worktree(&self, root: &Path, path: &Path) -> Result<(), GitError> {
         Git.remove_worktree(root, path).await
     }

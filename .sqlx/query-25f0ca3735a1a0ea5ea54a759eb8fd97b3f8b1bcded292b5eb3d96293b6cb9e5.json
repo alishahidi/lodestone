@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT change_set_id FROM change_set_parts WHERE project_id = ? AND task_id IS NOT NULL ORDER BY change_set_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "change_set_id",
+        "ordinal": 0,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "25f0ca3735a1a0ea5ea54a759eb8fd97b3f8b1bcded292b5eb3d96293b6cb9e5"
+}

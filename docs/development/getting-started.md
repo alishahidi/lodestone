@@ -61,6 +61,7 @@ cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_c
 cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude_goes_in_circles   # a subagent, then the same error again and again, spends tokens
 cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude_works_with   # a setup is imported, and a task uses its rule, skill and hook, spends tokens
 cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude_tells   # a task tells a linked project what changed, and the next one there uses it, spends tokens
+cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude_changes   # one request for several projects, twice: in order, and in a circle, spends tokens
 cargo test -p lodestone-library --test claude_test -- --ignored --nocapture   # whether it reads the files of a library, spends tokens
 cargo test -p lodestone-inbox --test claude_test -- --ignored --nocapture   # what it proposes for notes, a picture and a long chat, and for a library with doubles, spends tokens
 cargo test -p lodestone-planner --test changes_test -- --ignored --nocapture   # plans one change in four small projects, spends tokens

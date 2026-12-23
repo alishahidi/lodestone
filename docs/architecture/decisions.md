@@ -1009,7 +1009,7 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 ## D84. Checking the projects of a change set together (phase 14-5)
 - **Each project is verified by its own task first,** as always. When the last task is over, all of them are checked together, once for the same commits. "Check again" does it once more.
 - **The changed projects stand side by side** below `together/` in Lodestone's own folder, placed to each other as on the user's disk, so `../shared-lib` is the changed one. Each command also finds
-  the folders in `LODESTONE_PROJECT_<NAME>`. A project whose task was skipped is there as the user has it (`HEAD`). The folders are removed afterwards.
+  the folders in `LODESTONE_PROJECT_<NAME>`. A project whose task was skipped is there as the user has it (`HEAD`), and the report counts only until they commit there again (D87). The folders are removed afterwards.
 - **Only contract tests count.** They are found by their usual names (`test:contract` in `package.json`, `contractTest` in Gradle, `tests/contract.rs`, `tests/contract/` in Python), or given in
   the settings (`verify.contract`). All projects are installed and built first, because one can need what another builds.
 - **Without contract tests nothing is built and nothing is claimed.** The screen says "Not verified together". Claude Code is not asked instead: that costs tokens and proves nothing.
@@ -1032,3 +1032,20 @@ Two fresh reviewers tried to break the library and its screens. What they proved
   changed here is right there as well.
 - **One project that cannot be read does not hide the others.** The board names it, with "Try again".
 - **There is no order between projects.** Each project works through its own list. What makes projects wait for each other are links in a workspace task (D79).
+
+## D87. What the review of phase 14 changed (phase 14-8)
+- **Every text that goes from one project into the task of another is masked,** also the title, the description and the criteria. Signs that nobody sees are taken out first, because one in the middle
+  of a key hid it.
+- **The folders of a check together hold nothing of value,** so they are removed without keeping anything, also what is protected against writing. This happens before each check and at every start
+  of Lodestone, so a check that was killed leaves nothing in the user's repositories.
+- **A report also belongs to the commit that the user had in a project without a change.** When they commit there, it is not shown any more.
+- **Two projects whose names give the same `LODESTONE_PROJECT_<NAME>` are not checked together.** The screen says why. The wrong folder would be worse than no answer.
+- **A rollback, and its undo, is noted before git changes anything** (`deciding`). When Lodestone is killed in between, it finishes the decision at the next start. While git refuses, nobody can approve
+  that work.
+- **Approving starts nothing, also in a project that is at work.** Such a project leaves its new task alone (`held_tasks`) until the user starts the workspace task, or the project.
+- **The projects are checked together when their tasks are over, however these were started.**
+- **Deleting a project ends the checks that it is part of.** Those that are left are checked again.
+- **Approving needs a change that is on the screen.** While it loads or cannot be read, "Approve" is off and the screen says for which projects.
+- **"Approved" keeps the place of "Approve",** so a second click there does nothing instead of rolling the work back.
+- **"May not fit together" also counts a project whose task was skipped or deleted.**
+- **A finished task shows the session that did the work,** and not its review, which came later.

@@ -45,8 +45,9 @@ function Rest({ item: { task }, part, project, change, projects }: Around & { it
   }
   const waits = waitsFor(part, change, (id) => nameIn(projects, id));
   if (waits) return <p className="text-fg2">{waits}</p>;
+  if (change.started_at == null) return <p className="text-fg2">Not started yet.</p>;
   if (project?.status === "running") return <p className="text-fg2">{project.status_reason || "It starts as soon as there is a place for it."}</p>;
-  return <p className="text-fg2">{change.started_at ? project?.status_reason || "Its project is not at work." : "Not started yet."}</p>;
+  return <p className="text-fg2">{project?.status_reason || "Its project is not at work."}</p>;
 }
 
 /** Starts what is left, or goes on with it. Nothing while every project with a task that is left is at work. */
@@ -60,14 +61,15 @@ function Start({ change, items, projects }: Around & { items: WorkItem[] }) {
   const idle = own.filter((p) => p.status !== "running" && left.some(({ task }) => task.project_id === p.id && !needsPerson(task)));
   const isBusy = last?.status === "pending";
   const isNew = change.started_at == null;
+  const canStart = (isNew ? own : idle).length > 0;
   return (
     <>
-      {last?.error != null && !isBusy && (
+      {last?.error != null && !isBusy && own.length > 0 && (
         <p role="alert" className="w-full text-failed [overflow-wrap:anywhere]">
           {errorMessage(last.error)}
         </p>
       )}
-      {((isNew ? own : idle).length > 0 || isBusy) && (
+      {(canStart || isBusy) && (
         <>
           {!isNew && !isBusy && <span className="text-fg2">Not at work: {idle.map((p) => p.name).join(", ")}</span>}
           <DecideButton variant="primary" className="ml-auto" busy={isBusy} onDecide={() => withTrust(() => start.mutate())}>
@@ -84,6 +86,7 @@ function Start({ change, items, projects }: Around & { items: WorkItem[] }) {
 function summary(change: ChangeSet, items: WorkItem[]): string {
   const tasks = items.map((i) => i.task);
   if (tasks.length === 0) return "All of its tasks were deleted.";
+  if (isReviewed(change)) return "Nothing is left to do.";
   if (tasks.every(isOver)) return "Nothing is left to do. Look at the work, then approve it or roll it back.";
   if (tasks.some(needsPerson)) return "A task needs you.";
   if (tasks.some(isActive)) return "Each project works on a branch of its own. You can send a message to a task while it works.";

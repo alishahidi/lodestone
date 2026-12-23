@@ -242,9 +242,7 @@ pub async fn change_work(state: State<'_, AppState>, change_id: String) -> AppRe
         Some((_, task)) => Some(store.branch_for_task(task).await?),
         None => None,
     };
-    let commits = store.change_commits(&change_id).await?;
-    let together = store.get_together(&change_id).await?;
-    let together = together.filter(|t| t.is_for(&commits));
+    let together = state.work.last_together(&Git, &change_id).await?;
     Ok(ChangeWork {
         items: with_runs(&state, tasks).await?,
         asks,

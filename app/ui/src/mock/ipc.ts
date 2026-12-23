@@ -143,6 +143,8 @@ interface Db {
   planning: Map<string, () => void>;
   /** Projects that are worked on, and the way to stop each. */
   working: Map<string, () => void>;
+  /** The only tasks that a project works on, while the user did not ask for all. */
+  chosen: Map<string, Set<string>>;
   /** The tasks that finish their step before they pause. */
   pausing: Set<string>;
   /** The tasks whose session ends because they were cancelled. */
@@ -284,6 +286,7 @@ function seed(mode: string | null): Db {
     documents: new Map(),
     planning: new Map(),
     working: new Map(),
+    chosen: new Map(),
     pausing: new Set(),
     cancelling: new Set(),
     messages: [],
@@ -892,11 +895,13 @@ async function workOn(db: Db, projectId: string): Promise<void> {
   let stop = () => {};
   const stopped = new Promise<"stopped">((resolve) => (stop = () => resolve("stopped")));
   db.working.set(projectId, stop);
-  const tasks = (db.approved.get(projectId) ?? []).flatMap((m) => m.tasks);
+  const all = () => (db.approved.get(projectId) ?? []).flatMap((m) => m.tasks);
+  const chosen = () => all().filter((t) => db.chosen.get(projectId)?.has(t.id) ?? true);
   // A task can need one of another project.
   const needs = (task: Task) => [...db.approved.values()].flat().flatMap((m) => m.tasks).filter((t) => task.depends_on.includes(t.id) && !isOver(t));
   const waits = (task: Task) => needs(task).length > 0;
   while (project.status === "running") {
+    const tasks = chosen();
     tasks.filter((t) => t.status === "todo" && !waits(t)).forEach((t) => (t.status = "ready"));
     const next = tasks.find((t) => t.status === "ready");
     const elsewhere = tasks.flatMap((t) => (t.status === "todo" ? needs(t).filter((n) => n.project_id !== projectId) : []))[0];
@@ -913,8 +918,11 @@ async function workOn(db: Db, projectId: string): Promise<void> {
       const stuck = tasks.find((t) => t.status === "needs_human");
       Object.assign(
         project,
-        stuck ? { status: "paused", status_reason: `${stuck.key} needs you.` } : { status: "completed" },
+        stuck
+          ? { status: "paused", status_reason: `${stuck.key} needs you.` }
+          : { status: all().every(isOver) ? "completed" : "paused", status_reason: null },
       );
+      if (!stuck) db.chosen.delete(projectId);
       break;
     }
     if (!(await runTask(db, next, stopped))) {
@@ -929,7 +937,7 @@ async function workOn(db: Db, projectId: string): Promise<void> {
   await events.workChanged.emit({ project_id: projectId });
 }
 
-function startProject(db: Db, projectId: string): Project {
+function startProject(db: Db, projectId: string, onlyTask?: string): Project {
   const { project } = findProject(db, projectId);
   if (!db.health.claude.found) throw err("claude_missing", "Claude Code was not found. Open Setup to find it.");
   if (!project.trusted_at) {
@@ -938,6 +946,9 @@ function startProject(db: Db, projectId: string): Project {
   if (boardOf(db, projectId).tasks.every(isOver)) {
     throw err("invalid", "This project has no task left to do.");
   }
+  const chosen = db.chosen.get(projectId);
+  if (!onlyTask) db.chosen.delete(projectId);
+  else if (chosen || project.status !== "running") db.chosen.set(projectId, new Set([...(chosen ?? []), onlyTask]));
   Object.assign(project, { status: "running", status_reason: null });
   // What a project has from the start only shows screens: nobody works on it.
   if (db.approved.has(projectId) && !db.working.has(projectId)) void workOn(db, projectId);
@@ -960,6 +971,11 @@ function addPart(db: Db, project: Project, plan: PartPlan, depends_on: string[])
   const task: Task = { ...plan, id: id("ta"), key, project_id: project.id, milestone_id: milestone.id, depends_on, status: "todo", attempts: 0, order: 0, ...times };
   db.approved.set(project.id, [...(db.approved.get(project.id) ?? []), { milestone, tasks: [task] }]);
   row.tasks_total += 1;
+  // Approving starts nothing, also in a project that is at work.
+  if (project.status === "running" && !db.chosen.has(project.id)) {
+    const others = boardOf(db, project.id).tasks.filter((t) => t.id !== task.id);
+    db.chosen.set(project.id, new Set(others.map((t) => t.id)));
+  }
   return task;
 }
 
@@ -1820,7 +1836,7 @@ function handle(db: Db, cmd: string, a: Args): unknown {
             findTask: (taskId: string) => projects.flatMap((p) => boardOf(db, p.id).tasks).find((t) => t.id === taskId),
             addTask: (project: Project, plan: PartPlan, needs: string[]) => addPart(db, project, plan, needs),
             check: (p: string, estimates: number[]) => budgetCheck(db, p, estimates),
-            start: (p: string) => void startProject(db, p),
+            start: (p: string, task: string) => void startProject(db, p, task),
             work: (tasks: Task[]) => ({ items: tasks.map((t) => itemOf(db, t)), asks: tasks.flatMap((t) => asksOf(db, t)) }),
           };
           return handleChanges(around, cmd, a);

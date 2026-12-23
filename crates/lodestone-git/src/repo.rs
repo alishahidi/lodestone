@@ -367,6 +367,31 @@ impl Vcs for Git {
         git(root, &["worktree", "remove", "--force", "--force", &known]).await?;
         Ok(())
     }
+
+    async fn forget_below(&self, root: &Path, folder: &Path) -> Result<(), GitError> {
+        let real = real_path(folder);
+        let is_below = |w: &Listed| w.path.starts_with(folder) || w.path.starts_with(&real);
+        for known in worktrees(root).await?.into_iter().filter(is_below) {
+            let path = known.path.to_string_lossy();
+            git(root, &["worktree", "remove", "--force", "--force", &path]).await?;
+        }
+        Ok(())
+    }
+
+    async fn head(&self, root: &Path) -> Result<String, GitError> {
+        head(root).await
+    }
+}
+
+/// The path without links in the way, also when the end of it is not there.
+fn real_path(path: &Path) -> PathBuf {
+    let there = path
+        .ancestors()
+        .find_map(|a| Some((a, a.canonicalize().ok()?)));
+    match there.and_then(|(a, real)| Some(real.join(path.strip_prefix(a).ok()?))) {
+        Some(real) => real,
+        None => path.to_owned(),
+    }
 }
 
 /// Adds everything that changed to the index, but no repository inside the project, and gives the

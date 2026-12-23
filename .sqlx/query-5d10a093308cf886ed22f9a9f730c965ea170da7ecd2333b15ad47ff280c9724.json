@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO held_tasks (task_id, project_id)\n         SELECT c.task_id, c.project_id FROM change_set_parts c JOIN projects p ON p.id = c.project_id\n         WHERE c.change_set_id = ? AND c.task_id IS NOT NULL AND p.status = 'running'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "5d10a093308cf886ed22f9a9f730c965ea170da7ecd2333b15ad47ff280c9724"
+}

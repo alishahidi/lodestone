@@ -1,7 +1,7 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { Link } from "react-router";
 import type { ChangePart, ChangeSet, ChangeWork, ProjectSummary, ReviewedWork, Task, WorkItem, WorkVerdict } from "@/bindings";
-import { DecideButton } from "@/components/Button";
+import { Button, DecideButton } from "@/components/Button";
 import { CopyButton } from "@/components/CopyButton";
 import { ErrorState, LoadingState, OldData } from "@/components/Feedback";
 import { Icon } from "@/components/Icon";
@@ -12,7 +12,7 @@ import { errorMessage } from "@/lib/errors";
 import { plural } from "@/lib/format";
 import { taskPath } from "@/lib/tasks";
 import { useApproveWork, useBringBack, useChangeWork, useRollBack } from "@/queries/changes";
-import { useTask } from "@/queries/hooks";
+import { useReadDiffs, useTask } from "@/queries/hooks";
 import { useMessages } from "@/queries/messages";
 import { Changes } from "@/screens/project/task/Changes";
 import { checkNames } from "@/screens/project/task/Verifier";
@@ -50,7 +50,15 @@ function Failure({ error }: { error: unknown }) {
 }
 
 /** The work in one project, with what can be decided about it. */
-function Part({ change, part, item, name, checking }: { change: ChangeSet; part: ChangePart; item: WorkItem | undefined; name: string; checking: boolean }) {
+function Part({ change, part, item, name, checking, isRead }: {
+  change: ChangeSet;
+  part: ChangePart;
+  item: WorkItem | undefined;
+  name: string;
+  checking: boolean;
+  /** Its change is on the screen. */
+  isRead: boolean;
+}) {
   const approve = useApproveWork(change.id);
   const rollBack = useRollBack(change.id);
   const bringBack = useBringBack(change.id);
@@ -94,10 +102,17 @@ function Part({ change, part, item, name, checking }: { change: ChangeSet; part:
               </DecideButton>
             )}
             {verdict === "waiting" && (
-              <DecideButton busy={isBusy} aria-label={`Approve ${name}`} onDecide={() => (forget(), approve.mutate([work]))}>
+              <DecideButton busy={isBusy || !isRead} aria-label={`Approve ${name}`} onDecide={() => (forget(), approve.mutate([work]))}>
                 <Icon name="check" />
                 Approve
               </DecideButton>
+            )}
+            {verdict === "approved" && (
+              // It keeps the place of "Approve": otherwise a second click there would roll the work back.
+              <Button disabled aria-label={`${name} is approved`}>
+                <Icon name="check" />
+                Approved
+              </Button>
             )}
           </div>
         )
@@ -118,12 +133,13 @@ function Part({ change, part, item, name, checking }: { change: ChangeSet; part:
   );
 }
 
-/** Some projects have the change and others not any more, so they may not fit together. */
+/** Some projects have the change and others do not, so they may not fit together. */
 function Mismatch({ change, projects, outcome }: Around & Pick<ChangeWork, "outcome">) {
   const messages = useMessages(change.workspace_id);
   const parts = changing(change);
   const names = (all: ChangePart[]) => all.map((p) => nameIn(projects, p.project_id)).join(", ");
-  const back = parts.filter((p) => p.verdict === "rolled_back");
+  const never = parts.filter((p) => !p.task || (p.task.status === "skipped" && !p.verdict));
+  const back = parts.filter((p) => p.verdict === "rolled_back" || never.includes(p));
   const kept = parts.filter((p) => p.verdict && p.verdict !== "rolled_back");
   if (back.length === 0 || kept.length === 0) return null;
   const told = back.filter((p) =>
@@ -134,7 +150,7 @@ function Mismatch({ change, projects, outcome }: Around & Pick<ChangeWork, "outc
       <StatusLabel status="blocked">{outcome === "failed" ? "Contract mismatch" : "May not fit together"}</StatusLabel>
       <div className="min-w-0 flex-1 basis-80 [overflow-wrap:anywhere]">
         <p>
-          <b>{names(back)}</b> {back.length === 1 ? "does" : "do"} not have the change any more, but <b>{names(kept)}</b> {kept.length === 1 ? "does" : "do"}.
+          <b>{names(back)}</b> {back.length === 1 ? "does" : "do"} not have the change{never.length === 0 && " any more"}, but <b>{names(kept)}</b> {kept.length === 1 ? "does" : "do"}.
           {told.length > 0 && ` The next task in ${names(told)} is told what changed.`}
         </p>
         {change.contract && (
@@ -171,12 +187,17 @@ function Next({ change, projects, branch }: Around & { branch: string }) {
 /** The work of all projects under each other, to approve or to roll back. */
 export function ReviewView({ change, projects }: Around) {
   const work = useChangeWork(change.id);
-  const approve = useApproveWork(change.id);
   if (!work.data) {
     if (work.isError) return <ErrorState title="Could not load the work" error={work.error} onRetry={() => void work.refetch()} />;
     return <LoadingState label="Loading the work" rows={8} />;
   }
-  const { items, outcome, checking, branch } = work.data;
+  return <Review change={change} projects={projects} work={work.data} above={<OldData title="Could not load the work again" query={work} />} />;
+}
+
+function Review({ change, projects, work, above }: Around & { work: ChangeWork; above: ReactNode }) {
+  const approve = useApproveWork(change.id);
+  const { items, outcome, checking, branch } = work;
+  const read = useReadDiffs(isFinished(change) ? items.filter(({ task }) => task.commit_sha).map(({ task }) => task.id) : []);
   if (!isFinished(change)) {
     return (
       <p className="text-fg2">
@@ -189,19 +210,21 @@ export function ReviewView({ change, projects }: Around) {
   }
   const parts = changing(change);
   const itemOf = (part: ChangePart) => items.find(({ task }) => task.id === part.task?.id);
+  const isRead = (part: ChangePart) => read.includes(part.task?.id ?? "");
   const decidable = parts.filter((p) => p.verdict);
   const waiting = parts.filter((p) => p.verdict === "waiting");
+  const unread = waiting.filter((p) => !isRead(p));
   // Only what is on the screen: the backend refuses another commit.
   const seen = waiting.map((p): ReviewedWork => ({ project_id: p.project_id, commit: itemOf(p)?.task.commit_sha ?? "" }));
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <OldData title="Could not load the work again" query={work} />
+      {above}
       <div className="flex min-w-0 flex-wrap items-start gap-x-4 gap-y-2">
         <div className="min-w-0 flex-1 basis-80">
-          <Together changeId={change.id} work={work.data} projects={projects} />
+          <Together changeId={change.id} work={work} projects={projects} />
         </div>
         {waiting.length > 0 && (
-          <DecideButton variant="primary" className="ml-auto" busy={approve.isPending} onDecide={() => approve.mutate(seen)}>
+          <DecideButton variant="primary" className="ml-auto" busy={approve.isPending || unread.length > 0} onDecide={() => approve.mutate(seen)}>
             {waiting.length === decidable.length ? "Approve all" : `Approve the remaining ${waiting.length}`}
           </DecideButton>
         )}
@@ -210,9 +233,16 @@ export function ReviewView({ change, projects }: Around) {
       <Mismatch change={change} projects={projects} outcome={outcome} />
       {decidable.length === 0 && <p className="text-fg2">No project has a commit, so there is nothing to approve.</p>}
       {decidable.length > 0 && waiting.length === 0 && branch && <Next change={change} projects={projects} branch={branch} />}
-      {waiting.length > 0 && <p className="text-fg2">{plural(waiting.length, "project")} to look at. Approving merges nothing: each change stays on its branch.</p>}
+      {waiting.length > 0 && (
+        // One line in both cases, so that no button moves away under the pointer when a change arrives.
+        <p className="text-fg2">
+          {unread.length > 0
+            ? `You can approve a change when it is on the screen. Not there yet: ${unread.map((p) => nameIn(projects, p.project_id)).join(", ")}.`
+            : `${plural(waiting.length, "project")} to look at. Approving merges nothing: each change stays on its branch.`}
+        </p>
+      )}
       {parts.map((part) => (
-        <Part key={part.project_id} change={change} part={part} item={itemOf(part)} name={nameIn(projects, part.project_id)} checking={checking} />
+        <Part key={part.project_id} change={change} part={part} item={itemOf(part)} name={nameIn(projects, part.project_id)} checking={checking} isRead={isRead(part)} />
       ))}
     </div>
   );

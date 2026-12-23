@@ -49,6 +49,7 @@ use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, S
 use sqlx::{Sqlite, SqlitePool, Transaction};
 
 pub use backup::{backup_daily, BACKUPS_KEPT};
+pub use change_reviews::{Begun, Move};
 pub use change_runs::NeededElsewhere;
 pub use checkpoints::NewCheckpoint;
 pub use documents::{DocumentVersion, NewDocument};

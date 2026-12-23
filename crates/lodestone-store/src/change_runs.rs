@@ -37,6 +37,9 @@ impl Store {
         .await?;
         let open = change.parts.iter().filter_map(|p| p.task.as_ref());
         for task in open.filter(|t| !t.status.is_terminal()) {
+            sqlx::query!("DELETE FROM held_tasks WHERE task_id = ?", task.id)
+                .execute(&mut *tx)
+                .await?;
             let status =
                 sqlx::query_scalar!("SELECT status FROM projects WHERE id = ?", task.project_id);
             let status: ProjectStatus = parse(&status.fetch_one(&mut *tx).await?)?;
@@ -61,10 +64,17 @@ impl Store {
         Ok(change)
     }
 
-    /// The only tasks that a project works on. When there are none, it works on all.
+    /// The only tasks that a project works on. When there are none, it works on all. While it holds one back, these are
+    /// all others.
     pub async fn chosen_tasks(&self, project_id: &str) -> StoreResult<Vec<Id>> {
         let ids = sqlx::query_scalar!(
-            "SELECT task_id FROM chosen_tasks WHERE project_id = ? ORDER BY task_id",
+            r#"SELECT task_id AS "id!: String" FROM chosen_tasks WHERE project_id = ?1
+               UNION
+               SELECT id FROM tasks WHERE project_id = ?1
+                 AND NOT EXISTS (SELECT 1 FROM chosen_tasks WHERE project_id = ?1)
+                 AND EXISTS (SELECT 1 FROM held_tasks WHERE project_id = ?1)
+                 AND id NOT IN (SELECT task_id FROM held_tasks)
+               ORDER BY 1"#,
             project_id
         );
         Ok(ids.fetch_all(&self.pool).await?)
@@ -72,6 +82,9 @@ impl Store {
 
     /// The project works on this task too, when it works only on some. Otherwise it does already.
     pub async fn also_choose(&self, task_id: &str) -> StoreResult<()> {
+        sqlx::query!("DELETE FROM held_tasks WHERE task_id = ?", task_id)
+            .execute(&self.pool)
+            .await?;
         sqlx::query!(
             "INSERT OR IGNORE INTO chosen_tasks (task_id, project_id)
              SELECT id, project_id FROM tasks
@@ -86,6 +99,9 @@ impl Store {
     /// The project works on all its tasks again.
     pub async fn choose_all(&self, project_id: &str) -> StoreResult<()> {
         sqlx::query!("DELETE FROM chosen_tasks WHERE project_id = ?", project_id)
+            .execute(&self.pool)
+            .await?;
+        sqlx::query!("DELETE FROM held_tasks WHERE project_id = ?", project_id)
             .execute(&self.pool)
             .await?;
         Ok(())
@@ -176,10 +192,22 @@ mod tests {
             .await
             .unwrap();
         assert!(store.needed_elsewhere(&t.s.web).await.unwrap().is_empty());
+        // A project at work on everything leaves the task of a new change set alone, and not its own new ones.
+        let held = t.planned().await;
+        let held = store.approve_change_set(&held.id, held.version).await;
+        let held = held.unwrap();
+        let of_web = held.parts.iter().find(|p| p.project_id == t.s.web);
+        let of_web = of_web.unwrap().task.as_ref().unwrap().id.clone();
+        let new = t.s.task(&t.s.web, "New").await;
+        let chosen = store.chosen_tasks(&t.s.web).await.unwrap();
+        assert!(chosen.contains(&new) && !chosen.contains(&of_web));
+        store.start_change_set(&held.id).await.unwrap();
+        assert!(store.chosen_tasks(&t.s.web).await.unwrap().is_empty());
+        store.choose_all(&t.lib).await.unwrap();
         // Started again, only what is left is chosen.
         let again = store.start_change_set(&change.id).await.unwrap();
         assert_eq!(again.started_at, change.started_at);
         assert!(store.chosen_tasks(&t.lib).await.unwrap().is_empty());
-        assert_eq!(store.chosen_tasks(&t.s.billing).await.unwrap().len(), 1);
+        assert_eq!(store.chosen_tasks(&t.s.billing).await.unwrap().len(), 2);
     }
 }

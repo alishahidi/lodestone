@@ -42,6 +42,15 @@ impl Store {
         Ok(found.fetch_optional(&self.pool).await?)
     }
 
+    /// The approved change sets in which a project has a task.
+    pub async fn changes_with(&self, project_id: &str) -> StoreResult<Vec<Id>> {
+        let found = sqlx::query_scalar!(
+            "SELECT change_set_id FROM change_set_parts WHERE project_id = ? AND task_id IS NOT NULL ORDER BY change_set_id",
+            project_id
+        );
+        Ok(found.fetch_all(&self.pool).await?)
+    }
+
     /// Which change of each project counts now, in the order of the change set. A project whose task was deleted is left out.
     pub async fn change_commits(&self, change_id: &str) -> StoreResult<Commits> {
         let rows = sqlx::query!(

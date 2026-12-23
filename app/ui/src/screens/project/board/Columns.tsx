@@ -155,10 +155,12 @@ interface Props {
   pathOf: CardRules["pathOf"];
   /** Some tasks are hidden. Then nothing changes places, because nobody would see where a task goes. */
   filtered?: boolean;
+  /** Only some of the projects are here, so an empty column says nothing about the others. */
+  someProjects?: boolean;
 }
 
 /** The tasks of one project or of several, in a column for each status. */
-export function Columns({ boards, pathOf, filtered = false }: Props) {
+export function Columns({ boards, pathOf, filtered = false, someProjects = false }: Props) {
   const [open, setOpen] = useState<TaskStatus[]>([]);
   /** The one that was closed last. Its rail takes the focus of "Hide". */
   const [closed, setClosed] = useState<TaskStatus | null>(null);
@@ -174,7 +176,7 @@ export function Columns({ boards, pathOf, filtered = false }: Props) {
   const tasks = boards.flatMap(({ board }) => board.tasks);
   const rules = { pathOf, over: boards.flatMap(({ board }) => board.over_estimate) };
   const inColumn = (status: TaskStatus) => tasks.filter((t) => columnOf(t) === status);
-  const quiet = (text: string) => <p className="py-2 text-xs text-fg3">{filtered ? "None match." : text}</p>;
+  const quiet = (text: string) => <p className="py-2 text-xs text-fg3">{filtered ? "None match." : someProjects ? "None here." : text}</p>;
   return (
     // Wider than the window: only the board scrolls sideways.
     <div className="scroll pb-2">

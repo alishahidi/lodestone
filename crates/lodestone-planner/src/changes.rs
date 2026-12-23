@@ -7,6 +7,7 @@ use lodestone_context::secrets::mask;
 use lodestone_domain::changes::answer::{check_change_set, ChangeSetAnswer};
 use lodestone_domain::links::in_words;
 use lodestone_domain::messages::quoted;
+use lodestone_domain::text::visible;
 use lodestone_domain::{
     ChangePlan, ChangeSet, ChangeSetState, Id, Project, ProjectLink, RunExitStatus,
 };
@@ -119,13 +120,18 @@ impl<R: AgentRunner> Planner<R> {
 
 /// What goes into the prompts of other projects holds no secret of one of them.
 fn without_secrets(mut answer: ChangeSetAnswer) -> ChangeSetAnswer {
-    answer.title = mask(&answer.title);
-    answer.contract = mask(&answer.contract);
+    // A sign that nobody sees could stand in the middle of a secret and hide it.
+    let hide = |text: &mut String| *text = mask(&visible(text));
+    hide(&mut answer.title);
+    hide(&mut answer.contract);
     for change in &mut answer.changes {
-        change.why = mask(&change.why);
+        hide(&mut change.why);
+        hide(&mut change.task.title);
+        hide(&mut change.task.description);
+        change.task.acceptance_criteria.iter_mut().for_each(hide);
     }
     for same in &mut answer.unchanged {
-        same.why = mask(&same.why);
+        hide(&mut same.why);
     }
     answer
 }

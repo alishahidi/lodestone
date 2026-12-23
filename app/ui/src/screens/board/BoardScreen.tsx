@@ -19,6 +19,8 @@ interface Unread {
   error: unknown;
   /** What was read before still shows. */
   isOld: boolean;
+  /** It is read again now. */
+  isBusy: boolean;
   retry: () => void;
 }
 
@@ -54,12 +56,12 @@ function FilterBar({ filter, projects, onChange }: { filter: TaskFilter; project
 }
 
 function UnreadProjects({ unread }: { unread: Unread[] }) {
-  return unread.map(({ project, error, isOld, retry }) => (
+  return unread.map(({ project, error, isOld, isBusy, retry }) => (
     <div key={project.id} role="alert" className="flex min-w-0 flex-wrap items-center gap-2">
       <span className="min-w-0 text-failed [overflow-wrap:anywhere]">
-        The tasks of {project.name} {isOld ? "can be old" : "are missing"} here. {errorMessage(error)}
+        The tasks of {project.name} {isOld ? "can be old" : "are missing"} here. {error != null && errorMessage(error)}
       </span>
-      <Button onClick={retry}>Try again</Button>
+      <Button aria-disabled={isBusy} onClick={() => !isBusy && retry()}>Try again</Button>
     </div>
   ));
 }
@@ -77,12 +79,12 @@ function WorkspaceBoard({ workspaceId, boards, unread }: { workspaceId: string; 
   const open = all.find((t) => t.id === openId);
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <PageHeader title="Board" note={noteOf(boards, shown)}>
+      <PageHeader title="Board" note={noteOf(boards, shown)} isLive>
         <FilterBar filter={{ ...filter, project: only }} projects={boards.map((b) => b.project)} onChange={setFilter} />
       </PageHeader>
       <UnreadProjects unread={unread} />
       {countTasks(shown) > 0 ? (
-        <Columns boards={shown} pathOf={(t) => taskOnWorkspaceBoard(workspaceId, t)} filtered={filter.text.trim() !== ""} />
+        <Columns boards={shown} pathOf={(t) => taskOnWorkspaceBoard(workspaceId, t)} filtered={filter.text.trim() !== ""} someProjects={only !== "all"} />
       ) : (
         <p className="text-fg2">{countTasks(boards) > 0 ? "No task matches that filter." : "No tasks in the other projects."}</p>
       )}
@@ -101,15 +103,18 @@ export function BoardScreen() {
   if (projects.isError && !projects.data) {
     return <ErrorState title="Could not load the board" error={projects.error} onRetry={() => projects.refetch()} />;
   }
-  if (!projects.data || reads.some((r) => r.isPending)) return <LoadingState label="Loading the board" rows={8} />;
+  // Only before the first answer. A project that could not be read is "pending" again whenever it is tried again.
+  const isFirst = reads.some((r) => r.isPending && r.errorUpdateCount === 0);
+  if (!projects.data || isFirst || (reads.length > 0 && reads.every((r) => r.isPending))) return <LoadingState label="Loading the board" rows={8} />;
 
   const boards = list.flatMap((project, i) => (reads[i]?.data ? [{ project, board: reads[i].data }] : []));
   const unread = list.flatMap((project, i) => {
     const read = reads[i];
-    return read?.isError ? [{ project, error: read.error, isOld: Boolean(read.data), retry: () => void read.refetch() }] : [];
+    if (!read || (read.data && !read.isError)) return [];
+    return [{ project, error: read.error, isOld: Boolean(read.data), isBusy: read.isFetching, retry: () => void read.refetch() }];
   });
   if (boards.length === 0 && unread[0]) {
-    return <ErrorState title="Could not load the board" error={unread[0].error} onRetry={() => unread.forEach((u) => u.retry())} />;
+    return <ErrorState title="Could not load the board" error={unread.find((u) => u.error)?.error} onRetry={() => unread.forEach((u) => u.retry())} />;
   }
   if (countTasks(boards) === 0 && unread.length === 0) {
     const text = list.length === 0 ? "No projects in this workspace yet. Add a folder to begin." : "No tasks yet. Describe a change in a project and Lodestone splits it into tasks.";

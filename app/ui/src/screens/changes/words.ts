@@ -71,10 +71,12 @@ export function stateOf({ change, planning }: ChangeEntry): { status: Status; wo
   const ended = isFinished(change) ? decided(change) : null;
   if (ended) return ended;
   const done = parts.filter(({ task }) => task?.status === "done").length;
+  if (isFinished(change) && done === 0) return { status: "skipped", word: "nothing was done" };
   const works = parts.some(({ task }) => task?.status === "in_progress" || task?.status === "verifying");
   const stuck = parts.some(({ task }) => task && ["needs_human", "failed", "blocked"].includes(task.status));
+  const paused = parts.some(({ task }) => task?.status === "paused");
   const isUntouched = parts.every(({ task }) => !task || task.status === "todo" || task.status === "ready");
   if (change.started_at == null && isUntouched && !isFinished(change)) return { status: "todo", word: "not started" };
-  const status = isFinished(change) ? "done" : stuck ? "needs_human" : works ? "in_progress" : "todo";
+  const status = isFinished(change) ? "done" : stuck ? "needs_human" : works ? "in_progress" : paused ? "paused" : "todo";
   return { status, word: `${done} of ${parts.length} done` };
 }

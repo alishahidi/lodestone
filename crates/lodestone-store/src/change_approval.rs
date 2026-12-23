@@ -45,6 +45,7 @@ impl Store {
             );
         }
         let project_ids = insert_tasks(&mut tx, &change).await?;
+        hold_back(&mut tx, id).await?;
         let now = now_ms();
         sqlx::query!(
             "UPDATE change_sets SET approved_at = ?, problem = NULL WHERE id = ?",
@@ -69,6 +70,19 @@ impl Store {
         }
         Ok(())
     }
+}
+
+/// Approving starts nothing: a project that is at work on everything leaves its new task alone until the user starts it.
+async fn hold_back(tx: &mut SqliteConnection, change_id: &str) -> StoreResult<()> {
+    sqlx::query!(
+        "INSERT INTO held_tasks (task_id, project_id)
+         SELECT c.task_id, c.project_id FROM change_set_parts c JOIN projects p ON p.id = c.project_id
+         WHERE c.change_set_id = ? AND c.task_id IS NOT NULL AND p.status = 'running'",
+        change_id
+    )
+    .execute(&mut *tx)
+    .await?;
+    Ok(())
 }
 
 /// Adds the tasks, then what they wait for. Gives the projects that have one.

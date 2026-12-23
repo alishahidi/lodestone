@@ -1374,8 +1374,8 @@ esac"#,
     assert!(now.running.is_empty() && now.needs_you.is_empty());
     assert_eq!(now.commits.len(), 1);
     assert_eq!(now.commits[0].project, p.name);
-    let newest = now.commits[0].run.as_ref().unwrap();
-    assert_eq!(newest.kind, RunKind::Verify, "the newest run");
+    let shown = now.commits[0].run.as_ref().unwrap();
+    assert_eq!(shown.kind, RunKind::Execute, "the work, not its review");
 
     let mut activities = Vec::new();
     while let Some(event) = heard.recv().await {
@@ -3279,7 +3279,10 @@ esac"#,
         [TaskStatus::Done, TaskStatus::Done],
         "{done:?}"
     );
-    assert!(done.asks.is_empty() && done.items.iter().all(|i| i.run.is_some()));
+    assert!(done.asks.is_empty());
+    // The review came after it, but is not what the user wants to see of a task that is over.
+    let kinds = done.items.iter().map(|i| i.run.as_ref().unwrap().kind);
+    assert_eq!(kinds.collect::<Vec<_>>(), [RunKind::Execute; 2]);
     let names: Vec<_> = done.items.iter().map(|i| i.project.as_str()).collect();
     assert_eq!(names, ["billing-api", "web-app"], "in the order they run");
     for p in &both {
@@ -3324,4 +3327,338 @@ esac"#,
 async fn project_trust(t: &TestApp, p: &Project) {
     let trusted = task::project_trust(t.state(), p.id.clone()).await;
     trusted.expect("the test can be set up");
+}
+
+/// A repository of an invented project with these files.
+#[cfg(unix)]
+async fn a_repository(t: &TestApp, ws: &str, name: &str, files: &[(&str, &str)]) -> Project {
+    let folder = t.folder(name);
+    for (file, text) in files {
+        let path = folder.join(file);
+        let parent = path.parent().expect("a file has a folder");
+        std::fs::create_dir_all(parent).expect("the test can be set up");
+        std::fs::write(path, text).expect("the test can be set up");
+    }
+    git(&folder, &["init", "--quiet", "--initial-branch=main"]);
+    git(&folder, &["config", "user.name", "Acme Developer"]);
+    git(&folder, &["config", "user.email", "dev@acme.example"]);
+    git(&folder, &["add", "."]);
+    git(&folder, &["commit", "--quiet", "-m", "Begin"]);
+    let made = t.add(ws, name, &folder).await;
+    made.expect("the test can be set up")
+}
+
+/// Waits until the projects of a change set were checked together, and gives the work as the screens get it.
+#[cfg(unix)]
+async fn checked_together(t: &TestApp, id: &str) -> changes::ChangeWork {
+    let began = std::time::Instant::now();
+    loop {
+        let work = changes::change_work(t.state(), id.into())
+            .await
+            .expect("the test can go on");
+        if work.together.is_some() && !work.checking {
+            return work;
+        }
+        let waited = began.elapsed();
+        assert!(waited < Duration::from_secs(120), "never checked: {work:?}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Keeps what the screens of a change set get now, in the folder that `LODESTONE_REAL_SEEN` names.
+#[cfg(unix)]
+async fn keep_change(t: &TestApp, id: &str, moment: &str) {
+    let Ok(folder) = std::env::var("LODESTONE_REAL_SEEN") else {
+        return;
+    };
+    let entry = changes::change_get(t.state(), id.into())
+        .await
+        .expect("the test can go on");
+    let ws = entry.change.workspace_id.clone();
+    let projects = project::project_list(t.state(), ws)
+        .await
+        .expect("the test can go on");
+    let work = changes::change_work(t.state(), id.into())
+        .await
+        .expect("the test can go on");
+    let mut diffs = serde_json::Map::new();
+    for item in &work.items {
+        let diff = task::task_diff(t.state(), item.task.id.clone()).await;
+        diffs.insert(
+            item.task.id.clone(),
+            serde_json::json!(diff.expect("the test can go on")),
+        );
+    }
+    let seen =
+        serde_json::json!({ "entry": entry, "work": work, "projects": projects, "diffs": diffs });
+    std::fs::write(
+        Path::new(&folder).join(format!("{moment}.json")),
+        seen.to_string(),
+    )
+    .expect("the test can go on");
+}
+
+/// One request goes through four projects, from its plan to the merge. Spends tokens and takes some minutes:
+/// `cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude_changes_several`.
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "runs the real Claude Code"]
+async fn real_claude_changes_several_projects() {
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let billing = a_repository(&t, &ws, "billing-api", &[
+        ("invoices.py", "def line_json(title, cents):\n    \"\"\"What GET /invoices returns for one line.\"\"\"\n    return {\"title\": title, \"amount\": cents / 100}\n"),
+        ("test_invoices.py", "from invoices import line_json\n\n\ndef test_line():\n    assert line_json(\"Paper\", 1250) == {\"title\": \"Paper\", \"amount\": 12.5}\n"),
+        ("README.md", "# billing-api\n\n`GET /invoices` returns lines with a `title` and an `amount` in euros.\n"),
+    ]).await;
+    let lib = a_repository(&t, &ws, "shared-lib", &[
+        ("package.json", "{\n  \"name\": \"@acme/money\",\n  \"version\": \"1.0.0\",\n  \"type\": \"module\",\n  \"exports\": \"./money.js\",\n  \"scripts\": { \"test\": \"node --test\" }\n}\n"),
+        ("money.js", "/** Shows an amount in euros: 12.5 becomes \"12.50 EUR\". */\nexport const show = (amount) => `${amount.toFixed(2)} EUR`;\n"),
+        ("money.test.js", "import assert from \"node:assert\";\nimport test from \"node:test\";\nimport { show } from \"./money.js\";\n\ntest(\"shows euros\", () => assert.equal(show(12.5), \"12.50 EUR\"));\n"),
+    ]).await;
+    // Its contract test holds before and after the change, but not in the middle of it.
+    let web = a_repository(&t, &ws, "web-app", &[
+        ("package.json", "{\n  \"name\": \"web-app\",\n  \"type\": \"module\",\n  \"scripts\": {\n    \"test\": \"node --test tests/unit/*.test.js\",\n    \"test:contract\": \"node --test tests/contract/*.test.js\"\n  }\n}\n"),
+        ("table.js", "/** One row of the table. `line` comes from billing-api, and `show` from @acme/money. */\nexport const row = (line, show) => `${line.title}: ${show(line.amount)}`;\n"),
+        ("tests/unit/table.test.js", "import assert from \"node:assert\";\nimport test from \"node:test\";\nimport { row } from \"../../table.js\";\n\nconst show = (amount) => `${amount.toFixed(2)} EUR`;\n\ntest(\"a row\", () => assert.equal(row({ title: \"Paper\", amount: 12.5 }, show), \"Paper: 12.50 EUR\"));\n"),
+        ("tests/contract/api.test.js", "// Runs with the real billing-api and the real @acme/money beside this folder.\nimport assert from \"node:assert\";\nimport { execFileSync } from \"node:child_process\";\nimport test from \"node:test\";\nimport { show } from \"../../../shared-lib/money.js\";\nimport { row } from \"../../table.js\";\n\ntest(\"a line of the real API is shown in euros\", () => {\n  const code = \"import json; from invoices import line_json; print(json.dumps(line_json('Paper', 1250)))\";\n  const cwd = new URL(\"../../../billing-api\", import.meta.url).pathname;\n  const line = JSON.parse(execFileSync(\"python3\", [\"-c\", code], { cwd, encoding: \"utf8\" }));\n  assert.equal(row(line, show), \"Paper: 12.50 EUR\");\n});\n"),
+    ]).await;
+    let docs = a_repository(
+        &t,
+        &ws,
+        "docs-site",
+        &[(
+            "index.md",
+            "# Acme\n\nHow to sign up and invite your team.\n",
+        )],
+    )
+    .await;
+    let all = [&billing, &lib, &web, &docs];
+    for (from, kind, title) in [
+        (&billing, LinkKind::Api, "GET /invoices"),
+        (&lib, LinkKind::Library, "@acme/money"),
+    ] {
+        let link = LinkDraft {
+            from_id: from.id.clone(),
+            to_id: web.id.clone(),
+            kind,
+            title: title.into(),
+            note: String::new(),
+            task_ids: vec![],
+        };
+        links::link_create(t.state(), link).await.unwrap();
+    }
+
+    let request =
+        "Floats keep hurting us. An invoice line gets `amountMinor`, a whole number of cents, instead of \
+         `amount` in euros, in billing-api and everywhere it is used. `show` of @acme/money takes cents then too. What the \
+         user sees in the table stays exactly as it is.";
+    let ids = all.map(|p| p.id.clone()).to_vec();
+    let made = changes::change_create(t.state(), ws.clone(), request.into(), ids).await;
+    let id = made.unwrap().id;
+    let began = std::time::Instant::now();
+    let planned = changes::plan_change(&t.state(), &id, |_| {}).await.unwrap();
+    let name = |id: &str| all.iter().find(|p| p.id == id).unwrap().name.clone();
+    println!(
+        "Planned in {:?}: {}\n{}\n",
+        began.elapsed(),
+        planned.title,
+        planned.contract
+    );
+    for part in &planned.parts {
+        println!(
+            "## {}: {}\n{:#?}\n",
+            name(&part.project_id),
+            part.why,
+            part.plan
+        );
+    }
+    keep_change(&t, &id, "planned").await;
+    let mut changing = planned.parts.iter().filter(|p| p.plan.is_some());
+    assert_eq!(
+        changing.next_back().unwrap().project_id,
+        web.id,
+        "it uses the others"
+    );
+    let approved = changes::change_approve(t.state(), id.clone(), planned.version).await;
+    approved.unwrap();
+    for p in all {
+        project_trust(&t, p).await;
+    }
+    let began = std::time::Instant::now();
+    let state = t.state();
+    let start = changes::start_change(&state, &id, |project| {
+        let project = name(project);
+        move |event| {
+            if let WorkEvent::Progress { progress, .. } = event {
+                println!("{:>5.0?} {project}: {progress:?}", began.elapsed());
+            }
+        }
+    });
+    start.await.unwrap();
+    for p in all {
+        let ended = t.state().work.wait(&p.id, Duration::from_secs(900)).await;
+        assert!(ended, "{} ended", p.name);
+    }
+    println!("Worked for {:?}", began.elapsed());
+    let done = checked_together(&t, &id).await;
+    let branch = done.branch.clone().unwrap();
+    for item in &done.items {
+        let project = all.iter().find(|p| p.id == item.task.project_id).unwrap();
+        let folder = Path::new(&project.root_path);
+        println!(
+            "\n===== {} in {}: {} {:?}",
+            item.task.key, project.name, item.task.status, item.task.status_reason
+        );
+        println!("{}", git(folder, &["diff", "main", &branch]));
+        assert_eq!(
+            git(folder, &["status", "--porcelain"]),
+            "",
+            "the user's folder stays"
+        );
+        assert_eq!(git(folder, &["branch", "--show-current"]), "main");
+    }
+    println!("Together: {:#?}", done.together);
+    let used = t.state().store.used_in_workspace(&ws, 0, 0).await.unwrap();
+    println!("{} tokens as budgets count them", used.workspace);
+    let told = messages::message_list(t.state(), ws.clone()).await.unwrap();
+    println!("Messages: {told:#?}");
+    keep_change(&t, &id, "done").await;
+    assert_eq!(done.items.len(), 3);
+    assert!(done.items.iter().all(|i| i.task.status == TaskStatus::Done));
+    assert_eq!(done.outcome, Some(TogetherOutcome::Passed));
+
+    // Without the change in web-app the others do not fit any more, and the contract test sees it.
+    let of_web = done.items.iter().find(|i| i.task.project_id == web.id);
+    let work = ReviewedWork {
+        project_id: web.id.clone(),
+        commit: of_web.unwrap().task.commit_sha.clone().unwrap(),
+    };
+    let left = t.state().work.roll_back(&Git, &id, &work).await.unwrap();
+    assert_eq!(left.status, TaskStatus::Skipped);
+    let together = changes::change_check_together(t.state(), id.clone()).await;
+    assert_eq!(together.unwrap().outcome(), TogetherOutcome::Failed);
+    keep_change(&t, &id, "rolled-back").await;
+    let back = t.state().work.bring_back(&Git, &id, &web.id).await.unwrap();
+    assert_eq!(back.commit_sha.as_ref(), Some(&work.commit));
+    let together = changes::change_check_together(t.state(), id.clone()).await;
+    assert_eq!(together.unwrap().outcome(), TogetherOutcome::Passed);
+
+    // The user approves, and merges with the command that the screen gives.
+    let works = done.items.iter().map(|i| ReviewedWork {
+        project_id: i.task.project_id.clone(),
+        commit: i.task.commit_sha.clone().unwrap(),
+    });
+    let approved = changes::change_approve_work(t.state(), id.clone(), works.collect()).await;
+    let parts = approved.unwrap().parts;
+    let verdicts = parts.iter().filter_map(|p| p.verdict);
+    assert!(verdicts.clone().count() == 3 && verdicts.eq([WorkVerdict::Approved; 3]));
+    keep_change(&t, &id, "approved").await;
+    for p in [&billing, &lib, &web] {
+        git(
+            Path::new(&p.root_path),
+            &["merge", "--quiet", "--ff-only", &branch],
+        );
+        let trees = git(
+            Path::new(&p.root_path),
+            &["worktree", "list", "--porcelain"],
+        );
+        assert_eq!(
+            trees.matches("worktree ").count(),
+            1,
+            "no folder is left: {trees}"
+        );
+    }
+    let contract = std::process::Command::new("npm")
+        .args(["run", "test:contract"])
+        .current_dir(&web.root_path)
+        .output();
+    let contract = contract.expect("npm runs");
+    assert!(contract.status.success(), "{contract:?}");
+}
+
+/// Two projects that depend on each other: the first one keeps to the contract although the other has not changed yet.
+/// Spends tokens: `cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude_changes_a_circle`.
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "runs the real Claude Code"]
+async fn real_claude_changes_a_circle_of_projects() {
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let billing = a_repository(&t, &ws, "billing-api", &[
+        ("customers.py", "SEEN = []\n\n\ndef customer_json(number, name):\n    \"\"\"What GET /customers returns for one customer.\"\"\"\n    return {\"id\": number, \"name\": name}\n\n\ndef on_viewed(event):\n    \"\"\"web-app sends `customer.viewed` when somebody opens a customer.\"\"\"\n    SEEN.append(event[\"id\"])\n"),
+        ("test_customers.py", "import customers\n\n\ndef test_customer():\n    assert customers.customer_json(7, \"Ada\") == {\"id\": 7, \"name\": \"Ada\"}\n\n\ndef test_viewed():\n    customers.on_viewed({\"id\": 7})\n    assert customers.SEEN[-1] == 7\n"),
+        ("tests/contract/test_web.py", "\"\"\"Runs with the real web-app beside this folder.\"\"\"\nimport importlib.util\nimport os\n\nimport pytest\n\nimport customers\n\nWEB = os.environ.get(\"LODESTONE_PROJECT_WEB_APP\")\n\n\n@pytest.mark.skipif(not WEB, reason=\"web-app is not here\")\ndef test_a_customer_goes_to_the_page_and_back():\n    spec = importlib.util.spec_from_file_location(\"page\", os.path.join(WEB, \"page.py\"))\n    page = importlib.util.module_from_spec(spec)\n    spec.loader.exec_module(page)\n    shown, event = page.open_customer(customers.customer_json(7, \"Ada\"))\n    assert \"Ada\" in shown and \"7\" in shown\n    customers.on_viewed(event)\n    assert \"7\" in str(customers.SEEN[-1])\n"),
+    ]).await;
+    let web = a_repository(&t, &ws, "web-app", &[
+        ("page.py", "def open_customer(customer):\n    \"\"\"The heading for a customer of billing-api, and the event `customer.viewed` that goes back to it.\"\"\"\n    return f\"{customer['name']} (no. {customer['id']})\", {\"id\": customer[\"id\"]}\n"),
+        ("test_page.py", "from page import open_customer\n\n\ndef test_open():\n    assert open_customer({\"id\": 7, \"name\": \"Ada\"}) == (\"Ada (no. 7)\", {\"id\": 7})\n"),
+    ]).await;
+    for (from, to, kind, title) in [
+        (&billing, &web, LinkKind::Api, "GET /customers"),
+        (&web, &billing, LinkKind::Events, "customer.viewed"),
+    ] {
+        let link = LinkDraft {
+            from_id: from.id.clone(),
+            to_id: to.id.clone(),
+            kind,
+            title: title.into(),
+            note: String::new(),
+            task_ids: vec![],
+        };
+        links::link_create(t.state(), link).await.unwrap();
+    }
+    let request = "The number of a customer becomes a text such as `CUS-7`, in the API and in the event, and the field is \
+                   called `customerId` instead of `id` in both. `customer_json` still gets the plain number. The page \
+                   shows `Ada (CUS-7)`.";
+    let ids = vec![web.id.clone(), billing.id.clone()];
+    let made = changes::change_create(t.state(), ws.clone(), request.into(), ids).await;
+    let id = made.unwrap().id;
+    let planned = changes::plan_change(&t.state(), &id, |_| {}).await.unwrap();
+    println!("{}\n{}\n", planned.title, planned.contract);
+    let waits: Vec<_> = planned.parts.iter().map(|p| p.waits_for.len()).collect();
+    assert_eq!(waits, [0, 1], "one after the other, although both wait");
+    let approved = changes::change_approve(t.state(), id.clone(), planned.version).await;
+    approved.unwrap();
+    for p in [&billing, &web] {
+        project_trust(&t, p).await;
+    }
+    let state = t.state();
+    let start = changes::start_change(&state, &id, |_| |_| {}).await;
+    start.unwrap();
+    for p in [&billing, &web] {
+        let ended = t.state().work.wait(&p.id, Duration::from_secs(900)).await;
+        assert!(ended, "{} ended", p.name);
+    }
+    let done = checked_together(&t, &id).await;
+    let mut ends = vec![];
+    for item in &done.items {
+        let project = [&billing, &web]
+            .into_iter()
+            .find(|p| p.id == item.task.project_id)
+            .unwrap();
+        println!(
+            "\n===== {} in {}: {} after {} attempts, {:?}\n{}",
+            item.task.key,
+            project.name,
+            item.task.status,
+            item.task.attempts,
+            item.task.status_reason,
+            git(
+                Path::new(&project.root_path),
+                &["diff", "main", done.branch.as_ref().unwrap()]
+            )
+        );
+        let runs = t.state().store.list_task_runs(&item.task.id).await.unwrap();
+        ends.push((
+            runs.iter().map(|r| r.started_at).min(),
+            runs.iter().filter_map(|r| r.ended_at).max(),
+        ));
+    }
+    println!("Together: {:#?}", done.together);
+    let told = messages::message_list(t.state(), ws.clone()).await.unwrap();
+    println!("Messages: {told:#?}");
+    assert!(done.items.iter().all(|i| i.task.status == TaskStatus::Done));
+    assert!(ends[0].1 <= ends[1].0, "never side by side: {ends:?}");
+    assert_eq!(done.outcome, Some(TogetherOutcome::Passed));
 }

@@ -9,7 +9,7 @@ use tauri::State;
 
 use crate::commands::changes::end_change_plans;
 use crate::commands::plan::end_planning;
-use crate::commands::task::end_work;
+use crate::commands::task::{check_what_is_left, end_checks, end_work};
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 
@@ -171,7 +171,9 @@ pub async fn project_delete(state: State<'_, AppState>, id: String) -> AppResult
     end_planning(&state, &id).await?;
     let workspace = state.store.get_project(&id).await?.workspace_id;
     end_change_plans(&state, &workspace, Some(&id)).await?;
+    let changes = end_checks(&state, &id).await?;
     state.store.delete_project(&id).await?;
+    check_what_is_left(&state, changes);
     // Others may have waited for one of its tasks.
     state.work.look_again().await;
     Ok(())

@@ -1,0 +1,32 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT change_set_id, task_id AS \"task_id!: String\", deciding = 'roll_back' AS \"is_back!: bool\"\n               FROM change_set_parts WHERE project_id = ? AND task_id IS NOT NULL AND deciding IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "change_set_id",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "task_id!: String",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "is_back!: bool",
+        "ordinal": 2,
+        "type_info": "Null"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true,
+      null
+    ]
+  },
+  "hash": "53cb3cfa07a2e3447f066d17b451f88918cb4baf01d43e6d5585f9796668c095"
+}
