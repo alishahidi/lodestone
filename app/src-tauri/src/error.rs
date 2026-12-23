@@ -10,6 +10,7 @@ use lodestone_inbox::InboxError;
 use lodestone_library::LibraryError;
 use lodestone_orchestrator::run::TaskError;
 use lodestone_planner::approve::ApprovalError;
+use lodestone_planner::changes::ChangeSetError;
 use lodestone_planner::documents::DocumentError;
 use lodestone_planner::run::PlanningError;
 use lodestone_store::StoreError;
@@ -95,6 +96,18 @@ impl From<PlanningError> for AppError {
             .with_details(r.to_string()),
             PlanningError::Document(e) => e.into(),
             PlanningError::Store(e) => e.into(),
+        }
+    }
+}
+
+impl From<ChangeSetError> for AppError {
+    fn from(e: ChangeSetError) -> Self {
+        match e {
+            ChangeSetError::Approved | ChangeSetError::NoFolder { .. } => {
+                AppError::new("invalid", e.to_string())
+            }
+            ChangeSetError::Run(e) => e.into(),
+            ChangeSetError::Store(e) => e.into(),
         }
     }
 }

@@ -7,7 +7,7 @@ export const isActive = ({ status }: Task) => status === "in_progress" || status
 export const hasSession = (task: Task) => isActive(task) || task.status === "paused";
 
 /** Nothing is left to do for it. */
-export const isOver = ({ status }: Task) => status === "done" || status === "skipped";
+export const isOver = ({ status }: Pick<Task, "status">) => status === "done" || status === "skipped";
 
 /** It goes on only when the user tries it again. */
 export const needsPerson = ({ status }: Task) =>

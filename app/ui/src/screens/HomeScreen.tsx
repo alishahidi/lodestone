@@ -12,6 +12,7 @@ import { StatusLabel } from "@/components/Status";
 import { percent, plural } from "@/lib/format";
 import { useProjects, useWorkNow, useWorkspace, useWorkspaceBudget } from "@/queries/hooks";
 import { useEverywhere } from "./budget/everywhere";
+import { ChangeList } from "./changes/ChangeList";
 import { LimitNumbers } from "./budget/Limits";
 import { NeedsYou, RecentCommits, RunningRow } from "./live/WorkRows";
 import { AddProjectDialog } from "./projects/AddProjectDialog";
@@ -145,6 +146,7 @@ function HomeContent({ workspaceId, projects }: { workspaceId: string; projects:
         <Usage workspaceId={workspaceId} />
         <RecentCommits items={work.data?.commits} />
       </div>
+      <ChangeList workspaceId={workspaceId} projects={projects} />
       <Section
         title="Projects"
         note={projects.length}
@@ -175,6 +177,7 @@ export function HomeScreen() {
   if (!workspace.data || !projects.data) return <LoadingState label="Loading workspace home" rows={8} />;
 
   const { name } = workspace.data;
+  const severalProjects = projects.data.length > 1;
   return (
     <>
       {projects.data.length === 0 ? (
@@ -189,10 +192,16 @@ export function HomeScreen() {
       ) : (
         <>
           <PageHeader title={name} note={homeSummary(projects.data, work.data)}>
-            <Button variant="primary" onClick={() => setAdding(true)}>
+            <Button variant={severalProjects ? "default" : "primary"} onClick={() => setAdding(true)}>
               <Icon name="plus" />
               Add project
             </Button>
+            {severalProjects && (
+              <LinkButton variant="primary" to={`/w/${workspaceId}/changes/new`}>
+                <Icon name="plus" />
+                New workspace task
+              </LinkButton>
+            )}
           </PageHeader>
           <HomeContent workspaceId={workspaceId} projects={projects.data} />
         </>

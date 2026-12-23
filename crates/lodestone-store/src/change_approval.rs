@@ -271,6 +271,18 @@ mod tests {
                 .clone()
         };
         assert_eq!(needs().await, std::slice::from_ref(&lib));
+        // Both sides know each other, and only those of other projects.
+        let keys = |tasks: &[lodestone_domain::LinkedTask]| {
+            tasks.iter().map(|t| t.key.clone()).collect::<Vec<_>>()
+        };
+        let key = |n: usize| change.parts[n].task.clone().unwrap().key;
+        let (needed, blocked) = store.tasks_elsewhere(&lib).await.unwrap();
+        assert!(needed.is_empty());
+        assert_eq!(keys(&blocked), [key(2), key(1)]);
+        let web = change.parts.iter().find(|p| p.project_id == t.s.web);
+        let web = web.unwrap().task.clone().unwrap().id;
+        let (needed, blocked) = store.tasks_elsewhere(&web).await.unwrap();
+        assert_eq!((keys(&needed), blocked.len()), (vec![key(0)], 0));
         store
             .set_task_status(&lib, TaskStatus::Ready, None)
             .await

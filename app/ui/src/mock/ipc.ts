@@ -44,6 +44,7 @@ import type {
   Packet,
   Permission,
   PartKind,
+  PartPlan,
   PlanCheck,
   PlanDocument,
   PlanDocumentVersion,
@@ -77,6 +78,7 @@ import type {
 } from "@/bindings";
 import { MAX_NAME_LENGTH, MAX_PREFIX_LENGTH } from "@/lib/names";
 import { folderName } from "@/lib/path";
+import { handleChanges, seedChanges, type MockChanges } from "./changes";
 import { forgetPlanned, handleInbox, seedInbox, type MockInbox } from "./inbox";
 import { handleLibrary, seedLibrary, type MockLibrary } from "./library";
 import { handleLinks, seedLinks, type MockLinks } from "./links";
@@ -117,6 +119,7 @@ interface Db {
   library: MockLibrary;
   inbox: MockInbox;
   links: MockLinks;
+  changes: MockChanges;
   /** What projects tell each other. */
   told: AroundMessages["messages"];
   workspaces: Workspace[];
@@ -266,6 +269,7 @@ function seed(mode: string | null): Db {
     library,
     inbox: seedInbox(library, [], reading),
     links: seedLinks([]),
+    changes: seedChanges(reading.tries, reading.stuck ?? null),
     told: [],
     workspaces: [],
     projects: [],
@@ -932,6 +936,19 @@ function pauseProject(db: Db, projectId: string): Project {
   const { project } = findProject(db, projectId);
   if (project.status === "running") Object.assign(project, { status: "paused", status_reason: null });
   return project;
+}
+
+/** The task of one project in a request for several, in a milestone of its own. */
+function addPart(db: Db, project: Project, plan: PartPlan, depends_on: string[]): Task {
+  const row = findProject(db, project.id);
+  const times = { created_at: now(), updated_at: now() };
+  const branch = "lodestone/rename-amount-to-amountminor-4f9d";
+  const milestone = { id: id("mi"), project_id: project.id, title: plan.title, goal: "", order: 9, branch, status: "todo" as const, ...times };
+  const key = `${project.key_prefix}-${row.tasks_total + 1}`;
+  const task: Task = { ...plan, id: id("ta"), key, project_id: project.id, milestone_id: milestone.id, depends_on, status: "todo", attempts: 0, order: 0, ...times };
+  db.approved.set(project.id, [...(db.approved.get(project.id) ?? []), { milestone, tasks: [task] }]);
+  row.tasks_total += 1;
+  return task;
 }
 
 function findTask(db: Db, taskId: unknown): Task {
@@ -1730,7 +1747,10 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "task_detail": {
       const task = findTask(db, a.taskId);
       const branch = boardOf(db, task.project_id).milestones.find((m) => m.id === task.milestone_id)?.branch;
-      return { task, messages: messagesOf(db, task), pausing: db.pausing.has(task.id), cancelling: db.cancelling.has(task.id), asks: asksOf(db, task), runs: runsOf(task), branch: branch ?? "lodestone/tasks", max_attempts: 2, tokens: isOverEstimate(task) ? 182_000 : 41_000, over_estimate: isOverEstimate(task) };
+      const others = db.projects.filter((r) => r.project.id !== task.project_id).flatMap((r) => boardOf(db, r.project.id).tasks);
+      const needs_elsewhere = others.filter((t) => task.depends_on.includes(t.id));
+      const blocks_elsewhere = others.filter((t) => t.depends_on.includes(task.id));
+      return { task, needs_elsewhere, blocks_elsewhere, messages: messagesOf(db, task), pausing: db.pausing.has(task.id), cancelling: db.cancelling.has(task.id), asks: asksOf(db, task), runs: runsOf(task), branch: branch ?? "lodestone/tasks", max_attempts: 2, tokens: isOverEstimate(task) ? 182_000 : 41_000, over_estimate: isOverEstimate(task) };
     }
     case "task_diff": {
       const patch = patchOf(findTask(db, a.taskId));
@@ -1764,11 +1784,20 @@ function handle(db: Db, cmd: string, a: Args): unknown {
       return (a.options as { multiple?: boolean }).multiple ? ["/home/you/notes/thursday.md"] : "/home/you/code/new-project";
 
     default:
-      if (/^(library|inbox|link|message)_/.test(cmd)) {
+      if (/^(library|inbox|link|message|change)_/.test(cmd)) {
         if (db.broken) throw err("storage", "Lodestone could not read its database.", "database is locked");
         const projects = db.projects.map((r) => r.project);
         if (cmd.startsWith("inbox_")) return handleInbox({ inbox: db.inbox, library: db.library, links: db.links, projects }, cmd, a);
         if (cmd.startsWith("link_")) return handleLinks({ links: db.links, projects, tasksOf: (p) => boardOf(db, p).tasks }, cmd, a);
+        if (cmd.startsWith("change_")) {
+          const around = {
+            changes: db.changes, projects, links: db.links.links,
+            findTask: (taskId: string) => projects.flatMap((p) => boardOf(db, p.id).tasks).find((t) => t.id === taskId),
+            addTask: (project: Project, plan: PartPlan, needs: string[]) => addPart(db, project, plan, needs),
+            check: (p: string, estimates: number[]) => budgetCheck(db, p, estimates),
+          };
+          return handleChanges(around, cmd, a);
+        }
         if (cmd.startsWith("message_")) {
           const say = (taskId: string, text: string) => sayTo(db, taskId, text);
           return handleMessages({ messages: db.told, projects, tasksOf: (p) => boardOf(db, p).tasks, say }, cmd, a);

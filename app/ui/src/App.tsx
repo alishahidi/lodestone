@@ -8,6 +8,7 @@ import { useAppSettings, useFollowWork, useHealth, useWorkspaces } from "@/queri
 import { AppSettingsScreen } from "@/screens/AppSettingsScreen";
 import { BudgetScreen } from "@/screens/budget/BudgetScreen";
 import { DebugScreen } from "@/screens/DebugScreen";
+import { ChangeScreen, NewChangeScreen } from "@/screens/changes/ChangeScreen";
 import { HomeScreen } from "@/screens/HomeScreen";
 import { ApplyDrop } from "@/screens/inbox/ApplyDrop";
 import { DropScreen } from "@/screens/inbox/DropScreen";
@@ -59,6 +60,8 @@ export function App() {
       <Route index element={<Start />} />
       <Route element={<AppFrame />}>
         <Route path="w/:ws" element={<HomeScreen />} />
+        <Route path="w/:ws/changes/new" element={<NewChangeScreen />} />
+        <Route path="w/:ws/changes/:change" element={<ChangeScreen />} />
         <Route path="w/:ws/projects" element={<ProjectsScreen />} />
         <Route path="w/:ws/live" element={<LiveScreen />} />
         <Route path="w/:ws/inbox" element={<InboxScreen />} />

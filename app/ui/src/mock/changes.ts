@@ -1,0 +1,189 @@
+/** Requests for several projects in the browser's stand-in. */
+import { events, type Activity, type ChangeCheck, type ChangeEntry, type ChangePart, type ChangeSet, type LinkedTask, type PartPlan, type PlanCheck, type Project, type ProjectLink, type Task } from "@/bindings";
+import { err } from "./library";
+
+type Args = Record<string, unknown>;
+
+/** What the stand-in keeps about change sets. */
+export interface MockChanges {
+  sets: ChangeSet[];
+  /** The ways to stop those that are planned now. */
+  planning: Map<string, () => void>;
+  /** How many answers a planning needs. */
+  tries: number;
+  /** What a planning does that never ends. */
+  stuck: Activity | null;
+  seq: number;
+}
+
+/** What change sets need to know of the rest. */
+export interface AroundChanges {
+  changes: MockChanges;
+  projects: Project[];
+  links: Pick<ProjectLink, "from_id" | "to_id">[];
+  findTask: (taskId: string) => Task | undefined;
+  addTask: (project: Project, plan: PartPlan, needs: string[]) => Task;
+  check: (projectId: string, estimates: number[]) => PlanCheck;
+}
+
+export const seedChanges = (tries: number, stuck: Activity | null): MockChanges => ({ sets: [], planning: new Map(), tries, stuck, seq: 0 });
+
+const plan = (title: string, scope: string, criteria: string[], token_estimate: number, description: string): PartPlan => ({
+  title, description, tags: [], size: "s", scope_paths: [scope], context_files: [], acceptance_criteria: criteria, token_estimate,
+});
+
+/** The plan of the design. Every other project stays as it is. */
+const examples: Record<string, [string, PartPlan]> = {
+  "shared-lib": ["It declares the type InvoiceLine.", plan("Rename the field in the InvoiceLine type", "src/invoice/**", ["The type exports `amountMinor`."], 48_000, "Rename `amount` in the type InvoiceLine and publish it as a new major version.")],
+  "billing-api": ["It returns the field from GET /invoices.", plan("Return amountMinor from the invoice endpoints", "src/main/java/invoice/**", ["DTO, mapper and `openapi.yaml` agree.", "The tests expect minor units."], 104_000, "Return the stored minor units without the division by 100.")],
+  "web-app": ["It shows the field in the invoice table.", plan("Read amountMinor in the invoice table and forms", "src/invoices/**", ["No use of `.amount` is left in `src`.", "The table shows euros as before."], 88_000, "Read `amountMinor`, and divide it by 100 only where it is shown.")],
+};
+
+const contract = `The field \`amount\` of an invoice line becomes \`amountMinor\`.
+
+- **Type:** a whole number of minor units, such as \`1250\` for 12.50 EUR.
+- **Address:** \`GET /invoices\` stays as it is.
+- The old field is gone everywhere. Nobody sends both.`;
+
+const linked = (t: Task): LinkedTask => ({ id: t.id, project_id: t.project_id, key: t.key, title: t.title, status: t.status });
+
+/** In the order of the links: who gives comes before who uses. */
+function ordered(around: AroundChanges, parts: ChangePart[]): ChangePart[] {
+  const changed = parts.filter((p) => p.plan);
+  const needs = (p: ChangePart) => around.links.filter((l) => l.to_id === p.project_id && changed.some((c) => c.project_id === l.from_id)).map((l) => l.from_id);
+  const left = changed.map((p) => ({ ...p, waits_for: [...new Set(needs(p))] }));
+  const out: ChangePart[] = [];
+  while (left.length > 0) {
+    const next = left.findIndex((p) => p.waits_for.every((id) => out.some((o) => o.project_id === id)));
+    out.push(...left.splice(Math.max(next, 0), 1));
+  }
+  return [...out, ...parts.filter((p) => !p.plan)];
+}
+
+/** A planning that takes a moment, with the same events and errors as the backend. */
+async function planIt(around: AroundChanges, set: ChangeSet): Promise<ChangeSet> {
+  const { changes, projects } = around;
+  const cancelled = new Promise<never>((_, reject) => changes.planning.set(set.id, () => reject(err("cancelled", "The run was cancelled."))));
+  try {
+    for (let attempt = 1; attempt <= changes.tries; attempt += 1) {
+      await events.changeProgress.emit({ change_id: set.id, attempt, activity: changes.stuck ?? { kind: "reading", file: "invoice.ts" } });
+      await Promise.race([cancelled, new Promise((resolve) => !changes.stuck && setTimeout(resolve, 1200))]);
+    }
+  } finally {
+    changes.planning.delete(set.id);
+  }
+  // The second try works.
+  if (set.request.startsWith("broken") && !set.problem) {
+    set.problem = "Claude Code is not signed in.";
+    throw err("run_failed", set.problem);
+  }
+  const parts = set.parts.map((part): ChangePart => {
+    const example = set.request.includes("nothing") ? undefined : examples[projects.find((p) => p.id === part.project_id)?.name ?? ""];
+    const [why, own] = example ?? ["It does not use the field.", null];
+    return { ...part, why, plan: own };
+  });
+  const nothing = parts.every((p) => !p.plan);
+  Object.assign(set, {
+    parts: ordered(around, parts), title: nothing ? "Nothing to rename" : "Rename amount to amountMinor", contract: nothing ? "" : contract,
+    state: "planned", problem: null, version: set.version + 1, updated_at: Date.now(),
+  });
+  return set;
+}
+
+function describe(around: AroundChanges, set: ChangeSet, request: string, ids: string[]): ChangeSet {
+  if (!request.trim()) throw err("invalid", "Write what should change first.");
+  if (ids.length === 0) throw err("invalid", "Choose at least one project.");
+  const isSame = set.request === request.trim() && set.parts.length === ids.length && set.parts.every((p) => ids.includes(p.project_id));
+  if (isSame) return set;
+  const parts = around.projects.filter((p) => ids.includes(p.id)).map(({ id }) => ({ project_id: id, why: "", plan: null, waits_for: [], in_circle: false, task: null }));
+  return Object.assign(set, { request: request.trim(), title: "", contract: "", state: "described", problem: null, parts, version: set.version + 1, updated_at: Date.now() });
+}
+
+function approve(around: AroundChanges, set: ChangeSet, version: number): ChangeSet {
+  if (set.version !== version) throw err("invalid", "This plan has changed since you read it. Look at it again, then approve it.");
+  if (!set.parts.some((p) => p.plan)) throw err("invalid", "Nothing changes in this plan.");
+  const tasks = new Map<string, string>();
+  for (const part of set.parts) {
+    const project = around.projects.find((p) => p.id === part.project_id);
+    if (!part.plan || !project) continue;
+    const task = around.addTask(project, part.plan, part.waits_for.map((id) => tasks.get(id) ?? ""));
+    tasks.set(part.project_id, task.id);
+    part.task = linked(task);
+  }
+  return Object.assign(set, { state: "approved", version: set.version + 1, updated_at: Date.now() });
+}
+
+function check(around: AroundChanges, set: ChangeSet): ChangeCheck | null {
+  const parts = set.parts.flatMap(({ project_id, plan }) => (plan ? [{ project_id, estimate: plan.token_estimate }] : []));
+  const [first] = parts;
+  if (set.state !== "planned" || !first) return null;
+  const only = (c: PlanCheck, isOwn: boolean): PlanCheck => {
+    const fits = ({ scope }: { scope: string }) => (scope === "project" || scope === "task") === isOwn;
+    return { ...c, limits: c.limits.filter(fits), warnings: c.warnings.filter(fits) };
+  };
+  return {
+    estimate: parts.reduce((sum, p) => sum + p.estimate, 0),
+    shared: only(around.check(first.project_id, parts.map((p) => p.estimate)), false),
+    parts: parts.map(({ project_id, estimate }) => ({ project_id, model: "sonnet", check: only(around.check(project_id, [estimate]), true) })),
+  };
+}
+
+/** Answers the `change_*` commands. */
+export function handleChanges(around: AroundChanges, cmd: string, a: Args): unknown {
+  const { changes } = around;
+  const id = String(a.changeId);
+  const find = (): ChangeSet => {
+    const set = changes.sets.find((s) => s.id === id);
+    if (!set) throw err("not_found", "That change set no longer exists.");
+    return set;
+  };
+  const free = (): ChangeSet => {
+    if (changes.planning.has(id)) throw err("busy", "Claude Code is planning this now.");
+    const set = find();
+    if (set.state === "approved") throw err("invalid", "This change set is approved and can no longer be changed.");
+    return set;
+  };
+  const entry = (set: ChangeSet): ChangeEntry => {
+    for (const part of set.parts) {
+      const task = part.task && around.findTask(part.task.id);
+      if (task) part.task = linked(task);
+    }
+    return { change: set, planning: changes.planning.has(set.id) };
+  };
+  switch (cmd) {
+    case "change_list":
+      return changes.sets.filter((s) => s.workspace_id === a.workspaceId).map(entry);
+    case "change_get":
+      return entry(find());
+    case "change_create": {
+      changes.seq += 1;
+      const now = Date.now() + changes.seq;
+      const set: ChangeSet = {
+        id: `ch${changes.seq}`, workspace_id: String(a.workspaceId), request: "", title: "", contract: "", state: "described",
+        problem: null, parts: [], version: 0, created_at: now, updated_at: now,
+      };
+      describe(around, set, String(a.request), a.projectIds as string[]);
+      changes.sets.unshift(set);
+      return set;
+    }
+    case "change_describe":
+      return describe(around, free(), String(a.request), a.projectIds as string[]);
+    case "change_plan":
+      return planIt(around, free());
+    case "change_cancel":
+      changes.planning.get(id)?.();
+      return null;
+    case "change_delete":
+      changes.planning.get(id)?.();
+      changes.planning.delete(id);
+      free();
+      changes.sets = changes.sets.filter((s) => s.id !== id);
+      return null;
+    case "change_approve":
+      return approve(around, free(), Number(a.version));
+    case "change_check":
+      return check(around, find());
+    default:
+      throw err("internal", `The browser stand-in does not know ${cmd}.`);
+  }
+}

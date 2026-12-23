@@ -70,7 +70,8 @@ export function LinkButton({ variant, iconOnly, pressed, className, ...rest }: B
     <Link
       className={cn(
         buttonClass({ variant, iconOnly, pressed }, className),
-        "hover:bg-raise",
+        // The filled one keeps its fill, or its light text could not be read on the pale ground.
+        variant === "primary" ? "hover:border-transparent hover:bg-[color-mix(in_srgb,var(--fill)_94%,#fff)]" : "hover:bg-raise",
         variant === "quiet" && "hover:text-fg",
       )}
       {...rest}

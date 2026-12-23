@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT o.id, o.project_id, k.task_key AS \"key!: String\", o.title, o.status,\n                d.task_id = own.id AS \"is_need!: bool\"\n               FROM tasks own\n               JOIN task_dependencies d ON own.id IN (d.task_id, d.depends_on_id)\n               JOIN tasks o ON o.id IN (d.task_id, d.depends_on_id) AND o.project_id <> own.project_id\n               JOIN task_keys k ON k.task_id = o.id\n               WHERE own.id = ? ORDER BY k.task_key",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "project_id",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "key!: String",
+        "ordinal": 2,
+        "type_info": "Null"
+      },
+      {
+        "name": "title",
+        "ordinal": 3,
+        "type_info": "Text"
+      },
+      {
+        "name": "status",
+        "ordinal": 4,
+        "type_info": "Text"
+      },
+      {
+        "name": "is_need!: bool",
+        "ordinal": 5,
+        "type_info": "Null"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "2ae53e849880442e3cdf8bdc85ea738e7a8e4289b7a4bbe6a9a50860b566fd5d"
+}

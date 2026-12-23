@@ -191,6 +191,27 @@ for (const { suffix, theme, width, height } of looks) {
     await shot(page, "InboxAlign");
   });
 
+  test(`workspace task screens${suffix}`, async ({ page }) => {
+    await open(page, "/w/ws0001/changes/new");
+    const request = page.getByLabel("What should change across your projects?");
+    await request.fill("Rename the field amount to amountMinor across billing-api, the web app and shared-lib. Values become minor units.");
+    await shot(page, "ChangeSet");
+    await page.getByRole("checkbox", { name: /^docs-site/ }).check();
+    await page.getByRole("button", { name: "Plan the change set" }).click();
+    await expect(page.getByText("Claude Code looks into 4 projects")).toBeVisible();
+    await shot(page, "ChangeSet-planning");
+    await expect(page.getByText("about 240k tokens")).toBeVisible();
+    await shot(page, "ChangeSetPlan");
+    await page.getByText("2 criteria, about 100k tokens").click();
+    await shot(page, "ChangeSetPlan-details");
+    await page.getByRole("button", { name: "Approve 3 tasks" }).click();
+    await expect(page.getByText("What comes next")).toBeVisible();
+    await shot(page, "ChangeSetPlan-approved");
+    await page.getByRole("link", { name: "Back to Home" }).click();
+    await page.getByRole("heading", { name: "Workspace tasks" }).scrollIntoViewIfNeeded();
+    await shot(page, "Main-workspace-tasks");
+  });
+
   test(`links screens${suffix}`, async ({ page }) => {
     await open(page, "/w/ws0001/links");
     await expect(page.getByLabel("Contract note: Invoices REST v2")).toHaveCount(0);

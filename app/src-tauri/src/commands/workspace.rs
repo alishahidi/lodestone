@@ -3,6 +3,7 @@
 use lodestone_domain::Workspace;
 use tauri::State;
 
+use crate::commands::changes::end_change_plans;
 use crate::commands::inbox::end_reading;
 use crate::commands::plan::end_planning;
 use crate::commands::task::end_work;
@@ -56,6 +57,7 @@ pub async fn workspace_delete(state: State<'_, AppState>, id: String) -> AppResu
     for dropped in state.store.list_drops(&id).await? {
         end_reading(&state, &dropped.id).await?;
     }
+    end_change_plans(&state, &id, None).await?;
     state.store.delete_workspace(&id).await?;
     Ok(())
 }

@@ -2,6 +2,30 @@ import type { PlannedTask, Roadmap } from "@/bindings";
 import { MarkdownLine } from "@/components/Markdown";
 import { formatEstimate, plural } from "@/lib/format";
 
+/** What a task is told, where it may work, and when it is done. */
+export function TaskWords({ task }: { task: Pick<PlannedTask, "description" | "scope_paths" | "acceptance_criteria"> & { depends_on?: string[] } }) {
+  return (
+    <>
+      {task.description && <p className="whitespace-pre-line text-fg2">{task.description}</p>}
+      {task.scope_paths.length > 0 && <p className="text-fg2">May change: {task.scope_paths.join(", ")}</p>}
+      {task.depends_on && task.depends_on.length > 0 && <p className="text-fg2">After {task.depends_on.join(", ")}</p>}
+      <p className="text-fg2">Done when:</p>
+      <ul>
+        {task.acceptance_criteria.map((criterion, i) => (
+          <li key={i} className="flex gap-2 text-fg2">
+            <span aria-hidden className="text-fg3">
+              -
+            </span>
+            <span className="min-w-0">
+              <MarkdownLine text={criterion} />
+            </span>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
 function Task({ task }: { task: PlannedTask }) {
   return (
     <li className="li items-start">
@@ -10,22 +34,7 @@ function Task({ task }: { task: PlannedTask }) {
         <p>
           <MarkdownLine text={task.title} />
         </p>
-        {task.description && <p className="whitespace-pre-line text-fg2">{task.description}</p>}
-        {task.scope_paths.length > 0 && <p className="text-fg2">May change: {task.scope_paths.join(", ")}</p>}
-        {task.depends_on.length > 0 && <p className="text-fg2">After {task.depends_on.join(", ")}</p>}
-        <p className="text-fg2">Done when:</p>
-        <ul>
-          {task.acceptance_criteria.map((criterion, i) => (
-            <li key={i} className="flex gap-2 text-fg2">
-              <span aria-hidden className="text-fg3">
-                -
-              </span>
-              <span className="min-w-0">
-                <MarkdownLine text={criterion} />
-              </span>
-            </li>
-          ))}
-        </ul>
+        <TaskWords task={task} />
       </div>
       <span className="shrink-0 text-xs text-fg3">about {formatEstimate(task.token_estimate)}</span>
     </li>

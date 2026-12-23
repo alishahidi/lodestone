@@ -44,7 +44,7 @@ const report = {
     { number: 2, met: false, reason: "No test." },
   ],
 };
-const detail = (t: Task, ...runs: Run[]): TaskDetail => ({ task: t, runs, branch: "lodestone/rates-7k2q", max_attempts: 2, tokens: 0, over_estimate: false, asks: [], messages: [], pausing: false, cancelling: false });
+const detail = (t: Task, ...runs: Run[]): TaskDetail => ({ task: t, runs, needs_elsewhere: [], blocks_elsewhere: [], branch: "lodestone/rates-7k2q", max_attempts: 2, tokens: 0, over_estimate: false, asks: [], messages: [], pausing: false, cancelling: false });
 const page = (text: string, change: Partial<LogPage> = {}): LogPage => ({
   lines: [{ kind: "said", parent: null, text }], next: 10, cut: false, more: false, ...change,
 });
@@ -126,6 +126,15 @@ describe("Task drawer", () => {
     await tab("History");
     expect(await screen.findByText("Rate.java")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Roll back/ })).toBeNull();
+  });
+
+  it("names the tasks of other projects that it waits for, and those that wait for it", async () => {
+    const elsewhere = (key: string, status: Task["status"]) => ({ id: key, project_id: "p9", key, title: "x", status });
+    mocks.taskDetail.mockResolvedValue({ ...detail(task()), needs_elsewhere: [elsewhere("LIB-3", "done")], blocks_elsewhere: [elsewhere("WEB-7", "todo")] });
+    show(task());
+    const drawer = await screen.findByRole("dialog", { name: "Add rate" });
+    await waitFor(() => expect(drawer).toHaveTextContent("NeedsBIL-0, done; LIB-3, done"));
+    expect(drawer).toHaveTextContent("BlocksBIL-2, WEB-7");
   });
 
   it("tells what the task is, what it waits for, and which criteria are met", async () => {

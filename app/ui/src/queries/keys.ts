@@ -13,6 +13,7 @@ export const qk = {
   planningStep: (projectId: string, step: string) => ["planning", projectId, step] as const,
   planDocuments: (projectId: string) => ["plan-documents", projectId] as const,
   planApproved: (projectId: string) => ["plan-approved", projectId] as const,
+  boards: ["board"] as const,
   board: (projectId: string) => ["board", projectId] as const,
   boardOrder: (projectId: string) => ["board-order", projectId] as const,
   tasks: ["task"] as const,
@@ -65,6 +66,13 @@ export const qk = {
   /** Everything that projects tell each other. */
   messages: ["messages"] as const,
   messageList: (workspaceId: string) => ["messages", workspaceId] as const,
+  /** Everything about requests for several projects. */
+  changes: ["changes"] as const,
+  changeList: (workspaceId: string) => ["changes", "list", workspaceId] as const,
+  change: (changeId: string) => ["changes", "one", changeId] as const,
+  changeCheck: (changeId: string, version: number) => ["changes", "check", changeId, version] as const,
+  changePlanning: ["change-planning"] as const,
   taskDrafts: (projectId: string) => ["task-drafts", projectId] as const,
+  activities: ["activity"] as const,
   activity: (projectId: string | null) => ["activity", projectId] as const,
 };

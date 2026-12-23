@@ -7,6 +7,7 @@ use lodestone_store::NewProject;
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
+use crate::commands::changes::end_change_plans;
 use crate::commands::plan::end_planning;
 use crate::commands::task::end_work;
 use crate::error::{AppError, AppResult};
@@ -168,6 +169,8 @@ pub async fn project_update_settings(
 pub async fn project_delete(state: State<'_, AppState>, id: String) -> AppResult<()> {
     end_work(&state, &id).await?;
     end_planning(&state, &id).await?;
+    let workspace = state.store.get_project(&id).await?.workspace_id;
+    end_change_plans(&state, &workspace, Some(&id)).await?;
     state.store.delete_project(&id).await?;
     Ok(())
 }

@@ -7,7 +7,7 @@ import { renderWithProviders } from "@/test/render";
 import { useTaskRuns } from "@/stores/tasks";
 import { HomeScreen, homeSummary } from "./HomeScreen";
 
-const mocks = vi.hoisted(() => ({ workspaceGet: vi.fn(), projectList: vi.fn(), projectCreate: vi.fn(), workNow: vi.fn(), budgetWorkspace: vi.fn() }));
+const mocks = vi.hoisted(() => ({ workspaceGet: vi.fn(), projectList: vi.fn(), projectCreate: vi.fn(), workNow: vi.fn(), budgetWorkspace: vi.fn(), changeList: vi.fn() }));
 vi.mock("@/bindings", () => ({ commands: mocks, events: {} }));
 
 const billing = aSummary(aProject("p1", "w1", "billing-api", "running"), {
@@ -24,6 +24,7 @@ describe("HomeScreen", () => {
     mocks.workspaceGet.mockResolvedValue(aWorkspace("w1", "Acme Platform"));
     mocks.projectList.mockResolvedValue([billing, web]);
     mocks.budgetWorkspace.mockResolvedValue(aBudget());
+    mocks.changeList.mockResolvedValue([]);
     mocks.workNow.mockResolvedValue({ running: [], paused: [], plans: [], needs_you: [], commits: [], asks: [] });
   });
 
@@ -60,6 +61,16 @@ describe("HomeScreen", () => {
     const row = await screen.findByRole("link", { name: /^BIL-1/ });
     expect(row).toHaveTextContent("paused");
     expect(row).not.toHaveTextContent(/2 min|reading Rate\.java/);
+  });
+
+  it("offers a workspace task as soon as there are two projects", async () => {
+    show();
+    expect(await screen.findByRole("link", { name: "New workspace task" })).toHaveAttribute("href", "/w/w1/changes/new");
+    mocks.projectList.mockResolvedValue([billing]);
+    document.body.innerHTML = "";
+    show();
+    expect(await screen.findByRole("button", { name: "Add project" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "New workspace task" })).toBeNull();
   });
 
   it("still lists the projects when what runs cannot be read", async () => {

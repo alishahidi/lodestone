@@ -7,8 +7,8 @@ use std::time::Duration;
 use lodestone_budget::is_over_estimate;
 use lodestone_domain::packet::Packet;
 use lodestone_domain::{
-    Answer, Checkpoint, GoBack, Milestone, Permission, Project, Run, RunKind, Task, TaskMessage,
-    TaskStatus,
+    Answer, Checkpoint, GoBack, LinkedTask, Milestone, Permission, Project, Run, RunKind, Task,
+    TaskMessage, TaskStatus,
 };
 use lodestone_git::Git;
 use lodestone_orchestrator::checkpoints::checkpoints_of;
@@ -254,6 +254,10 @@ pub struct TaskDetail {
     pub task: Task,
     /// Its runs, oldest first.
     pub runs: Vec<Run>,
+    /// The tasks of other projects that must be done first.
+    pub needs_elsewhere: Vec<LinkedTask>,
+    /// The tasks of other projects that wait for it.
+    pub blocks_elsewhere: Vec<LinkedTask>,
     /// The branch its commit goes to.
     pub branch: String,
     /// How often Lodestone tries it before a person is needed.
@@ -284,7 +288,10 @@ pub async fn task_detail(state: State<'_, AppState>, task_id: String) -> AppResu
     let tokens = own.map_or(0, |(_, tokens)| *tokens);
     let mut asks = state.store.open_permissions().await?;
     asks.retain(|a| a.task_id == task_id);
+    let (needs_elsewhere, blocks_elsewhere) = state.store.tasks_elsewhere(&task_id).await?;
     Ok(TaskDetail {
+        needs_elsewhere,
+        blocks_elsewhere,
         messages: state.store.list_messages(&task_id).await?,
         pausing: state.work.is_pausing(&task_id).await,
         cancelling: state.work.is_cancelling(&task_id).await,

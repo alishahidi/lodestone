@@ -1,0 +1,51 @@
+import type { ChangeEntry, ChangePart, ChangeSet, ProjectSummary } from "@/bindings";
+import type { Status } from "@/components/Status";
+import { isOver } from "@/lib/tasks";
+
+/** The parts that change something, in the order they run. */
+export const changing = (change: ChangeSet): ChangePart[] => change.parts.filter((p) => p.plan);
+
+/** "billing-api", also for a project that is gone. */
+export const nameIn = (projects: ProjectSummary[], id: string): string =>
+  projects.find(({ project }) => project.id === id)?.project.name ?? "a deleted project";
+
+/** How many parts come one after the other before this one. */
+function depth(part: ChangePart, parts: ChangePart[]): number {
+  const before = parts.filter((p) => part.waits_for.includes(p.project_id));
+  // The backend gives an order without circles, and every part stands after those that it waits for.
+  const earlier = before.filter((p) => parts.indexOf(p) < parts.indexOf(part));
+  return earlier.length === 0 ? 0 : 1 + Math.max(...earlier.map((p) => depth(p, parts)));
+}
+
+/** "After shared-lib, beside billing-api". */
+export function placeOf(part: ChangePart, parts: ChangePart[], name: (projectId: string) => string): string {
+  if (parts.length < 2) return "";
+  const own = depth(part, parts);
+  const beside = parts.filter((p) => p !== part && depth(p, parts) === own).map((p) => name(p.project_id));
+  const first = own === 0 ? "Runs first" : `After ${part.waits_for.map(name).join(", ")}`;
+  return [first, beside.length > 0 && `beside ${beside.join(", ")}`].filter(Boolean).join(", ");
+}
+
+/** What a change set is called: its title, or the first line of the request until it has one. */
+export const titleOf = ({ title, request }: ChangeSet): string => title || (request.split("\n")[0] ?? "");
+
+/** Whether nothing is left to do: each of its tasks is done, skipped or deleted. */
+export const isFinished = (change: ChangeSet): boolean =>
+  change.state === "approved" && changing(change).every(({ task }) => !task || isOver(task));
+
+/** How far a change set is, as a sign and in words. */
+export function stateOf({ change, planning }: ChangeEntry): { status: Status; word: string } {
+  if (planning) return { status: "planning", word: "planning" };
+  if (change.state === "described") {
+    return change.problem ? { status: "failed", word: "could not be planned" } : { status: "draft", word: "not planned" };
+  }
+  const parts = changing(change);
+  if (change.state === "planned") {
+    return parts.length === 0 ? { status: "completed", word: "nothing to change" } : { status: "awaiting_approval", word: "awaiting approval" };
+  }
+  const done = parts.filter(({ task }) => task?.status === "done").length;
+  const works = parts.some(({ task }) => task?.status === "in_progress" || task?.status === "verifying");
+  const stuck = parts.some(({ task }) => task && ["needs_human", "failed", "blocked"].includes(task.status));
+  const status = isFinished(change) ? "done" : stuck ? "needs_human" : works ? "in_progress" : "todo";
+  return { status, word: `${done} of ${parts.length} done` };
+}

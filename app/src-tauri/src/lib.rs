@@ -142,6 +142,15 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::links::link_detect,
             commands::links::link_keep,
             commands::links::link_dismiss,
+            commands::changes::change_list,
+            commands::changes::change_get,
+            commands::changes::change_create,
+            commands::changes::change_describe,
+            commands::changes::change_plan,
+            commands::changes::change_cancel,
+            commands::changes::change_delete,
+            commands::changes::change_approve,
+            commands::changes::change_check,
             commands::messages::message_list,
             commands::messages::message_dismiss,
             commands::messages::message_tell_again,
@@ -157,6 +166,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             events::RunUsageEvent,
             events::PlanProgressEvent,
             events::InboxProgressEvent,
+            events::ChangeProgressEvent,
             events::TaskProgressEvent,
             events::WorkChangedEvent
         ])

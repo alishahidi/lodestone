@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use lodestone_domain::{Task, TaskSize, TaskStatus};
+use lodestone_domain::{LinkedTask, Task, TaskSize, TaskStatus};
 use serde_json::json;
 use sqlx::SqliteConnection;
 
@@ -314,6 +314,37 @@ impl Store {
             task.depends_on.retain(|id| !done.contains(id));
         }
         Ok(tasks)
+    }
+
+    /// The tasks of other projects around a task: those that it needs, and those that need it.
+    pub async fn tasks_elsewhere(
+        &self,
+        id: &str,
+    ) -> StoreResult<(Vec<LinkedTask>, Vec<LinkedTask>)> {
+        let rows = sqlx::query!(
+            r#"SELECT o.id, o.project_id, k.task_key AS "key!: String", o.title, o.status,
+                d.task_id = own.id AS "is_need!: bool"
+               FROM tasks own
+               JOIN task_dependencies d ON own.id IN (d.task_id, d.depends_on_id)
+               JOIN tasks o ON o.id IN (d.task_id, d.depends_on_id) AND o.project_id <> own.project_id
+               JOIN task_keys k ON k.task_id = o.id
+               WHERE own.id = ? ORDER BY k.task_key"#,
+            id
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        let (mut needs, mut blocks) = (vec![], vec![]);
+        for row in rows {
+            let side = if row.is_need { &mut needs } else { &mut blocks };
+            side.push(LinkedTask {
+                id: row.id,
+                project_id: row.project_id,
+                key: row.key,
+                title: row.title,
+                status: parse(&row.status)?,
+            });
+        }
+        Ok((needs, blocks))
     }
 
     /// Edits task fields. Only allowed while the task is editable

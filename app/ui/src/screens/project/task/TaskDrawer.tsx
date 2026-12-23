@@ -63,9 +63,10 @@ function Fact({ name, children }: { name: string; children: ReactNode }) {
 const noCommit: Partial<Record<TaskStatus, string>> = { done: "none, nothing was changed", skipped: "none, it was skipped" };
 
 function Facts({ task, all, detail }: { task: Task; all: Task[]; detail: TaskDetail | undefined }) {
-  const needs = all.filter((t) => task.depends_on.includes(t.id));
-  const blocks = all.filter((t) => t.depends_on.includes(task.id));
-  const word = (t: Task) => (t.status === "done" ? `${t.key}, done` : t.key);
+  // Also those of other projects, when it is a part of a workspace task.
+  const needs = [...all.filter((t) => task.depends_on.includes(t.id)), ...(detail?.needs_elsewhere ?? [])];
+  const blocks = [...all.filter((t) => t.depends_on.includes(task.id)), ...(detail?.blocks_elsewhere ?? [])];
+  const word = (t: Pick<Task, "key" | "status">) => (t.status === "done" ? `${t.key}, done` : t.key);
   return (
     <dl className="grid grid-cols-[64px_minmax(0,1fr)] content-start gap-x-2 gap-y-1">
       <Fact name="Scope">{task.scope_paths.join(", ") || "none"}</Fact>

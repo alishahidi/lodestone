@@ -272,6 +272,33 @@ export const commands = {
 	linkKeep: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectLink>("link_keep", { id }, options),
 	/** Dismisses a link that was found. It is not suggested again. */
 	linkDismiss: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("link_dismiss", { id }, options),
+	/** The change sets of a workspace, newest first. */
+	changeList: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<ChangeEntry[]>("change_list", { workspaceId }, options),
+	/** One change set. */
+	changeGet: (changeId: string, options?: InvokeOptions) => __TAURI_INVOKE<ChangeEntry>("change_get", { changeId }, options),
+	/** Keeps a request for several projects. Nobody plans it yet. */
+	changeCreate: (workspaceId: string, request: string, projectIds: string[], options?: InvokeOptions) => __TAURI_INVOKE<ChangeSet>("change_create", { workspaceId, request, projectIds }, options),
+	/** Changes the request or the projects. A plan for the old words goes. The code is `busy` while it is planned. */
+	changeDescribe: (changeId: string, request: string, projectIds: string[], options?: InvokeOptions) => __TAURI_INVOKE<ChangeSet>("change_describe", { changeId, request, projectIds }, options),
+	/**
+	 * Lets Claude Code plan a change set, and keeps the plan. How it goes is sent as `change:progress`. The code is `busy`
+	 * when it is being planned already.
+	 */
+	changePlan: (changeId: string, options?: InvokeOptions) => __TAURI_INVOKE<ChangeSet>("change_plan", { changeId }, options),
+	/** Stops the planning of a change set. Does nothing when nobody plans it. */
+	changeCancel: (changeId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("change_cancel", { changeId }, options),
+	/** Deletes a change set that is not approved. */
+	changeDelete: (changeId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("change_delete", { changeId }, options),
+	/**
+	 * Approves a change set, so that every project that changes has its task. `version` is the one that the user saw.
+	 * Nothing is started.
+	 */
+	changeApprove: (changeId: string, version: number, options?: InvokeOptions) => __TAURI_INVOKE<ChangeSet>("change_approve", { changeId, version }, options),
+	/**
+	 * Compares what the parts of a change set are expected to use with the limits. Nothing when no project changes, or when
+	 * it is approved: its tasks are counted like all others then.
+	 */
+	changeCheck: (changeId: string, options?: InvokeOptions) => __TAURI_INVOKE<ChangeCheck | null>("change_check", { changeId }, options),
 	/** Every message between the projects of a workspace, the newest first. */
 	messageList: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectMessage[]>("message_list", { workspaceId }, options),
 	/** Dismisses a message: no other task is told it. */
@@ -288,6 +315,7 @@ export const commands = {
 
 /** Events */
 export const events = {
+	changeProgress: makeEvent<ChangeProgressEvent, ChangeProgressEvent>("change:progress"),
 	inboxProgress: makeEvent<InboxProgressEvent, InboxProgressEvent>("inbox:progress"),
 	planProgress: makeEvent<PlanProgressEvent, PlanProgressEvent>("plan:progress"),
 	runOutput: makeEvent<RunOutputEvent, RunOutputEvent>("run:output"),
@@ -492,6 +520,85 @@ export type BudgetScope =
 "project" | 
 /**  Each task of a project, however long it takes. */
 "task";
+
+/**  Whether a planned change set fits in the limits. */
+export type ChangeCheck = {
+	/**  What all its parts are expected to use. */
+	estimate: number,
+	/**  The limits that all its projects share. */
+	shared: PlanCheck,
+	/**  Each project that changes. */
+	parts: PartCheck[],
+};
+
+/**  A change set, and whether Claude Code plans it now. */
+export type ChangeEntry = {
+	/**  The change set. */
+	change: ChangeSet,
+	/**  Whether it is being planned. */
+	planning: boolean,
+};
+
+/**  What a change set means for one project. */
+export type ChangePart = {
+	/**  The project. */
+	project_id: string,
+	/**  Why it changes, or why it does not. Empty until it is planned. */
+	why: string,
+	/**  What to do there. `None` when the project stays as it is, and until it is planned. */
+	plan?: PartPlan | null,
+	/**  The projects whose parts must be done first. */
+	waits_for: string[],
+	/**  Whether it depends on another part that also depends on it. Such parts run one after the other. */
+	in_circle: boolean,
+	/**  Its task, once the change set is approved. `None` then when the task was deleted. */
+	task?: LinkedTask | null,
+};
+
+/**  What Claude Code does while it plans a change in several projects. Sent when a run starts and when that changes. */
+export type ChangeProgressEvent = {
+	/**  The change set that is planned. */
+	change_id: string,
+	/**  1, or 2 when Claude Code is asked again after a wrong answer. */
+	attempt: number,
+	/**  What it is doing now. */
+	activity: Activity,
+};
+
+/**  One request for several projects. */
+export type ChangeSet = {
+	/**  ULID. */
+	id: string,
+	/**  The workspace of all its projects. */
+	workspace_id: string,
+	/**  What the user wants to change. */
+	request: string,
+	/**  A short name for it. Empty until it is planned. */
+	title: string,
+	/**  What the projects agree on, so that their parts fit together. Empty until it is planned. */
+	contract: string,
+	/**  How far it is. */
+	state: ChangeSetState,
+	/**  Why it could not be planned the last time. */
+	problem?: string | null,
+	/**  One for each project that the user chose, in the order they run once it is planned. */
+	parts: ChangePart[],
+	/**  Grows with every change of it, so that nobody approves what they have not seen. */
+	version: number,
+	/**  Creation time. */
+	created_at: number,
+	/**  Last update time. */
+	updated_at: number,
+};
+
+/**  How far a change set is. */
+export type ChangeSetState = 
+/**  Described, and not planned yet. */
+"described" | 
+/**  Planned. It waits for the user, and no task exists. */
+"planned" | 
+/**  Approved. Every part has its task, and nothing in it can be changed any more. */
+"approved";
 
 /**  One check and what came of it. */
 export type Check = {
@@ -1396,6 +1503,16 @@ export type PacketPart = {
 	note: string,
 };
 
+/**  How the part of one project fits in the limits of that project. */
+export type PartCheck = {
+	/**  The project. */
+	project_id: string,
+	/**  The model that works on it. */
+	model: string,
+	/**  The limits of the project and of one task in it. */
+	check: PlanCheck,
+};
+
 /**  What a part of a packet is. The parts come in this order. */
 export type PartKind = 
 /**  The project's rules. */
@@ -1416,6 +1533,29 @@ export type PartKind =
 "problems" | 
 /**  Everything else: how to work, and the commands that check it. */
 "instructions";
+
+/**  The one task of a part, for one fresh Claude Code session in that project. */
+export type PartPlan = {
+	/**  Short title on one line. It becomes the commit message. */
+	title: string,
+	/**  What to build. The session that does the task sees this, the contract, and nothing else of the plan. */
+	description: string,
+	/**  Areas the task touches, such as `ui`, `auth`, `db` or `research`. */
+	tags: string[],
+	/**  Relative size. */
+	size: TaskSize,
+	/**
+	 *  Globs the task may edit, relative to its project, such as `src/invoice/**`. At least one,
+	 *  and never the whole project.
+	 */
+	scope_paths: string[],
+	/**  Files to read first, relative to its project. */
+	context_files: string[],
+	/**  Checks that decide whether the task is done. At least one, each one testable inside its project. */
+	acceptance_criteria: string[],
+	/**  Estimated tokens for the task. */
+	token_estimate: number,
+};
 
 /**  Something that a session wants to do and only the user can judge. It waits for the answer. */
 export type Permission = {
@@ -2281,6 +2421,10 @@ export type TaskDetail = {
 	task: Task,
 	/**  Its runs, oldest first. */
 	runs: Run[],
+	/**  The tasks of other projects that must be done first. */
+	needs_elsewhere: LinkedTask[],
+	/**  The tasks of other projects that wait for it. */
+	blocks_elsewhere: LinkedTask[],
 	/**  The branch its commit goes to. */
 	branch: string,
 	/**  How often Lodestone tries it before a person is needed. */

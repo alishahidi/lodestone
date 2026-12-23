@@ -1,0 +1,251 @@
+import { clearMocks } from "@tauri-apps/api/mocks";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
+import { Toaster, toast } from "sonner";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { commands, type ChangeSet } from "@/bindings";
+import { installMockIpc } from "@/mock/ipc";
+import { useChangeStore } from "@/stores/changes";
+import { ChangeList } from "./ChangeList";
+import { ChangeScreen, NewChangeScreen } from "./ChangeScreen";
+
+const WS = "ws0001";
+const NEW = `/w/${WS}/changes/new`;
+
+function Elsewhere() {
+  const navigate = useNavigate();
+  return <button onClick={() => navigate(-1)}>Elsewhere</button>;
+}
+function Away() {
+  const navigate = useNavigate();
+  return <button onClick={() => navigate("/away")}>Leave</button>;
+}
+const show = (route = NEW) => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[route]}>
+        <Away />
+        <main id="main" tabIndex={-1}>
+          <Routes>
+            <Route path="/w/:ws/changes/new" element={<NewChangeScreen />} />
+            <Route path="/w/:ws/changes/:change" element={<ChangeScreen />} />
+            <Route path="*" element={<Elsewhere />} />
+          </Routes>
+        </main>
+      </MemoryRouter>
+      <Toaster />
+    </QueryClientProvider>,
+  );
+};
+const button = (name: string | RegExp) => screen.findByRole("button", { name }, { timeout: 4000 });
+const click = async (name: string | RegExp) => userEvent.click(await button(name));
+const box = () => screen.findByLabelText<HTMLTextAreaElement>("What should change across your projects?");
+const project = (name: string) => screen.findByRole("checkbox", { name: new RegExp(`^${name}`) });
+const all = async () => (await commands.changeList(WS)).map((e) => e.change);
+const request = "Rename amount in billing-api, web-app and shared-lib";
+
+/** A change set that is planned, without the screen. */
+const planned = async (text = request, names = ["shared-lib", "billing-api", "web-app", "docs-site"]): Promise<ChangeSet> => {
+  const projects = (await commands.projectList(WS)).map((s) => s.project);
+  const { id } = await commands.changeCreate(WS, text, names.map((n) => projects.find((p) => p.name === n)?.id ?? ""));
+  return commands.changePlan(id);
+};
+const showIt = ({ id }: ChangeSet) => show(`/w/${WS}/changes/${id}`);
+
+beforeEach(() => {
+  installMockIpc();
+  useChangeStore.setState({ drafts: {}, runs: {}, open: null });
+});
+afterEach(() => {
+  cleanup();
+  toast.dismiss();
+  vi.restoreAllMocks();
+  clearMocks();
+  window.history.replaceState(null, "", "/");
+});
+
+it("chooses projects from the request until the user decides, and plans them", async () => {
+  show();
+  expect(await button("Plan the change set")).toBeDisabled();
+  await userEvent.type(await box(), "Rename amount in billing-api");
+  for (const name of ["billing-api", "web-app", "shared-lib", "mobile", "infra"]) expect(await project(name)).toBeChecked();
+  expect(await project("docs-site")).not.toBeChecked();
+  expect(screen.getByText("billing-api is an API it calls")).toBeVisible();
+  await userEvent.click(await project("infra"));
+  await userEvent.click(await project("docs-site"));
+  // What the user decided stays, and the rest follows the text.
+  await userEvent.type(await box(), " and web-app and infra");
+  expect(await project("infra")).not.toBeChecked();
+  expect(await project("docs-site")).toBeChecked();
+  expect(await project("mobile")).not.toBeChecked();
+
+  await click("Plan the change set");
+  expect(await screen.findByText("Claude Code looks into 3 projects")).toBeVisible();
+  expect(await screen.findByText(/reading invoice\.ts/)).toBeVisible();
+  const steps = await screen.findByRole("list", { name: "What each project does" }, { timeout: 4000 });
+  expect(within(steps).getAllByRole("listitem", { hidden: false }).length).toBeGreaterThan(1);
+  expect(useChangeStore.getState().drafts).toEqual({ [`new-${WS}`]: undefined });
+  expect((await all())[0]?.parts).toHaveLength(3);
+});
+
+it("shows the order, the contract and what stays, and approves what was seen", async () => {
+  showIt(await planned());
+  expect(await screen.findByRole("heading", { name: "Rename amount to amountMinor" })).toBeVisible();
+  const list = screen.getByRole("list", { name: "What each project does" });
+  expect(list).toHaveTextContent(/shared-lib.*Runs first.*billing-api.*After shared-lib.*web-app.*After shared-lib, billing-api/);
+  expect(screen.getByRole("region", { name: "What the projects agree on" })).toHaveTextContent("GET /invoices stays as it is");
+  expect(screen.getByRole("region", { name: /^Stay as they are/ })).toHaveTextContent("docs-siteIt does not use the field.");
+  const before = screen.getByRole("region", { name: "Before you start" });
+  await waitFor(() => expect(before).toHaveTextContent("Estimateabout 240k tokens"));
+  expect(before).toHaveTextContent("Left today560k");
+
+  const approve = vi.spyOn(commands, "changeApprove");
+  await userEvent.dblClick(await button("Approve 3 tasks"));
+  expect(await screen.findByRole("region", { name: "What comes next" })).toHaveTextContent("start each project yourself");
+  expect(approve).toHaveBeenCalledTimes(1);
+  const [change] = await all();
+  const key = change?.parts[1]?.task?.key ?? "";
+  expect(screen.getByRole("link", { name: key })).toHaveAttribute("href", expect.stringMatching(/^\/p\/.+\/board\?task=/));
+  expect(screen.queryByRole("button", { name: /Delete|Approve|Back$/ })).toBeNull();
+  // The drawer of a task knows what it waits for in other projects.
+  const detail = await commands.taskDetail(change?.parts[1]?.task?.id ?? "");
+  expect([detail.needs_elsewhere.length, detail.blocks_elsewhere.length]).toEqual([1, 1]);
+});
+
+it("says why nothing was approved, and shows the plan as it is now", async () => {
+  const change = await planned();
+  showIt(change);
+  await button("Approve 3 tasks");
+  await commands.changePlan(change.id);
+  await click("Approve 3 tasks");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Nothing was approved. This plan has changed since you read it.");
+  await click("Approve 3 tasks");
+  expect(await screen.findByRole("region", { name: "What comes next" })).toBeVisible();
+});
+
+it("warns before a plan that is too much, and says in which project", async () => {
+  const change = await planned();
+  const billing = change.parts[1]?.project_id ?? "";
+  await commands.budgetSetLimit("daily", null, 1_600_000);
+  await commands.budgetSetLimit("task", billing, 110_000);
+  showIt(change);
+  expect(await screen.findByText("Close to today's budget")).toBeVisible();
+  expect(screen.getByText("Close to the budget for one task in billing-api")).toBeVisible();
+  expect(await button("Approve 3 tasks")).toBeEnabled();
+});
+
+it("goes back to the request, and plans it again only when the user wants that", async () => {
+  showIt(await planned());
+  await click("Back");
+  expect(await box()).toHaveValue(request);
+  expect(await project("docs-site")).toBeChecked();
+  expect(await project("mobile")).not.toBeChecked();
+  await click("Back to the plan");
+  await click("Back");
+  await userEvent.click(await project("docs-site"));
+  expect(screen.getByText(/A new plan takes the place of this one/)).toBeVisible();
+  await click("Plan it again");
+  expect(await button(/^Approve 3/)).toBeVisible();
+  expect(screen.queryByText("docs-site")).toBeNull();
+});
+
+it("can be stopped, and nothing is lost", async () => {
+  window.history.replaceState(null, "", "/?mock=wait");
+  installMockIpc();
+  show();
+  await userEvent.type(await box(), request);
+  await click("Plan the change set");
+  await click("Stop");
+  expect(await screen.findByText("You stopped it. Nothing was planned.")).toBeVisible();
+  expect(await box()).toHaveValue(request);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(document.activeElement).not.toBe(document.body);
+});
+
+it("says why it could not be planned, also after a restart, and tries again", async () => {
+  show();
+  await userEvent.type(await box(), "broken web-app");
+  await click("Plan the change set");
+  expect(await screen.findByRole("alert", {}, { timeout: 4000 })).toHaveTextContent("Could not plan itClaude Code is not signed in.");
+  const [change] = await all();
+  cleanup();
+  if (change) showIt(change);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Claude Code is not signed in.");
+  await click("Plan the change set");
+  expect(await button(/^Approve/)).toBeVisible();
+});
+
+it("says honestly that nothing has to change", async () => {
+  showIt(await planned("nothing to do", ["billing-api"]));
+  expect(await screen.findByText(/found nothing that has to change/)).toBeVisible();
+  expect(screen.queryByRole("button", { name: /^Approve/ })).toBeNull();
+  await click("Delete");
+  await click("Delete it now");
+  await button("Elsewhere");
+  expect(await all()).toEqual([]);
+});
+
+it("goes on when the user leaves, and keeps what is written", async () => {
+  show();
+  await userEvent.type(await box(), request);
+  await click("Leave");
+  await click("Elsewhere");
+  expect(await box()).toHaveValue(request);
+  await click("Plan the change set");
+  await screen.findByText(/looks into 3 projects/);
+  await click("Leave");
+  expect(await screen.findByText("Rename amount to amountMinor: the plan waits for you on Home.", {}, { timeout: 4000 })).toBeVisible();
+});
+
+it("keeps what is written when it cannot be saved", async () => {
+  vi.spyOn(commands, "changeCreate").mockRejectedValue({ code: "storage", message: "The disk is full." });
+  show();
+  await userEvent.type(await box(), request);
+  await click("Plan the change set");
+  expect(await screen.findByRole("alert")).toHaveTextContent("The disk is full.");
+  expect(await box()).toHaveValue(request);
+});
+
+it("says when it cannot be loaded or is gone", async () => {
+  show(`/w/${WS}/changes/none`);
+  expect(await screen.findByRole("alert")).toHaveTextContent("That change set no longer exists.");
+  expect(screen.getByRole("link", { name: "Back to Home" })).toHaveAttribute("href", `/w/${WS}`);
+});
+
+it("plans nothing without Claude Code", async () => {
+  window.history.replaceState(null, "", "/?mock=setup");
+  installMockIpc();
+  show();
+  await userEvent.type(await box(), request);
+  await waitFor(async () => expect(await button("Plan the change set")).toHaveAttribute("title", "Claude Code is not found"));
+  expect(await button("Plan the change set")).toBeDisabled();
+});
+
+it("lists the change sets on Home, with the finished ones folded together", async () => {
+  const change = await planned();
+  const projects = await commands.projectList(WS);
+  const list = () =>
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter>
+          <ChangeList workspaceId={WS} projects={projects} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  list();
+  const row = await screen.findByRole("link", { name: /^Rename amount to amountMinor/ });
+  expect(row).toHaveTextContent("shared-lib, billing-api, web-appawaiting approval");
+  expect(row).toHaveAttribute("href", `/w/${WS}/changes/${change.id}`);
+  cleanup();
+  const approved = await commands.changeApprove(change.id, change.version);
+  for (const { task } of approved.parts) if (task) await commands.taskSkip(task.id);
+  list();
+  expect(await screen.findByText("1 finished")).toBeVisible();
+  cleanup();
+  vi.spyOn(commands, "changeList").mockRejectedValue({ code: "storage", message: "The database is locked." });
+  list();
+  expect(await screen.findByRole("alert")).toHaveTextContent("The database is locked.");
+});

@@ -1,0 +1,175 @@
+import { Link } from "react-router";
+import type { ChangePart, ChangeSet, ProjectSummary } from "@/bindings";
+import { Button } from "@/components/Button";
+import { ErrorState } from "@/components/Feedback";
+import { Markdown, MarkdownLine } from "@/components/Markdown";
+import { Section } from "@/components/Section";
+import { StatusLabel } from "@/components/Status";
+import { errorMessage } from "@/lib/errors";
+import { formatEstimate, plural } from "@/lib/format";
+import { taskPath } from "@/lib/tasks";
+import { useApproveChange, useChangeCheck } from "@/queries/changes";
+import { LimitsLeft, LimitWarnings } from "../project/plan/PlanBudget";
+import { TaskWords } from "../project/plan/RoadmapView";
+import { changing, nameIn, placeOf } from "./words";
+
+interface PartProps {
+  part: ChangePart;
+  place: string;
+  number: number;
+  name: string;
+  isApproved: boolean;
+}
+
+/** What one project does, and when. */
+function Part({ part, place, number, name, isApproved }: PartProps) {
+  const { plan, task } = part;
+  if (!plan) return null;
+  return (
+    <li className="li items-start! gap-4! py-3!">
+      {task ? (
+        <Link className="lk w-18 shrink-0 font-bold [overflow-wrap:anywhere]" to={taskPath(task)}>
+          {task.key}
+        </Link>
+      ) : (
+        <b aria-hidden className="w-6 shrink-0">
+          {number}
+        </b>
+      )}
+      <div className="flex min-w-0 flex-1 flex-col gap-1 [overflow-wrap:anywhere]">
+        <p>
+          <MarkdownLine text={task?.title ?? plan.title} />
+        </p>
+        <p className="text-fg2">
+          <b>{name}</b>: <MarkdownLine text={part.why} />
+        </p>
+        <details>
+          <summary className="lk">
+            {plural(plan.acceptance_criteria.length, "criterion").replace("criterions", "criteria")}, about {formatEstimate(plan.token_estimate)} tokens
+          </summary>
+          <TaskWords task={plan} />
+        </details>
+      </div>
+      <div className="flex w-32 shrink-0 flex-col items-end gap-1 text-right">
+        {isApproved && (task ? <StatusLabel status={task.status} /> : <span className="text-fg3">deleted</span>)}
+        <span className="text-xs text-fg2">{place}</span>
+      </div>
+    </li>
+  );
+}
+
+/** What it is expected to use, and what speaks against starting it. */
+function BeforeYouStart({ change, projects }: { change: ChangeSet; projects: ProjectSummary[] }) {
+  const check = useChangeCheck(change);
+  if (!check.data) {
+    if (check.isError) return <ErrorState title="The budget could not be checked" error={check.error} onRetry={() => void check.refetch()} />;
+    return <p className="py-2 text-fg2">Checking the budget.</p>;
+  }
+  const { estimate, shared, parts } = check.data;
+  const models = [...new Set(parts.map((p) => p.model))];
+  return (
+    <>
+      <dl>
+        <div className="li">
+          <dt className="flex-1">Estimate</dt>
+          <dd>about {formatEstimate(estimate)} tokens</dd>
+        </div>
+        <div className="li">
+          <dt className="flex-1">{models.length === 1 ? "Model" : "Models"}</dt>
+          <dd>{models.join(", ")}</dd>
+        </div>
+      </dl>
+      <LimitsLeft check={shared} />
+      <LimitWarnings check={shared} name="" />
+      {parts.map((p) => (
+        <LimitWarnings key={p.project_id} check={p.check} name={nameIn(projects, p.project_id)} isOneOfMany />
+      ))}
+    </>
+  );
+}
+
+/** What the user can do with the plan. */
+function Approve({ change, onBack }: { change: ChangeSet; onBack: () => void }) {
+  const approve = useApproveChange();
+  const count = changing(change).length;
+  return (
+    <div className="flex min-w-0 flex-col gap-3 pt-4">
+      <div className="flex min-w-0 items-center gap-2">
+        <Button variant="quiet" onClick={onBack}>
+          Back
+        </Button>
+        {count > 0 && (
+          <Button variant="primary" className="ml-auto" aria-disabled={approve.isPending} onClick={() => !approve.isPending && approve.mutate(change)}>
+            {`Approve ${plural(count, "task")}`}
+          </Button>
+        )}
+      </div>
+      {approve.error && (
+        <p role="alert" className="text-failed">
+          Nothing was approved. {errorMessage(approve.error)}
+        </p>
+      )}
+      {count > 0 && <p className="text-xs text-fg3">Each project gets its task, on a new branch with the same name in all of them. No task starts yet.</p>}
+    </div>
+  );
+}
+
+/** A planned change set, or an approved one with its tasks. */
+export function PlanView({ change, projects, onBack }: { change: ChangeSet; projects: ProjectSummary[]; onBack: () => void }) {
+  const parts = changing(change);
+  const same = change.parts.filter((p) => !p.plan);
+  const name = (id: string) => nameIn(projects, id);
+  const circle = parts.filter((p) => p.in_circle).map((p) => name(p.project_id));
+  const isApproved = change.state === "approved";
+  return (
+    <div className="cols grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] pt-2">
+      <div className="flex min-w-0 flex-col gap-6">
+        <Section title={change.title} action={parts.length > 1 && <span className="text-fg3">Runs in this order</span>}>
+          {parts.length === 0 && <p className="py-3 text-fg2">Claude Code looked into every project that you chose, and found nothing that has to change.</p>}
+          <ol aria-label="What each project does">
+            {parts.map((part, i) => (
+              <Part key={part.project_id} part={part} number={i + 1} name={name(part.project_id)} place={placeOf(part, parts, name)} isApproved={isApproved} />
+            ))}
+          </ol>
+          {circle.length > 0 && (
+            <p className="pt-2 text-xs text-fg3">{circle.join(", ")} depend on each other, so they run one after the other.</p>
+          )}
+        </Section>
+        {change.contract && (
+          <Section title="What the projects agree on">
+            <div className="pt-2">
+              <Markdown text={change.contract} />
+            </div>
+          </Section>
+        )}
+        {same.length > 0 && (
+          <Section title="Stay as they are" note={same.length}>
+            <ul>
+              {same.map((part) => (
+                <li key={part.project_id} className="li items-start! [overflow-wrap:anywhere]">
+                  <b className="w-32 shrink-0">{name(part.project_id)}</b>
+                  <span className="min-w-0 flex-1 text-fg2">
+                    <MarkdownLine text={part.why} />
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Section>
+        )}
+      </div>
+      <Section title={isApproved ? "What comes next" : "Before you start"}>
+        {isApproved ? (
+          <div className="flex flex-col gap-3 pt-3 text-fg2">
+            <p>The tasks are on the boards of their projects. Lodestone does not start them together yet, so start each project yourself.</p>
+            {parts.length > 1 && <p>Start them in this order. A project whose task still waits for another one pauses: start it again when that one is done.</p>}
+          </div>
+        ) : (
+          <>
+            {parts.length > 0 && <BeforeYouStart change={change} projects={projects} />}
+            <Approve change={change} onBack={onBack} />
+          </>
+        )}
+      </Section>
+    </div>
+  );
+}

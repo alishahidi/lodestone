@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { NavLink, useNavigate } from "react-router";
+import { NavLink, useMatch, useNavigate } from "react-router";
 import type { HealthReport } from "@/bindings";
 import { Icon, type IconName } from "@/components/Icon";
 import { Logo } from "@/components/Logo";
@@ -30,9 +30,10 @@ const sections: {
   { label: "Budget", icon: "gauge", path: (ws) => `/w/${ws}/budget` },
 ];
 
-function NavItem({ to, end, title, children }: { to: string; end?: boolean; title?: string; children: ReactNode }) {
+/** `isOn` marks it also on a screen that is not below its address. */
+function NavItem({ to, end, title, isOn, children }: { to: string; end?: boolean; title?: string; isOn?: boolean; children: ReactNode }) {
   return (
-    <NavLink to={to} end={end} title={title} className={({ isActive }) => cn("nav", isActive && "on")}>
+    <NavLink to={to} end={end} title={title} className={({ isActive }) => cn("nav", (isActive || isOn) && "on")}>
       {children}
     </NavLink>
   );
@@ -85,6 +86,8 @@ function WorkspaceSwitcher({ workspaceId }: { workspaceId: string | null }) {
 
 /** Links to the workspace's sections, with a count where it helps. */
 function Sections({ workspaceId }: { workspaceId: string }) {
+  // A workspace task is opened from Home.
+  const isChange = useMatch("/w/:ws/changes/*") !== null;
   const work = useWorkNow(workspaceId).data;
   const asks = work?.asks.length ?? 0;
   const drops = useInbox(workspaceId).data?.filter((e) => e.dropped.state !== "done").length ?? 0;
@@ -97,7 +100,7 @@ function Sections({ workspaceId }: { workspaceId: string }) {
   };
   const said = asks === 1 ? "1 question for you" : `${asks} questions for you`;
   const links = sections.map((s) => (
-    <NavItem key={s.label} to={s.path(workspaceId)} end={s.label === "Home"} title={s.count === "running" && asks > 0 ? `${s.label}, ${said}` : s.label}>
+    <NavItem key={s.label} to={s.path(workspaceId)} end={s.label === "Home"} isOn={s.label === "Home" && isChange} title={s.count === "running" && asks > 0 ? `${s.label}, ${said}` : s.label}>
       <Icon name={s.icon} />
       {s.label}
       {s.count && counts[s.count] !== undefined && (

@@ -982,3 +982,13 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **It is a run of the workspace** and counts for its limits, not for those of one project. It uses the model for planning.
 - **A failure is kept with the change set,** and a plan from before stays. What the user stopped is no failure. A project whose folder is gone is named before anything runs.
 - The prompt is `changes.md`. A user can have their own, but a project cannot.
+
+## D81. The screens of a change set (phase 14-3)
+- **A user sees "workspace task", the code says change set.** The design uses both words.
+- **Lodestone suggests projects from the words of the request, without Claude Code.** It chooses those that are named. When only one is named, those linked to it are chosen too. What the user
+  ticks by hand always counts more. Each chosen project costs tokens, so more is not better.
+- **Nothing can be changed, approved or planned twice while a change set is planned.** Deleting it, one of its projects or the workspace stops the planning first.
+- **The plan is checked against the limits of all its projects together,** and against those of each project alone. A warning says which project it is about, and does not stop the approval.
+- **Approving starts nothing yet.** The screen says so, and that the user starts each project. "Live" and "Review" are not shown before they work (14-4 to 14-6).
+- **What is written stays while the app runs,** but is not kept on disk before it is planned, like in the Inbox (D70).
+- **The drawer of a task names the tasks of other projects** that it waits for, and those that wait for it.

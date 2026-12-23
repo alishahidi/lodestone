@@ -8,15 +8,15 @@ use std::path::Path;
 use std::time::Duration;
 
 use lodestone_app_lib::commands::{
-    approval, budget, documents, health, inbox, library, links, messages, plan, project, settings,
-    source, task, workspace,
+    approval, budget, changes, documents, health, inbox, library, links, messages, plan, project,
+    settings, source, task, workspace,
 };
 use lodestone_app_lib::error::AppError;
 use lodestone_app_lib::state::AppState;
 use lodestone_domain::{
-    BudgetRules, BudgetScope, Checkpoint, CheckpointKind, DocumentKind, GoBack, InboxState,
-    ItemBody, JobSize, LibraryKind, LinkDraft, LinkKind, MessageState, Project, ProjectSettings,
-    ProjectStatus, ProposalState, RunExitStatus, RunKind, Task, TaskStatus, Usage,
+    BudgetRules, BudgetScope, ChangeSetState, Checkpoint, CheckpointKind, DocumentKind, GoBack,
+    InboxState, ItemBody, JobSize, LibraryKind, LinkDraft, LinkKind, MessageState, Project,
+    ProjectSettings, ProjectStatus, ProposalState, RunExitStatus, RunKind, Task, TaskStatus, Usage,
 };
 use lodestone_library::FoundState;
 use lodestone_orchestrator::schedule::WorkEvent;
@@ -3090,4 +3090,125 @@ async fn real_claude_tells_a_linked_project() {
     assert_eq!(sent.readers.len(), 1);
     let detail = task::task_detail(t.state(), more.id.clone()).await.unwrap();
     assert!(detail.messages[0].heard_at.is_some());
+}
+
+#[cfg(unix)]
+const TWO_PARTS: &str = r#"{"title":"Rename amount","contract":"The field is `amountMinor`.","changes":[
+{"project":"billing-api","why":"It returns it.","task":{"title":"Return amountMinor","description":"Rename it.","tags":[],"size":"s","scope_paths":["src/**"],"context_files":[],"acceptance_criteria":["It is renamed."],"token_estimate":60000}},
+{"project":"web-app","why":"It shows it.","task":{"title":"Read amountMinor","description":"Rename it.","tags":[],"size":"s","scope_paths":["src/**"],"context_files":[],"acceptance_criteria":["It is renamed."],"token_estimate":90000}}],"unchanged":[]}"#;
+
+/// Two projects and a change set for them.
+#[cfg(unix)]
+async fn a_change(t: &TestApp) -> (String, [Project; 2], String) {
+    let ws = t.workspace("Acme").await;
+    let billing = t.add(&ws, "billing-api", &t.folder("billing-api")).await;
+    let web = t.add(&ws, "web-app", &t.folder("web-app")).await;
+    let both = [billing, web].map(|p| p.expect("the test can be set up"));
+    let ids = both.each_ref().map(|p| p.id.clone()).to_vec();
+    let new = changes::change_create(t.state(), ws.clone(), "Rename amount".into(), ids).await;
+    (ws, both, new.expect("the test can be set up").id)
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_change_in_two_projects_is_planned_checked_and_approved() {
+    let t = TestApp::new().await;
+    let (ws, [billing, web], id) = a_change(&t).await;
+    let limit = |scope, of: Option<&str>, tokens| {
+        budget::budget_set_limit(t.state(), scope, of.map(Into::into), Some(tokens))
+    };
+    limit(BudgetScope::Daily, None, 160_000).await.unwrap();
+    limit(BudgetScope::Task, Some(&web.id), 95_000)
+        .await
+        .unwrap();
+    let check = || changes::change_check(t.state(), id.clone());
+    assert!(check().await.unwrap().is_none());
+
+    claude_answering(&t, &[&TWO_PARTS.replace('\n', "")]).await;
+    let mut heard = 0;
+    let planned = changes::plan_change(&t.state(), &id, |_| heard += 1)
+        .await
+        .unwrap();
+    assert_eq!((planned.state, heard), (ChangeSetState::Planned, 1));
+
+    // Neither part is too much for the day, but both are. Only one is too much for one task.
+    let found = check().await.unwrap().unwrap();
+    assert_eq!(found.estimate, 150_000);
+    let scopes = |c: &budget::PlanCheck| c.warnings.iter().map(|w| w.scope).collect::<Vec<_>>();
+    assert_eq!(scopes(&found.shared), [BudgetScope::Daily]);
+    let own: Vec<_> = found
+        .parts
+        .iter()
+        .map(|p| (p.project_id.as_str(), scopes(&p.check)))
+        .collect();
+    let too_much = vec![BudgetScope::Task];
+    assert_eq!(
+        own,
+        [(billing.id.as_str(), vec![]), (web.id.as_str(), too_much)]
+    );
+    assert_eq!(
+        found.parts[0].model,
+        billing.settings.model_for(RunKind::Execute)
+    );
+
+    let version = planned.version;
+    let old = changes::change_approve(t.state(), id.clone(), version - 1).await;
+    assert_eq!(old.unwrap_err().code, "invalid");
+    let approved = changes::change_approve(t.state(), id.clone(), version)
+        .await
+        .unwrap();
+    assert!(approved.parts.iter().all(|p| p.task.is_some()));
+    assert!(check().await.unwrap().is_none());
+    let deleted = changes::change_delete(t.state(), id.clone()).await;
+    assert_eq!(deleted.unwrap_err().code, "invalid");
+    let list = changes::change_list(t.state(), ws).await.unwrap();
+    assert!(!list[0].planning && list[0].change == approved);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn nothing_changes_in_a_change_set_while_it_is_planned() {
+    // How the planning ends when somebody does something else meanwhile.
+    for n in 0..4 {
+        let t = TestApp::new().await;
+        let (ws, [billing, web], id) = a_change(&t).await;
+        use_claude(&t, "sleep 60").await;
+        let (started, mut on_start) = tokio::sync::mpsc::unbounded_channel();
+        let state = t.state();
+        let planning = changes::plan_change(&state, &id, |_| {
+            started.send(()).expect("the test can be set up");
+        });
+        let meanwhile = async {
+            on_start.recv().await.expect("the test can be set up");
+            let again = changes::plan_change(&state, &id, |_| {}).await;
+            let ids = vec![web.id.clone()];
+            let edited = changes::change_describe(t.state(), id.clone(), "x".into(), ids).await;
+            let approved = changes::change_approve(t.state(), id.clone(), 1).await;
+            for refused in [again, edited, approved] {
+                assert_eq!(refused.unwrap_err().code, "busy");
+            }
+            assert!(
+                changes::change_get(t.state(), id.clone())
+                    .await
+                    .unwrap()
+                    .planning
+            );
+            match n {
+                0 => changes::change_cancel(t.state(), id.clone()).await,
+                1 => changes::change_delete(t.state(), id.clone()).await,
+                2 => project::project_delete(t.state(), billing.id.clone()).await,
+                _ => workspace::workspace_delete(t.state(), ws.clone()).await,
+            }
+            .unwrap();
+        };
+        let both = async { tokio::join!(planning, meanwhile).0 };
+        let ended = tokio::time::timeout(Duration::from_secs(20), both).await;
+        assert_eq!(ended.unwrap().unwrap_err().code, "cancelled");
+        let left = changes::change_get(t.state(), id).await;
+        match n {
+            0 => assert_eq!(left.unwrap().change.problem, None),
+            2 => assert_eq!(left.unwrap().change.parts.len(), 1),
+            _ => assert_eq!(left.unwrap_err().code, "not_found"),
+        }
+    }
 }

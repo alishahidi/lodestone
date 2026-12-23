@@ -259,3 +259,18 @@ Screens of phase 13:
   - Below 1180 px the details stand below the map.
   - A long list of links scrolls by itself, so that the note stays in view. The project that is open scrolls into view on a large map. In a wide window the map takes the room.
   - "Add link" starts with the project that is open. What was typed for a new link stays after Esc, and "Cancel" throws it away.
+
+Screens of phase 14:
+
+- **ChangeSet:**
+  - Only the steps "Describe" and "Plan" are shown. "Live" and "Review" come with 14-4 to 14-6.
+  - No "Add files" and "Add screenshot": a request is text only.
+  - The note beside a project says why it is suggested ("named in the request", "billing-api is an API it calls"). The design says what the project does with the field, which nobody knows
+    before the planning.
+  - While it is planned: what Claude Code does and for how long, with "Stop". The design has no screen for this.
+- **ChangeSetPlan:**
+  - A part has a number before the approval and its key after it: the task does not exist before. The branch gets its name then too, so the plan only says that there will be one.
+  - The reason why a project changes stands below its task, and the criteria, the scope and the description open below that. "Then: verify together" comes with 14-5.
+  - Ours: "What the projects agree on", "Stay as they are", "Delete", the warnings about limits, and the page after the approval with the status of each task.
+  - "Approve 3 tasks" instead of "Approve and start", and no "Runs at once": nothing starts yet.
+- **Main:** "Add project" stands beside "New workspace task", which is there from the second project on. "Workspace tasks" lists them above the projects. What is finished is folded together.
