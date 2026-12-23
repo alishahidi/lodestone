@@ -507,17 +507,19 @@ async fn a_paused_task_can_be_cancelled_but_not_one_that_waits() {
     assert!(cancel("Again").await.is_err());
 }
 
-/// A message that is accepted is read by a session, whenever it comes.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn no_message_is_lost_when_the_check_begins() {
+/// Says something in the moment a session ends, `rounds` times. How often it was accepted.
+async fn say_at_the_end(rounds: usize) -> usize {
     let mut taken = 0;
-    for _ in 0..40 {
+    for _ in 0..rounds {
         let work = Work::new().await;
         work.start(&all_well()).await;
         work.sessions(1).await;
         let (store, id) = (work.setup.store.clone(), work.task.id.clone());
         loop {
-            let runs = store.list_task_runs(&id).await.unwrap();
+            let runs = store
+                .list_task_runs(&id)
+                .await
+                .expect("the runs can be read");
             if runs.iter().any(|r| r.ended_at.is_some()) {
                 break;
             }
@@ -534,6 +536,18 @@ async fn no_message_is_lost_when_the_check_begins() {
             );
         }
     }
+    taken
+}
+
+/// A message that is accepted is read by a session, whenever it comes. 40 rounds, 4 side by side.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn no_message_is_lost_when_the_check_begins() {
+    let some = || say_at_the_end(10);
+    let taken = tokio::join!(some(), some(), some(), some());
+    let taken = taken.0 + taken.1 + taken.2 + taken.3;
+    // Otherwise the moment was missed each time, and nothing was tried.
+    assert!(taken > 0, "no message was accepted");
+    println!("{taken} of 40 were accepted");
 }
 
 /// What the file of the task says when each of its sessions begins.
