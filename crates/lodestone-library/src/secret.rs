@@ -83,7 +83,8 @@ pub(crate) fn is_secret_value(name: &str, value: &str) -> bool {
         || (is_likely_name(name) && without_names(value).trim().len() >= MIN_VALUE)
 }
 
-pub(crate) fn holds_secret(text: &str) -> bool {
+/// Whether a text holds a secret that can be told by its form. A place that is filled in later is none.
+pub fn holds_secret(text: &str) -> bool {
     let text = without_names(text);
     mask(&text) != text
 }

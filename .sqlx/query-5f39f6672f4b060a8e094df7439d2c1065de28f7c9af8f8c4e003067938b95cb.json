@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO project_link_tasks (link_id, task_id)\n             SELECT ?, id FROM tasks WHERE id = ? AND project_id IN (?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "5f39f6672f4b060a8e094df7439d2c1065de28f7c9af8f8c4e003067938b95cb"
+}

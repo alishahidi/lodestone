@@ -11,6 +11,7 @@ pub mod fingerprint;
 pub mod inbox;
 pub mod keys;
 pub mod library;
+pub mod links;
 pub mod packet;
 pub mod plan;
 pub mod purposes;
@@ -32,5 +33,6 @@ pub use library::{
     InstructionFile, InstructionSource, ItemBody, ItemFile, LibraryItem, LibraryKind,
     LibrarySource, McpServer, SourceKind,
 };
+pub use links::LinkDraft;
 pub use settings::{BudgetRules, ProjectSettings, VerifyCommands, MODEL_LADDER};
 pub use state::TransitionError;

@@ -79,6 +79,7 @@ import { MAX_NAME_LENGTH, MAX_PREFIX_LENGTH } from "@/lib/names";
 import { folderName } from "@/lib/path";
 import { forgetPlanned, handleInbox, seedInbox, type MockInbox } from "./inbox";
 import { handleLibrary, seedLibrary, type MockLibrary } from "./library";
+import { handleLinks, seedLinks, type MockLinks } from "./links";
 
 type Args = Record<string, unknown>;
 
@@ -114,6 +115,7 @@ interface ProjectRow {
 interface Db {
   library: MockLibrary;
   inbox: MockInbox;
+  links: MockLinks;
   workspaces: Workspace[];
   projects: ProjectRow[];
   events: Event[];
@@ -260,6 +262,7 @@ function seed(mode: string | null): Db {
   const db: Db = {
     library,
     inbox: seedInbox(library, [], reading),
+    links: seedLinks([]),
     workspaces: [],
     projects: [],
     events: [],
@@ -314,6 +317,7 @@ function seed(mode: string | null): Db {
   db.projects.push(...rows);
   db.library = seedLibrary(rows.map((r) => r.project));
   db.inbox = seedInbox(db.library, rows.map((r) => r.project), reading);
+  db.links = seedLinks(rows.map((r) => r.project));
   const garden = rows.find(({ project }) => project.name === "garden-planner")?.project.id ?? "";
   db.plans.set(garden, {
     project_id: garden, request: "Plan the beds for next spring", answer: sizeAnswer, size: "medium",
@@ -1752,10 +1756,12 @@ function handle(db: Db, cmd: string, a: Args): unknown {
       return (a.options as { multiple?: boolean }).multiple ? ["/home/you/notes/thursday.md"] : "/home/you/code/new-project";
 
     default:
-      if (cmd.startsWith("library_") || cmd.startsWith("inbox_")) {
+      if (/^(library|inbox|link)_/.test(cmd)) {
         if (db.broken) throw err("storage", "Lodestone could not read its database.", "database is locked");
-        if (cmd.startsWith("inbox_")) return handleInbox({ inbox: db.inbox, library: db.library, projects: db.projects.map((r) => r.project) }, cmd, a);
-        return handleLibrary(db.library, db.projects.map((r) => r.project), cmd, a);
+        const projects = db.projects.map((r) => r.project);
+        if (cmd.startsWith("inbox_")) return handleInbox({ inbox: db.inbox, library: db.library, links: db.links, projects }, cmd, a);
+        if (cmd.startsWith("link_")) return handleLinks({ links: db.links, projects, tasksOf: (p) => boardOf(db, p).tasks }, cmd, a);
+        return handleLibrary(db.library, projects, cmd, a);
       }
       throw err("unknown_command", `Mock IPC has no handler for \`${cmd}\`.`);
   }

@@ -134,6 +134,10 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::inbox::inbox_apply,
             commands::inbox::inbox_task_drafts,
             commands::inbox::inbox_delete_task_draft,
+            commands::links::link_list,
+            commands::links::link_create,
+            commands::links::link_update,
+            commands::links::link_delete,
             commands::settings::settings_get_app,
             commands::settings::settings_set_theme,
         ])

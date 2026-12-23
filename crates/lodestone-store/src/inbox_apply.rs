@@ -6,15 +6,15 @@ use lodestone_domain::inbox::{
     acceptable, library_after, review, DropReview, Placed, Proposal, ProposalLook,
 };
 use lodestone_domain::{
-    Addition, DecisionAuthor, InboxDrop, LibraryItem, LinkKind, ProjectLink, ProposalState,
-    TaskDraft,
+    Addition, DecisionAuthor, InboxDrop, LibraryItem, LinkDraft, ProposalState, TaskDraft,
 };
 use sqlx::SqliteConnection;
 
 use crate::decisions::insert_decision;
 use crate::inbox::{read_proposals, settle};
 use crate::library::{delete, insert, read_item, read_library, update, Place};
-use crate::rows::{from_json, parse, to_json};
+use crate::links::insert_link;
+use crate::rows::{from_json, to_json};
 use crate::{new_id, now_ms, ItemDraft, Store, StoreError, StoreResult};
 
 impl Store {
@@ -74,28 +74,6 @@ impl Store {
         settle(&mut tx, drop_id).await?;
         tx.commit().await?;
         self.get_drop(drop_id).await
-    }
-
-    /// How the projects of a workspace depend on each other, oldest first.
-    pub async fn list_project_links(&self, workspace_id: &str) -> StoreResult<Vec<ProjectLink>> {
-        let rows = sqlx::query!(
-            "SELECT l.id, l.from_id, l.to_id, l.kind, l.note, l.created_at FROM project_links l
-             JOIN projects p ON p.id = l.from_id WHERE p.workspace_id = ? ORDER BY l.created_at, l.rowid",
-            workspace_id
-        )
-        .fetch_all(&self.pool)
-        .await?;
-        let links = rows.into_iter().map(|r| {
-            Ok(ProjectLink {
-                kind: parse::<LinkKind>(&r.kind)?,
-                id: r.id,
-                from_id: r.from_id,
-                to_id: r.to_id,
-                note: r.note,
-                created_at: r.created_at,
-            })
-        });
-        links.collect()
     }
 
     /// The work that a project was asked for and that is not planned yet, oldest first.
@@ -283,19 +261,15 @@ async fn add(tx: &mut SqliteConnection, title: &str, adds: &Addition) -> StoreRe
             link,
             note,
         } => {
-            let (kind, note) = (link.as_str(), if note.is_empty() { title } else { note });
-            sqlx::query!(
-                "INSERT INTO project_links (id, from_id, to_id, kind, note, created_at)
-                 VALUES (?, ?, ?, ?, ?, ?)",
-                id,
-                from_id,
-                to_id,
-                kind,
-                note,
-                now
-            )
-            .execute(tx)
-            .await?;
+            let link = LinkDraft {
+                from_id: from_id.clone(),
+                to_id: to_id.clone(),
+                kind: *link,
+                title: title.to_owned(),
+                note: note.clone(),
+                task_ids: vec![],
+            };
+            insert_link(tx, &id, &link).await?;
         }
     }
     Ok(())
@@ -304,8 +278,8 @@ async fn add(tx: &mut SqliteConnection, title: &str, adds: &Addition) -> StoreRe
 #[cfg(test)]
 mod tests {
     use lodestone_domain::{
-        Confidence, InboxState, ItemBody, ItemEdit, Material, MaterialContent, ProjectSettings,
-        ProposalDraft, Removal,
+        Confidence, InboxState, ItemBody, ItemEdit, LinkKind, Material, MaterialContent,
+        ProjectSettings, ProposalDraft, Removal,
     };
 
     use super::*;
@@ -489,7 +463,10 @@ mod tests {
         assert!(s.store.list_tasks(&billing).await.unwrap().is_empty());
         let links = s.store.list_project_links(&s.workspace).await.unwrap();
         assert_eq!((&links[0].from_id, &links[0].to_id), (&billing, &mobile));
-        assert_eq!(links[0].note, "mobile uses invoice.paid");
+        assert_eq!(
+            (links[0].title.as_str(), links[0].note.as_str()),
+            ("mobile uses invoice.paid", "")
+        );
 
         // Applying again does nothing twice, and the last decision ends it.
         assert!(s.store.apply_drop(&id, &stamp).await.is_err());

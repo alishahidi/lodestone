@@ -1,0 +1,44 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT t.id, t.project_id, k.task_key AS \"key!: String\", t.title, t.status FROM project_link_tasks l\n         JOIN tasks t ON t.id = l.task_id JOIN task_keys k ON k.task_id = t.id JOIN projects p ON p.id = t.project_id\n         WHERE l.link_id = ? ORDER BY p.name, p.id, t.number",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "project_id",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "key!: String",
+        "ordinal": 2,
+        "type_info": "Null"
+      },
+      {
+        "name": "title",
+        "ordinal": 3,
+        "type_info": "Text"
+      },
+      {
+        "name": "status",
+        "ordinal": 4,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      false,
+      false
+    ]
+  },
+  "hash": "f5c46549e3004799006d6cdb8cb9cfbd7736f2c874cc07c963fa654a517b1405"
+}

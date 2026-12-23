@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE project_links SET from_id = ?, to_id = ?, kind = ?, title = ?, note = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "66614167298856d75f172936c6cf47adda89acb44150596fc3043e391ba89304"
+}

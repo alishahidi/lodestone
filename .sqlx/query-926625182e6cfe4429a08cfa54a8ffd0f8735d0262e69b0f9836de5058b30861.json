@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT l.id, l.from_id, l.to_id, l.kind, l.note, l.created_at FROM project_links l\n             JOIN projects p ON p.id = l.from_id WHERE p.workspace_id = ? ORDER BY l.created_at, l.rowid",
+  "query": "SELECT l.id, l.from_id, l.to_id, l.kind, l.title, l.note, l.created_at FROM project_links l\n         JOIN projects p ON p.id = l.from_id WHERE p.workspace_id = ? ORDER BY l.created_at, l.rowid",
   "describe": {
     "columns": [
       {
@@ -24,13 +24,18 @@
         "type_info": "Text"
       },
       {
-        "name": "note",
+        "name": "title",
         "ordinal": 4,
         "type_info": "Text"
       },
       {
-        "name": "created_at",
+        "name": "note",
         "ordinal": 5,
+        "type_info": "Text"
+      },
+      {
+        "name": "created_at",
+        "ordinal": 6,
         "type_info": "Integer"
       }
     ],
@@ -43,8 +48,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "a19e53b4cfe34e8c198be551d5cdc48340935a00d372ac1c96663ca829477402"
+  "hash": "926625182e6cfe4429a08cfa54a8ffd0f8735d0262e69b0f9836de5058b30861"
 }

@@ -17,6 +17,7 @@ mod inbox_apply;
 mod library;
 mod library_files;
 mod library_sources;
+mod links;
 mod messages;
 mod milestones;
 mod permissions;
@@ -222,6 +223,58 @@ mod migration_tests {
         let milestone = store.get_milestone("m").await.unwrap();
         assert_eq!(milestone.branch, "lodestone/plan-123");
         assert_eq!(store.get_project("p").await.unwrap().trusted_at, None);
+    }
+
+    /// The first links had only a note, which was their name when nothing else was known.
+    #[tokio::test]
+    async fn an_older_link_gets_a_title() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(DB_FILE_NAME);
+        let old = Store::connect(&path).await.unwrap();
+        let before = Migrator {
+            migrations: MIGRATIONS
+                .iter()
+                .filter(|m| m.version < 20261223000013)
+                .cloned()
+                .collect(),
+            ..Migrator::DEFAULT
+        };
+        before.run(&old.pool).await.unwrap();
+        let long = "é".repeat(130);
+        for (id, note) in [
+            ("1", "invoice.paid"),
+            ("2", "Invoices\nPaged, 50 per page."),
+            ("3", &long),
+        ] {
+            sqlx::raw_sql(
+                "INSERT OR IGNORE INTO workspaces (id, name, created_at, updated_at) VALUES ('w', 'Acme', 1, 1);
+                 INSERT OR IGNORE INTO projects (id, workspace_id, name, root_path, created_at, updated_at)
+                    VALUES ('a', 'w', 'billing-api', '/a', 1, 1), ('b', 'w', 'mobile', '/b', 1, 1);",
+            )
+            .execute(&old.pool)
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO project_links (id, from_id, to_id, kind, note, created_at)
+                 VALUES (?, 'a', 'b', 'events', ?, 1)",
+            )
+            .bind(id)
+            .bind(note)
+            .execute(&old.pool)
+            .await
+            .unwrap();
+        }
+        old.close().await;
+        let store = Store::open(&path).await.unwrap();
+        let links = store.list_project_links("w").await.unwrap();
+        let shown: Vec<_> = links.iter().map(|l| (&*l.title, &*l.note)).collect();
+        let short = "é".repeat(120);
+        let expected = [
+            ("invoice.paid", ""),
+            ("Invoices", "Invoices\nPaged, 50 per page."),
+            (&*short, &*long),
+        ];
+        assert_eq!(shown, expected);
     }
 
     /// What a user of the first version has: projects and tasks without keys.

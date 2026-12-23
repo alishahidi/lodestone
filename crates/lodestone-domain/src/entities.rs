@@ -80,10 +80,30 @@ pub struct ProjectLink {
     pub to_id: Id,
     /// How.
     pub kind: LinkKind,
-    /// What the two agreed on.
+    /// What it is about, such as `@acme/money`.
+    pub title: String,
+    /// The contract note: what the two agreed on. Can be empty.
     pub note: String,
+    /// The tasks that touch it, by project and key.
+    pub tasks: Vec<LinkedTask>,
     /// Creation time.
     pub created_at: Timestamp,
+}
+
+/// A task that touches a link, as far as a list shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct LinkedTask {
+    /// The task.
+    pub id: Id,
+    /// Its project.
+    pub project_id: Id,
+    /// Its short name, e.g. `BIL-32`.
+    pub key: String,
+    /// Its title.
+    pub title: String,
+    /// Its status.
+    pub status: TaskStatus,
 }
 
 /// Work that a project was asked for and that is not planned yet. Nobody has looked at the code for it, so it

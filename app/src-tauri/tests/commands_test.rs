@@ -8,15 +8,15 @@ use std::path::Path;
 use std::time::Duration;
 
 use lodestone_app_lib::commands::{
-    approval, budget, documents, health, inbox, library, plan, project, settings, source, task,
-    workspace,
+    approval, budget, documents, health, inbox, library, links, plan, project, settings, source,
+    task, workspace,
 };
 use lodestone_app_lib::error::AppError;
 use lodestone_app_lib::state::AppState;
 use lodestone_domain::{
     BudgetRules, BudgetScope, Checkpoint, CheckpointKind, DocumentKind, GoBack, InboxState,
-    ItemBody, JobSize, LibraryKind, Project, ProjectSettings, ProjectStatus, ProposalState,
-    RunExitStatus, RunKind, Task, TaskStatus, Usage,
+    ItemBody, JobSize, LibraryKind, LinkDraft, LinkKind, Project, ProjectSettings, ProjectStatus,
+    ProposalState, RunExitStatus, RunKind, Task, TaskStatus, Usage,
 };
 use lodestone_library::FoundState;
 use lodestone_orchestrator::schedule::WorkEvent;
@@ -367,6 +367,50 @@ async fn the_library_goes_into_a_project_and_back() {
     let undone = library::library_undo(t.state(), id, undo).await.unwrap();
     assert_eq!(undone.left, [path]);
     assert_eq!(undone.back.len(), 1);
+}
+
+#[tokio::test]
+async fn links_are_kept_without_secrets() {
+    let t = TestApp::new().await;
+    let billing = a_project(&t).await;
+    let ws = billing.workspace_id.clone();
+    let web = t.add(&ws, "web-app", &t.folder("web-app")).await.unwrap();
+    let draft = LinkDraft {
+        from_id: billing.id.clone(),
+        to_id: web.id.clone(),
+        kind: LinkKind::Api,
+        title: "Invoices REST v2".into(),
+        note: "Send the header Authorization: Bearer ${BILLING_TOKEN}.".into(),
+        task_ids: vec![],
+    };
+    let link = links::link_create(t.state(), draft.clone()).await.unwrap();
+    let shown = links::link_list(t.state(), ws.clone()).await.unwrap();
+    assert_eq!(shown, std::slice::from_ref(&link));
+
+    let leaky = LinkDraft {
+        note: format!("The key is {}{}.", "AKIA", "IOSFODNN7ABCDEFG"),
+        ..draft.clone()
+    };
+    let refused = links::link_update(t.state(), link.id.clone(), leaky.clone()).await;
+    assert_eq!(refused.unwrap_err().code, "secret");
+    let new = LinkDraft {
+        title: "Other".into(),
+        ..leaky
+    };
+    let refused = links::link_create(t.state(), new).await;
+    assert_eq!(refused.unwrap_err().code, "secret");
+    let shown = links::link_list(t.state(), ws).await.unwrap();
+    assert_eq!(shown, std::slice::from_ref(&link));
+
+    let same = links::link_create(t.state(), draft).await.unwrap_err();
+    assert!(same.message.contains("already"), "{same:?}");
+    links::link_delete(t.state(), link.id.clone())
+        .await
+        .unwrap();
+    let gone = links::link_delete(t.state(), link.id).await.unwrap_err();
+    assert_eq!(gone.message, "That link no longer exists.");
+    let nowhere = links::link_list(t.state(), "gone".into()).await;
+    assert_eq!(nowhere.unwrap_err().code, "not_found");
 }
 
 #[tokio::test]

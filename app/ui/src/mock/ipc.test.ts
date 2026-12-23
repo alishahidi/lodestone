@@ -1,6 +1,6 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { commands, events } from "@/bindings";
+import { commands, events, type LinkDraft } from "@/bindings";
 import { installMockIpc } from "./ipc";
 
 describe("mock IPC", () => {
@@ -217,5 +217,33 @@ describe("mock IPC", () => {
   it("returns structured errors for missing records", async () => {
     await expect(commands.workspaceGet("nope")).rejects.toMatchObject({ code: "not_found" });
     await expect(commands.projectList("nope")).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  it("keeps links with the refusals of the backend", async () => {
+    const all = await commands.projectList("ws0001");
+    const named = (name: string) => all.find((p) => p.project.name === name)?.project.id ?? "";
+    const before = await commands.linkList("ws0001");
+    const api = before.find((l) => l.kind === "api");
+    expect(api?.tasks.map((t) => t.key)).toEqual(["BIL-32", "WEB-23"]);
+
+    const draft: LinkDraft = { from_id: named("billing-api"), to_id: named("web-app"), kind: "api", title: " Orders ", note: "", task_ids: [] };
+    const added = await commands.linkCreate(draft);
+    expect(added.title).toBe("Orders");
+    const stranger = (await commands.projectList((await commands.workspaceList()).at(-1)?.id ?? ""))[0]?.project.id ?? "";
+    const wrong: Partial<LinkDraft>[] = [
+      { title: "invoices rest V2" }, { title: " " }, { title: "a".repeat(121) }, { note: "a".repeat(4001) },
+      { to_id: draft.from_id }, { to_id: stranger }, { task_ids: ["task-MOB1"] },
+    ];
+    for (const change of wrong) {
+      await expect(commands.linkUpdate(added.id, { ...draft, ...change })).rejects.toMatchObject({ code: "invalid" });
+    }
+    await expect(commands.linkCreate({ ...draft, note: `ghp_${"a1".repeat(12)}` })).rejects.toMatchObject({ code: "secret" });
+    expect((await commands.linkUpdate(added.id, { ...draft, task_ids: ["task-34"] })).tasks[0]?.key).toBe("BIL-34");
+
+    await commands.linkDelete(added.id);
+    await expect(commands.linkDelete(added.id)).rejects.toMatchObject({ code: "not_found" });
+    expect(await commands.linkList("ws0001")).toEqual(before);
+    await commands.projectDelete(named("web-app"));
+    expect(await commands.linkList("ws0001")).toHaveLength(before.length - 2);
   });
 });

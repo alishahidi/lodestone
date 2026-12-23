@@ -256,6 +256,14 @@ export const commands = {
 	inboxTaskDrafts: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskDraft[]>("inbox_task_drafts", { projectId }, options),
 	/** Deletes the draft of a task. */
 	inboxDeleteTaskDraft: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("inbox_delete_task_draft", { id }, options),
+	/** Every link of a workspace, oldest first. */
+	linkList: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectLink[]>("link_list", { workspaceId }, options),
+	/** Adds a link between two projects. */
+	linkCreate: (draft: LinkDraft, options?: InvokeOptions) => __TAURI_INVOKE<ProjectLink>("link_create", { draft }, options),
+	/** Changes a link, with its contract note and the tasks that touch it. */
+	linkUpdate: (id: string, draft: LinkDraft, options?: InvokeOptions) => __TAURI_INVOKE<ProjectLink>("link_update", { id, draft }, options),
+	/** Deletes a link. The projects and their tasks stay as they are. */
+	linkDelete: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("link_delete", { id }, options),
 	/** Reads the app settings. */
 	settingsGetApp: (options?: InvokeOptions) => __TAURI_INVOKE<AppSettings>("settings_get_app", undefined, options),
 	/** Saves the UI theme. */
@@ -1141,6 +1149,22 @@ export type LimitUse = {
 	level: Level,
 };
 
+/**  A link as somebody wants it. */
+export type LinkDraft = {
+	/**  The project that gives something: code, an API, events or its configuration. */
+	from_id: string,
+	/**  The project that uses it. */
+	to_id: string,
+	/**  How. */
+	kind: LinkKind,
+	/**  What it is about, such as `@acme/money` or `Invoices REST v2`. */
+	title: string,
+	/**  The contract note: what the two agreed on. Can be empty. */
+	note: string,
+	/**  The tasks that touch it, of either project. */
+	task_ids: string[],
+};
+
 /**  How one project depends on another. */
 export type LinkKind = 
 /**  It uses the other one's code. */
@@ -1151,6 +1175,20 @@ export type LinkKind =
 "events" | 
 /**  Both read the same configuration. */
 "shared_config";
+
+/**  A task that touches a link, as far as a list shows it. */
+export type LinkedTask = {
+	/**  The task. */
+	id: string,
+	/**  Its project. */
+	project_id: string,
+	/**  Its short name, e.g. `BIL-32`. */
+	key: string,
+	/**  Its title. */
+	title: string,
+	/**  Its status. */
+	status: TaskStatus,
+};
 
 /**  What a line of the log is. */
 export type LogKind = 
@@ -1562,6 +1600,26 @@ export type ProjectLibraryState = {
 	ignored: string[],
 	/**  What can be undone. */
 	undo?: LibraryUndo | null,
+};
+
+/**  One project depends on another. */
+export type ProjectLink = {
+	/**  ULID. */
+	id: string,
+	/**  The project that gives something: code, an API, or events. */
+	from_id: string,
+	/**  The project that uses it. */
+	to_id: string,
+	/**  How. */
+	kind: LinkKind,
+	/**  What it is about, such as `@acme/money`. */
+	title: string,
+	/**  The contract note: what the two agreed on. Can be empty. */
+	note: string,
+	/**  The tasks that touch it, by project and key. */
+	tasks: LinkedTask[],
+	/**  Creation time. */
+	created_at: number,
 };
 
 /**  Per-project settings. */

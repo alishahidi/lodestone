@@ -22,6 +22,7 @@ import { events } from "@/bindings";
 import { folderName } from "@/lib/path";
 import { startsProgram } from "@/screens/library/kinds";
 import { add, err, handleLibrary, hook, item, lookAt, rule, secret, slug, update, type MockLibrary } from "./library";
+import { pushLink, type MockLinks } from "./links";
 
 type Args = Record<string, unknown>;
 type Drop = Omit<InboxDrop, "proposals" | "open">;
@@ -44,6 +45,7 @@ export interface MockInbox {
 export interface Around {
   inbox: MockInbox;
   library: MockLibrary;
+  links: MockLinks;
   projects: Project[];
 }
 
@@ -123,7 +125,7 @@ function fromLibrary({ library }: Around, workspaceId: string): ProposalDraft[] 
 }
 
 /** The chat about the architecture that waits from the start. */
-function fromChat({ library, projects }: Around, workspaceId: string): ProposalDraft[] {
+function fromChat({ library, projects }: Pick<Around, "library" | "projects">, workspaceId: string): ProposalDraft[] {
   const project = (name: string) => projects.find((p) => p.name === name)?.id ?? "";
   const java = library.items.find((i) => i.name === "Java style" && i.workspace_id === workspaceId)?.id ?? "";
   const place = "architecture-chat.txt";
@@ -362,6 +364,10 @@ function apply(around: Around, drop: Drop, stamp: unknown): void {
     if (adds.adds === "task") {
       const { project_id, description, done_when } = adds;
       around.inbox.tasks.push({ id: `td-${proposal.id}`, project_id, title, description, done_when, created_at: Date.now() });
+    }
+    if (adds.adds === "link") {
+      const { from_id, to_id, link: kind, note } = adds;
+      pushLink(around.links, { from_id, to_id, kind, title, note, task_ids: [] });
     }
     proposal.state = "applied";
   }

@@ -880,3 +880,10 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **What goes wrong is said wherever the user is.** The work is in the hooks and not on the screen, so a drop is also read, and the box emptied, when the user has left.
 - **When something changed since the user looked, applying needs another look at the proposals.** A second click is not enough.
 - **Two task drafts with one title** are told apart by their words. Only the one that was planned goes.
+
+## D73. A link has a title, a contract note and its tasks (phase 13-1)
+- **What a link is about and what was agreed on are two texts.** The title is one line, such as `@acme/money`. The contract note can be empty and has at most 4,000 characters, because
+  it goes into the context of tasks later. Links from before got the first line of their note as the title, and nothing was thrown away.
+- **The user says which tasks touch a link.** To guess it from words would show wrong tasks for a title such as "config". Only tasks of the two projects can be chosen.
+- **The same link is there once:** the same two projects, the same direction, kind and title. The Inbox still adds what was accepted, so that one double does not stop a whole drop.
+- **A contract note holds no secret.** One that can be told by its form is refused, as in the library.

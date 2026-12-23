@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM project_links WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "d123e71b7b5286326beaf1a393c4a49e5685a8e6e5e79d3a733ae6c5cb7c4d8e"
+}

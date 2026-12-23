@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT p.workspace_id FROM project_links l JOIN projects p ON p.id = l.from_id WHERE l.id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "workspace_id",
+        "ordinal": 0,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a86054bab0841e2ebda523e235d364d44b1394b13b11d2615c0d3836df572eac"
+}

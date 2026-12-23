@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT title FROM project_links WHERE from_id = ? AND to_id = ? AND kind = ? AND id <> ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "title",
+        "ordinal": 0,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0f782179a02fac6cce75d124951ca25cd41f37cf7410dc83d6d11a7d7e5c3af9"
+}
