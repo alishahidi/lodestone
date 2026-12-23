@@ -255,6 +255,36 @@ impl Store {
         row.into_task(deps)
     }
 
+    /// The tasks of a workspace that are worked on, wait for something, or stopped, by project and then as on its board.
+    /// And the newest `commits` tasks that became a commit. All others are left alone, because there can be thousands.
+    pub async fn list_tasks_now(&self, workspace_id: &str, commits: i64) -> StoreResult<Vec<Task>> {
+        let ids = sqlx::query_scalar!(
+            r#"SELECT t.id AS "id!: String" FROM projects p JOIN tasks t ON t.project_id = p.id
+               LEFT JOIN milestones m ON m.id = t.milestone_id
+               WHERE p.workspace_id = ?1 AND (
+                   t.status IN ('in_progress', 'verifying', 'paused', 'needs_human', 'failed', 'blocked')
+                   OR t.id IN (
+                       SELECT d.id FROM projects o JOIN tasks d ON d.project_id = o.id
+                       WHERE o.workspace_id = ?1 AND d.status = 'done' AND d.commit_sha IS NOT NULL
+                       ORDER BY d.updated_at DESC, d.id LIMIT ?2))
+               ORDER BY p.name, p.id, COALESCE(m."order", 9223372036854775807), t."order", t.id"#,
+            workspace_id,
+            commits
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        let mut tasks = Vec::with_capacity(ids.len());
+        for id in ids {
+            match self.get_task(&id).await {
+                Ok(task) => tasks.push(task),
+                // It was deleted in this moment.
+                Err(StoreError::NotFound { .. }) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(tasks)
+    }
+
     /// All tasks of a project, ordered by milestone order, then task order.
     pub async fn list_tasks(&self, project_id: &str) -> StoreResult<Vec<Task>> {
         let rows = sqlx::query_as!(
@@ -669,6 +699,40 @@ mod tests {
         let all = store.list_tasks(&p.id).await.unwrap();
         assert_eq!(all.len(), 2);
         assert_eq!(all.iter().find(|t| t.id == "b").unwrap().depends_on, ["a"]);
+    }
+
+    #[tokio::test]
+    async fn only_what_happens_now_is_listed() {
+        let (store, _dir) = temp_store().await;
+        let p = seed_project(&store).await;
+        for id in ["waits", "runs", "stands", "old", "new", "plain"] {
+            store.create_task(&new_task(&p.id, id, &[])).await.unwrap();
+        }
+        let steps = |id: &str| match id {
+            "waits" => vec!["ready"],
+            "runs" => vec!["ready", "in_progress"],
+            "stands" => vec!["ready", "in_progress", "needs_human"],
+            _ => vec!["ready", "in_progress", "verifying", "done"],
+        };
+        for id in ["waits", "runs", "stands", "old", "new", "plain"] {
+            for to in steps(id) {
+                let to = to.parse().unwrap();
+                store.set_task_status(id, to, None).await.unwrap();
+            }
+        }
+        for (id, at) in [("old", 1), ("new", 2)] {
+            let result = store.set_task_result(id, None, Some("abc"));
+            result.await.unwrap();
+            let set = sqlx::query("UPDATE tasks SET updated_at = ? WHERE id = ?");
+            set.bind(at).bind(id).execute(&store.pool).await.unwrap();
+        }
+        let ids = |tasks: Vec<Task>| tasks.into_iter().map(|t| t.id).collect::<Vec<_>>();
+        let now = store.list_tasks_now(&p.workspace_id, 1).await.unwrap();
+        assert_eq!(ids(now), ["new", "runs", "stands"]);
+        let now = store.list_tasks_now(&p.workspace_id, 9).await.unwrap();
+        assert_eq!(ids(now), ["new", "old", "runs", "stands"]);
+        let none = store.list_tasks_now("elsewhere", 9).await.unwrap();
+        assert!(none.is_empty());
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

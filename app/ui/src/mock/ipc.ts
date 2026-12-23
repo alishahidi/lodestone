@@ -17,6 +17,7 @@
  * - `?mock=lost`      the same, without a connection
  * - `?mock=human`     a task is refused twice, so it needs a person
  * - `?mock=many`      120 more projects, twenty more tasks wait on the first board, and the task that runs has 200 checkpoints
+ * - `?mock=huge`      a thousand more tasks on the first board
  * - `?mock=clear`     nothing is unclear, so a request has no questions
  * - `?mock=slow`      nothing that a screen reads ever comes back
  * - `?mock=fail`      everything that a screen reads fails
@@ -360,7 +361,7 @@ function seed(mode: string | null): Db {
   db.limits.set(`workspace:${acme.id}`, 20_000_000);
   if (billing) db.limits.set(`project:${billing.id}`, 6_800_000).set(`task:${billing.id}`, 400_000);
   if (web) db.limits.set(`project:${web.id}`, 6_800_000);
-  if (billing) db.earlier.set(billing.id, earlierBoard(billing, mode === "many" ? 20 : 0));
+  if (billing) db.earlier.set(billing.id, earlierBoard(billing, mode === "many" ? 20 : mode === "huge" ? 1_000 : 0));
   if (web) db.earlier.set(web.id, oneTaskBoard(web, 23, "Virtualise the invoice table", "verifying"));
   if (shared) db.earlier.set(shared.id, oneTaskBoard(shared, 10, "Publish money helpers as an ES module", "in_progress"));
 

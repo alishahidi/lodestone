@@ -539,7 +539,7 @@ pub struct WorkNow {
 }
 
 /// Most commits in [`WorkNow`].
-const RECENT: usize = 5;
+const RECENT: i64 = 5;
 
 /// What runs, waits for the user and was finished in the projects of a workspace.
 #[tauri::command]
@@ -559,21 +559,25 @@ pub async fn work_now(state: State<'_, AppState>, workspace_id: String) -> AppRe
     let plans = projects.iter().filter_map(waiting).collect();
     let (mut running, mut paused) = (Vec::new(), Vec::new());
     let (mut needs_you, mut commits) = (Vec::new(), Vec::new());
-    for project in projects {
-        for task in store.list_tasks(&project.id).await? {
-            let list = match task.status {
-                InProgress | Verifying => &mut running,
-                Paused => &mut paused,
-                NeedsHuman | Failed | Blocked => &mut needs_you,
-                Done if task.commit_sha.is_some() => &mut commits,
-                _ => continue,
-            };
-            list.push((project.name.clone(), task));
+    let names: HashMap<&str, &str> = projects
+        .iter()
+        .map(|p| (p.id.as_str(), p.name.as_str()))
+        .collect();
+    for task in store.list_tasks_now(&workspace_id, RECENT).await? {
+        let list = match task.status {
+            InProgress | Verifying => &mut running,
+            Paused => &mut paused,
+            NeedsHuman | Failed | Blocked => &mut needs_you,
+            Done if task.commit_sha.is_some() => &mut commits,
+            _ => continue,
+        };
+        // A project that was added in this moment is there the next time.
+        if let Some(name) = names.get(task.project_id.as_str()) {
+            list.push(((*name).to_owned(), task));
         }
     }
     needs_you.sort_by_key(|(_, task)| task.updated_at);
     commits.sort_by_key(|(_, task)| std::cmp::Reverse(task.updated_at));
-    commits.truncate(RECENT);
     let mut asks = store.open_permissions().await?;
     asks.retain(|a| a.workspace_id == workspace_id);
     Ok(WorkNow {

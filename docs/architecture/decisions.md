@@ -1169,3 +1169,4 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **Git commands stand in three lists:** forbidden, known, and all others, which are asked. `merge`, `rebase`, `cherry-pick` and `pull` are forbidden now: they make commits, and those are Lodestone's.
 - **Characters that nobody sees are taken out of every pack,** with a note, as the Inbox does. A question about a tool of another server shows all it gets. A task records at most 20 decisions. The data folder is closed for other people of the computer.
 - **It is still no wall.** A program or a script of the project can do anything, and so can a value that only the running shell knows. That is what trust in a project is for.
+- **What is read after each change must not grow with the past.** The live view asks for the tasks that are open and the five newest commits, not for all tasks. `speed_test.rs` fails when a screen waits longer than half a second for its data.

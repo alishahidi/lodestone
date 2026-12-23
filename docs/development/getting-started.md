@@ -22,6 +22,7 @@ The browser mock reads `?mock=empty` (no data), `?mock=setup` (Claude Code missi
 and planning runs fail), `?mock=retry` (Claude Code is asked again), `?mock=wait` (a planning run goes on
 until it is cancelled), `?mock=lost` (the same, without a connection), `?mock=working` (the work on a task goes on until
 it is stopped), `?mock=human` (a task needs a person), `?mock=many` (a long board, and a task with 200 checkpoints),
+`?mock=huge` (a thousand tasks), `?mock=slow` (nothing is ever read), `?mock=fail` (all reading fails), `?mock=long` (very long names),
 `?mock=circles` (sessions that went in circles, and subagents) and `?mock=clear` (a request leaves no
 questions) from the URL.
 
@@ -44,6 +45,7 @@ The browser tests need Chromium, installed once inside `node_modules` (see below
 ## Other commands
 
 ```bash
+cargo test -p lodestone-app --test speed_test --release -- --ignored --nocapture --test-threads=1   # how long the screens wait with 12,000 tasks, a large repository and a long log
 bash scripts/sqlx-prepare.sh                         # after any SQL or migration change
 cd app/ui && PLAYWRIGHT_BROWSERS_PATH=0 pnpm exec playwright install chromium   # once
 cd app/ui && SHOTS=1 pnpm exec playwright test screenshots   # every screen, both themes, two sizes
