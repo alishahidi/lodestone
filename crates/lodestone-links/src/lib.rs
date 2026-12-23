@@ -3,6 +3,7 @@
 //! It only reads. No program is started, not even git, no link on the disk is followed, and nothing goes over
 //! the network. What it finds is a suggestion: a person says whether it is true.
 
+mod comments;
 mod compare;
 mod flat;
 mod manifest;

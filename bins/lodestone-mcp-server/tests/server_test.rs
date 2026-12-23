@@ -277,7 +277,17 @@ async fn a_session_tells_a_linked_project_what_changed() {
     ] {
         assert!(client.call("tell_project", wrong).await.1);
     }
-    // What the other project told is there to look up when its task is done, and not before.
+    // An empty text takes it back, and that there is nothing any more is said too.
+    let (gone, is_error) = client.call("tell_project", to_web(" ")).await;
+    assert!(!is_error && gone.contains("Taken back"), "{gone}");
+    assert!(t.store.messages_for(&web.id).await.unwrap().is_empty());
+    let (gone, _) = client.call("tell_project", to_web("")).await;
+    assert!(gone.contains("nothing to take back"), "{gone}");
+    assert!(!client.call("tell_project", to_web("total is new.")).await.1);
+    let (context, _) = client.call("get_context", json!({})).await;
+    assert!(context.contains("- web-app:\n> total is new."), "{context}");
+
+    // What the other project told is there to look up when a task was told it, and not before: this one runs already.
     let new = NewTask {
         project_id: web.id.clone(),
         title: "Show the total".into(),
@@ -295,8 +305,12 @@ async fn a_session_tells_a_linked_project_what_changed() {
         t.store.set_task_status(&theirs.id, to, None).await.unwrap();
     }
     let (context, _) = client.call("get_context", json!({})).await;
+    assert!(!context.contains("We sort by total."), "{context}");
+    let told = t.store.messages_for(&own.id).await.unwrap().remove(0).id;
+    t.store.messages_told(&[told], &t.task.id).await.unwrap();
+    let (context, _) = client.call("get_context", json!({})).await;
     assert!(
-        context.contains("- web-app (WEB-1): We sort by total."),
+        context.contains("- web-app (WEB-1):\n> We sort by total."),
         "{context}"
     );
     // When the session is over, nobody stands by what it says.

@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 use lodestone_context::secrets::is_secret;
 use lodestone_files::{read, FileError};
 
+use crate::manifest::is_requirements;
+
 /// Most files and folders that are looked at in one project.
 const MAX_ENTRIES: usize = 60_000;
 
@@ -75,7 +77,7 @@ fn is_wanted(path: &str, name: &str) -> bool {
         || CONFIG.contains(&end)
         || ["gradle", "mod"].contains(&end)
         || name == "pom.xml"
-        || (name.starts_with("requirements") && end == "txt");
+        || is_requirements(path);
     is_text && !MADE.contains(&name) && !is_test(name) && !is_secret(path)
 }
 

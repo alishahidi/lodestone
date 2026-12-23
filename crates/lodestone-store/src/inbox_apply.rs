@@ -13,7 +13,7 @@ use sqlx::SqliteConnection;
 use crate::decisions::insert_decision;
 use crate::inbox::{read_proposals, settle};
 use crate::library::{delete, insert, read_item, read_library, update, Place};
-use crate::links::insert_link;
+use crate::links::add_accepted_link;
 use crate::rows::{from_json, to_json};
 use crate::{new_id, now_ms, ItemDraft, Store, StoreError, StoreResult};
 
@@ -269,7 +269,7 @@ async fn add(tx: &mut SqliteConnection, title: &str, adds: &Addition) -> StoreRe
                 note: note.clone(),
                 task_ids: vec![],
             };
-            insert_link(tx, &id, &link).await?;
+            add_accepted_link(tx, &id, &link).await?;
         }
     }
     Ok(())

@@ -1304,8 +1304,10 @@ export type MessageState =
 "waiting" | 
 /**  A task that was told it is done. */
 "read" | 
-/**  Nobody is told it any more. */
-"dismissed";
+/**  The user does not want anybody to be told it, or its task was skipped. */
+"dismissed" | 
+/**  Its task does not say it any more: it said something else, or its work went back. */
+"taken_back";
 
 /**  Token usage reported on one assistant message or on the final result. */
 export type MessageUsage = {
@@ -1695,6 +1697,8 @@ export type ProjectMessage = {
 	state: MessageState,
 	/**  The tasks that were told it, the first one first. */
 	readers: LinkedTask[],
+	/**  The tasks that the user passed it on to, and whose sessions have not read it yet. */
+	on_its_way: LinkedTask[],
 };
 
 /**  Per-project settings. */

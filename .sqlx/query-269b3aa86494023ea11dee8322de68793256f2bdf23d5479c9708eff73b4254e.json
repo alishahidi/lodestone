@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT m.id, m.to_id, m.text, m.sent_at, m.dismissed_at, t.id AS task_id, t.project_id,\n                k.task_key AS \"key!: String\", t.title, t.status\n           FROM project_messages m JOIN tasks t ON t.id = m.task_id JOIN task_keys k ON k.task_id = t.id\n           WHERE m.to_id = ? ORDER BY m.sent_at, m.rowid",
+  "query": "SELECT m.id, m.to_id, m.text, m.sent_at, m.dismissed_at, t.id AS task_id, t.project_id,\n                k.task_key AS \"key!: String\", t.title, t.status,\n                EXISTS (SELECT 1 FROM project_message_times a WHERE a.message_id = m.id AND a.until_at IS NULL) AS \"is_said!: bool\"\n           FROM project_messages m JOIN tasks t ON t.id = m.task_id JOIN task_keys k ON k.task_id = t.id\n           WHERE m.to_id = ? ORDER BY m.sent_at, m.rowid",
   "describe": {
     "columns": [
       {
@@ -52,6 +52,11 @@
         "name": "status",
         "ordinal": 9,
         "type_info": "Text"
+      },
+      {
+        "name": "is_said!: bool",
+        "ordinal": 10,
+        "type_info": "Null"
       }
     ],
     "parameters": {
@@ -67,8 +72,9 @@
       false,
       null,
       false,
-      false
+      false,
+      null
     ]
   },
-  "hash": "b2ba12ec0f19210b76e50bf2a6975691e52755670a59e080cf1e0774da81284a"
+  "hash": "269b3aa86494023ea11dee8322de68793256f2bdf23d5479c9708eff73b4254e"
 }

@@ -102,3 +102,7 @@ Surprises that cost time once. Add one when it happens; remove it when it is gon
 - For the same reason a form must not open its own item again when a save ends: the user can be on the way to another one, and would be brought back.
 - Radix gives Esc to the dialog below for a moment after another one opens over it. `Dialog.tsx` refuses it there, and a browser test
   presses the key again until the dialog on top hears it.
+- TanStack Query: two queries of one `invalidateQueries` come back one after the other. Between them a screen can see new links with old projects, and take a component away for
+  a moment, with its keyboard focus.
+- A text in sqlx that comes from a subquery can be null, also when its column cannot: write `AS "text?: String"`.
+- A UI test that shows one screen without the frame does not hear `workChanged`. Call `useFollowWork` in the test, as the frame does.

@@ -5,7 +5,11 @@ import { err } from "./library";
 type Args = Record<string, unknown>;
 
 /** A message as it is kept. How far it is follows from the tasks around it. */
-type KeptMessage = Omit<ProjectMessage, "state"> & { dismissed: boolean };
+interface KeptMessage extends Omit<ProjectMessage, "state" | "on_its_way"> {
+  dismissed: boolean;
+  /** What the user passed on with it, and to which task. It is told when that is read. */
+  passed: { task: LinkedTask; said: TaskMessage }[];
+}
 
 /** What the messages need to know of the rest. */
 export interface AroundMessages {
@@ -37,7 +41,7 @@ export function seedMessages(projects: Project[]): KeptMessage[] {
     const [sender, receiver] = [named(from), named(to)];
     if (!sender || !receiver) return [];
     return [{
-      id: `ms${i + 1}`, to_id: receiver.id, text, sent_at: Date.now() - hours * HOUR, dismissed: false,
+      id: `ms${i + 1}`, to_id: receiver.id, text, sent_at: Date.now() - hours * HOUR, dismissed: false, passed: [],
       from: task(sender, number, title, isDone ? "done" : "in_progress"),
       readers: reader ? [task(receiver, reader, "Add ledger audit columns", "done")] : [],
     }];
@@ -45,7 +49,7 @@ export function seedMessages(projects: Project[]): KeptMessage[] {
 }
 
 /** The same rule as in the backend. */
-function stateOf({ from, readers, dismissed }: KeptMessage): MessageState {
+function stateOf({ from, readers, dismissed }: Pick<KeptMessage, "from" | "readers" | "dismissed">): MessageState {
   if (readers.some((t) => t.status === "done")) return "read";
   if (dismissed || from.status === "skipped") return "dismissed";
   return from.status === "done" ? "waiting" : "held";
@@ -55,9 +59,11 @@ function stateOf({ from, readers, dismissed }: KeptMessage): MessageState {
 export function handleMessages({ messages, projects, tasksOf, say }: AroundMessages, cmd: string, a: Args): unknown {
   const here = (id: string) => projects.find((p) => p.id === id);
   const now = (task: LinkedTask): LinkedTask => ({ ...task, status: tasksOf(task.project_id).find((t) => t.key === task.key)?.status ?? task.status });
-  const shown = ({ dismissed, ...m }: KeptMessage): ProjectMessage => {
-    const [from, readers] = [now(m.from), m.readers.map(now)];
-    return { ...m, from, readers, state: stateOf({ ...m, from, readers, dismissed }) };
+  const shown = ({ dismissed, passed, ...m }: KeptMessage): ProjectMessage => {
+    const heard = passed.filter((p) => p.said.heard_at).map((p) => p.task);
+    const [from, readers] = [now(m.from), [...m.readers, ...heard].map(now)];
+    const on_its_way = passed.filter((p) => !p.said.heard_at).map((p) => now(p.task)).filter((t) => t.status !== "done" && t.status !== "skipped");
+    return { ...m, from, readers, on_its_way, state: stateOf({ from, readers, dismissed }) };
   };
   if (cmd === "message_list") {
     const own = messages.filter((m) => here(m.to_id)?.workspace_id === a.workspaceId && here(m.from.project_id));
@@ -73,14 +79,15 @@ export function handleMessages({ messages, projects, tasksOf, say }: AroundMessa
     case "message_tell_again":
       message.dismissed = false;
       message.readers = message.readers.filter((t) => now(t).status !== "done");
+      message.passed = message.passed.filter((p) => now(p.task).status !== "done");
       return shown(message);
     case "message_send_now": {
       const task = tasksOf(message.to_id).find((t) => t.id === a.taskId);
       if (!task) throw err("not_ready", "This message is not for the project of that task.");
-      if (message.readers.some((t) => t.id === task.id)) throw err("not_ready", `${task.key} was told this already.`);
+      if ([...message.readers, ...message.passed.map((p) => p.task)].some((t) => t.id === task.id)) throw err("not_ready", `${task.key} was told this already.`);
       const from = here(message.from.project_id)?.name;
       const said = say(task.id, `The linked project ${from} wrote this in its task ${message.from.key}, and I pass it on to you:\n\n${message.text}`);
-      message.readers.push({ id: task.id, project_id: task.project_id, key: task.key, title: task.title, status: task.status });
+      message.passed.push({ task: { id: task.id, project_id: task.project_id, key: task.key, title: task.title, status: task.status }, said });
       return said;
     }
     default:

@@ -6,23 +6,17 @@ import { Section, SectionEmpty } from "@/components/Section";
 import { StatusLabel } from "@/components/Status";
 import { SureButton } from "@/components/SureButton";
 import { errorMessage } from "@/lib/errors";
-import { draftOf, useDeleteLink, useSaveLink } from "@/queries/links";
+import { useChangeLink, useDeleteLink } from "@/queries/links";
 import { useLinkNotes } from "@/stores/links";
-import { LinkDialog, MAX_NOTE } from "./LinkDialog";
+import { ChangeLinkDialog, MAX_NOTE } from "./LinkDialog";
 import { TasksDialog } from "./TasksDialog";
 
 /** The contract note. What is typed stays until it is saved or discarded, also when another link is opened. */
 function ContractNote({ workspaceId, link }: { workspaceId: string; link: ProjectLink }) {
   const typed = useLinkNotes((s) => s.notes[link.id]);
   const write = useLinkNotes((s) => s.write);
-  const save = useSaveLink(workspaceId);
+  const save = useChangeLink(workspaceId, link);
   const isChanged = typed !== undefined && typed !== link.note;
-  const send = () =>
-    typed !== undefined &&
-    save.mutate({ id: link.id, draft: { ...draftOf(link), note: typed } }, {
-      // What was typed while it was saved stays.
-      onSuccess: () => useLinkNotes.getState().notes[link.id] === typed && write(link.id, undefined),
-    });
   return (
     <div className="flex flex-col gap-2">
       <Field
@@ -56,7 +50,7 @@ function ContractNote({ workspaceId, link }: { workspaceId: string; link: Projec
               if (save.isPending) return;
               // The button goes when the note is saved.
               e.currentTarget.closest("div")?.parentElement?.querySelector("textarea")?.focus();
-              send();
+              save.mutate({ note: typed });
             }}
           >
             Save note
@@ -68,12 +62,11 @@ function ContractNote({ workspaceId, link }: { workspaceId: string; link: Projec
 }
 
 /** Everything about one link: its contract note, its tasks, and the ways to change or delete it. */
-export function LinkDetails({ workspaceId, projects, link, onSaved, onDeleted }: {
+export function LinkDetails({ workspaceId, projects, link, onSaved }: {
   workspaceId: string;
   projects: Project[];
   link: ProjectLink;
   onSaved: (link: ProjectLink) => void;
-  onDeleted: () => void;
 }) {
   const [open, setOpen] = useState<"edit" | "tasks" | null>(null);
   const remove = useDeleteLink();
@@ -99,18 +92,13 @@ export function LinkDetails({ workspaceId, projects, link, onSaved, onDeleted }:
           sure="Delete it now"
           label={`Delete the link about ${link.title}`}
           busy={remove.isPending}
-          onConfirm={() => remove.mutate(link, {
-            onSuccess: () => {
-              useLinkNotes.getState().write(link.id, undefined);
-              onDeleted();
-            },
-          })}
+          onConfirm={() => remove.mutate(link)}
         >
           Delete link
         </SureButton>
       </div>
       {open === "tasks" && <TasksDialog workspaceId={workspaceId} projects={projects} link={link} onClose={close} />}
-      {open === "edit" && <LinkDialog workspaceId={workspaceId} projects={projects} link={link} start={link.to_id} onClose={close} onSaved={onSaved} />}
+      {open === "edit" && <ChangeLinkDialog workspaceId={workspaceId} projects={projects} link={link} onClose={close} onSaved={onSaved} />}
     </>
   );
 }

@@ -1,27 +1,15 @@
-import { useEffect, useRef } from "react";
 import { useIsMutating, useMutation, useMutationState, useQuery, useQueryClient, type MutationStatus, type QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { commands, type InboxDrop, type OpenDrop, type ProjectLibraryState, type ProposalDraft, type ProposalState } from "@/bindings";
 import { errorMessage, isAppError } from "@/lib/errors";
 import { plural } from "@/lib/format";
+import { useIsHere } from "@/lib/useIsHere";
 import { listenForReading, useInboxStore } from "@/stores/inbox";
 import { qk } from "./keys";
 import { applyLibrary, type ApplyResult } from "./library";
 
 /** How often to look again while something is read that this window did not start. */
 const AGAIN_MS = 3000;
-
-/** Whether the component is still there, for what comes back later. What failed is said in a toast when it is not. */
-function useIsHere() {
-  const isHere = useRef(true);
-  useEffect(() => {
-    isHere.current = true;
-    return () => {
-      isHere.current = false;
-    };
-  }, []);
-  return isHere;
-}
 
 const say = (error: unknown) => void toast.error(errorMessage(error));
 

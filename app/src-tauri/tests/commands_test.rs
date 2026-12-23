@@ -459,6 +459,25 @@ async fn the_user_dismisses_a_message_of_another_project_and_brings_it_back() {
 }
 
 #[tokio::test]
+async fn a_found_link_holds_no_secret() {
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let spec = |title: &str| {
+        format!("openapi: 3.0.0\ninfo:\n  title: {title}\nservers:\n  - url: https://rates.acme.example\n")
+    };
+    let (rates, web) = (t.folder("rates"), t.folder("web-app"));
+    std::fs::write(web.join("a.ts"), "get('https://rates.acme.example/x')").unwrap();
+    t.add(&ws, "rates", &rates).await.unwrap();
+    t.add(&ws, "web-app", &web).await.unwrap();
+    let key = format!("ghp_{}", "a1".repeat(18));
+    for (title, count) in [("Rates".to_owned(), 1), (format!("Rates {key}"), 0)] {
+        std::fs::write(rates.join("openapi.yaml"), spec(&title)).unwrap();
+        let seen = links::link_detect(t.state(), ws.clone()).await.unwrap();
+        assert_eq!(seen.found.len(), count, "{title}");
+    }
+}
+
+#[tokio::test]
 async fn links_are_found_in_the_files_and_stay_decided() {
     let t = TestApp::new().await;
     let ws = t.workspace("Acme").await;

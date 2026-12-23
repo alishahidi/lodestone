@@ -233,7 +233,7 @@ Screens of phase 12:
 
 - **Inbox:** what is chosen is listed above the text, and only read at "Read and propose". A line below says what happens to it. What is done is folded together below "Waiting".
   A message between projects says also for which project it is and how far it is, in words ("held", "waits for a task"). It opens as a dialog, which has no design: its words, who was
-  told it, "Dismiss", "Tell the next task" and "Send to BIL-32 now".
+  told it, "Dismiss", "Tell the next task" and "Send to BIL-32 now". One that its task does not say any more is "taken back", and has only "Close".
 - **Reading:** the design counts lines and things that were found. Claude Code gives its whole answer at the end, so ours says what it does and for how long, with "Stop". There is no
   "Skip ahead".
 - **InboxReview:**
@@ -257,3 +257,5 @@ Screens of phase 13:
   - A line says the kind of the link, or "3 links". What it is about stands beside the map.
   - The links of a project are buttons, and the chosen one shows its note and its tasks. Ours: "Save note" and "Discard", "Choose" for the tasks, "Change link" and "Delete link".
   - Below 1180 px the details stand below the map.
+  - A long list of links scrolls by itself, so that the note stays in view. The project that is open scrolls into view on a large map. In a wide window the map takes the room.
+  - "Add link" starts with the project that is open. What was typed for a new link stays after Esc, and "Cancel" throws it away.

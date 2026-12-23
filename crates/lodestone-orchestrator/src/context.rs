@@ -9,9 +9,12 @@ use lodestone_context::outline::outline;
 use lodestone_context::packet::Piece;
 use lodestone_context::purpose::{one_line, own_purpose};
 use lodestone_domain::links::seen_from_here;
+use lodestone_domain::messages::quoted;
 use lodestone_domain::purposes::{FilePurpose, PurposesAnswer};
 use lodestone_domain::scope::Scope;
-use lodestone_domain::{DocumentKind, Id, MessageState, Project, ProjectMessage, Task};
+use lodestone_domain::{
+    DocumentKind, Id, MessageState, Project, ProjectMessage, Task, ToldProject,
+};
 use lodestone_git::{CommittedFile, GitError, Vcs, Worktree};
 use lodestone_planner::documents::{DocumentError, Documents};
 use lodestone_planner::run::{Planner, PlanningError, PlanningEvent};
@@ -205,30 +208,74 @@ pub(crate) async fn messages(
 ) -> Result<(Piece, Vec<Id>), StoreError> {
     let mut waiting = store.messages_for(&project.id).await?;
     waiting.retain(|m| m.state == MessageState::Waiting);
-    shown(store, waiting).await
+    let names = names(store, &waiting).await?;
+    let (piece, count) = Piece::messages(&words(&names, &waiting));
+    let ids = waiting.into_iter().take(count).map(|m| m.id);
+    Ok((piece, ids.collect()))
 }
 
 /// What linked projects told this very task, also when the user passed it on.
 pub(crate) async fn told(store: &Store, task: &Task) -> Result<Piece, StoreError> {
     let mut all = store.messages_for(&task.project_id).await?;
     all.retain(|m| m.readers.iter().any(|t| t.id == task.id));
-    Ok(shown(store, all).await?.0)
+    let names = names(store, &all).await?;
+    Ok(Piece::all_messages(&words(&names, &all)))
 }
 
-/// The messages that have room, and their ids.
-async fn shown(
-    store: &Store,
-    waiting: Vec<ProjectMessage>,
-) -> Result<(Piece, Vec<Id>), StoreError> {
-    let mut names = Vec::with_capacity(waiting.len());
-    for message in &waiting {
+/// What a session is told of what earlier ones of its task told linked projects. Without it nobody would correct what is
+/// not true any more. Empty when there is nothing.
+pub(crate) async fn said_before(store: &Store, task_id: &str) -> Result<String, StoreError> {
+    let told = store.told_by(task_id).await?;
+    let said = told.iter().filter(|t| t.text.is_some()).map(said_to);
+    let said: Vec<_> = said.collect();
+    if said.is_empty() {
+        return Ok(String::new());
+    }
+    Ok(format!(
+        "\n\nThis task has told linked projects this already, and they read it when it is done:\n\n{}\n\nWhen that is \
+         not what the finished task does, correct it with tell_project, or take it back with an empty text.",
+        said.join("\n\n")
+    ))
+}
+
+/// What a session is told whose task went back to a checkpoint: it remembers more than linked projects are told now.
+/// Empty when it told them nothing.
+pub(crate) async fn said_until(store: &Store, task_id: &str) -> Result<String, StoreError> {
+    let told = store.told_by(task_id).await?;
+    if told.is_empty() {
+        return Ok(String::new());
+    }
+    let said: Vec<_> = told.iter().map(said_to).collect();
+    Ok(format!(
+        "\n\nWhat you told linked projects went back with the files. Now they are told only this, also when you \
+         remember more:\n\n{}\n\nWhen the finished task changes something else for them, tell them again with \
+         tell_project.",
+        said.join("\n\n")
+    ))
+}
+
+fn said_to(told: &ToldProject) -> String {
+    let project = &told.project;
+    match &told.text {
+        Some(text) => format!("To {project}:\n{}", quoted(text)),
+        None => format!("To {project}: nothing"),
+    }
+}
+
+/// The name of the project of each message.
+async fn names(store: &Store, all: &[ProjectMessage]) -> Result<Vec<String>, StoreError> {
+    let mut names = Vec::with_capacity(all.len());
+    for message in all {
         names.push(store.get_project(&message.from.project_id).await?.name);
     }
-    let told = names.iter().zip(&waiting);
-    let told = told.map(|(name, m)| (name.as_str(), m.from.key.as_str(), m.text.as_str()));
-    let (piece, count) = Piece::messages(&told.collect::<Vec<_>>());
-    let ids = waiting.into_iter().take(count).map(|m| m.id);
-    Ok((piece, ids.collect()))
+    Ok(names)
+}
+
+/// For each message the project, the key of its task and the words.
+fn words<'a>(names: &'a [String], all: &'a [ProjectMessage]) -> Vec<(&'a str, &'a str, &'a str)> {
+    let all = names.iter().zip(all);
+    all.map(|(name, m)| (name.as_str(), m.from.key.as_str(), m.text.as_str()))
+        .collect()
 }
 
 /// Draws the maps of tasks. Clones share the lock.

@@ -81,8 +81,6 @@ fn a_package_of_one_project_that_another_one_uses_is_a_library() {
             "pom.xml", "<project><groupId>com.acme</groupId><artifactId>web</artifactId><dependencies><dependency><groupId>com.acme</groupId><artifactId>money</artifactId><version>1</version></dependency></dependencies></project>",
             "com.acme:money",
         ),
-        ("gradle", "settings.gradle.kts", "rootProject.name = \"money\"", "build.gradle.kts", "dependencies {\n  implementation(\"com.acme:money:1.2\")\n}", "money"),
-        ("a gradle catalog", "settings.gradle", "rootProject.name = 'money'", "gradle/libs.versions.toml", "[libraries]\nmoney = { module = \"com.acme:money\", version = \"1\" }", "money"),
     ];
     for (what, gives_path, gives, uses_path, uses, title) in used {
         let projects = Projects::new()
@@ -98,6 +96,56 @@ fn a_package_of_one_project_that_another_one_uses_is_a_library() {
             links[0].why,
             format!("web-app uses {title} in {uses_path}.")
         );
+    }
+}
+
+#[test]
+fn a_gradle_package_is_known_by_its_group_and_its_name() {
+    let settings = ("settings.gradle.kts", "rootProject.name = \"money\"");
+    let used = [
+        (
+            "build.gradle.kts",
+            "dependencies {\n  implementation(\"com.acme:money:1.2\")\n}",
+        ),
+        (
+            "gradle/libs.versions.toml",
+            "[libraries]\nmoney = { module = \"com.acme:money\", version = \"1\" }",
+        ),
+    ];
+    let groups = [
+        ("gradle.properties", "version=1\ngroup=com.acme\n"),
+        ("build.gradle.kts", "group = \"com.acme\""),
+    ];
+    for (used, group) in used.into_iter().flat_map(|u| groups.map(|g| (u, g))) {
+        let links = Projects::new()
+            .with("shared-lib", &[settings, group])
+            .with("web-app", &[used])
+            .links();
+        let title = "com.acme:money";
+        assert_eq!(
+            short(&links),
+            [("shared-lib", "web-app", LinkKind::Library, title)]
+        );
+        // Nobody can tell which "money" it is when the project does not say its group.
+        let links = Projects::new()
+            .with("shared-lib", &[settings])
+            .with("web-app", &[used])
+            .links();
+        assert_eq!(short(&links), []);
+    }
+}
+
+#[test]
+fn a_package_of_the_own_maven_group_is_known() {
+    let money = "<project><groupId>com.acme</groupId><artifactId>money</artifactId></project>";
+    let web = "<project><groupId>GROUP</groupId><artifactId>web</artifactId><dependencies><dependency><groupId>${project.groupId}</groupId><artifactId>money</artifactId></dependency></dependencies></project>";
+    for (group, count) in [("com.acme", 1), ("org.other", 0)] {
+        let web = web.replace("GROUP", group);
+        let links = Projects::new()
+            .with("shared-lib", &[("pom.xml", money)])
+            .with("web-app", &[("pom.xml", &web)])
+            .links();
+        assert_eq!(links.len(), count, "{group}");
     }
 }
 
@@ -172,9 +220,30 @@ fn an_api_is_found_by_the_paths_that_are_called() {
         .with("billing-api", &[("openapi.yaml", SPEC)])
         .with("web-app", &[("src/api.ts", "get('/invoices')")]);
     assert_eq!(short(&one.links()), []);
+    // Who serves some paths and calls others is found by those that it calls, and also by a local address.
+    let gateway = "app.get('/invoices', all);\nfetch(`http://billing:8080/v2/invoices/${id}`);\nfetch(`${BASE}/invoices/${id}/lines`);";
+    let gateway = Projects::new()
+        .with("billing-api", &[("openapi.yaml", SPEC)])
+        .with("web-app", &[("src/a.ts", gateway)]);
+    assert_eq!(
+        gateway.links()[0].why,
+        "web-app calls /invoices/{id} and /invoices/{id}/lines in src/a.ts."
+    );
+    // The address of the API itself is no stranger.
+    let calls = calls.replace("/v2", "https://billing.acme.example/v2");
+    let known = Projects::new()
+        .with("billing-api", &[("openapi.yaml", SPEC)])
+        .with("web-app", &[("src/a.ts", &calls)]);
+    assert_eq!(known.links().len(), 1);
+    // The words of a server can also be those of a client.
+    let feign = "@FeignClient(name = \"billing\")\ninterface Billing {\n  @GetMapping(\"/invoices\") all();\n  @GetMapping(\"/invoices/{id}\") one();\n}";
+    let client = Projects::new()
+        .with("billing-api", &[("openapi.yaml", SPEC)])
+        .with("web-app", &[("src/Billing.java", feign)]);
+    assert_eq!(client.links().len(), 1);
     let own = Projects::new()
         .with("billing-api", &[("openapi.yaml", SPEC)])
-        .with("copy", &[("openapi.yaml", SPEC), ("src/api.ts", calls)]);
+        .with("copy", &[("openapi.yaml", SPEC), ("src/api.ts", &calls)]);
     assert_eq!(short(&own.links()), []);
 }
 

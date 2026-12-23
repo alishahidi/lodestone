@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM task_messages WHERE task_id = ?1 AND passes_on = ?2)\n                OR EXISTS (SELECT 1 FROM project_message_readers WHERE task_id = ?1 AND message_id = ?2) AS \"known!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "known!: bool",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "227cf6f553937480d7f2815ea231c31576f6f630b1077f1d646295dfa0fa1cf7"
+}

@@ -1,0 +1,56 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT r.message_id AS \"message_id!\", r.has_read AS \"has_read!: bool\", t.id, t.project_id, k.task_key AS \"key!: String\",\n                t.title, t.status\n           FROM (SELECT message_id, task_id, told_at AS at, 1 AS has_read FROM project_message_readers\n                 UNION ALL\n                 SELECT passes_on, task_id, sent_at, 0 FROM task_messages\n                 WHERE passes_on IS NOT NULL AND heard_at IS NULL) r\n           JOIN project_messages m ON m.id = r.message_id\n           JOIN tasks t ON t.id = r.task_id JOIN task_keys k ON k.task_id = t.id\n           WHERE m.to_id = ? AND (r.has_read OR t.status NOT IN ('done', 'skipped')) ORDER BY r.at, t.number",
+  "describe": {
+    "columns": [
+      {
+        "name": "message_id!",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "has_read!: bool",
+        "ordinal": 1,
+        "type_info": "Null"
+      },
+      {
+        "name": "id",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "project_id",
+        "ordinal": 3,
+        "type_info": "Text"
+      },
+      {
+        "name": "key!: String",
+        "ordinal": 4,
+        "type_info": "Null"
+      },
+      {
+        "name": "title",
+        "ordinal": 5,
+        "type_info": "Text"
+      },
+      {
+        "name": "status",
+        "ordinal": 6,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      null,
+      false,
+      false,
+      null,
+      false,
+      false
+    ]
+  },
+  "hash": "88d9bcef42e7a5f2244534301dc39b9992e1989f608691f3a4de06ad8dfb38b9"
+}

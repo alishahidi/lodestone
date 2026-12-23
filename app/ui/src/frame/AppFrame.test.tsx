@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   healthCheck: vi.fn(),
   workNow: vi.fn(),
   inboxList: vi.fn(),
+  messageList: vi.fn(),
   budgetToday: vi.fn(),
   workAll: vi.fn(),
   workPauseAll: vi.fn(),
@@ -58,6 +59,7 @@ describe("AppFrame", () => {
     mocks.budgetToday.mockResolvedValue({ used: 1_240_000, limit: null, rules });
     mocks.workAll.mockResolvedValue({ running: 0, paused: 0 });
     mocks.inboxList.mockResolvedValue([{ dropped: { state: "to_review" }, reading: false }, { dropped: { state: "done" }, reading: false }]);
+    mocks.messageList.mockResolvedValue([]);
     mocks.workNow.mockResolvedValue({ running: [{}, {}], paused: [], plans: [], needs_you: [], commits: [], asks: [] });
   });
 
@@ -77,6 +79,12 @@ describe("AppFrame", () => {
     expect(billingLink).toHaveTextContent("running");
     expect(within(nav).getByRole("link", { name: /mobile/ })).toHaveTextContent("planning");
     expect(mocks.projectList).toHaveBeenCalledWith("w1");
+  });
+
+  it("counts what waits in the Inbox, with the messages between projects", async () => {
+    mocks.messageList.mockResolvedValue(["held", "waiting", "read", "dismissed", "taken_back"].map((state) => ({ state })));
+    renderAt("/w/w1");
+    expect(await screen.findByRole("link", { name: /^Inbox\s*3$/ })).toBeInTheDocument();
   });
 
   it("pauses everything that runs, and goes on with it", async () => {

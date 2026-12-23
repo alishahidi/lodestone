@@ -27,6 +27,16 @@ pub struct LinkDraft {
     pub task_ids: Vec<Id>,
 }
 
+/// Why a contract note cannot be kept, when it is too long.
+pub fn check_note(note: &str) -> Result<(), String> {
+    if note.trim().chars().count() > MAX_NOTE {
+        return Err(format!(
+            "A contract note can have at most {MAX_NOTE} characters."
+        ));
+    }
+    Ok(())
+}
+
 impl LinkDraft {
     /// The link without spaces around its texts, or why it cannot be one.
     pub fn checked(mut self) -> Result<Self, String> {
@@ -48,11 +58,7 @@ impl LinkDraft {
                 "What a link is about can have at most {MAX_TITLE} characters."
             ));
         }
-        if self.note.chars().count() > MAX_NOTE {
-            return Err(format!(
-                "A contract note can have at most {MAX_NOTE} characters."
-            ));
-        }
+        check_note(&self.note)?;
         Ok(self)
     }
 }
@@ -108,8 +114,24 @@ impl FoundDraft {
         self.kind == kind
             && self.from_id == from_id
             && self.to_id == to_id
-            && title.to_lowercase().contains(&self.key.to_lowercase())
+            && names(&title.to_lowercase(), &self.key.to_lowercase())
     }
+}
+
+/// Whether a text has a name in it, and not only a longer one: `@acme/ui-icons` is not `@acme/ui`.
+fn names(text: &str, name: &str) -> bool {
+    let is_part = |c: char| c.is_alphanumeric() || "-_/@".contains(c);
+    name.is_empty()
+        || text.match_indices(name).any(|(at, _)| {
+            let before = text[..at].chars().next_back();
+            let mut after = text[at + name.len()..].chars();
+            let goes_on = match after.next() {
+                // The end of a sentence, or the next part of a name.
+                Some('.') => after.next().is_some_and(is_part),
+                next => next.is_some_and(is_part),
+            };
+            !goes_on && !before.is_some_and(|c| is_part(c) || c == '.')
+        })
 }
 
 /// A link that was found and that the user has not decided about.

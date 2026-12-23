@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO task_messages (id, task_id, text, sent_at, passes_on)\n             SELECT ?, id, ?, ?, ? FROM tasks WHERE id = ? AND status IN ('in_progress', 'paused')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "5c74241d58b6e852f1796283e10f598bd0f860bd1cb7dfcb34c54dcd74a1ddb5"
+}

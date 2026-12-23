@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useParams } from "react-router";
-import type { FoundLink, ProjectLink, ProjectSummary } from "@/bindings";
+import type { FoundLink, Project, ProjectLink, ProjectSummary } from "@/bindings";
 import { Button, LinkButton } from "@/components/Button";
 import { EmptyState, ErrorState, LoadingState, OldData } from "@/components/Feedback";
 import { Icon } from "@/components/Icon";
@@ -12,8 +12,10 @@ import { useProjects } from "@/queries/hooks";
 import { useDetectLinks, useFoundLinks, useIsDetecting, useLinks } from "@/queries/links";
 import { FoundLinks } from "./FoundLinks";
 import { LinkDetails } from "./LinkDetails";
-import { LinkDialog } from "./LinkDialog";
+import { AddLinkDialog } from "./LinkDialog";
 import { LinkMapView } from "./LinkMapView";
+import { useInSight } from "./useInSight";
+import { useKeptFocus } from "./useKeptFocus";
 import { edgesOf, nameOf, relation } from "./words";
 
 /** What the user looks at: a project, and one of its links. */
@@ -22,30 +24,71 @@ interface Picked {
   link: string | null;
 }
 
+/** How many links each project has. */
+function countLinks(projects: ProjectSummary[], links: ProjectLink[]): Map<string, number> {
+  const ends = links.flatMap((l) => [l.from_id, l.to_id]);
+  return new Map(projects.map(({ project: { id } }) => [id, ends.filter((e) => e === id).length]));
+}
+
+/** The project that is shown. At first the one with the most links, because there is the most to see. */
+function shownProject(projects: ProjectSummary[], counts: Map<string, number>, picked: Picked): Project | undefined {
+  const all = projects.map((p) => p.project);
+  return all.find((p) => p.id === picked.project) ?? all.sort((a, b) => (counts.get(b.id) ?? 0) - (counts.get(a.id) ?? 0))[0];
+}
+
+/** The links of one project, as buttons. */
+function OwnLinks({ project, projects, links, chosen, onChoose }: {
+  project: Project;
+  projects: Project[];
+  links: ProjectLink[];
+  chosen: string | undefined;
+  onChoose: (link: ProjectLink) => void;
+}) {
+  const box = useInSight<HTMLUListElement>(`${project.id} ${chosen}`);
+  return (
+    <ul ref={box} className="ownlinks">
+      {links.map((l) => {
+        const other = nameOf(projects, l.from_id === project.id ? l.to_id : l.from_id);
+        const words = relation(l, project.id);
+        return (
+          <li key={l.id}>
+            <button
+              type="button"
+              className={cn("rowbtn min-h-13 min-w-0 px-2! py-2!", l.id === chosen && "on")}
+              aria-pressed={l.id === chosen}
+              onClick={() => onChoose(l)}
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block truncate" title={`${other} ${words}`}><b>{other}</b> {words}</span>
+                <span className="block truncate text-xs text-fg3" title={l.title}>{l.title}</span>
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 /** The map with what is found on the left, and one project with its links on the right. */
-function Loaded({ workspaceId, projects, links, found, picked, onPick }: {
+function Loaded({ workspaceId, projects, links, found, counts, project, picked, onPick }: {
   workspaceId: string;
   projects: ProjectSummary[];
   links: ProjectLink[];
   found: FoundLink[];
+  counts: Map<string, number>;
+  /** The one that is shown. */
+  project: Project;
   picked: Picked;
   onPick: (picked: Picked) => void;
 }) {
   const edges = useMemo(() => edgesOf(links, found), [links, found]);
-  const counts = useMemo(() => {
-    const ends = links.flatMap((l) => [l.from_id, l.to_id]);
-    return new Map(projects.map(({ project: { id } }) => [id, ends.filter((e) => e === id).length]));
-  }, [projects, links]);
   const all = projects.map((p) => p.project);
-  // At first the one with the most links, because there is the most to see.
-  const busiest = [...all].sort((a, b) => (counts.get(b.id) ?? 0) - (counts.get(a.id) ?? 0))[0];
-  const project = all.find((p) => p.id === picked.project) ?? busiest;
-  if (!project) return null;
   const own = links.filter((l) => l.from_id === project.id || l.to_id === project.id);
   const link = own.find((l) => l.id === picked.link) ?? own[0];
   const show = (l: ProjectLink) => onPick({ project: l.from_id === project.id ? l.from_id : l.to_id, link: l.id });
   return (
-    <div className="cols grid-cols-[minmax(0,736px)_minmax(240px,1fr)] items-start max-[1180px]:grid-cols-1">
+    <div className="cols linkcols items-start">
       <div className="flex min-w-0 flex-col gap-4">
         <LinkMapView projects={projects} edges={edges} counts={counts} selected={project.id} onSelect={(id) => onPick({ project: id, link: null })} />
         <FoundLinks found={found} onKept={show} />
@@ -53,27 +96,7 @@ function Loaded({ workspaceId, projects, links, found, picked, onPick }: {
       <div className="flex min-w-0 flex-col gap-6">
         <Section title={project.name} action={<LinkButton variant="quiet" to={`/p/${project.id}`} aria-label={`Open ${project.name}`}>Open</LinkButton>}>
           {own.length === 0 && <SectionEmpty>No links yet.</SectionEmpty>}
-          <ul>
-            {own.map((l) => {
-              const other = nameOf(all, l.from_id === project.id ? l.to_id : l.from_id);
-              const words = relation(l, project.id);
-              return (
-                <li key={l.id}>
-                  <button
-                    type="button"
-                    className={cn("rowbtn min-h-13 min-w-0 px-2! py-2!", l.id === link?.id && "on")}
-                    aria-pressed={l.id === link?.id}
-                    onClick={() => onPick({ project: project.id, link: l.id })}
-                  >
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate" title={`${other} ${words}`}><b>{other}</b> {words}</span>
-                      <span className="block truncate text-xs text-fg3" title={l.title}>{l.title}</span>
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+          <OwnLinks project={project} projects={all} links={own} chosen={link?.id} onChoose={(l) => onPick({ project: project.id, link: l.id })} />
         </Section>
         {link && (
           <LinkDetails
@@ -82,10 +105,6 @@ function Loaded({ workspaceId, projects, links, found, picked, onPick }: {
             projects={all}
             link={link}
             onSaved={show}
-            onDeleted={() => {
-              onPick({ project: project.id, link: null });
-              document.getElementById("main")?.focus();
-            }}
           />
         )}
       </div>
@@ -120,7 +139,10 @@ function Content({ ws }: { ws: string }) {
   const detect = useDetectLinks(ws);
   const isDetecting = useIsDetecting(ws);
   const [isAdding, setIsAdding] = useState(false);
+  useKeptFocus();
   const [picked, setPicked] = useState<Picked>({ project: null, link: null });
+  const counts = useMemo(() => countLinks(projects.data ?? [], links.data ?? []), [projects.data, links.data]);
+  const project = shownProject(projects.data ?? [], counts, picked);
   const look = () => !isDetecting && detect.mutate();
 
   const hasTwo = (projects.data?.length ?? 0) > 1;
@@ -151,7 +173,7 @@ function Content({ ws }: { ws: string }) {
       {isLoaded && failed && <OldData title="Could not load the links again" query={{ isError: true, error: failed.error, refetch: again }} />}
       {!isLoaded ? (
         failed ? <ErrorState title="Could not load links" error={failed.error} onRetry={again} /> : <LoadingState label="Loading the links" rows={6} />
-      ) : !hasTwo ? (
+      ) : !hasTwo || !project ? (
         <EmptyState
           text="A link needs two projects. Add another one to this workspace first."
           action={<LinkButton variant="primary" to={`/w/${ws}/projects`}>Open Projects</LinkButton>}
@@ -159,13 +181,13 @@ function Content({ ws }: { ws: string }) {
       ) : isEmpty ? (
         <EmptyState text="No links yet. Lodestone can look through your projects for shared packages, API calls and events." action={detectButton} />
       ) : (
-        <Loaded workspaceId={ws} projects={projects.data} links={links.data} found={found.data} picked={picked} onPick={setPicked} />
+        <Loaded workspaceId={ws} projects={projects.data} links={links.data} found={found.data} counts={counts} project={project} picked={picked} onPick={setPicked} />
       )}
-      {isAdding && projects.data && (
-        <LinkDialog
+      {isAdding && projects.data && project && (
+        <AddLinkDialog
           workspaceId={ws}
           projects={projects.data.map((p) => p.project)}
-          start={picked.project ?? projects.data[0]?.project.id ?? ""}
+          start={project.id}
           onClose={() => setIsAdding(false)}
           onSaved={(link) => setPicked({ project: link.to_id, link: link.id })}
         />

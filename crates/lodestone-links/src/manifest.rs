@@ -46,15 +46,6 @@ impl Package {
         }
     }
 
-    /// Whether the two can be the same one.
-    pub(crate) fn is(&self, other: &Self) -> bool {
-        let same_group = match (&self.group, &other.group) {
-            (Some(a), Some(b)) => a == b,
-            _ => true,
-        };
-        self.registry == other.registry && self.name == other.name && same_group
-    }
-
     /// Its name for people.
     pub(crate) fn title(&self) -> String {
         match &self.group {
@@ -89,7 +80,18 @@ pub(crate) fn is_manifest(path: &str) -> bool {
         || name.ends_with(".gradle")
         || name.ends_with(".gradle.kts")
         || name.ends_with(".versions.toml")
-        || name.starts_with("requirements")
+        || name == GRADLE_PROPERTIES
+        || is_requirements(path)
+}
+
+/// Where Gradle projects often say their group.
+const GRADLE_PROPERTIES: &str = "gradle.properties";
+
+/// Such as `requirements.txt`, `requirements-dev.txt` and `requirements/base.txt`.
+pub(crate) fn is_requirements(path: &str) -> bool {
+    let mut names = path.rsplit('/');
+    let is_named = names.next().is_some_and(|n| n.starts_with("requirements"));
+    path.ends_with(".txt") && (is_named || names.next() == Some("requirements"))
 }
 
 /// Reads a manifest. The error says that it is broken.
@@ -103,7 +105,8 @@ pub(crate) fn read(path: &str, text: &str) -> Result<Manifest, ()> {
         "go.mod" => Ok(go(text)),
         "pom.xml" => maven(text),
         _ if name.ends_with(".versions.toml") => Ok(catalog(&toml()?)),
-        _ if name.starts_with("requirements") => Ok(requirements(text)),
+        GRADLE_PROPERTIES => Ok(gradle_properties(text)),
+        _ if is_requirements(path) => Ok(requirements(text)),
         _ => Ok(gradle(text)),
     }
 }
@@ -267,8 +270,9 @@ fn maven(text: &str) -> Result<Manifest, ()> {
     let mut reader = Reader::from_str(text);
     let mut above: Vec<String> = vec![];
     let mut found = Manifest::default();
-    let (mut own, mut parent) = ((None, None), None);
+    let (mut own, mut parent) = ((None, None), (None, None));
     let mut used = (None, None);
+    let mut all_used = vec![];
     loop {
         match reader.read_event().map_err(drop)? {
             Event::Start(tag) => {
@@ -285,7 +289,8 @@ fn maven(text: &str) -> Result<Manifest, ()> {
                 let slot = match path.as_slice() {
                     ["project", "groupId"] => &mut own.0,
                     ["project", "artifactId"] => &mut own.1,
-                    ["project", "parent", "groupId"] => &mut parent,
+                    ["project", "parent", "groupId"] => &mut parent.0,
+                    ["project", "parent", "artifactId"] => &mut parent.1,
                     [.., "dependencies", "dependency", "groupId"] => &mut used.0,
                     [.., "dependencies", "dependency", "artifactId"] => &mut used.1,
                     _ => continue,
@@ -295,7 +300,7 @@ fn maven(text: &str) -> Result<Manifest, ()> {
             Event::End(_) => {
                 if above.pop().as_deref() == Some("dependency") {
                     if let (group, Some(name)) = std::mem::take(&mut used) {
-                        found.uses.push(Package::java(group, name));
+                        all_used.push((group, name));
                     }
                 }
             }
@@ -303,8 +308,16 @@ fn maven(text: &str) -> Result<Manifest, ()> {
             _ => {}
         }
     }
-    if let (group, Some(name)) = own {
-        found.gives.push(Package::java(group.or(parent), name));
+    let own_group = own.0.or(parent.0.clone());
+    if let (Some(name), Some(_)) = (own.1, &own_group) {
+        found.gives.push(Package::java(own_group.clone(), name));
+    }
+    // One without a group that is known is a part of the project itself, such as `${project.groupId}`.
+    let used = all_used.into_iter();
+    let used = used.map(|(group, name)| Package::java(group.or(own_group.clone()), name));
+    found.uses.extend(used);
+    if let (Some(group), Some(name)) = parent {
+        found.uses.push(Package::java(Some(group), name));
     }
     Ok(found)
 }
@@ -333,6 +346,15 @@ fn gradle(text: &str) -> Manifest {
             .collect(),
         group: first(&GROUP),
         parts: parts.map(|c| c[1].to_owned()).collect(),
+    }
+}
+
+fn gradle_properties(text: &str) -> Manifest {
+    let lines = text.lines().filter_map(|line| line.split_once('='));
+    let mut groups = lines.filter(|(name, _)| name.trim() == "group");
+    Manifest {
+        group: groups.next().map(|(_, group)| group.trim().to_owned()),
+        ..Default::default()
     }
 }
 

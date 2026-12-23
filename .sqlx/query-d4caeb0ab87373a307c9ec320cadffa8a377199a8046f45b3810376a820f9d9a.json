@@ -1,0 +1,32 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT m.id,\n                EXISTS (SELECT 1 FROM project_message_times t WHERE t.message_id = m.id AND t.until_at IS NULL) AS \"is_said!: bool\",\n                EXISTS (SELECT 1 FROM project_message_times t WHERE t.message_id = m.id AND t.from_at <= c.created_at\n                    AND (t.until_at IS NULL OR t.until_at > c.created_at)) AS \"was_said!: bool\"\n           FROM project_messages m JOIN checkpoints c ON c.id = ? WHERE m.task_id = ? AND m.dismissed_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "is_said!: bool",
+        "ordinal": 1,
+        "type_info": "Null"
+      },
+      {
+        "name": "was_said!: bool",
+        "ordinal": 2,
+        "type_info": "Null"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "d4caeb0ab87373a307c9ec320cadffa8a377199a8046f45b3810376a820f9d9a"
+}

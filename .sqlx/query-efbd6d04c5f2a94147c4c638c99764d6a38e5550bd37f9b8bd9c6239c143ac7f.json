@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE project_message_times SET until_at = ? WHERE until_at IS NULL AND message_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "efbd6d04c5f2a94147c4c638c99764d6a38e5550bd37f9b8bd9c6239c143ac7f"
+}

@@ -1,5 +1,6 @@
 //! Links between the projects of a workspace, with their contract notes and the tasks that touch them.
 
+use lodestone_domain::links::check_note;
 use lodestone_domain::{LinkDraft, LinkKind, LinkedTask, ProjectLink};
 use sqlx::SqliteConnection;
 
@@ -179,12 +180,50 @@ async fn check_place(
     Ok(workspaces.remove(0))
 }
 
-/// Writes a link as it is. Its tasks are not set, and nothing is checked.
-pub(crate) async fn insert_link(
+/// Adds a link that the user accepted in the Inbox. When the same one is there, that one gets the note too, below its
+/// own: nothing that somebody wrote is lost, and one double does not stop the rest.
+pub(crate) async fn add_accepted_link(
     tx: &mut SqliteConnection,
     id: &str,
     draft: &LinkDraft,
 ) -> StoreResult<()> {
+    let kind = draft.kind.as_str();
+    let same = sqlx::query!(
+        "SELECT id, title, note FROM project_links WHERE from_id = ? AND to_id = ? AND kind = ? ORDER BY created_at, rowid",
+        draft.from_id,
+        draft.to_id,
+        kind
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    let title = draft.title.trim().to_lowercase();
+    let Some(link) = same.into_iter().find(|l| l.title.to_lowercase() == title) else {
+        return insert_link(tx, id, draft).await;
+    };
+    let new = draft.note.trim();
+    if link.note.contains(new) {
+        return Ok(());
+    }
+    let note = format!("{}\n\n{new}", link.note);
+    let note = note.trim();
+    check_note(note).map_err(|why| {
+        let title = &link.title;
+        StoreError::Invalid(format!(
+            "There is a link about \"{title}\" already, and it has no room for both notes. {why}"
+        ))
+    })?;
+    sqlx::query!(
+        "UPDATE project_links SET note = ? WHERE id = ?",
+        note,
+        link.id
+    )
+    .execute(tx)
+    .await?;
+    Ok(())
+}
+
+/// Writes a link as it is. Its tasks are not set, and nothing is checked.
+async fn insert_link(tx: &mut SqliteConnection, id: &str, draft: &LinkDraft) -> StoreResult<()> {
     let (kind, now) = (draft.kind.as_str(), now_ms());
     sqlx::query!(
         "INSERT INTO project_links (id, from_id, to_id, kind, title, note, created_at)

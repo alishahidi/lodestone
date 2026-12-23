@@ -7,10 +7,16 @@ import { Toaster, toast } from "sonner";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { commands, type ProjectMessage } from "@/bindings";
 import { installMockIpc } from "@/mock/ipc";
+import { useFollowWork } from "@/queries/hooks";
 import { InboxScreen } from "./InboxScreen";
 import { whatHappens } from "./messageWords";
 
 const WS = "ws0001";
+/** The frame of the app does this for every screen. */
+function Follow() {
+  useFollowWork();
+  return null;
+}
 const show = () =>
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -22,6 +28,7 @@ const show = () =>
         </main>
       </MemoryRouter>
       <Toaster />
+      <Follow />
     </QueryClientProvider>,
   );
 const button = (name: string | RegExp) => screen.findByRole("button", { name });
@@ -81,7 +88,9 @@ it("sends a message to a task that runs only when the user says so", async () =>
   expect((await amounts()).readers).toEqual([]);
   await click("Send to BIL-32 now");
   expect(await screen.findByText("BIL-32 reads it after the step that runs now.")).toBeInTheDocument();
-  expect(await screen.findByText(/^Told to BIL-32, but no task that was told it is done yet/)).toBeInTheDocument();
+  expect(await screen.findByText(/^You sent it to BIL-32, not read there yet\. The next task/)).toBeInTheDocument();
+  // Its session reads it a few seconds later.
+  expect(await screen.findByText(/^Told to BIL-32, but no task that was told it is done yet/, {}, { timeout: 4000 })).toBeInTheDocument();
   // It is told once.
   await waitFor(() => expect(screen.queryByRole("button", { name: "Send to BIL-32 now" })).not.toBeInTheDocument());
 });
@@ -89,7 +98,7 @@ it("sends a message to a task that runs only when the user says so", async () =>
 it("says why nobody is told a message yet", () => {
   const base = { key: "SHA-9", id: "t", project_id: "p", title: "Count" };
   const message = (status: "failed" | "skipped", state: "held" | "dismissed"): ProjectMessage => ({
-    id: "m", to_id: "b", text: "x", sent_at: 0, readers: [], state, from: { ...base, status },
+    id: "m", to_id: "b", text: "x", sent_at: 0, readers: [], on_its_way: [], state, from: { ...base, status },
   });
   expect(whatHappens(message("failed", "held"), "billing-api")).toBe(
     "SHA-9 is not done yet: it is failed. When it is done, the next task of billing-api that starts is told this.",

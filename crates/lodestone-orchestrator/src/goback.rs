@@ -12,6 +12,7 @@ use lodestone_git::{Change, ChangeKind, Vcs, Worktree};
 use lodestone_planner::run::PlanningError;
 use lodestone_store::{now_ms, NewCheckpoint, Store, StoreError, TaskReturn};
 
+use crate::context::{said_before, said_until};
 use crate::decide::open_folder;
 use crate::run::TaskError;
 use crate::schedule::{Desk, Scheduler, MAX_FEEDBACK};
@@ -139,7 +140,7 @@ pub(crate) async fn opening(
     } else {
         already_begun(prompt, &tree.base)
     };
-    let afresh = packet(text, pieces);
+    let afresh = packet(text + &said_before(store, &back.task_id).await?, pieces);
     let (text, resume) = match back.how {
         GoBack::Retry => return Ok(Opening::new(afresh)),
         GoBack::Files => {
@@ -148,7 +149,8 @@ pub(crate) async fn opening(
             };
             let changes = vcs.compare(tree, &back.known_sha, &there.commit_sha);
             let from = None;
-            (files_are_back(&changes.await?), Resume { session, from })
+            let text = files_are_back(&changes.await?) + &said_until(store, &back.task_id).await?;
+            (text, Resume { session, from })
         }
         GoBack::Fork => {
             let Some(resume) = copy_until(store, &all[..=at]).await? else {

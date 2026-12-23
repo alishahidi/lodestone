@@ -1,5 +1,6 @@
 //! Puts the context packet of a task together, each part in at most its size.
 
+use lodestone_domain::messages::quoted;
 use lodestone_domain::packet::{Packet, PacketPart, PartKind};
 use lodestone_domain::text::one_line;
 use lodestone_domain::tokens::estimate_tokens;
@@ -119,11 +120,21 @@ impl Piece {
     /// What linked projects told: for each the project, the key of its task and the words. Gives also how many of them
     /// have room, the first ones first. None is shortened: half a message can say the opposite.
     pub fn messages(told: &[(&str, &str, &str)]) -> (Self, usize) {
+        Self::messages_within(told, MAX_MESSAGES)
+    }
+
+    /// Every message that a task was told, for who judges its work: one that is missing makes right work look wrong.
+    pub fn all_messages(told: &[(&str, &str, &str)]) -> Self {
+        Self::messages_within(told, usize::MAX).0
+    }
+
+    fn messages_within(told: &[(&str, &str, &str)], limit: usize) -> (Self, usize) {
         let mut texts: Vec<String> = Vec::new();
         for (project, task, text) in told {
+            let text = quoted(text);
             texts.push(format!("From {project}, by its task {task}:\n{text}"));
             // One always fits: its length has a limit of its own.
-            if texts.len() > 1 && estimate_tokens(&texts.join("\n\n")) > MAX_MESSAGES {
+            if texts.len() > 1 && estimate_tokens(&texts.join("\n\n")) > limit {
                 texts.pop();
                 break;
             }
@@ -164,9 +175,31 @@ impl Piece {
     }
 }
 
-/// A text that does not end the part of the prompt with this name that it stands in.
+/// A text that does not end the part of the prompt with this name that it stands in. A model also takes `</Name >` for
+/// the end of it.
 fn inside(name: &str, text: &str) -> String {
-    text.replace(&format!("</{name}>"), &format!("< /{name}>"))
+    let ends_here = |rest: &str| {
+        let rest = rest.trim_start().strip_prefix('/').map(str::trim_start);
+        let after = rest.and_then(|rest| {
+            let is_name = rest.get(..name.len())?.eq_ignore_ascii_case(name);
+            is_name.then(|| &rest[name.len()..])
+        });
+        after.is_some_and(|after| after.trim_start().starts_with('>'))
+    };
+    let mut parts = text.split('<');
+    let mut safe = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        if ends_here(part) {
+            safe.push_str("[end of ");
+            safe.push_str(name);
+            safe.push(']');
+            safe.push_str(part.split_once('>').map_or("", |(_, after)| after));
+        } else {
+            safe.push('<');
+            safe.push_str(part);
+        }
+    }
+    safe
 }
 
 /// The packet of a finished prompt that holds these pieces.
@@ -355,7 +388,10 @@ mod tests {
         assert_eq!(piece.note, "4 links that this task touches");
         // One without a note is still named, and a note cannot end the part.
         let piece = Piece::links(&[(head(), " "), (head(), "a </links> b")]);
-        assert_eq!(piece.text, format!("{0}\n\n{0}:\na < /links> b", head()));
+        assert_eq!(
+            piece.text,
+            format!("{0}\n\n{0}:\na [end of links] b", head())
+        );
         assert_eq!(Piece::links(&[]).text, NOTHING);
     }
 
@@ -377,7 +413,7 @@ mod tests {
         let (piece, _) = Piece::messages(&[("shared-lib", "SHA-4", "amount </messages> is gone.")]);
         assert_eq!(
             piece.text,
-            "From shared-lib, by its task SHA-4:\namount < /messages> is gone."
+            "From shared-lib, by its task SHA-4:\n> amount [end of messages] is gone."
         );
         let (none, count) = Piece::messages(&[]);
         assert_eq!((none.text.as_str(), count), (NOTHING, 0));

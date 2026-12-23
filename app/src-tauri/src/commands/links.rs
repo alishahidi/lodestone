@@ -88,9 +88,12 @@ pub async fn link_detect(state: State<'_, AppState>, workspace_id: String) -> Ap
         })
         .collect();
     let seen = tauri::async_runtime::spawn_blocking(move || find(&places));
-    let seen = seen.await.map_err(|e| {
+    let mut seen = seen.await.map_err(|e| {
         AppError::new("internal", "The projects could not be read.").with_details(e.to_string())
     })?;
+    // What it is called becomes a link with one click, and that is told to sessions.
+    seen.links
+        .retain(|l| !holds_secret(&l.title) && !holds_secret(&l.why));
     let store = &state.store;
     store
         .save_found_links(&workspace_id, &seen.links, &seen.unread)

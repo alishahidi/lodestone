@@ -36,6 +36,6 @@ pub use library::{
     LibrarySource, McpServer, SourceKind,
 };
 pub use links::{FoundDraft, FoundLink, LinkDraft};
-pub use messages::{MessageState, ProjectMessage};
+pub use messages::{MessageState, ProjectMessage, ToldProject};
 pub use settings::{BudgetRules, ProjectSettings, VerifyCommands, MODEL_LADDER};
 pub use state::TransitionError;

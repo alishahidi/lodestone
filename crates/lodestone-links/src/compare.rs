@@ -8,7 +8,7 @@ use lodestone_domain::{FoundDraft, LinkKind};
 
 use crate::manifest::{is_manifest, Package};
 use crate::seen::Seen;
-use crate::source::{fits, parts};
+use crate::source::{place_of, Paths};
 use crate::spec::Api;
 use crate::walk::{ending, CONFIG, SOURCE};
 
@@ -17,6 +17,16 @@ const MIN_PATHS: usize = 2;
 
 /// Most names that a reason lists.
 const MAX_LISTED: usize = 3;
+
+/// Paths that nearly every server has. They say nothing about whose it is.
+const EVERYWHERE: [&str; 12] = [
+    "health", "healthz", "metrics", "version", "status", "ping", "ready", "readyz", "live",
+    "livez", "info", "login",
+];
+
+fn says_nothing(path: &str) -> bool {
+    EVERYWHERE.contains(&path.trim_matches('/').to_lowercase().as_str())
+}
 
 /// Every link between the projects, by project, kind and title.
 pub(crate) fn links(all: &[Seen]) -> Vec<FoundDraft> {
@@ -57,7 +67,7 @@ struct Found<'a> {
     links: Vec<FoundDraft>,
 }
 
-impl Found<'_> {
+impl<'a> Found<'a> {
     fn add(&mut self, kind: LinkKind, key: &str, title: &str, why: &str) {
         let draft = FoundDraft {
             from_id: self.giver.id.clone(),
@@ -146,20 +156,26 @@ impl Found<'_> {
 
     fn calls(&mut self) {
         let user = self.user;
-        let own = user.apis.iter().flat_map(|api| &api.paths);
-        let own: Vec<_> = own.map(|path| parts(path)).collect();
-        let calls = user.calls.iter().map(|(call, file)| (parts(call), file));
+        let own = Paths::new(
+            user.apis
+                .iter()
+                .flat_map(|api| &api.paths)
+                .map(String::as_str),
+        );
+        let calls = user.calls.iter().map(|(call, file)| (place_of(call), file));
         let calls: Vec<_> = calls
-            .filter(|(call, _)| !own.iter().any(|path| fits(path, call).is_some()))
+            .filter(|((_, path), _)| own.of(path).is_none())
             .collect();
-        for api in &self.giver.apis {
-            let paths: Vec<_> = api.paths.iter().map(|p| (parts(p), p.as_str())).collect();
+        for api in self.own_apis() {
+            let paths = api.paths.iter().map(String::as_str);
+            let paths = Paths::new(paths.filter(|path| !says_nothing(path)));
             let mut called: BTreeMap<&str, &str> = BTreeMap::new();
-            for (call, file) in &calls {
-                let fitting = paths
-                    .iter()
-                    .filter_map(|(p, path)| Some((fits(p, call)?, *path)));
-                if let Some((_, path)) = fitting.max() {
+            for ((host, path), file) in &calls {
+                // At the address of somebody else it is the API of somebody else.
+                if host.is_some_and(|host| !api.hosts.iter().any(|own| own == host)) {
+                    continue;
+                }
+                if let Some(path) = paths.of(path) {
                     called.entry(path).or_insert(file.as_str());
                 }
             }
@@ -173,8 +189,16 @@ impl Found<'_> {
         }
     }
 
+    /// The APIs that the giver describes and serves. When its own source files name the address of one, it calls that
+    /// too, and only has the description of somebody else's API.
+    fn own_apis(&self) -> Vec<&'a Api> {
+        let giver = self.giver;
+        let is_called = |api: &&Api| api.hosts.iter().any(|h| giver.called_hosts.contains(h));
+        giver.apis.iter().filter(|api| !is_called(api)).collect()
+    }
+
     fn addresses(&mut self, all: &[Seen]) {
-        for api in &self.giver.apis {
+        for api in self.own_apis() {
             for host in &api.hosts {
                 let has_it = |p: &&Seen| p.apis.iter().any(|a| a.hosts.contains(host));
                 if all.iter().filter(has_it).count() > 1 {
@@ -216,7 +240,7 @@ impl Found<'_> {
 
 fn gives<'a>(project: &'a Seen, used: &Package) -> Option<&'a Package> {
     let mut given = project.gives.iter().map(|(package, _)| package);
-    given.find(|package| package.is(used))
+    given.find(|package| *package == used)
 }
 
 fn is_code(path: &str) -> bool {

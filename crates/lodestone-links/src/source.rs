@@ -1,5 +1,7 @@
 //! What source files say about other projects: the paths they call, the events they send, and the files they name.
 
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -14,8 +16,27 @@ pub(crate) fn pattern(text: &str) -> Regex {
 
 /// An address in quotes, or the end of one.
 static CALLED: LazyLock<Regex> = LazyLock::new(|| {
-    pattern(r#"["'`](?:https?://[^/"'`\s]+|\$\{[^}"'`]{0,80}\})?(/[^"'`\s?#]{2,200})"#)
+    pattern(r#"["'`]((?:https?://[^/"'`\s]+)?(?:\$\{[^}"'`]{0,80}\})?/[^"'`\s?#]{2,200})"#)
 });
+
+/// Where a project says which paths it serves itself: `app.get('/health', ...)`, `@GetMapping("/health")`,
+/// `@app.route("/health")`. Who calls `api.get('/health')` is no server.
+static ROUTES: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(
+        r#"(?x)
+        (?: \b(?:app|router|server|routes?|mux|engine|blueprint|bp|fastify|http|r|e)\.
+            (?i:get|post|put|patch|delete|options|head|all|any|use|route|handle|handlefunc)
+            \s*\(\s* ["'`][^"'`\n]{0,200}["'`] \s*, \s* [^{\s]
+          | \.route\s*\(\s* ["'`][^"'`\n]{0,200}["'`]
+          | @(?:\w+\.)+(?:get|post|put|patch|delete|route|websocket)\s*\(\s* ["'][^"'\n]{0,200}["']
+          | @(?:Get|Post|Put|Patch|Delete|Head|All|Controller|Path|(?:Get|Post|Put|Patch|Delete|Request)Mapping)
+            \s*\((?:\s*(?:value|path)\s*=)?\s*\{?\s* ["'`][^"'`\n]{0,200}["'`]
+        )"#,
+    )
+});
+
+/// Marks a Java interface that calls another project, with the same words that a server has.
+const CLIENTS: [&str; 3] = ["@FeignClient", "@HttpExchange", "@RegisterRestClient"];
 
 static HOST: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"https?://([A-Za-z0-9](?:[A-Za-z0-9-]*\.)+[A-Za-z]{2,24})\b"));
@@ -43,9 +64,31 @@ fn all<'a>(regex: &'static Regex, text: &'a str) -> impl Iterator<Item = &'a str
     names.filter_map(|c| c.get(1).map(|m| m.as_str()))
 }
 
-/// The paths that stand in quotes, such as `/v2/invoices/${id}`.
+/// The addresses that stand in quotes, such as `/v2/invoices/${id}` and `https://billing.acme.example/v2/invoices`.
 pub(crate) fn called(text: &str) -> impl Iterator<Item = &str> {
     all(&CALLED, text)
+}
+
+/// A text without the paths that the project serves itself.
+pub(crate) fn without_routes(text: &str) -> Cow<'_, str> {
+    if CLIENTS.iter().any(|client| text.contains(client)) {
+        return Cow::Borrowed(text);
+    }
+    ROUTES.replace_all(text, " ")
+}
+
+/// The path of an address that is called, and the computer when it is a known one on the internet. `http://billing:8080`
+/// and `${BASE}` say nothing about whose it is.
+pub(crate) fn place_of(call: &str) -> (Option<&str>, &str) {
+    let Some((_, address)) = call.split_once("://") else {
+        let base = call.find('}').filter(|_| call.starts_with("${"));
+        return (None, &call[base.map_or(0, |end| end + 1)..]);
+    };
+    let (host, path) = address.split_at(address.find('/').unwrap_or(address.len()));
+    (
+        hosts(call).next().filter(|known| host.starts_with(known)),
+        path,
+    )
 }
 
 /// The computers that addresses in the text lead to.
@@ -73,31 +116,57 @@ pub(crate) fn outside(text: &str) -> impl Iterator<Item = &str> {
     OUTSIDE.find_iter(text).map(|m| m.as_str())
 }
 
-/// Whether a path of an API is what a source file calls. The call can have more in front, such as `/v2`.
-/// The answer is how many parts agree, counting the fixed ones.
-pub(crate) fn fits(path: &[&str], call: &[&str]) -> Option<(usize, usize)> {
-    let more = call.len().checked_sub(path.len())?;
-    if more > MAX_BEFORE {
-        return None;
-    }
-    let mut fixed = 0;
-    for (wanted, given) in path.iter().zip(&call[more..]) {
-        if is_open(wanted) {
-            continue;
+/// The paths of APIs, to look up what a source file calls. The call can have more in front, such as `/v2`.
+#[derive(Debug, Default)]
+pub(crate) struct Paths<'a> {
+    /// By which parts are fixed, and then by what stands there. Comparing each call with each path takes minutes for a
+    /// large API.
+    shapes: BTreeMap<Vec<bool>, HashMap<Vec<&'a str>, &'a str>>,
+}
+
+/// Most ways to mix fixed and open parts. A real API has a handful.
+const MAX_SHAPES: usize = 200;
+
+impl<'a> Paths<'a> {
+    pub(crate) fn new(paths: impl Iterator<Item = &'a str>) -> Self {
+        let mut all = Self::default();
+        for path in paths {
+            let parts = parts(path);
+            let shape: Vec<bool> = parts.iter().map(|part| !is_open(part)).collect();
+            let has_room = all.shapes.len() < MAX_SHAPES || all.shapes.contains_key(&shape);
+            // Without a fixed part it would be every call.
+            if !has_room || !shape.contains(&true) {
+                continue;
+            }
+            let fixed = parts.into_iter().filter(|part| !is_open(part)).collect();
+            all.shapes.entry(shape).or_default().insert(fixed, path);
         }
-        if wanted != given {
-            return None;
-        }
-        fixed += 1;
+        all
     }
-    (fixed > 0).then_some((path.len(), fixed))
+
+    /// The path that a call is for: the longest one that fits, and of those the one with the most fixed parts.
+    pub(crate) fn of(&self, call: &str) -> Option<&'a str> {
+        let call = parts(call);
+        let fitting = self.shapes.iter().filter_map(|(shape, paths)| {
+            let more = call.len().checked_sub(shape.len())?;
+            if more > MAX_BEFORE {
+                return None;
+            }
+            let given = shape.iter().zip(&call[more..]);
+            let fixed: Vec<&str> = given
+                .filter(|(is_fixed, _)| **is_fixed)
+                .map(|(_, part)| *part)
+                .collect();
+            Some(((shape.len(), fixed.len()), *paths.get(&fixed)?))
+        });
+        fitting.max().map(|(_, path)| path)
+    }
 }
 
 /// Most parts that stand before a path of the API, such as `/api/billing/v2`.
 const MAX_BEFORE: usize = 3;
 
-/// The parts of a path, for [`fits`].
-pub(crate) fn parts(path: &str) -> Vec<&str> {
+fn parts(path: &str) -> Vec<&str> {
     path.split('/').filter(|part| !part.is_empty()).collect()
 }
 

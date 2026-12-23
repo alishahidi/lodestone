@@ -7,18 +7,29 @@ export const messageStates: Record<MessageState, { status: Status; word: string 
   waiting: { status: "ready", word: "waits for a task" },
   read: { status: "done", word: "read" },
   dismissed: { status: "skipped", word: "dismissed" },
+  taken_back: { status: "skipped", word: "taken back" },
 };
 
+const keysOf = (tasks: ProjectMessage["readers"]) => tasks.map((t) => t.key).join(", ");
+
 /** Who was told a message, and who will be. `to` is the name of the project that it is for. */
-export function whatHappens({ from, readers, state }: ProjectMessage, to: string): string {
-  if (state === "held") {
-    return `${from.key} is not done yet: it is ${statusWord[from.status]}. When it is done, the next task of ${to} that starts is told this.`;
+export function whatHappens({ from, readers, on_its_way, state }: ProjectMessage, to: string): string {
+  const told = readers.length > 0 ? `Told to ${keysOf(readers)}` : "";
+  const sent = on_its_way.length > 0 ? `You sent it to ${keysOf(on_its_way)}, not read there yet.` : "";
+  const sentences = (...all: string[]) => all.filter(Boolean).join(" ");
+  switch (state) {
+    case "held":
+      return sentences(told && `${told}.`, sent, `${from.key} is not done yet: it is ${statusWord[from.status]}. When it is done, the next task of ${to} that starts is told this.`);
+    case "dismissed": {
+      const isSkipped = from.status === "skipped";
+      const why = isSkipped ? `${from.key} was skipped, so what it says is not true.` : "You dismissed it.";
+      return sentences(told && `${told}.`, sent, why, `${isSkipped && !told && !sent ? "No task" : "No other task"} is told it.`);
+    }
+    case "taken_back":
+      return sentences(told && `${told}.`, sent, `${from.key} does not say this any more. No other task is told it.`);
+    case "read":
+      return sentences(`${told}.`, sent, "Later tasks can look it up.");
+    case "waiting":
+      return sentences(told && `${told}, but no task that was told it is done yet.`, sent, `The next task of ${to} that starts is told this, as information and not as an order.`);
   }
-  if (state === "dismissed") {
-    return from.status === "skipped" ? `${from.key} was skipped, so what it says is not true. No task is told it.` : "You dismissed it. No other task is told it.";
-  }
-  const keys = readers.map((t) => t.key).join(", ");
-  if (state === "read") return `Told to ${keys}. Later tasks can look it up.`;
-  const next = `The next task of ${to} that starts is told this, as information and not as an order.`;
-  return keys ? `Told to ${keys}, but no task that was told it is done yet. ${next}` : next;
 }

@@ -29,7 +29,7 @@ use tokio::sync::{mpsc, watch, Mutex};
 
 use crate::checkpoints::Keeper;
 use crate::commands::{environment, COMMAND_LIMIT};
-use crate::context::{dependencies, documents, links, messages, told, Asking, Mapper};
+use crate::context::{dependencies, documents, links, messages, said_before, told, Asking, Mapper};
 use crate::decide::open_folder;
 use crate::drift::Watch;
 use crate::goback::{already_begun, cannot_go_on_there, files_back, opening, Opening, Resume};
@@ -545,7 +545,10 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         let root = Path::new(&job.project.root_path);
         let max = i64::from(job.project.settings.max_attempts);
         let mut told = match self.earlier_problems(&job.task).await? {
-            Some(problems) => again(&job, &tree, &problems, job.task.attempts),
+            Some(problems) => {
+                let said = said_before(self.store(), &id).await?;
+                again(&job, &tree, &problems, job.task.attempts, &said)
+            }
             None => packet(job.prompt.clone(), &job.pieces),
         };
         loop {
@@ -589,7 +592,8 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             }
             self.set(&id, TaskStatus::Ready, Some(&reason)).await?;
             job.task = self.set(&id, TaskStatus::InProgress, Some(&reason)).await?;
-            told = again(&job, &tree, &problems, used);
+            let said = said_before(self.store(), &id).await?;
+            told = again(&job, &tree, &problems, used, &said);
         }
     }
 
@@ -621,7 +625,10 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             From::Session(session) => {
                 let mut opening = Opening::going_on(session);
                 opening.otherwise = Some(match job.task.attempts {
-                    0 => packet(already_begun(&job.prompt, &tree.base), &job.pieces),
+                    0 => {
+                        let said = said_before(self.store(), &job.task.id).await?;
+                        packet(already_begun(&job.prompt, &tree.base) + &said, &job.pieces)
+                    }
                     // It tells about the folder and what was wrong there.
                     _ => told,
                 });
@@ -1019,15 +1026,18 @@ enum Noted {
     Begun,
 }
 
-/// What the next attempt is told, with what was wrong with the last one.
-fn again(job: &Job<'_>, tree: &Worktree, problems: &str, attempt: i64) -> Packet {
+/// What the next attempt is told, with what was wrong with the last one and what that `said` to linked projects.
+fn again(job: &Job<'_>, tree: &Worktree, problems: &str, attempt: i64, said: &str) -> Packet {
     let problems = Piece::problems(problems, attempt);
     let prompt = job.retry.fill(&[
         ("prompt", &job.prompt),
         ("base", &tree.base),
         ("problems", &problems.text),
     ]);
-    packet(prompt, &[job.pieces.as_slice(), &[problems]].concat())
+    packet(
+        prompt + said,
+        &[job.pieces.as_slice(), &[problems]].concat(),
+    )
 }
 
 /// True when the task ended because the user paused it.

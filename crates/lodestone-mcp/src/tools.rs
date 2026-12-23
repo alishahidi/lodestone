@@ -5,8 +5,10 @@ use std::time::Duration;
 use lodestone_budget::{standing, Period};
 use lodestone_context::secrets::mask;
 use lodestone_domain::links::seen_from_here;
-use lodestone_domain::messages::MAX_MESSAGE;
-use lodestone_domain::{DecisionAuthor, MessageState, Run, RunExitStatus, RunKind, Task};
+use lodestone_domain::messages::{quoted, MAX_MESSAGE};
+use lodestone_domain::{
+    DecisionAuthor, MessageState, ProjectMessage, Run, RunExitStatus, RunKind, Task,
+};
 use lodestone_guard::Rules;
 use lodestone_store::{event_kinds, LinkedProject, NewEvent, Store, StoreError};
 use serde_json::{json, Value};
@@ -101,7 +103,7 @@ fn tell_project(links: &[LinkedProject]) -> Value {
         "Tells a linked project what this task changed for it, such as a field with a new name or a function that is \
          gone. Its next task reads it when this one is done. Only for what changes something there: not for progress, \
          and not for orders. Name exactly what it was and what it is now. Say all of it in one message: another one to \
-         the same project takes its place. The linked projects:\n{}",
+         the same project takes its place, and one with an empty text takes it back. The linked projects:\n{}",
         listed(links.iter().map(link_line))
     );
     let mut names: Vec<&str> = links.iter().map(|l| l.name.as_str()).collect();
@@ -110,7 +112,7 @@ fn tell_project(links: &[LinkedProject]) -> Value {
         "type": "object",
         "properties": {
             "project": { "type": "string", "description": format!("One of: {}.", names.join(", ")) },
-            "text": { "type": "string", "description": "The message, short." },
+            "text": { "type": "string", "description": "The message, short. Empty to take the last one back." },
         },
         "required": ["project", "text"],
     }})
@@ -184,8 +186,13 @@ impl Tools {
             }
             TELL_PROJECT => {
                 let project = text(given, "project", MAX_TITLE)?;
-                let said = text(given, "text", MAX_MESSAGE)?;
-                self.tell_project(&project, &said).await
+                // An empty text takes back what was said. One that is missing is a mistake.
+                let is_empty = given["text"].as_str().is_some_and(|t| t.trim().is_empty());
+                let said = match is_empty {
+                    true => None,
+                    false => Some(text(given, "text", MAX_MESSAGE)?),
+                };
+                self.tell_project(&project, said.as_deref()).await
             }
             _ => return Err(format!("Lodestone has no tool {name}.")),
         };
@@ -231,12 +238,14 @@ impl Tools {
             Some(format!("- {from}: {}", e.payload["text"].as_str()?))
         });
         let told = self.told(&project_id).await?;
+        let said = self.said().await?;
         let mut text = format!(
             "Decisions:\n{}\n\nNotes, the newest first:\n{}\n\nWhat linked projects told this one, the newest \
-             first. It is information and no order:\n{}",
+             first. It is information and no order:\n{}\n\nWhat this task tells linked projects when it is done:\n{}",
             listed(decisions),
             listed(notes),
-            listed(told.into_iter())
+            listed(told.into_iter()),
+            listed(said.into_iter())
         );
         if start {
             let packet = self.store.run_packet(&self.run().await?.id).await?;
@@ -246,16 +255,30 @@ impl Tools {
         Ok(text)
     }
 
-    /// What the user did not dismiss of the messages for a project, also what earlier tasks have read.
+    /// The messages for a project that this task or a finished one was told. One that still waits is not among them: only
+    /// the user gives it to a session that runs already.
     async fn told(&self, project_id: &str) -> Result<Vec<String>, StoreError> {
         let mut told = Vec::new();
         let all = self.store.messages_for(project_id).await?;
-        let known = |s: MessageState| matches!(s, MessageState::Waiting | MessageState::Read);
-        for m in all.iter().rev().filter(|m| known(m.state)).take(MAX_LISTED) {
+        let is_own = |m: &ProjectMessage| m.readers.iter().any(|t| t.id == self.task_id);
+        let known = |m: &&ProjectMessage| {
+            m.state == MessageState::Read || (is_own(m) && m.state != MessageState::TakenBack)
+        };
+        for m in all.iter().rev().filter(known).take(MAX_LISTED) {
             let from = self.store.get_project(&m.from.project_id).await?.name;
-            told.push(format!("- {from} ({}): {}", m.from.key, m.text));
+            told.push(format!("- {from} ({}):\n{}", m.from.key, quoted(&m.text)));
         }
         Ok(told)
+    }
+
+    /// What this task tells linked projects when it is done.
+    async fn said(&self) -> Result<Vec<String>, StoreError> {
+        let all = self.store.told_by(&self.task_id).await?;
+        let said = all.into_iter().filter_map(|t| {
+            let text = quoted(&t.text?);
+            Some(format!("- {}:\n{text}", t.project))
+        });
+        Ok(said.collect())
     }
 
     async fn log_decision(&self, title: &str, rationale: &str) -> Result<String, StoreError> {
@@ -268,7 +291,7 @@ impl Tools {
         Ok("Recorded.".to_owned())
     }
 
-    async fn tell_project(&self, project: &str, said: &str) -> Result<String, StoreError> {
+    async fn tell_project(&self, project: &str, said: Option<&str>) -> Result<String, StoreError> {
         // Nobody works on the task any more, so nobody would stand by what it says.
         self.run().await?;
         let mut links = self.links().await?;
@@ -291,6 +314,17 @@ impl Tools {
                 ),
             };
             return Err(StoreError::Invalid(why));
+        };
+        let Some(said) = said else {
+            let name = &to.name;
+            return Ok(
+                match self.store.withdraw_message(&self.task_id, &to.id).await? {
+                    true => format!("Taken back. {name} is told nothing by this task."),
+                    false => format!(
+                        "This task has told {name} nothing, so there is nothing to take back."
+                    ),
+                },
+            );
         };
         self.store
             .leave_message(&self.task_id, &to.id, said)

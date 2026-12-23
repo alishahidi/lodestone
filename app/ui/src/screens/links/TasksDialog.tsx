@@ -7,7 +7,7 @@ import { Field, Input } from "@/components/Field";
 import { StatusLabel } from "@/components/Status";
 import { errorMessage } from "@/lib/errors";
 import { useBoard } from "@/queries/hooks";
-import { draftOf, useSaveLink } from "@/queries/links";
+import { useChangeLink } from "@/queries/links";
 
 /** The tasks of one project, the ones that are not done first. */
 function ProjectTasks({ project, filter, chosen, onToggle }: { project: Project; filter: string; chosen: string[]; onToggle: (id: string) => void }) {
@@ -43,13 +43,13 @@ function ProjectTasks({ project, filter, chosen, onToggle }: { project: Project;
 export function TasksDialog({ workspaceId, projects, link, onClose }: { workspaceId: string; projects: Project[]; link: ProjectLink; onClose: () => void }) {
   const [chosen, setChosen] = useState(() => link.tasks.map((t) => t.id));
   const [filter, setFilter] = useState("");
-  const save = useSaveLink(workspaceId);
+  const save = useChangeLink(workspaceId, link);
   const formId = useId();
   const toggle = (id: string) => setChosen((now) => (now.includes(id) ? now.filter((t) => t !== id) : [...now, id]));
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (!save.isPending) save.mutate({ id: link.id, draft: { ...draftOf(link), task_ids: chosen } }, { onSuccess: onClose });
+    if (!save.isPending) save.mutate({ task_ids: chosen }, { onSuccess: onClose });
   }
 
   return (

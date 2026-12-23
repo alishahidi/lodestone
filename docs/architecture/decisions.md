@@ -919,7 +919,7 @@ Two fresh reviewers tried to break the library and its screens. What they proved
   checkpoint from before, the message goes too. What a skipped task wrote is told to nobody.
 - **A task has one message for each project.** Another one takes its place, so that a second attempt corrects the first and does not say it twice. What the user dismissed does not come
   back in the same words.
-- **A message counts as read when a task that was told it is done.** When that task fails, the next one is told it too.
+- **A message counts as read when a task that was told it is done.** When that task fails, the next one is told it too. D78 says what "told" means and what going back does.
 - It has at most 1,000 characters, no hidden characters, and secrets in it are hidden. A session that needs more says it shorter.
 - The words of a message are a table of their own (`project_messages`), not only an event, because they have a state.
 
@@ -932,8 +932,25 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **Messages are told whole,** together in at most 1,500 tokens. What does not fit waits for the next task: half a message can say the opposite.
 - **A message counts as told when the session begins to work,** not when it is started. When Claude Code cannot start, it still waits. A session that goes on after a pause is not told
   new ones, because it only knows its beginning.
-- **Later tasks can look messages up** with `get_context`, when they need them.
+- **Later tasks can look messages up** with `get_context`, when they need them. A task sees there only what was read, or what it was told itself (D78).
 - **"Send to BIL-32 now" uses the way of the user's own messages** (D50). So the task cannot end before its session has read it.
 - **In the Inbox a message stands beside what was dropped,** and opens as a dialog: there is nothing to review. The number in the sidebar counts it until it is read or dismissed.
 - **The review is told the same contract notes and messages as the session** (13-6). Without them it refused right work, because the code around it still had the old name.
   `review.md` says that they explain names and forms, but add no criterion and never show that one is met.
+
+## D78. What the review of phase 13 changed (phase 13-7)
+- **A message has times, and is not deleted.** `project_message_times` says from when until when a task says it. Going back ends it, and brings back older words that were true
+  then. Going forward again brings it back. The session is told what linked projects are told now, because it cannot know.
+- **A task can take its message back:** `tell_project` with an empty text. The next attempt of a refused task reads what the last one told, so that it can correct it.
+- **What some task was told stays visible,** also when it was taken back or replaced: the Inbox says "taken back" and who was told. Without that, nobody would see that a task
+  works with old words.
+- **"Told" means that a session has read it.** What the user sends to a running task is "not read there yet" until then.
+- **A running session finds no waiting messages with `get_context`.** That was a way around the owner's rule in D76.
+- **Words of other projects are quoted line by line** with `> ` in every prompt, so that they cannot look like the end of their place or like an order of Lodestone.
+- **The review is told all messages that the task was told,** without a limit. Half of them would make it refuse right work.
+- **A note is changed by what was changed,** not by saving the whole link again: an older view cannot overwrite a newer note.
+- **A double link from the Inbox** adds its note to the link that is there. A note that is too long is said before anything is accepted.
+- **The finder is told more often to be silent.** It leaves out: calls to the address of somebody else, paths that a project serves itself, paths that every server has such as `/health`,
+  the spec of an API that the project only calls, comments, and Java packages whose group is not known. A Gradle group is also read from `gradle.properties`, and a Maven
+  parent counts as used.
+- **API paths are looked up and not compared one by one.** A large API took 42 seconds.

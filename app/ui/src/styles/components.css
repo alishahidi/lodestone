@@ -1095,6 +1095,25 @@
     background: var(--sel);
     border-color: var(--acc);
   }
+  /* the map of the links beside one project: a wide window gives its room to the map */
+  .app .linkcols {
+    grid-template-columns: minmax(0, 736px) minmax(240px, 1fr);
+  }
+  @media (min-width: 1500px) {
+    .app .linkcols {
+      grid-template-columns: minmax(0, 1fr) minmax(240px, 480px);
+    }
+  }
+  @media (max-width: 1180px) {
+    .app .linkcols {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  /* the links of a project: many scroll by themselves, so that the note of the chosen one stays in view */
+  .ownlinks {
+    max-height: max(208px, 35vh);
+    overflow-y: auto;
+  }
   /* the map of the links: lines for the eyes, projects as buttons */
   .linkmap {
     max-height: max(320px, calc(100vh - 232px));

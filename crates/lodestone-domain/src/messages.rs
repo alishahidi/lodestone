@@ -18,8 +18,10 @@ string_enum! {
         Waiting => "waiting",
         /// A task that was told it is done.
         Read => "read",
-        /// Nobody is told it any more.
+        /// The user does not want anybody to be told it, or its task was skipped.
         Dismissed => "dismissed",
+        /// Its task does not say it any more: it said something else, or its work went back.
+        TakenBack => "taken_back",
     }
 }
 
@@ -41,9 +43,26 @@ pub struct ProjectMessage {
     pub state: MessageState,
     /// The tasks that were told it, the first one first.
     pub readers: Vec<LinkedTask>,
+    /// The tasks that the user passed it on to, and whose sessions have not read it yet.
+    pub on_its_way: Vec<LinkedTask>,
 }
 
-/// How far a message is, from what happened to the tasks around it.
+/// What a task tells a linked project now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToldProject {
+    /// The name of the linked project.
+    pub project: String,
+    /// The words. `None` when it told something once and took it back.
+    pub text: Option<String>,
+}
+
+/// A text of somebody else as a quote: no line of it can pass for a line around it.
+pub fn quoted(text: &str) -> String {
+    let lines = text.lines().map(|line| format!("> {line}"));
+    lines.collect::<Vec<_>>().join("\n")
+}
+
+/// How far a message is that its task still says, from what happened to the tasks around it.
 ///
 /// One that only a task was told that never finished still waits: its work is not there.
 pub fn state_of(from: TaskStatus, readers: &[LinkedTask], dismissed: bool) -> MessageState {

@@ -1,9 +1,10 @@
-import { useEffect, useRef } from "react";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { commands, type FoundLink, type LinkDraft, type ProjectLink } from "@/bindings";
 import { errorMessage } from "@/lib/errors";
 import { plural } from "@/lib/format";
+import { useIsHere } from "@/lib/useIsHere";
+import { useLinkNotes } from "@/stores/links";
 import { qk } from "./keys";
 
 /** Every link of a workspace, oldest first, with the status of the tasks that touch it. */
@@ -16,19 +17,41 @@ export function useFoundLinks(workspaceId: string) {
   return useQuery({ queryKey: qk.linkFound(workspaceId), queryFn: () => commands.linkFound(workspaceId) });
 }
 
-/** What a link says, to change a part of it. */
-export const draftOf = ({ from_id, to_id, kind, title, note, tasks }: ProjectLink): LinkDraft => ({
-  from_id, to_id, kind, title, note, task_ids: tasks.map((t) => t.id),
-});
-
-/** Adds a link, or changes the one with this id. */
-export function useSaveLink(workspaceId: string) {
+/** Adds a link. */
+export function useAddLink() {
   const qc = useQueryClient();
   return useMutation({
-    // One after the other: each change sends the whole link.
-    scope: { id: `links-${workspaceId}` },
-    mutationFn: ({ id, draft }: { id: string | null; draft: LinkDraft }) => (id ? commands.linkUpdate(id, draft) : commands.linkCreate(draft)),
+    mutationFn: (draft: LinkDraft) => commands.linkCreate(draft),
     onSettled: () => qc.invalidateQueries({ queryKey: qk.links }),
+  });
+}
+
+/**
+ * Changes a part of a link. The command takes the whole link, so the rest is read again right before: what the screen
+ * shows can be older than the last save. The form says why it failed, as long as it is there.
+ */
+export function useChangeLink(workspaceId: string, link: ProjectLink) {
+  const qc = useQueryClient();
+  const isHere = useIsHere();
+  return useMutation({
+    // One after the other, so that nothing is saved between the reading and the saving.
+    scope: { id: `links-${workspaceId}` },
+    mutationFn: async (change: Partial<LinkDraft>) => {
+      const now = (await commands.linkList(workspaceId)).find((l) => l.id === link.id) ?? link;
+      const { from_id, to_id, kind, title, note } = { ...now, ...change };
+      // The tasks of a project that is not part of it any more do not touch it.
+      const own = now.tasks.filter((t) => t.project_id === from_id || t.project_id === to_id).map((t) => t.id);
+      return commands.linkUpdate(link.id, { from_id, to_id, kind, title, note, task_ids: change.task_ids ?? own });
+    },
+    onError: (e) => {
+      if (!isHere.current) toast.error(`The link about ${link.title} was not saved. ${errorMessage(e)}`);
+    },
+    onSettled: async (_saved, error, { note }) => {
+      await qc.invalidateQueries({ queryKey: qk.links });
+      const { notes, write } = useLinkNotes.getState();
+      // What was typed while it was saved stays.
+      if (!error && note !== undefined && notes[link.id] === note) write(link.id, undefined);
+    },
   });
 }
 
@@ -37,6 +60,7 @@ export function useDeleteLink() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (link: ProjectLink) => commands.linkDelete(link.id),
+    onSuccess: (_, link) => useLinkNotes.getState().write(link.id, undefined),
     onError: (e) => void toast.error(errorMessage(e)),
     onSettled: () => qc.invalidateQueries({ queryKey: qk.links }),
   });
@@ -59,13 +83,7 @@ export function useDecideFound() {
 /** Looks through the files of all projects for links. It goes on when the user leaves the screen. */
 export function useDetectLinks(workspaceId: string) {
   const qc = useQueryClient();
-  const isHere = useRef(true);
-  useEffect(() => {
-    isHere.current = true;
-    return () => {
-      isHere.current = false;
-    };
-  }, []);
+  const isHere = useIsHere();
   return useMutation({
     mutationKey: qk.linkDetecting(workspaceId),
     mutationFn: () => commands.linkDetect(workspaceId),

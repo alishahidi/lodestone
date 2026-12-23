@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO project_message_times (message_id, from_at) VALUES (?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "7786e6705421b1ab003a2fd466f4dfe6210c8cddba355c34b3790d4a8935b300"
+}

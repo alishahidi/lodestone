@@ -1,10 +1,11 @@
 //! What the files of one project say.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 
 use lodestone_domain::Id;
 
+use crate::comments::without_comments;
 use crate::manifest::{self, is_manifest, Package};
 use crate::spec::{self, Api};
 use crate::walk::{ending, walk, SOURCE};
@@ -36,6 +37,8 @@ pub(crate) struct Seen {
     /// What it calls, sends and listens for, and which computers it knows, each with the first file.
     pub(crate) calls: BTreeMap<String, String>,
     pub(crate) hosts: BTreeMap<String, String>,
+    /// The computers that its source files name. An API that runs on one of them is not its own.
+    pub(crate) called_hosts: BTreeSet<String>,
     pub(crate) sends: BTreeMap<String, String>,
     pub(crate) listens: BTreeMap<String, String>,
     pub(crate) outside: Vec<Outside>,
@@ -52,6 +55,7 @@ pub(crate) fn look(place: &Place, roots: &[PathBuf]) -> (Seen, Vec<String>) {
     let mut gradle = Gradle::default();
     let mut broken = vec![];
     let mut notes = walk(&place.root, &place.name, roots, &mut |path, text| {
+        let text = &without_comments(path, text);
         if is_manifest(path) {
             match manifest::read(path, text) {
                 Ok(found) => seen.take(path, found, &mut gradle),
@@ -74,12 +78,16 @@ struct Gradle {
 
 impl Gradle {
     fn finish(self, seen: &mut Seen) {
-        for (package, file) in &mut seen.gives {
-            if package.registry == manifest::Registry::Java && file.contains(".gradle") {
-                package.group = self.group.clone();
-            }
+        // A name such as "core" is in many projects: without a group it says nothing.
+        let is_gradle = |(package, file): &Stated| {
+            package.registry == manifest::Registry::Java && file.contains(".gradle")
+        };
+        if self.group.is_none() {
+            seen.gives.retain(|given| !is_gradle(given));
         }
-        // A part such as "core" is in many projects: without a group it says nothing.
+        for given in seen.gives.iter_mut().filter(|given| is_gradle(given)) {
+            given.0.group.clone_from(&self.group);
+        }
         let Some(group) = self.group else { return };
         for (name, file) in self.parts {
             let package = Package {
@@ -128,7 +136,11 @@ impl Seen {
             );
         }
         if SOURCE.contains(&ending(path)) && !is_manifest(path) {
-            keep(&mut self.calls, source::called(text), path);
+            let served = source::without_routes(text);
+            keep(&mut self.calls, source::called(&served), path);
+            let hosts = source::hosts(text).map(str::to_owned);
+            let room = MAX_KEPT.saturating_sub(self.called_hosts.len());
+            self.called_hosts.extend(hosts.take(room));
             keep(&mut self.sends, source::sent(text), path);
             keep(&mut self.listens, source::heard(text), path);
         }

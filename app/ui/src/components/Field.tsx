@@ -33,7 +33,7 @@ export function Field({
   const describedBy = [hintId, errorId].filter(Boolean).join(" ") || undefined;
   return (
     <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="text-xs text-fg2">
+      <label htmlFor={id} className="text-xs text-fg2 wrap-anywhere">
         {label}
       </label>
       {children({ id, describedBy, invalid: Boolean(error) })}

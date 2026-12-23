@@ -9,6 +9,7 @@ use super::{place, Addition, Placed, Proposal, ProposalDraft, ProposalState, MAX
 use crate::entities::Id;
 use crate::fingerprint::fingerprint;
 use crate::library::LibraryItem;
+use crate::links::check_note;
 
 /// A proposal, with what it would make of the library.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -142,6 +143,9 @@ fn look(
     {
         return Err("A project that it names is not in this workspace any more.".into());
     }
+    if let Addition::Link { note, .. } = &draft.adds {
+        check_note(note)?;
+    }
     let changes = place(draft, items)?;
     keeps(&changes, relied)?;
     Ok(changes)
@@ -226,6 +230,10 @@ impl ProposalDraft {
             }
             Addition::Link { from_id, to_id, .. } if from_id == to_id => {
                 return Err("A project cannot depend on itself.".into());
+            }
+            Addition::Link { ref note, .. } => {
+                check_note(note)?;
+                new.adds
             }
             other => other,
         };

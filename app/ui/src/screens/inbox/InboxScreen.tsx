@@ -75,7 +75,14 @@ function inOrder(entries: InboxEntry[], messages: ProjectMessage[]): Item[] {
   return items.sort((a, b) => b.at - a.at);
 }
 
-function Lists({ workspaceId, entries, messages, home }: { workspaceId: string; entries: InboxEntry[]; messages: ProjectMessage[]; home: string }) {
+function Lists({ workspaceId, entries, messages, areAllHere, home }: {
+  workspaceId: string;
+  entries: InboxEntry[];
+  messages: ProjectMessage[];
+  /** False while the messages are read, and when they could not be read. */
+  areAllHere: boolean;
+  home: string;
+}) {
   const remove = useDeleteDrop();
   const [openId, setOpenId] = useState<string | null>(null);
   const names = new Map(useProjects(workspaceId).data?.map(({ project }) => [project.id, project.name]));
@@ -88,7 +95,7 @@ function Lists({ workspaceId, entries, messages, home }: { workspaceId: string; 
   return (
     <>
       <Section title="Waiting" note={waiting.length > 0 ? waiting.length : undefined}>
-        {waiting.length === 0 && <SectionEmpty>Nothing waits for you.</SectionEmpty>}
+        {waiting.length === 0 && <SectionEmpty>{areAllHere ? "Nothing waits for you." : "Nothing that was dropped waits for you."}</SectionEmpty>}
         <ul>
           {waiting.map((item) =>
             "message" in item ? (
@@ -157,7 +164,7 @@ export function InboxScreen() {
             <ErrorState title="Could not load the messages between projects" error={messages.error} onRetry={() => void messages.refetch()} />
           )}
           {inbox.data ? (
-            <Lists key={ws} workspaceId={ws} entries={inbox.data} messages={messages.data ?? []} home={home} />
+            <Lists key={ws} workspaceId={ws} entries={inbox.data} messages={messages.data ?? []} areAllHere={messages.data !== undefined} home={home} />
           ) : inbox.isError ? (
             <ErrorState title="Could not load the Inbox" error={inbox.error} onRetry={() => void inbox.refetch()} />
           ) : (

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT p.name, (SELECT s.text FROM project_messages s JOIN project_message_times t ON t.message_id = s.id\n                    WHERE s.task_id = ?1 AND s.to_id = p.id AND t.until_at IS NULL\n                    ORDER BY t.from_at DESC, s.rowid DESC LIMIT 1) AS \"text?: String\"\n               FROM projects p WHERE p.id IN (SELECT to_id FROM project_messages WHERE task_id = ?1)\n               ORDER BY p.name, p.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "name",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "text?: String",
+        "ordinal": 1,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "47a53ed0767af04c1c5aa47966019e02e473c0ed65c03219aecd03a680c44749"
+}

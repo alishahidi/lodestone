@@ -1,0 +1,32 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT m.id, m.dismissed_at IS NOT NULL AS \"is_dismissed!: bool\",\n                    EXISTS (SELECT 1 FROM project_message_times t WHERE t.message_id = m.id AND t.until_at IS NULL) AS \"is_said!: bool\"\n               FROM project_messages m WHERE m.task_id = ? AND m.to_id = ? AND m.text = ? LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "is_dismissed!: bool",
+        "ordinal": 1,
+        "type_info": "Null"
+      },
+      {
+        "name": "is_said!: bool",
+        "ordinal": 2,
+        "type_info": "Null"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "10a7863051838030742d567e41d21a3d928c9ddcb938491b26d26c8a33c7e3ae"
+}

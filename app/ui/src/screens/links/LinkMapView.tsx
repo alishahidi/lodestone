@@ -4,6 +4,7 @@ import { StatusDot, statusWord } from "@/components/Status";
 import { cn } from "@/lib/cn";
 import { plural } from "@/lib/format";
 import { drawn, layOut, LETTER, NODE } from "@/lib/linkMap";
+import { useInSight } from "./useInSight";
 import { aboutProject, type LinkEdge } from "./words";
 
 /** Room for the arrows and the names at the edge. */
@@ -22,11 +23,13 @@ export function LinkMapView({ projects, edges, counts, selected, onSelect }: {
   onSelect: (projectId: string) => void;
 }) {
   const map = useMemo(() => layOut(projects.map((p) => p.project.id), edges), [projects, edges]);
+  const place = map.nodes.find((n) => n.id === selected);
+  const box = useInSight<HTMLElement>(`${selected} ${place?.x} ${place?.y}`);
   const touches = (e: LinkEdge) => e.from === selected || e.to === selected;
   // Those of the selected project last, so that no other line covers them.
   const lines = map.lines.map((line, i) => ({ ...line, ...edges[i]! })).sort((a, b) => Number(touches(a)) - Number(touches(b)));
   return (
-    <section aria-label="Map of the projects" className="linkmap scroll">
+    <section ref={box} aria-label="Map of the projects" className="linkmap scroll">
       <div className="relative" style={{ width: map.width + 2 * EDGE, height: map.height + 2 * EDGE }}>
         <svg aria-hidden className="absolute inset-0" width="100%" height="100%" viewBox={`${-EDGE} ${-EDGE} ${map.width + 2 * EDGE} ${map.height + 2 * EDGE}`}>
           <defs>

@@ -35,7 +35,7 @@ const kept = () => commands.linkList(WS);
 
 beforeEach(() => {
   installMockIpc();
-  useLinkNotes.setState({ notes: {} });
+  useLinkNotes.setState({ notes: {}, drafts: {} });
 });
 afterEach(() => {
   cleanup();

@@ -45,6 +45,25 @@ export const Button = forwardRef<HTMLButtonElement, ButtonLook & ButtonHTMLAttri
   },
 );
 
+/**
+ * A button that decides something and then makes way for another one. The second half of a double click, and a key that
+ * is held down, would press that one, so they do nothing.
+ */
+export function DecideButton({ busy = false, onDecide, ...rest }: ButtonLook & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "onClick" | "onKeyDown"> & {
+  /** Something is decided now. */
+  busy?: boolean;
+  onDecide: () => void;
+}) {
+  return (
+    <Button
+      {...rest}
+      aria-disabled={busy}
+      onKeyDown={(e) => e.repeat && e.preventDefault()}
+      onClick={(e) => !busy && e.detail < 2 && onDecide()}
+    />
+  );
+}
+
 /** A router link that looks like a button. Hover styles apply because links are never disabled. */
 export function LinkButton({ variant, iconOnly, pressed, className, ...rest }: ButtonLook & LinkProps) {
   return (

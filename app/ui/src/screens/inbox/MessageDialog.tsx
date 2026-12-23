@@ -1,5 +1,5 @@
 import type { ProjectMessage } from "@/bindings";
-import { Button } from "@/components/Button";
+import { Button, DecideButton } from "@/components/Button";
 import { Dialog } from "@/components/Dialog";
 import { StatusLabel } from "@/components/Status";
 import { formatRelative } from "@/lib/format";
@@ -19,11 +19,13 @@ export function MessageDialog({ workspaceId, message, names, onClose }: {
   const decide = useDecideMessage();
   const send = useSendMessageNow();
   const { id, from, to_id, text, state, sent_at } = message;
+  const isTakenBack = state === "taken_back";
   const to = names.get(to_id) ?? "another project";
   const isBusy = decide.isPending || send.isPending;
   // One that is checked reads nothing any more.
   const running = (work?.running ?? []).map((i) => i.task).filter((t) => t.project_id === to_id && t.status === "in_progress");
-  const canHear = running.filter((t) => !message.readers.some((r) => r.id === t.id));
+  const knowing = [...message.readers, ...message.on_its_way].map((t) => t.id);
+  const canHear = isTakenBack ? [] : running.filter((t) => !knowing.includes(t.id));
   const { status, word } = messageStates[state];
   return (
     <Dialog
@@ -36,14 +38,14 @@ export function MessageDialog({ workspaceId, message, names, onClose }: {
         <>
           <Button variant="quiet" onClick={onClose}>Close</Button>
           {isOpen(message) && (
-            <Button aria-disabled={isBusy} onClick={() => !isBusy && decide.mutate({ id, tell: false }, { onSuccess: onClose })}>
+            <DecideButton busy={isBusy} onDecide={() => decide.mutate({ id, tell: false }, { onSuccess: onClose })}>
               Dismiss
-            </Button>
+            </DecideButton>
           )}
-          {!isOpen(message) && from.status !== "skipped" && (
-            <Button aria-disabled={isBusy} onClick={() => !isBusy && decide.mutate({ id, tell: true })}>
+          {!isOpen(message) && !isTakenBack && from.status !== "skipped" && (
+            <DecideButton busy={isBusy} onDecide={() => decide.mutate({ id, tell: true })}>
               Tell the next task
-            </Button>
+            </DecideButton>
           )}
         </>
       }
@@ -57,14 +59,9 @@ export function MessageDialog({ workspaceId, message, names, onClose }: {
         <div className="flex flex-col items-start gap-2">
           <p className="text-fg2">A task that runs now is told it only when you send it:</p>
           {canHear.map((task) => (
-            <Button
-              key={task.id}
-              title={task.title}
-              aria-disabled={isBusy}
-              onClick={() => !isBusy && send.mutate({ id, taskId: task.id, key: task.key })}
-            >
+            <DecideButton key={task.id} title={task.title} busy={isBusy} onDecide={() => send.mutate({ id, taskId: task.id, key: task.key })}>
               {`Send to ${task.key} now`}
-            </Button>
+            </DecideButton>
           ))}
         </div>
       )}
