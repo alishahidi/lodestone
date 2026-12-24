@@ -1,13 +1,14 @@
 //! What Lodestone does with git: one branch per plan, one worktree per task.
 //!
-//! The person's own checkout, index and branches are never touched. Lodestone writes only to
-//! branches that start with `lodestone/`, works only in its own worktrees, and never pushes.
+//! Tasks work only in Lodestone's own worktrees. In the person's own folder nothing happens without their click: see
+//! `folder`, and `branches` for what goes to other branches and to a remote.
 
 mod branches;
 mod command;
 mod copies;
 mod copy;
 mod discard;
+mod folder;
 mod repo;
 mod snapshot;
 
@@ -16,6 +17,7 @@ pub use command::GitError;
 pub use copies::{copied, put_copies, take_copies, values_in_files, values_of_copies, CopyError};
 pub use copy::{check_address, copy};
 pub use discard::remove_folder;
+pub use folder::{Folder, FolderLook};
 pub use repo::Git;
 
 use std::future::Future;

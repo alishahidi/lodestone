@@ -19,6 +19,8 @@ import { useLater } from "@/stores/later";
 import { Budget } from "./Budget";
 import { Board } from "./board/Board";
 import { Branches } from "./branches/Branches";
+import { Code } from "./git/Code";
+import { GitBar } from "./git/GitBar";
 import { Graph } from "./graph/Graph";
 import { Overview } from "./Overview";
 import { Plan } from "./Plan";
@@ -28,8 +30,9 @@ import { Settings } from "./Settings";
 /** Tabs of the project screen, in order. Each has one view or two, and each view has its own address. */
 const tabs: { name: string; label: string; views: string[] }[] = [
   { name: "overview", label: "Overview", views: ["overview"] },
+  { name: "code", label: "Code", views: ["code", "branches"] },
   { name: "plan", label: "Plan", views: ["plan", "roadmap"] },
-  { name: "board", label: "Board", views: ["board", "graph", "branches"] },
+  { name: "board", label: "Board", views: ["board", "graph"] },
   { name: "usage", label: "Usage", views: ["budget", "reports"] },
   { name: "settings", label: "Settings", views: ["settings", "library"] },
 ];
@@ -102,6 +105,7 @@ function TabContent({ tab, project }: { tab: string; project: Project }) {
   if (tab === "plan") return <Plan key={project.id} project={project} />;
   if (tab === "roadmap") return <Roadmap key={project.id} project={project} />;
   if (tab === "board") return <Board key={project.id} project={project} />;
+  if (tab === "code") return <Code key={project.id} project={project} />;
   if (tab === "branches") return <Branches key={project.id} project={project} />;
   if (tab === "graph") return <Graph key={project.id} project={project} />;
   if (tab === "budget") return <Budget key={project.id} project={project} />;
@@ -129,6 +133,7 @@ export function ProjectScreen() {
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <Header project={p} />
+      <GitBar key={p.id} project={p} isCode={tab === "code"} />
       <Needs project={p} tab={tab} />
       <Tabs
         label={p.name}

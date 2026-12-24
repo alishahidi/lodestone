@@ -118,6 +118,23 @@ export const commands = {
 	branchPullCheck: (projectId: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<PullState>("branch_pull_check", { projectId, name }, options),
 	/** Deletes a branch that Lodestone made. Its commits stay in the repository under another name. */
 	branchDelete: (projectId: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("branch_delete", { projectId, name }, options),
+	/** How the user's folder stands in git, and what fits next. */
+	gitNow: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<GitNow>("git_now", { projectId }, options),
+	/** What is not committed in the user's folder. */
+	gitLook: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<GitLook>("git_look", { projectId }, options),
+	/** Commits the chosen files as they were shown, and gives the commit. */
+	gitCommit: (projectId: string, paths: string[], message: string, stamp: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("git_commit", { projectId, paths, message, stamp }, options),
+	/**
+	 * Lets Claude Code write the message for a commit of these files, in the style of the last ones. It is told nothing of files
+	 * that may hold secrets.
+	 */
+	gitCommitWords: (projectId: string, paths: string[], options?: InvokeOptions) => __TAURI_INVOKE<GitWords>("git_commit_words", { projectId, paths }, options),
+	/** Takes the last commit back. Its changes stay in the folder. */
+	gitUndoCommit: (projectId: string, commit: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_undo_commit", { projectId, commit }, options),
+	/** Pushes a branch under its own name. Never forced. */
+	gitPush: (projectId: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_push", { projectId, name }, options),
+	/** Keeps where the work of a branch goes. */
+	gitTarget: (projectId: string, name: string, target: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_target", { projectId, name, target }, options),
 	/**
 	 * Approves the written plan, so its milestones and tasks exist. `roadmap_version` is the version
 	 * the user saw; the code is `changed` when the file has another one. Its commits go to `branch`, or to
@@ -886,6 +903,18 @@ export type ChangeWork = {
 	checking: boolean,
 };
 
+/**  A file that is not committed. */
+export type ChangedFile = {
+	/**  Its path in the project. */
+	path: string,
+	/**  Git does not know it yet. */
+	is_new: boolean,
+	/**  It is gone. */
+	is_deleted: boolean,
+	/**  It is a repository of its own, and cannot be committed here. */
+	is_repository: boolean,
+};
+
 /**  One check and what came of it. */
 export type Check = {
 	/**  What was checked. */
@@ -1135,6 +1164,14 @@ export type EventSource =
 /**  The user, by hand in a terminal. */
 "user";
 
+/**  Something about a project, and how Lodestone knows it. */
+export type Fact<T> = {
+	/**  What is so. */
+	value: T,
+	/**  Where that is from, in a few words. */
+	why: string,
+};
+
 /**  A session whose work was not good enough, or that did not end well. */
 export type Failure = {
 	/**  The task. */
@@ -1273,6 +1310,60 @@ export type FoundState =
 "changed" | 
 /**  It cannot be taken. */
 "refused";
+
+/**  What is not committed in the user's folder. */
+export type GitLook = {
+	/**  The files. */
+	files: ChangedFile[],
+	/**  All of it as a patch. */
+	patch: string,
+	/**  The end of the patch is missing, because it is too long to show. */
+	cut: boolean,
+	/**  Names what was shown, for the commit. */
+	stamp: string,
+	/**  First lines of the last commits, as an example of their style. */
+	style: string[],
+};
+
+/**  How the user's folder stands in git. */
+export type GitNow = {
+	/**  The branch that is checked out. `None` when it is a commit without a branch. */
+	branch?: string | null,
+	/**  The team shares it, so work usually does not go right onto it. */
+	is_shared: boolean,
+	/**  Where its work goes. `None` for a shared branch, and when nobody knows. */
+	target?: Fact<string> | null,
+	/**  Every branch that can be the target. */
+	targets: string[],
+	/**  How work gets there. */
+	finish: Fact<Finish>,
+	/**  Files that are not committed. */
+	changed: number,
+	/**  The remote. `None` when there is none, or no telling which. */
+	remote?: string | null,
+	/**  Commits that the remote does not have. */
+	unpushed: number,
+	/**  Commits on the same branch of the remote that are not here. */
+	incoming: number,
+	/**  Commits that the target does not have. `None` without a target. */
+	ahead?: number | null,
+	/**  Commits of the target that are not here. */
+	behind?: number | null,
+	/**  Commits of the target on this computer that the remote does not have. */
+	target_unpushed: number,
+	/**  What git is in the middle of, such as "a merge". */
+	middle?: string | null,
+	/**  The address of the branch's pull request. */
+	pr_url?: string | null,
+	/**  How that was when Lodestone looked last. */
+	pr_state?: PullState | null,
+	/**  The last commit, when it can be taken back. */
+	undoable?: string | null,
+	/**  What fits next. */
+	next: NextStep,
+	/**  What fits for the commits that are there, when the changes stay as they are: some files are never committed. */
+	beside: NextStep,
+};
 
 /**  Words for git that follow the rules of the user. */
 export type GitWords = {
@@ -1914,6 +2005,25 @@ export type MilestoneStatus =
 "in_progress" | 
 /**  Every task finished. */
 "done";
+
+/**  What fits next in git. Nothing of it happens without a click. */
+export type NextStep = 
+/**  Git is in the middle of something that the user began. */
+"end_it" | 
+/**  There are changes to look at, and to commit. */
+"look" | 
+/**  The branch is pushed. */
+"push" | 
+/**  Others are asked to take it in. */
+"pull_request" | 
+/**  It is merged into its target. */
+"merge" | 
+/**  The target has the work, and is pushed. */
+"push_target" | 
+/**  Nobody knows where the work goes. */
+"choose_target" | 
+/**  There is nothing to do. */
+"nothing";
 
 /**  How it is with notifications on the desktop. */
 export type NotificationSettings = {

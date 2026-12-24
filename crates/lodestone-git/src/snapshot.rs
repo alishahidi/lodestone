@@ -58,7 +58,7 @@ impl Look {
     }
 
     /// All its files, as one of git's trees.
-    async fn tree(&self, tree: &Worktree) -> Result<String, GitError> {
+    pub(crate) async fn tree(&self, tree: &Worktree) -> Result<String, GitError> {
         let written = git_with(&tree.path, &["write-tree"], &self.env()).await?;
         Ok(written.line())
     }

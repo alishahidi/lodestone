@@ -13,6 +13,7 @@ pub mod changes;
 pub mod critical;
 pub mod design;
 pub mod fingerprint;
+pub mod git_now;
 pub mod inbox;
 pub mod keys;
 pub mod library;
@@ -41,6 +42,7 @@ pub use changes::{
 pub use critical::{critical_path, CriticalPath};
 pub use entities::*;
 pub use enums::*;
+pub use git_now::{Fact, GitNow, NextStep};
 pub use inbox::{
     Addition, Confidence, InboxDrop, InboxKind, InboxState, ItemEdit, LinkKind, Material,
     MaterialContent, Overlap, Proposal, ProposalDraft, ProposalState, Removal,

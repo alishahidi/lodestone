@@ -1,6 +1,6 @@
 //! What is known about the branches of a project besides what git says.
 
-use lodestone_domain::{BranchChoice, ProjectBranch, PullState};
+use lodestone_domain::{BranchChoice, Finish, ProjectBranch, PullState};
 use sqlx::SqliteConnection;
 
 use crate::rows::parse;
@@ -60,6 +60,44 @@ impl Store {
             })
         })
         .collect()
+    }
+
+    /// Notes where the user wants the work of a branch to go.
+    pub async fn choose_target(
+        &self,
+        project_id: &str,
+        name: &str,
+        target: &str,
+    ) -> StoreResult<()> {
+        let now = now_ms();
+        let finish = Finish::PullRequest.as_str();
+        sqlx::query!(
+            "INSERT INTO project_branches (project_id, name, base, finish, is_users, target, target_at, created_at, updated_at)
+             VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)
+             ON CONFLICT (project_id, name) DO UPDATE SET target = excluded.target, target_at = excluded.target_at, updated_at = excluded.updated_at",
+            project_id,
+            name,
+            target,
+            finish,
+            target,
+            now,
+            now,
+            now
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// The branches whose target the user chose, each with it, the newest choice first.
+    pub async fn chosen_targets(&self, project_id: &str) -> StoreResult<Vec<(String, String)>> {
+        let rows = sqlx::query!(
+            r#"SELECT name, target AS "target!" FROM project_branches
+               WHERE project_id = ? AND target IS NOT NULL ORDER BY target_at DESC"#,
+            project_id
+        );
+        let rows = rows.fetch_all(&self.pool).await?.into_iter();
+        Ok(rows.map(|r| (r.name, r.target)).collect())
     }
 
     /// Notes the pull request of a branch, and how it is.

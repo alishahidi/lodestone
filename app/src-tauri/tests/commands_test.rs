@@ -12,8 +12,8 @@ use lodestone_app_lib::active_runs::Job;
 use lodestone_app_lib::closing::{self, AtWork, CloseAnswer, Closing, Window};
 use lodestone_app_lib::commands::ended::WhatNext;
 use lodestone_app_lib::commands::{
-    approval, branches, budget, changes, documents, health, inbox, library, links, messages,
-    notification, plan, project, report, research, settings, source, task, workspace,
+    approval, branches, budget, changes, documents, folder, health, inbox, library, links,
+    messages, notification, plan, project, report, research, settings, source, task, workspace,
 };
 use lodestone_app_lib::error::AppError;
 use lodestone_app_lib::notifications::{Desktop, Note, SharedDesktop};
@@ -4449,6 +4449,14 @@ async fn a_pull_request_is_pushed_and_asked_for_once() {
             Some(&program),
         )
     };
+    // The user's own hook may run before a push, so the project has to be trusted.
+    let strange = pull().await.expect_err("it is not trusted yet");
+    assert!(strange.message.contains("trust"), "{}", strange.message);
+    t.state()
+        .store
+        .trust_project(&p.id)
+        .await
+        .expect("it can be trusted");
     let none = pull().await.expect_err("there is no remote");
     assert!(none.message.contains("no remote"), "{}", none.message);
     let shared = t.folder("shared");
@@ -4480,4 +4488,95 @@ async fn a_pull_request_is_pushed_and_asked_for_once() {
     assert_eq!(std::fs::read_to_string(&asked).unwrap(), lines);
     let main = branches::pull(&state, &p.id, "main", "lodestone/tasks", &words, None).await;
     assert!(main.is_err());
+}
+
+#[tokio::test]
+async fn the_users_branch_goes_step_by_step_to_the_target_of_its_project() {
+    use lodestone_domain::{Finish, NextStep};
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let (p, root) = a_finished_plan(&t, &ws, "billing-api").await;
+    let shared = t.folder("shared");
+    git(&shared, &["init", "--quiet", "--bare"]);
+    let address = shared.display().to_string();
+    git(&root, &["remote", "add", "origin", &address]);
+    git(&root, &["branch", "staging"]);
+    // Earlier work came by pull request.
+    git(&root, &["switch", "--quiet", "staging"]);
+    git(
+        &root,
+        &["commit", "--quiet", "--allow-empty", "-m", "Add rates (#7)"],
+    );
+    git(&root, &["push", "--quiet", "origin", "staging", "main"]);
+    git(&root, &["switch", "--quiet", "-c", "feat/user-change-name"]);
+    std::fs::write(root.join("name.txt"), "Ada\n").unwrap();
+    let state = || t.state();
+    let id = p.id.clone();
+    let now = || async {
+        let now = folder::git_now(state(), id.clone()).await;
+        now.expect("it can be read")
+    };
+    // Nobody said where it goes, and `main` is not guessed.
+    let first = now().await;
+    assert_eq!(first.branch.as_deref(), Some("feat/user-change-name"));
+    assert_eq!((first.changed, first.next), (1, NextStep::Look));
+    assert_eq!(first.target, None);
+    assert!(first.targets.contains(&"staging".to_owned()));
+    let choose = |to: &str| {
+        folder::git_target(
+            state(),
+            id.clone(),
+            "feat/user-change-name".into(),
+            to.into(),
+        )
+    };
+    assert!(choose("feat/user-change-name").await.is_err());
+    choose("staging").await.expect("it can be kept");
+    let chosen = now().await;
+    assert_eq!(chosen.target.unwrap().value, "staging");
+    assert_eq!(chosen.finish.value, Finish::PullRequest);
+
+    let look = folder::git_look(state(), id.clone()).await.unwrap();
+    let commit = || {
+        let (stamp, paths) = (look.stamp.clone(), vec!["name.txt".to_owned()]);
+        folder::git_commit(state(), id.clone(), paths, "Change a name".into(), stamp)
+    };
+    // Its own hooks may run, so the project has to be trusted.
+    assert!(commit().await.is_err());
+    state().store.trust_project(&id).await.unwrap();
+    commit().await.expect("it can be committed");
+    let committed = now().await;
+    assert_eq!((committed.unpushed, committed.next), (1, NextStep::Push));
+    assert!(committed.undoable.is_some());
+    // A file that stays as it is does not hide the push.
+    std::fs::write(root.join("mine.txt"), "3100\n").unwrap();
+    let kept = now().await;
+    assert_eq!((kept.next, kept.beside), (NextStep::Look, NextStep::Push));
+    std::fs::remove_file(root.join("mine.txt")).unwrap();
+    let push = folder::git_push(state(), id.clone(), "feat/user-change-name".into());
+    push.await.expect("it can be pushed");
+    let pushed = now().await;
+    assert_eq!(
+        (pushed.ahead, pushed.next),
+        (Some(1), NextStep::PullRequest)
+    );
+    assert_eq!(pushed.undoable, None);
+    // Merged without a pull request, only the push of the target is left.
+    let merge = branches::branch_merge(
+        state(),
+        id.clone(),
+        "feat/user-change-name".into(),
+        "staging".into(),
+    );
+    merge.await.expect("it can be merged");
+    let merged = now().await;
+    assert_eq!((merged.ahead, merged.next), (Some(0), NextStep::PushTarget));
+    folder::git_push(state(), id.clone(), "staging".into())
+        .await
+        .unwrap();
+    assert_eq!(now().await.next, NextStep::Nothing);
+    // A branch that work goes into is shared, whatever its name is.
+    git(&root, &["switch", "--quiet", "staging"]);
+    let on_target = now().await;
+    assert!(on_target.is_shared && on_target.target.is_none());
 }

@@ -12,6 +12,7 @@ pub mod documents;
 pub mod edit_tasks;
 pub mod ended;
 pub mod finished;
+pub mod folder;
 pub mod health;
 pub mod inbox;
 pub mod library;

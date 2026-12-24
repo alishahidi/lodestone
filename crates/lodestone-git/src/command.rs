@@ -122,12 +122,8 @@ pub(crate) fn path_of(name: &[u8]) -> PathBuf {
 const IN_PART: &str = "core.sparseCheckout=false";
 
 /// Settings that win over the repository's and the person's.
-const SETTINGS: [&str; 9] = [
-    // A commit of Lodestone starts no program of the repository. The verifier does the checking.
-    "core.hooksPath=/dev/null",
+const SETTINGS: [&str; 7] = [
     "core.fsmonitor=false",
-    // Signing can wait for a password that nobody types.
-    "commit.gpgSign=false",
     "rebase.autoStash=false",
     "rebase.updateRefs=false",
     "gc.auto=0",
@@ -138,6 +134,14 @@ const SETTINGS: [&str; 9] = [
     // With `index.skipHash` the shared part of every index has one name. A copy of the index would
     // write over that of the worktree, and changes would not be seen.
     "core.splitIndex=false",
+];
+
+/// Settings for what Lodestone does by itself.
+const ALONE: [&str; 2] = [
+    // A commit of Lodestone starts no program of the repository. The verifier does the checking.
+    "core.hooksPath=/dev/null",
+    // Signing can wait for a password that nobody types.
+    "commit.gpgSign=false",
 ];
 
 /// Runs git in `folder` and gives what came of it, also when it failed.
@@ -217,8 +221,34 @@ pub(crate) async fn run<S: AsRef<OsStr>>(
     env: &[(&str, &OsStr)],
     limit: Duration,
 ) -> Result<Output, GitError> {
+    run_with(&ALONE, folder, args, input, env, limit).await
+}
+
+/// Runs what the user clicked in their own folder. Their hooks and their signing count, as in a terminal.
+pub(crate) async fn run_for_user<S: AsRef<OsStr>>(
+    folder: &Path,
+    args: &[S],
+    input: &[u8],
+) -> Result<Output, GitError> {
+    let above = folder.parent().unwrap_or(folder).as_os_str();
+    let env = [
+        ("GIT_CEILING_DIRECTORIES", above),
+        ("GIT_LITERAL_PATHSPECS", OsStr::new("1")),
+        ("SSH_ASKPASS_REQUIRE", OsStr::new("never")),
+    ];
+    run_with(&[], folder, args, input, &env, LIMIT).await
+}
+
+async fn run_with<S: AsRef<OsStr>>(
+    settings: &[&str],
+    folder: &Path,
+    args: &[S],
+    input: &[u8],
+    env: &[(&str, &OsStr)],
+    limit: Duration,
+) -> Result<Output, GitError> {
     let mut command = Command::new("git");
-    for setting in SETTINGS {
+    for setting in SETTINGS.iter().chain(settings) {
         command.args(["-c", setting]);
     }
     // A new worktree is still made with the same part as the project.

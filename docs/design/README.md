@@ -307,3 +307,5 @@ Screens of phase 16:
 - **Graph:** drawn by Lodestone and not with React Flow (D75), so it scrolls and does not zoom. Finished tasks are not on the critical path (D93). Only the states that are there stand above it, and "Show 31 finished"
   is ours.
 - **Reports, ProjectReports:** no hours saved and no "Worth changing" (D95). All tasks are listed instead of "4 more". "Attempts" is called "Sessions". Both have the arrows to other weeks, and tasks that are not done say so.
+
+Git (D114): the design shows only the name of the branch in the header. The bar below it has the target, what waits and the next step, and the tab "Code" has the changes that are not committed, with "Branches" beside it. The mock is in the owner's private notes.

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO project_branches (project_id, name, base, finish, is_users, target, target_at, created_at, updated_at)\n             VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)\n             ON CONFLICT (project_id, name) DO UPDATE SET target = excluded.target, target_at = excluded.target_at, updated_at = excluded.updated_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "c2f9ef10aefb882ef62f63e24c4f617669c8bd21b9e2c1f423e184879aac6aa6"
+}

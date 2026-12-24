@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT name, target AS \"target!\" FROM project_branches\n               WHERE project_id = ? AND target IS NOT NULL ORDER BY target_at DESC",
+  "describe": {
+    "columns": [
+      {
+        "name": "name",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "target!",
+        "ordinal": 1,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "94566fb3e1a93bb6b5f46da218835688dd7448ad9cf5c54b5c3552ad42243b52"
+}

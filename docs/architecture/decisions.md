@@ -1269,3 +1269,13 @@ The design is in [branches](../superpowers/specs/2026-12-24-branches-design.md).
 - **Claude Code only writes words:** a name, a commit message, the text of a pull request, by the user's rules. Lodestone checks the name like any other.
 - Pull requests use the user's own `gh` or `glab`, chosen by the host of the remote. For another host Lodestone pushes and says that the request is made on the website.
 - A workspace task has the same branch in every project: by their pattern when they share one, else by the usual one.
+
+## D114. Work lands in the user's own folder, and git is always visible
+The design is in [git and kinds of work](../superpowers/specs/2026-12-24-git-and-kinds-of-work-design.md). The owner chose it from three mocks. It replaces D113 step by step. Built so far, step 1:
+- **A bar on every tab of a project** says the branch, its target, what is not committed and not pushed, and one next step (`git_now.rs` in the domain).
+- **Facts have a source.** The target is what the user chose, else where earlier branches went, else what the remote calls its main branch. Else it is asked for: a name such as `main` is never enough.
+- **Looking uses a copy of the index.** A commit takes only the chosen files (`git commit --only`) and is refused when they are not as they were shown. What the user staged stays staged.
+- **The user's own hooks and signing count** for a commit and a push that they click, as in a terminal. So both need the trust in the project. What Lodestone commits by itself still runs no hooks.
+- **A commit can be taken back** until some remote branch has it. It keeps a name below `refs/lodestone/left/commits/`.
+- **A commit right onto a shared branch is possible,** because it is the user's click in their own folder. The screen says it, and its push asks twice.
+- **Files that stay uncommitted hide no step.** The push, the merge or the pull request of the commits stands beside the look at the changes. The less usual way (merge without a request, only push) is a quiet second button.

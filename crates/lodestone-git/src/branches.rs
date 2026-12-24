@@ -1,16 +1,11 @@
 //! What the user does with branches from the window: look at them, make, merge, push and delete one. Nothing here is
 //! reached by a session, nothing is forced, and what does not fit changes nothing.
 
-use std::ffi::OsStr;
 use std::path::Path;
-use std::time::Duration;
 
-use crate::command::{failed, git, look, run, try_git, GitError};
+use crate::command::{failed, git, look, run_for_user, try_git, GitError};
 use crate::repo::{commit_at, require_not_checked_out, require_own_repository, worktrees};
 use crate::{Git, PlanBranch};
-
-/// How long a push may take. It fails when it waits for a password that nobody can type here.
-const PUSH_LIMIT: Duration = Duration::from_secs(120);
 
 /// Most branches that are looked at, the newest first.
 const MOST: usize = 200;
@@ -127,14 +122,20 @@ impl Git {
         }
     }
 
-    /// The first lines of the commits that only the branch has, the oldest first.
+    /// The first lines of the commits that only the branch has, the oldest first. `base` is meant as the remote has it, when
+    /// it is there: the branch on this computer can be old.
     pub async fn subjects(
         &self,
         root: &Path,
         branch: &PlanBranch,
         base: &PlanBranch,
     ) -> Result<Vec<String>, GitError> {
-        let range = format!("{}..{}", base.full_name(), branch.full_name());
+        let remote = self.remote(root).await?.map(|(name, _)| name);
+        let name = base.name();
+        let Some(base) = self.as_shared(root, remote.as_deref(), name).await? else {
+            return refused(format!("There is no branch {name} in this project."));
+        };
+        let range = format!("{base}..{}", branch.full_name());
         let args = [
             "log",
             "--reverse",
@@ -237,7 +238,7 @@ impl Git {
         Ok(Some((name.to_owned(), address)))
     }
 
-    /// Pushes one branch under its own name. Never forced: git refuses when the other side has something else.
+    /// Pushes one branch under its own name. The user's own hook before a push counts. Never forced: git refuses when the other side has something else.
     pub async fn push(
         &self,
         root: &Path,
@@ -256,12 +257,7 @@ impl Git {
             remote,
             &what,
         ];
-        let above = root.parent().unwrap_or(root).as_os_str();
-        let env = [
-            ("GIT_CEILING_DIRECTORIES", above),
-            ("SSH_ASKPASS_REQUIRE", OsStr::new("never")),
-        ];
-        let output = run(root, &args, b"", &env, PUSH_LIMIT).await?;
+        let output = run_for_user(root, &args, b"").await?;
         match output.ok {
             true => Ok(()),
             false => Err(failed(&args, &output)),

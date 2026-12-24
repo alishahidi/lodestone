@@ -9,7 +9,8 @@ import { useTaskDiff } from "@/queries/hooks";
 /** Lines of a file that are shown without asking. */
 const SHORT = 400;
 
-function FileChange({ file }: { file: FilePatch }) {
+/** One file of a patch, folded when it is long. */
+export function FileChange({ file }: { file: FilePatch }) {
   const [open, setOpen] = useState(file.lines.length <= SHORT);
   return (
     <section aria-label={file.path}>

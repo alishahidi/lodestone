@@ -5,7 +5,7 @@ import { err } from "./library";
 
 type Args = Record<string, unknown>;
 
-interface Known extends Omit<BranchChoice, "is_new"> {
+export interface Known extends Omit<BranchChoice, "is_new"> {
   is_users: boolean;
   merged?: boolean;
   gone?: boolean;
@@ -78,7 +78,7 @@ function rowsOf(known: Known[], project: Project, board: Board, now: number): Br
         base: hasBase ? (about?.base ?? "main") : null,
         finish: about?.finish ?? project.settings.branches?.finish ?? "merge",
         is_ours: !isUsers,
-        is_current: name === "main",
+        is_current: name === "feat/login",
         is_shared: shared.includes(name),
         changed_at: Math.max(now - 48 * HOUR, ...tasks.map((t) => t.updated_at)),
         ahead: hasBase ? (about?.merged ? 0 : done) : null,

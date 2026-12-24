@@ -21,6 +21,9 @@ export const qk = {
   /** Below it: everything that git says about the branches of a project. */
   branches: (projectId: string) => ["branches", projectId] as const,
   branchIdea: (projectId: string, request: string) => ["branches", projectId, "idea", request] as const,
+  /** How the user's own folder stands. */
+  gitNow: (projectId: string) => ["branches", projectId, "now"] as const,
+  gitLook: (projectId: string) => ["branches", projectId, "look"] as const,
   branchList: (projectId: string) => ["branches", projectId, "list"] as const,
   pullDraft: (projectId: string, name: string, into: string) => ["branches", projectId, "pull", name, into] as const,
   look: (projectId: string) => ["look", projectId] as const,

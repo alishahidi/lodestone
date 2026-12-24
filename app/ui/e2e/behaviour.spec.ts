@@ -1003,3 +1003,23 @@ test("the library fits into the smallest window and a very narrow one", async ({
     }
   }
 });
+
+test("the user's change goes from the folder to a pull request, one click after the other", async ({ page }) => {
+  await page.goto("/#/p/pr0004");
+  const git = page.getByRole("region", { name: "Git" });
+  await expect(git).toContainText("feat/login");
+  await git.getByRole("link", { name: "Look at the code" }).click();
+  await page.getByLabel("Message").fill("fix(user): trim a name");
+  await page.getByRole("button", { name: "Commit 2 files" }).click();
+  // Its own hooks may run, so an untrusted project is asked about once.
+  await page.getByRole("dialog").getByRole("button", { name: "Trust and run" }).click();
+  await expect(git).toContainText("1 commit not pushed");
+  await expect(page.getByRole("button", { name: "Undo the commit" })).toBeVisible();
+  await git.getByRole("button", { name: "Push" }).click();
+  await git.getByRole("combobox").selectOption("main");
+  await git.getByRole("button", { name: "Create pull request into main" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Push and create" }).click();
+  await expect(page.getByRole("dialog")).toContainText("pull/7");
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).last().click();
+  await expect(git).toContainText("pull request open");
+});

@@ -38,7 +38,7 @@ use crate::state::AppState;
 pub(super) const STOP_LIMIT: Duration = CANCEL_GRACE.saturating_add(Duration::from_secs(3));
 
 /// Most bytes of a patch that are shown.
-const MAX_PATCH: usize = 400_000;
+pub(super) const MAX_PATCH: usize = 400_000;
 
 /// Ends the work on a project that is about to be deleted, and removes the folders of its tasks.
 pub(super) async fn end_work(state: &AppState, project_id: &str) -> AppResult<()> {
@@ -426,7 +426,7 @@ pub async fn task_diff(state: State<'_, AppState>, task_id: String) -> AppResult
 }
 
 /// Cuts a long patch after a whole line.
-fn shorten(mut patch: String, most: usize) -> TaskDiff {
+pub(super) fn shorten(mut patch: String, most: usize) -> TaskDiff {
     let cut = patch.len() > most;
     if cut {
         let end = patch.as_bytes()[..most].iter().rposition(|b| *b == b'\n');

@@ -102,6 +102,7 @@ import type {
 } from "@/bindings";
 import { MAX_NAME_LENGTH, MAX_PREFIX_LENGTH } from "@/lib/names";
 import { folderName } from "@/lib/path";
+import { handleGit, type MockGit } from "./git";
 import { handleBranches, knownBranches, takeBranch, type MockBranches } from "./branches";
 import { handleChanges, seedChanges, type MockChanges } from "./changes";
 import { forgetPlanned, handleInbox, seedInbox, type MockInbox } from "./inbox";
@@ -142,6 +143,7 @@ interface ProjectRow {
 
 interface Db {
   branches: MockBranches;
+  git: MockGit;
   library: MockLibrary;
   inbox: MockInbox;
   links: MockLinks;
@@ -307,6 +309,7 @@ function seed(mode: string | null): Db {
     inbox: seedInbox(library, [], reading),
     links: seedLinks([]),
     branches: new Map(),
+    git: new Map(),
     changes: seedChanges(reading.tries, reading.stuck ?? null),
     told: [],
     workspaces: [],
@@ -2162,6 +2165,14 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "project_files_like":
       return ["src/invoice/total.ts", "src/invoice/tax.ts", "README.md"].filter((p) => p.toLowerCase().includes(String(a.words).toLowerCase()));
 
+    case "git_now":
+    case "git_look":
+    case "git_commit":
+    case "git_commit_words":
+    case "git_undo_commit":
+    case "git_push":
+    case "git_target":
+      return handleGit(db.git, knownBranches(db.branches, String(a.projectId)), String(a.projectId), cmd, a);
     case "branch_suggest":
     case "branch_name":
     case "branch_list":

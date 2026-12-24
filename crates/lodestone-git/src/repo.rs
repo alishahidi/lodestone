@@ -502,7 +502,11 @@ pub(crate) async fn add(path: &Path, env: &[(&str, &OsStr)]) -> Result<Vec<PathB
 
 /// Runs a command that writes a patch. The repository's attributes do not count: they could hide a
 /// change from the people and the reviewer who look at it.
-async fn patch(folder: &Path, args: &[&str], env: &[(&str, &OsStr)]) -> Result<String, GitError> {
+pub(crate) async fn patch(
+    folder: &Path,
+    args: &[&str],
+    env: &[(&str, &OsStr)],
+) -> Result<String, GitError> {
     let nothing = git(folder, &["hash-object", "-t", "tree", "--stdin"]).await?;
     let nothing = nothing.line();
     let env = [env, &[("GIT_ATTR_SOURCE", OsStr::new(&nothing))]].concat();
@@ -510,7 +514,7 @@ async fn patch(folder: &Path, args: &[&str], env: &[(&str, &OsStr)]) -> Result<S
 }
 
 /// Compares the index with the base.
-fn cached(tree: &Worktree) -> Vec<&str> {
+pub(crate) fn cached(tree: &Worktree) -> Vec<&str> {
     let mut args = vec!["diff", "--cached"];
     args.extend(PATCH);
     args.push(&tree.base);

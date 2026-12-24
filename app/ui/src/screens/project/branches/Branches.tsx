@@ -107,10 +107,17 @@ function NewBranch({ project, onClose }: { project: Project; onClose: () => void
   const [typed, setTyped] = useState<{ name: string; base?: string; finish?: Finish }>({ name: "" });
   const base = typed.base ?? idea.data?.choice.base ?? "";
   const finish = typed.finish ?? idea.data?.choice.finish ?? "merge";
-  const cannot = !typed.name.trim() || !base || create.isPending;
-  const submit = (e: FormEvent) => {
+  const [isWaiting, setWaiting] = useState(false);
+  const cannot = !typed.name.trim() || create.isPending || isWaiting;
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!cannot) create.mutate({ name: typed.name.trim(), base, finish }, { onSuccess: onClose });
+    if (cannot) return;
+    // A fast user is done before the branches are read. The Enter counts, and the branch is made right after.
+    setWaiting(true);
+    const read = idea.data ?? (await idea.refetch({ cancelRefetch: false })).data;
+    setWaiting(false);
+    const from = typed.base ?? read?.choice.base;
+    if (from) create.mutate({ name: typed.name.trim(), base: from, finish: typed.finish ?? read?.choice.finish ?? "merge" }, { onSuccess: onClose });
   };
   return (
     <Dialog
@@ -128,7 +135,7 @@ function NewBranch({ project, onClose }: { project: Project; onClose: () => void
         </>
       }
     >
-      <form id="new-branch" className="flex min-w-0 flex-col gap-3" onSubmit={submit}>
+      <form id="new-branch" className="flex min-w-0 flex-col gap-3" onSubmit={(e) => void submit(e)}>
         {idea.isError && <ErrorState title="Could not read the branches" error={idea.error} onRetry={() => void idea.refetch()} />}
         <Field label="Name" error={create.isError ? errorMessage(create.error) : null}>
           {({ id, describedBy, invalid }) => (

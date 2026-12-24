@@ -122,11 +122,11 @@ pub(super) struct Place {
     made_at: Option<(PlanBranch, String)>,
 }
 
-fn invalid(why: impl Into<String>) -> AppError {
+pub(super) fn invalid(why: impl Into<String>) -> AppError {
     AppError::new("invalid", why)
 }
 
-fn named(name: &str) -> AppResult<PlanBranch> {
+pub(super) fn named(name: &str) -> AppResult<PlanBranch> {
     let fine = PlanBranch::new(name.trim());
     fine.ok_or_else(|| invalid(name_problem(name.trim()).unwrap_or_default()))
 }
@@ -256,7 +256,12 @@ pub async fn branch_name(
         .name)
 }
 
-async fn words(state: &AppState, project: &Project, what: &str, work: &str) -> AppResult<GitWords> {
+pub(super) async fn words(
+    state: &AppState,
+    project: &Project,
+    what: &str,
+    work: &str,
+) -> AppResult<GitWords> {
     let claude = state
         .claude_path()
         .await
@@ -437,7 +442,11 @@ pub async fn branch_create(
 }
 
 /// Refuses while Claude Code works on a task of the branch.
-async fn require_quiet(state: &AppState, project_id: &str, name: &str) -> AppResult<Vec<Task>> {
+pub(super) async fn require_quiet(
+    state: &AppState,
+    project_id: &str,
+    name: &str,
+) -> AppResult<Vec<Task>> {
     let mut tasks = tasks_by_branch(state, project_id).await?;
     let own = tasks.remove(name).unwrap_or_default();
     let is_busy = |t: &&Task| {
@@ -471,13 +480,26 @@ pub async fn branch_merge(
     require_quiet(&state, &project_id, &name).await?;
     // The work of a task never moves while its branch does.
     require_quiet(&state, &project_id, &into).await?;
-    Git.merge_into(Path::new(&project.root_path), &branch, &base)
-        .await?;
+    let root = Path::new(&project.root_path);
+    if let Some((remote, _)) = Git.remote(root).await? {
+        Git.have_branch(root, &remote, &base).await?;
+    }
+    Git.merge_into(root, &branch, &base).await?;
     Ok(())
 }
 
+/// Refuses for a project that the user does not trust yet: its own hooks may run.
+pub(super) fn require_trust(project: &Project) -> AppResult<()> {
+    match project.trusted_at {
+        Some(_) => Ok(()),
+        None => Err(invalid(
+            "Lodestone needs your trust in this project first: its own git hooks may run.",
+        )),
+    }
+}
+
 /// The program that makes a pull request at an address, by the name of its host.
-fn tool_for(address: &str) -> Option<&'static str> {
+pub(super) fn tool_for(address: &str) -> Option<&'static str> {
     let rest = address.split_once("://").map_or(address, |(_, rest)| rest);
     let host = rest.split('/').next().unwrap_or_default();
     // A path on this computer has no host.
@@ -621,6 +643,7 @@ pub async fn pull(
         return Err(invalid("A pull request needs a title."));
     }
     require_quiet(state, project_id, name).await?;
+    require_trust(&project)?;
     let Some((remote, address)) = Git.remote(root).await? else {
         return Err(invalid(
             "This project has no remote to push to, or several without one named origin. Add one with git remote add origin.",
