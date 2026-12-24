@@ -183,6 +183,7 @@ async fn collect(stream: impl AsyncRead + Unpin, tail: Arc<Mutex<TailBuffer>>) {
 #[cfg(unix)]
 fn shell(line: &str) -> Command {
     let mut command = Command::new("sh");
+    lodestone_env::as_the_user_has_it(command.as_std_mut());
     command.args(["-c", line]);
     command
 }

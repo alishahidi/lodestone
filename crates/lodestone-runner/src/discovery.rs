@@ -166,6 +166,7 @@ pub fn find_git() -> Option<PathBuf> {
 async fn run_capture(program: &Path, args: &[&str], secs: u64) -> Result<String, ProbeError> {
     let name = program.display().to_string();
     let mut cmd = Command::new(program);
+    lodestone_env::as_the_user_has_it(cmd.as_std_mut());
     cmd.args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

@@ -50,6 +50,7 @@ impl ClaudeRunner {
     /// The command for a session that the user has in this terminal. See [`RunSpec::to_terminal_args`].
     pub fn by_hand(&self, spec: &RunSpec, session: &str) -> std::process::Command {
         let mut cmd = std::process::Command::new(&self.program);
+        lodestone_env::as_the_user_has_it(&mut cmd);
         cmd.args(spec.to_terminal_args(session))
             .current_dir(&spec.cwd)
             .envs(spec.env.iter().map(|(k, v)| (k, v)))
@@ -63,6 +64,7 @@ impl ClaudeRunner {
     /// Builds the command for a spec.
     fn command(&self, spec: &RunSpec) -> Command {
         let mut cmd = Command::new(&self.program);
+        lodestone_env::as_the_user_has_it(cmd.as_std_mut());
         cmd.args(spec.to_args())
             .current_dir(&spec.cwd)
             .stdin(Stdio::piped())

@@ -8,6 +8,7 @@ rust-version.workspace = true
 
 [dependencies]
 lodestone-domain.workspace = true
+lodestone-env.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true

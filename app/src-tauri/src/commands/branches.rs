@@ -860,6 +860,7 @@ pub async fn pull(
 /// Runs `gh` or `glab` in the project. Gives what it wrote, or in words why it did not work.
 async fn tool(root: &Path, program: &str, args: &[String]) -> Result<String, String> {
     let mut command = Command::new(program);
+    lodestone_env::as_the_user_has_it(command.as_std_mut());
     command
         .args(args)
         .current_dir(root)

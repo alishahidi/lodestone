@@ -251,6 +251,7 @@ async fn run_with<S: AsRef<OsStr>>(
     limit: Duration,
 ) -> Result<Output, GitError> {
     let mut command = Command::new("git");
+    lodestone_env::as_the_user_has_it(command.as_std_mut());
     for setting in SETTINGS.iter().chain(settings) {
         command.args(["-c", setting]);
     }

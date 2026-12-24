@@ -178,6 +178,7 @@ pub fn open_page(url: &str) -> Result<(), String> {
 
 /// Starts a program that goes on when Lodestone closes.
 fn start(mut command: Command) -> Result<(), String> {
+    lodestone_env::as_the_user_has_it(&mut command);
     let name = command.get_program().to_string_lossy().into_owned();
     command
         .stdin(Stdio::null())

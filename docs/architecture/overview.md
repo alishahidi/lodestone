@@ -11,6 +11,7 @@ lodestone-store         SQLite (sqlx), migrations, repositories, event log
    ↑
 lodestone-git  lodestone-runner  lodestone-context  lodestone-budget
 lodestone-guard  lodestone-files (careful reading and writing in a project's folder)
+lodestone-env           the environment for programs that Lodestone starts (below git and runner)
 lodestone-links         finds how projects depend on each other, from their files
    ↑
 lodestone-library       the library of a workspace as the files that Claude Code reads, and their way into a project

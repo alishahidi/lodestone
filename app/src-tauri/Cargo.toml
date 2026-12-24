@@ -20,6 +20,7 @@ base64 = "0.22"
 lodestone-budget = { workspace = true, features = ["specta"] }
 lodestone-context.workspace = true
 lodestone-domain = { workspace = true, features = ["specta"] }
+lodestone-env.workspace = true
 lodestone-files.workspace = true
 lodestone-git.workspace = true
 lodestone-inbox.workspace = true

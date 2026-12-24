@@ -15,6 +15,7 @@ members = [
     "crates/lodestone-mcp",
     "crates/lodestone-git",
     "crates/lodestone-files",
+    "crates/lodestone-env",
     "bins/lodestone",
     "bins/lodestone-hook",
     "bins/lodestone-mcp-server",
@@ -44,6 +45,7 @@ lodestone-guard = { path = "crates/lodestone-guard" }
 lodestone-mcp = { path = "crates/lodestone-mcp" }
 lodestone-git = { path = "crates/lodestone-git" }
 lodestone-files = { path = "crates/lodestone-files" }
+lodestone-env = { path = "crates/lodestone-env" }
 
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 glob = "0.3.4"

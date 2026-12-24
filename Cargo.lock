@@ -1949,6 +1949,7 @@ dependencies = [
  "lodestone-budget",
  "lodestone-context",
  "lodestone-domain",
+ "lodestone-env",
  "lodestone-files",
  "lodestone-git",
  "lodestone-inbox",
@@ -2016,6 +2017,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "lodestone-env"
+version = "0.1.0-alpha.1"
+
+[[package]]
 name = "lodestone-files"
 version = "0.1.0-alpha.1"
 dependencies = [
@@ -2028,6 +2033,7 @@ name = "lodestone-git"
 version = "0.1.0-alpha.1"
 dependencies = [
  "lodestone-domain",
+ "lodestone-env",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -2181,6 +2187,7 @@ version = "0.1.0-alpha.1"
 dependencies = [
  "base64 0.22.1",
  "lodestone-domain",
+ "lodestone-env",
  "serde",
  "serde_json",
  "specta",
