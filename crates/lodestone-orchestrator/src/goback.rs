@@ -12,6 +12,7 @@ use lodestone_git::{Change, ChangeKind, Vcs, Worktree};
 use lodestone_planner::run::PlanningError;
 use lodestone_store::{now_ms, NewCheckpoint, Store, StoreError, TaskReturn};
 
+use crate::by_hand::hold;
 use crate::context::{said_before, said_until};
 use crate::decide::open_folder;
 use crate::run::TaskError;
@@ -179,7 +180,10 @@ pub(crate) async fn opening(
 }
 
 /// The session that worked on the task last.
-async fn last_session(store: &Store, task_id: &str) -> Result<Option<String>, StoreError> {
+pub(crate) async fn last_session(
+    store: &Store,
+    task_id: &str,
+) -> Result<Option<String>, StoreError> {
     let runs = store.list_task_runs(task_id).await?;
     let mut work = runs.into_iter().filter(|r| r.kind == RunKind::Execute);
     Ok(work.find_map(|r| r.session_id))
@@ -356,8 +360,9 @@ impl Scheduler {
             if !ended {
                 return refuse("The session does not end. Try again in a moment.");
             }
-            task = self.store.get_task(task_id).await?;
         }
+        let _hold = hold(data_dir, &task)?;
+        task = self.store.get_task(task_id).await?;
         if !fine(&task) {
             // It was finished in the last moment, for example.
             let (key, status) = (&task.key, task.status);

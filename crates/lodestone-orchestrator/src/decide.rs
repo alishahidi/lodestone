@@ -8,6 +8,7 @@ use lodestone_domain::{Project, Task, TaskStatus};
 use lodestone_git::{GitError, Merged, Vcs, Worktree};
 use lodestone_store::Store;
 
+use crate::by_hand::hold;
 use crate::run::research::publish;
 use crate::run::{branch_of, message, worktree_of, TaskError, MAX_MOVES};
 use crate::schedule::{Desk, Scheduler};
@@ -49,10 +50,10 @@ pub(crate) async fn work_in_folder(
     project: &Project,
     task: &Task,
 ) -> Result<Option<Worktree>, TaskError> {
-    use TaskStatus::{Failed, InProgress, NeedsHuman, Paused, Verifying};
+    use TaskStatus::{Failed, InProgress, NeedsHuman, Paused, Verifying, WithYou};
     if !matches!(
         task.status,
-        InProgress | Verifying | Failed | NeedsHuman | Paused
+        InProgress | Verifying | Failed | NeedsHuman | Paused | WithYou
     ) {
         return Ok(None);
     }
@@ -87,6 +88,7 @@ impl Scheduler {
         task_id: &str,
     ) -> Result<Task, TaskError> {
         let desk = self.desk.lock().await;
+        let _hold = hold(data_dir, &self.store.get_task(task_id).await?)?;
         let (project, task) = self.undecided(&desk, task_id, TaskStatus::Skipped).await?;
         let before = self.store.list_tasks(&project.id).await?;
         let skipped = self
@@ -108,6 +110,7 @@ impl Scheduler {
         task_id: &str,
     ) -> Result<Task, TaskError> {
         let desk = self.desk.lock().await;
+        let _hold = hold(data_dir, &self.store.get_task(task_id).await?)?;
         let (project, task) = self.undecided(&desk, task_id, TaskStatus::Done).await?;
         let before = self.store.list_tasks(&project.id).await?;
         let tree = work_in_folder(vcs, data_dir, &project, &task).await?;

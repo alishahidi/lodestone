@@ -6,7 +6,7 @@
   "build": {
     "devUrl": "http://localhost:5173",
     "frontendDist": "../ui/dist",
-    "beforeDevCommand": { "script": "cargo build -p lodestone-hook -p lodestone-mcp-server && pnpm dev", "cwd": "../ui" },
+    "beforeDevCommand": { "script": "cargo build -p lodestone -p lodestone-hook -p lodestone-mcp-server && pnpm dev", "cwd": "../ui" },
     "beforeBuildCommand": { "script": "pnpm build", "cwd": "../ui" }
   },
   "app": {

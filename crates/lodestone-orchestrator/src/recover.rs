@@ -9,10 +9,11 @@ use lodestone_domain::{readiness, Project, ProjectStatus, Task, TaskStatus};
 use lodestone_git::Vcs;
 use lodestone_store::{Store, StoreError};
 
+use crate::by_hand::{keep_hand_work, lock};
 use crate::goback::put_back;
 use crate::guard::{remove_skills, SKILLS_FOLDER, WATCH_FILES};
 use crate::review::finish_moves;
-use crate::run::{waits_for_review, worktree_of, worktrees_of};
+use crate::run::{is_not_reviewed, waits_for_review, worktree_of, worktrees_of};
 use crate::schedule::CLOSED;
 use crate::together::{discard, TOGETHER};
 
@@ -21,6 +22,7 @@ use crate::together::{discard, TOGETHER};
 /// on are paused: nothing is spent until the user resumes them.
 pub async fn recover(store: &Store, vcs: &impl Vcs, data_dir: &Path) -> Result<(), StoreError> {
     remove_watch_files(&data_dir.join("runs"));
+    store.let_go_of_sessions().await?;
     let interrupted = store.mark_interrupted_runs().await?;
     if !interrupted.is_empty() {
         tracing::warn!(runs = interrupted.len(), "Lodestone was closed during runs");
@@ -86,15 +88,23 @@ async fn recover_project(
     }
     // A person may want to look at what is in these, or the work goes on there.
     let waits = |t: &&Task| {
-        matches!(t.status, TaskStatus::NeedsHuman | TaskStatus::Paused) || waits_for_review(t)
+        matches!(
+            t.status,
+            TaskStatus::NeedsHuman | TaskStatus::Paused | TaskStatus::WithYou
+        ) || waits_for_review(t)
+            || (t.status == TaskStatus::Todo && is_not_reviewed(t.status_reason.as_deref()))
     };
     let mut keep: Vec<&str> = tasks.iter().filter(waits).map(|t| t.id.as_str()).collect();
-    for task in tasks.iter().filter(|t| t.status == TaskStatus::Ready) {
+    let can_go_on = |t: &&Task| matches!(t.status, TaskStatus::Ready | TaskStatus::Todo);
+    for task in tasks.iter().filter(can_go_on) {
         // It was resumed, or goes on from a checkpoint.
         if store.is_to_go_on(&task.id).await? {
             keep.push(&task.id);
         }
     }
+    // A terminal can have taken one meanwhile: it is another program.
+    let with_you = store.tasks_with_you().await?;
+    keep.extend(with_you.iter().map(|(id, _)| id.as_str()));
     remove_worktrees(vcs, data_dir, project, &keep).await;
     Ok(())
 }
@@ -155,15 +165,18 @@ async fn recover_task(
             }
         }
     }
-    store.set_task_result(&task.id, None, None).await?;
     let reason = "Lodestone was closed while it worked on this task.";
-    let ready = TaskStatus::Ready;
+    let own = keep_hand_work(store, &task.id, reason).await?;
+    if own.is_none() {
+        store.set_task_result(&task.id, None, None).await?;
+    }
+    let (ready, reason) = (TaskStatus::Ready, own.as_deref().unwrap_or(reason));
     store.set_task_status(&task.id, ready, Some(reason)).await?;
     Ok(())
 }
 
 /// Removes the folders of a project's tasks, but not those named in `keep`. What was in them is
-/// kept in git. One that cannot be removed stays, and the log says why.
+/// kept in git. One that cannot be removed or that is open in a terminal stays, and the log says why.
 pub async fn remove_worktrees(vcs: &impl Vcs, data_dir: &Path, project: &Project, keep: &[&str]) {
     let Ok(folders) = std::fs::read_dir(worktrees_of(data_dir, project)) else {
         return;
@@ -173,6 +186,12 @@ pub async fn remove_worktrees(vcs: &impl Vcs, data_dir: &Path, project: &Project
         if keep.contains(&name.as_ref()) {
             continue;
         }
+        // Beside the folder of a task there can be a clean one, `<id>.before`.
+        let task_id = name.split('.').next().unwrap_or_default();
+        let Ok(Some(_lock)) = lock(data_dir, task_id) else {
+            tracing::warn!(folder = %folder.display(), "a worktree stays, because it is open");
+            continue;
+        };
         let root = Path::new(&project.root_path);
         if let Err(e) = vcs.remove_worktree(root, &folder).await {
             tracing::warn!(folder = %folder.display(), error = %e, "a worktree was not removed");

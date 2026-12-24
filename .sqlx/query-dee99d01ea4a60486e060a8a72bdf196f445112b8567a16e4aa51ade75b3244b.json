@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE sessions SET holder = 'nobody', state = 'ended', updated_at = ?\n             WHERE task_id = ? AND holder = 'lodestone'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "dee99d01ea4a60486e060a8a72bdf196f445112b8567a16e4aa51ade75b3244b"
+}

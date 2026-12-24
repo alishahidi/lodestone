@@ -64,6 +64,8 @@ pub struct RunOutcome {
     pub num_turns: Option<u32>,
     /// Readable error, when it did not succeed.
     pub error: Option<String>,
+    /// When the limit of the user's plan ends that refused the last request, in milliseconds since 1970.
+    pub limited_until: Option<i64>,
     /// Process exit code, when it exited normally.
     pub exit_code: Option<i32>,
     /// Last lines of stderr, for diagnostics.
@@ -178,6 +180,7 @@ impl RunHandle {
             usage: Usage::default(),
             num_turns: None,
             error: Some("The run ended without reporting an outcome.".into()),
+            limited_until: None,
             exit_code: None,
             stderr_tail: String::new(),
         }
@@ -228,6 +231,8 @@ struct State {
     was_empty: bool,
     /// The error that the session was stopped for.
     circles: Option<Repeated>,
+    /// When the limit of the plan ends, while it refuses requests.
+    limited_until: Option<i64>,
 }
 
 impl State {
@@ -291,6 +296,7 @@ pub(crate) async fn drive<R, T>(
         subagents: 0,
         was_empty: false,
         circles: None,
+        limited_until: None,
     };
 
     let mut stdout_open = true;
@@ -575,6 +581,7 @@ async fn handle_line(
                     })
                     .await;
             }
+            StreamEvent::PlanLimit { until } => st.limited_until = *until,
             StreamEvent::Other { kind } => tracing::debug!(kind, "unhandled stream event"),
             _ => {}
         }
@@ -650,6 +657,7 @@ fn build_outcome(
         usage,
         num_turns,
         error,
+        limited_until: st.limited_until,
         exit_code,
         stderr_tail,
     }

@@ -16,6 +16,6 @@ pub use overview::{
     project_budget, tell_apart, today, workspace_budget, LimitRow, ProjectBudget, TaskUse,
     TodayUse, WorkspaceBudget,
 };
-pub use period::Period;
+pub use period::{moment, Period};
 pub use rules::{is_over_estimate, level, percent, Level};
 pub use standing::{standing, workspace_standing, Blocked, LimitUse, Standing};

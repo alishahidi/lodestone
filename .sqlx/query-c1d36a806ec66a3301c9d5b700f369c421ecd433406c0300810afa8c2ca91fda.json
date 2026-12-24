@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM milestones WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM tasks WHERE milestone_id = ?1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "c1d36a806ec66a3301c9d5b700f369c421ecd433406c0300810afa8c2ca91fda"
+}

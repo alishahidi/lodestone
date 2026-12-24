@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE attached_files SET given = 0\n             WHERE id IN (SELECT file_id FROM task_files WHERE task_id = ?)\n               AND EXISTS (SELECT 1 FROM plan_drafts WHERE project_id = ? AND approved_at IS NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "d54cfe5356ca1864cedcda59898ca20bc9ac95f7b731ee894e4b72287ae7fd14"
+}

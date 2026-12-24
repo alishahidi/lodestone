@@ -107,6 +107,12 @@ impl Report {
         !self.checks.iter().any(bad) && self.checks.iter().any(reviewed)
     }
 
+    /// True when nothing failed. For work that nobody reviews, because the user wants it so.
+    pub fn nothing_failed(&self) -> bool {
+        let bad = |c: &Check| matches!(c.status, CheckStatus::Failed | CheckStatus::Unavailable);
+        !self.checks.iter().any(bad)
+    }
+
     /// The first check that cannot run on this computer.
     pub fn unavailable(&self) -> Option<&Check> {
         let mut checks = self.checks.iter();

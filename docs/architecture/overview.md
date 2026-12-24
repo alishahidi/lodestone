@@ -24,7 +24,7 @@ app/src-tauri           thin shell: commands + events
 ```
 
 Binaries: `bins/lodestone-hook` (Claude Code hook handler) and `bins/lodestone-mcp-server` (stdio MCP server), started by Claude Code
-for each session that works on a task. They are looked up next to the app, and become Tauri sidecars in phase 24.
+for each session that works on a task, and `bins/lodestone`, with which the user opens a task in a terminal. They are looked up next to the app, and become Tauri sidecars in phase 24.
 
 ## The way of the library
 

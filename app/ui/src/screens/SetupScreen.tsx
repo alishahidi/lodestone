@@ -1,49 +1,24 @@
 import { useState, type FormEvent, type ReactNode } from "react";
-import type { HealthReport } from "@/bindings";
+import type { HealthReport, Project } from "@/bindings";
 import { Button } from "@/components/Button";
 import { CopyButton } from "@/components/CopyButton";
 import { ErrorState, LoadingState } from "@/components/Feedback";
 import { Field, Input } from "@/components/Field";
 import { Icon } from "@/components/Icon";
-import { Segmented, type Segment } from "@/components/Segmented";
 import { StatusLabel, type Status } from "@/components/Status";
 import { cn } from "@/lib/cn";
 import { errorMessage } from "@/lib/errors";
 import { toolChecks, type ToolChecks } from "@/lib/health";
 import { useHealth, useSetClaudePath, useWorkspaces } from "@/queries/hooks";
+import { FirstProject } from "./FirstProject";
 import { ImportSetup } from "./ImportSetup";
 
-type Os = "macos" | "windows" | "linux";
-
-const systems: Segment<Os>[] = [
-  { value: "macos", label: "macOS" },
-  { value: "windows", label: "Windows" },
-  { value: "linux", label: "Linux" },
-];
-
-/** Official ways to install Claude Code and git, per OS. */
-export const installSteps: Record<Os, { claude: string; signIn: string; git: string }> = {
-  macos: {
-    claude: "curl -fsSL https://claude.ai/install.sh | bash",
-    signIn: "Then open a new terminal and sign in:",
-    git: "xcode-select --install",
-  },
-  windows: {
-    claude: "irm https://claude.ai/install.ps1 | iex",
-    signIn: "Run it in PowerShell, then sign in:",
-    git: "winget install --id Git.Git -e",
-  },
-  linux: {
-    claude: "curl -fsSL https://claude.ai/install.sh | bash",
-    signIn: "Make sure ~/.local/bin is on your PATH, then sign in:",
-    git: "sudo apt install git",
-  },
+/** Official ways to install Claude Code and git on Linux, the only system that Lodestone supports so far. */
+const installSteps = {
+  claude: "curl -fsSL https://claude.ai/install.sh | bash",
+  signIn: "Make sure ~/.local/bin is on your PATH, then sign in:",
+  git: "sudo apt install git",
 };
-
-/** The report's OS, or Linux for anything unexpected. */
-function knownOs(os: string): Os {
-  return systems.find((s) => s.value === os)?.value ?? "linux";
-}
 
 /** A command to run in a terminal, with a copy button. */
 function CommandLine({ command }: { command: string }) {
@@ -96,9 +71,7 @@ function Fixes({ report, checks }: { report: HealthReport; checks: ToolChecks })
   const health = useHealth();
   const setClaudePath = useSetClaudePath();
   const saved = report.claude_override ?? "";
-  const [os, setOs] = useState<Os>(knownOs(report.os));
   const [path, setPath] = useState(saved);
-  const steps = installSteps[os];
   const busy = health.isFetching || setClaudePath.isPending;
 
   function check(e: FormEvent) {
@@ -110,16 +83,12 @@ function Fixes({ report, checks }: { report: HealthReport; checks: ToolChecks })
   return (
     <form className="flex min-w-0 flex-col gap-6" onSubmit={check}>
       <div className="flex min-w-0 flex-col gap-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <h2 className="font-bold">{report.claude.found ? "Fix it" : "Install Claude Code"}</h2>
-          <div className="ml-auto">
-            <Segmented options={systems} value={os} onChange={setOs} label="Operating system" />
-          </div>
-        </div>
+        <h2 className="font-bold">{report.claude.found ? "Fix it" : "Install Claude Code"}</h2>
+        {report.os !== "linux" && <p className="text-fg2">Lodestone supports only Linux so far. These steps are for Linux.</p>}
         {!report.claude.found && (
           <>
-            <CommandLine command={steps.claude} />
-            <p className="text-fg2">{steps.signIn}</p>
+            <CommandLine command={installSteps.claude} />
+            <p className="text-fg2">{installSteps.signIn}</p>
             <CommandLine command="claude" />
           </>
         )}
@@ -132,7 +101,7 @@ function Fixes({ report, checks }: { report: HealthReport; checks: ToolChecks })
         {!checks.git && (
           <>
             <p className="text-fg2">Install git, or use your own package manager:</p>
-            <CommandLine command={steps.git} />
+            <CommandLine command={installSteps.git} />
           </>
         )}
         {!checks.claude && (
@@ -163,11 +132,10 @@ function Fixes({ report, checks }: { report: HealthReport; checks: ToolChecks })
   );
 }
 
-type Step = "tools" | "import";
+type Step = "tools" | "folder" | "import";
 
 /** The steps of the first start. */
 function Steps({ step }: { step: Step }) {
-  const hasWorkspace = Boolean(useWorkspaces().data?.length);
   const line = (name: string, status: Status, isOpen: boolean) => (
     <li className="min-h-8" aria-current={isOpen ? "step" : undefined}>
       <StatusLabel status={isOpen ? "in_progress" : status}>{isOpen ? <b>{name}</b> : name}</StatusLabel>
@@ -176,8 +144,8 @@ function Steps({ step }: { step: Step }) {
   return (
     <ol className="flex min-w-0 flex-col gap-2" aria-label="Setup steps">
       {line("Check tools", "done", step === "tools")}
-      {line("Import a setup", "todo", step === "import")}
-      {line("First workspace", hasWorkspace ? "done" : "todo", false)}
+      {line("Choose a folder", "todo", step !== "tools")}
+      {line("First request", "todo", false)}
     </ol>
   );
 }
@@ -207,12 +175,19 @@ function CheckTools({ report, onReady }: { report: HealthReport; onReady: () => 
 }
 
 /**
- * Checks Claude Code, its sign-in and git, and shows how to fix what is missing. Then it takes a setup over that somebody
- * already has.
+ * Checks Claude Code, its sign-in and git, and shows how to fix what is missing. A new user then chooses the folder of a
+ * first project; everybody else can take a setup over that they already have.
  */
-export function SetupScreen({ onDone }: { onDone: (workspaceId: string | null) => void }) {
+export function SetupScreen({ onDone, onProject }: {
+  /** After an import, with the workspace that got something, or without one. */
+  onDone: (workspaceId: string | null) => void;
+  /** After the first project was added. */
+  onProject: (project: Project) => void;
+}) {
   const health = useHealth();
   const workspaces = useWorkspaces();
+  // Decided once: the first project makes a workspace, and the steps must not go away under the user.
+  const [isFirst, setIsFirst] = useState<boolean | null>(null);
   const [step, setStep] = useState<Step>("tools");
   const failed = [health, workspaces].find((q) => q.isError && !q.data);
 
@@ -221,20 +196,29 @@ export function SetupScreen({ onDone }: { onDone: (workspaceId: string | null) =
     return <ErrorState title={what} error={failed.error} onRetry={() => void failed.refetch()} />;
   }
   if (!health.data || !workspaces.data) return <LoadingState label="Checking your tools" rows={5} />;
+  const first = isFirst ?? workspaces.data.length === 0;
+  const next = () => {
+    setIsFirst(first);
+    setStep(first ? "folder" : "import");
+  };
   return (
     <div
       className={cn(
-        "cols grid-cols-[200px_minmax(0,640px)] gap-16",
+        "cols gap-16",
+        first ? "grid-cols-[200px_minmax(0,640px)]" : "grid-cols-[minmax(0,640px)]",
         // A list beside a preview needs the whole width.
-        "has-data-wide:grid-cols-[160px_minmax(0,1fr)]! has-data-wide:gap-8! max-[1000px]:has-data-wide:grid-cols-1!",
+        "has-data-wide:gap-8! max-[1000px]:has-data-wide:grid-cols-1!",
+        first ? "has-data-wide:grid-cols-[160px_minmax(0,1fr)]!" : "has-data-wide:grid-cols-1!",
       )}
     >
-      <Steps step={step} />
+      {first && <Steps step={step} />}
       <div className="flex min-w-0 flex-col gap-6">
-        {step === "tools" ? (
-          <CheckTools report={health.data} onReady={() => setStep("import")} />
-        ) : (
-          <ImportSetup workspaces={workspaces.data} onBack={() => setStep("tools")} onDone={onDone} />
+        {step === "tools" && <CheckTools report={health.data} onReady={next} />}
+        {step === "folder" && (
+          <FirstProject onDone={onProject} onImport={() => setStep("import")} onBack={() => setStep("tools")} />
+        )}
+        {step === "import" && (
+          <ImportSetup workspaces={workspaces.data} onBack={() => setStep(first ? "folder" : "tools")} onDone={onDone} />
         )}
       </div>
     </div>

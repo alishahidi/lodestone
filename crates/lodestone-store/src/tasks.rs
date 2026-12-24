@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use lodestone_domain::{LinkedTask, Task, TaskSize, TaskStatus, TransitionError};
+use lodestone_domain::{LinkedTask, Task, TaskSize, TaskStatus, TaskWay, TransitionError};
 use serde_json::json;
 use sqlx::SqliteConnection;
 
@@ -28,6 +28,8 @@ pub struct NewTask {
     pub tags: Vec<String>,
     /// Size (defaults to `s`).
     pub size: Option<TaskSize>,
+    /// How much is done around the work.
+    pub way: TaskWay,
     /// Editable globs.
     pub scope_paths: Vec<String>,
     /// Files to read.
@@ -82,6 +84,7 @@ struct TaskRow {
     description: String,
     tags: String,
     size: String,
+    way: String,
     scope_paths: String,
     context_files: String,
     acceptance_criteria: String,
@@ -109,6 +112,7 @@ impl TaskRow {
             description: self.description,
             tags: from_json("tasks.tags", &self.tags)?,
             size: parse(&self.size)?,
+            way: parse(&self.way)?,
             scope_paths: from_json("tasks.scope_paths", &self.scope_paths)?,
             context_files: from_json("tasks.context_files", &self.context_files)?,
             acceptance_criteria: from_json("tasks.acceptance_criteria", &self.acceptance_criteria)?,
@@ -153,6 +157,27 @@ pub(crate) async fn replace_dependencies(
     Ok(())
 }
 
+/// Refuses a task that would wait for itself through others, also in other projects, and one that waits for a task that is
+/// not there.
+async fn refuse_circle(conn: &mut SqliteConnection, task_id: &str) -> StoreResult<()> {
+    let is_circle = sqlx::query_scalar!(
+        r#"WITH RECURSIVE needed(id) AS (
+               SELECT depends_on_id FROM task_dependencies WHERE task_id = ?1
+               UNION
+               SELECT d.depends_on_id FROM task_dependencies d JOIN needed n ON d.task_id = n.id)
+           SELECT EXISTS (SELECT 1 FROM needed WHERE id = ?1) AS "found!: bool""#,
+        task_id
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    if is_circle {
+        let why =
+            "These tasks would wait for each other. Take one of them away from \"Waits for\".";
+        return Err(StoreError::Invalid(why.into()));
+    }
+    Ok(())
+}
+
 /// Takes the project's next task number. It is never given out again, even if the task is deleted.
 async fn take_task_number(conn: &mut SqliteConnection, project_id: &str) -> StoreResult<i64> {
     sqlx::query_scalar!(
@@ -173,13 +198,14 @@ pub(crate) async fn insert_task(conn: &mut SqliteConnection, t: &NewTask) -> Sto
     let ctx = to_json("tasks.context_files", &t.context_files)?;
     let ac = to_json("tasks.acceptance_criteria", &t.acceptance_criteria)?;
     let size = t.size.unwrap_or(TaskSize::S).as_str();
+    let way = t.way.as_str();
     let status = TaskStatus::Todo.as_str();
     let number = take_task_number(conn, &t.project_id).await?;
     sqlx::query!(
-        r#"INSERT INTO tasks (id, project_id, number, milestone_id, title, description, tags, size, scope_paths,
+        r#"INSERT INTO tasks (id, project_id, number, milestone_id, title, description, tags, size, way, scope_paths,
             context_files, acceptance_criteria, model, token_estimate, status, attempts,
             "order", created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)"#,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)"#,
         id,
         t.project_id,
         number,
@@ -188,6 +214,7 @@ pub(crate) async fn insert_task(conn: &mut SqliteConnection, t: &NewTask) -> Sto
         t.description,
         tags,
         size,
+        way,
         scope,
         ctx,
         ac,
@@ -236,7 +263,7 @@ impl Store {
         let row = sqlx::query_as!(
             TaskRow,
             r#"SELECT t.id, k.task_key AS "key!: String", t.project_id, t.milestone_id, t.title,
-                t.description, t.tags, t.size, t.scope_paths, t.context_files,
+                t.description, t.tags, t.size, t.way, t.scope_paths, t.context_files,
                 t.acceptance_criteria, t.model, t.token_estimate, t.status,
                 t.attempts, t.summary, t."order", t.commit_sha, t.status_reason, t.feedback,
                 t.created_at, t.updated_at
@@ -334,7 +361,7 @@ impl Store {
         let rows = sqlx::query_as!(
             TaskRow,
             r#"SELECT t.id, k.task_key AS "key!: String", t.project_id, t.milestone_id, t.title,
-                t.description, t.tags, t.size,
+                t.description, t.tags, t.size, t.way,
                 t.scope_paths, t.context_files, t.acceptance_criteria, t.model, t.token_estimate,
                 t.status, t.attempts, t.summary, t."order", t.commit_sha,
                 t.status_reason, t.feedback, t.created_at, t.updated_at
@@ -467,7 +494,7 @@ impl Store {
             r#"UPDATE tasks SET title = ?, description = ?, milestone_id = ?, tags = ?, size = ?,
                 scope_paths = ?, context_files = ?, acceptance_criteria = ?, model = ?,
                 token_estimate = ?, "order" = ?, updated_at = ?
-               WHERE id = ?"#,
+               WHERE id = ? AND status NOT IN ('in_progress', 'verifying')"#,
             title,
             description,
             milestone_id,
@@ -486,6 +513,7 @@ impl Store {
         .await?;
         if let Some(deps) = &patch.depends_on {
             replace_dependencies(&mut tx, id, deps).await?;
+            refuse_circle(&mut tx, id).await?;
         }
         let fields = serde_json::to_value(patch).unwrap_or_default();
         insert_event(
@@ -645,6 +673,53 @@ impl Store {
         Ok(())
     }
 
+    /// Adds a task that the user wrote, as the last one of its milestone.
+    pub async fn add_own_task(&self, new: &NewTask) -> StoreResult<Task> {
+        let mut tx = self.begin_write().await?;
+        let order = sqlx::query_scalar!(
+            r#"SELECT COALESCE(MAX("order") + 1, 0) AS "order!: i64" FROM tasks WHERE milestone_id = ?"#,
+            new.milestone_id
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        let new = NewTask {
+            order,
+            ..new.clone()
+        };
+        let id = insert_task(&mut tx, &new).await?;
+        replace_dependencies(&mut tx, &id, &new.depends_on).await?;
+        tx.commit().await?;
+        self.has_work_again(&new.project_id).await?;
+        self.get_task(&id).await
+    }
+
+    /// Deletes a task on which nobody has worked, and its milestone when that is empty then.
+    pub async fn delete_new_task(&self, task: &Task) -> StoreResult<()> {
+        let mut tx = self.begin_write().await?;
+        let done = sqlx::query!(
+            "DELETE FROM tasks WHERE id = ?1 AND status IN ('todo', 'ready', 'blocked')
+             AND NOT EXISTS (SELECT 1 FROM runs WHERE task_id = ?1)",
+            task.id
+        )
+        .execute(&mut *tx)
+        .await?;
+        if done.rows_affected() == 0 {
+            let why = format!(
+                "{} was worked on already. Skip it instead: what it did stays.",
+                task.key
+            );
+            return Err(StoreError::Invalid(why));
+        }
+        sqlx::query!(
+            "DELETE FROM milestones WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM tasks WHERE milestone_id = ?1)",
+            task.milestone_id
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// Deletes a task. Tasks that depend on it lose that dependency.
     pub async fn delete_task(&self, id: &str) -> StoreResult<()> {
         let done = sqlx::query!("DELETE FROM tasks WHERE id = ?", id)
@@ -724,6 +799,41 @@ mod tests {
             token_estimate: 5000,
             ..Default::default()
         }
+    }
+
+    #[tokio::test]
+    async fn tasks_written_by_hand_make_no_circle_and_go_only_while_they_are_new() {
+        let (store, _dir) = temp_store().await;
+        let p = seed_project(&store).await;
+        let mut new = new_task(&p.id, "a", &[]);
+        store.create_task(&new).await.unwrap();
+        new = new_task(&p.id, "b", &["a"]);
+        store.add_own_task(&new).await.unwrap();
+        let c = store.add_own_task(&new_task(&p.id, "c", &["b"])).await;
+        let waits_for = |id: &str| TaskPatch {
+            depends_on: Some(vec![id.into()]),
+            ..Default::default()
+        };
+        let circle = store.update_task("a", &waits_for("c")).await;
+        assert!(circle
+            .unwrap_err()
+            .to_string()
+            .contains("wait for each other"));
+        assert!(store.get_task("a").await.unwrap().depends_on.is_empty());
+        store.delete_new_task(&c.unwrap()).await.unwrap();
+        assert!(store.get_task("c").await.is_err());
+        // With a run there is something to lose.
+        let run = crate::NewRun {
+            project_id: p.id.clone(),
+            task_id: Some("b".into()),
+            kind: lodestone_domain::RunKind::Execute,
+            model: "sonnet".into(),
+            log_path: None,
+            packet: None,
+        };
+        store.create_run(&run).await.unwrap();
+        let b = store.get_task("b").await.unwrap();
+        assert!(store.delete_new_task(&b).await.is_err());
     }
 
     #[tokio::test]

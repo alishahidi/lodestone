@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE sessions SET pid = ?, tool_session = COALESCE(?, tool_session), updated_at = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "51279d93dda0dfa921812f809d447746750ac6b3824de0259798517c7dcd924a"
+}

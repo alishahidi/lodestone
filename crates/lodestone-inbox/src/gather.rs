@@ -69,6 +69,14 @@ pub enum Dropped {
     Setup(PathBuf),
 }
 
+/// Reads files or folders that belong to a request. A folder with rules is read like any other. Nothing is written.
+pub async fn gather_files(paths: &[PathBuf]) -> Result<NewDrop, GatherError> {
+    let paths = paths.to_owned();
+    let work = tokio::task::spawn_blocking(move || read_all("", &paths));
+    work.await
+        .map_err(|e| GatherError(format!("Reading the files stopped: {e}")))?
+}
+
 /// Reads what was dropped: a text, and files or folders by their paths. Nothing is written.
 pub async fn gather(text: &str, paths: &[PathBuf]) -> Result<Dropped, GatherError> {
     if let ([folder], true) = (paths, text.trim().is_empty()) {
@@ -82,6 +90,22 @@ pub async fn gather(text: &str, paths: &[PathBuf]) -> Result<Dropped, GatherErro
         .await
         .map_err(|e| GatherError(format!("Reading the files stopped: {e}")))??;
     Ok(Dropped::Material(new))
+}
+
+/// Refuses more than what one session still reads with care.
+pub fn check_all(parts: &[Material]) -> Result<(), GatherError> {
+    let mut found = Gathered::default();
+    for part in parts {
+        found.add(&part.name, MaterialContent::Text(String::new()))?;
+        match &part.content {
+            MaterialContent::Text(text) => found.text += text.len(),
+            MaterialContent::File { bytes, .. } => found.count_file(bytes.len())?,
+        }
+    }
+    match found.text > MAX_TEXT {
+        true => Err(too_much()),
+        false => Ok(()),
+    }
 }
 
 /// Whether a folder has files that Claude Code reads. Documents alone are material.
@@ -212,6 +236,18 @@ impl Gathered {
         Ok(name)
     }
 
+    fn count_file(&mut self, bytes: usize) -> Result<(), GatherError> {
+        self.bytes += bytes;
+        self.files += 1;
+        if self.files > MAX_FILES || self.bytes > MAX_ALL_FILES {
+            let megabytes = MAX_ALL_FILES / 1_000_000;
+            return Err(GatherError(format!(
+                "At most {MAX_FILES} pictures and PDFs, and {megabytes} MB of them, can be read at once."
+            )));
+        }
+        Ok(())
+    }
+
     fn text(&mut self, name: &str, text: &str) -> Result<(), GatherError> {
         self.text += text.len();
         if self.text > MAX_TEXT {
@@ -257,14 +293,7 @@ impl Gathered {
         if media_type != PDF && bytes.len() > MAX_PICTURE {
             return Ok(Err("a picture can have at most 3.5 MB".into()));
         }
-        self.bytes += bytes.len();
-        self.files += 1;
-        if self.files > MAX_FILES || self.bytes > MAX_ALL_FILES {
-            let megabytes = MAX_ALL_FILES / 1_000_000;
-            return Err(GatherError(format!(
-                "At most {MAX_FILES} pictures and PDFs, and {megabytes} MB of them, can be read at once."
-            )));
-        }
+        self.count_file(bytes.len())?;
         let media_type = media_type.to_owned();
         let name = self.add(name, MaterialContent::File { media_type, bytes })?;
         self.unseen.push(name);

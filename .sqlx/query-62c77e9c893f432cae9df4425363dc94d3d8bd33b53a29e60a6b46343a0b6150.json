@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!\", name, media_type, length(content) AS \"bytes!: i64\" FROM attached_files\n               WHERE project_id IS ? AND workspace_id IS ? AND change_set_id IS ? AND given = 0 ORDER BY id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "media_type",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "bytes!: i64",
+        "ordinal": 3,
+        "type_info": "Null"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      true,
+      false,
+      true,
+      null
+    ]
+  },
+  "hash": "62c77e9c893f432cae9df4425363dc94d3d8bd33b53a29e60a6b46343a0b6150"
+}

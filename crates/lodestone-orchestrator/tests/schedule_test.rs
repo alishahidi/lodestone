@@ -273,6 +273,75 @@ async fn what_is_wrong_for_every_task_pauses_the_project_at_once() {
 }
 
 #[tokio::test]
+async fn work_that_met_the_limit_of_the_plan_goes_on_after_it_when_the_user_wants_that() {
+    let work = Work::new().await;
+    work.task("a", &[]).await;
+    let ends = lodestone_store::now_ms() / 1_000 + 3_600;
+    let limited = move |spec: &RunSpec| {
+        let stopped =
+            json!({"subtype": "success", "is_error": true, "result": "You've hit your limit"});
+        let mut script = ends_with(stopped);
+        let info = json!({"status": "rejected", "resetsAt": ends});
+        let said = json!({"type": "rate_limit_event", "rate_limit_info": info});
+        script.lines.insert(0, said.to_string());
+        if spec.resume.is_some() {
+            does(spec)
+        } else {
+            script
+        }
+    };
+    // Off at first: it says when, and waits for the user.
+    let runner = FakeRunner::answering(limited);
+    work.start(&runner).await.unwrap();
+    let project = work.ended().await;
+    assert_eq!(project.status, ProjectStatus::Paused);
+    let why = project.status_reason.unwrap();
+    assert!(
+        why.contains("The limit of your Claude plan is reached. It ends "),
+        "{why}"
+    );
+    assert_eq!(work.statuses().await, [TaskStatus::Paused]);
+    let later = ends * 1_000 + 120_000;
+    assert!(work.scheduler.over_limits(later).await.unwrap().is_empty());
+
+    work.scheduler.go_on_after_limit(true).await.unwrap();
+    let fresh = Work::new().await;
+    fresh.task("a", &[]).await;
+    fresh.scheduler.go_on_after_limit(true).await.unwrap();
+    let runner = FakeRunner::answering(move |spec| match spec.resume {
+        Some(_) => works(|p| write(p, "a/a.txt", "x\n")),
+        None if is_review(spec) => review(true, "Yes."),
+        None => limited(spec),
+    });
+    fresh.start(&runner).await.unwrap();
+    let project = fresh.ended().await;
+    assert!(project
+        .status_reason
+        .unwrap()
+        .ends_with("Lodestone goes on by itself then."));
+    assert!(
+        fresh
+            .scheduler
+            .over_limits(ends * 1_000)
+            .await
+            .unwrap()
+            .is_empty(),
+        "not yet"
+    );
+    // The user's own pause counts more.
+    let over = fresh.scheduler.over_limits(later).await.unwrap();
+    assert_eq!(over, [fresh.id()]);
+    let tasks = TaskLoop::new(fresh.setup.planner(&runner), Git).with_limit(LIMIT);
+    fresh
+        .scheduler
+        .go_on(tasks, fresh.id(), None, |_| {})
+        .await
+        .unwrap();
+    assert_eq!(fresh.ended().await.status, ProjectStatus::Completed);
+    assert_eq!(fresh.statuses().await, [TaskStatus::Done]);
+}
+
+#[tokio::test]
 async fn a_task_that_cannot_start_is_blocked_and_the_others_go_on() {
     let work = Work::new().await;
     let vague = NewTask {

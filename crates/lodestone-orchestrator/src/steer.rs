@@ -9,6 +9,7 @@ use lodestone_domain::{
 use lodestone_runner::Message;
 use lodestone_store::{StoreError, TaskResume};
 
+use crate::limits::PAUSED_BY_LIMIT;
 use crate::run::TaskError;
 use crate::schedule::{Desk, Scheduler, MAX_FEEDBACK};
 use crate::stop::Stop;
@@ -23,7 +24,8 @@ pub(crate) const PAUSED_WITH_ALL: &str = "It was paused with everything else.";
 
 /// True for a task that goes on as soon as its project does.
 pub(crate) fn goes_on_with_all(task: &Task) -> bool {
-    task.status == TaskStatus::Paused && task.status_reason.as_deref() == Some(PAUSED_WITH_ALL)
+    let reason = task.status_reason.as_deref();
+    task.status == TaskStatus::Paused && matches!(reason, Some(PAUSED_WITH_ALL | PAUSED_BY_LIMIT))
 }
 
 /// How the reason begins of a task that the user cancelled.
@@ -62,6 +64,10 @@ impl Scheduler {
         let projects = self.store.list_projects_by_status(running).await?;
         for project in &projects {
             self.pause_now(&project.id, Some(ALL_PAUSED)).await?;
+        }
+        let paused = ProjectStatus::Paused;
+        for project in self.store.list_projects_by_status(paused).await? {
+            self.waits_no_more(&project.id).await?;
         }
         desk.pause_all();
         Ok(projects.len())

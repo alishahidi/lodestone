@@ -15,6 +15,7 @@ members = [
     "crates/lodestone-mcp",
     "crates/lodestone-git",
     "crates/lodestone-files",
+    "bins/lodestone",
     "bins/lodestone-hook",
     "bins/lodestone-mcp-server",
     "app/src-tauri",

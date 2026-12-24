@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE attached_files SET workspace_id = NULL, change_set_id = ? WHERE workspace_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "dbe10816e1a71467c798c32811839e805594dedceba79c46838523853308adcf"
+}

@@ -83,7 +83,9 @@ pub async fn change_create(
     let new = state
         .store
         .create_change_set(&workspace_id, &request, &project_ids);
-    Ok(new.await?)
+    let new = new.await?;
+    state.store.attach_to_change(&workspace_id, &new.id).await?;
+    Ok(new)
 }
 
 /// Changes the request or the projects. A plan for the old words goes. The code is `busy` while it is planned.

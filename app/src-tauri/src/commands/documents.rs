@@ -164,7 +164,7 @@ pub async fn plan_documents(
         }
     }
     let draft = state.store.get_plan_draft(&project_id).await?;
-    let size = draft.map_or(JobSize::Large, |d| d.size);
+    let size = draft.map_or(JobSize::Large, |d| d.size_to_check());
     let roadmap = files.open(DocumentKind::Roadmap).await?;
     let roadmap_version = roadmap.as_ref().map(|open| open.document.version);
     let read = roadmap

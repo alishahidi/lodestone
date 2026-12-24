@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Activity, PlanDraft } from "@/bindings";
@@ -9,6 +9,9 @@ import { ProjectScreen } from "./ProjectScreen";
 
 const mocks = vi.hoisted(() => ({
   workNow: vi.fn(),
+  attachList: vi.fn(),
+  planAnswerOwn: vi.fn(),
+  projectFilesLike: vi.fn(),
   healthCheck: vi.fn(),
   projectGet: vi.fn(),
   projectList: vi.fn(),
@@ -26,6 +29,7 @@ type TryListener = (e: { payload: { project_id: string; attempt: number; activit
 const tries = vi.hoisted(() => ({ listeners: [] as TryListener[] }));
 vi.mock("@/bindings", () => ({
   commands: mocks,
+  tauriEvents: { dragEnter: { listen: () => Promise.resolve(() => undefined) }, dragLeave: { listen: () => Promise.resolve(() => undefined) }, dragDrop: { listen: () => Promise.resolve(() => undefined) } },
   events: { planProgress: { listen: (l: TryListener) => Promise.resolve(tries.listeners.push(l)) } },
 }));
 
@@ -69,6 +73,8 @@ function pendingSizing() {
 describe("Plan tab", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    mocks.attachList.mockResolvedValue([]);
+    mocks.projectFilesLike.mockResolvedValue([]);
     mocks.workNow.mockResolvedValue({ running: [], paused: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] });
     usePlanning.setState({ texts: {}, runs: {}, views: {} });
     mocks.healthCheck.mockResolvedValue(healthy);
@@ -306,6 +312,20 @@ describe("Plan tab", () => {
     await userEvent.click(screen.getByRole("button", { name: "Continue to questions" }));
     expect(screen.getByRole("radio", { name: "Yes" })).toBeChecked();
     expect(mocks.planAskQuestions).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps an own answer that is half written, also when the screen goes away", async () => {
+    mocks.planGet.mockResolvedValue(asked());
+    const first = show();
+    const own = await screen.findByRole("textbox", { name: "My own answer to question 1" });
+    fireEvent.change(own, { target: { value: "On the day of" } });
+    first.unmount();
+    show();
+    const again = await screen.findByRole("textbox", { name: "My own answer to question 1" });
+    expect(again).toHaveValue("On the day of");
+    mocks.planAnswerOwn.mockResolvedValueOnce(asked("On the day of", null));
+    await userEvent.type(again, "{Control>}{Enter}{/Control}");
+    expect(mocks.planAnswerOwn).toHaveBeenCalledWith("p1", 0, "On the day of");
   });
 
   it("shows two quick answers at once, and takes back one that is not saved", async () => {

@@ -18,7 +18,8 @@ export function useDroppedPaths(onDrop: (paths: string[]) => void): boolean {
         if (payload.paths.length > 0) latest.current(payload.paths);
       }),
     ];
-    return () => listening.forEach((one) => void one.then((stop) => stop()));
+    // One that cannot be stopped is gone already, with what it listened to.
+    return () => listening.forEach((one) => void one.then((stop) => stop()).catch(() => undefined));
   }, []);
   return isOver;
 }

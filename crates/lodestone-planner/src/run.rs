@@ -14,7 +14,8 @@ use lodestone_domain::research::{ResearchAnswer, ResearchNote};
 use lodestone_domain::verify::ReviewAnswer;
 use lodestone_domain::watch::WatchAnswer;
 use lodestone_domain::{
-    JobSize, Project, ProjectSettings, RunExitStatus, RunKind, Task, Workspace,
+    AttachedTo, JobSize, Project, ProjectSettings, RunExitStatus, RunKind, Task, Timestamp,
+    Workspace,
 };
 use lodestone_runner::{AgentRunner, Attachment, RunOutcome, RunSpec, RunnerError};
 use lodestone_store::{new_id, NewRun, NewWorkspaceRun, Store, StoreError};
@@ -26,6 +27,7 @@ use crate::answer::{
     read_roadmap, read_size, read_watch, research_schema, review_schema, roadmap_schema,
     size_schema, watch_schema, Rejected,
 };
+use crate::attached::{for_a_plan, with_files, Told};
 use crate::documents::DocumentError;
 pub use crate::recorded::PlanningEvent;
 use crate::recorded::{run_recorded, NewRecord};
@@ -46,6 +48,14 @@ pub enum PlanningError {
         /// How it ended.
         status: RunExitStatus,
         /// Readable reason.
+        message: String,
+    },
+    /// The limit of the user's Claude plan is reached. The session can go on after it.
+    #[error("{message}")]
+    PlanLimit {
+        /// When it ends.
+        until: Timestamp,
+        /// The same for people.
         message: String,
     },
     /// A limit does not let the run start, or stopped it.
@@ -214,14 +224,16 @@ impl<R: AgentRunner> Planner<R> {
         request: &str,
         on_event: impl FnMut(PlanningEvent) + Send,
     ) -> Result<SizeAnswer, PlanningError> {
-        let job = Job::new(
+        let request = self.request_of(project, request, false).await?;
+        let mut job = Job::new(
             &project.root_path,
             RunKind::Route,
             20,
             Template::Size,
             size_schema(),
         );
-        let values = [("request", request)];
+        job.attachments = request.files;
+        let values = [("request", request.text.as_str())];
         self.ask(Asker::Project(project), &job, &values, read_size, on_event)
             .await
     }
@@ -233,14 +245,16 @@ impl<R: AgentRunner> Planner<R> {
         request: &str,
         on_event: impl FnMut(PlanningEvent) + Send,
     ) -> Result<QuestionsAnswer, PlanningError> {
-        let job = Job::new(
+        let request = self.request_of(project, request, false).await?;
+        let mut job = Job::new(
             &project.root_path,
             RunKind::Plan,
             40,
             Template::Questions,
             questions_schema(),
         );
-        let values = [("request", request)];
+        job.attachments = request.files;
+        let values = [("request", request.text.as_str())];
         self.ask(
             Asker::Project(project),
             &job,
@@ -261,15 +275,17 @@ impl<R: AgentRunner> Planner<R> {
         documents: &str,
         on_event: impl FnMut(PlanningEvent) + Send,
     ) -> Result<DocumentsAnswer, PlanningError> {
-        let job = Job::new(
+        let request = self.request_of(project, request, false).await?;
+        let mut job = Job::new(
             &project.root_path,
             RunKind::Plan,
             60,
             Template::Documents,
             documents_schema(),
         );
+        job.attachments = request.files;
         let values = [
-            ("request", request),
+            ("request", request.text.as_str()),
             ("answers", answers),
             ("documents", documents),
         ];
@@ -293,15 +309,17 @@ impl<R: AgentRunner> Planner<R> {
         background: &str,
         on_event: impl FnMut(PlanningEvent) + Send,
     ) -> Result<Roadmap, PlanningError> {
-        let job = Job::new(
+        let request = self.request_of(project, request, true).await?;
+        let mut job = Job::new(
             &project.root_path,
             RunKind::Plan,
             60,
             Template::Roadmap,
             roadmap_schema(),
         );
+        job.attachments = request.files;
         let values = [
-            ("request", request),
+            ("request", request.text.as_str()),
             ("size", size.as_str()),
             ("background", background),
         ];
@@ -394,6 +412,11 @@ impl<R: AgentRunner> Planner<R> {
     ) -> Result<ResearchAnswer, PlanningError> {
         let settings = &project.settings;
         let text = self.task_as_it_is_now(task).await?;
+        let material = self.store.task_material(&task.id).await?;
+        let Told {
+            text,
+            files: attachments,
+        } = with_files(&text, &material);
         let criteria = numbered(&task.acceptance_criteria);
         let whole = [text.as_str(), &criteria, files].join("\n");
         let all = [
@@ -409,6 +432,7 @@ impl<R: AgentRunner> Planner<R> {
         let job = Job {
             task_id: Some(task.id.clone()),
             model: task.model.clone(),
+            attachments,
             web: settings.research_web,
             pieces: all.into_iter().cloned().collect(),
             ..Job::new(
@@ -600,11 +624,13 @@ impl<R: AgentRunner> Planner<R> {
         workspace: &Workspace,
         folders: Vec<PathBuf>,
         [request, projects, links]: [&str; 3],
+        attachments: Vec<Attachment>,
         check: impl Fn(ChangeSetAnswer) -> Result<T, Rejected> + Send + Sync,
         on_event: impl FnMut(PlanningEvent) + Send,
     ) -> Result<T, PlanningError> {
         let job = Job {
             others: folders,
+            attachments,
             // None of the projects is more at home than the others, so every path has to be a whole one.
             ..Job::new(
                 self.empty_folder()?,
@@ -622,6 +648,23 @@ impl<R: AgentRunner> Planner<R> {
         let read = |json: &str| read_change_set(json).and_then(&check);
         self.ask(Asker::Workspace(workspace), &job, &values, read, on_event)
             .await
+    }
+
+    /// A request of a project with everything that is attached to it. For a plan with tasks, also how these get it.
+    async fn request_of(
+        &self,
+        project: &Project,
+        request: &str,
+        is_plan: bool,
+    ) -> Result<Told, StoreError> {
+        let to = AttachedTo::Project(project.id.clone());
+        let material = self.store.attached_material(&to).await?;
+        let told = with_files(request, &material);
+        Ok(if is_plan {
+            for_a_plan(told, &material)
+        } else {
+            told
+        })
     }
 
     /// What a task asks for, with what the user said while it was worked on.

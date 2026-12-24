@@ -111,3 +111,5 @@ Surprises that cost time once. Add one when it happens; remove it when it is gon
 - A browser test that presses buttons with the same name in one dialog after the other can press the old one twice. Wait for each dialog by its own name, as `trustAll` in `e2e/page.ts`.
 - The shared D-Bus connection of `gio` ends the whole process when the bus goes away. Notifications use a connection of their own.
 - Two rows written in the same millisecond have ids in any order. Sort by the time and then by `rowid`, not by `id`.
+- The tests of the keyboard press Tab after a box and expect what sends its words. A new button beside a box belongs above it, as "Attach" does.
+- A program that is started in another folder must get whole paths: a relative `--data` once gave "Git could not be started: No such file".

@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT COALESCE(MAX(\"order\") + 1, 0) AS \"order!: i64\" FROM tasks WHERE milestone_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "order!: i64",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8c0c89e639e3da6e0d02952c46f46648a965db44591a52b6efc614e54845aaee"
+}

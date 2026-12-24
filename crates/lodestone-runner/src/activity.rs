@@ -76,6 +76,7 @@ impl Activity {
             | StreamEvent::SubagentEnded { .. }
             | StreamEvent::Heard { .. }
             | StreamEvent::Result(_)
+            | StreamEvent::PlanLimit { .. }
             | StreamEvent::Other { .. } => None,
         }
     }

@@ -171,8 +171,8 @@ export function Columns({ boards, pathOf, filtered = false, someProjects = false
     minWidth: widths.reduce((sum, w) => sum + w + GAP, -GAP),
     gap: GAP,
   };
-  // A paused task is in the middle of its work, so it stays where it was.
-  const columnOf = (task: Task) => (task.status === "paused" ? "in_progress" : task.status);
+  // A paused task, and one that the user has, is in the middle of its work, so it stays where it was.
+  const columnOf = (task: Task) => (task.status === "paused" || task.status === "with_you" ? "in_progress" : task.status);
   const tasks = boards.flatMap(({ board }) => board.tasks);
   const rules = { pathOf, over: boards.flatMap(({ board }) => board.over_estimate) };
   const inColumn = (status: TaskStatus) => tasks.filter((t) => columnOf(t) === status);

@@ -46,7 +46,7 @@ pub struct RunSpec {
     pub more_folders: Vec<PathBuf>,
     /// The user prompt.
     pub prompt: String,
-    /// What comes with it. Not for a session that takes messages.
+    /// What comes with it.
     pub attachments: Vec<Attachment>,
     /// `--model`.
     pub model: Option<String>,
@@ -138,6 +138,43 @@ impl RunSpec {
         // The tool is called "Agent". "Task" is its older name.
         let starts_them = |tool: &String| matches!(tool.as_str(), "Agent" | "Task");
         self.tools.is_empty() || self.tools.iter().any(starts_them)
+    }
+
+    /// The arguments for a session that the user has in a terminal: the same rules and tools, but it asks them, and it
+    /// may do what their own settings allow. A new session gets the name `session`.
+    pub fn to_terminal_args(&self, session: &str) -> Vec<OsString> {
+        let mut a: Vec<OsString> = Vec::new();
+        let mut add = |name: &str, value: OsString| {
+            if !value.is_empty() {
+                a.extend([name.into(), value]);
+            }
+        };
+        add("--model", self.model.clone().unwrap_or_default().into());
+        let words = self.append_system_prompt.clone().unwrap_or_default();
+        add("--append-system-prompt", words.into());
+        add("--allowedTools", self.allowed_tools.join(",").into());
+        add("--disallowedTools", self.disallowed_tools.join(",").into());
+        add(
+            "--mcp-config",
+            self.mcp_config.clone().unwrap_or_default().into(),
+        );
+        add(
+            "--plugin-dir",
+            self.plugin.clone().unwrap_or_default().into(),
+        );
+        add("--setting-sources", self.setting_sources.join(",").into());
+        add(
+            "--settings",
+            self.settings.clone().unwrap_or_default().into(),
+        );
+        match &self.resume {
+            Some(before) => add("--resume", before.into()),
+            None => add("--session-id", session.into()),
+        }
+        if self.strict_mcp_config {
+            a.push("--strict-mcp-config".into());
+        }
+        a
     }
 
     /// The `claude` arguments for this spec (without the program name).
@@ -241,6 +278,22 @@ impl RunSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_session_in_a_terminal_is_guarded_and_asks_the_user() {
+        let mut spec = RunSpec::new("/data/T", "");
+        spec.settings = Some("{}".into());
+        let args = strs(&spec.to_terminal_args("s1"));
+        assert!(args.windows(2).any(|w| w == ["--settings", "{}"]));
+        assert!(args.windows(2).any(|w| w == ["--session-id", "s1"]));
+        for never in ["-p", "--permission-prompts", "--permission-mode", "--tools"] {
+            assert!(!args.iter().any(|a| a == never), "{never}");
+        }
+        spec.resume = Some("s0".into());
+        let args = strs(&spec.to_terminal_args("s0"));
+        assert!(args.windows(2).any(|w| w == ["--resume", "s0"]));
+        assert!(!args.iter().any(|a| a == "--session-id"));
+    }
 
     fn strs(args: &[OsString]) -> Vec<String> {
         args.iter()

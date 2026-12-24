@@ -13,7 +13,7 @@ import { useBoard, useCriticalPath } from "@/queries/hooks";
 import { OpenTask } from "../task/OpenTask";
 
 /** In the order in which a task goes through them. */
-const order: TaskStatus[] = ["done", "in_progress", "verifying", "paused", "ready", "todo", "needs_human", "failed", "blocked", "skipped"];
+const order: TaskStatus[] = ["done", "in_progress", "verifying", "paused", "with_you", "ready", "todo", "needs_human", "failed", "blocked", "skipped"];
 
 /** "3 tasks one after the other, about 180k tokens left". */
 function pathWords({ tasks, tokens }: CriticalPath): string {

@@ -1,8 +1,9 @@
 import { useId, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import type { ChangeSet, ProjectLink, ProjectSummary } from "@/bindings";
+import { AttachButton, Attachments, useAttachments } from "@/components/Attachments";
 import { Button } from "@/components/Button";
-import { Textarea } from "@/components/Field";
+import { SendKey, WriteBox } from "@/components/WriteBox";
 import { Section, SectionEmpty } from "@/components/Section";
 import { errorMessage } from "@/lib/errors";
 import { useDescribeChange } from "@/queries/changes";
@@ -36,6 +37,8 @@ export function Describe({ workspaceId, projects: all, links, change, onPlan, ch
   const claudeMissing = useHealth().data?.claude.found === false;
   const navigate = useNavigate();
   const id = useId();
+  const to = change ? ({ kind: "change", id: change.id } as const) : ({ kind: "workspace", id: workspaceId } as const);
+  const { add, paste, isOver } = useAttachments(to, describe.isPending);
 
   const before = change && draftOf(change, all);
   const draft = written ?? before ?? { request: "", picked: {} };
@@ -65,17 +68,23 @@ export function Describe({ workspaceId, projects: all, links, change, onPlan, ch
     <div className="cols grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] pt-2">
       <div className="flex min-w-0 flex-col gap-4">
         <div className="flex flex-col gap-2">
-          <label htmlFor={id} className="text-xs text-fg2">
-            What should change across your projects?
-          </label>
-          <Textarea
+          <div className="flex min-w-0 items-center gap-2">
+            <label htmlFor={id} className="min-w-0 flex-1 text-xs text-fg2">
+              What should change across your projects?
+            </label>
+            <AttachButton busy={describe.isPending} add={add} isOver={isOver} />
+          </div>
+          <WriteBox
             id={id}
             rows={6}
             className="text-base"
             value={draft.request}
-            onChange={(e) => write(key, { ...draft, request: e.target.value })}
+            onChange={(request) => write(key, { ...draft, request })}
+            onSend={() => !why && start()}
+            onPaste={paste}
             placeholder="Rename the field amount to amountMinor in billing-api, web-app and shared-lib. Values become minor units."
           />
+          <Attachments to={to} busy={describe.isPending} add={add} />
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="min-w-0 flex-1 text-fg2">
@@ -85,6 +94,7 @@ export function Describe({ workspaceId, projects: all, links, change, onPlan, ch
           <Button variant="primary" disabled={Boolean(why)} title={why} aria-disabled={describe.isPending} onClick={start}>
             {isPlanned ? "Plan it again" : "Plan the change set"}
           </Button>
+          <SendKey />
         </div>
         {describe.error && (
           <p role="alert" className="text-failed">

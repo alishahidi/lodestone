@@ -1928,13 +1928,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "lodestone"
+version = "0.1.0"
+dependencies = [
+ "lodestone-git",
+ "lodestone-orchestrator",
+ "lodestone-runner",
+ "lodestone-store",
+ "tokio",
+]
+
+[[package]]
 name = "lodestone-app"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
  "gio",
  "gtk",
  "lodestone-budget",
+ "lodestone-context",
  "lodestone-domain",
  "lodestone-files",
  "lodestone-git",
@@ -2137,6 +2150,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "uuid",
 ]
 
 [[package]]

@@ -2,10 +2,11 @@
 
 use std::collections::HashMap;
 
-use lodestone_domain::{keys, ChangeSet, ChangeSetState, PartPlan, ProjectStatus};
+use lodestone_domain::{keys, AttachedTo, ChangeSet, ChangeSetState, PartPlan, ProjectStatus};
 use serde_json::json;
 use sqlx::SqliteConnection;
 
+use crate::attached::give_files;
 use crate::change_sets::{places_by_links, places_of, require_open, set_places, touched};
 use crate::events::{event_kinds, insert_event, NewEvent};
 use crate::milestones::{insert_milestone, next_order};
@@ -94,6 +95,7 @@ async fn insert_tasks(tx: &mut SqliteConnection, change: &ChangeSet) -> StoreRes
         .filter_map(|p| Some((p, p.plan.as_ref()?)));
     let mut tasks: HashMap<&str, String> = HashMap::new();
     let mut projects = Vec::new();
+    let mut told = Vec::new();
     for (part, plan) in parts {
         let task_id = insert_part(tx, change, &part.project_id, plan, &branch).await?;
         // The parts stand in their order, so what this one waits for is there already.
@@ -103,9 +105,13 @@ async fn insert_tasks(tx: &mut SqliteConnection, change: &ChangeSet) -> StoreRes
             .filter_map(|id| tasks.get(id.as_str()));
         let needs: Vec<String> = needs.cloned().collect();
         replace_dependencies(tx, &task_id, &needs).await?;
+        let words = [plan.title.as_str(), &plan.description].join("\n");
+        let words = words + &plan.acceptance_criteria.join("\n");
+        told.push((task_id.clone(), words));
         tasks.insert(&part.project_id, task_id);
         projects.push(part.project_id.clone());
     }
+    give_files(tx, &AttachedTo::Change(change.id.clone()), &told).await?;
     Ok(projects)
 }
 

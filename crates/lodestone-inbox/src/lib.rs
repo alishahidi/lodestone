@@ -9,5 +9,5 @@ mod read;
 mod secret;
 
 pub use edit::edit_proposal;
-pub use gather::{gather, Dropped, GatherError};
+pub use gather::{check_all, gather, gather_files, Dropped, GatherError};
 pub use read::{Inbox, InboxError};

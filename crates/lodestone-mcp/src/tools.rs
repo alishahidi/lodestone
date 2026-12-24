@@ -9,10 +9,11 @@ use lodestone_domain::links::seen_from_here;
 use lodestone_domain::messages::{quoted, MAX_MESSAGE};
 use lodestone_domain::text::visible;
 use lodestone_domain::{
-    DecisionAuthor, Document, MessageState, ProjectMessage, Run, RunExitStatus, RunKind, Task,
+    DecisionAuthor, Document, EventSource, MessageState, ProjectMessage, Run, RunExitStatus,
+    RunKind, Task,
 };
 use lodestone_guard::Rules;
-use lodestone_store::{event_kinds, LinkedProject, NewEvent, Store, StoreError};
+use lodestone_store::{event_kinds, LinkedProject, NewEvent, Store, StoreError, BY_HAND};
 use serde_json::{json, Value};
 
 use crate::permission::ANSWER_LIMIT;
@@ -266,7 +267,13 @@ impl Tools {
     /// The run of this session.
     pub(crate) async fn run(&self) -> Result<Run, StoreError> {
         let runs = self.store.list_task_runs(&self.task_id).await?;
-        let own = |r: &Run| r.kind == RunKind::Execute && r.exit_status == RunExitStatus::Running;
+        // The run of a user who works by hand waits until they give the task back.
+        let goes_on = |r: &Run| match r.exit_status {
+            RunExitStatus::Running => true,
+            RunExitStatus::Paused => r.model == BY_HAND,
+            _ => false,
+        };
+        let own = |r: &Run| r.kind == RunKind::Execute && goes_on(r);
         let gone = || StoreError::not_found("run", &self.task_id);
         runs.into_iter().find(own).ok_or_else(gone)
     }
@@ -422,7 +429,10 @@ impl Tools {
         let task = self.task().await?;
         let run = self.run().await?;
         let payload = json!({ "run_id": run.id, key: said });
-        let event = NewEvent::new(kind, Some(&task.project_id), Some(&task.id), payload);
+        let event = NewEvent {
+            source: EventSource::Session,
+            ..NewEvent::new(kind, Some(&task.project_id), Some(&task.id), payload)
+        };
         self.store.append_event(&event).await
     }
 }

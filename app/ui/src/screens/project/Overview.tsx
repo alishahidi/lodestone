@@ -3,18 +3,18 @@ import { Link, useNavigate } from "react-router";
 import type { Project, ProjectSummary, TaskDraft } from "@/bindings";
 import { Button } from "@/components/Button";
 import { ErrorState, LoadingState, OldData } from "@/components/Feedback";
-import { Icon } from "@/components/Icon";
 import { Section, SectionEmpty } from "@/components/Section";
 import { MarkdownLine } from "@/components/Markdown";
 import { StatusDot, StatusLabel } from "@/components/Status";
 import { SureButton } from "@/components/SureButton";
 import { formatRelative, formatTokens, formatUsd, formatWhen } from "@/lib/format";
-import { useActivity, useHealth, usePlanDraft, usePlanningRun, useProjects, useSizeRequest, useWorkNow } from "@/queries/hooks";
+import { useActivity, usePlanDraft, usePlanningRun, useProjects, useSizeRequest, useWorkNow } from "@/queries/hooks";
 import { useDeleteTaskDraft, useTaskDrafts } from "@/queries/inbox";
 import { taskPath } from "@/lib/tasks";
 import { usePlanning } from "@/stores/planning";
 import { describeActivity } from "./activity";
 import { RequestBox } from "./RequestBox";
+import { Ways } from "./Ways";
 import { ResearchSection } from "./research/ResearchView";
 
 /** A draft as a request. Its title is a line of its own: by that the draft goes once a plan with it is approved. */
@@ -75,9 +75,9 @@ function FromInbox({ projectId, box }: { projectId: string; box: RefObject<HTMLT
 }
 
 /** Where the user says what to build. It is sized on the Plan tab. */
-function Composer({ projectId, box }: { projectId: string; box: RefObject<HTMLTextAreaElement | null> }) {
+function Composer({ project, box }: { project: Project; box: RefObject<HTMLTextAreaElement | null> }) {
+  const projectId = project.id;
   const navigate = useNavigate();
-  const claudeMissing = useHealth().data?.claude.found === false;
   const sizeRequest = useSizeRequest(projectId);
   const running = usePlanningRun(projectId)?.status === "pending";
   const text = usePlanning((s) => s.texts[projectId] ?? "");
@@ -89,18 +89,16 @@ function Composer({ projectId, box }: { projectId: string; box: RefObject<HTMLTe
     navigate(`/p/${projectId}/plan`, { state: { sizing: true } });
   };
   return (
-    <RequestBox text={text} onChange={(t) => setText(projectId, t)} readOnly={running} inputRef={box}>
-      <Button variant="quiet" disabled title="Not built yet">
-        <Icon name="image" />
-        Attach
-      </Button>
-      <span className="min-w-0 flex-1 text-fg2">
-        {running && "A request is being planned. See Plan."}
-        {!running && (planning ? "This replaces the request you are planning. Its documents stay." : "Lodestone first says how big it is. Nothing is changed.")}
-      </span>
-      <Button variant="primary" disabled={running || claudeMissing || !text.trim()} onClick={start}>
-        Continue
-      </Button>
+    <RequestBox projectId={projectId} text={text} onChange={(t) => setText(projectId, t)} readOnly={running} inputRef={box}>
+      {running && <span className="min-w-0 flex-1 text-fg2">A request is being planned. See Plan.</span>}
+      <Ways
+        project={project}
+        text={text}
+        planLabel="Continue"
+        planNote={planning ? "This replaces the request you are planning. Its documents stay." : undefined}
+        disabled={running}
+        onPlan={start}
+      />
     </RequestBox>
   );
 }
@@ -193,7 +191,7 @@ export function Overview({ project }: { project: Project }) {
   return (
     <div className="cols grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] gap-10">
       <div className="flex min-w-0 flex-col gap-6">
-        <Composer projectId={project.id} box={box} />
+        <Composer project={project} box={box} />
         <FromInbox projectId={project.id} box={box} />
         <Section title="Activity">
           <Activity projectId={project.id} />

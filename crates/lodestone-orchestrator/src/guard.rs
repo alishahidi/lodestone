@@ -76,34 +76,47 @@ pub(crate) fn remove_skills(folder: &Path) {
     }
 }
 
+/// The program with which the user opens a task in a terminal.
+const TERMINAL_PROGRAM: &str = "lodestone";
+
+/// The folder of the program that runs now. The others stand beside it.
+fn own_folder() -> Result<PathBuf, String> {
+    let own = std::env::current_exe().map_err(|e| e.to_string())?;
+    let folder = own.parent().unwrap_or(Path::new("."));
+    // Tests run one folder below the programs.
+    let is_test = folder.ends_with("deps");
+    let folder = folder.parent().filter(|_| is_test).unwrap_or(folder);
+    Ok(folder.to_owned())
+}
+
+fn find_part(folder: &Path, name: &str) -> Result<PathBuf, String> {
+    let path = folder.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+    if path.is_file() {
+        return Ok(path);
+    }
+    Err(format!(
+        "A part of Lodestone is missing: {}. Install Lodestone again.",
+        path.display()
+    ))
+}
+
 impl Programs {
+    /// The program that opens a task in a terminal.
+    pub fn terminal() -> Result<PathBuf, String> {
+        find_part(&own_folder()?, TERMINAL_PROGRAM)
+    }
+
     /// Finds the programs next to the one that runs now. The error says what is missing: Claude Code
     /// would go on without a word when it cannot start one.
     pub fn find() -> Result<Self, String> {
-        let own = std::env::current_exe().map_err(|e| e.to_string())?;
-        let mut folder = own.parent().unwrap_or(Path::new("."));
-        // Tests run one folder below the programs.
-        if folder.ends_with("deps") {
-            folder = folder.parent().unwrap_or(folder);
-        }
-        Self::in_folder(folder)
+        Self::in_folder(&own_folder()?)
     }
 
     /// Finds the programs in a folder.
     pub fn in_folder(folder: &Path) -> Result<Self, String> {
-        let find = |name: &str| {
-            let path = folder.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
-            if path.is_file() {
-                return Ok(path);
-            }
-            Err(format!(
-                "A part of Lodestone is missing: {}. Install Lodestone again.",
-                path.display()
-            ))
-        };
         Ok(Self {
-            hook: find(HOOK_PROGRAM)?,
-            server: find(SERVER_PROGRAM)?,
+            hook: find_part(folder, HOOK_PROGRAM)?,
+            server: find_part(folder, SERVER_PROGRAM)?,
         })
     }
 

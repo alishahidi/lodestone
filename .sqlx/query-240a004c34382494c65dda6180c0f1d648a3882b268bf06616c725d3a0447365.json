@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT task_id AS \"id!: String\" FROM task_keys WHERE task_id = ? OR UPPER(task_key) = UPPER(?)",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: String",
+        "ordinal": 0,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "240a004c34382494c65dda6180c0f1d648a3882b268bf06616c725d3a0447365"
+}

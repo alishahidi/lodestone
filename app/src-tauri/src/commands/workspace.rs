@@ -3,6 +3,7 @@
 use lodestone_domain::Workspace;
 use tauri::State;
 
+use crate::commands::by_hand::refuse_while_with_you;
 use crate::commands::changes::end_change_plans;
 use crate::commands::inbox::end_reading;
 use crate::commands::plan::end_planning;
@@ -50,6 +51,10 @@ pub async fn workspace_update(
 #[tauri::command]
 pub async fn workspace_delete(state: State<'_, AppState>, id: String) -> AppResult<()> {
     let projects = state.store.list_projects(&id).await?;
+    // Before anything is removed anywhere.
+    for project in &projects {
+        refuse_while_with_you(&state, &project.id).await?;
+    }
     for project in &projects {
         end_work(&state, &project.id).await?;
         end_planning(&state, &project.id).await?;

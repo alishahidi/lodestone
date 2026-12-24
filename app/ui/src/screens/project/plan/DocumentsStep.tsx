@@ -9,6 +9,7 @@ import { formatEstimate } from "@/lib/format";
 import { useApprovePlan, useHealth, usePlanDocuments, usePlanningRun, useWriteRoadmap } from "@/queries/hooks";
 import { editKey, usePlanning } from "@/stores/planning";
 import { documentModes, DocumentView, type DocumentMode } from "./DocumentView";
+import { EditRoadmap } from "./EditRoadmap";
 import { PlanBudget } from "./PlanBudget";
 import { Progress, RunError, StepTitle, useFocusAfterRun, useProgressText } from "./Progress";
 import { RoadmapView } from "./RoadmapView";
@@ -23,6 +24,9 @@ function RoadmapPart({ draft, plan }: { draft: PlanDraft; plan: WrittenDocuments
   }
   // A roadmap that belongs to an earlier request or another size does not count.
   if (!draft.roadmap_at) return <p className="text-fg2">There is no roadmap yet.</p>;
+  if (plan.roadmap && plan.roadmap_version != null && !draft.approved_at && run?.status !== "pending") {
+    return <EditRoadmap draft={draft} roadmap={plan.roadmap} version={plan.roadmap_version} open={!large} />;
+  }
   if (plan.roadmap) return <RoadmapView roadmap={plan.roadmap} open={!large} />;
   if (plan.roadmap_problems.length === 0) return <p className="text-fg2">There is no roadmap yet.</p>;
   return (

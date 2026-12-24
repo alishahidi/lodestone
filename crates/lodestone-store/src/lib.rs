@@ -5,6 +5,7 @@
 //! compile time by `sqlx` (offline data lives in `.sqlx/`).
 
 mod approval;
+mod attached;
 mod backup;
 mod budgets;
 mod change_approval;
@@ -31,11 +32,13 @@ mod plan_drafts;
 mod project_messages;
 mod projects;
 mod purposes;
+mod requests;
 mod research;
 mod resumes;
 mod returns;
 mod rows;
 mod runs;
+mod sessions;
 mod settings;
 mod spent;
 mod standing_still;
@@ -68,6 +71,7 @@ pub use projects::{NewProject, ProjectStats};
 pub use resumes::TaskResume;
 pub use returns::TaskReturn;
 pub use runs::NewRun;
+pub use sessions::{NewSession, BY_HAND};
 pub use spent::{SpentRun, Used};
 pub use standing_still::{EndedProject, WaitingTask};
 pub use tasks::{NewTask, TaskPatch};

@@ -2,10 +2,10 @@
 
 use std::collections::HashMap;
 
-use lodestone_domain::Event;
+use lodestone_domain::{Event, EventSource};
 use sqlx::SqliteConnection;
 
-use crate::rows::{from_json, to_json};
+use crate::rows::{from_json, parse, to_json};
 use crate::{new_id, now_ms, Store, StoreResult};
 
 /// Well-known event kinds. Other kinds are allowed; these are the ones the
@@ -46,6 +46,8 @@ pub mod event_kinds {
     /// A session was stopped because the same error came back. Payload:
     /// `{run_id, error, count, checkpoint_id, steps}`.
     pub const RUN_CIRCLES: &str = "run.circles";
+    /// The user took a task to work on it by hand, or gave it back. Payload: `{action, run_id?}`.
+    pub const TASK_BY_HAND: &str = "task.by_hand";
     /// The user said something to a session. Payload: `{text}`.
     pub const MESSAGE_SENT: &str = "message.sent";
     /// A session left a note. Payload: `{run_id, text}`.
@@ -66,6 +68,8 @@ pub struct NewEvent {
     pub task_id: Option<String>,
     /// Kind (see [`event_kinds`]).
     pub kind: String,
+    /// Who it is from.
+    pub source: EventSource,
     /// Kind-specific data.
     pub payload: serde_json::Value,
 }
@@ -82,6 +86,7 @@ impl NewEvent {
             project_id: project_id.map(str::to_owned),
             task_id: task_id.map(str::to_owned),
             kind: kind.to_owned(),
+            source: EventSource::default(),
             payload,
         }
     }
@@ -93,6 +98,7 @@ struct EventRow {
     task_id: Option<String>,
     task_key: Option<String>,
     kind: String,
+    source: String,
     payload: String,
     created_at: i64,
 }
@@ -107,6 +113,7 @@ impl TryFrom<EventRow> for Event {
             task_id: r.task_id,
             task_key: r.task_key,
             kind: r.kind,
+            source: parse(&r.source)?,
             payload: from_json("events.payload", &r.payload)?,
             created_at: r.created_at,
             updated_at: r.created_at,
@@ -119,13 +126,15 @@ pub(crate) async fn insert_event(conn: &mut SqliteConnection, ev: &NewEvent) -> 
     let id = new_id();
     let now = now_ms();
     let payload = to_json("events.payload", &ev.payload)?;
+    let source = ev.source.as_str();
     sqlx::query!(
-        "INSERT INTO events (id, project_id, task_id, kind, payload, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO events (id, project_id, task_id, kind, source, payload, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         id,
         ev.project_id,
         ev.task_id,
         ev.kind,
+        source,
         payload,
         now,
         now
@@ -172,7 +181,7 @@ impl Store {
         let rows = sqlx::query_as!(
             EventRow,
             r#"SELECT e.id, e.project_id, e.task_id, k.task_key AS "task_key?: String", e.kind,
-                e.payload, e.created_at
+                e.source, e.payload, e.created_at
                FROM events e LEFT JOIN task_keys k ON k.task_id = e.task_id
                WHERE e.project_id = ? ORDER BY e.created_at DESC, e.id DESC LIMIT ?"#,
             project_id,
@@ -188,7 +197,7 @@ impl Store {
         let rows = sqlx::query_as!(
             EventRow,
             r#"SELECT e.id, e.project_id, e.task_id, k.task_key AS "task_key?: String", e.kind,
-                e.payload, e.created_at
+                e.source, e.payload, e.created_at
                FROM events e LEFT JOIN task_keys k ON k.task_id = e.task_id
                ORDER BY e.created_at DESC, e.id DESC LIMIT ?"#,
             limit
@@ -203,7 +212,7 @@ impl Store {
         let rows = sqlx::query_as!(
             EventRow,
             r#"SELECT e.id, e.project_id, e.task_id, k.task_key AS "task_key?: String", e.kind,
-                e.payload, e.created_at
+                e.source, e.payload, e.created_at
                FROM events e LEFT JOIN task_keys k ON k.task_id = e.task_id
                WHERE e.task_id = ? ORDER BY e.created_at ASC, e.id ASC"#,
             task_id

@@ -308,6 +308,13 @@ fn check_milestone(problems: &mut Vec<PlanProblem>, number: usize, m: &PlannedMi
     );
 }
 
+/// Checks one task that a person wrote or changed. What it depends on is not looked at.
+pub fn check_one(task: &PlannedTask) -> Vec<PlanProblem> {
+    let mut problems = Vec::new();
+    check_task(&mut problems, task);
+    problems
+}
+
 pub(crate) fn check_task(problems: &mut Vec<PlanProblem>, t: &PlannedTask) {
     if t.id.trim().is_empty() {
         let place = format!("The task \"{}\"", t.title);

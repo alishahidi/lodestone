@@ -4,16 +4,19 @@ import { Drawer } from "@/components/Dialog";
 import { ErrorState, LoadingState } from "@/components/Feedback";
 import { MarkdownLine } from "@/components/Markdown";
 import { StatusDot, StatusLabel } from "@/components/Status";
+import { OpenIn } from "@/components/OpenIn";
 import { Tabs } from "@/components/Tabs";
 import { formatEstimate, formatTokens } from "@/lib/format";
-import { hasSession, isActive, isResearch, needsPerson } from "@/lib/tasks";
+import { hasFolder, hasSession, isActive, isResearch, needsPerson } from "@/lib/tasks";
 import { useGoesBack, useProject, useTask, useWorkNow } from "@/queries/hooks";
 import { useTaskRuns } from "@/stores/tasks";
 import { Asks } from "./Asks";
+import { ByHand } from "./ByHand";
 import { CancelTask } from "./CancelTask";
 import { Changes } from "./Changes";
 import { CheckpointsInHistory } from "./Checkpoints";
 import { Decide } from "./Decide";
+import { EditTask } from "./EditTask";
 import { History } from "./History";
 import { PacketView } from "./PacketView";
 import { PauseTask } from "./PauseTask";
@@ -193,7 +196,10 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
       footer={task.status === "done" || task.status === "skipped" ? undefined : (
           <>
             {hasSession(task) && <PauseTask task={task} pausing={detail.data?.pausing ?? false} ends={ends} />}
-            <Decide task={task} />
+            {task.status !== "with_you" && <Decide task={task} />}
+            <ByHand key={task.id} task={task} />
+            <EditTask task={task} onGone={onClose} />
+            {hasFolder(task) && <OpenIn of={{ kind: "task", id: task.id }} name={task.key} />}
             {hasSession(task) && <CancelTask task={task} cancelling={cancelling} ends={ends} />}
           </>
         )}

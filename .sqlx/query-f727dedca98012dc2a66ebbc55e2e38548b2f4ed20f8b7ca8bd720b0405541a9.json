@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE plan_drafts SET notes = ?, documents_at = NULL, roadmap_at = NULL, updated_at = ?\n             WHERE project_id = ? AND approved_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "f727dedca98012dc2a66ebbc55e2e38548b2f4ed20f8b7ca8bd720b0405541a9"
+}

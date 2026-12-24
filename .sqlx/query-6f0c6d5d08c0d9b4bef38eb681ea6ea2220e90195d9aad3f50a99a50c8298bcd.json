@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE runs SET exit_status = 'success', ended_at = ?, updated_at = ?\n             WHERE id = (SELECT run_id FROM sessions WHERE task_id = ? AND holder = 'user')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "6f0c6d5d08c0d9b4bef38eb681ea6ea2220e90195d9aad3f50a99a50c8298bcd"
+}

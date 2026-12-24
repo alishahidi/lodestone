@@ -18,6 +18,7 @@ import {
 } from "@/queries/hooks";
 import { usePlanning } from "@/stores/planning";
 import { RequestBox } from "../RequestBox";
+import { Ways } from "../Ways";
 import { Progress, RunError, useFocusAfterRun, useProgressText } from "./Progress";
 import { useTrustFirst } from "./useTrustFirst";
 
@@ -157,7 +158,6 @@ export function RequestStep({ project, draft: last }: { project: Project; draft:
   const draft = approved ? null : last;
   const box = useRef<HTMLTextAreaElement>(null);
   const cameFromComposer = (useLocation().state as { sizing?: boolean } | null)?.sizing === true;
-  const claudeMissing = useHealth().data?.claude.found === false;
   const run = usePlanningRun(project.id);
   const sizeRequest = useSizeRequest(project.id);
   const written = usePlanning((s) => s.texts[project.id]);
@@ -184,19 +184,17 @@ export function RequestStep({ project, draft: last }: { project: Project; draft:
   return (
     <div className="cols grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-10">
       <div className="flex min-w-0 flex-col gap-4">
-        <RequestBox text={text} onChange={(t) => setText(project.id, t)} readOnly={running} inputRef={box}>
+        <RequestBox projectId={project.id} text={text} onChange={(t) => setText(project.id, t)} readOnly={running} inputRef={box}>
           {sizing && <Progress projectId={project.id} step="size" />}
           {!running && (changed || !draft) && (
-            <>
-              <span className="min-w-0 flex-1 text-fg2">
-                {draft
-                  ? "The request changed after it was sized."
-                  : "Claude Code reads the project. It changes nothing."}
-              </span>
-              <Button variant="primary" disabled={claudeMissing || !text.trim()} onClick={start}>
-                {draft ? "Size again" : "Size this request"}
-              </Button>
-            </>
+            <Ways
+              project={project}
+              text={text}
+              planLabel={draft ? "Size again" : "Size this request"}
+              planNote={draft ? "The request changed after it was sized." : undefined}
+              disabled={false}
+              onPlan={start}
+            />
           )}
         </RequestBox>
         {/* Always there, because a screen reader only reads changes of a region it already knows. */}

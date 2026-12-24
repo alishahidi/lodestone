@@ -1,0 +1,80 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id, task_id, tool, tool_session, folder, state, holder, run_id, pid, created_at, updated_at\n             FROM sessions WHERE task_id = ? ORDER BY rowid DESC",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "task_id",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "tool",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "tool_session",
+        "ordinal": 3,
+        "type_info": "Text"
+      },
+      {
+        "name": "folder",
+        "ordinal": 4,
+        "type_info": "Text"
+      },
+      {
+        "name": "state",
+        "ordinal": 5,
+        "type_info": "Text"
+      },
+      {
+        "name": "holder",
+        "ordinal": 6,
+        "type_info": "Text"
+      },
+      {
+        "name": "run_id",
+        "ordinal": 7,
+        "type_info": "Text"
+      },
+      {
+        "name": "pid",
+        "ordinal": 8,
+        "type_info": "Integer"
+      },
+      {
+        "name": "created_at",
+        "ordinal": 9,
+        "type_info": "Integer"
+      },
+      {
+        "name": "updated_at",
+        "ordinal": 10,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "38dfb63f47a74db22a7f6e872ea0d01baef0947ccb5f80c6f56a5c52540450e5"
+}

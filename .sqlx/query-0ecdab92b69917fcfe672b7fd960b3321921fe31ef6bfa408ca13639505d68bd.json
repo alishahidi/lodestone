@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT e.id, e.project_id, e.task_id, k.task_key AS \"task_key?: String\", e.kind,\n                e.source, e.payload, e.created_at\n               FROM events e LEFT JOIN task_keys k ON k.task_id = e.task_id\n               WHERE e.project_id = ? ORDER BY e.created_at DESC, e.id DESC LIMIT ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "project_id",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "task_id",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "task_key?: String",
+        "ordinal": 3,
+        "type_info": "Null"
+      },
+      {
+        "name": "kind",
+        "ordinal": 4,
+        "type_info": "Text"
+      },
+      {
+        "name": "source",
+        "ordinal": 5,
+        "type_info": "Text"
+      },
+      {
+        "name": "payload",
+        "ordinal": 6,
+        "type_info": "Text"
+      },
+      {
+        "name": "created_at",
+        "ordinal": 7,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      null,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "0ecdab92b69917fcfe672b7fd960b3321921fe31ef6bfa408ca13639505d68bd"
+}

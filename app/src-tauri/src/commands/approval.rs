@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use lodestone_domain::{DocumentKind, JobSize, Milestone, PlanDraft, Task};
+use lodestone_domain::{DocumentKind, JobSize, Milestone, PlanDraft, Task, TaskWay};
 use lodestone_orchestrator::run::TaskError;
 use lodestone_orchestrator::schedule::WorkEvent;
 use lodestone_planner::approve::approve;
@@ -12,7 +12,7 @@ use tauri::{AppHandle, State};
 
 use super::documents::write_roadmap;
 use super::plan::{announce as announce_plan, require_draft, reserve_planning, Progress};
-use super::task::{announce as announce_work, start_work};
+use super::task::{announce as announce_work, start_work, task_loop};
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 
@@ -80,6 +80,44 @@ pub async fn run_now(
     };
     start_work(state, project_id, on_event).await?;
     Ok(approved)
+}
+
+/// Makes one task of a request and does it at once, on a branch of its own: without sizing, questions and a plan.
+#[tauri::command]
+pub async fn request_do(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    project_id: String,
+    request: String,
+    way: TaskWay,
+) -> AppResult<Task> {
+    let on_event = announce_work(app, project_id.clone());
+    do_request(&state, &project_id, &request, way, on_event).await
+}
+
+/// [`request_do`] without the window.
+pub async fn do_request(
+    state: &AppState,
+    project_id: &str,
+    request: &str,
+    way: TaskWay,
+    on_event: impl Fn(WorkEvent) + Send + Sync + 'static,
+) -> AppResult<Task> {
+    if !way.is_alone() {
+        return Err(AppError::new("invalid", "A plan has to be written first."));
+    }
+    let project = state.store.get_project(project_id).await?;
+    if project.trusted_at.is_none() {
+        return Err(TaskError::NotTrusted.into());
+    }
+    let tasks = task_loop(state).await?;
+    let task = state.store.add_request(project_id, request, way).await?;
+    if let Err(e) = state.work.start_request(tasks, &task, on_event).await {
+        // The words are still in the box, so nothing is lost.
+        state.store.take_back_request(&task).await?;
+        return Err(e.into());
+    }
+    Ok(task)
 }
 
 /// The milestones and tasks of the approved plan. Empty when it is not approved.

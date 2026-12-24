@@ -36,6 +36,11 @@ export const commands = {
 	 * workspace defaults.
 	 */
 	projectCreate: (input: CreateProjectInput, options?: InvokeOptions) => __TAURI_INVOKE<Project>("project_create", { input }, options),
+	/**
+	 * Adds the first project of a new user, together with a workspace for it. When the folder cannot be used, no empty
+	 * workspace stays behind.
+	 */
+	projectCreateFirst: (rootPath: string, options?: InvokeOptions) => __TAURI_INVOKE<Project>("project_create_first", { rootPath }, options),
 	/** Updates a project's name, stack hint and the prefix of its task keys. */
 	projectUpdate: (id: string, name: string, stackHint: string, keyPrefix: string, options?: InvokeOptions) => __TAURI_INVOKE<Project>("project_update", { id, name, stackHint, keyPrefix }, options),
 	/** Looks for the commands of a project in its files. */
@@ -56,6 +61,10 @@ export const commands = {
 	planAskQuestions: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<PlanDraft>("plan_ask_questions", { projectId }, options),
 	/** Keeps the user's answer to a question, counted from 0. */
 	planAnswer: (projectId: string, index: number, answer: string, options?: InvokeOptions) => __TAURI_INVOKE<PlanDraft>("plan_answer", { projectId, index, answer }, options),
+	/** Keeps an answer in the user's own words. Without words, the question has no answer again. */
+	planAnswerOwn: (projectId: string, index: number, words: string, options?: InvokeOptions) => __TAURI_INVOKE<PlanDraft>("plan_answer_own", { projectId, index, words }, options),
+	/** Keeps what the user wants to say besides the questions. The next runs are told it word for word. */
+	planSetNotes: (projectId: string, notes: string, options?: InvokeOptions) => __TAURI_INVOKE<PlanDraft>("plan_set_notes", { projectId, notes }, options),
 	/** Stops the planning run of a project. Does nothing when there is none. */
 	planCancel: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("plan_cancel", { projectId }, options),
 	/** Writes `RULES.md`, `PRD.md` and `ARCHITECTURE.md` for the sized request. */
@@ -86,6 +95,8 @@ export const commands = {
 	planApproved: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<ApprovedMilestone[]>("plan_approved", { projectId }, options),
 	/** Drafts the one task of a small request, and does it at once, without asking for approval. */
 	planRunNow: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<PlanDraft>("plan_run_now", { projectId }, options),
+	/** Makes one task of a request and does it at once, on a branch of its own: without sizing, questions and a plan. */
+	requestDo: (projectId: string, request: string, way: TaskWay, options?: InvokeOptions) => __TAURI_INVOKE<Task>("request_do", { projectId, request, way }, options),
 	/** Looks up what a project would run. Runs nothing. */
 	projectTrustInfo: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<TrustInfo>("project_trust_info", { projectId }, options),
 	/** Keeps that the user trusts the project, so that its commands may run. */
@@ -167,6 +178,18 @@ export const commands = {
 	taskCriticalPath: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<CriticalPath>("task_critical_path", { projectId }, options),
 	/** Puts tasks of one milestone in the order of `task_ids`. The first that is ready starts first. */
 	taskReorder: (projectId: string, taskIds: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("task_reorder", { projectId, taskIds }, options),
+	/**
+	 * Saves the tasks of a plan that is not approved, as the user changed them. `version` is the one they started from;
+	 * the code is `changed` when the file has a newer one.
+	 */
+	planSaveRoadmap: (projectId: string, roadmap: Roadmap, version: number, options?: InvokeOptions) => __TAURI_INVOKE<PlanDraft>("plan_save_roadmap", { projectId, roadmap, version }, options),
+	/**
+	 * Changes a task that nobody works on, or adds one to a milestone when there is no `task_id`. What it depends on are the
+	 * ids of other tasks.
+	 */
+	taskSave: (taskId: string | null, milestoneId: string, task: PlannedTask, options?: InvokeOptions) => __TAURI_INVOKE<Task>("task_save", { taskId, milestoneId, task }, options),
+	/** Deletes a task that nobody has worked on yet. The tasks that wait for it can start without it. */
+	taskDelete: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("task_delete", { taskId }, options),
 	/** Puts a report together for the time from `from` until just before `until`, of one project when `project_id` is given. */
 	reportGet: (workspaceId: string, projectId: string | null, from: number, until: number, options?: InvokeOptions) => __TAURI_INVOKE<WorkReport>("report_get", { workspaceId, projectId, from, until }, options),
 	/** What was used today on this computer, against the daily limit. */
@@ -240,6 +263,16 @@ export const commands = {
 	inboxList: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<InboxEntry[]>("inbox_list", { workspaceId }, options),
 	/** Keeps a text and files for the Inbox, without the secrets that can be found. Nobody reads it yet. */
 	inboxAdd: (workspaceId: string, text: string, paths: string[], options?: InvokeOptions) => __TAURI_INVOKE<InboxAdded>("inbox_add", { workspaceId, text, paths }, options),
+	/** What is attached to a request. */
+	attachList: (to: AttachedTo, options?: InvokeOptions) => __TAURI_INVOKE<AttachedFile[]>("attach_list", { to }, options),
+	/** Attaches files to a request, with the limits of the Inbox and without the secrets that can be found. */
+	attachFiles: (to: AttachedTo, paths: string[], options?: InvokeOptions) => __TAURI_INVOKE<AttachResult>("attach_files", { to, paths }, options),
+	/** Attaches a picture that was pasted. `data` is in Base64. */
+	attachPicture: (to: AttachedTo, data: string, options?: InvokeOptions) => __TAURI_INVOKE<AttachResult>("attach_picture", { to, data }, options),
+	/** Takes a file away from a request. */
+	attachRemove: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("attach_remove", { id }, options),
+	/** The files of a project that fit what the user wrote after an `@`, the best first. No file that can hold secrets. */
+	projectFilesLike: (projectId: string, words: string, options?: InvokeOptions) => __TAURI_INVOKE<string[]>("project_files_like", { projectId, words }, options),
 	/**
 	 * Lets Claude Code read a drop, and keeps its proposals. How it goes is sent as `inbox:progress`. The code is
 	 * `busy` when it is being read already.
@@ -345,6 +378,19 @@ export const commands = {
 	settingsGetApp: (options?: InvokeOptions) => __TAURI_INVOKE<AppSettings>("settings_get_app", undefined, options),
 	/** Saves the UI theme. */
 	settingsSetTheme: (theme: Theme, options?: InvokeOptions) => __TAURI_INVOKE<null>("settings_set_theme", { theme }, options),
+	/** Lets work go on by itself after a limit of the Claude plan, or not. */
+	settingsSetGoOnAfterLimit: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("settings_set_go_on_after_limit", { on }, options),
+	/** Saves those commands. */
+	settingsSetOpenWith: (commands: OpenCommands, options?: InvokeOptions) => __TAURI_INVOKE<null>("settings_set_open_with", { commands }, options),
+	/** Opens the folder of a project or of a task in the editor, a terminal or the file manager. */
+	folderOpen: (of: FolderOf, _with: OpenWith, options?: InvokeOptions) => __TAURI_INVOKE<null>("folder_open", { of, with: _with }, options),
+	/**
+	 * Opens a terminal in which the user goes on with a task by hand: `lodestone open` with its id. The task is with them
+	 * as soon as that program has taken it.
+	 */
+	taskByHand: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("task_by_hand", { taskId }, options),
+	/** Takes a task back from the user. Its work is checked when the project goes on. */
+	taskGiveBack: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<Task>("task_give_back", { taskId }, options),
 	/** Reads whether the user wants notifications, and asks the desktop whether it can show them. */
 	notificationSettings: (options?: InvokeOptions) => __TAURI_INVOKE<NotificationSettings>("notification_settings", undefined, options),
 	/** Saves whether the user wants notifications. */
@@ -508,6 +554,10 @@ export type AppSettings = {
 	data_dir: string,
 	/**  The `claude` path override, if set. */
 	claude_path?: string | null,
+	/**  Work that met the limit of the Claude plan goes on by itself after it. */
+	go_on_after_limit: boolean,
+	/**  The commands for the editor, the terminal and the file manager. */
+	open_with: OpenCommands,
 };
 
 /**  A milestone of the approved plan, with its tasks as they are now. */
@@ -522,7 +572,7 @@ export type ApprovedMilestone = {
 export type AskedQuestion = {
 	/**  The question with its options. */
 	asked: Question,
-	/**  One of the options, once the user chose it. */
+	/**  What the user chose or wrote, once they did. */
 	answer?: string | null,
 };
 
@@ -533,6 +583,35 @@ export type AtWork = {
 	/**  What they are, as a sentence. Empty when nothing runs. */
 	what: string,
 };
+
+/**  The files of a request after more were added. */
+export type AttachResult = {
+	/**  All of them. */
+	files: AttachedFile[],
+	/**  What the user should know, such as a secret that was hidden. */
+	notes: string[],
+};
+
+/**  A file that is attached, without its content. */
+export type AttachedFile = {
+	/**  Its id. */
+	id: number,
+	/**  Its name, which no other file of the request has. */
+	name: string,
+	/**  Its type, such as `image/png`. `None` for a text. */
+	media_type?: string | null,
+	/**  How long it is. */
+	bytes: number,
+};
+
+/**  The request that a file is attached to, by the place where it is written. */
+export type AttachedTo = 
+/**  The next request, or the one that is planned, of a project. */
+{ kind: "project"; id: string } | 
+/**  The next request for several projects of a workspace. */
+{ kind: "workspace"; id: string } | 
+/**  A request for several projects that is there already. */
+{ kind: "change"; id: string };
 
 /**  Sign-in status reported by `claude auth status`. */
 export type AuthStatus = {
@@ -752,7 +831,9 @@ export type CheckpointKind =
 /**  A tool changed files. */
 "edit" | 
 /**  The user was about to go back to an earlier one. */
-"before";
+"before" | 
+/**  The user gave the task back after they worked on it by hand. */
+"by_hand";
 
 /**  A session that was stopped because the same error came back again and again. */
 export type Circles = {
@@ -904,6 +985,8 @@ export type Event = {
 	task_key?: string | null,
 	/**  Event kind, e.g. `task.status_changed`. */
 	kind: string,
+	/**  Who it is from. */
+	source: EventSource,
 	/**  Kind-specific data. */
 	payload: Value,
 	/**  Creation time. */
@@ -911,6 +994,15 @@ export type Event = {
 	/**  Same as `created_at` (events never change). */
 	updated_at: number,
 };
+
+/**  Who an event is from. */
+export type EventSource = 
+/**  Lodestone itself, also for what the user clicks. */
+"lodestone" | 
+/**  A session, through Lodestone's tools. */
+"session" | 
+/**  The user, by hand in a terminal. */
+"user";
 
 /**  A session whose work was not good enough, or that did not end well. */
 export type Failure = {
@@ -983,6 +1075,13 @@ export type FinishedPlan = {
 	/**  Whether git was seen saying that it is not merged. If not, it may be. */
 	is_seen: boolean,
 };
+
+/**  Whose folder is opened. */
+export type FolderOf = 
+/**  The project's own folder. */
+{ kind: "project"; id: string } | 
+/**  The folder in which a task is worked on. */
+{ kind: "task"; id: string };
 
 /**  What Lodestone finds by itself to check the work in a project, without what the user chose. Runs nothing. */
 export type FoundCommands = {
@@ -1633,6 +1732,16 @@ export type NotificationSettings = {
 	possible: boolean,
 };
 
+/**  The user's commands. An empty one means that Lodestone looks for a program itself. */
+export type OpenCommands = {
+	/**  For the editor, such as `code` or `zed --new {}`. `{}` stands for the folder; without it, the folder comes last. */
+	editor: string,
+	/**  For the terminal, such as `kitty`. It starts in the folder. */
+	terminal: string,
+	/**  For the file manager. */
+	files: string,
+};
+
 /**  A drop with its proposals, beside the library as it is now. */
 export type OpenDrop = {
 	/**  What was dropped, and whether it is being read. */
@@ -1646,6 +1755,15 @@ export type OpenPlaceEvent = {
 	/**  A path of the app, made of ids only. */
 	path: string,
 };
+
+/**  What a folder is opened in. */
+export type OpenWith = 
+/**  The editor. */
+"editor" | 
+/**  A terminal. */
+"terminal" | 
+/**  The file manager. */
+"files";
 
 /**  What a proposal has in common with an item that is there. */
 export type Overlap = {
@@ -1840,6 +1958,10 @@ export type PlanDraft = {
 	size: JobSize,
 	/**  What must be known before planning. `None` until it is asked; empty when nothing is unclear. */
 	questions?: AskedQuestion[] | null,
+	/**  What the user wrote besides them, for every run that plans. */
+	notes?: string,
+	/**  The user changed the tasks by hand. */
+	roadmap_own?: boolean,
 	/**
 	 *  When the writing of its documents began. `None` when they are not written for this request
 	 *  and these answers.
@@ -2384,6 +2506,8 @@ export type RunOutcome = {
 	num_turns?: number | null,
 	/**  Readable error, when it did not succeed. */
 	error?: string | null,
+	/**  When the limit of the user's plan ends that refused the last request, in milliseconds since 1970. */
+	limited_until?: number | null,
 	/**  Process exit code, when it exited normally. */
 	exit_code?: number | null,
 	/**  Last lines of stderr, for diagnostics. */
@@ -2513,7 +2637,7 @@ session_id?: string | null;
 /**  Model that will answer. */
 model?: string | null; 
 /**  Tools available in the session. */
-tools: string[] }) & { attempt?: never; call?: never; content?: never; error?: never; id?: never; input?: never; is_error?: never; kind?: never; max?: never; message_id?: never; name?: never; parent_tool_use_id?: never; running?: never; status?: never; text?: never; tool_use_id?: never; usage?: never; uuid?: never } | 
+tools: string[] }) & { attempt?: never; call?: never; content?: never; error?: never; id?: never; input?: never; is_error?: never; kind?: never; max?: never; message_id?: never; name?: never; parent_tool_use_id?: never; running?: never; status?: never; text?: never; tool_use_id?: never; until?: never; usage?: never; uuid?: never } | 
 /**  Assistant text. */
 ({ type: "text"; 
 /**  Message id (several events can share it). */
@@ -2521,7 +2645,7 @@ message_id?: string | null;
 /**  The text. */
 text: string; 
 /**  Set when a subagent said it: the call that started the subagent. */
-parent_tool_use_id?: string | null }) & { attempt?: never; call?: never; content?: never; error?: never; id?: never; input?: never; is_error?: never; kind?: never; max?: never; model?: never; name?: never; running?: never; session_id?: never; status?: never; tool_use_id?: never; tools?: never; usage?: never; uuid?: never } | 
+parent_tool_use_id?: string | null }) & { attempt?: never; call?: never; content?: never; error?: never; id?: never; input?: never; is_error?: never; kind?: never; max?: never; model?: never; name?: never; running?: never; session_id?: never; status?: never; tool_use_id?: never; tools?: never; until?: never; usage?: never; uuid?: never } | 
 /**  The assistant called a tool. */
 ({ type: "tool_use"; 
 /**  Message id. */
@@ -2533,7 +2657,7 @@ name: string;
 /**  Tool input. */
 input: Value; 
 /**  Set when a subagent made the call: the call that started the subagent. */
-parent_tool_use_id?: string | null }) & { attempt?: never; call?: never; content?: never; error?: never; is_error?: never; kind?: never; max?: never; model?: never; running?: never; session_id?: never; status?: never; text?: never; tool_use_id?: never; tools?: never; usage?: never; uuid?: never } | 
+parent_tool_use_id?: string | null }) & { attempt?: never; call?: never; content?: never; error?: never; is_error?: never; kind?: never; max?: never; model?: never; running?: never; session_id?: never; status?: never; text?: never; tool_use_id?: never; tools?: never; until?: never; usage?: never; uuid?: never } | 
 /**  A tool returned. */
 ({ type: "tool_result"; 
 /**  Tool call id. */
@@ -2545,13 +2669,13 @@ content: string;
 /**  Set when a subagent used the tool: the call that started the subagent. */
 parent_tool_use_id?: string | null; 
 /**  Claude Code's name for this line of the session. */
-uuid?: string | null }) & { attempt?: never; call?: never; error?: never; id?: never; input?: never; kind?: never; max?: never; message_id?: never; model?: never; name?: never; running?: never; session_id?: never; status?: never; text?: never; tools?: never; usage?: never } | 
+uuid?: string | null }) & { attempt?: never; call?: never; error?: never; id?: never; input?: never; kind?: never; max?: never; message_id?: never; model?: never; name?: never; running?: never; session_id?: never; status?: never; text?: never; tools?: never; until?: never; usage?: never } | 
 /**  The session has read a message that came on stdin. */
 ({ type: "heard"; 
 /**  The name it was written under. */
 uuid: string; 
 /**  Its text. */
-text: string }) & { attempt?: never; call?: never; content?: never; error?: never; id?: never; input?: never; is_error?: never; kind?: never; max?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; running?: never; session_id?: never; status?: never; tool_use_id?: never; tools?: never; usage?: never } | 
+text: string }) & { attempt?: never; call?: never; content?: never; error?: never; id?: never; input?: never; is_error?: never; kind?: never; max?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; running?: never; session_id?: never; status?: never; tool_use_id?: never; tools?: never; until?: never; usage?: never } | 
 /**  Usage reported on an assistant message (latest value for that message). */
 ({ type: "message_usage"; 
 /**  Message id. */
@@ -2561,19 +2685,19 @@ model?: string | null;
 /**  Usage of that message. */
 usage: MessageUsage; 
 /**  Set when a subagent wrote the message: the call that started the subagent. */
-parent_tool_use_id?: string | null }) & { attempt?: never; call?: never; content?: never; error?: never; id?: never; input?: never; is_error?: never; kind?: never; max?: never; name?: never; running?: never; session_id?: never; status?: never; text?: never; tool_use_id?: never; tools?: never; uuid?: never } | 
+parent_tool_use_id?: string | null }) & { attempt?: never; call?: never; content?: never; error?: never; id?: never; input?: never; is_error?: never; kind?: never; max?: never; name?: never; running?: never; session_id?: never; status?: never; text?: never; tool_use_id?: never; tools?: never; until?: never; uuid?: never } | 
 /**  Subagents that work in the background started or ended. */
 ({ type: "subagents"; 
 /**  How many work now. */
-running: number }) & { attempt?: never; call?: never; content?: never; error?: never; id?: never; input?: never; is_error?: never; kind?: never; max?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; session_id?: never; status?: never; text?: never; tool_use_id?: never; tools?: never; usage?: never; uuid?: never } | 
+running: number }) & { attempt?: never; call?: never; content?: never; error?: never; id?: never; input?: never; is_error?: never; kind?: never; max?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; session_id?: never; status?: never; text?: never; tool_use_id?: never; tools?: never; until?: never; usage?: never; uuid?: never } | 
 /**  A subagent has ended. */
 ({ type: "subagent_ended"; 
 /**  The call that started it. */
 call: string; 
 /**  What went wrong, when it failed. */
-error?: string | null }) & { attempt?: never; content?: never; id?: never; input?: never; is_error?: never; kind?: never; max?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; running?: never; session_id?: never; status?: never; text?: never; tool_use_id?: never; tools?: never; usage?: never; uuid?: never } | 
+error?: string | null }) & { attempt?: never; content?: never; id?: never; input?: never; is_error?: never; kind?: never; max?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; running?: never; session_id?: never; status?: never; text?: never; tool_use_id?: never; tools?: never; until?: never; usage?: never; uuid?: never } | 
 /**  The model is thinking. Its thoughts are not passed on. */
-({ type: "thinking" }) & { attempt?: never; call?: never; content?: never; error?: never; id?: never; input?: never; is_error?: never; kind?: never; max?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; running?: never; session_id?: never; status?: never; text?: never; tool_use_id?: never; tools?: never; usage?: never; uuid?: never } | 
+({ type: "thinking" }) & { attempt?: never; call?: never; content?: never; error?: never; id?: never; input?: never; is_error?: never; kind?: never; max?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; running?: never; session_id?: never; status?: never; text?: never; tool_use_id?: never; tools?: never; until?: never; usage?: never; uuid?: never } | 
 /**  A request to Anthropic failed and is sent again after a pause. */
 ({ type: "retry"; 
 /**  Which try this is, from 1. */
@@ -2581,7 +2705,11 @@ attempt: number;
 /**  How many there are before the run fails. */
 max: number; 
 /**  The HTTP status of the failure. `None` when there was no connection. */
-status?: number | null }) & { call?: never; content?: never; error?: never; id?: never; input?: never; is_error?: never; kind?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; running?: never; session_id?: never; text?: never; tool_use_id?: never; tools?: never; usage?: never; uuid?: never } | 
+status?: number | null }) & { call?: never; content?: never; error?: never; id?: never; input?: never; is_error?: never; kind?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; running?: never; session_id?: never; text?: never; tool_use_id?: never; tools?: never; until?: never; usage?: never; uuid?: never } | 
+/**  What the plan of the user's account still allows. */
+({ type: "plan_limit"; 
+/**  When it allows something again, in milliseconds since 1970. `None` while requests are answered. */
+until?: number | null }) & { attempt?: never; call?: never; content?: never; error?: never; id?: never; input?: never; is_error?: never; kind?: never; max?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; running?: never; session_id?: never; status?: never; text?: never; tool_use_id?: never; tools?: never; usage?: never; uuid?: never } | 
 /**  The run finished. */
 {
 	type: "result",
@@ -2589,7 +2717,7 @@ status?: number | null }) & { call?: never; content?: never; error?: never; id?:
 /**  Anything else: hook events, rate limit notices, new event types. */
 ({ type: "other"; 
 /**  The `type` (and `subtype`, if any) of the raw event. */
-kind: string }) & { attempt?: never; call?: never; content?: never; error?: never; id?: never; input?: never; is_error?: never; max?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; running?: never; session_id?: never; status?: never; text?: never; tool_use_id?: never; tools?: never; usage?: never; uuid?: never };
+kind: string }) & { attempt?: never; call?: never; content?: never; error?: never; id?: never; input?: never; is_error?: never; max?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; running?: never; session_id?: never; status?: never; text?: never; tool_use_id?: never; tools?: never; until?: never; usage?: never; uuid?: never };
 
 /**  One unit of work for one fresh Claude Code session. */
 export type Task = {
@@ -2609,6 +2737,8 @@ export type Task = {
 	tags: string[],
 	/**  Relative size. */
 	size: TaskSize,
+	/**  How much is done around the work. */
+	way?: TaskWay,
 	/**  Globs the task may edit. */
 	scope_paths: string[],
 	/**  Files the task should read first. */
@@ -2775,6 +2905,8 @@ export type TaskStatus =
 "blocked" | 
 /**  Out of attempts or reported a blocker; a person must decide. */
 "needs_human" | 
+/**  The user works on it by hand, and Lodestone does nothing there. */
+"with_you" | 
 /**  The user chose not to run it. */
 "skipped";
 
@@ -2810,6 +2942,20 @@ export type TaskUse = {
 	/**  Whether that is far more than planned. */
 	over_estimate: boolean,
 };
+
+/**
+ *  How much is done around the work on a task. The guard, the budget, the trust and a branch of its own are there in
+ *  every way.
+ */
+export type TaskWay = 
+/**  A task of a plan: checks and a review. */
+"plan" | 
+/**  A request as one task, without sizing and a plan: checks and a review. */
+"normal" | 
+/**  One session at once: no checks, no map of the files and no review. */
+"quick" | 
+/**  The same, and the project's commands check it. */
+"quick_checked";
 
 /**  UI theme. */
 export type Theme = 

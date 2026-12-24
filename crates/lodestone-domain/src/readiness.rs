@@ -110,7 +110,8 @@ pub fn ready_tasks<'a>(tasks: &'a [Task], milestones: &[Milestone]) -> Vec<&'a T
 }
 
 /// The tasks to start now, when those in `running` are being worked on and `places` may be at
-/// once. No two that run together may change the same file, and none those of a paused task.
+/// once. No two that run together may change the same file, and none those of a paused task or of one that is with the
+/// user.
 /// When some are `chosen`, no other one starts.
 pub fn next_tasks<'a>(
     tasks: &'a [Task],
@@ -121,8 +122,8 @@ pub fn next_tasks<'a>(
 ) -> Vec<&'a Task> {
     let is_running = |t: &&Task| running.contains(&t.id);
     // One that cannot be read may overlap with anything.
-    let scope = |t: &Task| match t.is_research() {
-        // It changes nothing, whatever paths it has.
+    let scope = |t: &Task| match t.is_research() || t.way.is_alone() {
+        // Research changes nothing, whatever paths it has. A request of its own has a branch of its own.
         true => Scope::new(&[]).ok(),
         false => Scope::new(&t.scope_paths).ok(),
     };
@@ -130,9 +131,10 @@ pub fn next_tasks<'a>(
         (Some(one), Some(other)) => !one.overlaps(other),
         _ => false,
     };
-    let is_paused = |t: &&Task| t.status == TaskStatus::Paused;
+    let is_paused = |t: &&Task| matches!(t.status, TaskStatus::Paused | TaskStatus::WithYou);
     let paused = tasks.iter().filter(is_paused).filter(|t| !is_running(t));
-    let mut free = places.saturating_sub(tasks.iter().filter(is_running).count());
+    let has_place = |t: &&Task| is_running(t) && !t.way.is_quick();
+    let mut free = places.saturating_sub(tasks.iter().filter(has_place).count());
     let mut taken: Vec<_> = tasks
         .iter()
         .filter(is_running)
@@ -142,13 +144,15 @@ pub fn next_tasks<'a>(
     let mut next = Vec::new();
     let may_start = |t: &&Task| is_chosen(t, chosen);
     for task in ready_tasks(tasks, milestones).into_iter().filter(may_start) {
-        if free == 0 {
-            break;
+        // The user waits for a quick one, so it takes nobody's place.
+        let is_quick = task.way.is_quick();
+        if free == 0 && !is_quick {
+            continue;
         }
         let own = scope(task);
         if !is_running(&task) && taken.iter().all(|other| apart(&own, other)) {
             taken.push(own);
-            free -= 1;
+            free -= usize::from(!is_quick);
             next.push(task);
         }
     }
@@ -251,6 +255,7 @@ pub(crate) mod tests {
             description: String::new(),
             tags: vec![],
             size: TaskSize::S,
+            way: Default::default(),
             scope_paths: vec!["src/**".into()],
             context_files: vec![],
             acceptance_criteria: vec!["works".into()],

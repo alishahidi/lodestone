@@ -4,6 +4,7 @@
 //! tested in isolation: status transitions, task readiness, plan checks and
 //! settings defaults, and which files a task may change.
 
+pub mod attached;
 pub mod entities;
 #[macro_use]
 pub mod enums;
@@ -30,6 +31,7 @@ pub mod tokens;
 pub mod verify;
 pub mod watch;
 
+pub use attached::{AttachedFile, AttachedTo};
 pub use changes::{
     ChangePart, ChangePlan, ChangeSet, ChangeSetState, PartPlan, PlannedChange, ReviewedWork,
     WorkVerdict,

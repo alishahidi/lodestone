@@ -19,6 +19,8 @@ pub enum Template {
     Correct,
     /// One task of the plan.
     Task,
+    /// A small request, done at once.
+    Quick,
     /// The same task again, after an attempt that was refused.
     Retry,
     /// Whether a change meets its criteria.
@@ -43,13 +45,14 @@ pub enum Template {
 
 impl Template {
     /// Every template.
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::Size,
         Self::Questions,
         Self::Documents,
         Self::Roadmap,
         Self::Correct,
         Self::Task,
+        Self::Quick,
         Self::Retry,
         Self::Review,
         Self::Purposes,
@@ -71,6 +74,7 @@ impl Template {
             Self::Roadmap => "roadmap.md",
             Self::Correct => "correct.md",
             Self::Task => "task.md",
+            Self::Quick => "quick.md",
             Self::Retry => "retry.md",
             Self::Review => "review.md",
             Self::Purposes => "purposes.md",
@@ -105,6 +109,7 @@ impl Template {
                 "map",
                 "checks",
             ],
+            Self::Quick => &["task", "rules", "links", "messages", "checks"],
             Self::Retry => &["prompt", "base", "problems"],
             Self::Review => &["task", "criteria", "links", "messages", "checks", "change"],
             Self::Purposes => &["files"],
@@ -137,6 +142,7 @@ impl Template {
             Self::Roadmap => include_str!("../../../prompts/roadmap.md"),
             Self::Correct => include_str!("../../../prompts/correct.md"),
             Self::Task => include_str!("../../../prompts/task.md"),
+            Self::Quick => include_str!("../../../prompts/quick.md"),
             Self::Retry => include_str!("../../../prompts/retry.md"),
             Self::Review => include_str!("../../../prompts/review.md"),
             Self::Purposes => include_str!("../../../prompts/purposes.md"),

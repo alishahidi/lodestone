@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO plan_drafts (project_id, request, answer, size, created_at, updated_at)\n             VALUES (?, ?, ?, ?, ?, ?)\n             ON CONFLICT (project_id) DO UPDATE SET request = excluded.request, answer = excluded.answer,\n                size = excluded.size, questions = NULL, notes = '', documents_at = NULL,\n                roadmap_at = NULL, approved_at = NULL, created_at = excluded.created_at, updated_at = excluded.updated_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "395ae96c93201cfc0bf939200a35c7baaf2e874a61fa9effebdf2a55d8546d96"
+}

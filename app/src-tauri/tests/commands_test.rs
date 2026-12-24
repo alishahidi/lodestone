@@ -140,6 +140,52 @@ async fn a_missing_workspace_is_not_an_empty_one() {
         .is_empty());
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn a_workspace_with_a_task_that_is_with_you_keeps_all_its_work() {
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let mut tasks = Vec::new();
+    for name in ["api", "web"] {
+        let root = t.folder(name);
+        git(&root, &["init", "-q", "-b", "main"]);
+        std::fs::write(root.join("a"), "1").unwrap();
+        git(&root, &["add", "."]);
+        git(&root, &["commit", "-qm", "First"]);
+        let p = t.add(&ws, "", &root).await.unwrap();
+        let new = lodestone_store::NewTask {
+            project_id: p.id,
+            title: "Add a rate".into(),
+            ..Default::default()
+        };
+        let task = t.state().store.create_task(&new).await.unwrap();
+        t.state()
+            .store
+            .set_task_status(&task.id, TaskStatus::Ready, None)
+            .await
+            .unwrap();
+        tasks.push(task);
+    }
+    let folder = t.state().data_dir().join("worktrees");
+    let folder = folder.join(&tasks[0].project_id).join(&tasks[0].id);
+    let place = folder.display().to_string();
+    git(
+        &t.folder("api"),
+        &["worktree", "add", "-q", "--detach", &place],
+    );
+    let yours = lodestone_store::NewSession {
+        task_id: tasks[1].id.clone(),
+        tool: "claude_code".into(),
+        tool_session: None,
+        folder: "/nowhere".into(),
+    };
+    t.state().store.take_by_hand(&yours).await.unwrap();
+
+    let refused = workspace::workspace_delete(t.state(), ws).await;
+    assert!(refused.is_err());
+    assert!(folder.join("a").exists(), "the work of the other project");
+}
+
 #[tokio::test]
 async fn deleting_a_project_leaves_its_folder() {
     let t = TestApp::new().await;

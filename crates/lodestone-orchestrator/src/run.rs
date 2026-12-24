@@ -14,21 +14,23 @@ use lodestone_domain::scope::Scope;
 use lodestone_domain::verify::{Check, CheckKind, CheckStatus, Report};
 use lodestone_domain::{
     readiness, BudgetScope, Event, Id, PermissionMode, Project, Run, RunExitStatus, RunKind, Task,
-    TaskStatus,
+    TaskStatus, TaskWay,
 };
 use lodestone_git::{GitError, Merged, PlanBranch, Vcs, Worktree};
 use lodestone_guard::GIT_FORBIDDEN;
 use lodestone_library::{session_servers, SessionSkills};
+use lodestone_planner::attached::{with_files, Told};
 use lodestone_planner::documents::DocumentError;
 use lodestone_planner::recorded::run_recorded;
 use lodestone_planner::run::{numbered, task_text, Planner, PlanningError, PlanningEvent};
 use lodestone_planner::templates::{LoadedTemplate, Template, TemplateError};
 use lodestone_runner::stream::StreamEvent;
-use lodestone_runner::{AgentRunner, Message, RunOutcome, RunSpec};
-use lodestone_store::{event_kinds, NewRun, Store, StoreError, TaskReturn};
+use lodestone_runner::{AgentRunner, Attachment, Message, RunOutcome, RunSpec};
+use lodestone_store::{event_kinds, NewRun, NewSession, Store, StoreError, TaskReturn};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, watch, Mutex};
 
+use crate::by_hand::{keep_hand_work, CLAUDE_CODE};
 use crate::checkpoints::Keeper;
 use crate::commands::{environment, COMMAND_LIMIT};
 use crate::context::{
@@ -38,6 +40,7 @@ use crate::decide::open_folder;
 use crate::drift::Watch;
 use crate::goback::{already_begun, cannot_go_on_there, files_back, opening, Opening, Resume};
 use crate::guard::{Given, Programs};
+use crate::limits::PAUSED_BY_LIMIT;
 use crate::proof::{Proof, Unguarded};
 use crate::schedule::Scheduler;
 use crate::steer::{PAUSED_WITH_ALL, RESUMED};
@@ -137,13 +140,17 @@ pub struct TaskLoop<R, V> {
 
 /// How the reason begins of a task whose work is there and waits only for its review. While a task
 /// is ready with it, the next try goes on with the review.
-const NOT_REVIEWED: &str = "The work is there, but it was not reviewed";
+pub(crate) const NOT_REVIEWED: &str = "The work is there, but it was not reviewed";
+
+/// True for a reason that says so. It has to outlive a time in which the task waits for another one.
+pub(crate) fn is_not_reviewed(reason: Option<&str>) -> bool {
+    reason.is_some_and(|r| r.starts_with(NOT_REVIEWED))
+}
 
 /// True for a task whose work is in its folder and only has to be checked and reviewed.
 pub(crate) fn waits_for_review(task: &Task) -> bool {
-    let reason = task.status_reason.as_deref();
     matches!(task.status, TaskStatus::Ready | TaskStatus::NeedsHuman)
-        && reason.is_some_and(|r| r.starts_with(NOT_REVIEWED))
+        && is_not_reviewed(task.status_reason.as_deref())
 }
 
 fn not_reviewed(why: &impl std::fmt::Display) -> String {
@@ -182,6 +189,8 @@ struct Job<'a> {
     /// What the first attempt is told, and what that is made of.
     prompt: String,
     pieces: Vec<Piece>,
+    /// Pictures and PDFs of its request, for every new session.
+    attachments: Vec<Attachment>,
     /// The messages of other projects among them.
     messages: Vec<Id>,
     retry: LoadedTemplate,
@@ -289,6 +298,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         };
         let has_result = note.is_some_and(|n| n.waits);
         let task = self.start(task).await?;
+        let attempts = task.attempts;
         let waited = matches!(
             &kept,
             Some(Kept {
@@ -322,16 +332,30 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
                 let why = stop.is_with_all().then_some(PAUSED_WITH_ALL);
                 return Ok(self.set(task_id, TaskStatus::Paused, why).await?);
             }
+            let is_limited = matches!(e, TaskError::Run(PlanningError::PlanLimit { .. }));
+            let is_untouched = waited && self.store().get_task(task_id).await?.attempts == attempts;
+            let only_checks = is_limited && is_untouched && !self.was_paused(task_id).await?;
+            if status == TaskStatus::InProgress && is_limited && !only_checks {
+                // Nothing went wrong, so its session goes on there.
+                let why = Some(PAUSED_BY_LIMIT);
+                self.set(task_id, TaskStatus::Paused, why).await?;
+                return ended;
+            }
             if status.is_active() {
                 let mut reason = e.to_string();
                 // Nobody touched the work before its first check ended.
-                if waited && self.store().get_task(task_id).await?.attempts == 0 {
+                if only_checks || (is_limited && !is_research) {
+                    // Only the review is missing.
+                    reason = format!("{NOT_REVIEWED}. {reason}");
+                } else if waited && self.store().get_task(task_id).await?.attempts == 0 {
                     reason = format!("{NOT_REVIEWED}. {reason}");
                 } else if self.store().get_return(task_id).await?.is_some() {
                     // No session began there yet, so one still can.
                 } else if self.store().get_resume(task_id).await?.is_some() {
                     // It did not go on yet, so it still can.
                     reason = format!("{RESUMED}. {reason}");
+                } else if let Some(own) = keep_hand_work(self.store(), task_id, &reason).await? {
+                    reason = own;
                 } else {
                     self.store().set_task_result(task_id, None, None).await?;
                 }
@@ -339,6 +363,13 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             }
         }
         ended
+    }
+
+    /// True when the last session of the task was stopped in the middle, and can go on.
+    async fn was_paused(&self, task_id: &str) -> Result<bool, StoreError> {
+        let runs = self.store().list_task_runs(task_id).await?;
+        let last = runs.iter().find(|r| r.kind == RunKind::Execute);
+        Ok(last.is_some_and(|r| r.exit_status == RunExitStatus::Paused))
     }
 
     async fn work_on(
@@ -495,7 +526,10 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         on_event(TaskEvent::Step(TaskStep::Preparing, task.attempts + 1));
         let templates = self.planner.templates(project);
         let (first, retry) = (
-            templates.load(Template::Task)?,
+            templates.load(match task.way.is_quick() {
+                true => Template::Quick,
+                false => Template::Task,
+            })?,
             templates.load(Template::Retry)?,
         );
         templates.load(Template::Review)?;
@@ -527,8 +561,12 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         let checked = |t: &Task| t.commit_sha.as_ref() == Some(&tip) && t.status_reason.is_none();
         let known = all.iter().any(checked);
         let env = environment(&tree.path, &remotes);
-        let look = Before::look(project, &tree.path, known, env, self.limit);
-        let before = stop.or(look).await?;
+        let before = if task.way.has_checks() {
+            let look = Before::look(project, &tree.path, known, env, self.limit);
+            stop.or(look).await?
+        } else {
+            Before::unlooked(env)
+        };
         if let Some(check) = before.problem() {
             let output = check.output.as_deref().unwrap_or_default();
             let text = format!("{}\n{output}", check.detail);
@@ -555,14 +593,46 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             stop,
         };
         let mut pass_on = |event| on_event(TaskEvent::Run(event));
-        let map = mapper.map(project, &task, &tree, &mut pass_on).await?;
+        let map = match task.way.is_quick() {
+            true => None,
+            false => Some(mapper.map(project, &task, &tree, &mut pass_on).await?),
+        };
 
         let (rules, architecture) = documents(self.store(), project).await?;
         let done = dependencies(&task, &all);
         let found = research(self.store(), project, &task, &all).await?;
         let agreed = links(self.store(), project, &task).await?;
         let (told, messages) = messages(self.store(), project).await?;
-        let (text, criteria) = (task_text(&task), numbered(&task.acceptance_criteria));
+        let material = self.store().task_material(&task.id).await?;
+        let Told {
+            text,
+            files: attachments,
+        } = with_files(&task_text(&task), &material);
+        let criteria = numbered(&task.acceptance_criteria);
+        let Some(map) = map else {
+            let prompt = first.fill(&[
+                ("task", &text),
+                ("rules", &rules.text),
+                ("links", &agreed.text),
+                ("messages", &told.text),
+                ("checks", &before.for_prompt()),
+            ]);
+            let own = Piece::task(text, task.feedback.is_some());
+            let job = Job {
+                project,
+                task,
+                branch,
+                before,
+                ignored,
+                prompt,
+                pieces: vec![own, rules, agreed, told],
+                attachments,
+                messages,
+                retry,
+                stop,
+            };
+            return Ok((job, tree));
+        };
         let scope = listed(&task.scope_paths);
         // Not even the name of a file with secrets: it would be read first.
         let mut files = task.context_files.clone();
@@ -593,6 +663,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             ignored,
             prompt,
             pieces,
+            attachments,
             messages,
             retry,
             stop,
@@ -850,6 +921,8 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         let mut spec = work_spec(job.project, &job.task, &tree.path, told.prompt.clone());
         if let Some(resume) = resume {
             self.go_on_with(&mut spec, &job.task.id, resume).await?;
+        } else {
+            spec.attachments.clone_from(&job.attachments);
         }
         spec.env = job.before.env.clone();
         let log = self.planner.new_log_path();
@@ -876,6 +949,15 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             log_path: spec.log_path.as_ref().map(|p| p.display().to_string()),
             packet: Some(told),
         };
+        let held = NewSession {
+            task_id: job.task.id.clone(),
+            tool: CLAUDE_CODE.into(),
+            tool_session: resume
+                .filter(|r| r.from.is_none())
+                .map(|r| r.session.clone()),
+            folder: tree.path.display().to_string(),
+        };
+        let held = self.store().begin_session(&held).await?;
         let keeper = Keeper::begin(self.store(), &self.vcs, tree, &job.task, resume).await;
         let (mut listener, steps) = keeper.listen();
         let keep = keeper.keep(steps, new_run.log_path.clone().unwrap_or_default());
@@ -957,7 +1039,8 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         };
         // Its files are there as long as the session runs.
         let looks = async {
-            let watched = watched.as_ref()?;
+            // A quick request is over before a look at it would help.
+            let watched = watched.as_ref().filter(|_| !job.task.way.is_quick())?;
             let watch = Watch {
                 planner: &self.planner,
                 project: job.project,
@@ -970,6 +1053,8 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             watch.look(heard).await
         };
         let (worked, left, (), ()) = tokio::join!(worked, looks, note, keep);
+        let name = worked.as_ref().ok().and_then(|(_, o)| o.session_id.clone());
+        self.store().end_session(&held, name.as_deref()).await?;
         let (run, outcome) = worked.map_err(|e| with_reason(e, left))?;
         let done = RunExitStatus::Success;
         let run = self.store().finish_run(&run.id, done, None).await?;
@@ -1046,6 +1131,14 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
                         "The review gave no answer that can be used, twice.\n{why}"
                     )))
                 }
+                Err(e @ PlanningError::PlanLimit { .. }) => {
+                    // The next try goes on with the review.
+                    let id = &job.task.id;
+                    self.store()
+                        .set_task_result(id, Some(&summary), None)
+                        .await?;
+                    return Err(e.into());
+                }
                 Err(PlanningError::Budget(why)) => {
                     return Ok(Attempt::Waiting {
                         reason: not_reviewed(&why),
@@ -1056,7 +1149,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             };
             note_left_out(&mut report, &job.task, &left_out);
             self.store().set_run_report(&run.id, &report).await?;
-            if let Some(attempt) = refused(&report) {
+            if let Some(attempt) = refused(&report, job.task.way) {
                 self.vcs.restore(tree).await?;
                 return Ok(attempt);
             }
@@ -1178,11 +1271,15 @@ fn note_left_out(report: &mut Report, task: &Task, left_out: &[String]) {
 }
 
 /// What the report means when it is not a pass.
-fn refused(report: &Report) -> Option<Attempt> {
+fn refused(report: &Report, way: TaskWay) -> Option<Attempt> {
     if let Some(check) = report.unavailable() {
         return Some(Attempt::Stuck(check.detail.clone()));
     }
-    (!report.passed()).then(|| Attempt::Refused {
+    let is_right = match way.is_quick() {
+        true => report.nothing_failed(),
+        false => report.passed(),
+    };
+    (!is_right).then(|| Attempt::Refused {
         reason: report.reason(),
         problems: report.problems(),
     })
@@ -1233,7 +1330,7 @@ fn start_of(text: &str, max: usize) -> String {
 }
 
 /// The session that does the work. It has the tools and the settings of the project.
-fn work_spec(project: &Project, task: &Task, folder: &Path, prompt: String) -> RunSpec {
+pub(crate) fn work_spec(project: &Project, task: &Task, folder: &Path, prompt: String) -> RunSpec {
     let settings = &project.settings;
     let mut spec = RunSpec::new(folder, prompt);
     let model = || settings.model_for(RunKind::Execute);

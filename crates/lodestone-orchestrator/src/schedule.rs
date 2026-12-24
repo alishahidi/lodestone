@@ -20,7 +20,7 @@ use lodestone_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify};
 use tokio::task::JoinSet;
 
-use crate::run::{waits_for_review, TaskError, TaskEvent, TaskLoop, TaskStep};
+use crate::run::{is_not_reviewed, waits_for_review, TaskError, TaskEvent, TaskLoop, TaskStep};
 use crate::steer::{goes_on_with_all, why_cancelled};
 use crate::stop::Stop;
 
@@ -219,6 +219,22 @@ impl Scheduler {
         self.begin(tasks, project_id, false, on_event).await
     }
 
+    /// Does one request at once. A project that nobody works on does only this; what else waits there stays as it is.
+    pub async fn start_request<R: AgentRunner, V: Vcs + 'static>(
+        &self,
+        tasks: TaskLoop<R, V>,
+        task: &Task,
+        on_event: impl Fn(WorkEvent) + Send + Sync + 'static,
+    ) -> Result<Project, TaskError> {
+        let project = self.store.get_project(&task.project_id).await?;
+        if project.status == ProjectStatus::Running {
+            self.store.also_choose(&task.id).await?;
+        } else {
+            self.store.choose_only(task).await?;
+        }
+        self.begin(tasks, &task.project_id, false, on_event).await
+    }
+
     /// Starts the tasks of a change set in all its projects, or goes on with them. Each project works on its part, and one
     /// that waits for another goes on when that is done. `on_event` makes what hears about one project. One project that
     /// cannot start does not hold up the others; the first reason is given.
@@ -293,6 +309,7 @@ impl Scheduler {
         if with_all {
             self.store.choose_all(project_id).await?;
         }
+        self.waits_no_more(project_id).await?;
         let project = self.set(project_id, ProjectStatus::Running, None).await?;
         if !desk.projects.contains_key(project_id) {
             self.resume_when_nothing_else_runs(&project).await?;
@@ -331,6 +348,7 @@ impl Scheduler {
     /// Starts no other task of the project. Those that run finish.
     pub async fn pause(&self, project_id: &str) -> Result<Project, StoreError> {
         let desk = self.desk.lock().await;
+        self.waits_no_more(project_id).await?;
         let project = self.pause_now(project_id, None).await?;
         if let Some(session) = desk.projects.get(project_id) {
             session.wake.notify_one();
@@ -342,6 +360,7 @@ impl Scheduler {
     /// work so far is kept in git.
     pub async fn stop(&self, project_id: &str) -> Result<Project, StoreError> {
         let desk = self.desk.lock().await;
+        self.waits_no_more(project_id).await?;
         let paused = self.pause_now(project_id, None).await;
         if let Some(session) = desk.projects.get(project_id) {
             session.stop();
@@ -471,7 +490,11 @@ impl Scheduler {
         let tasks = self.store.list_tasks_to_start(project_id).await?;
         let milestones = self.store.list_milestones(project_id).await?;
         for (id, to) in readiness::readiness_updates(&tasks, &milestones) {
-            self.store.set_task_status(&id, to, None).await?;
+            // What is in its folder still waits for its review, also when the task has to wait again.
+            let reason = tasks.iter().find(|t| t.id == id);
+            let reason = reason.and_then(|t| t.status_reason.as_deref());
+            let reason = reason.filter(|r| is_not_reviewed(Some(r)));
+            self.store.set_task_status(&id, to, reason).await?;
         }
         for milestone in &milestones {
             let now = readiness::milestone_status(&milestone.id, &tasks);
@@ -642,6 +665,9 @@ impl Scheduler {
             // The budget is asked again before the next task. The limit may be another one now.
             return Ok(());
         }
+        if let TaskError::Run(PlanningError::PlanLimit { until, .. }) = trouble {
+            return self.wait_for_limit(project_id, until, &reason).await;
+        }
         // The next task would meet the same: no sign-in, no connection, no working git.
         self.pause_now(project_id, Some(&reason)).await?;
         Ok(())
@@ -665,7 +691,14 @@ pub(crate) fn only_waits_for_you(reason: &str) -> bool {
     let is_key = first.split_once('-').is_some_and(|(prefix, number)| {
         !prefix.is_empty() && number.parse::<u64>().is_ok_and(|n| n > 0)
     });
-    let ends = ["needs you.", "need you.", "is paused.", "are paused."];
+    let ends = [
+        "needs you.",
+        "need you.",
+        "is paused.",
+        "are paused.",
+        "is with you.",
+        "are with you.",
+    ];
     is_key && ends.iter().any(|end| reason.ends_with(end))
 }
 
@@ -686,6 +719,7 @@ fn waits_for_you(tasks: &[Task]) -> Option<String> {
     let said: Vec<String> = needs
         .into_iter()
         .chain(named(&[Paused], "is paused", "are paused"))
+        .chain(named(&[WithYou], "is with you", "are with you"))
         .collect();
     Some(said.join(" ")).filter(|s| !s.is_empty())
 }

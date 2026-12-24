@@ -1,8 +1,10 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { AskedQuestion, PlanDraft } from "@/bindings";
 import { Button } from "@/components/Button";
+import { WriteBox } from "@/components/WriteBox";
 import { errorMessage } from "@/lib/errors";
-import { useAnswerQuestion, useHealth, usePlanningRun, useWritePlan } from "@/queries/hooks";
+import { useAnswerQuestion, useHealth, useOwnWords, usePlanningRun, useWritePlan } from "@/queries/hooks";
+import { useDrafts } from "@/stores/drafts";
 import { usePlanning } from "@/stores/planning";
 import { Progress, RunError, StepTitle, useFocusAfterRun, useProgressText } from "./Progress";
 
@@ -13,17 +15,22 @@ function title(count: number): string {
 }
 
 function Question({
+  projectId,
   number,
   question,
   disabled,
   onAnswer,
+  onWords,
 }: {
+  projectId: string;
   number: number;
   question: AskedQuestion;
   disabled: boolean;
   onAnswer: (answer: string) => void;
+  onWords: (words: string) => void;
 }) {
   const { asked, answer } = question;
+  const own = answer && !asked.options.includes(answer) ? answer : "";
   return (
     <fieldset className="min-w-0 border-b border-line py-2">
       <legend className="float-left w-full font-bold [overflow-wrap:anywhere]">
@@ -45,7 +52,40 @@ function Question({
           </label>
         ))}
       </div>
+      <OwnWords key={asked.question} name={`plan-${projectId}-${asked.question}`} label={`My own answer to question ${number}`} placeholder="Or your own answer" value={own} disabled={disabled} onSave={onWords} />
     </fieldset>
+  );
+}
+
+/** A box that keeps its words when the user leaves it, or with Ctrl+Enter. */
+function OwnWords({ name, label, placeholder, value, disabled, rows = 1, onSave }: {
+  /** Under which what is typed is kept, also when the app closes. */
+  name: string;
+  label: string;
+  placeholder?: string;
+  /** What is kept now. */
+  value: string;
+  disabled: boolean;
+  rows?: number;
+  onSave: (words: string) => void;
+}) {
+  const typed = useDrafts((s) => s.drafts[name]?.words) ?? null;
+  const write = useDrafts((s) => s.write);
+  const sent = useRef<string | null>(null);
+  const save = () => {
+    if (typed === null || typed.trim() === value) return;
+    sent.current = typed;
+    onSave(typed.trim());
+  };
+  // Forgotten when they are saved, but not what was typed since.
+  useEffect(() => {
+    const now = useDrafts.getState().drafts[name]?.words;
+    if (now !== undefined && now === sent.current && now.trim() === value) write(name, { words: undefined });
+  }, [name, value, write]);
+  return (
+    <div onBlur={save} className="clear-both min-w-0">
+      <WriteBox aria-label={label} placeholder={placeholder} rows={rows} limit={4000} value={typed ?? value} readOnly={disabled} onChange={(words) => write(name, { words })} onSend={save} />
+    </div>
   );
 }
 
@@ -55,6 +95,7 @@ export function QuestionsStep({ draft }: { draft: PlanDraft }) {
   const questions = draft.questions ?? [];
   const claudeMissing = useHealth().data?.claude.found === false;
   const save = useAnswerQuestion(projectId);
+  const own = useOwnWords(projectId);
   const writePlan = useWritePlan(projectId);
   const run = usePlanningRun(projectId);
   const running = run?.status === "pending";
@@ -62,7 +103,7 @@ export function QuestionsStep({ draft }: { draft: PlanDraft }) {
   const showView = usePlanning((s) => s.showView);
   const answered = questions.filter((q) => q.answer).length;
   // A new answer makes the written plan an old one.
-  const written = Boolean(draft.documents_at) && !save.isPending;
+  const written = Boolean(draft.documents_at) && !save.isPending && !own.isPending;
 
   const back = useRef<HTMLButtonElement>(null);
   useFocusAfterRun(running, back);
@@ -89,13 +130,25 @@ export function QuestionsStep({ draft }: { draft: PlanDraft }) {
         {questions.map((question, index) => (
           <Question
             key={index}
+            projectId={projectId}
             number={index + 1}
             question={question}
             disabled={running}
             onAnswer={(text) => answer(index, text)}
+            onWords={(words) => own.mutate({ index, words })}
           />
         ))}
       </div>
+      <div className="flex min-w-0 flex-col gap-1">
+        <p className="text-xs text-fg2">Anything else that the plan must know?</p>
+        <OwnWords name={`plan-${projectId}-notes-${draft.created_at}`} label="Notes for the plan" rows={3} value={draft.notes ?? ""} disabled={running} onSave={(notes) => own.mutate({ notes })} />
+        <p className="text-xs text-fg3">Claude Code is told your own words as you write them.</p>
+      </div>
+      {own.error && (
+        <p role="alert" className="text-failed">
+          Your words were not saved. {errorMessage(own.error)}
+        </p>
+      )}
       {Object.entries(lost).map(
         ([index, error]) =>
           Boolean(error) && (
@@ -119,7 +172,7 @@ export function QuestionsStep({ draft }: { draft: PlanDraft }) {
           <Button
             variant="primary"
             className="ml-auto"
-            disabled={claudeMissing || save.isPending}
+            disabled={claudeMissing || save.isPending || own.isPending}
             onClick={() => writePlan.mutate(undefined)}
           >
             {answered === questions.length ? "Write the plan" : "Write the plan with sensible defaults"}

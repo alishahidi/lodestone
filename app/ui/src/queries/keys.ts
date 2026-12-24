@@ -10,6 +10,10 @@ export const qk = {
   allProjects: ["projects"] as const,
   projects: (workspaceId: string) => ["projects", workspaceId] as const,
   project: (id: string) => ["project", id] as const,
+  /** What is attached to requests. */
+  allAttached: ["attached"] as const,
+  attached: (place: string) => ["attached", place] as const,
+  filesLike: (projectId: string, words: string) => ["files-like", projectId, words] as const,
   plan: (projectId: string) => ["plan", projectId] as const,
   planning: (projectId: string) => ["planning", projectId] as const,
   planningStep: (projectId: string, step: string) => ["planning", projectId, step] as const,

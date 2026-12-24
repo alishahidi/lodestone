@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { toast } from "sonner";
-import type { AppSettings, Theme } from "@/bindings";
+import type { AppSettings, OpenCommands, Theme } from "@/bindings";
 import { Button } from "@/components/Button";
 import { CopyButton } from "@/components/CopyButton";
 import { ErrorState, LoadingState } from "@/components/Feedback";
@@ -10,7 +10,8 @@ import { Section } from "@/components/Section";
 import { Segmented, type Segment } from "@/components/Segmented";
 import { errorMessage } from "@/lib/errors";
 import { shortPath } from "@/lib/path";
-import { useAppSettings, useHealth, useHomeDir, useSetClaudePath, useSetTheme } from "@/queries/hooks";
+import { useAppSettings, useHealth, useHomeDir, useSetClaudePath, useSetGoOnAfterLimit, useSetTheme } from "@/queries/hooks";
+import { useSetOpenWith } from "@/queries/byHand";
 import { useNotificationSettings, useSetNotifications, useTryNotification } from "@/queries/notifications";
 
 const themes: Segment<Theme>[] = [
@@ -106,8 +107,41 @@ function Notifications() {
   );
 }
 
+const programs = [
+  { key: "editor", label: "Editor", example: "code" },
+  { key: "terminal", label: "Terminal", example: "gnome-terminal" },
+  { key: "files", label: "File manager", example: "xdg-open" },
+] as const;
+
+/** The user's own programs that open the folder of a project or a task. */
+function Programs({ saved }: { saved: OpenCommands }) {
+  const [own, setOwn] = useState(saved);
+  const set = useSetOpenWith();
+  const changed = programs.some((p) => own[p.key].trim() !== saved[p.key]);
+  function save(e: FormEvent) {
+    e.preventDefault();
+    set.mutate({ editor: own.editor.trim(), terminal: own.terminal.trim(), files: own.files.trim() }, { onSuccess: () => toast.success("Saved") });
+  }
+  return (
+    <form onSubmit={save}>
+      {programs.map((p) => (
+        <SettingRow key={p.key} label={p.label} hint="Leave it empty to find it automatically">
+          <Input aria-label={p.label} value={own[p.key]} placeholder={p.example} onChange={(e) => setOwn({ ...own, [p.key]: e.target.value })} />
+        </SettingRow>
+      ))}
+      <div className="flex items-center justify-end gap-2 py-2">
+        {set.error && <span role="alert" className="text-failed">{errorMessage(set.error)}</span>}
+        <Button type="submit" disabled={!changed || set.isPending}>
+          Save
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 function SettingsContent({ settings }: { settings: AppSettings }) {
   const setTheme = useSetTheme();
+  const setGoOn = useSetGoOnAfterLimit();
   const home = useHomeDir();
   return (
     <div className="flex max-w-[800px] min-w-0 flex-col gap-6">
@@ -126,6 +160,16 @@ function SettingsContent({ settings }: { settings: AppSettings }) {
       </Section>
       <Section title="Claude Code">
         <ClaudePath key={settings.claude_path ?? ""} saved={settings.claude_path ?? ""} />
+        <SettingRow label="Go on after a limit" hint="When the limit of your Claude plan is reached, wait until it ends and go on by itself. Lodestone's own budgets still count.">
+          <Switch
+            label="Go on after a limit of the Claude plan"
+            checked={settings.go_on_after_limit}
+            onChange={(on) => setGoOn.mutate(on, { onError: (e) => toast.error(errorMessage(e)) })}
+          />
+        </SettingRow>
+      </Section>
+      <Section title="Open folders in">
+        <Programs key={JSON.stringify(settings.open_with)} saved={settings.open_with} />
       </Section>
       <Section title="This app">
         <SettingRow label="Data folder" hint="Database, logs and daily backups">

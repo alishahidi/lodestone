@@ -117,3 +117,9 @@ export function percent(used: number, limit: number): number {
   if (limit <= 0) return 0;
   return (used / limit) * 100;
 }
+
+/** How long a file is, such as `2.4 kB`. */
+export function formatBytes(bytes: number): string {
+  if (bytes < 1_000) return `${bytes} B`;
+  return bytes < 1_000_000 ? `${(bytes / 1_000).toFixed(1)} kB` : `${(bytes / 1_000_000).toFixed(1)} MB`;
+}

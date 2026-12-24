@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE tasks SET title = ?, description = ?, milestone_id = ?, tags = ?, size = ?,\n                scope_paths = ?, context_files = ?, acceptance_criteria = ?, model = ?,\n                token_estimate = ?, \"order\" = ?, updated_at = ?\n               WHERE id = ? AND status NOT IN ('in_progress', 'verifying')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 13
+    },
+    "nullable": []
+  },
+  "hash": "3f94ab26ebbdd4c0194d9379163e73420391d27500a626743c6a12d974a2be52"
+}

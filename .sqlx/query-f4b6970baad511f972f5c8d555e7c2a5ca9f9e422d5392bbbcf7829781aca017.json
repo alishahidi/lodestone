@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO attached_files (project_id, workspace_id, change_set_id, name, media_type, content)\n                 VALUES (?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "f4b6970baad511f972f5c8d555e7c2a5ca9f9e422d5392bbbcf7829781aca017"
+}

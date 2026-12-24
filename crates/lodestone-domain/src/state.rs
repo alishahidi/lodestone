@@ -24,15 +24,17 @@ impl TaskStatus {
         use TaskStatus::*;
         match self {
             Todo => &[Ready, Blocked, Skipped, Done],
-            Ready => &[InProgress, Todo, Blocked, Skipped, Done],
+            Ready => &[InProgress, Todo, Blocked, Skipped, Done, WithYou],
             // Back to Ready: cancelled, interrupted or stopped by a budget.
             InProgress => &[Verifying, Failed, NeedsHuman, Ready, Paused],
-            Paused => &[Ready, NeedsHuman, Skipped, Done],
+            Paused => &[Ready, NeedsHuman, Skipped, Done, WithYou],
+            // Only the user ends it: see `TaskStatus::give_back`.
+            WithYou => &[],
             Verifying => &[Done, Failed, NeedsHuman, Ready],
             // Paused: its files went back to a checkpoint, and it can go on from there.
-            Failed => &[Ready, NeedsHuman, Skipped, Todo, Done, Paused],
+            Failed => &[Ready, NeedsHuman, Skipped, Todo, Done, Paused, WithYou],
             Blocked => &[Todo, Ready, Skipped],
-            NeedsHuman => &[Ready, Todo, Skipped, Done, Paused],
+            NeedsHuman => &[Ready, Todo, Skipped, Done, Paused, WithYou],
             Skipped => &[Todo],
             // Revert of the task commit.
             Done => &[Todo],
@@ -66,6 +68,11 @@ impl TaskStatus {
     /// The status after that commit was put back.
     pub fn bring_back(self) -> Result<TaskStatus, TransitionError> {
         self.only_from(TaskStatus::Skipped, TaskStatus::Done)
+    }
+
+    /// The status after the user gave a task back that they worked on by hand. Nobody else ends that.
+    pub fn give_back(self) -> Result<TaskStatus, TransitionError> {
+        self.only_from(TaskStatus::WithYou, TaskStatus::Ready)
     }
 
     fn only_from(self, from: TaskStatus, to: TaskStatus) -> Result<TaskStatus, TransitionError> {

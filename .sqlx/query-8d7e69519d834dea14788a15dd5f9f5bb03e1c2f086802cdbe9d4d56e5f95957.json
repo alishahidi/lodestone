@@ -1,0 +1,152 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT t.id, k.task_key AS \"key!: String\", t.project_id, t.milestone_id, t.title,\n                t.description, t.tags, t.size, t.way, t.scope_paths, t.context_files,\n                t.acceptance_criteria, t.model, t.token_estimate, t.status,\n                t.attempts, t.summary, t.\"order\", t.commit_sha, t.status_reason, t.feedback,\n                t.created_at, t.updated_at\n               FROM tasks t JOIN task_keys k ON k.task_id = t.id WHERE t.id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "key!: String",
+        "ordinal": 1,
+        "type_info": "Null"
+      },
+      {
+        "name": "project_id",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "milestone_id",
+        "ordinal": 3,
+        "type_info": "Text"
+      },
+      {
+        "name": "title",
+        "ordinal": 4,
+        "type_info": "Text"
+      },
+      {
+        "name": "description",
+        "ordinal": 5,
+        "type_info": "Text"
+      },
+      {
+        "name": "tags",
+        "ordinal": 6,
+        "type_info": "Text"
+      },
+      {
+        "name": "size",
+        "ordinal": 7,
+        "type_info": "Text"
+      },
+      {
+        "name": "way",
+        "ordinal": 8,
+        "type_info": "Text"
+      },
+      {
+        "name": "scope_paths",
+        "ordinal": 9,
+        "type_info": "Text"
+      },
+      {
+        "name": "context_files",
+        "ordinal": 10,
+        "type_info": "Text"
+      },
+      {
+        "name": "acceptance_criteria",
+        "ordinal": 11,
+        "type_info": "Text"
+      },
+      {
+        "name": "model",
+        "ordinal": 12,
+        "type_info": "Text"
+      },
+      {
+        "name": "token_estimate",
+        "ordinal": 13,
+        "type_info": "Integer"
+      },
+      {
+        "name": "status",
+        "ordinal": 14,
+        "type_info": "Text"
+      },
+      {
+        "name": "attempts",
+        "ordinal": 15,
+        "type_info": "Integer"
+      },
+      {
+        "name": "summary",
+        "ordinal": 16,
+        "type_info": "Text"
+      },
+      {
+        "name": "order",
+        "ordinal": 17,
+        "type_info": "Integer"
+      },
+      {
+        "name": "commit_sha",
+        "ordinal": 18,
+        "type_info": "Text"
+      },
+      {
+        "name": "status_reason",
+        "ordinal": 19,
+        "type_info": "Text"
+      },
+      {
+        "name": "feedback",
+        "ordinal": 20,
+        "type_info": "Text"
+      },
+      {
+        "name": "created_at",
+        "ordinal": 21,
+        "type_info": "Integer"
+      },
+      {
+        "name": "updated_at",
+        "ordinal": 22,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      null,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "8d7e69519d834dea14788a15dd5f9f5bb03e1c2f086802cdbe9d4d56e5f95957"
+}

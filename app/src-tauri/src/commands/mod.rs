@@ -1,11 +1,14 @@
 //! Tauri commands, grouped by area. Each maps to store/orchestrator calls.
 
 pub mod approval;
+pub mod attach;
 pub mod budget;
+pub mod by_hand;
 pub mod changes;
 pub mod closing;
 pub mod debug;
 pub mod documents;
+pub mod edit_tasks;
 pub mod ended;
 pub mod finished;
 pub mod health;

@@ -127,6 +127,40 @@ string_enum! {
 }
 
 string_enum! {
+    /// How much is done around the work on a task. The guard, the budget, the trust and a branch of its own are there in
+    /// every way.
+    #[derive(Default)]
+    pub enum TaskWay {
+        /// A task of a plan: checks and a review.
+        #[default]
+        Plan => "plan",
+        /// A request as one task, without sizing and a plan: checks and a review.
+        Normal => "normal",
+        /// One session at once: no checks, no map of the files and no review.
+        Quick => "quick",
+        /// The same, and the project's commands check it.
+        QuickChecked => "quick_checked",
+    }
+}
+
+impl TaskWay {
+    /// Whether nobody maps the files before the work, or reviews it.
+    pub fn is_quick(self) -> bool {
+        matches!(self, Self::Quick | Self::QuickChecked)
+    }
+
+    /// Whether the project's commands check the work.
+    pub fn has_checks(self) -> bool {
+        self != Self::Quick
+    }
+
+    /// Whether the task is a request of its own, with its own branch.
+    pub fn is_alone(self) -> bool {
+        self != Self::Plan
+    }
+}
+
+string_enum! {
     /// How a task goes on after its files went back to a checkpoint.
     pub enum GoBack {
         /// Paused: the same session can go on, and is told that its files are older than it thinks.
@@ -159,8 +193,46 @@ string_enum! {
         Blocked => "blocked",
         /// Out of attempts or reported a blocker; a person must decide.
         NeedsHuman => "needs_human",
+        /// The user works on it by hand, and Lodestone does nothing there.
+        WithYou => "with_you",
         /// The user chose not to run it.
         Skipped => "skipped",
+    }
+}
+
+string_enum! {
+    /// Who works in the folder of a session.
+    pub enum SessionHolder {
+        /// Lodestone runs it.
+        Lodestone => "lodestone",
+        /// The user has it in a terminal.
+        User => "user",
+        /// It is over, or waits.
+        Nobody => "nobody",
+    }
+}
+
+string_enum! {
+    /// How a session stands.
+    pub enum SessionState {
+        /// Somebody can write in its folder.
+        Open => "open",
+        /// It has ended. It may go on later.
+        Ended => "ended",
+    }
+}
+
+string_enum! {
+    /// Who an event is from.
+    #[derive(Default)]
+    pub enum EventSource {
+        /// Lodestone itself, also for what the user clicks.
+        #[default]
+        Lodestone => "lodestone",
+        /// A session, through Lodestone's tools.
+        Session => "session",
+        /// The user, by hand in a terminal.
+        User => "user",
     }
 }
 
@@ -204,6 +276,8 @@ string_enum! {
         Edit => "edit",
         /// The user was about to go back to an earlier one.
         Before => "before",
+        /// The user gave the task back after they worked on it by hand.
+        ByHand => "by_hand",
     }
 }
 

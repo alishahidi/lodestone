@@ -3,8 +3,9 @@ import { toast } from "sonner";
 import type { Task } from "@/bindings";
 import { Button } from "@/components/Button";
 import { Dialog } from "@/components/Dialog";
-import { Field, Textarea } from "@/components/Field";
+import { Field } from "@/components/Field";
 import { Icon } from "@/components/Icon";
+import { SendKey, WriteBox } from "@/components/WriteBox";
 import { errorMessage } from "@/lib/errors";
 import { filesOf } from "@/lib/patch";
 import { isActive, isResearch, needsPerson } from "@/lib/tasks";
@@ -17,8 +18,10 @@ const MAX_FEEDBACK = 4000;
 /** Says what should be different, and tries the task again. */
 export function Retry({ task, onClose }: { task: Task; onClose: () => void }) {
   // A message that was half written when the session ended is meant for the next one.
-  const [words, setWords] = useState(() => useDrafts.getState().drafts[task.id]?.message ?? "");
+  const words = useDrafts((s) => s.drafts[task.id]?.retry ?? s.drafts[task.id]?.message ?? "");
   const writeDraft = useDrafts((s) => s.write);
+  const send = () =>
+    retry.mutate({ taskId: task.id, feedback: words }, { onSuccess: () => (writeDraft(task.id, { message: undefined, retry: undefined }), onClose()) });
   const retry = useRetryTask(task.project_id);
   return (
     <Dialog
@@ -39,10 +42,11 @@ export function Retry({ task, onClose }: { task: Task; onClose: () => void }) {
           <Button
             variant="primary"
             disabled={retry.isPending}
-            onClick={() => retry.mutate({ taskId: task.id, feedback: words }, { onSuccess: () => (writeDraft(task.id, { message: undefined }), onClose()) })}
+            onClick={send}
           >
             Try again
           </Button>
+          <SendKey />
         </>
       }
     >
@@ -52,13 +56,14 @@ export function Retry({ task, onClose }: { task: Task; onClose: () => void }) {
         error={retry.error ? errorMessage(retry.error) : null}
       >
         {({ id, describedBy }) => (
-          <Textarea
+          <WriteBox
             id={id}
             aria-describedby={describedBy}
             rows={5}
-            maxLength={MAX_FEEDBACK}
+            limit={MAX_FEEDBACK}
             value={words}
-            onChange={(e) => setWords(e.target.value)}
+            onChange={(text) => writeDraft(task.id, { retry: text })}
+            onSend={() => !retry.isPending && send()}
           />
         )}
       </Field>

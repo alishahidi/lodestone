@@ -6,10 +6,12 @@ pub mod closing;
 pub mod commands;
 pub mod error;
 pub mod events;
+pub mod limits;
 mod logging;
 pub mod looks;
 pub mod merges;
 pub mod notifications;
+pub mod open_with;
 pub mod state;
 
 use std::fs::{File, TryLockError};
@@ -52,6 +54,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::project::project_list,
             commands::project::project_get,
             commands::project::project_create,
+            commands::project::project_create_first,
             commands::project::project_update,
             commands::project::project_found_commands,
             commands::project::project_update_settings,
@@ -62,6 +65,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::plan::plan_set_size,
             commands::plan::plan_ask_questions,
             commands::plan::plan_answer,
+            commands::plan::plan_answer_own,
+            commands::plan::plan_set_notes,
             commands::plan::plan_cancel,
             commands::documents::plan_write_documents,
             commands::documents::plan_write_roadmap,
@@ -74,6 +79,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::approval::plan_approve,
             commands::approval::plan_approved,
             commands::approval::plan_run_now,
+            commands::approval::request_do,
             commands::task::project_trust_info,
             commands::task::project_trust,
             commands::task::project_start,
@@ -102,6 +108,9 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::task::task_times,
             commands::task::task_critical_path,
             commands::task::task_reorder,
+            commands::edit_tasks::plan_save_roadmap,
+            commands::edit_tasks::task_save,
+            commands::edit_tasks::task_delete,
             commands::report::report_get,
             commands::budget::budget_today,
             commands::budget::budget_workspace,
@@ -132,6 +141,11 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::source::library_pack_export,
             commands::inbox::inbox_list,
             commands::inbox::inbox_add,
+            commands::attach::attach_list,
+            commands::attach::attach_files,
+            commands::attach::attach_picture,
+            commands::attach::attach_remove,
+            commands::attach::project_files_like,
             commands::inbox::inbox_read,
             commands::inbox::inbox_cancel,
             commands::inbox::inbox_delete,
@@ -174,6 +188,11 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::messages::message_send_now,
             commands::settings::settings_get_app,
             commands::settings::settings_set_theme,
+            commands::settings::settings_set_go_on_after_limit,
+            commands::by_hand::settings_set_open_with,
+            commands::by_hand::folder_open,
+            commands::by_hand::task_by_hand,
+            commands::by_hand::task_give_back,
             commands::notification::notification_settings,
             commands::notification::notification_set,
             commands::notification::notification_try,
@@ -303,6 +322,8 @@ fn set_up(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             app.manage(Closing::default());
             app.manage(AppState::new(store, data_dir));
             notifications::follow(app.handle().clone(), notifier);
+            limits::follow(app.handle().clone());
+            commands::by_hand::follow(app.handle().clone());
             for window in &app.config().app.windows {
                 tauri::WebviewWindowBuilder::from_config(app.handle(), window)?.build()?;
             }

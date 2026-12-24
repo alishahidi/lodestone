@@ -141,6 +141,43 @@ pub async fn project_create(
     Ok(project)
 }
 
+/// The workspace that the first project makes by itself. The user can rename it.
+const FIRST_WORKSPACE: &str = "My projects";
+
+/// Adds the first project of a new user, together with a workspace for it. When the folder cannot be used, no empty
+/// workspace stays behind.
+#[tauri::command]
+pub async fn project_create_first(
+    state: State<'_, AppState>,
+    root_path: String,
+) -> AppResult<Project> {
+    create_first(&state, &root_path).await
+}
+
+/// [`project_create_first`] without the window.
+pub async fn create_first(state: &AppState, root_path: &str) -> AppResult<Project> {
+    let root = resolve_folder(root_path)?;
+    let there = state.store.list_workspaces().await?.into_iter().next();
+    let is_new = there.is_none();
+    let workspace = match there {
+        Some(workspace) => workspace,
+        None => state.store.create_workspace(FIRST_WORKSPACE, "").await?,
+    };
+    let settings = serde_json::from_value(workspace.default_settings.clone()).unwrap_or_default();
+    let project = NewProject {
+        workspace_id: workspace.id.clone(),
+        name: folder_name(&root),
+        root_path: root.display().to_string(),
+        stack_hint: String::new(),
+        settings,
+    };
+    let made = state.store.create_project(&project).await;
+    if made.is_err() && is_new {
+        state.store.delete_workspace(&workspace.id).await?;
+    }
+    Ok(made?)
+}
+
 /// Updates a project's name, stack hint and the prefix of its task keys.
 #[tauri::command]
 pub async fn project_update(

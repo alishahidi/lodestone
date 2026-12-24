@@ -6,8 +6,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::enums::{
-    BudgetScope, CheckpointKind, DecisionAuthor, DocumentKind, JobSize, MilestoneStatus,
-    ProjectStatus, RunExitStatus, RunKind, TaskSize, TaskStatus,
+    BudgetScope, CheckpointKind, DecisionAuthor, DocumentKind, EventSource, JobSize,
+    MilestoneStatus, ProjectStatus, RunExitStatus, RunKind, SessionHolder, SessionState, TaskSize,
+    TaskStatus, TaskWay,
 };
 use crate::inbox::LinkKind;
 use crate::plan::{Question, SizeAnswer};
@@ -210,6 +211,9 @@ pub struct Task {
     pub tags: Vec<String>,
     /// Relative size.
     pub size: TaskSize,
+    /// How much is done around the work.
+    #[serde(default)]
+    pub way: TaskWay,
     /// Globs the task may edit.
     pub scope_paths: Vec<String>,
     /// Files the task should read first.
@@ -431,7 +435,7 @@ pub struct Permission {
 pub struct AskedQuestion {
     /// The question with its options.
     pub asked: Question,
-    /// One of the options, once the user chose it.
+    /// What the user chose or wrote, once they did.
     pub answer: Option<String>,
 }
 
@@ -439,6 +443,12 @@ impl AskedQuestion {
     /// What the plan is made with: the user's choice, or else the default.
     pub fn answer_or_default(&self) -> &str {
         self.answer.as_deref().unwrap_or(&self.asked.default_option)
+    }
+
+    /// The user wrote the answer: it is none of the options.
+    pub fn is_own(&self) -> bool {
+        let own = |answer: &String| !self.asked.options.contains(answer);
+        self.answer.as_ref().is_some_and(own)
     }
 }
 
@@ -456,6 +466,12 @@ pub struct PlanDraft {
     pub size: JobSize,
     /// What must be known before planning. `None` until it is asked; empty when nothing is unclear.
     pub questions: Option<Vec<AskedQuestion>>,
+    /// What the user wrote besides them, for every run that plans.
+    #[serde(default)]
+    pub notes: String,
+    /// The user changed the tasks by hand.
+    #[serde(default)]
+    pub roadmap_own: bool,
     /// When the writing of its documents began. `None` when they are not written for this request
     /// and these answers.
     pub documents_at: Option<Timestamp>,
@@ -467,6 +483,44 @@ pub struct PlanDraft {
     /// When it was sized.
     pub created_at: Timestamp,
     /// Last update time.
+    pub updated_at: Timestamp,
+}
+
+impl PlanDraft {
+    /// The size by which the number of its tasks is checked. The user may have as many as they want.
+    pub fn size_to_check(&self) -> JobSize {
+        match self.roadmap_own {
+            true => JobSize::Large,
+            false => self.size,
+        }
+    }
+}
+
+/// A session of a tool, such as Claude Code, in the folder of a task.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct ToolSession {
+    /// Entity id.
+    pub id: Id,
+    /// The task.
+    pub task_id: Id,
+    /// The program, such as `claude_code`.
+    pub tool: String,
+    /// How the program calls it. `None` until it began.
+    pub tool_session: Option<String>,
+    /// The folder it works in.
+    pub folder: String,
+    /// Whether it goes on.
+    pub state: SessionState,
+    /// Who works in the folder.
+    pub holder: SessionHolder,
+    /// The run that stands for it, when the user made it.
+    pub run_id: Option<Id>,
+    /// Its process, while the user holds it.
+    pub pid: Option<i64>,
+    /// When it began.
+    pub created_at: Timestamp,
+    /// When something changed last.
     pub updated_at: Timestamp,
 }
 
@@ -484,6 +538,8 @@ pub struct Event {
     pub task_key: Option<String>,
     /// Event kind, e.g. `task.status_changed`.
     pub kind: String,
+    /// Who it is from.
+    pub source: EventSource,
     /// Kind-specific data.
     pub payload: serde_json::Value,
     /// Creation time.

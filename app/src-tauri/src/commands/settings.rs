@@ -1,9 +1,12 @@
 //! `settings_*` commands for app-level settings.
 
+use lodestone_orchestrator::limits::goes_on_after_limit;
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
+use crate::commands::by_hand::open_commands;
 use crate::error::{AppError, AppResult};
+use crate::open_with::OpenCommands;
 use crate::state::AppState;
 
 /// App-settings key for the UI theme.
@@ -30,6 +33,10 @@ pub struct AppSettings {
     pub data_dir: String,
     /// The `claude` path override, if set.
     pub claude_path: Option<String>,
+    /// Work that met the limit of the Claude plan goes on by itself after it.
+    pub go_on_after_limit: bool,
+    /// The commands for the editor, the terminal and the file manager.
+    pub open_with: OpenCommands,
 }
 
 /// Reads the app settings.
@@ -47,7 +54,15 @@ pub async fn settings_get_app(state: State<'_, AppState>) -> AppResult<AppSettin
             .claude_override()
             .await
             .map(|p| p.display().to_string()),
+        open_with: open_commands(&state).await?,
+        go_on_after_limit: goes_on_after_limit(&state.store).await?,
     })
+}
+
+/// Lets work go on by itself after a limit of the Claude plan, or not.
+#[tauri::command]
+pub async fn settings_set_go_on_after_limit(state: State<'_, AppState>, on: bool) -> AppResult<()> {
+    Ok(state.work.go_on_after_limit(on).await?)
 }
 
 /// Saves the UI theme.

@@ -6,6 +6,9 @@ export const isActive = ({ status }: Task) => status === "in_progress" || status
 /** Somebody works on it, or can go on with its session. */
 export const hasSession = (task: Task) => isActive(task) || task.status === "paused";
 
+/** What was done for it so far is in a folder of its own. */
+export const hasFolder = (task: Task) => !isResearch(task) && (hasSession(task) || ["with_you", "needs_human", "failed"].includes(task.status));
+
 /** Nothing is left to do for it. */
 export const isOver = ({ status }: Pick<Task, "status">) => status === "done" || status === "skipped";
 

@@ -1,8 +1,8 @@
-import { useId, useRef, type FormEvent } from "react";
+import { useId, useRef } from "react";
 import type { Task, TaskMessage } from "@/bindings";
 import { Button } from "@/components/Button";
-import { Input } from "@/components/Field";
 import { Icon } from "@/components/Icon";
+import { WriteBox } from "@/components/WriteBox";
 import { cn } from "@/lib/cn";
 import { errorMessage } from "@/lib/errors";
 import { isResearch } from "@/lib/tasks";
@@ -17,7 +17,7 @@ export function Say({ task, unread, cancelling, over, className }: { task: Task;
   const words = useDrafts((s) => s.drafts[task.id]?.message ?? "");
   const write = useDrafts((s) => s.write);
   const note = useId();
-  const box = useRef<HTMLInputElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
   const say = useSayToTask(task.id);
   const nobody = over ?? (cancelling
     ? "Its session ends now, so nobody reads messages."
@@ -27,8 +27,7 @@ export function Say({ task, unread, cancelling, over, className }: { task: Task;
   const until = task.status === "paused" ? "Waits until it goes on: " : isResearch(task) ? "Read when it has a result, and it looks again: " : "Waits for the end of its step: ";
   const cannot = nobody !== null || say.isPending;
 
-  function send(e: FormEvent) {
-    e.preventDefault();
+  function send() {
     // Also after a click on the button: the next message is written in the same place.
     box.current?.focus();
     if (cannot || !words.trim()) return;
@@ -47,19 +46,22 @@ export function Say({ task, unread, cancelling, over, className }: { task: Task;
           ))}
         </ul>
       )}
-      <form className="flex min-w-0 items-center gap-2" onSubmit={send}>
-        <Input
-          ref={box}
+      <form className="flex min-w-0 items-end gap-2" onSubmit={(e) => (e.preventDefault(), send())}>
+        <WriteBox
+          inputRef={box}
+          rows={1}
           value={words}
-          maxLength={MAX_MESSAGE}
+          limit={MAX_MESSAGE}
+          enterSends
+          onSend={send}
           // Not `disabled`: that would lose the focus and hide what was written.
           readOnly={cannot}
-          onChange={(e) => write(task.id, { message: e.target.value })}
+          onChange={(message) => write(task.id, { message })}
           aria-label={`Message to ${task.key}`}
           aria-describedby={nobody || say.error ? note : undefined}
           placeholder="Add a message to this run"
         />
-        <Button iconOnly type="submit" aria-label={`Send to ${task.key}`} aria-disabled={cannot || !words.trim()}>
+        <Button iconOnly type="submit" aria-label={`Send to ${task.key}`} title="Enter or Ctrl+Enter. Shift+Enter begins a new line." aria-disabled={cannot || !words.trim()}>
           <Icon name="send" />
         </Button>
       </form>

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE attached_files SET given = 0 WHERE id IN (SELECT file_id FROM task_files WHERE task_id = ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "c35b739afe31700d4481812263497348611cee14896ea4eed551424cbc22c34b"
+}

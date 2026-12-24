@@ -7,7 +7,7 @@ use lodestone_runner::stream::StreamEvent;
 use lodestone_runner::{
     Activity, AgentRunner, CancelReason, Canceller, RunOutcome, RunSpec, RunnerEvent, Steering,
 };
-use lodestone_store::{event_kinds, NewEvent, NewRun, NewWorkspaceRun, Store, StoreError};
+use lodestone_store::{event_kinds, now_ms, NewEvent, NewRun, NewWorkspaceRun, Store, StoreError};
 use serde_json::json;
 use tokio::sync::watch;
 
@@ -167,6 +167,18 @@ async fn ask_budget(
     Ok(())
 }
 
+/// The longest limit that can be: a week, and a day more.
+const LONGEST_LIMIT_MS: i64 = 8 * 24 * 60 * 60 * 1_000;
+
+/// When the limit ends that ended this run. `None` for any other end, and for a time that makes no sense.
+fn plan_limit(outcome: &RunOutcome, now: i64) -> Option<i64> {
+    let ended = outcome.exit_status == RunExitStatus::Failed;
+    let until = outcome.limited_until.filter(|_| ended)?;
+    (now..now.saturating_add(LONGEST_LIMIT_MS))
+        .contains(&until)
+        .then_some(until)
+}
+
 /// Runs Claude Code and records the run, when the budget allows it. At a limit it is
 /// stopped. One that does not succeed is finished here and is an error.
 /// A successful one is left open: the caller decides whether its result can be used, and finishes it.
@@ -281,6 +293,15 @@ pub async fn run_recorded<R: AgentRunner>(
     if let Some(why) = blocked.filter(|_| status == RunExitStatus::BudgetStopped) {
         finish(status, why.to_string()).await?;
         return Err(why.into());
+    }
+    if let Some(until) = plan_limit(&outcome, now_ms()) {
+        let message = format!(
+            "The limit of your Claude plan is reached. It ends {}.",
+            lodestone_budget::moment(until)
+        );
+        // Its session is whole, like one that the user paused.
+        finish(RunExitStatus::Paused, message.clone()).await?;
+        return Err(PlanningError::PlanLimit { until, message });
     }
     // It can repeat what a program printed.
     let message = outcome

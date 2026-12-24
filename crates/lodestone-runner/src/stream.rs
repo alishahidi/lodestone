@@ -150,6 +150,11 @@ pub enum StreamEvent {
         /// The HTTP status of the failure. `None` when there was no connection.
         status: Option<u16>,
     },
+    /// What the plan of the user's account still allows.
+    PlanLimit {
+        /// When it allows something again, in milliseconds since 1970. `None` while requests are answered.
+        until: Option<i64>,
+    },
     /// The run finished.
     Result(ResultEvent),
     /// Anything else: hook events, rate limit notices, new event types.
@@ -209,6 +214,7 @@ pub fn parse_line(line: &str) -> Result<Vec<StreamEvent>, ParseLineError> {
                 error: failed.then(|| str_field(&v, "summary").unwrap_or_default()),
             }]
         }
+        ("rate_limit_event", _) => plan_limit(&v),
         ("assistant", _) => parse_assistant(&v),
         ("user", _) => parse_user(&v),
         ("result", _) => vec![StreamEvent::Result(parse_result(&v))],
@@ -219,6 +225,22 @@ pub fn parse_line(line: &str) -> Result<Vec<StreamEvent>, ParseLineError> {
             },
         }],
     })
+}
+
+/// What a notice about the limits of the account says. One that is not understood stays an unknown event.
+fn plan_limit(v: &Value) -> Vec<StreamEvent> {
+    let info = v.get("rate_limit_info").unwrap_or(&Value::Null);
+    let status = info.get("status").and_then(Value::as_str);
+    let ends = info.get("resetsAt").and_then(Value::as_i64);
+    match (status, ends) {
+        (Some("allowed" | "allowed_warning"), _) => vec![StreamEvent::PlanLimit { until: None }],
+        (Some("rejected"), Some(seconds)) => vec![StreamEvent::PlanLimit {
+            until: Some(seconds.saturating_mul(1_000)),
+        }],
+        _ => vec![StreamEvent::Other {
+            kind: "rate_limit_event".into(),
+        }],
+    }
 }
 
 fn str_field(v: &Value, key: &str) -> Option<String> {

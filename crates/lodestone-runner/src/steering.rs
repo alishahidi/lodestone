@@ -87,21 +87,25 @@ impl Talk {
         if !spec.steerable {
             let prompt = match spec.attachments.is_empty() {
                 true => spec.prompt.clone(),
-                false => prompt_line(spec),
+                false => prompt_line(spec, None),
             };
             let _ = input.send(prompt);
             return (None, None);
         }
         let (steering, orders) = Steering::new();
-        let talk = Self::new(input, &spec.prompt);
+        let talk = Self::new(input, spec);
         (Some(steering), Some((talk, orders)))
     }
 
     /// Starts the conversation with the prompt.
-    fn new(input: Input, prompt: &str) -> Self {
+    fn new(input: Input, spec: &RunSpec) -> Self {
         let name = new_uuid();
         // A closed way in shows as a run without a result.
-        let _ = input.send(user_line(&name, prompt));
+        let line = match spec.attachments.is_empty() {
+            true => user_line(&name, &spec.prompt),
+            false => prompt_line(spec, Some(&name)),
+        };
+        let _ = input.send(line);
         Self {
             input: Some(input),
             waiting: Vec::new(),
@@ -202,7 +206,7 @@ impl Talk {
 }
 
 /// The prompt with its pictures and PDFs, each below its name.
-fn prompt_line(spec: &RunSpec) -> String {
+fn prompt_line(spec: &RunSpec, uuid: Option<&str>) -> String {
     let mut parts = vec![json!({"type": "text", "text": spec.prompt})];
     for attachment in &spec.attachments {
         let kind = match attachment.media_type.starts_with("image/") {
@@ -215,7 +219,11 @@ fn prompt_line(spec: &RunSpec) -> String {
         parts.push(json!({"type": kind, "source": source}));
     }
     let message = json!({"role": "user", "content": parts});
-    format!("{}\n", json!({"type": "user", "message": message}))
+    let mut line = json!({"type": "user", "message": message});
+    if let Some(uuid) = uuid {
+        line["uuid"] = json!(uuid);
+    }
+    format!("{line}\n")
 }
 
 fn user_line(uuid: &str, text: &str) -> String {

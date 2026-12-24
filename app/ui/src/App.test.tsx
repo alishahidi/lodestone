@@ -13,17 +13,15 @@ configure({ asyncUtilTimeout: 4000 });
 vi.setConfig({ testTimeout: 15_000 });
 
 describe("startPath", () => {
-  it("reopens the last workspace, even when the tools are not ready", () => {
-    expect(startPath(["a", "b"], "b", true)).toBe("/w/b");
-    expect(startPath(["a", "b"], "b", false)).toBe("/w/b");
+  it("reopens the last workspace", () => {
+    expect(startPath(["a", "b"], "b")).toBe("/w/b");
   });
   it("falls back to the first workspace when the last one is gone", () => {
-    expect(startPath(["a", "b"], "deleted", true)).toBe("/w/a");
-    expect(startPath(["a"], null, true)).toBe("/w/a");
+    expect(startPath(["a", "b"], "deleted")).toBe("/w/a");
+    expect(startPath(["a"], null)).toBe("/w/a");
   });
-  it("without workspaces, opens Setup until requirements are met, then the list", () => {
-    expect(startPath([], "a", false)).toBe("/setup");
-    expect(startPath([], "a", true)).toBe("/workspaces");
+  it("without workspaces, opens Setup, which leads to a first project", () => {
+    expect(startPath([], "a")).toBe("/setup");
   });
 });
 

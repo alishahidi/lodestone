@@ -22,7 +22,7 @@ describe("AppSettingsScreen", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     mocks.healthCheck.mockResolvedValue(healthy);
-    mocks.settingsGetApp.mockResolvedValue({ theme: "dark", data_dir: "/data/lodestone", claude_path: null });
+    mocks.settingsGetApp.mockResolvedValue({ theme: "dark", data_dir: "/data/lodestone", claude_path: null, go_on_after_limit: false, open_with: { editor: "", terminal: "", files: "" } });
     mocks.settingsSetTheme.mockResolvedValue(null);
     mocks.settingsSetClaudePath.mockResolvedValue(null);
   });

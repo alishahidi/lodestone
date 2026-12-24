@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM attached_files WHERE id = ? AND given = 0",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "5d51788c21780b5977ca535a50f5b828eabc0d61fae7203d06a1ebf6887dce89"
+}

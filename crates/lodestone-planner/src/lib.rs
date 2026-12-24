@@ -2,6 +2,7 @@
 
 pub mod answer;
 pub mod approve;
+pub mod attached;
 pub mod changes;
 pub mod documents;
 pub mod recorded;

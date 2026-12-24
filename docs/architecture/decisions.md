@@ -1205,3 +1205,28 @@ Two fresh reviewers tried to break the library and its screens. What they proved
   questions of sessions come from another process.
 - **`gio` and `gtk` are direct dependencies on Linux.** Wayland lets a window come to the front only with the token that comes with the click, and Tauri has nothing for that. Other systems say that they show no notifications yet.
 - **Closing asks first when something runs.** When the window does not show the question within 3 seconds, the desktop asks. Stop signals do not ask.
+
+## D103. The way fits the size of the work (step 19-7)
+- **Each request has a way:** quick, normal or plan. The words of the request suggest one, on this computer and without tokens. The user's choice counts.
+- **A quick or normal request is a task of its own,** with a branch of its own (`lodestone/<title>-<id>`) that starts from the branch the user has checked out. It starts nothing else: a paused plan in the same project stays paused.
+- **Quick** skips the map, the project's checks and the review. It still has the guard, the budget and the look at which files changed. What a session calls too large needs the user, and nothing of it is used.
+
+## D104. Attached files are copies in the database (step 20-3)
+- A file is read when it is attached, with the limits and the hidden secrets of the Inbox. A later change of the file does not count, and nothing is written into the repository. Tasks of a plan get those of its request.
+
+## D105. A plan changed by hand is checked as strictly as one from Claude Code, except for its size (step 20-5)
+- Paths, criteria, estimates and circles are checked. How many tasks a plan may have is a rule for Claude Code only. A task that somebody has worked on cannot be deleted, only skipped.
+
+## D106. The limits of the Claude plan (step 21-2)
+- Only a clear message counts: `rejected` with the time when it ends, at most eight days ahead, as the reason why a session failed. Everything else pauses as before.
+- **The session is paused, not failed,** and goes on in its folder. Work that only waits for its review keeps waiting for that.
+- Lodestone goes on by itself only when the switch is on, a minute after the end, and only when the user did not pause or start the project meanwhile. It asks the budget first, like any start. What waits stands in the database, so closing the app loses nothing.
+
+## D107. Sessions, and work by hand (phase 23)
+- **A session is not a run.** A run is what Lodestone paid for. A session is a tool that works in a folder, and it has a holder: Lodestone, the user, or nobody. An index in the database allows one holder for a task, because the terminal is another process than the window.
+- **"With you" (`with_you`) can be left only by giving the task back.** The state machine knows no other way out, so no part of Lodestone can start, skip, finish or delete it by mistake.
+- **`lodestone open BIL-32`** takes the task in one write, makes a checkpoint, writes the guard's files into a folder that Lodestone does not clear, and starts Claude Code in the terminal. A lock file and the folder of the running process say whether it is still open.
+- **Giving it back** makes a checkpoint and turns the work into one that waits for its checks and its review. A run named "by hand" stands for it, without tokens: what the user's own session uses is not counted.
+- **Files that git ignores are moved, not deleted,** when a task is given back: the checks run without them, and no commit has them. They go to `by-hand` in the data folder, and the task says where.
+- **Hand work is never begun afresh.** After a crash, a stop or a failed check the task goes on in its folder, also when it had to wait for another task meanwhile. Whatever changes or removes the folder of a task takes the task's lock first.
+- **Own programs are started without a shell.** The command from the settings is split into words, and nothing else in it has a meaning.

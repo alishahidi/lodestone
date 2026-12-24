@@ -139,4 +139,14 @@ impl Roadmap {
     pub fn tasks(&self) -> impl Iterator<Item = &PlannedTask> {
         self.milestones.iter().flat_map(|m| &m.tasks)
     }
+
+    /// Makes every estimate of the plan the sum of what is in it.
+    pub fn add_up(&mut self) {
+        for milestone in &mut self.milestones {
+            let all = milestone.tasks.iter().map(|t| t.token_estimate);
+            milestone.token_estimate = all.fold(0, i64::saturating_add);
+        }
+        let all = self.milestones.iter().map(|m| m.token_estimate);
+        self.token_estimate = all.fold(0, i64::saturating_add);
+    }
 }

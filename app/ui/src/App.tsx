@@ -5,7 +5,7 @@ import { LoadingState } from "@/components/Feedback";
 import { AppFrame } from "@/frame/AppFrame";
 import { readLastWorkspace } from "@/lib/lastWorkspace";
 import { followTheme } from "@/lib/theme";
-import { useAppSettings, useFollowWork, useHealth, useWorkspaces } from "@/queries/hooks";
+import { useAppSettings, useFollowWork, useWorkspaces } from "@/queries/hooks";
 import { useOpenPlaces } from "@/queries/notifications";
 import { AppSettingsScreen } from "@/screens/AppSettingsScreen";
 import { BoardScreen } from "@/screens/board/BoardScreen";
@@ -26,28 +26,30 @@ import { SetupScreen } from "@/screens/SetupScreen";
 import { WorkspacesScreen } from "@/screens/WorkspacesScreen";
 
 /**
- * Where the app opens: the last workspace, or the first one. Without any: Setup until requirements are met, then the
- * list.
+ * Where the app opens: the last workspace, or the first one. Without any: Setup, which leads to a first project.
  */
-export function startPath(workspaceIds: string[], last: string | null, ready: boolean): string {
+export function startPath(workspaceIds: string[], last: string | null): string {
   if (last && workspaceIds.includes(last)) return `/w/${last}`;
   const first = workspaceIds[0];
   if (first) return `/w/${first}`;
-  return ready ? "/workspaces" : "/setup";
+  return "/setup";
 }
 
 function Start() {
-  const health = useHealth();
   const workspaces = useWorkspaces();
   const ids = workspaces.data?.map((w) => w.id) ?? [];
-  // The check can take many seconds, so it holds up only a first start. Later the frame shows what is wrong.
-  if (workspaces.isPending || (ids.length === 0 && health.isPending)) return <LoadingState label="Opening Lodestone" />;
-  return <Navigate to={startPath(ids, readLastWorkspace(), Boolean(health.data?.ready))} replace />;
+  if (workspaces.isPending) return <LoadingState label="Opening Lodestone" />;
+  return <Navigate to={startPath(ids, readLastWorkspace())} replace />;
 }
 
 function SetupRoute() {
   const navigate = useNavigate();
-  return <SetupScreen onDone={(workspaceId) => navigate(workspaceId ? `/w/${workspaceId}/library` : "/")} />;
+  return (
+    <SetupScreen
+      onDone={(workspaceId) => navigate(workspaceId ? `/w/${workspaceId}/library` : "/")}
+      onProject={(project) => navigate(`/p/${project.id}/plan`)}
+    />
+  );
 }
 
 /** Routes and theme. */

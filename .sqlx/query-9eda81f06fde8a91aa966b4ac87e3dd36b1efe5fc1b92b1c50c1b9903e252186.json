@@ -1,0 +1,92 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT project_id, request, answer, size, questions, notes, roadmap_own AS \"roadmap_own: bool\",\n                documents_at, roadmap_at, roadmap_size, approved_at, created_at, updated_at\n             FROM plan_drafts WHERE project_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "project_id",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "request",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "answer",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "size",
+        "ordinal": 3,
+        "type_info": "Text"
+      },
+      {
+        "name": "questions",
+        "ordinal": 4,
+        "type_info": "Text"
+      },
+      {
+        "name": "notes",
+        "ordinal": 5,
+        "type_info": "Text"
+      },
+      {
+        "name": "roadmap_own: bool",
+        "ordinal": 6,
+        "type_info": "Integer"
+      },
+      {
+        "name": "documents_at",
+        "ordinal": 7,
+        "type_info": "Integer"
+      },
+      {
+        "name": "roadmap_at",
+        "ordinal": 8,
+        "type_info": "Integer"
+      },
+      {
+        "name": "roadmap_size",
+        "ordinal": 9,
+        "type_info": "Text"
+      },
+      {
+        "name": "approved_at",
+        "ordinal": 10,
+        "type_info": "Integer"
+      },
+      {
+        "name": "created_at",
+        "ordinal": 11,
+        "type_info": "Integer"
+      },
+      {
+        "name": "updated_at",
+        "ordinal": 12,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "9eda81f06fde8a91aa966b4ac87e3dd36b1efe5fc1b92b1c50c1b9903e252186"
+}

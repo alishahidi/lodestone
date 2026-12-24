@@ -6,6 +6,7 @@ import { StatusLabel, type Status } from "@/components/Status";
 import { isActive, isOver, isResearch } from "@/lib/tasks";
 import { useApprovedPlan, useHealth, useStartProject, useStopProject, useWorkError } from "@/queries/hooks";
 import { usePlanning } from "@/stores/planning";
+import { AddTask } from "../task/EditTask";
 import { StepTitle } from "./Progress";
 import { TaskRow } from "./TaskRow";
 import { useTrustFirst } from "./useTrustFirst";
@@ -114,6 +115,7 @@ export function ApprovedStep({ project, draft }: { project: Project; draft: Plan
                 <TaskRow key={task.id} task={task} />
               ))}
             </ul>
+            <AddTask projectId={project.id} milestoneId={milestone.id} />
           </Section>
         ))
       ) : plan.isError ? (

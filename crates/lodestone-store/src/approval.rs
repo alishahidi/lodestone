@@ -3,10 +3,11 @@
 use std::collections::HashMap;
 
 use lodestone_domain::plan::{PlannedTask, Roadmap};
-use lodestone_domain::{keys, Milestone, PlanDraft};
+use lodestone_domain::{keys, AttachedTo, Milestone, PlanDraft};
 use serde_json::json;
 use sqlx::SqliteConnection;
 
+use crate::attached::give_files;
 use crate::events::{event_kinds, insert_event, NewEvent};
 use crate::inbox_apply::forget_planned_drafts;
 use crate::milestones::{insert_milestone, next_order, MilestoneRow};
@@ -172,6 +173,16 @@ async fn insert_plan(
         let needs: StoreResult<Vec<_>> = task.depends_on.iter().map(|n| task_id(&ids, n)).collect();
         replace_dependencies(conn, &id, &needs?).await?;
     }
+    let words = |t: &PlannedTask| {
+        let task = [&t.title, &t.description].into_iter();
+        let all = task.chain(&t.acceptance_criteria).chain(&t.context_files);
+        all.cloned().collect::<Vec<_>>().join("\n")
+    };
+    let tasks: StoreResult<Vec<_>> = roadmap
+        .tasks()
+        .map(|t| Ok((task_id(&ids, &t.id)?, words(t))))
+        .collect();
+    give_files(conn, &AttachedTo::Project(project_id.into()), &tasks?).await?;
     Ok(roadmap.milestones.len())
 }
 

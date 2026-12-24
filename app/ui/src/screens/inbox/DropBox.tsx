@@ -2,7 +2,8 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { useRef } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/Button";
-import { Field, Textarea } from "@/components/Field";
+import { Field } from "@/components/Field";
+import { SendKey, WriteBox } from "@/components/WriteBox";
 import { Icon } from "@/components/Icon";
 import { cn } from "@/lib/cn";
 import { errorMessage } from "@/lib/errors";
@@ -100,17 +101,18 @@ export function DropBox({ workspaceId, onRead, onSetup }: {
           box.current?.focus();
         }}
       />
-      <Field label="Or paste text" error={add.error ? errorMessage(add.error) : null}>
-        {({ id, describedBy, invalid }) => (
-          <Textarea
-            ref={box}
+      <Field label="Or paste text">
+        {({ id, describedBy }) => (
+          <WriteBox
+            inputRef={box}
             id={id}
             rows={11}
             aria-describedby={describedBy}
-            aria-invalid={invalid}
+            error={add.error ? errorMessage(add.error) : null}
             value={text}
             readOnly={isAdding}
-            onChange={(e) => change({ text: e.target.value })}
+            onChange={(words) => change({ text: words })}
+            onSend={() => canRead && start()}
             placeholder="Meeting notes, a chat, a list of complaints"
           />
         )}
@@ -133,6 +135,7 @@ export function DropBox({ workspaceId, onRead, onSetup }: {
         >
           {isAdding ? "Adding" : "Read and propose"}
         </Button>
+        <SendKey />
       </div>
       <p className="text-xs text-fg3">
         Claude Code reads it and can use no tools while it does. Secrets that can be recognised are taken out first. Nothing changes before you accept it.

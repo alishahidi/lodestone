@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO chosen_tasks (task_id, project_id) VALUES (?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "fff0b7573259fe3813fd0ffd9fbbbf73258a44a9ae8e77f19c761700b32a6f9f"
+}

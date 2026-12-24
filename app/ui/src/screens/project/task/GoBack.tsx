@@ -1,7 +1,8 @@
 import { useId, type ReactNode } from "react";
 import type { Checkpoint, GoBack as How, Task } from "@/bindings";
 import { Button } from "@/components/Button";
-import { Field, Textarea } from "@/components/Field";
+import { Field } from "@/components/Field";
+import { SendKey, WriteBox } from "@/components/WriteBox";
 import { filesAt } from "@/lib/checkpoints";
 import { errorMessage } from "@/lib/errors";
 import { useGoBack, useGoesBack } from "@/queries/hooks";
@@ -66,11 +67,12 @@ export function GoBack({ task, checkpoint, onDone }: { task: Task; checkpoint: C
       <div className="flex min-w-0 flex-col gap-1 pt-1">
         <Field label="Or try again from here with an edited prompt">
           {(ids) => (
-            <Textarea id={ids.id} rows={2} maxLength={MAX_PROMPT} value={words} readOnly={busy} onChange={(e) => write(task.id, { prompt: e.target.value })} />
+            <WriteBox id={ids.id} rows={2} limit={MAX_PROMPT} value={words} readOnly={busy} onChange={(text) => write(task.id, { prompt: text })} onSend={action("retry", words.trim() === "" || busy).onClick} />
           )}
         </Field>
         <Button {...action("retry", words.trim() === "")}>Retry with this prompt</Button>
         <Note id={`${id}-retry`}>Starts a new session, with this as the task.</Note>
+        <SendKey />
       </div>
       {failedAt === checkpoint.id && !busy && (
         <p role="alert" className="text-xs text-failed [overflow-wrap:anywhere]">

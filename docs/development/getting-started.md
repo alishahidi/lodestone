@@ -36,9 +36,9 @@ pnpm lint && pnpm typecheck && pnpm test && pnpm build
 pnpm --filter @lodestone/ui test:browser     # sizes, scrolling, focus and motion in a real browser
 ```
 
-Work on tasks needs `lodestone-hook` and `lodestone-mcp-server` next to the program that runs. `pnpm tauri dev` and
+Work on tasks needs `lodestone-hook` and `lodestone-mcp-server` next to the program that runs, and "Go on by hand" needs `lodestone`. `pnpm tauri dev` and
 `cargo test --workspace` build them. For the tests of one crate, run
-`cargo build -p lodestone-hook -p lodestone-mcp-server` first.
+`cargo build -p lodestone -p lodestone-hook -p lodestone-mcp-server` first.
 
 The browser tests need Chromium, installed once inside `node_modules` (see below).
 

@@ -9,6 +9,7 @@ What Lodestone asks Claude Code. A word in double braces is filled in by Lodesto
 | `documents.md` | The rules, the requirements and the architecture | `request`, `answers`, `documents` |
 | `roadmap.md` | Milestones and tasks | `request`, `size`, `background` |
 | `task.md` | One task of the plan | `rules`, `architecture`, `task`, `criteria`, `scope`, `files`, `dependencies`, `research`, `links`, `messages`, `map`, `checks` |
+| `quick.md` | A small request, done at once without a plan and a review | `task`, `rules`, `links`, `messages`, `checks` |
 | `retry.md` | The same task, after an attempt that was refused | `prompt`, `base`, `problems` |
 | `review.md` | Whether a change meets its acceptance criteria | `task`, `criteria`, `links`, `messages`, `checks`, `change` |
 | `purposes.md` | What files are for, one line each | `files` |

@@ -47,6 +47,17 @@ fn start_of<Tz: TimeZone>(day: NaiveDate, zone: &Tz) -> i64 {
     first.map_or(0, |at| at.timestamp_millis())
 }
 
+/// A time for people, in milliseconds since 1970: `today at 15:00`, or `on 3 May at 15:00`.
+pub fn moment(at: i64) -> String {
+    let Some(at) = DateTime::from_timestamp_millis(at).map(|t| t.with_timezone(&Local)) else {
+        return "at a time that is not known".to_owned();
+    };
+    if at.date_naive() == Local::now().date_naive() {
+        return at.format("today at %H:%M").to_string();
+    }
+    at.format("on %-d %B at %H:%M").to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use chrono::{FixedOffset, Utc};

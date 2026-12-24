@@ -27,6 +27,7 @@ use serde::Serialize;
 use tauri::{AppHandle, State};
 use tauri_specta::Event;
 
+use crate::commands::by_hand::refuse_while_with_you;
 use crate::commands::ended::{ended_lately, EndedTask};
 use crate::commands::finished::{finished_plans, FinishedPlan};
 use crate::error::{AppError, AppResult};
@@ -41,11 +42,14 @@ const MAX_PATCH: usize = 400_000;
 
 /// Ends the work on a project that is about to be deleted, and removes the folders of its tasks.
 pub(super) async fn end_work(state: &AppState, project_id: &str) -> AppResult<()> {
+    refuse_while_with_you(state, project_id).await?;
     state.work.stop(project_id).await?;
     if !state.work.wait(project_id, STOP_LIMIT).await {
         let why = "The work on this project does not stop. Try again in a moment.";
         return Err(AppError::new("busy", why));
     }
+    // A terminal can have taken a task while the others ended.
+    refuse_while_with_you(state, project_id).await?;
     let project = state.store.get_project(project_id).await?;
     remove_worktrees(&Git, state.data_dir(), &project, &[]).await;
     Ok(())
@@ -134,7 +138,7 @@ pub async fn project_start(
 }
 
 /// Tells the window how the work on a project goes.
-pub(super) fn announce(
+pub(crate) fn announce(
     app: AppHandle,
     project_id: String,
 ) -> impl Fn(WorkEvent) + Send + Sync + 'static {
@@ -183,7 +187,7 @@ pub async fn project_go_on(
 }
 
 /// What works on tasks, with the user's own Claude Code.
-pub(super) async fn task_loop(state: &AppState) -> AppResult<TaskLoop<ClaudeRunner, Git>> {
+pub(crate) async fn task_loop(state: &AppState) -> AppResult<TaskLoop<ClaudeRunner, Git>> {
     let claude = state
         .claude_path()
         .await

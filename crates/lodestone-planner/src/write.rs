@@ -2,7 +2,7 @@
 
 use lodestone_domain::library::in_project;
 use lodestone_domain::plan::DocumentsAnswer;
-use lodestone_domain::{AskedQuestion, DocumentKind, ItemBody, LibraryItem, PlanDraft, Project};
+use lodestone_domain::{DocumentKind, ItemBody, LibraryItem, PlanDraft, Project};
 use lodestone_runner::AgentRunner;
 use lodestone_store::now_ms;
 
@@ -56,7 +56,7 @@ impl<R: AgentRunner> Planner<R> {
             seen.push((kind, open.and_then(|d| d.content)));
         }
         let started = now_ms();
-        let answers = answers_text(draft.questions.as_deref().unwrap_or_default());
+        let answers = answers_text(draft);
         let answer = self
             .documents(
                 project,
@@ -90,7 +90,7 @@ impl<R: AgentRunner> Planner<R> {
         let texts = documents.texts_for(draft).await?;
         // A document that changes from now on is not in this roadmap.
         let started = now_ms();
-        let answers = answers_text(draft.questions.as_deref().unwrap_or_default());
+        let answers = answers_text(draft);
         let library = self.store.list_library(&project.workspace_id).await?;
         let background = format!(
             "{answers}\n\n{}{}",
@@ -116,14 +116,21 @@ fn text_of(answer: &DocumentsAnswer, kind: DocumentKind) -> &str {
 }
 
 /// The questions with their answers, and who decided each.
-fn answers_text(questions: &[AskedQuestion]) -> String {
+fn answers_text(draft: &PlanDraft) -> String {
+    let questions = draft.questions.as_deref().unwrap_or_default();
+    let notes = match draft.notes.as_str() {
+        "" => String::new(),
+        notes => format!("\n\nThe person also wrote, word for word:\n\n{notes}"),
+    };
     if questions.is_empty() {
-        return "Nothing was unclear.".into();
+        return format!("Nothing was unclear.{notes}");
     }
     let lines: Vec<_> = questions
         .iter()
         .map(|q| {
-            let by = if q.answer.is_some() {
+            let by = if q.is_own() {
+                "in the person's own words"
+            } else if q.answer.is_some() {
                 "chosen by the person"
             } else {
                 "default, not chosen by the person"
@@ -131,7 +138,7 @@ fn answers_text(questions: &[AskedQuestion]) -> String {
             format!("- {}\n  {} ({by})", q.asked.question, q.answer_or_default())
         })
         .collect();
-    lines.join("\n")
+    lines.join("\n") + &notes
 }
 
 fn documents_text(texts: &[(DocumentKind, Option<String>)]) -> Result<String, DocumentError> {

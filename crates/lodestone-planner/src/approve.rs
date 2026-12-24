@@ -43,6 +43,6 @@ pub async fn approve(
     if version != seen {
         return Err(ApprovalError::Changed);
     }
-    let roadmap = read_roadmap(&json, draft.size)?;
+    let roadmap = read_roadmap(&json, draft.size_to_check())?;
     Ok(store.approve_plan(&project.id, &roadmap, version).await?)
 }

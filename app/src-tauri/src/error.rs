@@ -89,6 +89,7 @@ impl From<PlanningError> for AppError {
             } => AppError::new("cancelled", message),
             PlanningError::Budget(b) => AppError::new("budget", b.to_string()),
             PlanningError::Run { message, .. } => AppError::new("run_failed", message),
+            PlanningError::PlanLimit { message, .. } => AppError::new("plan_limit", message),
             PlanningError::Rejected(r) => AppError::new(
                 "bad_answer",
                 "Claude Code answered twice, but not in a way Lodestone can use.",

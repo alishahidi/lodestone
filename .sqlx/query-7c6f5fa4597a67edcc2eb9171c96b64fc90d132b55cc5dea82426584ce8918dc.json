@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE runs SET session_id = COALESCE(?, session_id), updated_at = ?\n             WHERE id = (SELECT run_id FROM sessions WHERE id = ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "7c6f5fa4597a67edcc2eb9171c96b64fc90d132b55cc5dea82426584ce8918dc"
+}

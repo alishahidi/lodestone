@@ -2,7 +2,7 @@ import { queryOptions, useIsMutating, useMutation, useMutationState, useQueries,
 import { homeDir } from "@tauri-apps/api/path";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { commands, type Board, type BudgetRules, type BudgetScope, type CreateProjectInput, type LogPage, type DocumentKind, type GoBack, type JobSize, type PlanDraft, type Project, type ProjectSettings, type ProjectSummary, type Task, type Theme, type WorkItem, type WorkNow } from "@/bindings";
+import { commands, type Board, type BudgetRules, type BudgetScope, type CreateProjectInput, type LogPage, type DocumentKind, type GoBack, type JobSize, type PlanDraft, type PlannedTask, type Project, type ProjectSettings, type ProjectSummary, type Roadmap, type Task, type TaskWay, type Theme, type WorkItem, type WorkNow } from "@/bindings";
 import { errorMessage, isAppError } from "@/lib/errors";
 import { readable } from "@/lib/runLog";
 import { isActive } from "@/lib/tasks";
@@ -25,6 +25,15 @@ export function useHomeDir(): string | null {
 /** App-level settings. */
 export function useAppSettings() {
   return useQuery({ queryKey: qk.appSettings, queryFn: () => commands.settingsGetApp() });
+}
+
+/** Lets work go on by itself after a limit of the Claude plan, or not. */
+export function useSetGoOnAfterLimit() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (on: boolean) => commands.settingsSetGoOnAfterLimit(on),
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk.appSettings }),
+  });
 }
 
 /** Saves the theme. */
@@ -120,6 +129,19 @@ export function useCreateProject() {
   return useMutation({
     mutationFn: (input: CreateProjectInput) => commands.projectCreate(input),
     onSuccess: (p) => qc.invalidateQueries({ queryKey: qk.projects(p.workspace_id) }),
+  });
+}
+
+/** Adds the first project, together with a workspace for it. */
+export function useCreateFirstProject() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (rootPath: string) => commands.projectCreateFirst(rootPath),
+    onSuccess: (p) => {
+      qc.setQueryData(qk.project(p.id), p);
+      void qc.invalidateQueries({ queryKey: qk.projects(p.workspace_id) });
+      return qc.invalidateQueries({ queryKey: qk.workspaces });
+    },
   });
 }
 
@@ -297,6 +319,22 @@ export function useRunNow(projectId: string) {
   );
 }
 
+/** Does a request at once as one task, on a branch of its own beside every plan. */
+export function useDoRequest(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ request, way }: { request: string; way: TaskWay }) => commands.requestDo(projectId, request, way),
+    onSuccess: (_, { request }) => {
+      // Not what was typed since.
+      if (usePlanning.getState().texts[projectId] === request) usePlanning.getState().clearText(projectId);
+      qc.invalidateQueries({ queryKey: qk.allAttached });
+      qc.invalidateQueries({ queryKey: qk.project(projectId) });
+      return qc.invalidateQueries({ queryKey: qk.board(projectId) });
+    },
+    onSettled: () => refreshWork(qc, projectId),
+  });
+}
+
 /** Lets Claude Code write the documents. They show as soon as they are there, while the roadmap is written. */
 export function useWritePlan(projectId: string) {
   const qc = useQueryClient();
@@ -352,6 +390,42 @@ export function useApprovePlan(projectId: string) {
     },
     onError: () => qc.invalidateQueries({ queryKey: qk.planDocuments(projectId) }),
   });
+}
+
+/** Saves the tasks of a plan that waits for approval. When somebody else changed them, those are loaded instead. */
+export function useSaveRoadmap(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { roadmap: Roadmap; version: number }) => commands.planSaveRoadmap(projectId, v.roadmap, v.version),
+    onSuccess: (draft) => qc.setQueryData(qk.plan(projectId), draft),
+    onSettled: () => qc.invalidateQueries({ queryKey: qk.planDocuments(projectId) }),
+  });
+}
+
+/** What shows the tasks of a project, after one was changed by hand. */
+function readTasksAgain(qc: QueryClient, projectId: string) {
+  qc.invalidateQueries({ queryKey: qk.planApproved(projectId) });
+  qc.invalidateQueries({ queryKey: qk.tasks });
+  qc.invalidateQueries({ queryKey: qk.budget });
+  qc.invalidateQueries({ queryKey: qk.project(projectId) });
+  qc.invalidateQueries({ queryKey: qk.allProjects });
+  qc.invalidateQueries({ queryKey: qk.allWorkNow });
+  return qc.invalidateQueries({ queryKey: qk.board(projectId) });
+}
+
+/** Changes a task of an approved plan, or adds one. */
+export function useSaveTask(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { taskId: string | null; milestoneId: string; task: PlannedTask }) => commands.taskSave(v.taskId, v.milestoneId, v.task),
+    onSuccess: () => readTasksAgain(qc, projectId),
+  });
+}
+
+/** Deletes a task on which nobody has worked. */
+export function useDeleteTask(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (taskId: string) => commands.taskDelete(taskId), onSuccess: () => readTasksAgain(qc, projectId) });
 }
 
 /** The milestones and tasks of the approved plan. */
@@ -512,6 +586,22 @@ export function useAnswerQuestion(projectId: string) {
   });
 }
 
+/** Keeps an answer in own words, or the notes about the plan. */
+export function useOwnWords(projectId: string) {
+  const qc = useQueryClient();
+  const mutationKey = qk.planAnswers(projectId);
+  return useMutation({
+    mutationKey,
+    scope: { id: mutationKey.join("-") },
+    mutationFn: (v: { index: number; words: string } | { notes: string }) =>
+      "notes" in v ? commands.planSetNotes(projectId, v.notes) : commands.planAnswerOwn(projectId, v.index, v.words),
+    onSuccess: (draft) => {
+      if (qc.isMutating({ mutationKey }) === 1) qc.setQueryData(qk.plan(projectId), draft);
+    },
+    onError: () => qc.invalidateQueries({ queryKey: qk.plan(projectId) }),
+  });
+}
+
 /** Changes the size to plan for. It shows at once. Quick changes are saved one after the other. */
 export function useSetPlanSize(projectId: string) {
   const qc = useQueryClient();
@@ -555,7 +645,7 @@ export function useTrustProject(projectId: string) {
 }
 
 /** Reads again what the work on a project changes. It ends when Live and Home are up to date. */
-function refreshWork(qc: QueryClient, projectId: string): Promise<void> {
+export function refreshWork(qc: QueryClient, projectId: string): Promise<void> {
   qc.invalidateQueries({ queryKey: qk.project(projectId) });
   qc.invalidateQueries({ queryKey: qk.planApproved(projectId) });
   qc.invalidateQueries({ queryKey: qk.board(projectId) });

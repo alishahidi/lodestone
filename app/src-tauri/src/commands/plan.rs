@@ -244,6 +244,32 @@ pub async fn plan_answer(
         .await?)
 }
 
+/// Keeps an answer in the user's own words. Without words, the question has no answer again.
+#[tauri::command]
+pub async fn plan_answer_own(
+    state: State<'_, AppState>,
+    project_id: String,
+    index: u32,
+    words: String,
+) -> AppResult<PlanDraft> {
+    require_idle(&state, &project_id)?;
+    let answered = state
+        .store
+        .answer_in_own_words(&project_id, index as usize, &words);
+    Ok(answered.await?)
+}
+
+/// Keeps what the user wants to say besides the questions. The next runs are told it word for word.
+#[tauri::command]
+pub async fn plan_set_notes(
+    state: State<'_, AppState>,
+    project_id: String,
+    notes: String,
+) -> AppResult<PlanDraft> {
+    require_idle(&state, &project_id)?;
+    Ok(state.store.set_plan_notes(&project_id, &notes).await?)
+}
+
 /// Changes the size to plan for.
 #[tauri::command]
 pub async fn plan_set_size(

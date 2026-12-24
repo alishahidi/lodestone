@@ -8,6 +8,7 @@ const ev = (kind: string, payload: Event["payload"] = {}, task_key: string | nul
   task_id: task_key && "t",
   task_key,
   kind,
+  source: "lodestone",
   payload,
   created_at: 0,
   updated_at: 0,

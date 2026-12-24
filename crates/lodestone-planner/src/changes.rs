@@ -9,12 +9,13 @@ use lodestone_domain::links::in_words;
 use lodestone_domain::messages::quoted;
 use lodestone_domain::text::visible;
 use lodestone_domain::{
-    ChangePlan, ChangeSet, ChangeSetState, Id, Project, ProjectLink, RunExitStatus,
+    AttachedTo, ChangePlan, ChangeSet, ChangeSetState, Id, Project, ProjectLink, RunExitStatus,
 };
 use lodestone_runner::AgentRunner;
 use lodestone_store::StoreError;
 
 use crate::answer::Rejected;
+use crate::attached::{for_a_plan, with_files};
 use crate::run::{Planner, PlanningError, PlanningEvent};
 use crate::told::{in_line, inside, names_of};
 
@@ -100,7 +101,10 @@ impl<R: AgentRunner> Planner<R> {
         let folders = chosen.iter().map(|p| p.root_path.clone().into()).collect();
         let touches = |l: &&ProjectLink| is_chosen(&l.from_id) || is_chosen(&l.to_id);
         let links = links_text(links.iter().filter(touches), &names);
-        let texts = [&change.request, &projects_text(&chosen, &names), &links];
+        let to = AttachedTo::Change(change.id.clone());
+        let material = self.store.attached_material(&to).await?;
+        let request = for_a_plan(with_files(&change.request, &material), &material);
+        let texts = [&request.text, &projects_text(&chosen, &names), &links];
         let own: Vec<_> = names
             .iter()
             .filter(|(id, _)| is_chosen(id))
@@ -113,7 +117,7 @@ impl<R: AgentRunner> Planner<R> {
         };
         let texts = texts.map(String::as_str);
         Ok(self
-            .change_set(&workspace, folders, texts, check, on_event)
+            .change_set(&workspace, folders, texts, request.files, check, on_event)
             .await?)
     }
 }

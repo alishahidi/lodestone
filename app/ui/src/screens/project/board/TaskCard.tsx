@@ -32,7 +32,7 @@ function Outcome({ task }: { task: Task }) {
     const parts = [task.commit_sha?.slice(0, 7), task.attempts > 0 && plural(task.attempts, "attempt")].filter(Boolean);
     return parts.length > 0 && <span className="text-xs text-fg3">{parts.join(", ")}</span>;
   }
-  if (task.status === "paused") return <StatusLabel status="paused" className="text-xs" />;
+  if (task.status === "paused" || task.status === "with_you") return <StatusLabel status={task.status} className="text-xs" />;
   if (!needsPerson(task)) return null;
   const age = formatAge(task.updated_at);
   return <span className="text-xs text-human">{age === "now" ? "Waiting for you" : `Waiting ${age}`}</span>;

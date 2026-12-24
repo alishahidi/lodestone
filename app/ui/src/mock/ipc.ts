@@ -32,6 +32,8 @@ import type {
   Activity,
   AllWork,
   AppSettings,
+  AttachedFile,
+  AttachedTo,
   AtWork,
   ApprovedMilestone,
   Board,
@@ -61,6 +63,7 @@ import type {
   PlanDocument,
   PlanDocumentVersion,
   PlanDraft,
+  OpenCommands,
   PlannedTask,
   Project,
   ProjectReport,
@@ -80,6 +83,7 @@ import type {
   TaskStatus,
   TaskStep,
   TaskTimes,
+  TaskWay,
   Theme,
   Usage,
   WhatNext,
@@ -280,7 +284,7 @@ function event(
 ): Event {
   const t = now() - agoH * HOUR;
   const task_id = task === null ? null : String(task);
-  return { id: id("ev"), project_id: projectId, task_id, task_key: null, kind, payload, created_at: t, updated_at: t };
+  return { id: id("ev"), project_id: projectId, task_id, task_key: null, kind, source: "lodestone", payload, created_at: t, updated_at: t };
 }
 
 /** The claude programs that exist on the mock's computer. */
@@ -300,7 +304,7 @@ function seed(mode: string | null): Db {
     workspaces: [],
     projects: [],
     events: [],
-    settings: { theme: "dark", data_dir: "/home/you/.local/share/dev.lodestone.app", claude_path: null },
+    settings: { theme: "dark", data_dir: "/home/you/.local/share/dev.lodestone.app", claude_path: null, go_on_after_limit: false, open_with: { editor: "", terminal: "", files: "" } },
     notifications: { on: true, possible: mode !== "silent" },
     health: foundHealth,
     foundHealth,
@@ -884,12 +888,54 @@ const textKinds = Object.keys(documentNames) as TextKind[];
 
 function readPlan(db: Db, projectId: string): WrittenDocuments {
   const draft = db.plans.get(projectId);
+  const own = ownRoadmaps.get(projectId);
+  const isOwn = own && own.at === draft?.roadmap_at;
   return {
     documents: textKinds.map((kind) => readDocument(db, projectId, kind)).filter((d) => d !== null),
-    roadmap: draft?.roadmap_at ? plannedRoadmap(draft.size) : null,
-    roadmap_version: draft?.roadmap_at ?? null,
+    roadmap: isOwn ? own.roadmap : draft?.roadmap_at ? plannedRoadmap(draft.size) : null,
+    roadmap_version: isOwn ? own.version : (draft?.roadmap_at ?? null),
     roadmap_problems: [],
   };
+}
+
+/** The tasks that the user changed before the approval, by project, each for one written plan. */
+const ownRoadmaps = new Map<string, { at: number; version: number; roadmap: Roadmap }>();
+
+function saveRoadmap(db: Db, projectId: string, roadmap: Roadmap, version: number): PlanDraft {
+  const at = findPlan(db, projectId).roadmap_at ?? 0;
+  if (readPlan(db, projectId).roadmap_version !== version) throw err("changed", "roadmap.json has changed. Look at it again.");
+  for (const task of roadmap.milestones.flatMap((m) => m.tasks)) checkOne(task);
+  const milestones = roadmap.milestones.map((m) => ({ ...m, token_estimate: m.tasks.reduce((n, t) => n + t.token_estimate, 0) }));
+  ownRoadmaps.set(projectId, { at, version: version + 1, roadmap: { milestones, token_estimate: milestones.reduce((n, m) => n + m.token_estimate, 0) } });
+  return changePlan(db, projectId, { roadmap_own: true });
+}
+
+function checkOne(task: PlannedTask) {
+  if (!task.title) throw err("invalid", `Task ${task.id} has no title.`);
+  if (task.acceptance_criteria.length === 0) throw err("invalid", `Task ${task.id} has no acceptance criteria.`);
+  if (task.scope_paths.length === 0 && !isResearch(task)) throw err("invalid", `Task ${task.id} has no scope.`);
+}
+
+/** The lists that hold the tasks of a project. */
+const listsOf = (db: Db, projectId: string) => [db.earlier.get(projectId)?.tasks ?? [], ...(db.approved.get(projectId) ?? []).map((m) => m.tasks)];
+
+function saveTask(db: Db, taskId: string | null, milestoneId: string, planned: PlannedTask): Task {
+  checkOne(planned);
+  const words: Partial<PlannedTask> = { ...planned };
+  delete words.id;
+  if (taskId) return Object.assign(findTask(db, taskId), words, { updated_at: now() });
+  for (const { project } of db.projects) {
+    const approved = db.approved.get(project.id)?.find((m) => m.milestone.id === milestoneId);
+    if (!approved) continue;
+    const { tasks } = boardOf(db, project.id);
+    const number = Math.max(0, ...tasks.map((t) => Number(t.key.split("-").at(-1)))) + 1;
+    const [first] = approved.tasks;
+    if (!first) continue;
+    const task: Task = { ...first, ...words, id: id("ta"), key: `${project.key_prefix}-${number}`, status: "todo", status_reason: null, attempts: 0, order: approved.tasks.length, summary: null, commit_sha: null, created_at: now(), updated_at: now() };
+    approved.tasks.push(task);
+    return task;
+  }
+  throw err("not_found", "That milestone no longer exists.");
 }
 
 /** Turns the plan into tasks, numbered on from the project's last one. Each run of the mock writes a new version. */
@@ -1039,6 +1085,39 @@ function startProject(db: Db, projectId: string, onlyTask?: string): Project {
   // What a project has from the start only shows screens: nobody works on it.
   if (db.approved.has(projectId) && !db.working.has(projectId)) void workOn(db, projectId);
   return project;
+}
+
+/** What is attached to each request, by its place. */
+const attachedFiles = new Map<string, AttachedFile[]>();
+const attachedTo = (to: AttachedTo) => attachedFiles.get(`${to.kind}-${to.id}`) ?? [];
+let nextFile = 1;
+
+function attachIn(to: AttachedTo, names: string[]) {
+  const secret = names.find((name) => name.startsWith(".env"));
+  if (secret) throw err("invalid", `${secret} cannot be read: a file with this name can hold secrets.`);
+  const media = (name: string) => (/\.(png|jpe?g|gif|webp)$/.test(name) ? "image/png" : null);
+  const files = [...attachedTo(to), ...names.map((name) => ({ id: nextFile++, name, media_type: media(name), bytes: 2_400 }))];
+  attachedFiles.set(`${to.kind}-${to.id}`, files);
+  return { files, notes: [] };
+}
+
+/** One task of a request, in a milestone and on a branch of its own. */
+function doRequest(db: Db, projectId: string, request: string, way: TaskWay): Task {
+  const row = findProject(db, projectId);
+  if (!row.project.trusted_at) throw err("not_trusted", "Lodestone needs your trust in this project before it runs anything of it.");
+  const t = now();
+  const times = { created_at: t, updated_at: t };
+  const title = request.split("\n")[0] ?? request;
+  const milestone = { id: id("mi"), project_id: projectId, title, goal: "A request of its own, without a plan.", order: 99, branch: "lodestone/request-4d1x", status: "todo" as const, ...times };
+  const task: Task = {
+    id: id("ta"), key: `${row.project.key_prefix}-${row.tasks_total + 1}`, project_id: projectId, milestone_id: milestone.id, title,
+    description: title === request ? "" : request, tags: [], size: "s", way, scope_paths: ["**"], context_files: [],
+    acceptance_criteria: ["It does what the request says, and nothing else."], depends_on: [], token_estimate: 0, status: "ready", attempts: 0, order: 0, ...times,
+  };
+  db.approved.set(projectId, [...(db.approved.get(projectId) ?? []), { milestone, tasks: [task] }]);
+  row.tasks_total += 1;
+  startProject(db, projectId, task.id);
+  return task;
 }
 
 function pauseProject(db: Db, projectId: string): Project {
@@ -1821,6 +1900,25 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "settings_set_theme":
       db.settings.theme = a.theme as Theme;
       return null;
+    case "settings_set_open_with":
+      db.settings.open_with = a.commands as OpenCommands;
+      return null;
+    case "folder_open":
+      return null;
+    case "task_by_hand": {
+      const task = findTask(db, a.taskId);
+      Object.assign(task, { status: "with_you", status_reason: "You work on it by hand. Lodestone does nothing here until you give it back.", updated_at: now() });
+      return null;
+    }
+    case "task_give_back": {
+      const task = findTask(db, a.taskId);
+      if (task.status !== "with_you") throw err("invalid", `${task.key} is not with you: it is ${task.status}.`);
+      Object.assign(task, { status: "ready", status_reason: "The work is there, but it was not reviewed. You gave it back.", updated_at: now() });
+      return task;
+    }
+    case "settings_set_go_on_after_limit":
+      db.settings.go_on_after_limit = a.on as boolean;
+      return null;
     case "close_shown":
       return null;
     case "close_work":
@@ -1886,6 +1984,16 @@ function handle(db: Db, cmd: string, a: Args): unknown {
         .map(summary);
     case "project_get":
       return findProject(db, a.id).project;
+    case "project_create_first": {
+      const there = db.workspaces[0];
+      const into = there ?? (handle(db, "workspace_create", { name: "My projects" }) as Workspace);
+      try {
+        return handle(db, "project_create", { input: { workspace_id: into.id, name: "", root_path: a.rootPath, stack_hint: "" } });
+      } catch (e) {
+        if (!there) db.workspaces = db.workspaces.filter((w) => w.id !== into.id);
+        throw e;
+      }
+    }
     case "project_create": {
       const input = a.input as CreateProjectInput;
       findWorkspace(db, input.workspace_id);
@@ -1949,6 +2057,25 @@ function handle(db: Db, cmd: string, a: Args): unknown {
       return askQuestions(db, String(a.projectId));
     case "plan_answer":
       return answerQuestion(db, String(a.projectId), Number(a.index), String(a.answer));
+    case "plan_answer_own": {
+      const words = String(a.words).trim() || null;
+      const questions = findPlan(db, String(a.projectId)).questions?.map((q, i) => (i === a.index ? { ...q, answer: words } : q));
+      return changePlan(db, String(a.projectId), { questions, documents_at: null, roadmap_at: null });
+    }
+    case "plan_set_notes":
+      return changePlan(db, String(a.projectId), { notes: String(a.notes), documents_at: null, roadmap_at: null });
+    case "plan_save_roadmap":
+      return saveRoadmap(db, String(a.projectId), a.roadmap as Roadmap, Number(a.version));
+    case "task_save":
+      return saveTask(db, a.taskId as string | null, String(a.milestoneId), a.task as PlannedTask);
+    case "task_delete": {
+      const gone = findTask(db, a.taskId);
+      for (const tasks of listsOf(db, gone.project_id)) {
+        const at = tasks.indexOf(gone);
+        if (at >= 0) tasks.splice(at, 1);
+      }
+      return null;
+    }
     case "plan_write_documents":
       return writeDocuments(db, String(a.projectId));
     case "plan_write_roadmap":
@@ -1974,6 +2101,20 @@ function handle(db: Db, cmd: string, a: Args): unknown {
       return approvePlan(db, String(a.projectId), Number(a.roadmapVersion));
     case "plan_run_now":
       return runNow(db, String(a.projectId));
+    case "attach_list":
+      return attachedTo(a.to as AttachedTo);
+    case "attach_files":
+      return attachIn(a.to as AttachedTo, (a.paths as string[]).map((p) => p.split("/").pop() ?? p));
+    case "attach_picture":
+      return attachIn(a.to as AttachedTo, [`Picture ${attachedTo(a.to as AttachedTo).length + 1}.png`]);
+    case "attach_remove":
+      for (const [key, files] of attachedFiles) attachedFiles.set(key, files.filter((f) => f.id !== a.id));
+      return null;
+    case "project_files_like":
+      return ["src/invoice/total.ts", "src/invoice/tax.ts", "README.md"].filter((p) => p.toLowerCase().includes(String(a.words).toLowerCase()));
+
+    case "request_do":
+      return doRequest(db, String(a.projectId), String(a.request).trim(), a.way as TaskWay);
     case "plan_approved":
       return db.plans.get(String(a.projectId))?.approved_at ? db.approved.get(String(a.projectId)) : [];
     case "plan_cancel":

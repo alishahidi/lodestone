@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH RECURSIVE needed(id) AS (\n               SELECT depends_on_id FROM task_dependencies WHERE task_id = ?1\n               UNION\n               SELECT d.depends_on_id FROM task_dependencies d JOIN needed n ON d.task_id = n.id)\n           SELECT EXISTS (SELECT 1 FROM needed WHERE id = ?1) AS \"found!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "found!: bool",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4d9599b842307be743d04dae82262245357309f2c624a68ff91cee349afd11ad"
+}

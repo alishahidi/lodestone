@@ -3,7 +3,15 @@
 use lodestone_domain::{Id, Project};
 
 /// The sections of the prompts that are about a workspace.
-const SECTIONS: [&str; 6] = ["part", "material", "item", "library", "projects", "links"];
+const SECTIONS: [&str; 7] = [
+    "part",
+    "material",
+    "item",
+    "library",
+    "projects",
+    "links",
+    "attachment",
+];
 
 /// A text that cannot open or close a section of the prompt: it can be a stranger's.
 pub fn inside(text: &str) -> String {

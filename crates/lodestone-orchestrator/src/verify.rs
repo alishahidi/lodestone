@@ -20,6 +20,9 @@ use crate::stop::Stop;
 /// Most characters of a patch that the reviewer gets. It can read the rest in the folder.
 const MAX_PATCH: usize = 60_000;
 
+/// Why a quick request is not checked.
+const NOT_WANTED: &str = "you chose the quick way";
+
 /// The project's commands and what they said before the task began.
 #[derive(Debug, Clone, Default)]
 pub struct Before {
@@ -35,6 +38,14 @@ pub struct Before {
 }
 
 impl Before {
+    /// Nothing was looked at, because the user wants no checks.
+    pub fn unlooked(env: Env) -> Self {
+        Self {
+            env,
+            ..Self::default()
+        }
+    }
+
     /// Runs the project's commands in a worktree nobody worked in yet. When the tests are
     /// `known` to pass there, they are not run. A task may leave an old lint failure as it is, so
     /// that is always looked at.
@@ -154,13 +165,26 @@ pub async fn verify<R: AgentRunner>(
     let scope = check_scope(&work.task.scope_paths, work.changes)
         .unwrap_or_else(|e| Check::new(CheckKind::Scope, CheckStatus::Unavailable, e.to_string()));
     let mut checks = vec![scope];
-    if !work.changes.is_empty() {
+    let way = work.task.way;
+    if !way.has_checks() {
+        for kind in [CheckKind::Build, CheckKind::Test, CheckKind::Lint] {
+            checks.push(Check::new(kind, CheckStatus::Skipped, NOT_WANTED));
+        }
+    } else if !work.changes.is_empty() {
         checks.extend(stop.or(run_again(work, before, limit)).await?);
     }
     let bad = |c: &Check| matches!(c.status, CheckStatus::Failed | CheckStatus::Unavailable);
     if checks.iter().any(bad) {
         let why = "waits for the other checks";
         checks.push(Check::new(CheckKind::Review, CheckStatus::Skipped, why));
+        return Ok(Report {
+            checks,
+            criteria: Vec::new(),
+        });
+    }
+    if way.is_quick() {
+        let review = Check::new(CheckKind::Review, CheckStatus::Skipped, NOT_WANTED);
+        checks.push(review);
         return Ok(Report {
             checks,
             criteria: Vec::new(),

@@ -14,6 +14,8 @@ struct PlanDraftRow {
     answer: String,
     size: String,
     questions: Option<String>,
+    notes: String,
+    roadmap_own: bool,
     documents_at: Option<i64>,
     roadmap_at: Option<i64>,
     roadmap_size: Option<String>,
@@ -35,6 +37,8 @@ impl TryFrom<PlanDraftRow> for PlanDraft {
                 .questions
                 .map(|raw| from_json("plan_drafts.questions", &raw))
                 .transpose()?,
+            notes: r.notes,
+            roadmap_own: r.roadmap_own,
             documents_at: r.documents_at,
             roadmap_at: r
                 .roadmap_at
@@ -51,9 +55,9 @@ impl Store {
     pub async fn get_plan_draft(&self, project_id: &str) -> StoreResult<Option<PlanDraft>> {
         sqlx::query_as!(
             PlanDraftRow,
-            "SELECT project_id, request, answer, size, questions, documents_at, roadmap_at,
-                roadmap_size, approved_at, created_at, updated_at
-             FROM plan_drafts WHERE project_id = ?",
+            r#"SELECT project_id, request, answer, size, questions, notes, roadmap_own AS "roadmap_own: bool",
+                documents_at, roadmap_at, roadmap_size, approved_at, created_at, updated_at
+             FROM plan_drafts WHERE project_id = ?"#,
             project_id
         )
         .fetch_optional(&self.pool)
@@ -76,7 +80,7 @@ impl Store {
             "INSERT INTO plan_drafts (project_id, request, answer, size, created_at, updated_at)
              VALUES (?, ?, ?, ?, ?, ?)
              ON CONFLICT (project_id) DO UPDATE SET request = excluded.request, answer = excluded.answer,
-                size = excluded.size, questions = NULL, documents_at = NULL,
+                size = excluded.size, questions = NULL, notes = '', documents_at = NULL,
                 roadmap_at = NULL, approved_at = NULL, created_at = excluded.created_at, updated_at = excluded.updated_at",
             project_id,
             request,
@@ -131,6 +135,68 @@ impl Store {
         index: usize,
         answer: &str,
     ) -> StoreResult<PlanDraft> {
+        self.change_answer(project_id, index, |question| {
+            let is_option = question.asked.options.iter().any(|o| o == answer);
+            question.answer = Some(answer.to_owned());
+            is_option
+        })
+        .await
+    }
+
+    /// Keeps an answer in the user's own words. Without words, the question has no answer again.
+    pub async fn answer_in_own_words(
+        &self,
+        project_id: &str,
+        index: usize,
+        words: &str,
+    ) -> StoreResult<PlanDraft> {
+        let words = own_words(words)?;
+        self.change_answer(project_id, index, |question| {
+            question.answer = (!words.is_empty()).then(|| words.to_owned());
+            true
+        })
+        .await
+    }
+
+    /// Keeps what the user wrote besides the questions. A plan that was written without it no longer fits.
+    pub async fn set_plan_notes(&self, project_id: &str, notes: &str) -> StoreResult<PlanDraft> {
+        let notes = own_words(notes)?;
+        if self.require_plan_draft(project_id).await?.notes == notes {
+            return self.require_plan_draft(project_id).await;
+        }
+        let now = now_ms();
+        let done = sqlx::query!(
+            "UPDATE plan_drafts SET notes = ?, documents_at = NULL, roadmap_at = NULL, updated_at = ?
+             WHERE project_id = ? AND approved_at IS NULL",
+            notes,
+            now,
+            project_id
+        )
+        .execute(&self.pool)
+        .await?;
+        self.changed_plan(project_id, done.rows_affected()).await
+    }
+
+    /// Notes that the user changed the tasks of the plan by hand.
+    pub async fn set_own_roadmap(&self, project_id: &str) -> StoreResult<PlanDraft> {
+        let now = now_ms();
+        let done = sqlx::query!(
+            "UPDATE plan_drafts SET roadmap_own = 1, updated_at = ? WHERE project_id = ? AND approved_at IS NULL",
+            now,
+            project_id
+        )
+        .execute(&self.pool)
+        .await?;
+        self.changed_plan(project_id, done.rows_affected()).await
+    }
+
+    /// Changes a question, counted from 0. `change` says whether that is an answer.
+    async fn change_answer(
+        &self,
+        project_id: &str,
+        index: usize,
+        change: impl FnOnce(&mut AskedQuestion) -> bool,
+    ) -> StoreResult<PlanDraft> {
         // Read inside the transaction, so that two quick answers do not undo each other.
         let mut tx = self.begin_write().await?;
         let raw = sqlx::query_scalar!(
@@ -144,11 +210,11 @@ impl Store {
             .map(|raw| from_json("plan_drafts.questions", &raw))
             .transpose()?
             .unwrap_or_default();
-        let question = questions
-            .get_mut(index)
-            .filter(|q| q.asked.options.iter().any(|o| o == answer))
-            .ok_or_else(|| StoreError::Invalid("That answer is not one of the options.".into()))?;
-        question.answer = Some(answer.to_owned());
+        let question = questions.get_mut(index);
+        if !question.is_some_and(change) {
+            let why = "That answer is not one of the options.";
+            return Err(StoreError::Invalid(why.into()));
+        }
         let changed = write_questions(&mut tx, project_id, &questions).await?;
         tx.commit().await?;
         self.changed_plan(project_id, changed).await
@@ -188,7 +254,7 @@ impl Store {
         let questions = questions_json(planned.questions.as_deref())?;
         let now = now_ms();
         let done = sqlx::query!(
-            "UPDATE plan_drafts SET roadmap_at = ?, roadmap_size = ?, updated_at = ?
+            "UPDATE plan_drafts SET roadmap_at = ?, roadmap_size = ?, roadmap_own = 0, updated_at = ?
              WHERE project_id = ? AND approved_at IS NULL AND request = ? AND questions IS ?",
             at,
             size,
@@ -222,6 +288,18 @@ impl Store {
             .await?
             .ok_or_else(|| StoreError::not_found("plan", project_id))
     }
+}
+
+/// Most characters of an answer in own words, or of the notes.
+const MAX_WORDS: usize = 4_000;
+
+fn own_words(words: &str) -> StoreResult<&str> {
+    let words = words.trim();
+    if words.chars().count() > MAX_WORDS {
+        let why = format!("Use at most {MAX_WORDS} characters.");
+        return Err(StoreError::Invalid(why));
+    }
+    Ok(words)
 }
 
 fn questions_json(questions: Option<&[AskedQuestion]>) -> StoreResult<Option<String>> {
@@ -270,6 +348,48 @@ mod tests {
                 large: 300_000,
             },
         }
+    }
+
+    #[tokio::test]
+    async fn own_words_are_kept_and_make_the_written_plan_an_old_one() {
+        let (store, _dir) = temp_store().await;
+        let p = seed_project(&store).await;
+        let answer = SizeAnswer {
+            size: JobSize::Large,
+            reasons: vec!["Big.".into()],
+            tags: vec![],
+            token_estimates: SizeEstimates {
+                small: 1,
+                medium: 2,
+                large: 3,
+            },
+        };
+        store
+            .save_plan_draft(&p.id, "Rates", &answer)
+            .await
+            .unwrap();
+        let asked = Question {
+            question: "When?".into(),
+            options: vec!["Now".into(), "Later".into()],
+            default_option: "Now".into(),
+        };
+        let draft = store.save_plan_questions(&p.id, &[asked]).await.unwrap();
+        store.set_plan_documents_at(&draft, 5).await.unwrap();
+        let draft = store
+            .answer_in_own_words(&p.id, 0, " On Fridays ")
+            .await
+            .unwrap();
+        let question = &draft.questions.as_ref().unwrap()[0];
+        assert_eq!(question.answer_or_default(), "On Fridays");
+        assert!(question.is_own() && draft.documents_at.is_none());
+        store.set_plan_documents_at(&draft, 6).await.unwrap();
+        let draft = store.set_plan_notes(&p.id, "Ask Mia.").await.unwrap();
+        assert_eq!(
+            (draft.notes.as_str(), draft.documents_at),
+            ("Ask Mia.", None)
+        );
+        let draft = store.answer_in_own_words(&p.id, 0, "").await.unwrap();
+        assert_eq!(draft.questions.unwrap()[0].answer, None);
     }
 
     #[tokio::test]

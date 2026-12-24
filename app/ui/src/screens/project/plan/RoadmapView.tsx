@@ -1,4 +1,6 @@
 import type { PlannedTask, Roadmap } from "@/bindings";
+import { Button } from "@/components/Button";
+import { SureButton } from "@/components/SureButton";
 import { MarkdownLine } from "@/components/Markdown";
 import { formatEstimate, plural } from "@/lib/format";
 
@@ -26,7 +28,35 @@ export function TaskWords({ task }: { task: Pick<PlannedTask, "description" | "s
   );
 }
 
-function Task({ task }: { task: PlannedTask }) {
+/** What the user can do with the tasks of a plan that is not approved. */
+export interface RoadmapEdit {
+  busy: boolean;
+  onEdit: (task: PlannedTask, milestone: number) => void;
+  onAdd: (milestone: number) => void;
+  onMove: (task: PlannedTask, by: 1 | -1) => void;
+  onDelete: (task: PlannedTask) => void;
+}
+
+function TaskButtons({ task, milestone, edit }: { task: PlannedTask; milestone: number; edit: RoadmapEdit }) {
+  return (
+    <div className="flex flex-wrap gap-1 pt-1">
+      <Button variant="quiet" aria-label={`Change ${task.id}`} disabled={edit.busy} onClick={() => edit.onEdit(task, milestone)}>
+        Change
+      </Button>
+      <Button variant="quiet" aria-label={`Move ${task.id} up`} disabled={edit.busy} onClick={() => edit.onMove(task, -1)}>
+        Up
+      </Button>
+      <Button variant="quiet" aria-label={`Move ${task.id} down`} disabled={edit.busy} onClick={() => edit.onMove(task, 1)}>
+        Down
+      </Button>
+      <SureButton sure="Delete it now" label={`Delete ${task.id}`} busy={edit.busy} onConfirm={() => edit.onDelete(task)}>
+        Delete
+      </SureButton>
+    </div>
+  );
+}
+
+function Task({ task, milestone, edit }: { task: PlannedTask; milestone: number; edit?: RoadmapEdit }) {
   return (
     <li className="li items-start">
       <b className="w-10 shrink-0">{task.id}</b>
@@ -35,6 +65,7 @@ function Task({ task }: { task: PlannedTask }) {
           <MarkdownLine text={task.title} />
         </p>
         <TaskWords task={task} />
+        {edit && <TaskButtons task={task} milestone={milestone} edit={edit} />}
       </div>
       <span className="shrink-0 text-xs text-fg3">about {formatEstimate(task.token_estimate)}</span>
     </li>
@@ -42,7 +73,7 @@ function Task({ task }: { task: PlannedTask }) {
 }
 
 /** The planned milestones. Each opens to its tasks, or shows them from the start when `open`. */
-export function RoadmapView({ roadmap, open }: { roadmap: Roadmap; open?: boolean }) {
+export function RoadmapView({ roadmap, open, edit }: { roadmap: Roadmap; open?: boolean; edit?: RoadmapEdit }) {
   return (
     <ol className="flex min-w-0 flex-col gap-4 [overflow-wrap:anywhere]">
       {roadmap.milestones.map((milestone, i) => (
@@ -61,9 +92,14 @@ export function RoadmapView({ roadmap, open }: { roadmap: Roadmap; open?: boolea
               </summary>
               <ul>
                 {milestone.tasks.map((task) => (
-                  <Task key={task.id} task={task} />
+                  <Task key={task.id} task={task} milestone={i} edit={edit} />
                 ))}
               </ul>
+              {edit && (
+                <Button variant="quiet" aria-label={`Add a task to ${milestone.title}`} disabled={edit.busy} onClick={() => edit.onAdd(i)}>
+                  Add a task
+                </Button>
+              )}
             </details>
           </div>
         </li>

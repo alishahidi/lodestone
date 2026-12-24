@@ -1,14 +1,19 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ApprovedMilestone, PlanDocument, PlanDraft, Task, WrittenDocuments } from "@/bindings";
+import type { ApprovedMilestone, PlanDocument, PlanDraft, Roadmap, Task, WrittenDocuments } from "@/bindings";
+import { emptyTask } from "@/lib/roadmap";
 import { usePlanning } from "@/stores/planning";
+import { useTaskEdits } from "@/stores/taskEdits";
 import { aProject, aProjectBudget, aSummary, healthy, missing } from "@/test/data";
 import { renderWithProviders } from "@/test/render";
 import { ProjectScreen } from "./ProjectScreen";
 
 const mocks = vi.hoisted(() => ({
   workNow: vi.fn(),
+  attachList: vi.fn(),
+  planSaveRoadmap: vi.fn(),
+  projectFilesLike: vi.fn(),
   healthCheck: vi.fn(),
   projectGet: vi.fn(),
   projectList: vi.fn(),
@@ -32,7 +37,7 @@ const mocks = vi.hoisted(() => ({
 }));
 const toast = vi.hoisted(() => ({ warning: vi.fn(), success: vi.fn(), error: vi.fn() }));
 vi.mock("sonner", () => ({ toast }));
-vi.mock("@/bindings", () => ({ commands: mocks, events: { planProgress: { listen: () => Promise.resolve(() => {}) } } }));
+vi.mock("@/bindings", () => ({ commands: mocks, tauriEvents: { dragEnter: { listen: () => Promise.resolve(() => undefined) }, dragLeave: { listen: () => Promise.resolve(() => undefined) }, dragDrop: { listen: () => Promise.resolve(() => undefined) } }, events: { planProgress: { listen: () => Promise.resolve(() => {}) } } }));
 
 const sized: PlanDraft = {
   project_id: "p1",
@@ -129,6 +134,8 @@ const box = () => screen.findByRole("textbox", { name: "PRD.md" });
 describe("The written plan", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    mocks.attachList.mockResolvedValue([]);
+    mocks.projectFilesLike.mockResolvedValue([]);
     mocks.workNow.mockResolvedValue({ running: [], paused: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] });
     usePlanning.setState({ texts: {}, runs: {}, views: {}, edits: {} });
     const project = aProject("p1", "w1", "billing-api", "draft");
@@ -271,6 +278,21 @@ describe("The written plan", () => {
     await userEvent.click(within(tabs).getByRole("tab", { name: "Roadmap" }));
     expect(screen.getByRole("alert")).toHaveTextContent("Task T1 has no scope.");
     await waitFor(() => expect(screen.getByRole("button", { name: "Write the roadmap again" })).toBeDisabled());
+  });
+
+  it("never puts a new task in the place of another one that was added meanwhile", async () => {
+    const { result } = renderHook(() => useTaskEdits());
+    act(() => result.current.write("p1-new-0", { from: { ...emptyTask, id: "T2" }, task: { ...emptyTask, id: "T2", title: "Mine" } }));
+    mocks.planSaveRoadmap.mockResolvedValue(planned);
+    show();
+    const plan = await screen.findByRole("tablist", { name: "The plan" });
+    await userEvent.click(within(plan).getByRole("tab", { name: "Roadmap" }));
+    await userEvent.click(await screen.findByText(/2 tasks, about/));
+    await userEvent.click(await screen.findByRole("button", { name: "Add a task to Rates" }));
+    expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue("Mine");
+    await userEvent.click(screen.getByRole("button", { name: "Save the task" }));
+    const saved = mocks.planSaveRoadmap.mock.calls[0]?.[1] as Roadmap;
+    expect(saved.milestones[0]?.tasks.map((t) => t.id)).toEqual(["T1", "T2", "T3"]);
   });
 
   it("goes back to the questions and on to the plan without a run", async () => {

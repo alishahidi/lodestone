@@ -100,6 +100,8 @@ export function describeActivity(e: Event): ActivityLine {
     }
     case "message.sent":
       return { status: "running", subject: e.task_key ?? "Task", text: because("you said", text(p, "text")) };
+    case "task.by_hand":
+      return { status: "with_you", subject: e.task_key ?? "Task", text: p.action === "opened" ? "is with you, in a terminal" : "was given back by you" };
     case "note.added":
       return { status: "done", subject: e.task_key ?? "Note", text: because("left a note", text(p, "text")) };
     case "project_message.sent":

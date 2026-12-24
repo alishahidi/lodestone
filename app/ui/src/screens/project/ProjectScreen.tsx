@@ -4,6 +4,7 @@ import type { Project } from "@/bindings";
 import { Button } from "@/components/Button";
 import { ErrorState, LoadingState, OldData } from "@/components/Feedback";
 import { Icon } from "@/components/Icon";
+import { OpenIn } from "@/components/OpenIn";
 import { StatusLabel } from "@/components/Status";
 import { Tabs } from "@/components/Tabs";
 import { errorMessage } from "@/lib/errors";
@@ -60,7 +61,8 @@ function Header({ project: p }: { project: Project }) {
       <span className="path truncate" title={p.root_path}>
         {shortPath(p.root_path, home)}
       </span>
-      <span className="ml-auto">
+      <span className="ml-auto flex items-center gap-2">
+        <OpenIn of={{ kind: "project", id: p.id }} name={p.name} />
         <PauseOrResume project={p} />
       </span>
     </div>
