@@ -1,0 +1,51 @@
+---
+import type { LogLine } from "./log";
+
+/** What a session did, line by line. */
+interface Props {
+  lines: readonly LogLine[];
+}
+
+const { lines } = Astro.props;
+---
+
+<ol class="log">
+  {lines.map(({ time, what, text, after, by }) => (
+    <li class:list={[{ you: by === "you", say: by === "agent" }]} data-after={after} hidden={after === "no"}>
+      <span>{time}</span>
+      <span>{what}</span>
+      <span>{text}</span>
+    </li>
+  ))}
+</ol>
+
+<style is:global>
+  @layer pieces {
+    .log {
+      padding: 8px 0;
+      background: var(--sunk);
+      font-size: 12px;
+      line-height: 20px;
+
+      & li {
+        display: grid;
+        grid-template-columns: 36px 44px minmax(0, 1fr);
+        gap: 8px;
+        padding: 0 12px;
+        overflow-wrap: anywhere;
+      }
+      & li > :first-child {
+        color: var(--fg3);
+      }
+      & li > :nth-child(2) {
+        color: var(--fg2);
+      }
+      & .say > :last-child {
+        font-size: 14px;
+      }
+      & .you {
+        background: var(--sel);
+      }
+    }
+  }
+</style>

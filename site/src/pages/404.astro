@@ -1,0 +1,45 @@
+---
+import Link from "../components/ui/Link.astro";
+import Logo from "../components/ui/Logo.astro";
+import Base from "../layouts/Base.astro";
+import { site } from "../lib/site";
+---
+
+<Base title="Page not found, Lodestone">
+  <main class="lost" data-tone="blue">
+    <div>
+      <Logo />
+      <h1 class="title-l">this page is not here</h1>
+      <p>The address may be old or mistyped.</p>
+      <p>
+        <Link href={site.address.pathname}>Go to the Lodestone page</Link>
+      </p>
+    </div>
+  </main>
+</Base>
+
+<style is:global>
+  @layer sections {
+    .lost {
+      display: grid;
+      align-content: center;
+      min-height: 100vh;
+
+      & > div {
+        width: min(900px, 100%);
+        margin: 0 auto;
+        padding: 24px;
+      }
+      & .logo {
+        width: 100%;
+        height: auto;
+      }
+      & h1 {
+        margin: 40px 0 8px;
+      }
+      & p {
+        margin-bottom: 20px;
+      }
+    }
+  }
+</style>

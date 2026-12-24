@@ -1,0 +1,77 @@
+---
+import type { LogLine } from "./log";
+import Log from "./Log.astro";
+import Status from "./Status.astro";
+import Tape, { type Mark } from "./Tape.astro";
+
+/** One running task on the Live screen. The slot has its question. */
+interface Props {
+  task: string;
+  project: string;
+  title: string;
+  model: string;
+  attempt: number;
+  kind: "run" | "verify";
+  tape: readonly Mark[];
+  lines: readonly LogLine[];
+  /** How many lines are there when the example begins. */
+  begins: number;
+}
+
+const { task, project, title, model, attempt, kind, tape, lines, begins } = Astro.props;
+---
+
+<article class="pane" data-run={begins} tabindex="-1">
+  <header>
+    <p class="row">
+      <b class="key">{task}</b>
+      <span class="mut">{project}</span>
+      <Status kind={kind} word={kind === "run" ? "in progress" : "verifying"} class="end" data-run-status />
+    </p>
+    <p>{title}</p>
+    <p class="row t12 mut">
+      <span>{model}</span>
+      <span class="end">attempt {attempt}</span>
+    </p>
+    <Tape marks={tape} />
+  </header>
+  <Log lines={lines} />
+  <slot />
+  <p class="fin" data-run-end hidden></p>
+</article>
+
+<style is:global>
+  @layer ui {
+    .pane {
+      display: flex;
+      flex-direction: column;
+      height: 330px;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-bottom: 0;
+      border-radius: 4px 4px 0 0;
+
+      & header {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        padding: 10px 12px 0;
+      }
+      & .tape {
+        margin: 2px 0 0;
+      }
+      & .log {
+        flex: 1;
+        min-height: 0;
+        overflow: hidden;
+      }
+      & .fin {
+        padding: 12px;
+        border-top: 1px solid var(--line);
+      }
+      &:focus-visible {
+        outline-offset: -3px;
+      }
+    }
+  }
+</style>

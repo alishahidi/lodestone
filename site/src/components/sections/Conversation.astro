@@ -1,0 +1,314 @@
+---
+import type { LogLine } from "../app/log";
+import Button from "../app/Button.astro";
+import Log from "../app/Log.astro";
+import Permission from "../app/Permission.astro";
+import Piece from "../app/Piece.astro";
+import Status from "../app/Status.astro";
+import Filings from "../ui/Filings.astro";
+import SectionHead from "../ui/SectionHead.astro";
+
+const told: LogLine[] = [
+  { time: "14:31", what: "Edit", text: "InvoiceController.java" },
+  { time: "14:32", what: "Bash", text: "./gradlew compileJava" },
+  { time: "14:32", what: "You", text: "Keep the old header too.", by: "you" },
+  { time: "14:33", what: "Edit", text: "InvoiceHeaders.java" },
+];
+const corrected: LogLine[] = [
+  { time: "14:41", what: "Grep", text: '"amount"' },
+  { time: "14:41", what: "Edit", text: "InvoiceListItem.java" },
+  { time: "14:42", what: "Bash", text: "./gradlew test" },
+  { time: "14:43", what: "out", text: "BUILD SUCCESSFUL in 31s" },
+];
+const together = [
+  { project: "shared-lib", task: "SHA-12" },
+  { project: "billing-api", task: "BIL-49" },
+  { project: "web-app", task: "WEB-41" },
+];
+---
+
+<section id="talk" class="talk" data-tone="dark">
+  <Filings scene="talk" />
+  <div class="wide">
+    <SectionHead title="agents that talk to each other, and to you" size="large">
+      While the work runs, tasks ask you, a review answers them, and projects tell each other what changed. You read all
+      of it.
+    </SectionHead>
+    <ol class="messages">
+      <li class="message" data-message>
+        <h3>Lodestone asks you</h3>
+        <p>Before it plans, it asks what the request leaves open.</p>
+        <Piece theme="dark" label="Example: a question before planning">
+          <p class="b">Should existing invoices be converted?</p>
+          <p class="opt">
+            <span class="rad on"></span>No, keep them in EUR <span class="mut">(default)</span>
+          </p>
+          <p class="opt">
+            <span class="rad"></span>Yes, convert them
+          </p>
+          <p class="inp">Or your own answer</p>
+        </Piece>
+      </li>
+      <li class="message" data-message>
+        <h3>A task asks you</h3>
+        <p>A command that reaches outside the task waits for your answer.</p>
+        <Piece theme="dark" label="Example: a task asks to run a command" flush data-permission>
+          <p class="row pad">
+            <b class="key">BIL-49</b>
+            <span class="mut">billing-api</span>
+            <Status kind="run" word="in progress" class="end" />
+          </p>
+          <Permission command="docker compose restart db" until="14:52" data-permission-question>
+            <Fragment slot="buttons">
+              <Button word="Allow once" look="primary" works data-permission-answer="Allowed once. The task goes on." />
+              <Button word="Deny" works data-permission-answer="Denied. The task is told, and goes on without it." />
+            </Fragment>
+          </Permission>
+          <p class="pad st st-done" tabindex="-1" data-permission-result hidden></p>
+        </Piece>
+      </li>
+      <li class="message" data-message>
+        <h3>You write to a task</h3>
+        <p>It reads your message after the step it is working on.</p>
+        <Piece theme="dark" label="Example: a message to a running task" flush>
+          <Log lines={told} />
+          <p class="row pad">
+            <span class="inp grow">Add a message to this run</span>
+            <Button word="Answer" icon="send" iconOnly class="mut" />
+          </p>
+        </Piece>
+      </li>
+      <li class="message" data-message>
+        <h3>The review answers the task</h3>
+        <p>A second session compares the change with what was asked, and says what is missing.</p>
+        <Piece theme="dark" label="Example: a review that sends work back">
+          <p class="li">
+            <Status kind="done" word="Build" />
+            <span class="mut t12 end">./gradlew build, 21 s</span>
+          </p>
+          <p class="li">
+            <Status kind="done" word="Tests" />
+            <span class="mut t12 end">./gradlew test, 34 s</span>
+          </p>
+          <p class="li">
+            <Status kind="failed" word="Acceptance review: failed" />
+            <span class="mut t12 end">2 of 3 criteria met</span>
+          </p>
+          <p class="t12 reason">3. Not met: The invoice list still sends the old field.</p>
+        </Piece>
+      </li>
+      <li class="message" data-message>
+        <h3>The task corrects it</h3>
+        <p>The next attempt starts with the reason. When the attempts are used up, you are asked.</p>
+        <Piece theme="dark" label="Example: the second attempt" flush>
+          <p class="row pad">
+            <b class="key">BIL-49</b>
+            <span class="mut">attempt 2</span>
+            <Status kind="done" word="done" class="end" />
+          </p>
+          <Log lines={corrected} />
+        </Piece>
+      </li>
+      <li class="message" data-message>
+        <h3>One project tells another</h3>
+        <p>The next task that starts in the linked project is told.</p>
+        <Piece theme="dark" label="Example: a message between two projects">
+          <p class="b">Message from billing-api to web-app</p>
+          <p class="t12 mut">BIL-49, Return amountMinor from the invoice endpoints</p>
+          <p class="code">amount is now amountMinor in GET /invoices. It is a whole number: 12.50 EUR is 1250.</p>
+          <Status kind="done" word="told to WEB-41" />
+        </Piece>
+      </li>
+      <li class="message together" data-message>
+        <div>
+          <h3>All of it together, then you</h3>
+          <p>
+            One change in three projects ends with one check. The contract tests run with all three changes in place.
+            You approve them, or roll one project back.
+          </p>
+          <p class="small">Projects are checked together when they have contract tests.</p>
+        </div>
+        <Piece theme="dark" label="Example: three projects, verified together" tabindex="-1" data-approval>
+          <p class="row wrap">
+            <Status kind="done" word="Verified per project" />
+            <Status kind="done" word="Verified together: the contract tests passed" />
+            <Button word="Approve all" look="primary" works class="end" data-approve-all />
+          </p>
+          <ul>
+            {together.map(({ project, task }) => (
+              <li class="li" data-approval-project>
+                <b>{project}</b>
+                <span class="key">{task}</span>
+                <Status kind="human" word="waiting for you" data-approval-state />
+                <Button word="Roll back" look="danger" small icon="undo" class="end" />
+                <Button word="Approve" small icon="check" works data-approve-one>
+                  <span class="sr">{project}</span>
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </Piece>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<style is:global>
+  @layer sections {
+    .talk {
+      overflow: hidden;
+
+      & .head {
+        position: relative;
+        margin-bottom: 40px;
+      }
+    }
+    .messages {
+      position: relative;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 84px 64px;
+
+      @media (max-width: 1100px) {
+        gap: 88px 40px;
+      }
+      @media (max-width: 940px) {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 64px;
+      }
+      @media (max-width: 640px) {
+        gap: 32px;
+      }
+    }
+    .message {
+      position: relative;
+      align-self: start;
+
+      /* The words stand on the ground of the section, so the filings end before them. */
+      & > h3,
+      & > p {
+        position: relative;
+        background: var(--bg);
+        box-shadow: 0 0 0 8px var(--bg);
+      }
+      & h3 {
+        margin-bottom: 4px;
+      }
+      & > p {
+        min-height: 54px;
+        margin-bottom: 12px;
+        color: var(--mut);
+      }
+      & .cut {
+        transition: border-color 0.5s;
+      }
+      &.lit .cut {
+        border-color: #93b0c9;
+      }
+      &:nth-child(3n + 2) {
+        top: 34px;
+      }
+      &:nth-child(3n + 3) {
+        top: 68px;
+      }
+      @media (max-width: 940px) {
+        width: min(480px, 88%);
+
+        &:nth-child(n) {
+          top: 0;
+        }
+        &:nth-child(even) {
+          justify-self: end;
+        }
+        & > p {
+          min-height: 0;
+        }
+      }
+      @media (max-width: 640px) {
+        width: 92%;
+
+        & > p {
+          margin-bottom: 10px;
+        }
+      }
+    }
+    @media (max-width: 360px) {
+      .message .li {
+        flex-wrap: wrap;
+      }
+    }
+    /* The three columns are narrowest here. */
+    @media (941px <= width <= 1000px) {
+      .message .li .st {
+        white-space: normal;
+      }
+    }
+    .reason {
+      padding: 2px 0 0 20px;
+      color: var(--fg);
+    }
+    .together {
+      grid-column: 1 / -1;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+      gap: 20px 64px;
+      align-items: center;
+      margin-top: 28px;
+
+      & > :first-child {
+        background: var(--bg);
+        box-shadow: 0 0 0 12px var(--bg);
+
+        & p {
+          margin-bottom: 14px;
+          color: var(--mut);
+        }
+        & p:last-child {
+          margin-bottom: 0;
+        }
+      }
+      & .cut > .row {
+        margin-bottom: 14px;
+      }
+      & ul {
+        margin-top: -6px;
+      }
+      & .li {
+        & > b {
+          min-width: 92px;
+        }
+        & .key {
+          min-width: 60px;
+        }
+        & .st {
+          min-width: 132px;
+        }
+      }
+      /* Below this, the piece needs the whole width for its buttons. */
+      @media (max-width: 1040px) {
+        grid-template-columns: 1fr;
+      }
+      @media (max-width: 940px) {
+        width: 100%;
+        margin-top: 0;
+      }
+      @media (max-width: 640px) {
+        & .st {
+          white-space: normal;
+        }
+        & .row .btn {
+          margin-left: 0;
+        }
+        & .li {
+          flex-wrap: wrap;
+
+          & > b,
+          & .key,
+          & .st {
+            min-width: 0;
+          }
+        }
+      }
+    }
+  }
+</style>

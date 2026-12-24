@@ -1,0 +1,171 @@
+---
+import { site } from "../../lib/site";
+import Button from "../app/Button.astro";
+import Piece from "../app/Piece.astro";
+import Status from "../app/Status.astro";
+import SectionHead from "../ui/SectionHead.astro";
+---
+
+<section id="fit" data-tone="sunk">
+  <div class="wide">
+    <SectionHead title="it learns how your project works">
+      Choose the folder of a git repository. Lodestone looks at how you already work there, and you correct what it got
+      wrong.
+    </SectionHead>
+    <ul class:list={["cards swiped early", { two: !site.showsCommand }]} data-swiped>
+      <li>
+        <Piece theme="light" label="Example: is this project ready">
+          <p class="hd">
+            <b>Is this project ready for tasks?</b>
+          </p>
+          <p class="li top">
+            <Status kind="failed" word="In the way" />
+            <span>The tests fail as they are: DATABASE_URL is not set.</span>
+          </p>
+          <p class="li top">
+            <Status kind="human" word="Look at this" />
+            <span>.env is in your folder, but git ignores it, so a task does not have it.</span>
+          </p>
+          <p class="row wrap">
+            <Button word="Copy it to each task" />
+          </p>
+        </Piece>
+        <h3>a check before the first task</h3>
+        <p>Your commands are tried in a separate folder. It uses no tokens and changes nothing in yours.</p>
+      </li>
+      <li>
+        <Piece theme="light" label="Example: how the project works with git">
+          <p class="hd">
+            <b>How this project works with git</b>
+          </p>
+          <dl class="ways">
+            <div>
+              <dt>Start from</dt>
+              <dd>
+                develop, as found<small>From: most branches begin there.</small>
+              </dd>
+            </div>
+            <div>
+              <dt>When the work is finished</dt>
+              <dd>
+                Create a pull request, as found<small>From: 12 of its last changes came by pull request.</small>
+              </dd>
+            </div>
+            <div>
+              <dt>Names of new branches</dt>
+              <dd>
+                {"{type}/{name}"}
+                <small>From: 9 of 11 branches are named so.</small>
+              </dd>
+            </div>
+          </dl>
+        </Piece>
+        <h3>your way with git, with sources</h3>
+        <p>Each fact says where it comes from. Your own settings come first.</p>
+      </li>
+      {site.showsCommand && (
+        <li>
+          <Piece theme="light" label="Example: sessions in your own terminal">
+            <p class="term">
+              <span class="mut">~/code/web-app $</span> lodestone claude --guard
+            </p>
+            <p class="hd">
+              <b>Your own sessions</b>
+              <span class="mut">on Live</span>
+            </p>
+            <p class="li">
+              <span class="path">~/code/web-app</span>
+              <span class="mut end t12">guard, since 22:29</span>
+            </p>
+            <p class="term">
+              <span class="mut">$</span> lodestone open BIL-32
+            </p>
+            <p class="li">
+              <b class="key">BIL-32</b>
+              <Status kind="human" word="with you" />
+              <Button word="Give it back" small class="end" />
+            </p>
+          </Piece>
+          <h3>your terminal still belongs to you</h3>
+          <p>
+            See your own sessions next to the tasks, or take over a task by hand and give it back to be checked. The
+            command comes with the .deb and .rpm files.
+          </p>
+        </li>
+      )}
+    </ul>
+  </div>
+</section>
+
+<style is:global>
+  @layer sections {
+    /* Three pieces side by side, each with a title and a sentence below it. */
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 32px 36px;
+
+      &.two {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      & > li {
+        display: grid;
+        grid-row: span 3;
+        grid-template-rows: subgrid;
+        gap: 0;
+      }
+      & h3 {
+        margin: 20px 0 4px;
+      }
+      & h3 + p {
+        color: var(--mut);
+      }
+      @media (max-width: 1000px) {
+        display: flex;
+        gap: 16px;
+
+        & > li {
+          flex: 0 0 44%;
+          display: flex;
+          flex-direction: column;
+        }
+        & .cut {
+          flex: 1;
+          box-shadow: none;
+        }
+        & h3 {
+          min-height: 28px;
+          margin-top: 14px;
+        }
+      }
+      @media (max-width: 940px) {
+        & > li {
+          max-width: 560px;
+        }
+      }
+      @media (max-width: 640px) {
+        & > li {
+          flex-basis: 84%;
+        }
+        & h3 + p {
+          min-height: 75px;
+        }
+      }
+    }
+    .ways {
+      & > div {
+        padding: 7px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      & > div:last-child {
+        padding-bottom: 0;
+        border: 0;
+      }
+      & dt {
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--fg2);
+      }
+    }
+  }
+</style>

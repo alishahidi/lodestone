@@ -1,0 +1,40 @@
+---
+import Button from "./Button.astro";
+import Status from "./Status.astro";
+
+/** A session asks to run a command, and waits for the answer. The slot has the buttons. */
+interface Props {
+  command: string;
+  until: string;
+  [data: `data-${string}`]: string | boolean | undefined;
+}
+
+const { command, until, ...data } = Astro.props;
+---
+
+<div class="ask" {...data}>
+  <Status kind="human" word="Asks to run a command" />
+  <p class="cmdline">{command}</p>
+  <p class="t12 mut">It would work outside this folder. Without an answer by {until}, it goes on without this.</p>
+  <p class="row wrap">
+    <slot name="buttons">
+      <Button word="Allow once" look="primary" />
+    </slot>
+  </p>
+</div>
+
+<style is:global>
+  @layer pieces {
+    .ask {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 12px;
+      background: var(--warnbg);
+    }
+    .cmdline {
+      font-size: 12px;
+    }
+  }
+</style>

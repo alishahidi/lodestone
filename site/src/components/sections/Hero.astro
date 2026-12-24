@@ -1,0 +1,226 @@
+---
+import { asking, others } from "../../content/live";
+import { site } from "../../lib/site";
+import Button from "../app/Button.astro";
+import Pane from "../app/Pane.astro";
+import Permission from "../app/Permission.astro";
+import Status from "../app/Status.astro";
+import Filings from "../ui/Filings.astro";
+import Link from "../ui/Link.astro";
+import Logo from "../ui/Logo.astro";
+// One text, so that no line break puts a space before the comma.
+const early = site.release?.early;
+const version = `Version ${site.release?.version}${early ? `, ${early}: ready to try, not finished` : ""}`;
+---
+
+<section class="hero" id="top" data-tone="paper" data-hero>
+  <Filings scene="hero" />
+  <div class="wide">
+    <div class="hero-logo">
+      <Logo label="lodestone" data-logo-hero />
+    </div>
+    <div class="hero-words">
+      <h1>
+        <span data-clear>big work for a team</span>
+        <span data-clear>of ai agents.</span>
+        <span data-clear>you stay in charge.</span>
+      </h1>
+      <div data-clear>
+        <p class="lead">
+          Lodestone is a free, open-source desktop app. Describe what you want to build, in one project or in several.
+          Lodestone writes the plan, gives the tasks to AI agents, checks their work and asks you when a decision is
+          yours.
+        </p>
+        <p class="fact">
+          <Status kind="done" />
+          <span>
+            Works with <b>Claude Code</b> on <b>Linux</b>
+          </span>
+        </p>
+        {site.release ? (
+          <p class="fact">
+            <Status kind="ready" />
+            <span>{version}</span>
+          </p>
+        ) : (
+          <p class="fact">
+            <Status kind="run" />
+            <span>In development, no release yet</span>
+          </p>
+        )}
+        <div class="acts">
+          {site.release && <Link href="#start">Download for Linux</Link>}
+          {!site.release && site.github && <Link href={site.github}>Follow on GitHub</Link>}
+          <a class="more-link" href="#plan">
+            See how it works
+          </a>
+        </div>
+      </div>
+    </div>
+
+    <div
+      class="ui dark live"
+      role="group"
+      aria-label="Example of the Live screen: three tasks at work in three projects"
+      data-live
+    >
+      <div class="live-head">
+        <b class="t20">Live</b>
+        <span class="mut">3 tasks in 3 projects</span>
+        <span class="views end not-phone">
+          <span class="on">Side by side</span>
+          <span>List</span>
+        </span>
+      </div>
+      <div class="panes">
+        <Pane {...asking}>
+          <Permission command="docker compose up -d" until="22:49" data-run-question>
+            <Fragment slot="buttons">
+              <Button word="Allow once" look="primary" works data-run-answer="yes" />
+              <Button word="Deny" works data-run-answer="no" />
+              <Button word="Always allow..." look="quiet" class="not-narrow" />
+            </Fragment>
+          </Permission>
+        </Pane>
+        {others.map((task) => (
+          <Pane {...task} />
+        ))}
+      </div>
+    </div>
+    <p class="sr" aria-live="polite" data-live-told></p>
+  </div>
+</section>
+
+<style is:global>
+  @layer sections {
+    main > .hero {
+      padding: 0;
+      overflow: hidden;
+    }
+    .hero-logo {
+      padding: clamp(104px, 10.4vw, 150px) 0 clamp(30px, 3.7vw, 52px);
+
+      & .logo {
+        width: 100%;
+        height: auto;
+      }
+      @media (max-width: 640px) {
+        padding-top: 92px;
+      }
+    }
+    .hero-words {
+      display: grid;
+      grid-template-columns: minmax(0, 1.16fr) minmax(320px, 1fr);
+      gap: 20px 56px;
+      align-items: start;
+
+      & h1 {
+        font-size: clamp(34px, 4.1vw, 56px);
+        line-height: 1.06;
+      }
+      & h1 span {
+        display: block;
+        width: fit-content;
+      }
+      & .lead {
+        max-width: 58ch;
+      }
+      @media (max-width: 940px) {
+        grid-template-columns: 1fr;
+      }
+    }
+    .fact {
+      --done: #3b6230;
+      --run: #1f5c8f;
+      --ready: #3f5a6d;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 4px;
+
+      .lead + & {
+        margin-top: 14px;
+      }
+      & .st {
+        width: auto;
+      }
+    }
+    .acts {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 24px;
+      align-items: center;
+      margin-top: 10px;
+    }
+    .more-link {
+      display: inline-flex;
+      align-items: center;
+      min-height: 46px;
+      text-decoration: underline;
+      text-decoration-thickness: 1px;
+      text-underline-offset: 5px;
+
+      &:hover {
+        text-decoration-thickness: 3px;
+      }
+    }
+
+    .live {
+      position: relative;
+      margin-top: clamp(28px, 3.2vw, 44px);
+      padding: 16px 20px 0;
+      border: 1px solid #4d4b46;
+      border-bottom: 0;
+      border-radius: 8px 8px 0 0;
+
+      @media (max-width: 1100px) {
+        padding: 14px 14px 0;
+      }
+    }
+    .live-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 32px;
+      margin-bottom: 14px;
+    }
+    .views {
+      display: inline-flex;
+      overflow: hidden;
+      border: 1px solid var(--line2);
+      border-radius: 4px;
+
+      & span {
+        padding: 5px 12px;
+        color: var(--fg2);
+      }
+      & span + span {
+        border-left: 1px solid var(--line);
+      }
+      & .on {
+        background: var(--sel);
+        color: var(--fg);
+        font-weight: 700;
+      }
+    }
+    .panes {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+
+      @media (max-width: 940px) {
+        display: flex;
+        margin-right: -14px;
+        padding-right: 14px;
+        overflow-x: auto;
+        scroll-snap-type: x proximity;
+        scrollbar-width: thin;
+
+        & .pane {
+          flex: 0 0 min(320px, 84%);
+          scroll-snap-align: start;
+        }
+      }
+    }
+  }
+</style>

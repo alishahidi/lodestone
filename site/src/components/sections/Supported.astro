@@ -1,0 +1,97 @@
+---
+import { supported } from "../../content/supported";
+import Status from "../app/Status.astro";
+import Filings from "../ui/Filings.astro";
+---
+
+<section id="works" class="supported" data-tone="blue">
+  <Filings scene="supported" />
+  <div class="wide">
+    <h2 class="title-s" data-supported-title>
+      supported ai tools and systems
+    </h2>
+    <ul>
+      {supported.map(({ name, works }) => (
+        <li class:list={[{ now: works }]} data-supported={works ? "now" : "later"}>
+          <b>{name}</b>
+          <Status kind={works ? "done" : "todo"} word={works ? "works now" : "planned"} />
+        </li>
+      ))}
+    </ul>
+  </div>
+</section>
+
+<style is:global>
+  @layer sections {
+    main > .supported {
+      padding: clamp(44px, 4vw, 60px) 0;
+      overflow: hidden;
+    }
+    .supported {
+      --todo: #e3e7e8;
+      --done: #24384a;
+
+      & h2 {
+        width: fit-content;
+        margin-bottom: 24px;
+      }
+      & ul {
+        display: grid;
+        grid-template-columns: 1.35fr repeat(3, minmax(0, 1fr));
+        gap: 10px;
+      }
+      & li {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        padding: 14px 18px;
+        border: 1px dashed #a9bac8;
+        border-radius: 4px;
+        background: #34506a;
+        font-size: 15px;
+      }
+      & b {
+        font-size: 16px;
+      }
+      /* What works now stands in the first column, one below the other. */
+      & .now {
+        grid-column: 1;
+        border: 1px solid #f3f0e8;
+        background: #f3f0e8;
+        color: #24384a;
+
+        & b {
+          font-size: 19px;
+        }
+        & .st {
+          font-weight: 700;
+        }
+        &:nth-child(1) {
+          grid-row: 1;
+        }
+        &:nth-child(2) {
+          grid-row: 2;
+        }
+      }
+      @media (max-width: 640px) {
+        & ul {
+          grid-template-columns: 1fr 1fr;
+          gap: 8px;
+        }
+        & li {
+          padding: 10px 12px;
+        }
+        & .now {
+          grid-column: auto;
+
+          & b {
+            font-size: 17px;
+          }
+          &:nth-child(n) {
+            grid-row: 1;
+          }
+        }
+      }
+    }
+  }
+</style>

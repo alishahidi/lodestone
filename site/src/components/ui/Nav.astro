@@ -1,0 +1,219 @@
+---
+import { parts } from "../../content/parts";
+import { site } from "../../lib/site";
+import Logo from "./Logo.astro";
+---
+
+<header class="nav" data-tone="paper" data-bar>
+  <a class="brand" href="#top" aria-label="Lodestone, to the top">
+    <Logo />
+  </a>
+  <div class="bar">
+    <nav class="links" aria-label="Short menu">
+      <a href="#plan">How it works</a>
+      <a href="#window">The app</a>
+      <a href="#start">Get started</a>
+      {site.github && <a href={site.github}>GitHub</a>}
+    </nav>
+    <button class="motion" type="button" data-motion>
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path class="pause" d="M3 2h4v12H3zM9 2h4v12H9z"></path>
+        <path class="play" d="M4 2l10 6-10 6z"></path>
+      </svg>
+      <span data-motion-word>Stop motion</span>
+    </button>
+    <details class="menu" data-menu>
+      <summary>Menu</summary>
+      <nav aria-label="All parts of the page">
+        <ul>
+          {parts.map(({ id, name }) => (
+            <li>
+              <a href={`#${id}`}>{name}</a>
+            </li>
+          ))}
+          {site.github && (
+            <li>
+              <a href={site.github}>GitHub</a>
+            </li>
+          )}
+        </ul>
+      </nav>
+    </details>
+  </div>
+</header>
+
+<style is:global>
+  @layer ui {
+    .nav {
+      --side: max(clamp(6px, calc(5vw - 12px), 60px), calc(50% - 596px));
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      height: 0;
+      color: var(--fg);
+
+      &::before {
+        content: "";
+        position: absolute;
+        inset: 0 0 auto;
+        height: 64px;
+        background: var(--bg);
+        opacity: 0;
+        transition:
+          opacity 0.2s,
+          background 0.3s;
+      }
+      &.solid::before {
+        opacity: 1;
+      }
+      & > * {
+        position: absolute;
+        top: 8px;
+      }
+      & a,
+      & summary,
+      & button {
+        text-decoration: none;
+      }
+      & a:hover,
+      & summary:hover,
+      & button:hover span {
+        text-decoration: underline;
+        text-decoration-thickness: 2px;
+        text-underline-offset: 6px;
+      }
+    }
+
+    .brand {
+      left: var(--side);
+      display: flex;
+      align-items: center;
+      height: 48px;
+      padding: 0 12px;
+      border-radius: 4px;
+      transition: opacity 0.25s;
+
+      & .logo {
+        width: 121px;
+        height: 22px;
+      }
+      /* The large logo of the first view is still there. */
+      .nav:not(.past) & {
+        visibility: hidden;
+        opacity: 0;
+      }
+    }
+
+    .bar {
+      right: var(--side);
+      display: flex;
+      align-items: center;
+      height: 48px;
+      border-radius: 4px;
+      background: var(--bg);
+      transition: background 0.3s;
+    }
+    .links {
+      display: flex;
+
+      @media (max-width: 1100px) {
+        display: none;
+      }
+    }
+    .links a,
+    .motion,
+    .menu summary {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      height: 48px;
+      padding: 0 12px;
+      border: 0;
+      background: none;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+
+    .motion {
+      & svg {
+        width: 16px;
+        height: 16px;
+        fill: currentcolor;
+      }
+      & .play,
+      &.stopped .pause {
+        display: none;
+      }
+      &.stopped .play {
+        display: block;
+      }
+      @media (max-width: 640px) {
+        & span {
+          position: absolute;
+          width: 1px;
+          height: 1px;
+          overflow: hidden;
+          clip-path: inset(50%);
+        }
+      }
+      /* Without scripts nothing moves. */
+      @media (scripting: none) {
+        display: none;
+      }
+    }
+
+    .menu {
+      position: relative;
+
+      & summary {
+        list-style: none;
+        font-weight: 700;
+
+        &::-webkit-details-marker {
+          display: none;
+        }
+        &::after {
+          content: "";
+          width: 14px;
+          height: 8px;
+          border: solid currentcolor;
+          border-width: 2px 0;
+        }
+      }
+      &[open] summary::after {
+        height: 0;
+        border-width: 2px 0 0;
+      }
+      & > nav {
+        position: absolute;
+        top: 54px;
+        right: 0;
+        width: min(580px, calc(100vw - 24px));
+        max-height: calc(100vh - 80px);
+        overflow: auto;
+        padding: 8px;
+        border: 1px solid var(--fg);
+        border-radius: 6px;
+        background: var(--bg);
+      }
+      & ul {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      & li a {
+        display: flex;
+        align-items: center;
+        min-height: 44px;
+        padding: 4px 12px;
+      }
+      @media (max-width: 640px) {
+        & ul {
+          grid-template-columns: 1fr;
+        }
+        & li a {
+          min-height: 42px;
+        }
+      }
+    }
+  }
+</style>

@@ -1,0 +1,78 @@
+---
+import type { HTMLAttributes } from "astro/types";
+import type { StatusKind } from "./status";
+import type { SignWord } from "./words";
+
+/** A status of the app: a sign, and a word. A name can stand in the place of the word. */
+interface Props extends Omit<HTMLAttributes<"span">, "class"> {
+  kind: StatusKind;
+  word?: SignWord;
+  class?: string;
+}
+
+const { kind, word, class: extra, ...rest } = Astro.props;
+const isSignOnly = !word && !Astro.slots.has("default");
+---
+
+<span class:list={["st", `st-${kind}`, { o: isSignOnly }, extra]} {...rest}>
+  {word}
+  <slot />
+</span>
+
+<style is:global>
+  @layer pieces {
+    .st {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      white-space: nowrap;
+      color: var(--colour);
+
+      &::before {
+        content: "";
+        flex: none;
+        width: 12px;
+        height: 12px;
+        background: currentcolor;
+        mask: var(--sign) center / 12px 12px no-repeat;
+      }
+      &.o {
+        gap: 0;
+        justify-content: center;
+        width: 16px;
+      }
+    }
+    .st-todo {
+      --colour: var(--todo);
+      --sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Ccircle cx='6' cy='6' r='4.75' fill='none' stroke='%23000' stroke-width='1.5'/%3E%3C/svg%3E");
+    }
+    .st-ready {
+      --colour: var(--ready);
+      --sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Ccircle cx='6' cy='6' r='4.75' fill='none' stroke='%23000' stroke-width='1.5'/%3E%3Ccircle cx='6' cy='6' r='2'/%3E%3C/svg%3E");
+    }
+    .st-run {
+      --colour: var(--run);
+      --sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Ccircle cx='6' cy='6' r='4.75' fill='none' stroke='%23000' stroke-width='1.5'/%3E%3Cpath d='M6 1.25a4.75 4.75 0 0 1 0 9.5z'/%3E%3C/svg%3E");
+    }
+    .st-verify {
+      --colour: var(--verify);
+      --sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Ccircle cx='6' cy='6' r='4.75' fill='none' stroke='%23000' stroke-width='1.5' stroke-dasharray='2.5 1.6'/%3E%3Cpath d='M4 6.2l1.4 1.4L8 4.8' fill='none' stroke='%23000' stroke-width='1.4'/%3E%3C/svg%3E");
+    }
+    .st-done {
+      --colour: var(--done);
+      --sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M1.5 6.5l3 3 6-7' fill='none' stroke='%23000' stroke-width='2'/%3E%3C/svg%3E");
+    }
+    .st-failed {
+      --colour: var(--failed);
+      --sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 2l8 8M10 2l-8 8' fill='none' stroke='%23000' stroke-width='2'/%3E%3C/svg%3E");
+    }
+    .st-human {
+      --colour: var(--human);
+      --sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M6 0l6 6-6 6-6-6zM5.25 3v3.6h1.5V3zm0 4.6V9h1.5V7.6z' fill-rule='evenodd'/%3E%3C/svg%3E");
+    }
+    .st-paused {
+      --colour: var(--todo);
+      --sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 1h3v10H2zM7 1h3v10H7z'/%3E%3C/svg%3E");
+    }
+  }
+</style>

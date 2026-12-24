@@ -1,0 +1,64 @@
+---
+/** Commands for a terminal, with a button that copies them. */
+interface Props {
+  label: string;
+  lines: readonly string[];
+}
+
+const { label, lines } = Astro.props;
+---
+
+<div class="cmd" data-command>
+  <pre tabindex="0" aria-label={label}><code>{lines.join("\n")}</code></pre>
+  <button type="button" data-copy>
+    Copy
+  </button>
+</div>
+
+<style is:global>
+  @layer pieces {
+    .cmd {
+      display: flex;
+      overflow: hidden;
+      border-radius: 4px;
+      background: #1e1d1c;
+      color: #eae7df;
+      font-size: 14px;
+      line-height: 22px;
+
+      & pre {
+        flex: 1;
+        padding: 12px 14px;
+        overflow: auto;
+        scrollbar-width: thin;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      & code {
+        font: inherit;
+      }
+      & button {
+        min-width: 74px;
+        padding: 0 14px;
+        border: 0;
+        border-left: 1px solid #4d4b46;
+        background: #272624;
+        cursor: pointer;
+      }
+      & button:hover {
+        background: #3d5a74;
+      }
+      & pre:focus-visible,
+      & button:focus-visible {
+        outline-offset: -3px;
+        outline-color: #93b0c9;
+      }
+      /* Without scripts nothing copies. */
+      @media (scripting: none) {
+        & button {
+          display: none;
+        }
+      }
+    }
+  }
+</style>

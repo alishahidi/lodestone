@@ -1,0 +1,315 @@
+---
+import { projectLinks } from "../../content/examples";
+import type { StatusKind } from "../app/status";
+import Button from "../app/Button.astro";
+import Diff from "../app/Diff.astro";
+import Piece from "../app/Piece.astro";
+import Status from "../app/Status.astro";
+import SectionHead from "../ui/SectionHead.astro";
+
+const [chosen] = projectLinks;
+
+/** The projects on the map, with their places in percent of it. */
+const projects: { name: string; kind: StatusKind; state: string; left: number; top: number; isHere?: boolean }[] = [
+  { name: "shared-lib", kind: "run", state: "9/11 tasks", left: 0, top: 4.5 },
+  { name: "billing-api", kind: "run", state: "31/48 tasks", left: 36.5, top: 4.5, isHere: true },
+  { name: "web-app", kind: "run", state: "22/40 tasks", left: 72.5, top: 4.5 },
+  { name: "infra", kind: "paused", state: "paused", left: 0, top: 62 },
+  { name: "mobile", kind: "ready", state: "planning", left: 72.5, top: 62 },
+];
+const lines: { link: (typeof projectLinks)[number]["id"]; path: string; isCorner?: boolean }[] = [
+  { link: "library", path: "M176 36H234" },
+  { link: "api", path: "M464 36H406" },
+  { link: "config", path: "M176 176H205V62", isCorner: true },
+  { link: "config", path: "M205 62V52H234" },
+  { link: "events", path: "M406 52H435V176H464" },
+];
+const change = [
+  "  Store money as whole minor units.",
+  "- Round at the end.",
+  "+ Round once, when the total is written.",
+  "+ Never use a float for an amount.",
+];
+const targets = [
+  { name: "billing-api", state: "1 file", isChosen: true },
+  { name: "web-app", state: "2 files", isChosen: true },
+  { name: "shared-lib", state: "in sync", isChosen: false },
+];
+---
+
+<section id="know" data-tone="dark">
+  <div class="wide">
+    <SectionHead title="tell it once, for all your projects">
+      Keep rules, agents, skills, hooks, commands and MCP servers in one library. Each task gets what you ticked for its
+      project, and no file is added to it. If you want the files in a project too, Lodestone shows each change first and
+      keeps a backup.
+    </SectionHead>
+    <div class="knowledge swiped" data-swiped>
+      <div>
+        <Piece theme="dark" label="Example of the map of links between projects" class="map" data-map>
+          <div class="map-box">
+            <svg viewBox="0 0 640 226" aria-hidden="true">
+              <defs>
+                <marker
+                  id="arrow"
+                  viewBox="0 0 8 8"
+                  refX="7"
+                  refY="4"
+                  markerWidth="8"
+                  markerHeight="8"
+                  markerUnits="userSpaceOnUse"
+                  orient="auto-start-reverse"
+                >
+                  <path d="M0 0L8 4L0 8Z"></path>
+                </marker>
+              </defs>
+              {lines.map(({ link, path, isCorner }) => (
+                <path class:list={["line", { corner: isCorner, on: link === chosen.id }]} data-line={link} d={path} />
+              ))}
+              <g class="names">
+                <text x="205" y="24">
+                  library
+                </text>
+                <text x="435" y="24">
+                  API
+                </text>
+                <rect x="186" y="106" width="40" height="16"></rect>
+                <text x="205" y="114">
+                  config
+                </text>
+                <rect x="414" y="106" width="42" height="16"></rect>
+                <text x="435" y="114">
+                  events
+                </text>
+              </g>
+            </svg>
+            {projects.map(({ name, kind, state, left, top, isHere }) => (
+              <span class:list={["place", { at: isHere }]} style={`left:${left}%;top:${top}%`}>
+                <Status kind={kind}>{name}</Status>
+                <small>{state}</small>
+              </span>
+            ))}
+          </div>
+          <div class="map-links" role="group" aria-label="Links of billing-api">
+            {projectLinks.map(({ id, project, what }) => (
+              <button type="button" data-link={id} aria-pressed={id === chosen.id ? "true" : "false"}>
+                <b>{project}</b> {what}
+              </button>
+            ))}
+          </div>
+          <p class="code" aria-live="polite" data-link-note>
+            {chosen.note}
+          </p>
+        </Piece>
+        <h3>a map of what depends on what</h3>
+        <p>Each link keeps what both projects agreed on. A task that touches it is told.</p>
+      </div>
+      <div>
+        <Piece theme="dark" label="Example of a proposal in the Inbox" data-proposal>
+          <p class="hd">
+            <b>Money without floats</b>
+            <span class="mut">from thursday.md</span>
+          </p>
+          <dl class="proposal">
+            <div>
+              <dt>Goes to</dt>
+              <dd>Library, changes "Money and rounding"</dd>
+            </div>
+            <div>
+              <dt>It says</dt>
+              <dd>"all money must be minor units from now on"</dd>
+            </div>
+          </dl>
+          <Diff label="The proposed change" lines={change} />
+          <p class="row wrap">
+            <Button word="Accept" look="primary" icon="check" works data-accept />
+            <Button word="Edit" />
+            <Button word="Reject" look="danger" works data-reject />
+            <Status kind="done" word="accepted" role="status" data-proposal-outcome hidden />
+          </p>
+        </Piece>
+        <Piece theme="dark" label="Example: write the library into projects" class="apply">
+          <p class="hd">
+            <b>Projects</b>
+            <Button word="Apply to 2 projects" look="primary" small class="end" />
+          </p>
+          {targets.map(({ name, state, isChosen }) => (
+            <p class="li">
+              <span class:list={["ckb", { off: !isChosen }]} />
+              {isChosen ? <b>{name}</b> : <span>{name}</span>}
+              <span class="mut end">{state}</span>
+            </p>
+          ))}
+        </Piece>
+        <h3>drop in notes, get proposals</h3>
+        <p>
+          The Inbox reads files, chats and screenshots, and proposes rules, links and tasks. You take what is right, and
+          choose the projects that get it.
+        </p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style is:global>
+  @layer sections {
+    .knowledge {
+      display: grid;
+      grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+      gap: 40px 48px;
+      align-items: start;
+
+      & h3 {
+        margin: 20px 0 4px;
+      }
+      & h3 + p {
+        color: var(--mut);
+      }
+      & .diff pre {
+        white-space: pre-wrap;
+      }
+      @media (max-width: 1100px) {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      @media (max-width: 640px) {
+        display: flex;
+        gap: 16px;
+
+        & > div {
+          flex: 0 0 90%;
+        }
+        & .cut {
+          box-shadow: none;
+        }
+      }
+    }
+    .map .code {
+      min-height: 60px;
+
+      @media (max-width: 640px) {
+        min-height: 80px;
+      }
+    }
+    .map-box {
+      position: relative;
+      aspect-ratio: 640/226;
+
+      & svg {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+      & .line {
+        fill: none;
+        stroke: #77736a;
+        stroke-width: 1.5;
+        marker-end: url("#arrow");
+
+        &.corner {
+          marker-end: none;
+        }
+        &.on {
+          stroke: var(--acc);
+          stroke-width: 2.5;
+        }
+      }
+      & marker path {
+        fill: #93b0c9;
+      }
+      & .names {
+        fill: var(--fg2);
+        font-size: 12px;
+        text-anchor: middle;
+        dominant-baseline: central;
+
+        & rect {
+          fill: var(--bg);
+        }
+        @media (max-width: 640px) {
+          display: none;
+        }
+      }
+    }
+    .place {
+      position: absolute;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      width: 27.5%;
+      height: 37%;
+      padding: 2px 10px;
+      border: 1px solid var(--line2);
+      border-radius: 4px;
+      background: var(--bg);
+
+      &.at {
+        border-color: var(--acc);
+        background: var(--sel);
+      }
+      & .st {
+        color: var(--fg);
+        font-weight: 700;
+      }
+      & .st::before {
+        background: var(--colour);
+      }
+      @media (max-width: 640px) {
+        padding: 2px 4px;
+        font-size: 11px;
+        line-height: 16px;
+
+        & .st {
+          gap: 3px;
+        }
+        & .st::before {
+          display: none;
+        }
+        & small {
+          font-size: 11px;
+          line-height: 14px;
+        }
+      }
+    }
+    .map-links {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px;
+
+      & button {
+        padding: 7px 10px;
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        background: none;
+        text-align: left;
+        cursor: pointer;
+      }
+      & button:hover {
+        background: var(--raise);
+      }
+      & [aria-pressed="true"],
+      & [aria-pressed="true"]:hover {
+        border-color: var(--acc);
+        background: var(--sel);
+      }
+    }
+    .proposal {
+      & > div {
+        display: grid;
+        grid-template-columns: 72px 1fr;
+        gap: 8px;
+        padding: 2px 0;
+      }
+      & dt {
+        color: var(--fg2);
+      }
+    }
+    .apply {
+      margin-top: 16px;
+
+      @media (max-width: 640px) {
+        display: block;
+      }
+    }
+  }
+</style>

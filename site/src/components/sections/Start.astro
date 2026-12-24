@@ -1,0 +1,319 @@
+---
+import { facts } from "../../content/facts";
+import { shellWord } from "../../lib/shell";
+import { site } from "../../lib/site";
+import Button from "../app/Button.astro";
+import Piece from "../app/Piece.astro";
+import Status from "../app/Status.astro";
+import Command from "../ui/Command.astro";
+import Icon from "../ui/Icon.astro";
+import Link from "../ui/Link.astro";
+import SectionHead from "../ui/SectionHead.astro";
+
+const { release, script, github } = site;
+const needs = [
+  "Linux",
+  "git",
+  "Claude Code, signed in with your own account",
+  "a project in a git repository with at least one commit",
+];
+
+const { appimage, deb, rpm } = release?.files ?? {};
+const downloads = [
+  appimage && {
+    url: appimage.url,
+    name: "the AppImage",
+    label: "Commands for the AppImage",
+    lines: [`chmod +x ${shellWord(appimage.name)}`, `./${shellWord(appimage.name)}`],
+  },
+  deb && {
+    url: deb.url,
+    name: "the .deb",
+    label: "Command for the .deb",
+    lines: [`sudo apt install ./${shellWord(deb.name)}`],
+  },
+  rpm && {
+    url: rpm.url,
+    name: "the .rpm",
+    label: "Command for the .rpm",
+    lines: [`sudo dnf install ./${shellWord(rpm.name)}`],
+  },
+].filter((download) => download !== undefined);
+---
+
+<section id="start" data-tone="sunk">
+  <div class="wide">
+    <SectionHead title={release ? "install lodestone" : "what a first start looks like"} size="large">
+      {release
+        ? script
+          ? "Choose the file for your system, or let the script install the AppImage for your user."
+          : "Choose the file for your system."
+        : "Lodestone is in development, and there is no package to download yet. Here is what you will need and what happens when you open it."}
+    </SectionHead>
+    <div class="start">
+      <div class="needs">
+        <h3>what you need</h3>
+        <ul>
+          {needs.map((need) => (
+            <li>
+              <Status kind="ready" />
+              <span>{need}</span>
+            </li>
+          ))}
+        </ul>
+        {!release && github && <Link href={github}>Follow on GitHub</Link>}
+      </div>
+
+      {release && (
+        <div class:list={["install", { single: !script }]}>
+          {script && (
+            <div class="install-way">
+              <h3>with a script</h3>
+              <p>
+                It installs the AppImage for your user, without root. It checks the SHA-256 sum and adds a menu entry.
+                Read it first:
+              </p>
+              <Command label="Command that shows the script" lines={[`curl -fsSL ${script} | less`]} />
+              <p>Then install. The same command updates it later.</p>
+              <Command label="Command that installs" lines={[`curl -fsSL ${script} | sh`]} />
+              <details>
+                <summary>Remove it</summary>
+                <p>This removes what the script installed, and nothing else.</p>
+                <Command label="Command that removes" lines={[`curl -fsSL ${script} | sh -s -- --remove`]} />
+              </details>
+            </div>
+          )}
+          <div class="install-way">
+            <h3>with a file, version {release.version}</h3>
+            <ul>
+              {downloads.map(({ url, name, label, lines }) => (
+                <li>
+                  <Link href={url}>Download {name}</Link>
+                  <Command label={label} lines={lines} />
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
+
+      {release?.early && (
+        <p class="unfinished" data-unfinished>
+          <b>
+            This is {release.early === "alpha" ? "an" : "a"} {release.early}.
+          </b>
+          Things can break or change from one version to the next. Commit or back up your work before you use Lodestone
+          on a project.
+        </p>
+      )}
+
+      <ol class:list={["cards first-steps swiped early", { whole: release }]} data-swiped>
+        <li>
+          <Piece theme="light" label="Example: Setup checks your tools">
+            <p class="b t16">Check your tools</p>
+            <p class="li">
+              <Status kind="done" word="Claude Code, found" />
+            </p>
+            <p class="li">
+              <Status kind="done" word="Signed in to Claude" />
+            </p>
+            <p class="li">
+              <Status kind="done" word="git" />
+            </p>
+          </Piece>
+          <h3>open it</h3>
+          <p>Lodestone checks that git and Claude Code are ready, and says what to do when they are not.</p>
+        </li>
+        <li>
+          <Piece theme="light" label="Example: choose a folder">
+            <p class="b t16">Add project</p>
+            <p class="t12 mut">Folder</p>
+            <p class="inp">
+              <Icon name="folder" />
+              ~/code/billing-api
+            </p>
+            <p class="row">
+              <span class="t12 mut">Stack (optional)</span>Java, Spring Boot
+            </p>
+          </Piece>
+          <h3>choose a project</h3>
+          <p>Pick its folder. Lodestone finds the language and the commands to build and test it.</p>
+        </li>
+        <li>
+          <Piece theme="light" label="Example: the first request">
+            <p class="b t16">What do you want to build or change?</p>
+            <div class="askbox">
+              <p class="typed">Fix the rounding of invoice totals</p>
+              <p class="row askfoot">
+                <Button word="Continue" look="primary" class="end" />
+              </p>
+            </div>
+          </Piece>
+          <h3>write what you want</h3>
+          <p>Press Continue, and Lodestone says what it understood.</p>
+        </li>
+      </ol>
+
+      {github && (
+        <div class="source">
+          <h3>build it from source</h3>
+          <p>
+            You need Rust {facts.rust.value} or newer, Node.js {facts.node.value} or newer, pnpm {facts.pnpm.value} and
+            the <a href="https://tauri.app/start/prerequisites/">system packages for Tauri</a>.
+          </p>
+          <Command
+            label="Commands to build from source"
+            lines={[`git clone ${github} lodestone`, "cd lodestone", "pnpm install", "pnpm tauri dev"]}
+          />
+        </div>
+      )}
+    </div>
+  </div>
+</section>
+
+<style is:global>
+  @layer sections {
+    .start {
+      display: grid;
+      grid-template-columns: minmax(0, 300px) minmax(0, 1fr);
+      gap: 40px 56px;
+      align-items: start;
+
+      @media (max-width: 1100px) {
+        grid-template-columns: 1fr;
+      }
+    }
+    .needs {
+      & ul {
+        margin: 10px 0 20px;
+      }
+      & li {
+        display: flex;
+        gap: 10px;
+        padding: 9px 0;
+        border-top: 1px solid var(--line);
+      }
+      & .st {
+        --ready: var(--acc);
+        flex: none;
+        height: 27px;
+      }
+      @media (max-width: 1100px) {
+        & ul {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 0 32px;
+        }
+      }
+      @media (max-width: 640px) {
+        & ul {
+          grid-template-columns: 1fr;
+        }
+        & li {
+          padding: 5px 0;
+        }
+      }
+    }
+    .unfinished {
+      grid-column: 1 / -1;
+      padding: 14px 18px;
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      background: var(--bg);
+    }
+    .install {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 32px 40px;
+
+      &.single {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      @media (max-width: 1100px) {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+    .install-way {
+      min-width: 0;
+
+      & p {
+        margin: 6px 0 10px;
+        color: var(--mut);
+      }
+      & details {
+        margin-top: 14px;
+      }
+      & summary {
+        min-height: 32px;
+        text-decoration: underline;
+        text-underline-offset: 4px;
+        cursor: pointer;
+      }
+      & ul {
+        display: grid;
+        gap: 20px;
+        margin-top: 10px;
+      }
+      & li {
+        min-width: 0;
+      }
+      & li .cmd {
+        margin-top: 8px;
+      }
+    }
+    .first-steps {
+      gap: 24px;
+
+      &.whole {
+        grid-column: 1 / -1;
+      }
+      & h3 {
+        margin-top: 16px;
+      }
+      & h3 + p {
+        font-size: 16px;
+        line-height: 24px;
+      }
+      & .st {
+        white-space: normal;
+      }
+      @media (max-width: 1000px) {
+        gap: 16px;
+
+        & h3 {
+          margin-top: 14px;
+        }
+      }
+    }
+    .source {
+      grid-column: 1 / -1;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+      gap: 4px 40px;
+      padding-top: 24px;
+      border-top: 1px solid var(--line);
+
+      & > * {
+        min-width: 0;
+      }
+      & h3,
+      & > p {
+        grid-column: 1;
+      }
+      & > p {
+        margin: 6px 0 10px;
+        color: var(--mut);
+      }
+      & .cmd {
+        grid-area: 1 / 2 / 3;
+      }
+      @media (max-width: 940px) {
+        grid-template-columns: minmax(0, 1fr);
+
+        & .cmd {
+          grid-area: auto / 1;
+        }
+      }
+    }
+  }
+</style>

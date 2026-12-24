@@ -1,0 +1,256 @@
+---
+import { facts } from "../../content/facts";
+import Limit from "../app/Limit.astro";
+import Piece from "../app/Piece.astro";
+
+const boxes = [
+  { id: "window", name: "The window", what: "what you see and decide" },
+  { id: "core", name: "The core, in Rust", what: "plans, runs, checks, limits" },
+  { id: "database", name: "A database", what: "tasks, logs, backups" },
+  { id: "copies", name: "A copy for each task", what: "git worktrees" },
+  { id: "agents", name: "AI agents", what: "with your own sign-in" },
+];
+---
+
+<section id="native" data-tone="dark">
+  <div class="wide native">
+    <div class="native-words">
+      <h2 class="title-m">a native app, with a core in rust</h2>
+      <p class="lead">
+        Lodestone is a program on your computer, built with Rust and Tauri. There is no Lodestone server and no account
+        to make, and it sends no usage data. Your projects, plans and logs stay on your disk.
+      </p>
+      <div class="budget">
+        <Piece theme="dark" label="Example of limits on the Budget screen">
+          <p class="hd">
+            <b>Limits</b>
+            <span class="mut end">The strictest one wins</span>
+          </p>
+          <Limit name="Today, everywhere" used={1.24} limit={2} />
+          <Limit name="Workspace, monthly" used={11.53} limit={20} />
+          <Limit name="billing-api, monthly" used={4.82} limit={6.8} />
+        </Piece>
+        <div>
+          <h3>limits that you set</h3>
+          <p>
+            At {facts.warnPercent.value} percent of a token limit new runs use a cheaper model, at{" "}
+            {facts.pausePercent.value} percent nothing new starts, and at {facts.stopPercent.value} percent the work
+            stops.
+          </p>
+        </div>
+      </div>
+    </div>
+    <div class="native-picture">
+      <div
+        role="img"
+        aria-label="On your computer: the window, the Rust core, the database and a copy of the code for each task. The AI agent runs there too, with your own sign-in. Only the agent talks to its own provider."
+      >
+        <div class="computer" aria-hidden="true">
+          <p>your computer</p>
+          {boxes.map(({ id, name, what }) => (
+            <div class={`box box-${id}`}>
+              <b>{name}</b>
+              <span>{what}</span>
+            </div>
+          ))}
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none">
+            <path d="M32 34V43M68 34V43M32 64V73M68 64V73"></path>
+          </svg>
+        </div>
+        <div class="provider" aria-hidden="true">
+          <b>the AI's provider</b>
+          <span>gets what the agent sends for its work</span>
+        </div>
+      </div>
+      <p class="small measured">
+        Measured on the release build, with 60 projects and 12,000 tasks: every screen had its data in 0.1 seconds or
+        less. The report of everything at once took 0.4 seconds.
+      </p>
+    </div>
+  </div>
+</section>
+
+<style is:global>
+  @layer sections {
+    .native {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+      gap: 40px 64px;
+      align-items: center;
+
+      @media (max-width: 1100px) {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+    .native-words {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+
+      @media (max-width: 640px) {
+        & p {
+          margin-bottom: 10px;
+        }
+      }
+    }
+    .budget {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      margin-top: 12px;
+
+      & .cut {
+        gap: 0;
+      }
+      & h3 + p {
+        margin-top: 4px;
+        color: var(--mut);
+      }
+    }
+    .native-picture {
+      position: relative;
+
+      & > :first-child {
+        padding-bottom: 48px;
+      }
+      @media (max-width: 1100px) {
+        & > :first-child {
+          max-width: 640px;
+          padding-bottom: 0;
+        }
+      }
+    }
+    .measured {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      max-width: 31ch;
+      font-size: 14px;
+      line-height: 20px;
+
+      @media (max-width: 1100px) {
+        position: static;
+        max-width: 42ch;
+        font-size: 15px;
+        line-height: 23px;
+      }
+    }
+    .computer {
+      position: relative;
+      aspect-ratio: 560/330;
+      padding: 16px;
+      border: 2px solid var(--acc);
+      border-radius: 10px;
+
+      & > p {
+        font-weight: 700;
+        line-height: 20px;
+        color: var(--acc);
+      }
+      & svg {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+      }
+      & path {
+        fill: none;
+        stroke: #93b0c9;
+        stroke-width: 2;
+        vector-effect: non-scaling-stroke;
+      }
+      @media (max-width: 640px) {
+        aspect-ratio: auto;
+        height: 300px;
+        padding: 12px;
+      }
+    }
+    .box {
+      position: absolute;
+      z-index: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 2px;
+      width: 40%;
+      height: 21%;
+      padding: 6px 12px;
+      border: 1px solid #4d4b46;
+      border-radius: 4px;
+      background: #272624;
+      font-size: 15px;
+      line-height: 20px;
+
+      & span {
+        font-size: 14px;
+        line-height: 18px;
+        color: var(--mut);
+      }
+      @media (max-width: 640px) {
+        padding: 4px 8px;
+        font-size: 13px;
+        line-height: 17px;
+
+        & span {
+          font-size: 12px;
+          line-height: 15px;
+        }
+      }
+    }
+    .box-window {
+      top: 13%;
+      left: 3.5%;
+    }
+    .box-database {
+      top: 13%;
+      right: 3.5%;
+    }
+    .box-core {
+      top: 43%;
+      left: 20%;
+      width: 60%;
+      border-color: #93b0c9;
+      background: #3d5a74;
+
+      & span {
+        color: #eef1f2;
+      }
+    }
+    .box-copies {
+      top: 73%;
+      left: 3.5%;
+    }
+    .box-agents {
+      top: 73%;
+      right: 3.5%;
+    }
+    .provider {
+      position: relative;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0 12px;
+      margin-left: 58%;
+      padding-top: 34px;
+      font-size: 15px;
+      line-height: 20px;
+
+      &::before {
+        content: "";
+        position: absolute;
+        top: -2px;
+        left: 24%;
+        height: 32px;
+        border-left: 2px dashed #93b0c9;
+      }
+      & span {
+        font-size: 14px;
+        color: var(--mut);
+      }
+      @media (max-width: 640px) {
+        margin-left: 30%;
+      }
+    }
+  }
+</style>

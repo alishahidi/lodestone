@@ -1,0 +1,90 @@
+---
+import { facts } from "../../content/facts";
+
+/** One limit of the Budget screen, in millions of tokens. The bar has a mark where Lodestone saves, and one where nothing new starts. */
+interface Props {
+  name: string;
+  used: number;
+  limit: number;
+}
+
+const { name, used, limit } = Astro.props;
+const percent = (used / limit) * 100;
+const isNear = percent >= Number(facts.warnPercent.value);
+const millions = (tokens: number) => `${tokens.toFixed(2)}M`;
+const marks = `--warn:${facts.warnPercent.value}%;--pause:${facts.pausePercent.value}%`;
+---
+
+<p class:list={["lim", { near: isNear }]}>
+  <span>{name}</span>
+  <span class="gauge" style={marks}>
+    <i style={`width:${percent}%`}></i>
+  </span>
+  <span>
+    <b>{millions(used)}</b> of {millions(limit)}
+  </span>
+  <span>{Math.floor(percent)}%</span>
+</p>
+
+<style is:global>
+  @layer pieces {
+    .lim {
+      display: grid;
+      grid-template-columns: minmax(0, 1.3fr) minmax(70px, 1fr) 128px 34px;
+      gap: 14px;
+      align-items: center;
+      min-height: 36px;
+      border-bottom: 1px solid var(--line);
+
+      &:last-child {
+        border: 0;
+      }
+      & > :nth-child(n + 3) {
+        text-align: right;
+        white-space: nowrap;
+      }
+      &.near {
+        --bar: var(--blocked);
+      }
+      @media (max-width: 640px) {
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 2px 10px;
+        padding: 9px 0;
+
+        & .gauge {
+          grid-area: 2 / 1 / auto / -1;
+          margin: 5px 0;
+        }
+        & > :last-child {
+          display: none;
+        }
+      }
+    }
+    .gauge {
+      position: relative;
+      height: 8px;
+      border-radius: 2px;
+      background: var(--line);
+
+      & i {
+        display: block;
+        height: 100%;
+        border-radius: 2px;
+        background: var(--bar, var(--acc));
+      }
+      &::before,
+      &::after {
+        content: "";
+        position: absolute;
+        top: -4px;
+        bottom: -4px;
+        left: var(--warn);
+        width: 1px;
+        background: var(--fg3);
+      }
+      &::after {
+        left: var(--pause);
+      }
+    }
+  }
+</style>

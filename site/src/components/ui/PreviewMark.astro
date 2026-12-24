@@ -1,0 +1,27 @@
+<aside class="preview-mark" aria-label="Preview" data-preview>
+  Preview of the page after a release. Files and addresses are invented.
+</aside>
+
+<style is:global>
+  @layer ui {
+    .preview-mark {
+      position: fixed;
+      right: 0;
+      bottom: 0;
+      left: 0;
+      z-index: 70;
+      padding: 8px 14px;
+      border-top: 2px solid #6c5200;
+      background: #eee2c2;
+      color: #4b3900;
+      font-size: 15px;
+      font-weight: 700;
+      line-height: 22px;
+      text-align: center;
+    }
+    /* The mark covers nothing at the end of the page. */
+    body:has(.preview-mark) {
+      padding-bottom: 42px;
+    }
+  }
+</style>

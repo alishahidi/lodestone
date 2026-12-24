@@ -1,0 +1,5 @@
+/.astro/
+/dist/
+/dist-preview/
+/.tested/
+/test-results/

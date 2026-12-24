@@ -1,0 +1,286 @@
+---
+import Button from "../app/Button.astro";
+import Choice from "../app/Choice.astro";
+import Diff from "../app/Diff.astro";
+import Piece from "../app/Piece.astro";
+import Status from "../app/Status.astro";
+import Icon from "../ui/Icon.astro";
+import SectionHead from "../ui/SectionHead.astro";
+
+const message = "Fix the rate when an invoice is issued";
+const files = [
+  { path: "src/rates/RateLock.java", state: "new" },
+  { path: "src/invoice/Invoice.java", state: "changed" },
+  { path: "test/RateLockTest.java", state: "new" },
+];
+const change = [
+  "@@ -48,6 +48,8 @@ issue(",
+  "  void issue(Rates rates) {",
+  "-   this.rate = null;",
+  "+   this.rate = rates.today(currency);",
+  "+   this.rateFixedAt = clock.now();",
+  "+   events.publish(new RateFixed(id));",
+  "  }",
+];
+const sides = {
+  ours: "total = cur.round(total);",
+  theirs: "total = total.max(ZERO);",
+  both: "total = cur.round(total.max(ZERO));",
+};
+---
+
+<section id="git" data-tone="paper">
+  <div class="wide">
+    <SectionHead title="you see the changes, and you decide" size="large">
+      Each task works in its own copy of the code. Checked work comes into your folder, not committed. You commit,
+      merge, push or open a pull request from the window. None of them happens by itself.
+    </SectionHead>
+    <div class="git">
+      <div class="git-work" data-git>
+        <Piece theme="light" label="Example: a finished task in your folder" data-landed>
+          <p class="landed">
+            <Status kind="done" word="Done, in your folder" data-landed-place />
+            <b class="key">BIL-52</b>
+            <span class="grow">{message}</span>
+            <Button word="Take it out again" look="quiet" works data-take-out />
+          </p>
+        </Piece>
+        <Piece theme="light" label="Example of the Code screen. You can commit, merge and push here" class="git-code">
+          <div class="gitbar">
+            <div>
+              <p class="row wrap">
+                <Icon name="git" />
+                <b class="t16">feat/currency</b>
+                <span class="mut">goes into</span>
+                <span class="sel">
+                  develop
+                  <Icon name="chevd" />
+                </span>
+              </p>
+              <p class="row wrap t12" data-git-facts>
+                <span class="hum">3 files not committed</span>
+                <span class="mut">everything pushed</span>
+              </p>
+            </div>
+            <Button word="Merge into develop" look="primary" works class="end" data-git-next hidden />
+          </div>
+          <p class="row wrap" data-commit-form>
+            <span class="t12 mut not-phone">Message</span>
+            <span class="inp grow">{message}</span>
+            <Button word="Commit 3 files" look="primary" works data-commit />
+          </p>
+          <div class="files">
+            <ul data-files>
+              {files.map(({ path, state }) => (
+                <li>
+                  <span class="ckb" />
+                  <span>
+                    {path}
+                    <small>{state}</small>
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <Diff label="The change in Invoice.java" lines={change} data-diff>
+              <p>
+                <b>src/invoice/Invoice.java</b> <span class="mut">+3 -1</span>
+              </p>
+            </Diff>
+            <p class="files-none" tabindex="-1" data-git-empty hidden></p>
+          </div>
+          <p class="row wrap t12" data-git-back hidden>
+            <span class="mut" data-git-back-text></span>
+            <Button word="Undo the commit" small works data-git-back-button />
+          </p>
+        </Piece>
+      </div>
+      <div class="git-merge">
+        <h3>when two changes do not fit</h3>
+        <p>
+          Lodestone shows each place, what both sides wanted, and a suggestion. You choose, and can try the result with
+          your checks first. Nothing is merged until you finish it, and you can undo a merge until it is pushed.
+        </p>
+        <Piece theme="light" label="Example of a merge that you decide" data-merge>
+          <p class="hd">
+            <Status kind="human" word="Not decided" data-merge-state />
+            <span>Place 1 of 1, in Totals.java</span>
+          </p>
+          <div class="sides">
+            <div>
+              <p class="t12 mut">On feat/currency</p>
+              <p>Rounds in the currency.</p>
+              <p class="code">{sides.ours}</p>
+            </div>
+            <div>
+              <p class="t12 mut">On develop</p>
+              <p>Is never below zero.</p>
+              <p class="code">{sides.theirs}</p>
+            </div>
+          </div>
+          <fieldset>
+            <legend class="sr">What to take</legend>
+            <Choice name="side" value={sides.ours}>
+              Take what feat/currency has
+            </Choice>
+            <Choice name="side" value={sides.theirs}>
+              Take what develop has
+            </Choice>
+            <Choice name="side" value={sides.both}>
+              Take what Claude Code suggests
+            </Choice>
+          </fieldset>
+          <p class="code result" aria-live="polite" data-merge-code>
+            Choose what should stand here.
+          </p>
+          <p class="row wrap">
+            <Button word="Finish the merge" look="primary" works aria-disabled="true" data-merge-finish />
+            <Button word="Try it with my checks" works aria-disabled="true" data-merge-try />
+            <Status kind="done" word="Tests" role="status" data-merge-outcome hidden />
+          </p>
+        </Piece>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style is:global>
+  @layer sections {
+    .git {
+      display: grid;
+      grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr);
+      gap: 40px 48px;
+      align-items: start;
+
+      @media (max-width: 1100px) {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+    .git-work {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .landed {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 10px;
+
+      & .btn {
+        margin-left: auto;
+      }
+      @media (max-width: 640px) {
+        & .grow {
+          flex: 1 0 100%;
+          order: 3;
+        }
+        & .btn {
+          order: 4;
+        }
+      }
+    }
+    .git-code {
+      flex: 1;
+      gap: 14px;
+      padding: 16px 18px 18px;
+
+      @media (max-width: 640px) {
+        padding: 14px;
+      }
+    }
+    .gitbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 12px;
+      border: 1px solid var(--line2);
+      border-radius: 6px;
+      background: var(--raise);
+
+      & > div {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 0;
+      }
+      & .t12 {
+        gap: 4px 14px;
+        padding-left: 24px;
+      }
+      @media (max-width: 640px) {
+        & .btn {
+          margin-left: 0;
+        }
+      }
+    }
+    .files {
+      display: grid;
+      grid-template-columns: 210px minmax(0, 1fr);
+      gap: 16px;
+      align-content: start;
+      min-height: 216px;
+
+      & li {
+        display: flex;
+        gap: 8px;
+        padding: 7px 8px;
+        border-bottom: 1px solid var(--line);
+        font-size: 12px;
+        line-height: 18px;
+        overflow-wrap: anywhere;
+      }
+      & li:nth-child(2) {
+        background: var(--sel);
+      }
+      @media (max-width: 640px) {
+        grid-template-columns: minmax(0, 1fr);
+        min-height: 0;
+
+        & small {
+          display: inline;
+          margin-left: 2px;
+        }
+      }
+    }
+    .files-none {
+      grid-column: 1 / -1;
+      margin: auto;
+      padding: 18px 0;
+      color: var(--fg2);
+      text-align: center;
+    }
+    .git-merge {
+      & > p {
+        margin: 6px 0 18px;
+        color: var(--mut);
+      }
+      & fieldset {
+        flex-direction: column;
+        padding: 0;
+        border: 0;
+      }
+      @media (max-width: 1100px) {
+        max-width: 680px;
+      }
+    }
+    .sides {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+
+      & .code {
+        margin-top: 6px;
+      }
+      @media (max-width: 640px) {
+        & .code {
+          white-space: pre-wrap;
+        }
+      }
+    }
+    .result {
+      min-height: 40px;
+      color: var(--fg);
+    }
+  }
+</style>

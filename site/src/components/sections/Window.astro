@@ -1,0 +1,429 @@
+---
+import { windowTask } from "../../content/examples";
+import Button from "../app/Button.astro";
+import Piece from "../app/Piece.astro";
+import Status from "../app/Status.astro";
+import type { AppWord } from "../app/words";
+import Choices from "../ui/Choices.astro";
+import Icon from "../ui/Icon.astro";
+import type { IconName } from "../ui/icons";
+import Logo from "../ui/Logo.astro";
+import SectionHead from "../ui/SectionHead.astro";
+
+const screens: { word: AppWord; icon: IconName; count?: number; isRunning?: boolean }[] = [
+  { word: "Home", icon: "home" },
+  { word: "Projects", icon: "folder", count: 6 },
+  { word: "Live", icon: "activity", count: 3, isRunning: true },
+  { word: "Board", icon: "kanban" },
+  { word: "Inbox", icon: "inbox", count: 3 },
+  { word: "Library", icon: "library" },
+  { word: "Links", icon: "links" },
+  { word: "Budget", icon: "gauge" },
+  { word: "Reports", icon: "report" },
+];
+const finished = [
+  { task: "BIL-31", title: "Add ledger audit columns", ago: "24 min" },
+  { task: "BIL-30", title: "Sort invoices by due date", ago: "1 h" },
+];
+const entries: { text: string; kind: "action" | "project" | "task" | "page"; icon: IconName; id?: "theme" }[] = [
+  { text: "New workspace task", kind: "action", icon: "plus" },
+  { text: "Pause all", kind: "action", icon: "pause" },
+  { text: "Apply the library to projects", kind: "action", icon: "library" },
+  { text: "Use the light theme", kind: "action", icon: "sun", id: "theme" },
+  { text: "billing-api", kind: "project", icon: "folder" },
+  { text: `BIL-32 ${windowTask.ltr}`, kind: "task", icon: "check" },
+  { text: "Budget", kind: "page", icon: "gauge" },
+];
+---
+
+<section id="window" data-tone="paper">
+  <div class="wide">
+    <SectionHead title="one window, set the way you like">
+      What runs, what needs you and what is finished, for all projects on one screen. Everything works with the keyboard
+      alone.
+    </SectionHead>
+    <div class="setters">
+      <Choices
+        label="Theme"
+        name="theme"
+        options={[
+          { value: "light", text: "Light" },
+          { value: "dark", text: "Dark" },
+        ]}
+      />
+      <Choices
+        label="Size of the text"
+        name="size"
+        options={[
+          { value: "1", text: "Normal text" },
+          { value: "1.15", text: "Large text" },
+        ]}
+      />
+      <Choices
+        label="Direction of what you write"
+        name="direction"
+        options={[
+          { value: "ltr", text: "Left to right" },
+          { value: "rtl", text: "Right to left" },
+        ]}
+      />
+    </div>
+    <Piece theme="light" label="Example of the whole window, on its Home screen" flush class="window" data-window>
+      <div class="window-side" aria-hidden="true">
+        <span class="window-logo">
+          <Logo />
+        </span>
+        <span class="sel">
+          Acme Platform
+          <Icon name="updown" />
+        </span>
+        {screens.map(({ word, icon, count, isRunning }, i) => (
+          <span class:list={["entry", { on: i === 0 }]}>
+            <Icon name={icon} />
+            {word}
+            {count && <i class:list={[{ run: isRunning }]}>{count}</i>}
+          </span>
+        ))}
+        <small>Projects</small>
+        <span class="entry">
+          <Status kind="run" />
+          billing-api
+        </span>
+        <span class="entry">
+          <Status kind="run" />
+          web-app
+        </span>
+      </div>
+      <div class="window-main">
+        <div class="topbar">
+          <span class="mut crumb">
+            Acme Platform / <b>Home</b>
+          </span>
+          <Button
+            word="Search or run"
+            icon="search"
+            works
+            class="end"
+            aria-expanded="false"
+            aria-controls="palette"
+            data-palette-button
+          >
+            <kbd class="not-phone">Ctrl K</kbd>
+          </Button>
+          <span class="btn qui not-phone">
+            <Status kind="run" />3 running
+          </span>
+          <Button word="Pause all" icon="pause" class="not-phone" />
+        </div>
+        <div class="screen">
+          <p class="row">
+            <b class="t20">Acme Platform</b>
+            <span class="mut">3 projects running</span>
+          </p>
+          <p class="hd">
+            <b>Running now</b>
+          </p>
+          <ul class="rows">
+            <li>
+              <b>BIL-32</b>
+              <span data-window-task>
+                <span data-window-task-text>{windowTask.ltr}</span>
+                <small>billing-api, attempt 1</small>
+              </span>
+              <Status kind="run" word="in progress" />
+            </li>
+            <li>
+              <b>WEB-23</b>
+              <span>
+                Virtualise the invoice table<small>web-app, attempt 2</small>
+              </span>
+              <Status kind="verify" word="verifying" />
+            </li>
+            <li>
+              <b>SHA-10</b>
+              <span>
+                Publish money helpers as an ES module<small>shared-lib, attempt 1</small>
+              </span>
+              <Status kind="run" word="in progress" />
+            </li>
+          </ul>
+          <div class="screen-columns">
+            <div>
+              <p class="hd">
+                <b>Needs you</b>
+                <span class="mut">1</span>
+              </p>
+              <p class="li">
+                <Status kind="human" />
+                <span class="grow">
+                  BIL-44 Pick the reminder sender address<small>billing-api, waiting 26 min</small>
+                </span>
+                <Button word="Open" small />
+              </p>
+            </div>
+            <div>
+              <p class="hd">
+                <b>Finished lately</b>
+              </p>
+              {finished.map(({ task, title, ago }) => (
+                <p class="li">
+                  <b class="key">{task}</b>
+                  <span class="grow">{title}</span>
+                  <span class="mut t12">{ago}</span>
+                </p>
+              ))}
+            </div>
+          </div>
+        </div>
+        <div class="scrim" data-palette-scrim hidden></div>
+        <div class="palette" id="palette" role="dialog" aria-label="Command palette, example" data-palette hidden>
+          <p class="find">
+            <Icon name="search" />
+            <input
+              type="text"
+              aria-label="Find in the example"
+              placeholder="Jump to a project, task or rule, or run an action"
+              data-palette-input
+            />
+            <kbd>esc</kbd>
+          </p>
+          <ul>
+            {entries.map(({ text, kind, icon, id }) => (
+              <li data-palette-entry={id ?? ""}>
+                <Icon name={icon} />
+                {text}
+                <i>{kind}</i>
+              </li>
+            ))}
+          </ul>
+          <p class="t12 mut none" data-palette-none hidden>
+            Nothing is called that in this example.
+          </p>
+        </div>
+      </div>
+    </Piece>
+  </div>
+</section>
+
+<style is:global>
+  @layer sections {
+    #window .head {
+      margin-bottom: 24px;
+    }
+    .setters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px 20px;
+      margin-bottom: 20px;
+
+      @media (max-width: 640px) {
+        & .pick {
+          width: auto;
+        }
+        & .pick button {
+          padding: 0 10px;
+        }
+      }
+    }
+    .window {
+      --zoom: 1;
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      height: 456px;
+      border-radius: 8px;
+      transition: background 0.2s;
+
+      @media (max-width: 640px) {
+        height: auto;
+      }
+    }
+    .window-side,
+    .window-main {
+      zoom: var(--zoom);
+    }
+    .window-side {
+      display: flex;
+      flex-direction: column;
+      width: 196px;
+      padding: 10px 8px;
+      overflow: hidden;
+      border-right: 1px solid var(--line);
+      background: var(--sunk);
+
+      & .sel {
+        justify-content: space-between;
+        margin-bottom: 8px;
+      }
+      & small {
+        padding: 12px 8px 4px;
+      }
+      @media (max-width: 940px) {
+        display: none;
+      }
+    }
+    .window-logo {
+      padding: 4px 6px 12px;
+
+      & .logo {
+        width: 110px;
+        height: 20px;
+      }
+    }
+    .entry {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 30px;
+      padding: 0 8px;
+      border-radius: 4px;
+      color: var(--fg2);
+      white-space: nowrap;
+
+      &.on {
+        background: var(--raise);
+        color: var(--fg);
+        font-weight: 700;
+      }
+      & i {
+        margin-left: auto;
+        font-size: 12px;
+        font-style: normal;
+      }
+    }
+    .window-main {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 48px;
+      padding: 0 14px 0 22px;
+      border-bottom: 1px solid var(--line);
+
+      @media (max-width: 640px) {
+        padding: 0 10px 0 14px;
+      }
+    }
+    .crumb {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .screen {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding: 18px 22px;
+      overflow: hidden;
+
+      @media (max-width: 640px) {
+        padding: 14px;
+      }
+    }
+    .rows li {
+      display: grid;
+      grid-template-columns: 72px minmax(0, 1fr) 112px;
+      gap: 8px;
+      align-items: center;
+      min-height: 46px;
+      padding: 4px 0;
+      border-bottom: 1px solid var(--line);
+
+      @media (max-width: 640px) {
+        grid-template-columns: 58px minmax(0, 1fr) auto;
+      }
+    }
+    [data-window-task][dir="rtl"] {
+      padding-left: 16px;
+      text-align: right;
+    }
+    .screen-columns {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 28px;
+
+      @media (max-width: 640px) {
+        grid-template-columns: 1fr;
+
+        & > :last-child {
+          display: none;
+        }
+      }
+    }
+    .scrim {
+      position: absolute;
+      inset: 0;
+      background: color-mix(in srgb, var(--sunk) 68%, transparent);
+    }
+    .palette {
+      position: absolute;
+      top: 44px;
+      left: 50%;
+      width: min(520px, 92%);
+      transform: translateX(-50%);
+      border: 1px solid var(--line2);
+      border-radius: 6px;
+      background: var(--over);
+      box-shadow: var(--shadow);
+
+      & ul {
+        max-height: 300px;
+        padding: 6px;
+        overflow: auto;
+      }
+      & li {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 32px;
+        padding: 4px 8px;
+        border-radius: 4px;
+      }
+      & li i {
+        margin-left: auto;
+        font-size: 12px;
+        font-style: normal;
+        color: var(--fg2);
+      }
+      & .at {
+        background: var(--sel);
+      }
+      & .none {
+        padding: 0 14px 14px;
+      }
+    }
+    .find {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      height: 44px;
+      padding: 0 12px;
+      border-bottom: 1px solid var(--line2);
+      color: var(--fg3);
+
+      & input {
+        flex: 1;
+        min-width: 0;
+        height: 36px;
+        border: 0;
+        outline: 0;
+        background: none;
+        color: var(--fg);
+      }
+      & input::placeholder {
+        color: var(--fg3);
+        opacity: 1;
+      }
+      &:has(:focus-visible) {
+        outline: 2px solid var(--acc);
+        outline-offset: -2px;
+        border-radius: 5px 5px 0 0;
+      }
+    }
+  }
+</style>

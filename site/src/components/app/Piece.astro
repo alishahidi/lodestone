@@ -1,0 +1,247 @@
+---
+/** A piece of the app, cut out of its window. Its colours are those of the app: see AppColours.astro. */
+interface Props {
+  theme: "light" | "dark";
+  /** What a screen reader says that it is. */
+  label: string;
+  class?: string;
+  /** Its content reaches the edges. */
+  flush?: boolean;
+  /** -1 when a script sends the focus here. */
+  tabindex?: "-1";
+  [data: `data-${string}`]: string | boolean | undefined;
+}
+
+const { theme, label, class: extra, flush = false, ...data } = Astro.props;
+---
+
+<div class:list={["ui", theme, "cut", { flush }, extra]} role="group" aria-label={label} {...data}>
+  <slot />
+</div>
+
+<style is:global>
+  @layer pieces {
+    .ui {
+      font: 400 14px/20px var(--mono);
+      font-variant-numeric: tabular-nums;
+      color: var(--fg);
+      background: var(--bg);
+      text-align: start;
+
+      &.dark {
+        --shadow: 0 18px 44px rgb(0 0 0 / 34%);
+        --logo-stone: #93b0c9;
+      }
+      &.light {
+        --shadow: 0 16px 40px rgb(70 60 40 / 16%);
+        --logo-stone: #33566f;
+      }
+      & b,
+      & .b {
+        font-weight: 700;
+      }
+      & small {
+        display: block;
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--fg2);
+        font-weight: 400;
+      }
+    }
+
+    .cut {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+      padding: 14px 16px 16px;
+      border: 1px solid var(--line2);
+      border-radius: 6px;
+      box-shadow: var(--shadow);
+
+      [data-tone="dark"] & {
+        border-color: #55524c;
+      }
+      & > .li {
+        margin: -4px 0;
+      }
+      &:not(.flush) > .li:last-child {
+        margin-bottom: -8px;
+      }
+      @media (max-width: 640px) {
+        padding: 12px;
+      }
+      &.flush {
+        padding: 0;
+        gap: 0;
+        overflow: hidden;
+      }
+    }
+    .pad {
+      padding: 12px 14px;
+    }
+
+    /* Texts */
+    .mut {
+      color: var(--fg2);
+    }
+    .key {
+      color: var(--acc);
+    }
+    .hum {
+      color: var(--human);
+    }
+    .run {
+      color: var(--run);
+    }
+    .path {
+      font-size: 12px;
+      color: var(--fg2);
+    }
+    .t12 {
+      font-size: 12px;
+      line-height: 16px;
+    }
+    .t16 {
+      font-size: 16px;
+      line-height: 24px;
+    }
+    .t20 {
+      font-size: 20px;
+      line-height: 24px;
+    }
+    .code {
+      padding: 10px 12px;
+      background: var(--sunk);
+      font-size: 12px;
+      line-height: 20px;
+      overflow-wrap: anywhere;
+    }
+    .term {
+      padding: 8px 10px;
+      background: var(--sunk);
+      font-size: 12px;
+      overflow-wrap: anywhere;
+    }
+
+    /* Rows */
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .wrap {
+      flex-wrap: wrap;
+    }
+    .grow {
+      flex: 1;
+      min-width: 0;
+    }
+    .end {
+      margin-left: auto;
+    }
+    .hd {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 2px 8px;
+      min-height: 30px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--line);
+    }
+    .li {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 36px;
+      padding: 6px 0;
+      border-bottom: 1px solid var(--line);
+
+      &:last-child {
+        border-bottom: 0;
+      }
+      &.top {
+        align-items: flex-start;
+      }
+      &.top .st {
+        min-width: 104px;
+      }
+    }
+
+    /* Fields */
+    .inp {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 32px;
+      padding: 6px 8px;
+      border: 1px solid var(--field-line);
+      border-radius: 4px;
+      background: var(--sunk);
+      color: var(--fg2);
+    }
+    .sel {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 30px;
+      padding: 0 8px;
+      border: 1px solid var(--field-line);
+      border-radius: 4px;
+      background: var(--sunk);
+    }
+    .ui {
+      --field-line: color-mix(in srgb, var(--line2) 35%, var(--fg3));
+    }
+    .askbox {
+      position: relative;
+      border: 1px solid var(--field-line);
+      border-radius: 6px;
+      background: var(--sunk);
+    }
+    .typed {
+      padding: 12px;
+    }
+    .askfoot {
+      padding: 10px 12px;
+    }
+    .ckb {
+      display: grid;
+      place-content: center;
+      flex: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 4px;
+      background: var(--fill);
+
+      &::before {
+        content: "";
+        width: 9px;
+        height: 4px;
+        border: solid var(--onfill);
+        border-width: 0 0 1.8px 1.8px;
+        transform: rotate(-45deg) translate(1px, -1px);
+      }
+      &.off {
+        background: var(--sunk);
+        border: 1px solid var(--fg3);
+      }
+      &.off::before {
+        display: none;
+      }
+    }
+    kbd {
+      padding: 0 4px;
+      border: 1px solid var(--line2);
+      border-radius: 4px;
+      font: inherit;
+      font-size: 12px;
+      line-height: 16px;
+      color: var(--fg3);
+    }
+    button:hover kbd {
+      color: var(--fg2);
+    }
+  }
+</style>

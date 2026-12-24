@@ -1,0 +1,28 @@
+---
+import { type IconName, icons } from "./icons";
+
+interface Props {
+  name: IconName;
+}
+
+const { name } = Astro.props;
+---
+
+<svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+  <Fragment set:html={icons[name]} />
+</svg>
+
+<style is:global>
+  @layer pieces {
+    .i {
+      flex: none;
+      width: 16px;
+      height: 16px;
+      fill: none;
+      stroke: currentcolor;
+      stroke-width: 1.75;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+  }
+</style>

@@ -1,0 +1,6 @@
+/dist/
+/dist-preview/
+/.tested/
+/.astro/
+/test-results/
+/pnpm-lock.yaml

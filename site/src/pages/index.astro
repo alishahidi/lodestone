@@ -1,0 +1,49 @@
+---
+import Checks from "../components/sections/Checks.astro";
+import Conversation from "../components/sections/Conversation.astro";
+import End from "../components/sections/End.astro";
+import Features from "../components/sections/Features.astro";
+import Git from "../components/sections/Git.astro";
+import Hero from "../components/sections/Hero.astro";
+import Knowledge from "../components/sections/Knowledge.astro";
+import Native from "../components/sections/Native.astro";
+import Planning from "../components/sections/Planning.astro";
+import Project from "../components/sections/Project.astro";
+import Questions from "../components/sections/Questions.astro";
+import Start from "../components/sections/Start.astro";
+import Supported from "../components/sections/Supported.astro";
+import Window from "../components/sections/Window.astro";
+import Footer from "../components/ui/Footer.astro";
+import Nav from "../components/ui/Nav.astro";
+import PreviewMark from "../components/ui/PreviewMark.astro";
+import SkipLink from "../components/ui/SkipLink.astro";
+import Base from "../layouts/Base.astro";
+import { site } from "../lib/site";
+---
+
+<Base isIndexed>
+  <SkipLink />
+  {site.isPreview && <PreviewMark />}
+  <Nav />
+  <main id="main" tabindex="-1">
+    <Hero />
+    <Planning />
+    <Conversation />
+    <Checks />
+    <Git />
+    <Project />
+    <Knowledge />
+    <Window />
+    <Native />
+    <Features />
+    <Supported />
+    <Start />
+    <Questions />
+    <End />
+  </main>
+  <Footer />
+</Base>
+
+<script>
+  import "../scripts/main";
+</script>

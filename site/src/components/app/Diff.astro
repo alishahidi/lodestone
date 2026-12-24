@@ -1,0 +1,57 @@
+---
+/** A change of a file. A line begins with "+" or "-" when it is new or gone, and with "@@" where a part begins. */
+interface Props {
+  label: string;
+  lines: readonly string[];
+  class?: string;
+  [data: `data-${string}`]: string | boolean | undefined;
+}
+
+const { label, lines, class: extra, ...data } = Astro.props;
+const kindOf = (line: string) =>
+  line.startsWith("@@") ? "hu" : line.startsWith("+") ? "ad" : line.startsWith("-") ? "de" : undefined;
+---
+
+<div class:list={["diff", extra]} {...data}>
+  <slot />
+  <pre
+    tabindex="0"
+    aria-label={label}
+  >{lines.map((line, i) => <Fragment>{i > 0 && "\n"}<span class={kindOf(line)}>{line}</span></Fragment>)}</pre>
+</div>
+
+<style is:global>
+  @layer pieces {
+    .diff {
+      min-width: 0;
+      background: var(--sunk);
+      font-size: 12px;
+      line-height: 20px;
+
+      & > p {
+        padding: 8px 12px;
+        background: var(--bg);
+      }
+      & pre {
+        padding: 8px 0;
+        overflow: auto;
+        white-space: pre;
+        scrollbar-width: thin;
+      }
+      & pre span {
+        display: inline-block;
+        min-width: 100%;
+        padding: 0 12px;
+      }
+      & .ad {
+        background: var(--add);
+      }
+      & .de {
+        background: var(--del);
+      }
+      & .hu {
+        color: var(--fg3);
+      }
+    }
+  }
+</style>

@@ -1,0 +1,251 @@
+/* The order of the layers is fixed in layouts/Base.astro: what comes later wins, however a rule is written.
+   reset, page (this file), pieces (of the app), ui (of the page), sections, last. */
+
+@layer reset {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+  body {
+    margin: 0;
+  }
+  h1,
+  h2,
+  h3,
+  p,
+  ul,
+  ol,
+  dl,
+  dd,
+  dt,
+  pre,
+  fieldset {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    font: inherit;
+    min-width: 0;
+  }
+  ul,
+  ol {
+    list-style: none;
+  }
+  button,
+  input {
+    font: inherit;
+    color: inherit;
+    letter-spacing: inherit;
+  }
+  a {
+    color: inherit;
+  }
+}
+
+@layer page {
+  html {
+    --display: "Lodestone Display", "Trebuchet MS", sans-serif;
+    --mono:
+      "Fantasque Sans Mono", "Vazirmatn", "Fallback of 0.6", "Fallback of 0.55", ui-monospace, Menlo, Consolas,
+      monospace;
+    --ease: cubic-bezier(0.2, 0.7, 0.3, 1);
+    --gutter: clamp(18px, 5vw, 72px);
+    background: #efebe3;
+    scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+  body {
+    position: relative;
+    overflow-x: clip;
+    background: #efebe3;
+    color: #37342f;
+    font: 400 17px/27px var(--mono);
+    font-variant-ligatures: none;
+    -webkit-font-smoothing: antialiased;
+
+    @media (max-width: 640px) {
+      font-size: 16px;
+      line-height: 25px;
+    }
+  }
+
+  /* The four grounds of the page. --ink and --tint are the colours of the filings. */
+  [data-tone] {
+    background: var(--bg);
+    color: var(--fg);
+  }
+  [data-tone="paper"] {
+    --bg: #efebe3;
+    --fg: #37342f;
+    --mut: #575249;
+    --acc: #33566f;
+    --line: #cdc6b8;
+    --ink: 55, 52, 47;
+    --tint: 51, 86, 111;
+    --btn: #3d5a74;
+    --btnfg: #f7f4ee;
+    --logo-stone: #3d5a74;
+    font-palette: --on-light;
+  }
+  [data-tone="sunk"] {
+    --bg: #e2dccf;
+    --fg: #37342f;
+    --mut: #504b42;
+    --acc: #2d4e66;
+    --line: #c2baa9;
+    --ink: 55, 52, 47;
+    --tint: 45, 78, 102;
+    --btn: #3d5a74;
+    --btnfg: #f7f4ee;
+    --logo-stone: #3d5a74;
+    font-palette: --on-light;
+  }
+  [data-tone="dark"] {
+    --bg: #1e1d1c;
+    --fg: #eae7df;
+    --mut: #b4b0a6;
+    --acc: #93b0c9;
+    --line: #45433e;
+    --ink: 234, 231, 223;
+    --tint: 147, 176, 201;
+    --btn: #eae7df;
+    --btnfg: #1e1d1c;
+    --logo-stone: #93b0c9;
+    font-palette: --on-dark;
+  }
+  [data-tone="blue"] {
+    --bg: #3d5a74;
+    --fg: #f3f0e8;
+    --mut: #e3e7e8;
+    --acc: #f3f0e8;
+    --line: #7d96ab;
+    --ink: 243, 240, 232;
+    --tint: 243, 240, 232;
+    --btn: #f3f0e8;
+    --btnfg: #24384a;
+    --logo-stone: #1d2f3f;
+    font-palette: --on-dark;
+  }
+
+  main:focus {
+    outline: 0;
+  }
+  main > section {
+    position: relative;
+    padding: clamp(48px, 4.8vw, 80px) 0;
+
+    @media (max-width: 640px) {
+      padding: 36px 0;
+    }
+  }
+  .wide {
+    position: relative;
+    max-width: 1312px;
+    margin: 0 auto;
+    padding: 0 var(--gutter);
+  }
+  :focus-visible {
+    outline: 3px solid var(--acc, #33566f);
+    outline-offset: 3px;
+    border-radius: 3px;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--display);
+    text-wrap: balance;
+  }
+  h3 {
+    font-size: clamp(23px, 1.85vw, 26px);
+    line-height: 1.18;
+    font-feature-settings: "ss01";
+  }
+  .title-l {
+    font-size: clamp(38px, 4.9vw, 68px);
+    line-height: 1.02;
+  }
+  .title-m {
+    font-size: clamp(34px, 3.9vw, 54px);
+    line-height: 1.05;
+  }
+  .title-s {
+    font-size: clamp(30px, 2.9vw, 40px);
+    line-height: 1.12;
+    font-feature-settings: "ss01";
+  }
+  .lead {
+    font-size: clamp(17px, 1.35vw, 19px);
+    line-height: 1.55;
+  }
+  .small {
+    font-size: 15px;
+    line-height: 23px;
+    color: var(--mut);
+  }
+
+  /* Where the window is narrow, pieces of one kind stand in a row that is swiped. The next one always looks in.
+     It happens on a phone, and with "early" also on a tablet. Wider, the margins and the padding cancel each other. */
+  .swiped {
+    --overflow: visible;
+    --below: 0;
+    margin-inline: calc(-1 * var(--gutter));
+    padding: 0 var(--gutter) var(--below);
+    overflow-x: var(--overflow);
+    scroll-snap-type: x mandatory;
+    scroll-padding: 0 var(--gutter);
+    scrollbar-width: thin;
+    scrollbar-color: var(--mut) transparent;
+
+    & > * {
+      scroll-snap-align: start;
+    }
+    @media (max-width: 640px) {
+      --overflow: auto;
+      --below: 14px;
+    }
+    &.early {
+      @media (max-width: 1000px) {
+        --overflow: auto;
+        --below: 14px;
+      }
+    }
+  }
+}
+
+@layer last {
+  /* Without !important, because no other layer comes after this one. */
+  [hidden] {
+    display: none;
+  }
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  @media (max-width: 1100px) {
+    .not-narrow {
+      display: none;
+    }
+  }
+  @media (max-width: 640px) {
+    .not-phone {
+      display: none;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    *,
+    *::before,
+    *::after {
+      animation: none;
+      transition: none;
+    }
+  }
+}

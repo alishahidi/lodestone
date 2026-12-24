@@ -1,0 +1,49 @@
+---
+import { site } from "../../lib/site";
+---
+
+<footer class="foot" data-tone="blue">
+  <div class="wide">
+    <p>Lodestone is an independent project and is not affiliated with Anthropic or OpenAI.</p>
+    <p class="foot-links">
+      {site.licence && <span>Licence: {site.licence}</span>}
+      {site.github && <a href={site.github}>GitHub</a>}
+      <a href="#top">To the top</a>
+    </p>
+  </div>
+</footer>
+
+<style is:global>
+  @layer ui {
+    .foot {
+      font-size: 15px;
+
+      & .wide {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 8px 32px;
+        padding-top: 22px;
+        padding-bottom: 26px;
+
+        &::before {
+          content: "";
+          position: absolute;
+          top: 0;
+          left: var(--gutter);
+          right: var(--gutter);
+          border-top: 1px solid var(--line);
+        }
+      }
+      & a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 26px;
+      }
+    }
+    .foot-links {
+      display: flex;
+      gap: 24px;
+    }
+  }
+</style>

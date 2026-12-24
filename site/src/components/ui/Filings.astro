@@ -1,0 +1,27 @@
+---
+/** The place where a scene of filings is drawn: see src/scripts/filings. It is only decoration. */
+interface Props {
+  scene: "hero" | "plan" | "talk" | "checks" | "supported" | "end";
+}
+
+const { scene } = Astro.props;
+---
+
+<canvas class="filings" data-scene={scene} aria-hidden="true"></canvas>
+
+<style is:global>
+  @layer pieces {
+    .filings {
+      display: block;
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+
+      @media (forced-colors: active) {
+        display: none;
+      }
+    }
+  }
+</style>

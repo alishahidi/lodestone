@@ -1,0 +1,42 @@
+---
+/** The title of a section, and beside it what it says in one or two sentences. */
+interface Props {
+  title: string;
+  /** The first four sections that tell the story have a larger title. */
+  size?: "large" | "medium";
+  [data: `data-${string}`]: string | boolean | undefined;
+}
+
+const { title, size = "medium", ...data } = Astro.props;
+---
+
+<div class="head" {...data}>
+  <h2 class={size === "large" ? "title-l" : "title-m"}>{title}</h2>
+  <p>
+    <slot />
+  </p>
+</div>
+
+<style is:global>
+  @layer ui {
+    .head {
+      display: grid;
+      grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr);
+      gap: 16px 64px;
+      align-items: end;
+      margin-bottom: clamp(26px, 2.8vw, 42px);
+
+      & p {
+        max-width: 56ch;
+        color: var(--mut);
+      }
+      @media (max-width: 1100px) {
+        grid-template-columns: 1fr;
+        gap: 14px;
+      }
+      @media (max-width: 640px) {
+        margin-bottom: 20px;
+      }
+    }
+  }
+</style>

@@ -1,0 +1,56 @@
+/* All fonts come with the site. Their licences are in public/licences.
+   "Lodestone Display" was made from the logo and has only the letters of the headlines. */
+@font-face {
+  font-family: "Lodestone Display";
+  src: url("../assets/fonts/lodestone-display.woff2") format("woff2");
+  font-display: swap;
+}
+@font-face {
+  font-family: "Fantasque Sans Mono";
+  font-weight: 400;
+  src: url("../assets/fonts/fantasque-regular.woff2") format("woff2");
+  font-display: swap;
+}
+@font-face {
+  font-family: "Fantasque Sans Mono";
+  font-weight: 700;
+  src: url("../assets/fonts/fantasque-bold.woff2") format("woff2");
+  font-display: swap;
+}
+@font-face {
+  font-family: "Vazirmatn";
+  font-weight: 100 900;
+  src: url("../assets/fonts/vazirmatn-arabic.woff2") format("woff2");
+  font-display: swap;
+  unicode-range: U+0600-06FF, U+0750-077F, U+200C-200E, U+FB50-FDFF, U+FE70-FEFC;
+}
+
+/* A font of the computer, for the moment before ours is there. Each letter of Fantasque Sans Mono is 0.5176 of its size
+   wide. These are drawn just as wide and high, so the text does not jump. */
+@font-face {
+  font-family: "Fallback of 0.6";
+  src:
+    local("DejaVu Sans Mono"), local("Menlo"), local("Liberation Mono"), local("Courier New"), local("Roboto Mono"),
+    local("Droid Sans Mono");
+  size-adjust: 86.1%;
+  ascent-override: 96.4%;
+  descent-override: 22.6%;
+  line-gap-override: 2.8%;
+}
+@font-face {
+  font-family: "Fallback of 0.55";
+  src: local("Consolas");
+  size-adjust: 94.1%;
+  ascent-override: 88.2%;
+  descent-override: 20.7%;
+  line-gap-override: 2.6%;
+}
+
+@font-palette-values --on-light {
+  font-family: "Lodestone Display";
+  base-palette: 0;
+}
+@font-palette-values --on-dark {
+  font-family: "Lodestone Display";
+  base-palette: 1;
+}

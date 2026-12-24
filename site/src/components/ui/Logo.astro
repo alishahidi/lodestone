@@ -1,0 +1,44 @@
+---
+import { logoFrame, WORD_WIDTH } from "../../../../app/ui/src/components/logoFrame";
+
+/** The word "lodestone" with the magnet as its "n", drawn by the same function as in the app. */
+interface Props {
+  class?: string;
+  /** What a screen reader says. Without it the logo is only decoration. */
+  label?: string;
+  [data: `data-${string}`]: string | boolean | undefined;
+}
+
+const { class: extra, label, ...data } = Astro.props;
+const { arch, legs, stone, letters } = logoFrame(1, false);
+const spoken = label ? { role: "img" as const, "aria-label": label } : { "aria-hidden": "true" as const };
+---
+
+<svg class:list={["logo", extra]} viewBox={`0 4 ${WORD_WIDTH} 32`} {...spoken} {...data}>
+  {letters.map(({ path, x }) => (
+    <path data-logo="letter" transform={`translate(${x} 0)`} d={path} />
+  ))}
+  <path data-logo="arch" d={arch}></path>
+  <path data-logo="legs" d={legs}></path>
+  <path data-logo="stone" d={stone}></path>
+</svg>
+
+<style is:global>
+  @layer pieces {
+    .logo {
+      display: block;
+      flex: none;
+      overflow: visible;
+      fill: var(--fg);
+
+      & [data-logo="letter"] {
+        fill: none;
+        stroke: var(--fg);
+        stroke-width: 5;
+      }
+      & [data-logo="stone"] {
+        fill: var(--logo-stone);
+      }
+    }
+  }
+</style>

@@ -1,0 +1,56 @@
+---
+/** What a session did so far, as small marks: it read, edited, ran, failed, or a checkpoint was kept. */
+export type Mark = "read" | "edit" | "ran" | "failed" | "checkpoint" | "now";
+
+interface Props {
+  marks: readonly Mark[];
+}
+
+const { marks } = Astro.props;
+---
+
+<span class="tape" aria-hidden="true">
+  {marks.map((mark) => (
+    <i class={mark} />
+  ))}
+</span>
+
+<style is:global>
+  @layer pieces {
+    .tape {
+      display: flex;
+      align-items: flex-end;
+      gap: 2px;
+      height: 24px;
+      border-bottom: 1px solid var(--line2);
+
+      & i {
+        width: 2px;
+        height: 6px;
+        background: var(--fg3);
+      }
+      & .edit {
+        height: 16px;
+        background: var(--acc);
+      }
+      & .ran {
+        height: 11px;
+        background: var(--verify);
+      }
+      & .failed {
+        height: 16px;
+        background: var(--failed);
+      }
+      & .checkpoint {
+        width: 1px;
+        height: 24px;
+        background: var(--fg2);
+      }
+      & .now {
+        width: 4px;
+        height: 24px;
+        background: var(--run);
+      }
+    }
+  }
+</style>

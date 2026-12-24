@@ -1,0 +1,60 @@
+import type { IconName } from "../components/ui/icons";
+import { facts, inWords } from "./facts";
+
+interface Feature {
+  icon: IconName;
+  name: string;
+  text: string;
+}
+
+/** What else is in the app. Each feature is explained once on the page. */
+export const features: readonly Feature[] = [
+  {
+    icon: "image",
+    name: "Files with a request",
+    text: "Attach files, paste pictures, or type @ and the name of a file.",
+  },
+  {
+    icon: "kanban",
+    name: "Board, graph and reports",
+    text: "See what runs, what holds up the others, and what it all used.",
+  },
+  { icon: "bell", name: "Notifications", text: "Your desktop tells you when a task needs you." },
+  { icon: "copy", name: "Packs", text: "Share your library as a folder. It is searched for secrets first." },
+  {
+    icon: "refresh",
+    name: "After a crash or a restart",
+    text: "Lodestone knows what was done. The project waits until you go on.",
+  },
+  {
+    icon: "play",
+    name: "After your plan's limit",
+    text: "Tasks can wait for it to end and go on by themselves, if you allow it.",
+  },
+  {
+    icon: "retry",
+    name: "Back a few steps",
+    text: "The files are saved after each step that changes them. Go back to any of these.",
+  },
+  { icon: "shield", name: "Always allow", text: "Name an exact command that a project need not ask about again." },
+  {
+    icon: "terminal",
+    name: "Ready-made task folders",
+    text: "Each task gets your setup command, a free port and the local files it needs.",
+  },
+  {
+    icon: "search",
+    name: "Research and design review",
+    text: "A task can look something up, or have its screens reviewed.",
+  },
+  {
+    icon: "pause",
+    name: "No endless loops",
+    text: `When the same error comes back ${inWords(facts.sameErrors.value)} times, the session ends and you are asked.`,
+  },
+  {
+    icon: "file",
+    name: "What the agent was told",
+    text: "Each task shows what was sent to the agent, part by part.",
+  },
+];

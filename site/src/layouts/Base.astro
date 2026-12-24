@@ -1,0 +1,65 @@
+---
+import "../styles/fonts.css";
+import "../styles/page.css";
+import textFont from "../assets/fonts/fantasque-regular.woff2?url";
+import boldFont from "../assets/fonts/fantasque-bold.woff2?url";
+import AppColours from "../components/app/AppColours.astro";
+import { seo } from "../content/seo";
+import { pathTo, site } from "../lib/site";
+import { asScript, structuredData } from "../lib/structuredData";
+
+/** The head of every page. Only the front page is for search engines. */
+interface Props {
+  title?: string;
+  isIndexed?: boolean;
+}
+
+const { title = seo.title, isIndexed = false } = Astro.props;
+const isPublic = isIndexed && !site.isPreview;
+const picture = new URL(seo.share.file, site.address).href;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    {!isPublic && <meta name="robots" content="noindex" />}
+    <meta name="theme-color" content="#efebe3" />
+    <link rel="preload" as="font" type="font/woff2" href={textFont} crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href={boldFont} crossorigin />
+    <link rel="icon" type="image/svg+xml" href={pathTo("favicon.svg")} />
+    <link rel="icon" type="image/png" sizes="48x48" href={pathTo("favicon-48.png")} />
+    <link rel="apple-touch-icon" href={pathTo("apple-touch-icon.png")} />
+    {isIndexed && (
+      <>
+        <meta name="description" content={seo.description} />
+        <link rel="canonical" href={site.address.href} />
+        <meta property="og:type" content="website" />
+        <meta property="og:site_name" content="Lodestone" />
+        <meta property="og:url" content={site.address.href} />
+        <meta property="og:title" content={title} />
+        <meta property="og:description" content={seo.description} />
+        <meta property="og:image" content={picture} />
+        <meta property="og:image:type" content="image/png" />
+        <meta property="og:image:width" content={String(seo.share.width)} />
+        <meta property="og:image:height" content={String(seo.share.height)} />
+        <meta property="og:image:alt" content={seo.share.text} />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content={title} />
+        <meta name="twitter:description" content={seo.description} />
+        <meta name="twitter:image" content={picture} />
+        <meta name="twitter:image:alt" content={seo.share.text} />
+        <script is:inline type="application/ld+json" set:html={asScript(structuredData(site))} />
+      </>
+    )}
+    <style is:inline>
+      @layer reset, page, pieces, ui, sections, last;
+    </style>
+    <AppColours />
+  </head>
+  <body>
+    <slot />
+  </body>
+</html>

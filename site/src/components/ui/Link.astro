@@ -1,0 +1,34 @@
+---
+import type { HTMLAttributes } from "astro/types";
+
+/** A link that looks like a button. */
+type Props = Omit<HTMLAttributes<"a">, "class">;
+---
+
+<a class="cta" {...Astro.props}>
+  <slot />
+</a>
+
+<style is:global>
+  @layer pieces {
+    .cta {
+      display: inline-flex;
+      align-items: center;
+      min-height: 46px;
+      padding: 8px 20px;
+      border-radius: 4px;
+      background: var(--btn);
+      color: var(--btnfg);
+      font-weight: 700;
+      text-decoration: none;
+      transition: background 0.15s var(--ease);
+
+      &:hover {
+        background: color-mix(in srgb, var(--btn) 86%, var(--fg));
+      }
+      @media (forced-colors: active) {
+        border: 1px solid;
+      }
+    }
+  }
+</style>

@@ -1,0 +1,21 @@
+---
+import tokens from "../../../../app/ui/src/styles/tokens.css?raw";
+import { paletteOf } from "../../lib/palette";
+
+/**
+ * The colours of the app, read from the app itself. The light pieces stand on a ground of their own, a little lighter
+ * than the app's: on the paper of the page the app's own ground would not be seen.
+ */
+const themes = {
+  dark: paletteOf(tokens, ".dark"),
+  light: { ...paletteOf(tokens, ".light"), bg: "#f3efe7" },
+};
+const css = Object.entries(themes)
+  .map(([theme, colours]) => {
+    const lines = Object.entries(colours).map(([name, colour]) => `--${name}:${colour}`);
+    return `.ui.${theme}{${lines.join(";")}}`;
+  })
+  .join("");
+---
+
+<style is:inline set:html={`@layer pieces{${css}}`}></style>

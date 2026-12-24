@@ -1,0 +1,85 @@
+---
+import { features } from "../../content/features";
+import Icon from "../ui/Icon.astro";
+---
+
+<section id="more" data-tone="paper">
+  <div class="wide">
+    <h2 class="title-s">more in the app</h2>
+    <ul class="features swiped" data-swiped>
+      {features.map(({ icon, name, text }) => (
+        <li>
+          <Icon name={icon} />
+          <b>{name}</b>
+          <span>{text}</span>
+        </li>
+      ))}
+    </ul>
+  </div>
+</section>
+
+<style is:global>
+  @layer sections {
+    .features {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 0 32px;
+      margin-top: 28px;
+
+      & li {
+        display: grid;
+        grid-template-columns: 28px 1fr;
+        align-content: start;
+        padding: 14px 0;
+        border-top: 1px solid var(--line);
+      }
+      & .i {
+        width: 20px;
+        height: 20px;
+        margin-top: 3px;
+        color: var(--acc);
+      }
+      & b {
+        grid-area: 1 / 2;
+      }
+      & span {
+        grid-column: 2;
+        font-size: 16px;
+        line-height: 24px;
+        color: var(--mut);
+      }
+      @media (max-width: 940px) {
+        grid-template-columns: 1fr 1fr;
+      }
+      /* Three rows that are swiped. */
+      @media (max-width: 640px) {
+        grid-auto-columns: 62%;
+        grid-auto-flow: column;
+        grid-template-rows: repeat(3, auto);
+        grid-template-columns: none;
+        gap: 0 20px;
+        padding-bottom: 12px;
+
+        & li {
+          grid-template-columns: 1fr;
+          gap: 2px;
+          padding: 11px 0;
+        }
+        & .i {
+          margin: 0 0 2px;
+        }
+        & b,
+        & span {
+          grid-area: auto;
+        }
+        & b {
+          line-height: 21px;
+        }
+        & span {
+          font-size: 14px;
+          line-height: 19px;
+        }
+      }
+    }
+  }
+</style>

@@ -1,0 +1,102 @@
+---
+import type { HTMLAttributes } from "astro/types";
+import Icon from "../ui/Icon.astro";
+import type { IconName } from "../ui/icons";
+import type { AppWord } from "./words";
+
+/** A button of the app. One that works in the example is a real button, the others only look like one. */
+interface Props extends Omit<HTMLAttributes<"button">, "class"> {
+  word: AppWord;
+  look?: "plain" | "primary" | "quiet" | "danger";
+  small?: boolean;
+  icon?: IconName;
+  /** Shows only the icon. */
+  iconOnly?: boolean;
+  works?: boolean;
+  class?: string;
+}
+
+const {
+  word,
+  look = "plain",
+  small = false,
+  icon,
+  iconOnly = false,
+  works = false,
+  class: extra,
+  ...rest
+} = Astro.props;
+
+const looks = { plain: "", primary: "pri", quiet: "qui", danger: "qui dan" };
+const className = ["btn", looks[look], { sm: small, ico: iconOnly }, extra];
+const Tag = works ? "button" : "span";
+const button = works ? { type: "button" as const, ...(iconOnly ? { "aria-label": word } : {}) } : {};
+---
+
+<Tag class:list={className} {...button} {...rest}>
+  {icon && <Icon name={icon} />}
+  {!iconOnly && (icon ? <span>{word}</span> : word)}
+  <slot />
+</Tag>
+
+<style is:global>
+  @layer pieces {
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      flex: none;
+      min-height: 32px;
+      padding: 0 12px;
+      border: 1px solid var(--line2);
+      border-radius: 4px;
+      background: none;
+      color: var(--fg);
+      white-space: nowrap;
+      transition: background 0.14s var(--ease);
+
+      &.pri {
+        --over: color-mix(in srgb, var(--fill) 88%, #fff);
+        background: var(--fill);
+        border-color: var(--fill);
+        color: var(--onfill);
+        font-weight: 700;
+      }
+      .light &.pri {
+        --over: #34506a;
+      }
+      &.qui {
+        border-color: transparent;
+        background: color-mix(in srgb, var(--fg) 7%, transparent);
+      }
+      &.dan {
+        color: var(--failed);
+      }
+      &.ico {
+        width: 32px;
+        padding: 0;
+      }
+      &.sm {
+        min-height: 28px;
+        padding: 0 9px;
+      }
+    }
+    button.btn {
+      cursor: pointer;
+
+      &:hover {
+        background: color-mix(in srgb, var(--fg) 13%, transparent);
+      }
+      &.pri:hover {
+        background: var(--over);
+      }
+      &[aria-disabled="true"],
+      &[aria-busy="true"],
+      &:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+      }
+    }
+  }
+</style>

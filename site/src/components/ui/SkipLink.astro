@@ -1,0 +1,21 @@
+<a class="skip" href="#main">
+  Skip to the content
+</a>
+
+<style is:global>
+  @layer ui {
+    .skip {
+      position: absolute;
+      top: -90px;
+      left: 16px;
+      z-index: 60;
+      padding: 12px 16px;
+      background: #37342f;
+      color: #f7f4ee;
+
+      &:focus {
+        top: 12px;
+      }
+    }
+  }
+</style>

@@ -1,0 +1,39 @@
+---
+import { site } from "../../lib/site";
+import Filings from "../ui/Filings.astro";
+import Link from "../ui/Link.astro";
+import Logo from "../ui/Logo.astro";
+---
+
+<section id="end" class="ending" data-tone="blue" aria-label="Lodestone">
+  <Filings scene="end" />
+  <div class="wide">
+    <Logo data-logo-end />
+    <div class="ending-words" data-end-words>
+      {site.release && <Link href="#start">Download for Linux</Link>}
+      {!site.release && site.github && <Link href={site.github}>Follow on GitHub</Link>}
+      <p>Free and open source. For Linux, with Claude Code.</p>
+    </div>
+  </div>
+</section>
+
+<style is:global>
+  @layer sections {
+    main > .ending {
+      padding: clamp(64px, 7vw, 110px) 0 clamp(40px, 4vw, 64px);
+      overflow: hidden;
+    }
+    .ending .logo {
+      width: 100%;
+      height: auto;
+    }
+    .ending-words {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px 28px;
+      width: fit-content;
+      margin-top: clamp(32px, 4vw, 60px);
+    }
+  }
+</style>

@@ -1,0 +1,4 @@
+# The site is a project of its own. Without this file pnpm would take the workspace of the app, one folder up, and skip
+# this one.
+packages:
+  - .

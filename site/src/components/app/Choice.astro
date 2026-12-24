@@ -1,0 +1,80 @@
+---
+/** One of several answers. The browser does not fill it in again: the rest of the example would not follow. */
+interface Props {
+  name: string;
+  value: string;
+  checked?: boolean;
+}
+
+const { name, value, checked = false } = Astro.props;
+---
+
+<label>
+  <input type="radio" name={name} value={value} checked={checked} autocomplete="off" />
+  <slot />
+</label>
+
+<style is:global>
+  @layer pieces {
+    .ui input[type="radio"],
+    .rad {
+      appearance: none;
+      display: inline-grid;
+      place-content: center;
+      flex: none;
+      width: 16px;
+      height: 16px;
+      margin: 0;
+      border: 1px solid var(--field-line);
+      border-radius: 50%;
+      background: var(--sunk);
+    }
+    .ui input[type="radio"] {
+      cursor: pointer;
+
+      &:hover {
+        border-color: var(--acc);
+      }
+    }
+    .ui input[type="radio"]:checked,
+    .rad.on {
+      border-color: var(--fill);
+      background: var(--fill);
+
+      &::before {
+        content: "";
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--onfill);
+      }
+    }
+    .ui fieldset {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 2px 20px;
+      padding: 0 0 8px;
+      border-bottom: 1px solid var(--line);
+
+      &:last-child {
+        padding-bottom: 0;
+        border: 0;
+      }
+    }
+    .ui legend {
+      margin-bottom: 2px;
+      padding: 0;
+      font-weight: 700;
+    }
+    .ui label,
+    .opt {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 30px;
+    }
+    .ui label {
+      cursor: pointer;
+    }
+  }
+</style>

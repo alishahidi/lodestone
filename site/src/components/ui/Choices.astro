@@ -1,0 +1,64 @@
+---
+/** A few buttons of which one is chosen. They belong to the page and change the example beside them. */
+interface Props {
+  label: string;
+  options: readonly { value: string; text: string }[];
+  /** The name of the data attribute on the group, for the script. */
+  name: string;
+}
+
+const { label, options, name } = Astro.props;
+---
+
+<div class="pick" role="group" aria-label={label} data-choice={name}>
+  {options.map(({ value, text }, i) => (
+    <button type="button" aria-pressed={i === 0 ? "true" : "false"} data-value={value}>
+      {text}
+    </button>
+  ))}
+</div>
+
+<style is:global>
+  @layer pieces {
+    .pick {
+      display: inline-flex;
+      flex-wrap: wrap;
+      overflow: hidden;
+      border: 1px solid var(--fg);
+      border-radius: 4px;
+
+      & button {
+        min-height: 40px;
+        padding: 0 14px;
+        border: 0;
+        background: none;
+        font-size: 15px;
+        cursor: pointer;
+      }
+      & button + button {
+        border-left: 1px solid var(--fg);
+      }
+      & button:hover {
+        background: color-mix(in srgb, var(--fg) 10%, transparent);
+      }
+      & [aria-pressed="true"],
+      & [aria-pressed="true"]:hover {
+        background: var(--fg);
+        color: var(--bg);
+        font-weight: 700;
+      }
+      & button:focus-visible {
+        outline-offset: -5px;
+        outline-color: currentcolor;
+      }
+      @media (max-width: 640px) {
+        width: 100%;
+
+        & button {
+          flex: 1;
+          padding: 0 6px;
+        }
+      }
+    }
+  }
+</style>
