@@ -1,0 +1,103 @@
+name: Release
+
+# A tag such as v0.1.0-alpha.1 makes a draft with the packages. A person reads it, tries it and publishes it.
+on:
+  push:
+    tags: ["v*"]
+  # By hand it only builds the packages, to try them. It makes no draft.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  same-version:
+    name: The tag is the version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare the tag, Cargo.toml and the changelog
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "::error::The tag is $GITHUB_REF_NAME, but Cargo.toml says $version."; exit 1; }
+          bash scripts/release-notes.sh "$version" > /dev/null
+
+  checks:
+    needs: same-version
+    if: github.ref_type == 'tag'
+    uses: ./.github/workflows/ci.yml
+
+  packages:
+    needs: same-version
+    # The oldest Ubuntu with the web view that the app needs. Newer systems can run what is built here, not the other way round.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write # both for the attestation
+      attestations: write
+    env:
+      SQLX_OFFLINE: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: System dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev \
+            libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libfuse2
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      # No caches here: what a release is made of comes only from this commit and the lock files.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - name: Build the packages
+        run: bash scripts/package.sh
+      - name: Say where the packages come from
+        if: github.ref_type == 'tag'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: target/packages/SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: target/packages
+          if-no-files-found: error
+
+  draft:
+    needs: [checks, packages]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # makes the draft
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: packages
+      - name: Make the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd packages && sha256sum --check SHA256SUMS)
+          bash scripts/release-notes.sh "${GITHUB_REF_NAME#v}" > notes.md
+          early=()
+          case "$GITHUB_REF_NAME" in *-*) early=(--prerelease) ;; esac
+          gh release create "$GITHUB_REF_NAME" packages/* --draft --verify-tag "${early[@]}" \
+            --title "Lodestone ${GITHUB_REF_NAME#v}" --notes-file notes.md

@@ -1,0 +1,38 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "targets": ["appimage", "deb", "rpm"],
+    "externalBin": ["binaries/lodestone", "binaries/lodestone-hook", "binaries/lodestone-mcp-server"],
+    "category": "DeveloperTool",
+    "copyright": "Copyright 2026 Ali Shahidi",
+    "license": "Apache-2.0",
+    "shortDescription": "Runs your own Claude Code as a supervised team",
+    "longDescription": "Lodestone plans the work, runs tasks of Claude Code in git worktrees, checks what they made, and lets you watch and steer them. It works on this computer, without an account or telemetry.",
+    "linux": {
+      "appimage": {
+        "files": {
+          "/usr/share/doc/lodestone/LICENSE": "../../LICENSE",
+          "/usr/share/doc/lodestone/NOTICE": "../../NOTICE",
+          "/usr/share/doc/lodestone/THIRD-PARTY-LICENSES.txt": "../../target/THIRD-PARTY-LICENSES.txt"
+        }
+      },
+      "deb": {
+        "depends": ["git"],
+        "section": "devel",
+        "files": {
+          "/usr/share/doc/lodestone/copyright": "../../LICENSE",
+          "/usr/share/doc/lodestone/NOTICE": "../../NOTICE",
+          "/usr/share/doc/lodestone/THIRD-PARTY-LICENSES.txt": "../../target/THIRD-PARTY-LICENSES.txt"
+        }
+      },
+      "rpm": {
+        "depends": ["git"],
+        "files": {
+          "/usr/share/licenses/lodestone/LICENSE": "../../LICENSE",
+          "/usr/share/licenses/lodestone/NOTICE": "../../NOTICE",
+          "/usr/share/licenses/lodestone/THIRD-PARTY-LICENSES.txt": "../../target/THIRD-PARTY-LICENSES.txt"
+        }
+      }
+    }
+  }
+}
