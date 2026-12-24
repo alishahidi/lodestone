@@ -1,4 +1,4 @@
-//! From the review of phase 13: what becomes of messages and links in the database.
+//! What becomes of messages and links in the database.
 
 use lodestone_domain::{
     Addition, CheckpointKind, Confidence, FoundDraft, GoBack, LinkDraft, LinkKind, Material,

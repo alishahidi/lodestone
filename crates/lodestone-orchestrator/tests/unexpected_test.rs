@@ -1,5 +1,5 @@
 //! What a session, the setup of a repository, or a person meanwhile can do to the work, and that none
-//! of it loses work or lets wrong work through. The review of phase 6 found these.
+//! of it loses work or lets wrong work through.
 #![cfg(unix)]
 mod common;
 use common::{changed, git, read, review, works, write, Setup, LIMIT};

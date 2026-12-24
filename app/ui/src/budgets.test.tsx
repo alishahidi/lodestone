@@ -1,4 +1,4 @@
-// What the review of phase 8 found: what is typed while budgets change, and words that promised too much.
+// What is typed while budgets change, and words that promised too much.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";

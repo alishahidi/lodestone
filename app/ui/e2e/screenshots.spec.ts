@@ -3,7 +3,6 @@ import { trustAll, choose, size, take } from "./page";
 
 // Design review helper, not part of CI: `SHOTS=1 pnpm exec playwright test screenshots`.
 // Writes one PNG per screen, theme and window size to $SHOTS_DIR (default: test-results/shots).
-// Names start with the design's file name in docs/design/screens, so the two can be put side by side.
 const dir = process.env.SHOTS_DIR ?? "test-results/shots";
 
 test.skip(!process.env.SHOTS, "set SHOTS=1 to take design screenshots");
@@ -673,7 +672,7 @@ for (const { suffix, theme, width, height } of looks) {
     await shot(page, "ProjectSettings-pictures");
   });
 
-  test(`phase 16 screens${suffix}`, async ({ page }) => {
+  test(`roadmap, graph, reports, palette and tray${suffix}`, async ({ page }) => {
     await open(page, "/p/pr0004/roadmap");
     await expect(page.getByRole("region", { name: "Timeline" })).toBeVisible();
     await shot(page, "Roadmap");

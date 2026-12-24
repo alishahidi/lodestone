@@ -1,4 +1,4 @@
-//! From the review of phase 13: what a running session gets of the messages for its project.
+//! What a running session gets of the messages for its project.
 
 use std::process::Stdio;
 

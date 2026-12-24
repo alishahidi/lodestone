@@ -307,7 +307,7 @@ fn hooks_share_a_script_when_both_say_the_same() {
     assert!(made.problems[0].contains("of \"c\" is left out"));
 }
 
-/// What the owner of the first real project had: instructions, a rule for certain paths, a skill, a hook with a script and
+/// What a real project has: instructions, a rule for certain paths, a skill, a hook with a script and
 /// a document.
 fn whole_setup() -> Vec<LibraryItem> {
     let instructions = |file, text: &str| ItemBody::Instructions {

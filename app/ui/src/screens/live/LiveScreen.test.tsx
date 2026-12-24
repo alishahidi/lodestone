@@ -434,7 +434,7 @@ describe("Live", () => {
   });
 });
 
-describe("Review of phase 10", () => {
+describe("Steering at a bad moment", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     useTaskRuns.setState({ runs: {} });

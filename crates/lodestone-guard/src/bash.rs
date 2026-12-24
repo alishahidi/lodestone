@@ -1499,7 +1499,7 @@ mod tests {
             "curl -s https://example.com/a.json -o a.json && python3 tools/read.py",
             "case x in a) ls;; esac; rm -rf target",
             "make -C src",
-            // What must stay possible after the review of phase 17.
+            // What must stay possible.
             "cp /work/billing-api/.env .",
             "source /work/billing-api/.venv/bin/activate && python -m pytest",
             "cat <<'EOF' > src/a.md\nit's (done\nEOF",
@@ -1531,7 +1531,7 @@ mod tests {
             "echo x >&2",
             "npm run build 2>&1 >/dev/null",
             "rm -f src/$NAME.rs",
-            // What the review at the end of phase 17 found to be refused.
+            // What was refused once without a reason.
             "cd /work/billing-api && sed -n '1,40p' src/a.rs",
             "cd /work/billing-api && git log --oneline | sed -n '1,5p'",
             "cd /work/billing-api && ls && date",
@@ -1829,7 +1829,7 @@ mod tests {
             "echo x > /work/billing-api/a.rs",
             "cd /work/billing-api && rm a.rs",
             "mkfs.ext4 /dev/sda1",
-            // What the review of phase 9 found.
+            // What once came through.
             "git -C /work/billing-api reset --hard",
             "git --work-tree=/work/billing-api clean -fdx",
             "cd /work/billing-api && git restore .",

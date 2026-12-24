@@ -488,7 +488,6 @@ test("the focus is never lost after Hide, or after a drawer that another screen 
   await expect(page.getByRole("heading", { name: "Acme Platform" })).toBeVisible();
 });
 
-// The review of phase 8 found the next ones.
 test("limits stay in their column in the smallest window", async ({ page }) => {
   await open(page, "/w/ws0001/budget", { width: 960, height: 600 });
   const rows = page.getByRole("region", { name: /^Limits/ }).getByRole("listitem");
@@ -534,7 +533,6 @@ test("the gauge in the top bar says what it is", async ({ page }) => {
   await expect(link).toHaveAccessibleName(/budget/i);
 });
 
-// The review of phase 9 found the next ones.
 for (const [width, height] of [[1024, 700], [640, 410]] as const)
   test(`a question can be answered with the mouse in a window of ${width} x ${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height });

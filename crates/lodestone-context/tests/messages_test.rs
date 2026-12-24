@@ -1,4 +1,4 @@
-//! From the review of phase 13: the words of another project stay in their place.
+//! The words of another project stay in their place.
 
 use lodestone_context::packet::Piece;
 

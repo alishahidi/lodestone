@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Lodestone dev-environment setup for Ubuntu 26.04 (uses the apt Rust toolchain).
-# Run it yourself: bash scripts/setup-dev.sh
+# Read it first, then run: bash scripts/setup-dev.sh
 set -euo pipefail
 
 RUST_VER=1.97
@@ -12,7 +12,7 @@ sudo apt install -y \
   libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev \
   libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev \
   "rustc-${RUST_VER}" "cargo-${RUST_VER}" "rust-${RUST_VER}-clippy" "rustfmt-${RUST_VER}" \
-  rpm   # only needed to build the .rpm installer in phase 13
+  rpm   # only needed to build the .rpm installer
 
 echo "==> 2/5 Put Rust ${RUST_VER} first on PATH (appends one line to ~/.bashrc and ~/.profile)"
 PATH_LINE="export PATH=\"${RUST_BIN}:\$PATH\"  # Rust ${RUST_VER} for Lodestone"

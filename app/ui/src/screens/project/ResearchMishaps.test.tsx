@@ -38,7 +38,7 @@ const project = (settings = {}): Project => ({ ...aProject("p1", "w1", "billing-
 /** A backend that keeps the settings, as the store does: the whole row is replaced. */
 function Live() { const p = useProject("p1"); return p.data ? <Settings project={p.data} /> : null; }
 
-describe("What the review of phase 15 found", () => {
+describe("Research that does not go as it should", () => {
   beforeEach(() => {
     for (const n of fn) mocks[n]!.mockReset();
     usePlanning.setState({ edits: {}, devServers: {} });

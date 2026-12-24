@@ -1,4 +1,4 @@
-//! From the review of phase 13: suggestions that are wrong, and obvious ones that are missed.
+//! Suggestions that are wrong, and obvious ones that are missed.
 
 use std::fs;
 

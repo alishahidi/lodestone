@@ -1,4 +1,4 @@
-//! From the review of phase 13: messages between projects when the work does not go straight on.
+//! Messages between projects when the work does not go straight on.
 #![cfg(unix)]
 
 mod common;
