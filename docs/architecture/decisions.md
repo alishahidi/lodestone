@@ -1190,3 +1190,18 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **It may copy files such as `.env` into a task's folder,** only those that the user names for the project.
 - **"Always allow in this project" comes back** (D46 left it out): the exact rule is shown, and can be removed.
 - **Live has to keep a task that ended.** The owner tried it: a quick task was gone before it could be read, and a project that needed them did not say so there.
+
+## D101. Fewer features before the release, and a way that fits the size of the work (the owner, 24 December 2026)
+- **The owner chose 14 of the 37 features of D100:** steps 18-2 to 18-5, 19-6, 19-7, 20-1, 20-3, 20-4, 20-5, 21-2, 23-1, 23-2 and 23-3. The others stand under "Later" in [tasks](../route/tasks.md).
+- **The steps are not fixed.** A change of a few lines goes to one session at once: without sizing, questions, plan or a second review. The user chooses the way for each request, and Lodestone only suggests one.
+- **What protects the user stays in every way:** the guard, the budget, the trust, and a branch of its own.
+- **Merging, pull requests and "Always allow" (D100) wait too.** Until then the user merges a plan's branch by hand.
+- **Claude Code's own sandbox is left out,** because other AIs are planned and Lodestone has to work the same with each. For the same reason a session is kept without anything that only Claude Code knows.
+
+## D102. Seeing what happens (phase 18)
+- **A task that ended stays on Live** until the user closes it, or opens Live anew after they saw it.
+- **What needs the user** stands on Live, on the project's page and in the sidebar with its number. A finished plan stands there until its commits are in the history of the branch that is checked out. After a squash merge git cannot see that.
+- **Notifications** tell three things and hold only a task key: a task needs you, a plan is finished, work stopped. What is told is kept in the database, so nothing comes twice. What is seen while the window has the focus counts as told. The database is asked every 2 seconds, because the
+  questions of sessions come from another process.
+- **`gio` and `gtk` are direct dependencies on Linux.** Wayland lets a window come to the front only with the token that comes with the click, and Tauri has nothing for that. Other systems say that they show no notifications yet.
+- **Closing asks first when something runs.** When the window does not show the question within 3 seconds, the desktop asks. Stop signals do not ask.

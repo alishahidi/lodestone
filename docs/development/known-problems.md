@@ -109,3 +109,5 @@ Surprises that cost time once. Add one when it happens; remove it when it is gon
 - A text in sqlx that comes from a subquery can be null, also when its column cannot: write `AS "text?: String"`.
 - A UI test that shows one screen without the frame does not hear `workChanged`. Call `useFollowWork` in the test, as the frame does.
 - A browser test that presses buttons with the same name in one dialog after the other can press the old one twice. Wait for each dialog by its own name, as `trustAll` in `e2e/page.ts`.
+- The shared D-Bus connection of `gio` ends the whole process when the bus goes away. Notifications use a connection of their own.
+- Two rows written in the same millisecond have ids in any order. Sort by the time and then by `rowid`, not by `id`.

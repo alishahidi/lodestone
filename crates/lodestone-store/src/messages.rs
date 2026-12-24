@@ -101,7 +101,7 @@ impl Store {
         let rows = sqlx::query_as!(
             TaskMessage,
             "SELECT id, task_id, text, sent_at, heard_at FROM task_messages
-             WHERE task_id = ? ORDER BY sent_at, id",
+             WHERE task_id = ? ORDER BY sent_at, rowid",
             task_id
         )
         .fetch_all(&self.pool)
@@ -191,5 +191,26 @@ mod tests {
 
         store.forget_messages(&task.id).await.unwrap();
         assert!(store.list_messages(&task.id).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn messages_of_the_same_moment_stay_in_order() {
+        let (store, _dir) = temp_store().await;
+        let project = seed_project(&store).await;
+        let new = NewTask {
+            project_id: project.id.clone(),
+            title: "Add a rate".into(),
+            ..Default::default()
+        };
+        let task = store.create_task(&new).await.unwrap();
+        let said: Vec<String> = (1..=12).map(|n| format!("Message {n}")).collect();
+        for text in &said {
+            store.add_message_for_later(&task.id, text).await.unwrap();
+        }
+        let moment = sqlx::query("UPDATE task_messages SET sent_at = 1");
+        moment.execute(&store.pool).await.unwrap();
+        let kept = store.list_messages(&task.id).await.unwrap();
+        let kept: Vec<String> = kept.into_iter().map(|m| m.text).collect();
+        assert_eq!(kept, said);
     }
 }

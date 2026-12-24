@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id, task_id, text, sent_at, heard_at FROM task_messages\n             WHERE task_id = ? ORDER BY sent_at, id",
+  "query": "SELECT id, task_id, text, sent_at, heard_at FROM task_messages\n             WHERE task_id = ? ORDER BY sent_at, rowid",
   "describe": {
     "columns": [
       {
@@ -40,5 +40,5 @@
       true
     ]
   },
-  "hash": "b7e5583ff43fa588afdf5cd4e1d4b227844a61c61ee9c34454ce853c296f3aa0"
+  "hash": "a0c9a3ccb1c1171bd0083a82e203294cb5bacd54d2769ce07fb5e5ad4e0dbea9"
 }
