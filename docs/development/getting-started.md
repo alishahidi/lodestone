@@ -76,6 +76,18 @@ cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_c
 LODESTONE_REAL_PROJECT=/path/to/project LODESTONE_REAL_REQUEST="What to build" cargo test -p lodestone-app --test real_plan_test -- --ignored --nocapture
 ```
 
+## Try the real window with invented projects
+
+Never try a new screen with your own projects. This makes three small invented projects in a folder of their own, and opens the window with them:
+
+```bash
+T=$PWD/target/trial
+LODESTONE_TRIAL=$T cargo test -p lodestone-app --test trial_test -- --ignored   # once; the folder must not be there yet
+XDG_DATA_HOME=$T/data pnpm tauri dev
+```
+
+`billing-api` has a plan that goes on with "Resume project". That starts the real Claude Code and spends tokens.
+
 ## Where things are
 
 | Path | Holds |
