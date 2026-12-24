@@ -69,15 +69,15 @@ describe("mock IPC", () => {
     const id = (await commands.projectList("ws0001"))[0]?.project.id ?? "";
     await commands.planSizeRequest(id, "Dark theme");
     await commands.planSetSize(id, "medium");
-    await expect(commands.planApprove(id, 1)).rejects.toMatchObject({ code: "invalid" });
+    await expect(commands.planApprove(id, 1, null)).rejects.toMatchObject({ code: "invalid" });
     await commands.planWriteRoadmap(id);
     const { roadmap_version } = await commands.planDocuments(id);
-    await expect(commands.planApprove(id, 0)).rejects.toMatchObject({ code: "changed" });
-    await commands.planApprove(id, roadmap_version ?? 0);
+    await expect(commands.planApprove(id, 0, null)).rejects.toMatchObject({ code: "changed" });
+    await commands.planApprove(id, roadmap_version ?? 0, null);
     const tasks = (await commands.planApproved(id)).flatMap((m) => m.tasks);
     expect(tasks.map((t) => t.key).slice(0, 2)).toEqual(["BIL-49", "BIL-50"]);
     expect((await commands.projectList("ws0001"))[0]?.tasks_total).toBe(48 + tasks.length);
-    await expect(commands.planApprove(id, roadmap_version ?? 0)).rejects.toMatchObject({ code: "invalid" });
+    await expect(commands.planApprove(id, roadmap_version ?? 0, null)).rejects.toMatchObject({ code: "invalid" });
     await expect(commands.planSetSize(id, "large")).rejects.toMatchObject({ code: "invalid" });
   });
 

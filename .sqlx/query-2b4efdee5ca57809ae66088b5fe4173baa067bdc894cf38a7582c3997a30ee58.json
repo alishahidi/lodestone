@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE project_branches SET pr_url = ?, pr_state = ?, updated_at = ? WHERE project_id = ? AND name = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "2b4efdee5ca57809ae66088b5fe4173baa067bdc894cf38a7582c3997a30ee58"
+}

@@ -318,7 +318,7 @@ describe("The written plan", () => {
     mocks.planApproved.mockResolvedValue(milestones);
     show();
     await userEvent.click(await screen.findByRole("button", { name: "Approve only" }));
-    expect(mocks.planApprove).toHaveBeenCalledWith("p1", 4);
+    expect(mocks.planApprove).toHaveBeenCalledWith("p1", 4, null);
     expect(await screen.findByRole("heading", { name: "Your tasks are saved" })).toHaveFocus();
     const first = await screen.findByRole("region", { name: "Milestone 1: Rates" });
     const tasks = within(first).getAllByRole("listitem");
@@ -343,7 +343,7 @@ describe("The written plan", () => {
     });
     show();
     await userEvent.click(await screen.findByRole("button", { name: "Approve and start" }));
-    expect(mocks.planApprove).toHaveBeenCalledWith("p1", 4);
+    expect(mocks.planApprove).toHaveBeenCalledWith("p1", 4, null);
     await waitFor(() => expect(mocks.projectStart).toHaveBeenCalledWith("p1"));
     expect(await screen.findByRole("heading", { name: "Work has started" })).toBeInTheDocument();
   });
@@ -374,7 +374,7 @@ describe("The written plan", () => {
     expect(screen.getByRole("button", { name: "Approve only" })).toBeDisabled();
     await userEvent.click(within(screen.getByRole("tablist", { name: "The plan" })).getByRole("tab", { name: "Roadmap" }));
     await userEvent.click(screen.getByRole("button", { name: "Approve only" }));
-    expect(mocks.planApprove).toHaveBeenLastCalledWith("p1", 5);
+    expect(mocks.planApprove).toHaveBeenLastCalledWith("p1", 5, null);
   });
 
   it("drafts the tasks of a medium request without questions or documents", async () => {

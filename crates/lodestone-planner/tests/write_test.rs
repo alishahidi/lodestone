@@ -195,7 +195,7 @@ async fn a_large_plan_needs_its_documents() {
     let written = planner.write_roadmap(&s.project, &draft, |_| {}).await;
     let version = s.roadmap_version().await;
     fs::remove_file(s.docs().join("PRD.md")).unwrap();
-    let refused = approve(&s.store, &s.project, &written.unwrap(), version).await;
+    let refused = approve(&s.store, &s.project, &written.unwrap(), version, None).await;
     let refused = refused.unwrap_err().to_string();
     assert!(refused.contains("PRD.md"), "{refused}");
     assert!(s.store.list_tasks(&s.project.id).await.unwrap().is_empty());
@@ -220,7 +220,7 @@ async fn an_old_roadmap_touched_during_the_run_is_not_the_new_plan() {
     let version = s.roadmap_version().await;
     // The first, the formatter's, and the new one: nothing is lost.
     assert_eq!(version, 3);
-    let approved = approve(&s.store, &s.project, &second.unwrap(), version).await;
+    let approved = approve(&s.store, &s.project, &second.unwrap(), version, None).await;
     approved.unwrap();
     let milestones = s.store.approved_milestones(&s.project.id).await.unwrap();
     assert_eq!(milestones[0].title, "The new plan");
@@ -240,7 +240,7 @@ async fn only_the_plans_own_documents_are_approved() {
     let planner = s.planner(&runner);
     let written = planner.write_roadmap(&s.project, &draft, |_| {}).await;
     let version = s.roadmap_version().await;
-    let approved = approve(&s.store, &s.project, &written.unwrap(), version).await;
+    let approved = approve(&s.store, &s.project, &written.unwrap(), version, None).await;
     approved.unwrap();
     for document in s.store.list_documents(&s.project.id).await.unwrap() {
         let ours = document.kind != DocumentKind::Research;

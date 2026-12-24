@@ -8,6 +8,7 @@ pub mod attached;
 pub mod entities;
 #[macro_use]
 pub mod enums;
+pub mod branches;
 pub mod changes;
 pub mod critical;
 pub mod design;
@@ -32,6 +33,7 @@ pub mod verify;
 pub mod watch;
 
 pub use attached::{AttachedFile, AttachedTo};
+pub use branches::{BranchChoice, BranchSettings, Finish, GitWords, ProjectBranch, PullState};
 pub use changes::{
     ChangePart, ChangePlan, ChangeSet, ChangeSetState, PartPlan, PlannedChange, ReviewedWork,
     WorkVerdict,

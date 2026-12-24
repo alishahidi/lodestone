@@ -193,7 +193,9 @@ impl Scheduler {
         // The person may have deleted the branch, for example after merging it.
         vcs.open_branch(root, &branch).await?;
         let summary = task.summary.as_deref().unwrap_or(ACCEPTED);
-        vcs.commit(&tree, &message(task, summary)).await?;
+        let has_rules = !project.settings.branches.rules.trim().is_empty();
+        let message = message(task, summary, has_rules && task.summary.is_some());
+        vcs.commit(&tree, &message).await?;
         for _ in 0..=MAX_MOVES {
             match vcs.merge(root, &tree, &branch).await? {
                 Merged::Done(commit) => return Ok(Some(commit)),

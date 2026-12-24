@@ -13,6 +13,7 @@ What Lodestone asks Claude Code. A word in double braces is filled in by Lodesto
 | `retry.md` | The same task, after an attempt that was refused | `prompt`, `base`, `problems` |
 | `review.md` | Whether a change meets its acceptance criteria | `task`, `criteria`, `links`, `messages`, `checks`, `change` |
 | `purposes.md` | What files are for, one line each | `files` |
+| `git_words.md` | The name of a branch, or the words of a pull request, by the rules of the user | `what`, `rules`, `work` |
 | `watch.md` | Whether a session still works on its task | `task`, `criteria`, `scope`, `steps` |
 | `inbox.md` | What to make of something that was dropped into the Inbox | `library`, `projects`, `material` |
 | `align.md` | How to bring the library in line ("Align everything") | `library`, `projects` |

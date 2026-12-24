@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH over AS (\n                 SELECT t.project_id, COALESCE(m.branch, ?2) AS branch,\n                   CASE WHEN COUNT(*) = 1 AND MIN(t.way) <> 'plan' THEN MIN(t.id) END AS request_id\n                 FROM projects p JOIN tasks t ON t.project_id = p.id\n                 LEFT JOIN milestones m ON m.id = t.milestone_id\n                 WHERE p.workspace_id = ?1 AND p.status <> 'archived'\n                 GROUP BY 1, 2\n                 HAVING SUM(t.status NOT IN ('done', 'skipped')) = 0\n                    AND SUM(t.status = 'done' AND t.commit_sha IS NOT NULL) > 0)\n               SELECT o.project_id AS \"project_id!: String\", o.branch AS \"branch!: String\",\n                 (SELECT COALESCE(MAX(e.created_at), 0) FROM tasks t\n                  LEFT JOIN milestones m ON m.id = t.milestone_id\n                  JOIN events e ON e.task_id = t.id AND e.kind = 'task.status_changed'\n                  WHERE t.project_id = o.project_id AND COALESCE(m.branch, ?2) = o.branch) AS \"since!: i64\",\n                 o.request_id AS \"request_id?: String\"\n               FROM over o ORDER BY 3, 1, 2",
+  "describe": {
+    "columns": [
+      {
+        "name": "project_id!: String",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "branch!: String",
+        "ordinal": 1,
+        "type_info": "Null"
+      },
+      {
+        "name": "since!: i64",
+        "ordinal": 2,
+        "type_info": "Null"
+      },
+      {
+        "name": "request_id?: String",
+        "ordinal": 3,
+        "type_info": "Null"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "e9b465fc649be4e3fee3ca4c263ab7e73cac77a3d1ea088fa757ab2687d62f74"
+}

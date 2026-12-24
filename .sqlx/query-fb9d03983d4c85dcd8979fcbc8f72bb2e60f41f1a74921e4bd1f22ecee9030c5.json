@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT settings FROM projects WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "settings",
+        "ordinal": 0,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "fb9d03983d4c85dcd8979fcbc8f72bb2e60f41f1a74921e4bd1f22ecee9030c5"
+}

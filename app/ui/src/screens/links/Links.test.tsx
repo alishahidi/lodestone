@@ -165,7 +165,8 @@ it("chooses the tasks that touch a link", async () => {
   await userEvent.click(dialog.getByRole("button", { name: "Save" }));
   // The one that the filter hid is still chosen.
   await waitFor(async () => expect((await kept()).find((l) => l.kind === "api")?.tasks.map((t) => t.key)).toEqual(["BIL-32", "BIL-34", "WEB-23"]));
-  expect(await screen.findByText("BIL-34")).toBeVisible();
+  // Found and looked at in one step: the list is drawn again while the links are read.
+  await waitFor(() => expect(screen.getByText("BIL-34")).toBeVisible());
 });
 
 it("suggests what was found, and makes a link only of what is kept", async () => {

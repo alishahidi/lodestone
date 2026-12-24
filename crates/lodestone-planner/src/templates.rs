@@ -27,6 +27,8 @@ pub enum Template {
     Review,
     /// What files are for.
     Purposes,
+    /// The name of a branch, or the words of a pull request.
+    GitWords,
     /// Whether a session still works on its task.
     Watch,
     /// What to make of something that was dropped into the Inbox.
@@ -45,7 +47,7 @@ pub enum Template {
 
 impl Template {
     /// Every template.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Size,
         Self::Questions,
         Self::Documents,
@@ -56,6 +58,7 @@ impl Template {
         Self::Retry,
         Self::Review,
         Self::Purposes,
+        Self::GitWords,
         Self::Watch,
         Self::Inbox,
         Self::Align,
@@ -78,6 +81,7 @@ impl Template {
             Self::Retry => "retry.md",
             Self::Review => "review.md",
             Self::Purposes => "purposes.md",
+            Self::GitWords => "git_words.md",
             Self::Watch => "watch.md",
             Self::Inbox => "inbox.md",
             Self::Align => "align.md",
@@ -113,6 +117,7 @@ impl Template {
             Self::Retry => &["prompt", "base", "problems"],
             Self::Review => &["task", "criteria", "links", "messages", "checks", "change"],
             Self::Purposes => &["files"],
+            Self::GitWords => &["what", "rules", "work"],
             Self::Watch => &["task", "criteria", "scope", "steps"],
             Self::Inbox => &["library", "projects", "material"],
             Self::Align => &["library", "projects"],
@@ -146,6 +151,7 @@ impl Template {
             Self::Retry => include_str!("../../../prompts/retry.md"),
             Self::Review => include_str!("../../../prompts/review.md"),
             Self::Purposes => include_str!("../../../prompts/purposes.md"),
+            Self::GitWords => include_str!("../../../prompts/git_words.md"),
             Self::Watch => include_str!("../../../prompts/watch.md"),
             Self::Inbox => include_str!("../../../prompts/inbox.md"),
             Self::Align => include_str!("../../../prompts/align.md"),

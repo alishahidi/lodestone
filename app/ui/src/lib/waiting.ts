@@ -1,5 +1,6 @@
 import type { FinishedPlan, Permission, WaitingPlan, WorkItem, WorkNow } from "@/bindings";
 import { plural } from "@/lib/format";
+import { taskPath } from "@/lib/tasks";
 
 /** One thing that goes on only when the user does something. */
 export type Waiting = { id: string; projectId: string; /** The key of its task, or its project. */ name: string } & (
@@ -11,6 +12,9 @@ export type Waiting = { id: string; projectId: string; /** The key of its task, 
 
 /** Names a finished plan as it is now. When more of its tasks are over, it is another one. */
 export const finishedId = ({ project_id, branch, since }: FinishedPlan) => `${project_id} ${branch} ${since}`;
+
+/** Where a finished plan is shown. A request of its own has no plan to look at, but a task. */
+export const finishedPath = ({ project_id, request_id }: FinishedPlan) => (request_id ? taskPath({ id: request_id, project_id }) : `/p/${project_id}/plan`);
 
 /** Everything that needs the user, the most urgent first. `later` holds the finished plans for which they said "Not now". */
 export function waitingIn({ asks, needs_you, plans, finished }: WorkNow, later: string[]): Waiting[] {

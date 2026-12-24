@@ -2,7 +2,9 @@
 
 use std::collections::HashMap;
 
-use lodestone_domain::{DocumentKind, JobSize, Milestone, PlanDraft, Task, TaskWay};
+use lodestone_domain::{
+    BranchChoice, DocumentKind, JobSize, Milestone, PlanDraft, Project, Task, TaskWay,
+};
 use lodestone_orchestrator::run::TaskError;
 use lodestone_orchestrator::schedule::WorkEvent;
 use lodestone_planner::approve::approve;
@@ -10,6 +12,7 @@ use lodestone_planner::documents::Documents;
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
+use super::branches::{prepare, undo};
 use super::documents::write_roadmap;
 use super::plan::{announce as announce_plan, require_draft, reserve_planning, Progress};
 use super::task::{announce as announce_work, start_work, task_loop};
@@ -26,18 +29,39 @@ pub struct ApprovedMilestone {
 }
 
 /// Approves the written plan, so its milestones and tasks exist. `roadmap_version` is the version
-/// the user saw; the code is `changed` when the file has another one.
+/// the user saw; the code is `changed` when the file has another one. Its commits go to `branch`, or to
+/// a new one by the settings of the project.
 #[tauri::command]
 pub async fn plan_approve(
     state: State<'_, AppState>,
     project_id: String,
     roadmap_version: i64,
+    branch: Option<BranchChoice>,
 ) -> AppResult<PlanDraft> {
     let project = state.store.get_project(&project_id).await?;
     // No run may write the plan at the same time.
     let _ticket = reserve_planning(&state, &project_id)?;
     let draft = require_draft(&state, &project_id).await?;
-    Ok(approve(&state.store, &project, &draft, roadmap_version).await?)
+    approve_on(&state, &project, &draft, roadmap_version, branch).await
+}
+
+/// Approves a plan whose commits go to `branch`, which is made when it is new.
+async fn approve_on(
+    state: &AppState,
+    project: &Project,
+    draft: &PlanDraft,
+    version: i64,
+    branch: Option<BranchChoice>,
+) -> AppResult<PlanDraft> {
+    let place = prepare(state, project, branch, &draft.request).await?;
+    let choice = place.as_ref().map(|p| &p.choice);
+    match approve(&state.store, project, draft, version, choice).await {
+        Ok(draft) => Ok(draft),
+        Err(e) => {
+            undo(state, project, place).await;
+            Err(e.into())
+        }
+    }
 }
 
 /// Drafts the one task of a small request, and does it at once, without asking for approval.
@@ -76,7 +100,7 @@ pub async fn run_now(
         let documents = Documents::new(&state.store, &project);
         let roadmap = documents.open(DocumentKind::Roadmap).await?;
         let version = roadmap.map_or(0, |open| open.document.version);
-        approve(&state.store, &project, &draft, version).await?
+        approve_on(state, &project, &draft, version, None).await?
     };
     start_work(state, project_id, on_event).await?;
     Ok(approved)
@@ -90,9 +114,10 @@ pub async fn request_do(
     project_id: String,
     request: String,
     way: TaskWay,
+    branch: Option<BranchChoice>,
 ) -> AppResult<Task> {
     let on_event = announce_work(app, project_id.clone());
-    do_request(&state, &project_id, &request, way, on_event).await
+    do_request(&state, &project_id, &request, way, branch, on_event).await
 }
 
 /// [`request_do`] without the window.
@@ -101,6 +126,7 @@ pub async fn do_request(
     project_id: &str,
     request: &str,
     way: TaskWay,
+    branch: Option<BranchChoice>,
     on_event: impl Fn(WorkEvent) + Send + Sync + 'static,
 ) -> AppResult<Task> {
     if !way.is_alone() {
@@ -111,10 +137,20 @@ pub async fn do_request(
         return Err(TaskError::NotTrusted.into());
     }
     let tasks = task_loop(state).await?;
-    let task = state.store.add_request(project_id, request, way).await?;
+    let place = prepare(state, &project, branch, request).await?;
+    let choice = place.as_ref().map(|p| &p.choice);
+    let made = state.store.add_request_on(project_id, request, way, choice);
+    let task = match made.await {
+        Ok(task) => task,
+        Err(e) => {
+            undo(state, &project, place).await;
+            return Err(e.into());
+        }
+    };
     if let Err(e) = state.work.start_request(tasks, &task, on_event).await {
         // The words are still in the box, so nothing is lost.
         state.store.take_back_request(&task).await?;
+        undo(state, &project, place).await;
         return Err(e.into());
     }
     Ok(task)

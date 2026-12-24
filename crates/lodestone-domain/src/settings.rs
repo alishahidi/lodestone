@@ -173,6 +173,8 @@ pub struct ProjectSettings {
     pub setting_sources: Vec<String>,
     /// Tool calls between drift checks. Zero turns them off.
     pub drift_check_every: u32,
+    /// How the project works with branches.
+    pub branches: crate::branches::BranchSettings,
 }
 
 /// Most pages that one design review looks at. Each is up to three pictures.
@@ -245,6 +247,7 @@ impl Default for ProjectSettings {
             research_web: true,
             setting_sources: vec!["project".to_owned(), "local".to_owned()],
             drift_check_every: 15,
+            branches: Default::default(),
         }
     }
 }
@@ -266,6 +269,7 @@ impl ProjectSettings {
         }
         self.verify.validate()?;
         self.validate_folder()?;
+        self.branches.validate()?;
         self.dev_server.as_deref().map_or(Ok(()), one_line)?;
         if self.always_allowed.len() > MAX_BLOCKED {
             return Err(format!(

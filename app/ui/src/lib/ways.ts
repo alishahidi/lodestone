@@ -3,10 +3,11 @@ import type { TaskWay } from "@/bindings";
 /** The ways in which a request can be done, the one with the least around it first. */
 export type Way = "quick" | "normal" | "plan";
 
-export const ways: Record<Way, { name: string; what: string }> = {
-  quick: { name: "Quick", what: "One session at once. No plan and no review." },
-  normal: { name: "One task", what: "One task with your checks and a review." },
-  plan: { name: "Plan", what: "Lodestone first says how big it is. You approve the tasks." },
+/** What each button says, and what comes of it. A plan has another word where one is begun already. */
+export const ways: Record<Way, { button: string; what: string }> = {
+  quick: { button: "Do it now", what: "One session at once. No plan and no review." },
+  normal: { button: "As one task", what: "One task with your checks and a review." },
+  plan: { button: "Plan it", what: "Lodestone first says how big it is. You approve the tasks." },
 };
 
 /** Words that speak of more than one session can do. */

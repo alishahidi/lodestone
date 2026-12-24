@@ -652,13 +652,14 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             files: attachments,
         } = with_files(&task_text(&task), &material);
         let criteria = numbered(&task.acceptance_criteria);
+        let git_rules = told_git_rules(&project.settings.branches.rules);
         let Some(map) = map else {
             let prompt = first.fill(&[
                 ("task", &text),
                 ("rules", &rules.text),
                 ("links", &agreed.text),
                 ("messages", &told.text),
-                ("checks", &before.for_prompt()),
+                ("checks", &(before.for_prompt() + &git_rules)),
             ]);
             let own = Piece::task(text, task.feedback.is_some());
             let job = Job {
@@ -694,7 +695,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             ("links", &agreed.text),
             ("messages", &told.text),
             ("map", &map.text),
-            ("checks", &before.for_prompt()),
+            ("checks", &(before.for_prompt() + &git_rules)),
         ]);
         let whole = [text, criteria, scope, files].join("\n");
         let own = Piece::task(whole, task.feedback.is_some());
@@ -1205,7 +1206,8 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
                 return Ok(attempt);
             }
             job.stop.check()?;
-            let message = message(&job.task, &summary);
+            let has_rules = !job.project.settings.branches.rules.trim().is_empty();
+            let message = message(&job.task, &summary, has_rules);
             let commit = self.vcs.commit(tree, &message).await?;
             // Noted before it reaches the branch. So a killed Lodestone finds out how far it was.
             self.store()
@@ -1358,7 +1360,35 @@ fn nothing_done(said: &str) -> String {
     }
 }
 
-pub(crate) fn message(task: &Task, summary: &str) -> String {
+/// Longest first line of a commit that comes from the summary of a session.
+const MAX_SUBJECT: usize = 100;
+
+/// What a session is told when the user has rules for git: its summary becomes the message of the commit.
+fn told_git_rules(rules: &str) -> String {
+    if rules.trim().is_empty() {
+        return String::new();
+    }
+    format!(
+        "\n\nThe summary at the end becomes the message of the commit. Begin it with a first line of at most 72 \
+         characters, as these rules of the user want it, and then an empty line. What they say about branches, pushing \
+         and pull requests is done by Lodestone and not by you:\n\n{}",
+        rules.trim()
+    )
+}
+
+/// The message of a task's commit. With the user's own rules for git, `own` is true and the summary begins with the first line.
+pub(crate) fn message(task: &Task, summary: &str, own: bool) -> String {
+    if own {
+        let (first, rest) = summary
+            .trim()
+            .split_once('\n')
+            .unwrap_or((summary.trim(), ""));
+        if !first.is_empty() && first.chars().count() <= MAX_SUBJECT {
+            let parts = [first.trim(), rest.trim(), &format!("Task: {}", task.key)];
+            let parts: Vec<_> = parts.into_iter().filter(|p| !p.is_empty()).collect();
+            return parts.join("\n\n");
+        }
+    }
     let title = format!("[lodestone] {}", task.title);
     let parts = [title.as_str(), summary, &format!("Task: {}", task.key)];
     let parts: Vec<_> = parts.into_iter().filter(|p| !p.is_empty()).collect();

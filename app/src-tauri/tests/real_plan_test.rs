@@ -238,7 +238,8 @@ async fn real_claude_finishes_a_plan() {
     written.expect("a roadmap");
     let read = documents::plan_documents(state(&app), id.clone()).await;
     let version = read.expect("a roadmap").roadmap_version;
-    let approved = approval::plan_approve(state(&app), id.clone(), version.expect("a version"));
+    let approved =
+        approval::plan_approve(state(&app), id.clone(), version.expect("a version"), None);
     approved.await.expect("it is approved");
     println!("Planned in {} s", began.elapsed().as_secs());
     for t in tasks(&app, &id).await {

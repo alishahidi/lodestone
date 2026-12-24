@@ -33,6 +33,8 @@ pub struct OverPlan {
     pub branch: String,
     /// When the last of its tasks was over.
     pub since: i64,
+    /// Its only task, when it is a request of its own without a plan.
+    pub request_id: Option<String>,
 }
 
 /// The branch of tasks that belong to no plan.
@@ -118,7 +120,8 @@ impl Store {
         let rows = sqlx::query_as!(
             OverPlan,
             r#"WITH over AS (
-                 SELECT t.project_id, COALESCE(m.branch, ?2) AS branch
+                 SELECT t.project_id, COALESCE(m.branch, ?2) AS branch,
+                   CASE WHEN COUNT(*) = 1 AND MIN(t.way) <> 'plan' THEN MIN(t.id) END AS request_id
                  FROM projects p JOIN tasks t ON t.project_id = p.id
                  LEFT JOIN milestones m ON m.id = t.milestone_id
                  WHERE p.workspace_id = ?1 AND p.status <> 'archived'
@@ -129,7 +132,8 @@ impl Store {
                  (SELECT COALESCE(MAX(e.created_at), 0) FROM tasks t
                   LEFT JOIN milestones m ON m.id = t.milestone_id
                   JOIN events e ON e.task_id = t.id AND e.kind = 'task.status_changed'
-                  WHERE t.project_id = o.project_id AND COALESCE(m.branch, ?2) = o.branch) AS "since!: i64"
+                  WHERE t.project_id = o.project_id AND COALESCE(m.branch, ?2) = o.branch) AS "since!: i64",
+                 o.request_id AS "request_id?: String"
                FROM over o ORDER BY 3, 1, 2"#,
             workspace_id,
             TASKS_BRANCH
@@ -353,5 +357,17 @@ mod tests {
             .unwrap();
         assert_eq!(over().await, ["lodestone/rates", TASKS_BRANCH]);
         assert!(store.over_plans("else").await.unwrap().is_empty());
+
+        // A request of its own is named, because it has no plan to look at.
+        let way = lodestone_domain::TaskWay::Quick;
+        let asked = store.add_request(&p.id, "Say hello", way).await.unwrap();
+        go(&asked.id, &done).await;
+        store
+            .set_task_result(&asked.id, None, Some("fed"))
+            .await
+            .unwrap();
+        let found = store.over_plans(&p.workspace_id).await.unwrap();
+        let requests: Vec<_> = found.into_iter().filter_map(|o| o.request_id).collect();
+        assert_eq!(requests, [asked.id]);
     }
 }

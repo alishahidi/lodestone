@@ -1,0 +1,98 @@
+//! What is known about the branches of a project besides what git says.
+
+use lodestone_domain::{BranchChoice, ProjectBranch, PullState};
+use sqlx::SqliteConnection;
+
+use crate::rows::parse;
+use crate::{now_ms, Store, StoreResult};
+
+/// Notes the branch that somebody chose. Where it started and whose it is stays as it was noted first.
+pub(crate) async fn note_branch(
+    conn: &mut SqliteConnection,
+    project_id: &str,
+    choice: &BranchChoice,
+) -> StoreResult<()> {
+    let now = now_ms();
+    let finish = choice.finish.as_str();
+    let is_users = !choice.is_new;
+    sqlx::query!(
+        "INSERT INTO project_branches (project_id, name, base, finish, is_users, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (project_id, name) DO UPDATE SET finish = excluded.finish, updated_at = excluded.updated_at",
+        project_id,
+        choice.name,
+        choice.base,
+        finish,
+        is_users,
+        now,
+        now
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+impl Store {
+    /// Notes a branch that the user made or chose.
+    pub async fn note_branch(&self, project_id: &str, choice: &BranchChoice) -> StoreResult<()> {
+        let mut tx = self.begin_write().await?;
+        note_branch(&mut tx, project_id, choice).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// The branches of a project that something is known about.
+    pub async fn known_branches(&self, project_id: &str) -> StoreResult<Vec<ProjectBranch>> {
+        let rows = sqlx::query!(
+            r#"SELECT name, base, finish, is_users AS "is_users: bool", pr_url, pr_state
+               FROM project_branches WHERE project_id = ? ORDER BY name"#,
+            project_id
+        );
+        let rows = rows.fetch_all(&self.pool).await?.into_iter();
+        rows.map(|r| {
+            Ok(ProjectBranch {
+                name: r.name,
+                base: r.base,
+                finish: parse(&r.finish)?,
+                is_users: r.is_users,
+                pr_url: r.pr_url,
+                pr_state: r.pr_state.as_deref().map(parse).transpose()?,
+            })
+        })
+        .collect()
+    }
+
+    /// Notes the pull request of a branch, and how it is.
+    pub async fn note_pull_request(
+        &self,
+        project_id: &str,
+        name: &str,
+        url: &str,
+        state: PullState,
+    ) -> StoreResult<()> {
+        let (state, now) = (state.as_str(), now_ms());
+        sqlx::query!(
+            "UPDATE project_branches SET pr_url = ?, pr_state = ?, updated_at = ? WHERE project_id = ? AND name = ?",
+            url,
+            state,
+            now,
+            project_id,
+            name
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Forgets a branch that is gone.
+    pub async fn forget_branch(&self, project_id: &str, name: &str) -> StoreResult<()> {
+        sqlx::query!(
+            "DELETE FROM project_branches WHERE project_id = ? AND name = ?",
+            project_id,
+            name
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+}

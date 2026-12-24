@@ -3,11 +3,12 @@
 use std::collections::HashMap;
 
 use lodestone_domain::plan::{PlannedTask, Roadmap};
-use lodestone_domain::{keys, AttachedTo, Milestone, PlanDraft};
+use lodestone_domain::{keys, AttachedTo, BranchChoice, Milestone, PlanDraft};
 use serde_json::json;
 use sqlx::SqliteConnection;
 
 use crate::attached::give_files;
+use crate::branches::note_branch;
 use crate::events::{event_kinds, insert_event, NewEvent};
 use crate::inbox_apply::forget_planned_drafts;
 use crate::milestones::{insert_milestone, next_order, MilestoneRow};
@@ -24,7 +25,22 @@ impl Store {
         roadmap: &Roadmap,
         roadmap_version: i64,
     ) -> StoreResult<PlanDraft> {
+        self.approve_plan_on(project_id, roadmap, roadmap_version, None)
+            .await
+    }
+
+    /// The same, with its commits on the branch that was chosen.
+    pub async fn approve_plan_on(
+        &self,
+        project_id: &str,
+        roadmap: &Roadmap,
+        roadmap_version: i64,
+        chosen: Option<&BranchChoice>,
+    ) -> StoreResult<PlanDraft> {
         let mut tx = self.begin_write().await?;
+        if let Some(chosen) = chosen {
+            note_branch(&mut tx, project_id, chosen).await?;
+        }
         require_current(&mut tx, project_id, roadmap_version).await?;
         let now = now_ms();
         let request = sqlx::query_scalar!(
@@ -33,7 +49,8 @@ impl Store {
         )
         .fetch_one(&mut *tx)
         .await?;
-        let branch = keys::branch_for(&request, &new_id());
+        let branch =
+            chosen.map_or_else(|| keys::branch_for(&request, &new_id()), |b| b.name.clone());
         let milestones = insert_plan(&mut tx, project_id, roadmap, &branch, now).await?;
         sqlx::query!(
             "UPDATE documents SET approved = 1

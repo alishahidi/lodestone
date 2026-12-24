@@ -3,6 +3,7 @@
 //! The person's own checkout, index and branches are never touched. Lodestone writes only to
 //! branches that start with `lodestone/`, works only in its own worktrees, and never pushes.
 
+mod branches;
 mod command;
 mod copies;
 mod copy;
@@ -10,6 +11,7 @@ mod discard;
 mod repo;
 mod snapshot;
 
+pub use branches::{LocalBranch, Standing};
 pub use command::GitError;
 pub use copies::{copied, put_copies, take_copies, values_in_files, values_of_copies, CopyError};
 pub use copy::{check_address, copy};
@@ -19,22 +21,16 @@ pub use repo::Git;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 
-/// What every branch of Lodestone starts with.
-const PREFIX: &str = "lodestone/";
-
-/// The branch that collects the commits of one plan. It can only be one of Lodestone's.
+/// A branch by its name: one that collects the commits of a piece of work, or one that such work starts from. The name can
+/// stand in any command. Who writes to it decides whether they may: see `branches` in the app's commands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlanBranch(String);
 
 impl PlanBranch {
-    /// Reads a name such as `lodestone/many-currencies`. `None` when it is no branch of Lodestone.
+    /// Reads a name such as `feat/many-currencies`. `None` when it cannot be the name of a branch.
     pub fn new(name: &str) -> Option<Self> {
-        let slug = name.strip_prefix(PREFIX)?;
-        let fine = slug.starts_with(|c: char| c.is_ascii_alphanumeric())
-            && slug
-                .chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
-        fine.then(|| Self(name.to_owned()))
+        let is_fine = lodestone_domain::branches::name_problem(name).is_none();
+        is_fine.then(|| Self(name.to_owned()))
     }
 
     /// Its name, e.g. `lodestone/many-currencies`.

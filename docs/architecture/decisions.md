@@ -253,6 +253,7 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
   second or each new try.
 
 ## D30. Git: a branch per plan, a worktree per task (phase 6-1)
+*The rule about names, and that nothing is pushed, was replaced by D113.*
 - **`lodestone-git` runs the `git` program** behind the trait `Vcs`. A `PlanBranch` can only be a name that starts with
   `lodestone/`, so the code has no way to write to another branch. Nothing in the crate pushes.
 - **A worktree has no branch.** Its commit goes to the plan's branch with `git update-ref`, and only when the branch
@@ -968,7 +969,7 @@ Two fresh reviewers tried to break the library and its screens. What they proved
   user to look again.
 - **Other words or other projects throw the plan away,** and so does deleting a project that it changes. After approval nothing can be changed or deleted: the change set says which tasks belong
   together.
-- The branch has the same name in every project, and begins with `lodestone/` like all others (D30). The design shows `change/`.
+- The branch has the same name in every project (its form: D113). The design shows `change/`.
 
 ## D80. How a change set is planned (phase 14-2)
 - **One session looks into all chosen projects.** Only one that sees both sides can write down what they agree on. It starts in an empty folder and reaches the projects with `--add-dir`, so no
@@ -1017,7 +1018,7 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - The question about trust names the contract tests too.
 
 ## D85. The review of a change set (phase 14-6)
-- **Approving is a decision and no merge.** Lodestone never writes to the user's own branches (D30). When everything is decided, the screen gives the command `git merge <branch>` to copy.
+- **Approving is a decision and no merge.** Lodestone merges only after a click of its own (D113). When everything is decided, the screen gives the command `git merge <branch>` to copy.
 - **A decision belongs to the commit that was on the screen.** Another commit is refused, and "Approve all" approves everything or nothing. Nobody can decide before all tasks are over, or roll
   back while the projects are checked together.
 - **Rolling back takes one commit off Lodestone's branch in one project.** The branch ends with the commit before, and the commit is kept under `refs/lodestone/left/`. "Undo rollback" puts it back.
@@ -1257,3 +1258,13 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - `lodestone claude` starts Claude Code in the user's terminal and tells the window through a socket file that only the user can open. No port, and nothing is kept.
 - Lodestone does not stop or steer such a session. It says "no guard" or "guard" in words. `--guard` needs a git project, says so when Lodestone does not know it, and forbids commits and pushes as in a task. It refuses what would switch the guard off or work elsewhere, such as `--safe-mode`, `--bare` or `--cloud`.
 - The tokens are read from Claude Code's own record of the session, only the numbers, and stand apart from the budget.
+
+## D113. Branches: each project its own way (in the owner's trial)
+The design is in [branches](../superpowers/specs/2026-12-24-branches-design.md). It replaces a part of D30, D79 and D85.
+- **A branch can have any plain name.** A project has a pattern (`{type}/{name}` at first), a branch to start from, what happens at the end (merge, pull request, keep) and rules in the user's own words. A request shows its branch, and the user can change it or go on in one that is there.
+- **What protects changed from the name to a list:** no task ever writes to `main`, `master`, `develop`, `development` or `trunk`, nor to a branch that somebody has checked out.
+- **Merge, push, pull request and delete are commands of the window alone,** each after a click. A session has no way to them, and the guard stays as it was. While a task works on the branch they are refused.
+- **A merge changes nothing when it cannot be whole:** with unsaved work in its way or a conflict it says why. A push is never forced. Only branches that Lodestone made can be deleted, and their last commit stays under `refs/lodestone/left/branches/`.
+- **Claude Code only writes words:** a name, a commit message, the text of a pull request, by the user's rules. Lodestone checks the name like any other.
+- Pull requests use the user's own `gh` or `glab`, chosen by the host of the remote. For another host Lodestone pushes and says that the request is made on the website.
+- A workspace task has the same branch in every project: by their pattern when they share one, else by the usual one.

@@ -8,7 +8,7 @@ import { aProject } from "@/test/data";
 import { renderWithProviders } from "@/test/render";
 import { Settings } from "./Settings";
 
-const mocks = vi.hoisted(() => ({ projectGet: vi.fn(), projectUpdateSettings: vi.fn(), projectFoundCommands: vi.fn(), projectLastLook: vi.fn() }));
+const mocks = vi.hoisted(() => ({ projectGet: vi.fn(), projectUpdateSettings: vi.fn(), projectFoundCommands: vi.fn(), projectLastLook: vi.fn(), branchList: vi.fn() }));
 vi.mock("@/bindings", () => ({ commands: mocks, events: {} }));
 
 let stored: ProjectSettings;
@@ -31,6 +31,7 @@ describe("Project settings", () => {
       stored = settings;
       return project();
     });
+    mocks.branchList.mockResolvedValue([{ name: "main", tasks: [] }, { name: "develop", tasks: [] }]);
     mocks.projectLastLook.mockResolvedValue(null);
     mocks.projectFoundCommands.mockResolvedValue({ build: ["cargo build", "npm run build"], test: ["cargo test"], lint: [], contract: [], setup: [] });
   });
@@ -45,6 +46,23 @@ describe("Project settings", () => {
     await userEvent.selectOptions(models.getByLabelText("Working on tasks"), "opus");
     await userEvent.selectOptions(models.getByLabelText("Research"), "haiku");
     await waitFor(() => expect(stored.models).toEqual({ plan: "claude-opus-5-6", execute: "opus", research: "haiku" }));
+  });
+
+  it("keeps how the project works with branches, and refuses a pattern that gives every branch the same name", async () => {
+    show();
+    const branches = await part("Branches");
+    const pattern = branches.getByLabelText("Names of new branches");
+    expect(pattern).toHaveValue("{type}/{name}");
+    await userEvent.clear(pattern);
+    await userEvent.type(pattern, "{{type}/work");
+    expect(branches.getByRole("alert")).toHaveTextContent("It needs {name} or {key}");
+    await userEvent.type(pattern, "-{{key}");
+    expect(branches.getByText(/For example feat\/work-BIL-7\./)).toBeInTheDocument();
+    await userEvent.selectOptions(await branches.findByLabelText("Start from"), "develop");
+    await userEvent.selectOptions(branches.getByLabelText("When the work is finished"), "pull_request");
+    await userEvent.type(branches.getByLabelText("Your rules for Claude Code"), "Short messages.");
+    await userEvent.click(branches.getByRole("button", { name: /^Save/ }));
+    await waitFor(() => expect(stored.branches).toEqual({ pattern: "{type}/work-{key}", base: "develop", finish: "pull_request", rules: "Short messages." }));
   });
 
   it("keeps a limit when the user leaves the field, and refuses what is no limit", async () => {

@@ -13,6 +13,7 @@ import { EditRoadmap } from "./EditRoadmap";
 import { PlanBudget } from "./PlanBudget";
 import { Progress, RunError, StepTitle, useFocusAfterRun, useProgressText } from "./Progress";
 import { RoadmapView } from "./RoadmapView";
+import { BranchPicker } from "../BranchPicker";
 import { useTrustFirst } from "./useTrustFirst";
 
 /** The milestones, or why there are none. */
@@ -88,6 +89,7 @@ function Approve({ project, draft, plan, version, visible }: ApproveProps) {
           {unsaved.join(" and ")} {unsaved.length === 1 ? "has" : "have"} changes that are not saved.
         </p>
       )}
+      <BranchPicker project={project} request={draft.request} />
       {unseen && <p role="status">The roadmap has changed. Look at it again before you approve it.</p>}
       <Button
         variant="primary"

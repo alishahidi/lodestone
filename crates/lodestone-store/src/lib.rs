@@ -7,6 +7,7 @@
 mod approval;
 mod attached;
 mod backup;
+mod branches;
 mod budgets;
 mod change_approval;
 mod change_checks;

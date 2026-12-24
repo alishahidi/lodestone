@@ -13,6 +13,7 @@ use lodestone_domain::purposes::PurposesAnswer;
 use lodestone_domain::research::{check_research, ResearchAnswer};
 use lodestone_domain::verify::{check_review, ReviewAnswer};
 use lodestone_domain::watch::WatchAnswer;
+use lodestone_domain::GitWords;
 use lodestone_domain::JobSize;
 use schemars::gen::SchemaSettings;
 use schemars::schema::SchemaObject;
@@ -56,6 +57,21 @@ pub fn review_schema() -> String {
 /// JSON Schema of [`PurposesAnswer`].
 pub fn purposes_schema() -> String {
     schema_of::<PurposesAnswer>()
+}
+
+/// JSON Schema of [`GitWords`].
+pub fn git_words_schema() -> String {
+    schema_of::<GitWords>()
+}
+
+/// Reads words for git.
+pub fn read_git_words(json: &str) -> Result<GitWords, Rejected> {
+    read(json, |words: &GitWords| {
+        match words.title.trim().is_empty() {
+            true => vec!["The title is empty.".to_owned()],
+            false => vec![],
+        }
+    })
 }
 
 /// JSON Schema of [`WatchAnswer`].

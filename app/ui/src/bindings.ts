@@ -95,17 +95,41 @@ export const commands = {
 	researchSave: (projectId: string, documentId: string, content: string, version: number, options?: InvokeOptions) => __TAURI_INVOKE<PlanDocument>("research_save", { projectId, documentId, content, version }, options),
 	/** Every version of such a document, newest first. */
 	researchVersions: (projectId: string, documentId: string, options?: InvokeOptions) => __TAURI_INVOKE<PlanDocumentVersion[]>("research_versions", { projectId, documentId }, options),
+	/** Which branch a request would get, and which others are there. */
+	branchSuggest: (projectId: string, request: string, options?: InvokeOptions) => __TAURI_INVOKE<BranchIdea>("branch_suggest", { projectId, request }, options),
+	/** Lets Claude Code name the branch of a request by the rules of the user. */
+	branchName: (projectId: string, request: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("branch_name", { projectId, request }, options),
+	/** The branches of a project, those with work of Lodestone first. */
+	branchList: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<BranchRow[]>("branch_list", { projectId }, options),
+	/** Makes a branch for later work. */
+	branchCreate: (projectId: string, name: string, base: string, finish: Finish, options?: InvokeOptions) => __TAURI_INVOKE<null>("branch_create", { projectId, name, base, finish }, options),
+	/** Merges a branch into another one, in the user's own repository. Changes nothing when that is not possible. */
+	branchMerge: (projectId: string, name: string, into: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("branch_merge", { projectId, name, into }, options),
+	/** What a pull request would say, from the commits and tasks, without tokens. */
+	branchPullDraft: (projectId: string, name: string, into: string, options?: InvokeOptions) => __TAURI_INVOKE<PullDraft>("branch_pull_draft", { projectId, name, into }, options),
+	/** Lets Claude Code write the words of a pull request by the rules of the user. */
+	branchPullWords: (projectId: string, name: string, into: string, options?: InvokeOptions) => __TAURI_INVOKE<GitWords>("branch_pull_words", { projectId, name, into }, options),
+	/**
+	 * Pushes a branch and asks for a pull request with the user's own `gh` or `glab`. One that has an open request already is
+	 * only pushed.
+	 */
+	branchPull: (projectId: string, name: string, into: string, title: string, text: string, options?: InvokeOptions) => __TAURI_INVOKE<Pulled>("branch_pull", { projectId, name, into, title, text }, options),
+	/** Looks up how the pull request of a branch is now. */
+	branchPullCheck: (projectId: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<PullState>("branch_pull_check", { projectId, name }, options),
+	/** Deletes a branch that Lodestone made. Its commits stay in the repository under another name. */
+	branchDelete: (projectId: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("branch_delete", { projectId, name }, options),
 	/**
 	 * Approves the written plan, so its milestones and tasks exist. `roadmap_version` is the version
-	 * the user saw; the code is `changed` when the file has another one.
+	 * the user saw; the code is `changed` when the file has another one. Its commits go to `branch`, or to
+	 * a new one by the settings of the project.
 	 */
-	planApprove: (projectId: string, roadmapVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<PlanDraft>("plan_approve", { projectId, roadmapVersion }, options),
+	planApprove: (projectId: string, roadmapVersion: number, branch: BranchChoice | null, options?: InvokeOptions) => __TAURI_INVOKE<PlanDraft>("plan_approve", { projectId, roadmapVersion, branch }, options),
 	/** The milestones and tasks of the approved plan. Empty when it is not approved. */
 	planApproved: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<ApprovedMilestone[]>("plan_approved", { projectId }, options),
 	/** Drafts the one task of a small request, and does it at once, without asking for approval. */
 	planRunNow: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<PlanDraft>("plan_run_now", { projectId }, options),
 	/** Makes one task of a request and does it at once, on a branch of its own: without sizing, questions and a plan. */
-	requestDo: (projectId: string, request: string, way: TaskWay, options?: InvokeOptions) => __TAURI_INVOKE<Task>("request_do", { projectId, request, way }, options),
+	requestDo: (projectId: string, request: string, way: TaskWay, branch: BranchChoice | null, options?: InvokeOptions) => __TAURI_INVOKE<Task>("request_do", { projectId, request, way, branch }, options),
 	/** Looks up what a project would run. Runs nothing. */
 	projectTrustInfo: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<TrustInfo>("project_trust_info", { projectId }, options),
 	/** Keeps that the user trusts the project, so that its commands may run. */
@@ -656,6 +680,90 @@ export type Board = {
 	over_estimate: string[],
 };
 
+/**  The branch that the user chose for a piece of work. */
+export type BranchChoice = {
+	/**  Its name. */
+	name: string,
+	/**  The branch that it starts from, and that it is merged into. */
+	base: string,
+	/**  What happens when the work is over. */
+	finish: Finish,
+	/**  It does not exist yet. */
+	is_new: boolean,
+};
+
+/**  Which branch a request would get. */
+export type BranchIdea = {
+	/**  What Lodestone would do by itself. */
+	choice: BranchChoice,
+	/**  Every branch that is there, the one that changed last first. */
+	options: BranchOption[],
+};
+
+/**  A branch that new work can go on in, or start from. */
+export type BranchOption = {
+	/**  Its name. */
+	name: string,
+	/**  How many tasks have their work on it. None for a branch of the user. */
+	tasks: number,
+	/**  Why no work can go on in it. It can still be a start. */
+	why_not?: string | null,
+};
+
+/**  A branch as the user sees it. */
+export type BranchRow = {
+	/**  Its name. */
+	name: string,
+	/**  The branch that it goes to. */
+	base?: string | null,
+	/**  What the user wants when the work is over. */
+	finish: Finish,
+	/**  Lodestone made it, so it may delete it. */
+	is_ours: boolean,
+	/**  The user has it checked out. */
+	is_current: boolean,
+	/**  The team shares it, such as `main`. */
+	is_shared: boolean,
+	/**  When its last commit was made. */
+	changed_at: number,
+	/**  Commits that `base` does not have. `None` when nobody knows. */
+	ahead?: number | null,
+	/**  Commits of `base` that it does not have. */
+	behind?: number | null,
+	/**  It had work, and all of it is in `base`. */
+	is_merged: boolean,
+	/**  The tasks whose work is on it, in order. */
+	tasks: BranchTask[],
+	/**  The address of its pull request. */
+	pr_url?: string | null,
+	/**  How that was when Lodestone looked last. */
+	pr_state?: PullState | null,
+};
+
+/**  How a project works with branches. */
+export type BranchSettings = {
+	/**  The pattern of a name, with `{type}`, `{name}` and `{key}`. */
+	pattern?: string,
+	/**  The branch that new ones start from. The one that is checked out when `None`. */
+	base?: string | null,
+	/**  What the user wants when the work is over. */
+	finish?: Finish,
+	/**  The user's own rules for names, commit messages and pull requests. Claude Code follows them. */
+	rules?: string,
+};
+
+/**  A task whose work is on a branch. */
+export type BranchTask = {
+	/**  The task. */
+	id: string,
+	/**  Its key. */
+	key: string,
+	/**  Its title. */
+	title: string,
+	/**  How it is. */
+	status: TaskStatus,
+};
+
 /**  What happens near a limit, the same for every budget. Percentages of the limit. */
 export type BudgetRules = {
 	/**  From here on the user is warned, and new runs use a cheaper model. */
@@ -1085,6 +1193,15 @@ export type FindingKind =
 /**  The user's own folder, which has their name in it. */
 "home_folder";
 
+/**  What the user wants when the work on a branch is over. Nothing of it happens without a click. */
+export type Finish = 
+/**  It is merged into the branch it started from. */
+"merge" | 
+/**  It is pushed, and a pull request asks others to look at it. */
+"pull_request" | 
+/**  It stays as it is. */
+"keep";
+
 /**  A plan whose tasks are all over, and whose commits the user has not merged. */
 export type FinishedPlan = {
 	/**  The project. */
@@ -1097,6 +1214,12 @@ export type FinishedPlan = {
 	since: number,
 	/**  Whether git was seen saying that it is not merged. If not, it may be. */
 	is_seen: boolean,
+	/**  Its only task, when it is a request of its own without a plan. */
+	request_id?: string | null,
+	/**  The branch that it goes to, when that is known. */
+	base?: string | null,
+	/**  What the user wants with it. */
+	finish: Finish,
 };
 
 /**  Whose folder is opened. */
@@ -1150,6 +1273,14 @@ export type FoundState =
 "changed" | 
 /**  It cannot be taken. */
 "refused";
+
+/**  Words for git that follow the rules of the user. */
+export type GitWords = {
+	/**  The name of a branch, or the title of a pull request. */
+	title: string,
+	/**  The text of a pull request. */
+	text: string,
+};
 
 /**  How a task goes on after its files went back to a checkpoint. */
 export type GoBack = 
@@ -2297,6 +2428,8 @@ export type ProjectSettings = {
 	setting_sources?: string[],
 	/**  Tool calls between drift checks. Zero turns them off. */
 	drift_check_every?: number,
+	/**  How the project works with branches. */
+	branches?: BranchSettings,
 };
 
 /**  Lifecycle of a project. */
@@ -2392,6 +2525,35 @@ export type ProposalState =
 "rejected" | 
 /**  It is done. */
 "applied";
+
+/**  What a pull request would say, and where it goes. */
+export type PullDraft = {
+	/**  Its title. */
+	title: string,
+	/**  Its text, as Markdown. */
+	text: string,
+	/**  The remote, by its name and address. `None` when there is none, or no telling which. */
+	remote?: string | null,
+	/**  The program of the user that makes it. `None` when Lodestone knows none for this address. */
+	tool?: string | null,
+};
+
+/**  How a pull request is. */
+export type PullState = 
+/**  It waits. */
+"open" | 
+/**  It was merged. */
+"merged" | 
+/**  It was closed without that. */
+"closed";
+
+/**  What came of a pull request. */
+export type Pulled = {
+	/**  Its address. */
+	url?: string | null,
+	/**  The branch was pushed, but this kept the request from being made. */
+	problem?: string | null,
+};
 
 /**  One question with ready-made answers. */
 export type Question = {

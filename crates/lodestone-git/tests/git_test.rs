@@ -73,18 +73,34 @@ fn branch() -> PlanBranch {
     PlanBranch::new("lodestone/many-currencies").expect("a branch of Lodestone")
 }
 
-#[test]
-fn only_branches_of_lodestone_can_be_named() {
+#[tokio::test]
+async fn no_task_writes_to_a_shared_branch() {
     for bad in [
-        "main",
         "lodestone/",
         "lodestone/../main",
         "lodestone/a b",
         "lodestone/-x",
-        "x/lodestone/a",
+        "--force",
+        "",
     ] {
         assert_eq!(PlanBranch::new(bad), None, "{bad}");
     }
+    let repo = Repo::new();
+    let tree = repo.worktree("BIL-1").await;
+    write(&tree.path, "rate.txt", "2\n");
+    Git.collect(&tree).await.unwrap();
+    Git.commit(&tree, "Rate").await.unwrap();
+    // Also when the user has something else checked out.
+    repo.git(&["switch", "--quiet", "-c", "mine"]);
+    let before = repo.own();
+    let main = PlanBranch::new("main").unwrap();
+    for refused in [
+        Git.open_branch(&repo.root, &main).await.unwrap_err(),
+        Git.merge(&repo.root, &tree, &main).await.unwrap_err(),
+    ] {
+        assert!(matches!(refused, GitError::Refused(_)), "{refused}");
+    }
+    assert_eq!(repo.own(), before);
 }
 
 #[tokio::test]

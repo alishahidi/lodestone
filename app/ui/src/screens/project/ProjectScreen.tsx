@@ -10,7 +10,7 @@ import { StatusLabel } from "@/components/Status";
 import { Tabs } from "@/components/Tabs";
 import { errorMessage } from "@/lib/errors";
 import { shortPath } from "@/lib/path";
-import { waitingIn } from "@/lib/waiting";
+import { waitingIn, type Waiting } from "@/lib/waiting";
 import { useHealth, useHomeDir, usePauseProject, useProject, useStartProject, useWorkNow } from "@/queries/hooks";
 import { ProjectLibrary } from "@/screens/library/LibraryScreen";
 import { NeedsBand } from "@/screens/needs/NeedsBand";
@@ -18,6 +18,7 @@ import { ProjectReports } from "@/screens/reports/ProjectReports";
 import { useLater } from "@/stores/later";
 import { Budget } from "./Budget";
 import { Board } from "./board/Board";
+import { Branches } from "./branches/Branches";
 import { Graph } from "./graph/Graph";
 import { Overview } from "./Overview";
 import { Plan } from "./Plan";
@@ -28,7 +29,7 @@ import { Settings } from "./Settings";
 const tabs: { name: string; label: string; views: string[] }[] = [
   { name: "overview", label: "Overview", views: ["overview"] },
   { name: "plan", label: "Plan", views: ["plan", "roadmap"] },
-  { name: "board", label: "Board", views: ["board", "graph"] },
+  { name: "board", label: "Board", views: ["board", "graph", "branches"] },
   { name: "usage", label: "Usage", views: ["budget", "reports"] },
   { name: "settings", label: "Settings", views: ["settings", "library"] },
 ];
@@ -85,9 +86,9 @@ function Header({ project: p }: { project: Project }) {
 function Needs({ project, tab }: { project: Project; tab: string }) {
   const work = useWorkNow(project.workspace_id);
   const later = useLater((s) => s.plans);
-  // The Plan tab shows the plan itself.
-  const isShown = (kind: string) => tab !== "plan" || kind === "ask" || kind === "task";
-  const waiting = work.data ? waitingIn(work.data, later).filter((w) => w.projectId === project.id && isShown(w.kind)) : [];
+  // The Plan tab shows the plan itself, but not a request that never had one.
+  const isShown = (w: Waiting) => tab !== "plan" || w.kind === "ask" || w.kind === "task" || (w.kind === "finished" && Boolean(w.plan.request_id));
+  const waiting = work.data ? waitingIn(work.data, later).filter((w) => w.projectId === project.id && isShown(w)) : [];
   return (
     <>
       <OldData title="Could not read what needs you" query={work} />
@@ -101,6 +102,7 @@ function TabContent({ tab, project }: { tab: string; project: Project }) {
   if (tab === "plan") return <Plan key={project.id} project={project} />;
   if (tab === "roadmap") return <Roadmap key={project.id} project={project} />;
   if (tab === "board") return <Board key={project.id} project={project} />;
+  if (tab === "branches") return <Branches key={project.id} project={project} />;
   if (tab === "graph") return <Graph key={project.id} project={project} />;
   if (tab === "budget") return <Budget key={project.id} project={project} />;
   if (tab === "library") return <ProjectLibrary key={project.id} project={project} />;

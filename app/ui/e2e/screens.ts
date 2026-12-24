@@ -20,6 +20,7 @@ export const screens: Record<string, string> = {
   roadmap: "/p/pr0004/roadmap",
   "project board": "/p/pr0004/board",
   graph: "/p/pr0004/graph",
+  branches: "/p/pr0004/branches",
   "project budget": "/p/pr0004/budget",
   "project library": "/p/pr0004/library",
   "project reports": "/p/pr0004/reports",

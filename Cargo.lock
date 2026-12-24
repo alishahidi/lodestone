@@ -2027,6 +2027,7 @@ dependencies = [
 name = "lodestone-git"
 version = "0.1.0"
 dependencies = [
+ "lodestone-domain",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",

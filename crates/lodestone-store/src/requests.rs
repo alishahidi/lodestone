@@ -1,8 +1,9 @@
 //! Requests that become one task at once, without a plan.
 
-use lodestone_domain::{keys, AttachedTo, Task, TaskSize, TaskWay};
+use lodestone_domain::{keys, AttachedTo, BranchChoice, Task, TaskSize, TaskWay};
 
 use crate::attached::{give_files, take_files_back};
+use crate::branches::note_branch;
 use crate::milestones::{insert_milestone, next_order};
 use crate::tasks::insert_task;
 use crate::{new_id, now_ms, NewMilestone, NewTask, Store, StoreError, StoreResult};
@@ -28,6 +29,17 @@ impl Store {
         request: &str,
         way: TaskWay,
     ) -> StoreResult<Task> {
+        self.add_request_on(project_id, request, way, None).await
+    }
+
+    /// Makes one task of a request on the branch that was chosen. Without one, as [`Store::add_request`].
+    pub async fn add_request_on(
+        &self,
+        project_id: &str,
+        request: &str,
+        way: TaskWay,
+        branch: Option<&BranchChoice>,
+    ) -> StoreResult<Task> {
         let request = request.trim();
         if request.is_empty() {
             let why = "Write what you want to build or change first.";
@@ -36,12 +48,17 @@ impl Store {
         let title = title_of(request);
         let is_whole = title == request;
         let mut tx = self.begin_write().await?;
+        if let Some(branch) = branch {
+            note_branch(&mut tx, project_id, branch).await?;
+        }
         let milestone = NewMilestone {
             project_id: project_id.into(),
             title: title.clone(),
             goal: "A request of its own, without a plan.".into(),
             order: next_order(&mut tx, project_id).await?,
-            branch: Some(keys::branch_for(request, &new_id())),
+            branch: Some(
+                branch.map_or_else(|| keys::branch_for(request, &new_id()), |b| b.name.clone()),
+            ),
             ..Default::default()
         };
         let size = match way.is_quick() {

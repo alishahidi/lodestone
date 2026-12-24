@@ -8,6 +8,7 @@ import { readable } from "@/lib/runLog";
 import { isActive } from "@/lib/tasks";
 import { useIsHere } from "@/lib/useIsHere";
 import { editKey, listenForProgress, usePlanning } from "@/stores/planning";
+import { useBranches } from "@/stores/branches";
 import { useDrafts } from "@/stores/drafts";
 import { followWork } from "@/stores/tasks";
 import { qk } from "./keys";
@@ -328,8 +329,10 @@ export function useRunNow(projectId: string) {
 export function useDoRequest(projectId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ request, way }: { request: string; way: TaskWay }) => commands.requestDo(projectId, request, way),
+    mutationFn: ({ request, way }: { request: string; way: TaskWay }) => commands.requestDo(projectId, request, way, useBranches.getState().chosen[projectId] ?? null),
     onSuccess: (_, { request }) => {
+      // The next work gets a branch of its own again.
+      useBranches.getState().choose(projectId, undefined);
       // Not what was typed since.
       if (usePlanning.getState().texts[projectId] === request) usePlanning.getState().clearText(projectId);
       qc.invalidateQueries({ queryKey: qk.allAttached });
@@ -377,8 +380,9 @@ export function useApprovePlan(projectId: string) {
   const qc = useQueryClient();
   const startWork = useStartProject(projectId);
   return useMutation({
-    mutationFn: (v: { version: number; start: boolean }) => commands.planApprove(projectId, v.version),
+    mutationFn: (v: { version: number; start: boolean }) => commands.planApprove(projectId, v.version, useBranches.getState().chosen[projectId] ?? null),
     onSuccess: (draft, { start }) => {
+      useBranches.getState().choose(projectId, undefined);
       qc.setQueryData(qk.plan(projectId), draft);
       // Those of the last plan must not show as the tasks of this one.
       qc.removeQueries({ queryKey: qk.planApproved(projectId) });
@@ -654,6 +658,7 @@ export function refreshWork(qc: QueryClient, projectId: string): Promise<void> {
   qc.invalidateQueries({ queryKey: qk.project(projectId) });
   qc.invalidateQueries({ queryKey: qk.planApproved(projectId) });
   qc.invalidateQueries({ queryKey: qk.board(projectId) });
+  qc.invalidateQueries({ queryKey: qk.branches(projectId) });
   qc.invalidateQueries({ queryKey: qk.tasks });
   qc.invalidateQueries({ queryKey: qk.research(projectId) });
   qc.invalidateQueries({ queryKey: qk.activity(projectId) });

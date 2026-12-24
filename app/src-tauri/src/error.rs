@@ -190,6 +190,12 @@ impl From<LibraryError> for AppError {
     }
 }
 
+impl From<GitError> for AppError {
+    fn from(e: GitError) -> Self {
+        AppError::new("git", e.to_string())
+    }
+}
+
 impl From<ApprovalError> for AppError {
     fn from(e: ApprovalError) -> Self {
         match e {

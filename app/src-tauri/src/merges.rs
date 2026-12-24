@@ -24,6 +24,9 @@ struct Known {
     slow: HashMap<PathBuf, Instant>,
 }
 
+/// A plan's branch, and the branch that it goes to when that is known.
+pub type Going = (PlanBranch, Option<PlanBranch>);
+
 /// What git said about finished plans.
 #[derive(Debug, Default)]
 pub struct Merges(Arc<Mutex<Known>>);
@@ -33,12 +36,10 @@ fn lock(known: &Mutex<Known>) -> MutexGuard<'_, Known> {
 }
 
 impl Merges {
-    /// For each repository with its plans, those whose commits are there and not in the branch that is checked out.
+    /// For each repository with its plans, those whose commits are there, and neither in the branch that is checked out
+    /// nor in the one they go to.
     /// `None` when git does not say it, or not soon.
-    pub async fn waiting(
-        &self,
-        asked: Vec<(PathBuf, Vec<PlanBranch>)>,
-    ) -> Vec<Option<Vec<PlanBranch>>> {
+    pub async fn waiting(&self, asked: Vec<(PathBuf, Vec<Going>)>) -> Vec<Option<Vec<PlanBranch>>> {
         let until = tokio::time::Instant::now() + PATIENCE;
         // Each on its own, also on another thread: a folder on a lost network drive holds up whoever touches it.
         let looks: Vec<_> = asked
@@ -72,33 +73,50 @@ impl Merges {
     }
 }
 
-/// The plans whose branch is there and not in the history of what is checked out.
+/// The plans whose branch is there and not in the history of what is checked out, or of where it goes.
 async fn look(
     known: &Mutex<Known>,
     root: &Path,
-    plans: Vec<PlanBranch>,
+    plans: Vec<Going>,
 ) -> Result<Vec<PlanBranch>, GitError> {
-    let (head, tips) = Git.tips(root, &plans).await?;
+    let names = plans.iter().flat_map(|(p, base)| [Some(p), base.as_ref()]);
+    let names: Vec<PlanBranch> = names.flatten().cloned().collect();
+    let (head, tips) = Git.tips(root, &names).await?;
     let mut waiting = Vec::new();
-    for plan in plans {
+    for (plan, base) in plans {
         // Without its branch, there is nothing left to merge.
         let Some(tip) = tips.get(plan.name()) else {
             continue;
         };
-        let pair = (tip.clone(), head.clone());
-        let before = lock(known).answers.get(&pair).copied();
-        let is_merged = match before {
-            Some(answer) => answer,
-            None => Git.is_in(root, tip, &head).await?,
-        };
-        let mut known = lock(known);
-        if known.answers.len() >= MOST {
-            known.answers.clear();
+        let base = base.and_then(|b| tips.get(b.name()));
+        let mut is_merged = is_in(known, root, tip, &head).await?;
+        if let (false, Some(base)) = (is_merged, base) {
+            is_merged = is_in(known, root, tip, base).await?;
         }
-        known.answers.insert(pair, is_merged);
         if !is_merged {
             waiting.push(plan);
         }
     }
     Ok(waiting)
+}
+
+/// Whether a commit is in the history of another, asked only once.
+async fn is_in(
+    known: &Mutex<Known>,
+    root: &Path,
+    tip: &str,
+    other: &str,
+) -> Result<bool, GitError> {
+    let pair = (tip.to_owned(), other.to_owned());
+    let before = lock(known).answers.get(&pair).copied();
+    if let Some(answer) = before {
+        return Ok(answer);
+    }
+    let answer = Git.is_in(root, tip, other).await?;
+    let mut known = lock(known);
+    if known.answers.len() >= MOST {
+        known.answers.clear();
+    }
+    known.answers.insert(pair, answer);
+    Ok(answer)
 }

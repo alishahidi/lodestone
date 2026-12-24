@@ -13,6 +13,7 @@ use lodestone_domain::purposes::PurposesAnswer;
 use lodestone_domain::research::{ResearchAnswer, ResearchNote};
 use lodestone_domain::verify::ReviewAnswer;
 use lodestone_domain::watch::WatchAnswer;
+use lodestone_domain::GitWords;
 use lodestone_domain::{
     AttachedTo, JobSize, Project, ProjectSettings, RunExitStatus, RunKind, Task, Timestamp,
     Workspace,
@@ -22,11 +23,11 @@ use lodestone_runner::{AgentRunner, Attachment, RunOutcome, RunSpec, RunnerError
 use lodestone_store::{new_id, NewRun, NewWorkspaceRun, Store, StoreError};
 
 use crate::answer::{
-    alignment_schema, change_set_schema, design_schema, documents_schema, proposals_schema,
-    purposes_schema, questions_schema, read_alignment, read_change_set, read_design,
-    read_documents, read_proposals, read_purposes, read_questions, read_research, read_review,
-    read_roadmap, read_size, read_watch, research_schema, review_schema, roadmap_schema,
-    size_schema, watch_schema, Rejected,
+    alignment_schema, change_set_schema, design_schema, documents_schema, git_words_schema,
+    proposals_schema, purposes_schema, questions_schema, read_alignment, read_change_set,
+    read_design, read_documents, read_git_words, read_proposals, read_purposes, read_questions,
+    read_research, read_review, read_roadmap, read_size, read_watch, research_schema,
+    review_schema, roadmap_schema, size_schema, watch_schema, Rejected,
 };
 use crate::attached::{for_a_plan, with_files, Told};
 use crate::documents::DocumentError;
@@ -527,6 +528,36 @@ impl<R: AgentRunner> Planner<R> {
             &job,
             &values,
             read_purposes,
+            on_event,
+        )
+        .await
+    }
+
+    /// Writes `what`, such as the name of a branch, by the project's own rules for git. `work` says what it is about.
+    /// `on_event` as in [`Planner::size`].
+    pub async fn git_words(
+        &self,
+        project: &Project,
+        what: &str,
+        work: &str,
+        on_event: impl FnMut(PlanningEvent) + Send,
+    ) -> Result<GitWords, PlanningError> {
+        let job = Job::new(
+            &project.root_path,
+            RunKind::Summarize,
+            10,
+            Template::GitWords,
+            git_words_schema(),
+        );
+        let settings = &project.settings.branches;
+        let names = format!("Names of branches look like {}.", settings.pattern);
+        let rules = format!("{names}\n{}", settings.rules);
+        let values = [("what", what), ("rules", rules.trim()), ("work", work)];
+        self.ask(
+            Asker::Project(project),
+            &job,
+            &values,
+            read_git_words,
             on_event,
         )
         .await

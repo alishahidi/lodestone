@@ -2,7 +2,7 @@ import type { TodayUse, WorkNow } from "@/bindings";
 import type { Status } from "@/components/Status";
 import { formatAge, formatPercent } from "@/lib/format";
 import { taskPath } from "@/lib/tasks";
-import { finishedId } from "@/lib/waiting";
+import { finishedId, finishedPath } from "@/lib/waiting";
 
 /** Something that happened and that the user may want to know. */
 export interface Notice {
@@ -33,9 +33,9 @@ export function noticesOf({ asks, plans, needs_you, commits, finished }: WorkNow
     ...finished.map((plan): Notice => ({
       id: `merge ${finishedId(plan)}`,
       status: "completed",
-      text: `A plan is finished. ${plan.is_seen ? "It is not merged yet" : "Lodestone cannot see whether it is merged"}`,
+      text: `A ${plan.request_id ? "request" : "plan"} is finished. ${plan.is_seen ? "It is not merged yet" : "Lodestone cannot see whether it is merged"}`,
       note: where(plan.project),
-      to: `/p/${plan.project_id}/plan`,
+      to: finishedPath(plan),
       at: plan.since,
     })),
     ...needs_you.map(({ task, project }): Notice => ({

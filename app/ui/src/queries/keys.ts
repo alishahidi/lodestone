@@ -18,6 +18,11 @@ export const qk = {
   allAttached: ["attached"] as const,
   attached: (place: string) => ["attached", place] as const,
   filesLike: (projectId: string, words: string) => ["files-like", projectId, words] as const,
+  /** Below it: everything that git says about the branches of a project. */
+  branches: (projectId: string) => ["branches", projectId] as const,
+  branchIdea: (projectId: string, request: string) => ["branches", projectId, "idea", request] as const,
+  branchList: (projectId: string) => ["branches", projectId, "list"] as const,
+  pullDraft: (projectId: string, name: string, into: string) => ["branches", projectId, "pull", name, into] as const,
   look: (projectId: string) => ["look", projectId] as const,
   plan: (projectId: string) => ["plan", projectId] as const,
   planning: (projectId: string) => ["planning", projectId] as const,

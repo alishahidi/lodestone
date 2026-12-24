@@ -19,8 +19,8 @@ repositories without watching a terminal all day, and without losing control of 
    - Large: up to 5 clarifying questions, then `RULES.md`, `PRD.md`, `ARCHITECTURE.md` and a roadmap of
      milestones and tasks, all editable, which the user approves.
 3. **Let it work, supervised.**
-   - Tasks run one to three at a time, each in its own git worktree on a `lodestone/<slug>` branch, never on
-     the main branch.
+   - Tasks run one to three at a time, each in its own git worktree on a branch that the project names
+     its own way, never on the main branch.
    - Each task is checked by a verifier (build, test, lint, scope check, acceptance review), then committed.
    - A failed check is retried with the verifier's output. After the last attempt the task goes to "needs human".
 4. **Watch and steer live runs.**

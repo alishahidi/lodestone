@@ -98,9 +98,11 @@ import type {
   UsageChart,
   WorkspaceBudget,
   ProjectLook,
+  BranchChoice,
 } from "@/bindings";
 import { MAX_NAME_LENGTH, MAX_PREFIX_LENGTH } from "@/lib/names";
 import { folderName } from "@/lib/path";
+import { handleBranches, knownBranches, takeBranch, type MockBranches } from "./branches";
 import { handleChanges, seedChanges, type MockChanges } from "./changes";
 import { forgetPlanned, handleInbox, seedInbox, type MockInbox } from "./inbox";
 import { handleLibrary, seedLibrary, type MockLibrary } from "./library";
@@ -139,6 +141,7 @@ interface ProjectRow {
 }
 
 interface Db {
+  branches: MockBranches;
   library: MockLibrary;
   inbox: MockInbox;
   links: MockLinks;
@@ -303,6 +306,7 @@ function seed(mode: string | null): Db {
     library,
     inbox: seedInbox(library, [], reading),
     links: seedLinks([]),
+    branches: new Map(),
     changes: seedChanges(reading.tries, reading.stuck ?? null),
     told: [],
     workspaces: [],
@@ -944,13 +948,22 @@ function saveTask(db: Db, taskId: string | null, milestoneId: string, planned: P
 }
 
 /** Turns the plan into tasks, numbered on from the project's last one. Each run of the mock writes a new version. */
-function approvePlan(db: Db, projectId: string, version: number): PlanDraft {
+/** The branch of each task of a project. */
+function branchNames(db: Db, projectId: string): string[] {
+  const { milestones, tasks } = boardOf(db, projectId);
+  return tasks.map((t) => milestones.find((m) => m.id === t.milestone_id)?.branch ?? "lodestone/tasks");
+}
+
+function approvePlan(db: Db, projectId: string, version: number, chosen?: BranchChoice | null): PlanDraft {
   const row = findProject(db, projectId);
   const { roadmap, roadmap_version } = readPlan(db, projectId);
   if (!roadmap) throw err("invalid", "This plan has no roadmap yet.");
   if (roadmap_version !== version) {
     throw err("changed", "The roadmap has changed since you read it. Look at it again, then approve it.");
   }
+  const plan = db.plans.get(projectId);
+  // One that is approved already is refused below.
+  const branch = !plan || plan.approved_at ? "" : takeBranch(db.branches, row.project, plan.request, branchNames(db, projectId), chosen);
   const t = now();
   const draft = changePlan(db, projectId, { approved_at: t });
   forgetPlanned(db.inbox, projectId, draft.request);
@@ -958,7 +971,6 @@ function approvePlan(db: Db, projectId: string, version: number): PlanDraft {
   const first = row.tasks_total;
   const taskIds = new Map(roadmap.milestones.flatMap((m) => m.tasks).map((task) => [task.id, id("ta")]));
   const approved = roadmap.milestones.map(({ title, goal, tasks }, order): ApprovedMilestone => {
-    const branch = "lodestone/customers-want-to-be-billed-7k2q";
     const milestone = {
       id: id("mi"),
       project_id: projectId,
@@ -1107,13 +1119,14 @@ function attachIn(to: AttachedTo, names: string[]) {
 }
 
 /** One task of a request, in a milestone and on a branch of its own. */
-function doRequest(db: Db, projectId: string, request: string, way: TaskWay): Task {
+function doRequest(db: Db, projectId: string, request: string, way: TaskWay, chosen?: BranchChoice | null): Task {
   const row = findProject(db, projectId);
   if (!row.project.trusted_at) throw err("not_trusted", "Lodestone needs your trust in this project before it runs anything of it.");
   const t = now();
   const times = { created_at: t, updated_at: t };
   const title = request.split("\n")[0] ?? request;
-  const milestone = { id: id("mi"), project_id: projectId, title, goal: "A request of its own, without a plan.", order: 99, branch: "lodestone/request-4d1x", status: "todo" as const, ...times };
+  const branch = takeBranch(db.branches, row.project, request, branchNames(db, projectId), chosen);
+  const milestone = { id: id("mi"), project_id: projectId, title, goal: "A request of its own, without a plan.", order: 99, branch, status: "todo" as const, ...times };
   const task: Task = {
     id: id("ta"), key: `${row.project.key_prefix}-${row.tasks_total + 1}`, project_id: projectId, milestone_id: milestone.id, title,
     description: title === request ? "" : request, tags: [], size: "s", way, scope_paths: ["**"], context_files: [],
@@ -1684,7 +1697,9 @@ function finishedPlans(db: Db, workspaceId: string): FinishedPlan[] {
       return [...new Set(tasks.map(branchOf))]
         .map((branch) => [branch, tasks.filter((t) => branchOf(t) === branch)] as const)
         .filter(([, own]) => own.every(isOver) && own.some((t) => t.status === "done" && t.commit_sha))
-        .map(([branch, own]) => ({ project_id: project.id, project: project.name, branch, since: Math.max(...own.map((t) => t.updated_at)), is_seen: true }));
+        .map(([branch, own]) => ({ branch, own, about: knownBranches(db.branches, project.id).find((k) => k.name === branch) }))
+        .filter(({ about }) => !about?.merged && !about?.gone && !about?.pr_state && about?.finish !== "keep")
+        .map(({ branch, own, about }) => ({ base: about?.base ?? "main", finish: about?.finish ?? project.settings.branches?.finish ?? "merge", project_id: project.id, project: project.name, branch, since: Math.max(...own.map((t) => t.updated_at)), is_seen: true, request_id: own.length === 1 && own[0]!.way !== "plan" ? own[0]!.id : null }));
     });
 }
 
@@ -2132,7 +2147,7 @@ function handle(db: Db, cmd: string, a: Args): unknown {
       return researchOf(db, task)?.document;
     }
     case "plan_approve":
-      return approvePlan(db, String(a.projectId), Number(a.roadmapVersion));
+      return approvePlan(db, String(a.projectId), Number(a.roadmapVersion), a.branch as BranchChoice | null);
     case "plan_run_now":
       return runNow(db, String(a.projectId));
     case "attach_list":
@@ -2147,8 +2162,19 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "project_files_like":
       return ["src/invoice/total.ts", "src/invoice/tax.ts", "README.md"].filter((p) => p.toLowerCase().includes(String(a.words).toLowerCase()));
 
+    case "branch_suggest":
+    case "branch_name":
+    case "branch_list":
+    case "branch_create":
+    case "branch_merge":
+    case "branch_pull_draft":
+    case "branch_pull_words":
+    case "branch_pull":
+    case "branch_pull_check":
+    case "branch_delete":
+      return handleBranches(db.branches, findProject(db, a.projectId).project, boardOf(db, String(a.projectId)), cmd, a);
     case "request_do":
-      return doRequest(db, String(a.projectId), String(a.request).trim(), a.way as TaskWay);
+      return doRequest(db, String(a.projectId), String(a.request).trim(), a.way as TaskWay, a.branch as BranchChoice | null);
     case "plan_approved":
       return db.plans.get(String(a.projectId))?.approved_at ? db.approved.get(String(a.projectId)) : [];
     case "plan_cancel":

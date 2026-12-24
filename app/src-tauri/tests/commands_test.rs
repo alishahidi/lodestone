@@ -4,6 +4,7 @@
 #[path = "../../../crates/lodestone-runner/tests/common/mod.rs"]
 mod common;
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::time::Duration;
 
@@ -11,8 +12,8 @@ use lodestone_app_lib::active_runs::Job;
 use lodestone_app_lib::closing::{self, AtWork, CloseAnswer, Closing, Window};
 use lodestone_app_lib::commands::ended::WhatNext;
 use lodestone_app_lib::commands::{
-    approval, budget, changes, documents, health, inbox, library, links, messages, notification,
-    plan, project, report, research, settings, source, task, workspace,
+    approval, branches, budget, changes, documents, health, inbox, library, links, messages,
+    notification, plan, project, report, research, settings, source, task, workspace,
 };
 use lodestone_app_lib::error::AppError;
 use lodestone_app_lib::notifications::{Desktop, Note, SharedDesktop};
@@ -1230,7 +1231,7 @@ async fn an_approved_plan_has_its_tasks_in_the_database() {
 
     let now = task::work_now(t.state(), p.workspace_id.clone()).await;
     assert_eq!(now.unwrap().plans[0].id, p.id, "it waits for approval");
-    let draft = approval::plan_approve(t.state(), p.id.clone(), version)
+    let draft = approval::plan_approve(t.state(), p.id.clone(), version, None)
         .await
         .unwrap();
     assert!(draft.approved_at.is_some());
@@ -1248,7 +1249,7 @@ async fn an_approved_plan_has_its_tasks_in_the_database() {
     let listed = project::project_list(t.state(), p.workspace_id.clone()).await;
     assert_eq!(listed.unwrap()[0].tasks_total, 5);
 
-    let again = approval::plan_approve(t.state(), p.id.clone(), version).await;
+    let again = approval::plan_approve(t.state(), p.id.clone(), version, None).await;
     assert_eq!(again.unwrap_err().code, "invalid");
     // Nothing is asked for a plan that can no longer change: it would only cost tokens.
     let runs = t.state().store.list_runs(&p.id, 10).await.unwrap().len();
@@ -1272,7 +1273,7 @@ async fn a_plan_that_is_not_what_the_user_saw_is_not_approved() {
     let t = TestApp::new().await;
     let p = a_written_plan(&t, JobSize::Large).await;
     let docs = Path::new(&p.root_path).join(".lodestone/docs");
-    let approve = |version| approval::plan_approve(t.state(), p.id.clone(), version);
+    let approve = |version| approval::plan_approve(t.state(), p.id.clone(), version, None);
     let seen = roadmap_version(&t, &p).await;
 
     // Changed in an editor after it was shown, although it is a right one.
@@ -2221,7 +2222,7 @@ async fn real_claude_plans_a_large_request() {
     assert_eq!(read.documents.len(), 3);
     let planned = read.roadmap.unwrap();
 
-    approval::plan_approve(t.state(), p.id.clone(), read.roadmap_version.unwrap())
+    approval::plan_approve(t.state(), p.id.clone(), read.roadmap_version.unwrap(), None)
         .await
         .unwrap();
     // Read back with plain SQL, not with the code that wrote it.
@@ -4342,4 +4343,137 @@ async fn a_repository_that_does_not_answer_holds_up_nothing() {
     let began = std::time::Instant::now();
     assert_eq!(finished(&t, &ws).await, want);
     assert!(began.elapsed() < Duration::from_millis(900));
+}
+
+/// The branches that the command lists, by name.
+async fn branch_rows(t: &TestApp, p: &Project) -> HashMap<String, branches::BranchRow> {
+    let rows = branches::branch_list(t.state(), p.id.clone()).await;
+    let rows = rows.expect("they can be read").into_iter();
+    rows.map(|r| (r.name.clone(), r)).collect()
+}
+
+#[tokio::test]
+async fn a_branch_is_chosen_merged_and_deleted_by_its_project() {
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let (p, root) = a_finished_plan(&t, &ws, "billing-api").await;
+    let state = || t.state();
+    let id = p.id.clone();
+    // The pattern of the project fills itself in.
+    let mut settings = p.settings.clone();
+    settings.branches.pattern = "{type}/{key}-{name}".into();
+    let saved = state().store.update_project_settings(&id, &settings).await;
+    saved.expect("they can be saved");
+    let idea = branches::branch_suggest(state(), id.clone(), "Fix the wrong total".into()).await;
+    let idea = idea.expect("there is one");
+    assert_eq!(idea.choice.name, "fix/BIL-2-wrong-total");
+    assert_eq!(
+        (idea.choice.base.as_str(), idea.choice.is_new),
+        ("main", true)
+    );
+    let why = |name: &str| {
+        idea.options
+            .iter()
+            .find(|o| o.name == name)
+            .unwrap()
+            .why_not
+            .clone()
+    };
+    assert!(why("main").is_some());
+    assert_eq!(why("lodestone/tasks"), None);
+
+    let keep = lodestone_domain::Finish::Keep;
+    let make = |name: &str, base: &str| {
+        branches::branch_create(state(), id.clone(), name.into(), base.into(), keep)
+    };
+    make("feat/later", "main").await.expect("it can be made");
+    assert!(make("feat/later", "main").await.is_err());
+    assert!(make("develop", "main").await.is_err());
+    assert!(make("feat/x", "nowhere").await.is_err());
+    let rows = branch_rows(&t, &p).await;
+    assert!(rows["feat/later"].is_ours && !rows["feat/later"].is_merged);
+    assert!(rows["main"].is_current && !rows["main"].is_ours);
+    let tasks = &rows["lodestone/tasks"];
+    assert_eq!(
+        (tasks.ahead, tasks.behind, tasks.is_merged),
+        (Some(1), Some(0), false)
+    );
+    assert_eq!(tasks.tasks[0].key, "BIL-1");
+
+    let merge = |into: &str| {
+        branches::branch_merge(state(), id.clone(), "lodestone/tasks".into(), into.into())
+    };
+    assert_eq!(finished(&t, &ws).await.len(), 1);
+    merge("main").await.expect("it fits");
+    assert_eq!(
+        std::fs::read_to_string(root.join("rate.txt")).unwrap(),
+        "2\n"
+    );
+    assert!(branch_rows(&t, &p).await["lodestone/tasks"].is_merged);
+    assert_eq!(finished(&t, &ws).await, []);
+
+    let delete = |name: &str| branches::branch_delete(state(), id.clone(), name.into());
+    assert!(delete("main").await.is_err());
+    delete("lodestone/tasks").await.expect("it is over");
+    assert!(!branch_rows(&t, &p).await.contains_key("lodestone/tasks"));
+}
+
+#[tokio::test]
+async fn a_pull_request_is_pushed_and_asked_for_once() {
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let (p, root) = a_finished_plan(&t, &ws, "billing-api").await;
+    let words = lodestone_domain::GitWords {
+        title: "Add the rate".into(),
+        text: "- Rate".into(),
+    };
+    // Instead of the user's own `gh`: it writes down what it is asked.
+    let asked = t.folder("asked").join("asked.txt");
+    let body = format!(
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{}'\necho https://github.com/acme/billing-api/pull/7\n",
+        asked.display()
+    );
+    let program = t.program("gh", &body);
+    let state = t.state();
+    let pull = || {
+        branches::pull(
+            &state,
+            &p.id,
+            "lodestone/tasks",
+            "main",
+            &words,
+            Some(&program),
+        )
+    };
+    let none = pull().await.expect_err("there is no remote");
+    assert!(none.message.contains("no remote"), "{}", none.message);
+    let shared = t.folder("shared");
+    git(&shared, &["init", "--quiet", "--bare"]);
+    git(
+        &root,
+        &["remote", "add", "origin", &shared.display().to_string()],
+    );
+
+    let made = pull().await.expect("it can be made");
+    assert_eq!(
+        made.url.as_deref(),
+        Some("https://github.com/acme/billing-api/pull/7")
+    );
+    let tip = git(&root, &["rev-parse", "lodestone/tasks"]);
+    assert_eq!(git(&shared, &["rev-parse", "lodestone/tasks"]), tip);
+    let lines = std::fs::read_to_string(&asked).unwrap();
+    for part in [
+        "--head=lodestone/tasks",
+        "--base=main",
+        "--title=Add the rate",
+        "--body=- Rate",
+    ] {
+        assert!(lines.contains(part), "{lines}");
+    }
+    // Others look at it now, so it does not wait for the user. A second time it is only pushed.
+    assert_eq!(finished(&t, &ws).await, []);
+    pull().await.expect("it can be pushed again");
+    assert_eq!(std::fs::read_to_string(&asked).unwrap(), lines);
+    let main = branches::pull(&state, &p.id, "main", "lodestone/tasks", &words, None).await;
+    assert!(main.is_err());
 }

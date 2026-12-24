@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT name, base, finish, is_users AS \"is_users: bool\", pr_url, pr_state\n               FROM project_branches WHERE project_id = ? ORDER BY name",
+  "describe": {
+    "columns": [
+      {
+        "name": "name",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "base",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "finish",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "is_users: bool",
+        "ordinal": 3,
+        "type_info": "Integer"
+      },
+      {
+        "name": "pr_url",
+        "ordinal": 4,
+        "type_info": "Text"
+      },
+      {
+        "name": "pr_state",
+        "ordinal": 5,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "fd6c533485e57bacb32afd6bde643d43b41644cf2d5f25895b630f029a069731"
+}

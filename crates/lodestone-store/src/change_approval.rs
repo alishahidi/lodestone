@@ -2,7 +2,10 @@
 
 use std::collections::HashMap;
 
-use lodestone_domain::{keys, AttachedTo, ChangeSet, ChangeSetState, PartPlan, ProjectStatus};
+use lodestone_domain::{
+    branches, AttachedTo, BranchSettings, ChangeSet, ChangeSetState, PartPlan, ProjectSettings,
+    ProjectStatus,
+};
 use serde_json::json;
 use sqlx::SqliteConnection;
 
@@ -88,7 +91,7 @@ async fn hold_back(tx: &mut SqliteConnection, change_id: &str) -> StoreResult<()
 
 /// Adds the tasks, then what they wait for. Gives the projects that have one.
 async fn insert_tasks(tx: &mut SqliteConnection, change: &ChangeSet) -> StoreResult<Vec<String>> {
-    let branch = keys::branch_for(&change.title, &new_id());
+    let branch = shared_branch(tx, change).await?;
     let parts = change
         .parts
         .iter()
@@ -113,6 +116,31 @@ async fn insert_tasks(tx: &mut SqliteConnection, change: &ChangeSet) -> StoreRes
     }
     give_files(tx, &AttachedTo::Change(change.id.clone()), &told).await?;
     Ok(projects)
+}
+
+/// The name of the branch, the same in every project: by the pattern of the projects when they agree on one.
+async fn shared_branch(tx: &mut SqliteConnection, change: &ChangeSet) -> StoreResult<String> {
+    let mut patterns = Vec::new();
+    for part in change.parts.iter().filter(|p| p.plan.is_some()) {
+        let settings = sqlx::query_scalar!(
+            "SELECT settings FROM projects WHERE id = ?",
+            part.project_id
+        );
+        let settings = settings.fetch_one(&mut *tx).await?;
+        let settings: ProjectSettings = serde_json::from_str(&settings).unwrap_or_default();
+        patterns.push(settings.branches.pattern);
+    }
+    patterns.dedup();
+    let pattern = match patterns.as_slice() {
+        [one] => one.clone(),
+        _ => BranchSettings::default().pattern,
+    };
+    let id = new_id();
+    let end = id[id.len().saturating_sub(4)..].to_ascii_lowercase();
+    Ok(format!(
+        "{}-{end}",
+        branches::name_from(&pattern, &change.title, "all")
+    ))
 }
 
 /// One part as a milestone with one task, behind what its project has already.
@@ -246,7 +274,7 @@ mod tests {
             branches.push(store.branch_for_task(&task).await.unwrap());
         }
         assert!(
-            branches[0].starts_with("lodestone/rename-amount-to-amountminor-"),
+            branches[0].starts_with("refactor/rename-amount-amountminor-"),
             "{branches:?}"
         );
         assert!(branches.iter().all(|b| *b == branches[0]));

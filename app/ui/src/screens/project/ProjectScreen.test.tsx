@@ -39,7 +39,7 @@ describe("ProjectScreen", () => {
 
   it("says on every tab what needs the user in this project, and only in this one", async () => {
     const item = (n: number, project_id: string) => ({ task: aTask(n, { project_id, status: "needs_human", status_reason: "Tests: 1 failed" }), project: "x", circles: null });
-    const plan = { project_id: "p1", project: "billing-api", branch: "lodestone/rates", since: 5, is_seen: true };
+    const plan = { project_id: "p1", project: "billing-api", branch: "lodestone/rates", since: 5, is_seen: true, request_id: null };
     mocks.workNow.mockResolvedValue({ ...nothing, needs_you: [item(1, "p1"), item(2, "p2")], finished: [plan], asks: [anAsk({ project_id: "p2" })] });
     for (const tab of ["overview", "board", "graph", "budget", "library", "reports", "settings", "plan"]) {
       const { unmount } = show(`/p/p1/${tab}`);
@@ -51,6 +51,13 @@ describe("ProjectScreen", () => {
       expect(within(band).queryAllByRole("link", { name: /finished plan/ })).toHaveLength(tab === "plan" ? 0 : 1);
       unmount();
     }
+  });
+
+  it("says on the Plan tab that a request without a plan is finished", async () => {
+    const plan = { project_id: "p1", project: "billing-api", branch: "lodestone/rates", since: 5, is_seen: true, request_id: "t7" };
+    mocks.workNow.mockResolvedValue({ ...nothing, finished: [plan] });
+    show("/p/p1/plan");
+    expect(await screen.findByRole("link", { name: "Look at the finished request of billing-api" })).toBeInTheDocument();
   });
 
   it("says when it cannot be read what needs the user", async () => {

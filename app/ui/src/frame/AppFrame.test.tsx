@@ -83,7 +83,7 @@ describe("AppFrame", () => {
   });
 
   it("counts what needs the user, of the workspace and of each project", async () => {
-    const plan = { project_id: "p1", project: "billing-api", branch: "lodestone/rates", since: 5, is_seen: true };
+    const plan = { project_id: "p1", project: "billing-api", branch: "lodestone/rates", since: 5, is_seen: true, request_id: null };
     const task = aTask(9, { status: "needs_human" });
     mocks.workNow.mockResolvedValue({ running: [], paused: [], with_you: [], plans: [], needs_you: [{ task }], commits: [], ended: [], finished: [plan], asks: [anAsk()] });
     renderAt("/w/w1");

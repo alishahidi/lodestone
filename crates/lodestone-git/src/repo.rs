@@ -4,6 +4,8 @@ use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
+use lodestone_domain::branches::is_shared;
+
 use crate::command::{
     failed, git, git_with, look, path_of, repository_around, try_git, try_git_here, GitError,
     Output,
@@ -113,6 +115,7 @@ impl Git {
 impl Vcs for Git {
     async fn open_branch(&self, root: &Path, branch: &PlanBranch) -> Result<String, GitError> {
         require_own_repository(root).await?;
+        require_own_work(branch)?;
         let head = commit_at(root, "HEAD").await?.ok_or(GitError::NoCommit)?;
         // Found out now, and not after a task has spent its tokens.
         let identity = [
@@ -232,6 +235,7 @@ impl Vcs for Git {
         tree: &Worktree,
         branch: &PlanBranch,
     ) -> Result<Merged, GitError> {
+        require_own_work(branch)?;
         clean(&tree.path).await?;
         require_not_checked_out(root, branch).await?;
         let commit = head(&tree.path).await?;
@@ -644,14 +648,26 @@ async fn head(path: &Path) -> Result<String, GitError> {
 }
 
 /// The commit a name stands for, if there is one.
-async fn commit_at(root: &Path, name: &str) -> Result<Option<String>, GitError> {
+pub(crate) async fn commit_at(root: &Path, name: &str) -> Result<Option<String>, GitError> {
     let name = format!("{name}^{{commit}}");
     let output = try_git(root, &["rev-parse", "--verify", "--quiet", &name], "").await?;
     Ok(output.ok.then(|| output.line()))
 }
 
+/// The work of a task never goes right onto a branch that a team shares. Such a branch only gets work by a merge that the
+/// user asked for.
+fn require_own_work(branch: &PlanBranch) -> Result<(), GitError> {
+    match is_shared(branch.name()) {
+        true => Err(GitError::Refused(format!(
+            "Tasks do not write to {} directly. Choose a branch of their own, and merge it when you like the work.",
+            branch.name()
+        ))),
+        false => Ok(()),
+    }
+}
+
 /// The project must be a whole repository: a worktree and a commit always hold all of it.
-async fn require_own_repository(root: &Path) -> Result<(), GitError> {
+pub(crate) async fn require_own_repository(root: &Path) -> Result<(), GitError> {
     let output = repository_around(root).await?;
     if output.said().contains("not a git repository") {
         return Err(GitError::NoRepository);
@@ -667,14 +683,14 @@ async fn require_own_repository(root: &Path) -> Result<(), GitError> {
 }
 
 /// One entry of `git worktree list`.
-struct Listed {
-    path: PathBuf,
-    branch: Option<String>,
+pub(crate) struct Listed {
+    pub(crate) path: PathBuf,
+    pub(crate) branch: Option<String>,
 }
 
 impl Listed {
     /// Links in the way to a folder do not make it another one.
-    fn is_at(&self, path: &Path) -> bool {
+    pub(crate) fn is_at(&self, path: &Path) -> bool {
         let real = |p: &Path| {
             let parent = p.parent().and_then(|d| d.canonicalize().ok());
             parent.zip(p.file_name()).map(|(d, name)| d.join(name))
@@ -683,7 +699,7 @@ impl Listed {
     }
 }
 
-async fn worktrees(root: &Path) -> Result<Vec<Listed>, GitError> {
+pub(crate) async fn worktrees(root: &Path) -> Result<Vec<Listed>, GitError> {
     let output = git(root, &["worktree", "list", "--porcelain", "-z"]).await?;
     let mut listed: Vec<Listed> = Vec::new();
     for part in output.parts() {
@@ -731,7 +747,10 @@ async fn move_by_one(
     }
 }
 
-async fn require_not_checked_out(root: &Path, branch: &PlanBranch) -> Result<(), GitError> {
+pub(crate) async fn require_not_checked_out(
+    root: &Path,
+    branch: &PlanBranch,
+) -> Result<(), GitError> {
     let name = branch.full_name();
     let all = worktrees(root).await?;
     match all.into_iter().find(|w| w.branch.as_ref() == Some(&name)) {

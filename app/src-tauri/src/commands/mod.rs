@@ -2,6 +2,7 @@
 
 pub mod approval;
 pub mod attach;
+pub mod branches;
 pub mod budget;
 pub mod by_hand;
 pub mod changes;

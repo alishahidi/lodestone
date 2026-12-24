@@ -64,6 +64,9 @@ pub enum GitError {
     /// The commit is on other branches too, so taking it off one branch does not undo it.
     #[error("The change is on {} already. Undo it there yourself, for example with \"git revert\".", .0.join(", "))]
     Elsewhere(Vec<String>),
+    /// Lodestone did not do it, because it would lose something or not fit. Nothing changed.
+    #[error("{0}")]
+    Refused(String),
     /// Git does not know whose commits these are.
     #[error("Git does not know your name yet. Set it with \"git config --global user.name\" and \"git config --global user.email\".")]
     NoIdentity,

@@ -7,6 +7,7 @@ import { errorMessage } from "@/lib/errors";
 import { taskPath } from "@/lib/tasks";
 import { suggestWay, taskWay, ways, type Way } from "@/lib/ways";
 import { useDoRequest, useHealth } from "@/queries/hooks";
+import { BranchPicker } from "./BranchPicker";
 import { useTrustFirst } from "./plan/useTrustFirst";
 
 /** The ways to do a request: quick, as one task, or with a plan. The one that fits by its look is marked. */
@@ -36,17 +37,17 @@ export function Ways({ project, text, planLabel, planNote, disabled, onPlan }: {
       {planNote && <p className="text-fg2">{planNote}</p>}
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <span className="min-w-0 flex-1 basis-60 text-fg2">
-          {isEmpty ? "Claude Code reads the project first. It changes nothing." : `Fits by its size: ${ways[fits].name}. ${ways[fits].what}`}
+          {isEmpty ? "Claude Code reads the project first. It changes nothing." : `Fits by its size: ${fits === "plan" ? planLabel : ways[fits].button}. ${ways[fits].what}`}
         </span>
         {/* The plan is first: it changes nothing, whoever presses Enter too early. */}
         <Button {...look("plan")} title={ways.plan.what} disabled={off} onClick={onPlan}>
           {planLabel}
         </Button>
         <Button {...look("normal")} title={ways.normal.what} disabled={off} onClick={() => go("normal")}>
-          As one task
+          {ways.normal.button}
         </Button>
         <Button {...look("quick")} title={ways.quick.what} disabled={off} onClick={() => go("quick")}>
-          {run.isPending ? "Starting" : "Do it now"}
+          {run.isPending ? "Starting" : ways.quick.button}
         </Button>
         <SendKey />
         <label className="ck text-fg2">
@@ -54,6 +55,8 @@ export function Ways({ project, text, planLabel, planNote, disabled, onPlan }: {
           Quick with checks
         </label>
       </div>
+      {/* Below the buttons: Tab goes from the box to what sends its words. */}
+      {!isEmpty && !disabled && <BranchPicker project={project} request={text} />}
       {run.error && (
         <p role="alert" className="wrap-anywhere text-failed">
           It did not start. {errorMessage(run.error)}

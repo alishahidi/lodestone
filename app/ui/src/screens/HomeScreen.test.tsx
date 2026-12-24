@@ -56,7 +56,7 @@ describe("HomeScreen", () => {
   });
 
   it("keeps a finished plan in the list after Not now, but does not count it", async () => {
-    const plan = { project_id: "p1", project: "billing-api", branch: "lodestone/rates", since: 5, is_seen: true };
+    const plan = { project_id: "p1", project: "billing-api", branch: "lodestone/rates", since: 5, is_seen: true, request_id: null };
     mocks.workNow.mockResolvedValue({ running: [], paused: [], with_you: [], plans: [], needs_you: [], commits: [], ended: [], finished: [plan], asks: [] });
     show();
     const needs = await screen.findByRole("region", { name: /^Needs you/ });
