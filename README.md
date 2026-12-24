@@ -31,8 +31,8 @@ committed or pushed before you click. No account, no server, no telemetry.
 [Everything it does](docs/product/vision.md)
 
 <picture>
-  <source media="(prefers-color-scheme: light)" srcset="docs/images/board-light.png">
-  <img src="docs/images/board-dark.png" alt="The Board of a project, with its tasks in columns from open to done">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/live-light.png">
+  <img src="docs/images/live-dark.png" alt="Live: three tasks side by side, each with its log, and what waits for you above them">
 </picture>
 
 ## Install
