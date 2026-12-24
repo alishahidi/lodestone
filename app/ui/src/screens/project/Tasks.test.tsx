@@ -87,7 +87,7 @@ const plan = (...tasks: Task[]): ApprovedMilestone[] => [
       title: "Rates",
       goal: "",
       order: 0,
-      branch: "lodestone/rates-7k2q", in_folder: false,
+      branch: "lodestone/rates-7k2q",
       status: "todo",
       created_at: 50,
       updated_at: 50,
@@ -111,7 +111,7 @@ const progress = (step: TaskProgressEvent["step"], attempt = 1, activity: TaskPr
 describe("The tasks of an approved plan", () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    mocks.workNow.mockResolvedValue({ running: [], paused: [], with_you: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] });
+    mocks.workNow.mockResolvedValue({ running: [], paused: [], with_you: [], plans: [], needs_you: [], commits: [], ended: [], asks: [] });
     useTaskRuns.setState({ runs: {} });
     mocks.healthCheck.mockResolvedValue(healthy);
     mocks.projectGet.mockResolvedValue(project);
@@ -169,7 +169,7 @@ describe("The tasks of an approved plan", () => {
 
     const done = (n: number) => task(n, { status: "done", commit_sha: "4f1c2ab90d3e" });
     becomes(running, done(1), task(2, { status: "in_progress" }));
-    expect(await screen.findByText("Commit 4f1c2ab")).toBeInTheDocument();
+    expect(await screen.findByText("Done, in your folder")).toBeInTheDocument();
     becomes({ ...project, status: "completed" }, done(1), done(2));
     expect(await screen.findByRole("heading", { name: "All tasks are done" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Start|Resume/ })).not.toBeInTheDocument();

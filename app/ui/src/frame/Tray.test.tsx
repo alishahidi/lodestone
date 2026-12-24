@@ -11,7 +11,7 @@ vi.mock("@/bindings", () => ({ commands: mocks, events: {} }));
 
 const { rules } = aBudget();
 const item = (n: number, change: Parameters<typeof aTask>[1]) => ({ task: aTask(n, change), project: "billing-api", run: null, over_estimate: false, reviews: [], unread: [], pausing: false, cancelling: false, circles: null });
-const nothing: WorkNow = { running: [], paused: [], with_you: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] };
+const nothing: WorkNow = { running: [], paused: [], with_you: [], plans: [], needs_you: [], commits: [], ended: [], asks: [] };
 const ask = { id: "a1", run_id: "r1", task_id: "t9", task_key: "MOB-3", project_id: "p2", project: "mobile", workspace_id: "w2", tool: "Bash", what: "docker ps", why: "", asked_at: Date.now() - 240_000, until: 0 };
 const works: Record<string, WorkNow> = {
   w1: {
@@ -44,16 +44,6 @@ describe("Notification tray", () => {
     expect(said[2]).toContain("A plan waits for your approval");
     expect(said[3]).toContain("BIL-1 is done: Add Money");
     expect(screen.getByRole("link", { name: /MOB-3/ })).toHaveAttribute("href", "/p/p2/board?task=t9");
-  });
-
-  it("tells of a finished plan among what waits, until more of it is over", async () => {
-    const plan = { project_id: "p1", project: "billing-api", branch: "lodestone/rates", since: 5, is_seen: false };
-    mocks.workNow.mockImplementation(async (id: string) => (id === "w1" ? { ...nothing, commits: works.w1!.commits, finished: [plan] } : nothing));
-    show();
-    await userEvent.click(await screen.findByRole("button", { name: "Notifications, 2 new" }));
-    expect(texts()[0]).toContain("A plan is finished. Lodestone cannot see whether it is merged");
-    expect(texts()[0]).toContain("Acme, billing-api");
-    expect(screen.getByRole("link", { name: /A plan is finished/ })).toHaveAttribute("href", "/p/p1/plan");
   });
 
   it("remembers what was read, and shows a new state of the same task as new", async () => {

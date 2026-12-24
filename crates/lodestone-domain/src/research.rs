@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::entities::{Id, Task, Timestamp};
 use crate::library::tag;
 use crate::text::{one_line, visible};
+use crate::TaskWay;
 
 /// The tag of a task that finds something out and changes nothing.
 pub const RESEARCH_TAG: &str = "research";
@@ -23,6 +24,34 @@ const MAX_ABOUT: usize = 200;
 
 /// Most characters of an address.
 const MAX_ADDRESS: usize = 2_000;
+
+/// The answer to a request that changes nothing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct ReplyAnswer {
+    /// The answer as Markdown, in the language of the request. At most 24,000 characters.
+    pub text: String,
+    /// The same in one sentence.
+    pub summary: String,
+}
+
+/// What is wrong with such an answer. Empty when it can be used.
+pub fn check_reply(answer: &ReplyAnswer) -> Vec<String> {
+    let mut problems = Vec::new();
+    if answer.text.trim().is_empty() {
+        problems.push("The answer is empty.".to_owned());
+    }
+    if answer.text.chars().count() > MAX_RESULT {
+        problems.push(format!(
+            "The answer is longer than {MAX_RESULT} characters."
+        ));
+    }
+    if answer.summary.trim().is_empty() || answer.summary.chars().count() > MAX_SUMMARY {
+        problems.push(format!("The summary needs 1 to {MAX_SUMMARY} characters."));
+    }
+    problems
+}
 
 /// What a research run found out.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -78,7 +107,12 @@ pub struct ResearchNote {
 impl Task {
     /// Whether it finds something out instead of changing files.
     pub fn is_research(&self) -> bool {
-        has_tag(&self.tags, RESEARCH_TAG)
+        self.is_answer() || has_tag(&self.tags, RESEARCH_TAG)
+    }
+
+    /// Whether it only answers the user: no review, and no document of the project.
+    pub fn is_answer(&self) -> bool {
+        self.way == TaskWay::Answer
     }
 
     /// Whether people see its work on a screen.

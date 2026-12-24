@@ -177,7 +177,7 @@ function useDecideWork<T>(decide: (what: T) => Promise<ChangeSet>) {
 /** Approves the work of these projects as it is on the screen. */
 export const useApproveWork = (changeId: string) => useDecideWork((works: ReviewedWork[]) => commands.changeApproveWork(changeId, works));
 
-/** Takes the work of one project off its branch. */
+/** Takes the work of one project out of its folder. */
 export const useRollBack = (changeId: string) => useDecideWork((work: ReviewedWork) => commands.changeRollBack(changeId, work));
 
 /** Puts the work of a project back that was rolled back. */

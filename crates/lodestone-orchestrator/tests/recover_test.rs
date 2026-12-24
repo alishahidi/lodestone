@@ -8,10 +8,10 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use common::{git, review, works, write, Setup, LIMIT};
+use common::{changed, git, read, review, works, write, Setup, LIMIT};
 use lodestone_domain::{ProjectStatus, RunExitStatus, RunKind, Task, TaskStatus};
 use lodestone_git::{
-    Change, CommittedFile, Git, GitError, Merged, PlanBranch, PushAddress, Snapshot, Vcs, Worktree,
+    Change, CommittedFile, Git, GitError, Merged, PushAddress, Snapshot, Vcs, Worktree,
 };
 use lodestone_orchestrator::recover::{recover, remove_worktrees};
 use lodestone_orchestrator::run::TaskLoop;
@@ -22,7 +22,7 @@ use lodestone_runner::fake::FakeRunner;
 use lodestone_runner::ClaudeRunner;
 use lodestone_store::{NewRun, NewTask, Store, DB_FILE_NAME};
 
-const BRANCH: &str = "lodestone/tasks";
+const BRANCH: &str = "main";
 
 #[tokio::test]
 async fn what_a_session_was_watched_with_goes_and_its_log_stays() {
@@ -72,9 +72,8 @@ async fn in_the_middle(setup: &Setup) -> (Task, Worktree) {
     let running = ProjectStatus::Running;
     let set = store.set_project_status(&setup.project.id, running, None);
     set.await.expect("the test can be set up");
-    let branch = PlanBranch::new(BRANCH).expect("the test can be set up");
     let tip = Git
-        .open_branch(setup.root(), &branch)
+        .begin_in_folder(setup.root(), BRANCH)
         .await
         .expect("the test can be set up");
     let path = folder(setup, &task);
@@ -134,12 +133,12 @@ async fn an_interrupted_task_is_ready_again_and_its_work_is_kept() {
 }
 
 #[tokio::test]
-async fn a_task_whose_commit_is_on_the_branch_is_done() {
+async fn a_task_whose_work_is_in_the_folder_is_done() {
     let setup = Setup::new().await;
     let (task, tree) = in_the_middle(&setup).await;
     let commit = committed(&setup, &task, &tree).await;
-    let branch = PlanBranch::new(BRANCH).unwrap();
-    Git.merge(setup.root(), &tree, &branch).await.unwrap();
+    let root = setup.root();
+    Git.land(root, &tree, BRANCH, &task.id).await.unwrap();
     recovered(&setup).await;
     let task = setup.store.get_task(&task.id).await.unwrap();
     assert_eq!((task.status, task.attempts), (TaskStatus::Done, 1));
@@ -150,7 +149,7 @@ async fn a_task_whose_commit_is_on_the_branch_is_done() {
 }
 
 #[tokio::test]
-async fn a_commit_that_did_not_reach_the_branch_does_not_count() {
+async fn a_commit_that_did_not_reach_the_folder_does_not_count() {
     let setup = Setup::new().await;
     let (task, tree) = in_the_middle(&setup).await;
     let commit = committed(&setup, &task, &tree).await;
@@ -196,7 +195,7 @@ async fn the_folder_of_a_task_that_needs_a_person_stays() {
 }
 
 #[tokio::test]
-async fn the_commit_is_noted_before_it_reaches_the_branch() {
+async fn the_commit_is_noted_before_it_reaches_the_folder() {
     let setup = Setup::new().await;
     setup.store.trust_project(&setup.project.id).await.unwrap();
     let task = setup.task().await;
@@ -206,7 +205,7 @@ async fn the_commit_is_noted_before_it_reaches_the_branch() {
     ]);
     let tasks = TaskLoop::new(
         setup.planner(&runner),
-        NoMerge(setup.store.clone(), task.id.clone()),
+        NoLanding(setup.store.clone(), task.id.clone()),
     );
     let stop = Stop::default();
     let id = task.id;
@@ -217,20 +216,12 @@ async fn the_commit_is_noted_before_it_reaches_the_branch() {
     assert_eq!((task.status, task.commit_sha), (TaskStatus::Ready, None));
 }
 
-/// Git, but when it should merge it says whether the commit was noted.
-struct NoMerge(Store, String);
+/// Git, but when work should come into the folder it says whether the commit was noted.
+struct NoLanding(Store, String);
 
-impl Vcs for NoMerge {
-    async fn open_branch(&self, root: &Path, branch: &PlanBranch) -> Result<String, GitError> {
-        Git.open_branch(root, branch).await
-    }
-    async fn catch_up(
-        &self,
-        root: &Path,
-        branch: &PlanBranch,
-        base: Option<&PlanBranch>,
-    ) -> Result<String, GitError> {
-        Git.catch_up(root, branch, base).await
+impl Vcs for NoLanding {
+    async fn current_branch(&self, root: &Path) -> Result<Option<String>, GitError> {
+        Git.current_branch(root).await
     }
     async fn add_worktree(
         &self,
@@ -252,7 +243,7 @@ impl Vcs for NoMerge {
     async fn commit(&self, tree: &Worktree, message: &str) -> Result<String, GitError> {
         Git.commit(tree, message).await
     }
-    async fn merge(&self, _: &Path, tree: &Worktree, _: &PlanBranch) -> Result<Merged, GitError> {
+    async fn land(&self, _: &Path, tree: &Worktree, _: &str, _: &str) -> Result<Merged, GitError> {
         let noted = self
             .0
             .get_task(&self.1)
@@ -275,17 +266,14 @@ impl Vcs for NoMerge {
     async fn begin_in_folder(&self, root: &Path, branch: &str) -> Result<String, GitError> {
         Git.begin_in_folder(root, branch).await
     }
-    async fn land(
+    async fn has_landed(
         &self,
         root: &Path,
-        tree: &Worktree,
         branch: &str,
         task: &str,
-    ) -> Result<Merged, GitError> {
-        Git.land(root, tree, branch, task).await
-    }
-    async fn has_landed(&self, root: &Path, task: &str, commit: &str) -> Result<bool, GitError> {
-        Git.has_landed(root, task, commit).await
+        commit: &str,
+    ) -> Result<bool, GitError> {
+        Git.has_landed(root, branch, task, commit).await
     }
     async fn take_out_of_folder(
         &self,
@@ -355,26 +343,6 @@ impl Vcs for NoMerge {
         most: u64,
     ) -> Result<Vec<Option<String>>, GitError> {
         Git.texts(root, ids, most).await
-    }
-    async fn take_back(
-        &self,
-        root: &Path,
-        branch: &PlanBranch,
-        commit: &str,
-        keep: &str,
-    ) -> Result<(), GitError> {
-        Git.take_back(root, branch, commit, keep).await
-    }
-    async fn bring_back(
-        &self,
-        root: &Path,
-        branch: &PlanBranch,
-        commit: &str,
-    ) -> Result<(), GitError> {
-        Git.bring_back(root, branch, commit).await
-    }
-    async fn is_on_a_branch(&self, root: &Path, commit: &str) -> Result<bool, GitError> {
-        Git.is_on_a_branch(root, commit).await
     }
 }
 
@@ -475,10 +443,8 @@ async fn a_killed_lodestone_goes_on_where_it_was() {
     scheduler.start(tasks, id, |_| {}).await.unwrap();
     assert!(scheduler.wait(id, Duration::from_secs(30)).await);
     assert_eq!(statuses().await, [Done, Done]);
-    let log = git(setup.root(), &["log", "--format=%s", BRANCH, "^main"]);
-    assert_eq!(log, "[lodestone] Change two\n[lodestone] Change one");
-    let text = git(setup.root(), &["show", &format!("{BRANCH}:two/a.txt")]);
-    assert_eq!(text, "whole");
+    assert_eq!(changed(setup.root()), "one/a.txt\ntwo/a.txt");
+    assert_eq!(read(setup.root(), "two/a.txt"), "whole");
 }
 
 #[tokio::test]

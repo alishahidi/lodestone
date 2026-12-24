@@ -7,7 +7,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use common::changes::{does, Three};
-use common::{git, LIMIT};
+use common::{changed, git, LIMIT};
 use lodestone_domain::changes::together::{Together, TogetherOutcome};
 use lodestone_domain::verify::{CheckKind, CheckStatus};
 use lodestone_domain::{Project, TaskStatus};
@@ -68,7 +68,7 @@ fn nothing_is_left(t: &Three) {
         let root = Path::new(&project.root_path);
         let trees = git(root, &["worktree", "list", "--porcelain"]);
         assert!(!trees.contains("/together/"), "{trees}");
-        assert_eq!(git(root, &["status", "--porcelain"]), "");
+        assert_eq!(changed(root), "invoice.txt", "only the work itself");
     }
 }
 

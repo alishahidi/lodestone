@@ -143,6 +143,78 @@ async fn work_that_does_not_fit_or_has_no_place_waits_for_the_user() {
 }
 
 #[tokio::test]
+async fn work_that_waited_comes_by_itself_and_only_as_it_was_checked() {
+    let setup = setup().await;
+    let (dir, id) = (setup.dir.path(), &setup.project.id);
+    let desk = Scheduler::new(setup.store.clone());
+    let waits = async |words: &str, file: &'static str| {
+        let task = request(&setup, words).await;
+        let root = setup.root().to_owned();
+        let away = review(true, "Yes.").on_start(move |_| {
+            git(&root, &["switch", "--quiet", "main"]);
+        });
+        let runner = FakeRunner::new([works(adds(file)), away]);
+        let task = run(&setup, &runner, &task).await;
+        assert_eq!(task.status, TaskStatus::NeedsHuman);
+        assert!(desk.land_waiting(&Git, dir, id).await.unwrap().is_empty());
+        assert_eq!(read(&setup, file), "");
+        git(setup.root(), &["switch", "--quiet", BRANCH]);
+        task
+    };
+    let task = waits("Add a rate", "rate.txt").await;
+    // The user went on in their folder too.
+    write(setup.root(), "later.txt", "mine\n");
+    let done = desk.land_waiting(&Git, dir, id).await.unwrap();
+    assert_eq!((done.len(), &done[0].id), (1, &task.id));
+    assert_eq!(read(&setup, "rate.txt"), "new\n");
+    assert_eq!(read(&setup, "later.txt"), "mine\n");
+
+    // Somebody changed the work after the checks. Then the user decides.
+    let task = waits("Add a sum", "sum.txt").await;
+    let own = dir.join("worktrees").join(id).join(&task.id);
+    write(&own, "sum.txt", "by hand\n");
+    assert!(desk.land_waiting(&Git, dir, id).await.unwrap().is_empty());
+    assert_eq!(read(&setup, "sum.txt"), "");
+    assert_eq!(
+        std::fs::read_to_string(own.join("sum.txt")).unwrap(),
+        "by hand\n"
+    );
+}
+
+#[tokio::test]
+async fn a_question_is_answered_and_changes_nothing() {
+    let setup = setup().await;
+    let before = status(&setup);
+    write(setup.root(), ".env", "KEY=1\n");
+    let store = &setup.store;
+    let task = store.add_request(&setup.project.id, "Why is it slow?", TaskWay::Answer);
+    let task = task.await.unwrap();
+    let answer = serde_json::json!({"text": "It reads the file twice.", "summary": "Twice."});
+    let answer =
+        serde_json::json!({"subtype": "success", "is_error": false, "structured_output": answer});
+    let answer = common::ends_with(answer).on_start(|spec| {
+        // It sees what is not committed, and nothing that may hold a secret.
+        assert!(spec.cwd.join("note.txt").exists() && !spec.cwd.join(".env").exists());
+    });
+    let runner = FakeRunner::new([answer]);
+    let done = run(&setup, &runner, &task).await;
+    assert_eq!(done.status, TaskStatus::Done, "{:?}", done.status_reason);
+    assert_eq!(done.summary.as_deref(), Some("Twice."));
+    let kept = store.research_note(&task.id).await.unwrap().unwrap();
+    assert_eq!(kept.text, "It reads the file twice.");
+    assert_eq!(
+        status(&setup),
+        format!("{before}\n?? .env").replace("?? note.txt\n?? .env", "?? .env\n?? note.txt")
+    );
+    let spec = &runner.specs()[0];
+    assert!(!spec
+        .tools
+        .iter()
+        .any(|t| ["Edit", "Write", "Bash"].contains(&t.as_str())));
+    assert!(spec.prompt.contains("+mine") && !spec.prompt.contains("KEY=1"));
+}
+
+#[tokio::test]
 async fn a_landing_that_was_killed_is_finished_at_the_next_start() {
     let setup = setup().await;
     let task = request(&setup, "Add a rate").await;
@@ -182,4 +254,31 @@ async fn a_landing_that_was_killed_is_finished_at_the_next_start() {
     let task = store.get_task(&task.id).await.unwrap();
     assert_eq!(task.status, TaskStatus::Done);
     assert_eq!(read(&setup, "rate.txt"), "new\n");
+}
+
+/// While the review runs, the user types the same change as the task, and goes on with other work.
+#[tokio::test]
+async fn taking_out_a_task_whose_change_the_user_made_too_keeps_the_users_work() {
+    let setup = setup().await;
+    let task = request(&setup, "Add a rate").await;
+    let root = setup.root().to_owned();
+    let reviewed = review(true, "Yes.").on_start(move |_| {
+        write(&root, "rate.txt", "new\n");
+        write(&root, "hours.txt", "hours of my own work\n");
+    });
+    let runner = FakeRunner::new([works(adds("rate.txt")), reviewed]);
+    let done = run(&setup, &runner, &task).await;
+    assert_eq!(done.status, TaskStatus::Done, "{:?}", done.status_reason);
+    let desk = Scheduler::new(setup.store.clone());
+    let out = desk.take_out(&Git, &task.id).await;
+    let out = out.map(|t| t.status);
+    assert_eq!(
+        (
+            read(&setup, "hours.txt").as_str(),
+            read(&setup, "note.txt").as_str()
+        ),
+        ("hours of my own work\n", "mine\n"),
+        "{out:?}\n{}",
+        status(&setup)
+    );
 }

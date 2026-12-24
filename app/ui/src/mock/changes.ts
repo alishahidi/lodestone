@@ -172,9 +172,9 @@ function reviewed(around: AroundChanges, set: ChangeSet, { project_id, commit }:
 
 function rollBack(around: AroundChanges, set: ChangeSet, work: ReviewedWork) {
   const task = reviewed(around, set, work);
-  if (set.request.includes("merged")) throw err("git", "The change is on main already. Undo it there yourself, for example with \"git revert\".");
+  if (set.request.includes("merged")) throw err("git", "You changed the same lines in your folder since. Nothing was taken out.");
   around.changes.reviews.set(`${set.id}/${task.project_id}`, { verdict: "rolled_back", commit: work.commit, reason: task.status_reason });
-  Object.assign(task, { status: "skipped", status_reason: `You rolled it back. Its commit ${work.commit.slice(0, 7)} is kept, but it is on no branch.`, updated_at: Date.now() });
+  Object.assign(task, { status: "skipped", status_reason: "You took it out of your folder again. Its work is kept, so you can put it back.", updated_at: Date.now() });
 }
 
 function bringBack({ changes, findTask }: AroundChanges, set: ChangeSet, projectId: string) {
@@ -218,7 +218,7 @@ function workOf(around: AroundChanges, set: ChangeSet): ChangeWork {
   const report = now?.commits === commits ? now.report : undefined;
   const checks = report?.parts.flatMap((p) => p.checks);
   const outcome = checks && (checks.some((c) => c.status === "failed") ? "failed" : checks.length > 0 ? "passed" : "no_tests");
-  return { ...around.work(tasks), branch: "lodestone/rename-amount-to-amountminor-4f1c2a", together: report ?? null, outcome: outcome ?? null, checking: now !== undefined && !now.report };
+  return { ...around.work(tasks), branch: "main", together: report ?? null, outcome: outcome ?? null, checking: now !== undefined && !now.report };
 }
 
 /** Answers the `change_*` commands. */

@@ -113,6 +113,23 @@ pub fn git(folder: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&output.stdout).trim().to_owned()
 }
 
+/// A file of the user's folder.
+pub fn read(folder: &Path, file: &str) -> String {
+    let text = std::fs::read_to_string(folder.join(file)).unwrap_or_default();
+    text.trim().to_owned()
+}
+
+/// The files of the user's folder that are not committed.
+pub fn changed(folder: &Path) -> String {
+    let status = Command::new("git")
+        .args(["status", "--porcelain", "--untracked-files=all"])
+        .current_dir(folder)
+        .output();
+    let status = String::from_utf8(status.expect("git runs").stdout).expect("the names are text");
+    let names = status.lines().filter_map(|l| l.get(3..));
+    names.collect::<Vec<_>>().join("\n")
+}
+
 /// A run that ends with this result.
 pub fn ends_with(mut fields: Value) -> FakeScript {
     fields["type"] = json!("result");

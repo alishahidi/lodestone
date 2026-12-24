@@ -46,7 +46,7 @@ beforeEach(() => {
   rules = aBudget().rules;
   mocks.budgetWorkspace.mockImplementation(async () => aBudget({ rules }));
   mocks.budgetToday.mockImplementation(async () => ({ used: 0, limit: null, rules }));
-  mocks.workNow.mockResolvedValue({ running: [], paused: [], with_you: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] });
+  mocks.workNow.mockResolvedValue({ running: [], paused: [], with_you: [], plans: [], needs_you: [], commits: [], ended: [], asks: [] });
   mocks.budgetSetLimit.mockResolvedValue(null);
   mocks.budgetSetRules.mockImplementation(async (r) => (keep(r), null));
 });

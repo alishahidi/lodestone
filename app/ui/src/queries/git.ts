@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { commands } from "@/bindings";
+import { useNavigate } from "react-router";
+import { commands, type Decision, type MergeDraft } from "@/bindings";
 import { refreshWork } from "./hooks";
 import { qk } from "./keys";
 
@@ -45,3 +46,71 @@ export const useTarget = (projectId: string) =>
 
 /** Lets Claude Code write the message of a commit. */
 export const useCommitWords = (projectId: string) => useMutation({ mutationFn: (paths: string[]) => commands.gitCommitWords(projectId, paths) });
+
+/** The merge that waits for the user's decisions, or `null`. */
+export function useMergeDraft(projectId: string) {
+  return useQuery({ queryKey: qk.mergeDraft(projectId), queryFn: () => commands.mergeDraft(projectId) });
+}
+
+/** A merge that the user clicked. When it does not fit, it leads to the places to decide. */
+function useMerging<V>(projectId: string, merge: (v: V) => Promise<MergeDraft | null>) {
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  return useGitChange(projectId, async (v: V) => {
+    const draft = await merge(v);
+    qc.setQueryData(qk.mergeDraft(projectId), draft);
+    if (draft) void navigate(`/p/${projectId}/code`);
+    return draft;
+  });
+}
+
+export const useMergeBranch = (projectId: string) =>
+  useMerging(projectId, (v: { name: string; into: string }) => commands.branchMerge(projectId, v.name, v.into));
+
+/** Brings the newest commits of the remote, or of another branch, into the branch that is checked out. */
+export const useGet = (projectId: string) => useMerging(projectId, (from: string | null) => commands.gitGet(projectId, from));
+
+export const useUndoMerge = (projectId: string) => useGitChange(projectId, (commit: string) => commands.gitUndoMerge(projectId, commit));
+
+const samePlace = (a: Decision, b: Decision) => a.path === b.path && a.number === b.number;
+
+/** Keeps a decision about one place. Two that follow each other quickly are kept in their order. */
+export function useDecide(projectId: string) {
+  const qc = useQueryClient();
+  const key = qk.mergeDraft(projectId);
+  return useMutation({
+    scope: { id: `merge ${projectId}` },
+    onMutate: (made: Decision) => {
+      // An answer from before must not come over it.
+      void qc.cancelQueries({ queryKey: key });
+      qc.setQueryData<MergeDraft | null>(key, (d) => d && { ...d, decisions: [...d.decisions.filter((one) => !samePlace(one, made)), made] });
+    },
+    // All of them, so the next one also brings what could not be kept before.
+    mutationFn: () => commands.mergeDecide(projectId, qc.getQueryData<MergeDraft | null>(key)?.decisions ?? []),
+  });
+}
+
+/** Lets Claude Code say what both sides wanted. */
+export function useExplainMerge(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => commands.mergeExplain(projectId),
+    // Only its words: something may have been decided meanwhile.
+    onSuccess: ({ explained }) => void qc.setQueryData<MergeDraft | null>(qk.mergeDraft(projectId), (d) => d && { ...d, explained }),
+  });
+}
+
+/** Runs the project's own commands on the merge as it is decided. */
+export const useTryMerge = (projectId: string) => useMutation({ mutationFn: () => commands.mergeCheck(projectId) });
+
+export const useFinishMerge = (projectId: string) => useGitChange(projectId, () => commands.mergeFinish(projectId));
+
+export const useDropMerge = (projectId: string) => useGitChange(projectId, () => commands.mergeDrop(projectId));
+
+/** What is known about how a project works with git, and where that is from. */
+export function useGitFacts(projectId: string) {
+  return useQuery({ queryKey: qk.gitFacts(projectId), queryFn: () => commands.gitFacts(projectId) });
+}
+
+/** Lets Claude Code look for rules in the files of a project. */
+export const useFindRules = (projectId: string) => useMutation({ mutationFn: () => commands.gitRules(projectId) });

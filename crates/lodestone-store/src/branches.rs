@@ -1,9 +1,10 @@
 //! What is known about the branches of a project besides what git says.
 
+use lodestone_domain::conflicts::MergeDraft;
 use lodestone_domain::{BranchChoice, Finish, ProjectBranch, PullState};
 use sqlx::SqliteConnection;
 
-use crate::rows::parse;
+use crate::rows::{from_json, parse, to_json};
 use crate::{now_ms, Store, StoreResult};
 
 /// Notes the branch that somebody chose. Where it started and whose it is stays as it was noted first,
@@ -129,6 +130,43 @@ impl Store {
             "DELETE FROM project_branches WHERE project_id = ? AND name = ?",
             project_id,
             name
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// The merge of a project that waits for the user's decisions.
+    pub async fn merge_draft(&self, project_id: &str) -> StoreResult<Option<MergeDraft>> {
+        let draft = sqlx::query_scalar!(
+            "SELECT draft FROM merge_drafts WHERE project_id = ?",
+            project_id
+        );
+        let draft = draft.fetch_optional(&self.pool).await?;
+        draft
+            .map(|json| from_json("merge_drafts.draft", &json))
+            .transpose()
+    }
+
+    /// Keeps such a merge, or what was decided about it since. `None` forgets it.
+    pub async fn keep_merge_draft(
+        &self,
+        project_id: &str,
+        draft: Option<&MergeDraft>,
+    ) -> StoreResult<()> {
+        let Some(draft) = draft else {
+            sqlx::query!("DELETE FROM merge_drafts WHERE project_id = ?", project_id)
+                .execute(&self.pool)
+                .await?;
+            return Ok(());
+        };
+        let (json, now) = (to_json("merge_drafts.draft", draft)?, now_ms());
+        sqlx::query!(
+            "INSERT INTO merge_drafts (project_id, draft, updated_at) VALUES (?, ?, ?)
+             ON CONFLICT (project_id) DO UPDATE SET draft = excluded.draft, updated_at = excluded.updated_at",
+            project_id,
+            json,
+            now
         )
         .execute(&self.pool)
         .await?;

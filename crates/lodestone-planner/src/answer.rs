@@ -5,12 +5,15 @@
 //! model reads.
 
 use lodestone_domain::changes::answer::ChangeSetAnswer;
+use lodestone_domain::conflicts::{check_explained, ExplainedAnswer};
 use lodestone_domain::design::{check_design, DesignAnswer};
+use lodestone_domain::facts::{check_rules, RulesAnswer};
 use lodestone_domain::inbox::answer::{AlignmentAnswer, ProposalsAnswer};
 use lodestone_domain::plan::check::{check_documents, check_questions, check_roadmap, check_size};
 use lodestone_domain::plan::{DocumentsAnswer, QuestionsAnswer, Roadmap, SizeAnswer};
 use lodestone_domain::purposes::PurposesAnswer;
-use lodestone_domain::research::{check_research, ResearchAnswer};
+use lodestone_domain::research::{check_reply, check_research, ReplyAnswer, ResearchAnswer};
+use lodestone_domain::understand::{check_understood, Understood};
 use lodestone_domain::verify::{check_review, ReviewAnswer};
 use lodestone_domain::watch::WatchAnswer;
 use lodestone_domain::GitWords;
@@ -72,6 +75,55 @@ pub fn read_git_words(json: &str) -> Result<GitWords, Rejected> {
             false => vec![],
         }
     })
+}
+
+/// JSON Schema of [`Understood`].
+pub fn understood_schema() -> String {
+    schema_of::<Understood>()
+}
+
+/// Reads and checks what a request asks for, with the user's `correction` of the answer before. `branches` are those that
+/// are there.
+pub fn read_understood(
+    json: &str,
+    request: &str,
+    correction: &str,
+    branches: &[String],
+) -> Result<Understood, Rejected> {
+    let read = read(json, |answer: &Understood| {
+        check_understood(&answer.clone().tidy(), request, correction, branches)
+    });
+    read.map(Understood::tidy)
+}
+
+/// JSON Schema of [`ReplyAnswer`].
+pub fn reply_schema() -> String {
+    schema_of::<ReplyAnswer>()
+}
+
+/// Reads and checks the answer to a request that changes nothing.
+pub fn read_reply(json: &str) -> Result<ReplyAnswer, Rejected> {
+    read(json, check_reply)
+}
+
+/// JSON Schema of [`ExplainedAnswer`].
+pub fn explained_schema() -> String {
+    schema_of::<ExplainedAnswer>()
+}
+
+/// Reads and checks what was said about `count` places of a merge.
+pub fn read_explained(json: &str, count: usize) -> Result<ExplainedAnswer, Rejected> {
+    read(json, |answer| check_explained(answer, count))
+}
+
+/// JSON Schema of [`RulesAnswer`].
+pub fn rules_schema() -> String {
+    schema_of::<RulesAnswer>()
+}
+
+/// Reads and checks the rules that were found in `files`, which are paths and texts.
+pub fn read_rules(json: &str, files: &[(String, String)]) -> Result<RulesAnswer, Rejected> {
+    read(json, |answer| check_rules(answer, files))
 }
 
 /// JSON Schema of [`WatchAnswer`].

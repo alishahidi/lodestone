@@ -24,7 +24,7 @@ const mocks = vi.hoisted(() => {
 const quiet = vi.hoisted(() => ({ listen: () => Promise.resolve(() => undefined) }));
 vi.mock("@/bindings", () => ({ commands: mocks, events: {}, tauriEvents: { dragEnter: quiet, dragLeave: quiet, dragDrop: quiet } }));
 
-const nothing: WorkNow = { running: [], paused: [], with_you: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] };
+const nothing: WorkNow = { running: [], paused: [], with_you: [], plans: [], needs_you: [], commits: [], ended: [], asks: [] };
 const billing = aProject("p1", "w1", "billing-api", "paused");
 const item = (n: number, change: object) => ({ task: aTask(n, { project_id: "p1", ...change }), project: "billing-api", run: null, reviews: [], unread: [], over_estimate: false, pausing: false, cancelling: false, circles: null });
 
@@ -119,7 +119,7 @@ it("knows the shortcuts, and goes from one thing that needs the user to the next
   expect([press("k"), press("j"), press("N", { shiftKey: true }), press("P", { shiftKey: true }), press("/")]).toEqual(["search", "next", "request", "pause", "list"]);
   expect([press("n"), press("j", { ctrlKey: false }), press("j", { altKey: true })]).toEqual([null, null, null]);
   const work = { ...nothing, needs_you: [item(1, { status: "failed" }), item(2, { status: "failed" })], plans: [{ id: "p2", name: "web-app", since: 1 }] };
-  const waiting = waitingIn(work, []);
+  const waiting = waitingIn(work);
   const [first, second, third] = ["/p/p1/board?task=t1", "/p/p1/board?task=t2", "/p/p2/plan"];
   expect([nextPlace(waiting, "/w/w1"), nextPlace(waiting, first!), nextPlace(waiting, second!), nextPlace(waiting, third!)]).toEqual([first, second, third, first]);
   expect(nextPlace([], "/w/w1")).toBeNull();

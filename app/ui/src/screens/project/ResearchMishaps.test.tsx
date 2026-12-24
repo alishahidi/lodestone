@@ -29,7 +29,7 @@ const found = (change: Partial<ResearchDocument> = {}): ResearchDocument => ({
 });
 const task = (change: Partial<Task> = {}) => aTask(1, { tags: ["research"], scope_paths: [], status: "done", attempts: 1, acceptance_criteria: ["It names one"], ...change });
 const detail = (t: Task, words: string | null): TaskDetail => ({
-  task: t, runs: [aRun("r1", { kind: "research" })], needs_elsewhere: [], blocks_elsewhere: [], branch: "lodestone/a", in_folder: false, max_attempts: 2, tokens: 0,
+  task: t, runs: [aRun("r1", { kind: "research" })], needs_elsewhere: [], blocks_elsewhere: [], branch: "lodestone/a", max_attempts: 2, tokens: 0,
   over_estimate: false, asks: [], messages: [], pausing: false, cancelling: false, found: words,
 });
 const project = (settings = {}): Project => ({ ...aProject("p1", "w1", "billing-api"), settings });
@@ -45,7 +45,7 @@ describe("What the review of phase 15 found", () => {
     mocks.runLog!.mockResolvedValue({ lines: [], next: 0, cut: false, more: false });
     mocks.projectGet!.mockResolvedValue(project());
     mocks.taskCheckpoints!.mockResolvedValue([]);
-    mocks.workNow!.mockResolvedValue({ running: [], paused: [], with_you: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] });
+    mocks.workNow!.mockResolvedValue({ running: [], paused: [], with_you: [], plans: [], needs_you: [], commits: [], ended: [], asks: [] });
   });
 
   it("two quick changes of the settings both count", async () => {

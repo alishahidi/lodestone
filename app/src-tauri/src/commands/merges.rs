@@ -1,0 +1,343 @@
+//! Commands for merges that the user clicks: also those where two sides changed the same lines, and the way back. Until the user
+//! ends such a merge, no branch and no file changes. No session can reach them.
+
+use std::path::Path;
+
+use lodestone_context::secrets::{is_secret, mask};
+use lodestone_domain::conflicts::{Conflict, ConflictPlace, Decision, Explained, MergeDraft, Part};
+use lodestone_domain::verify::Check;
+use lodestone_domain::Project;
+use lodestone_git::{Git, GitError, MergeTry, PlanBranch, Source};
+use lodestone_orchestrator::commands::COMMAND_LIMIT;
+use tauri::State;
+
+use super::branches::{invalid, named, planner, require_quiet, require_trust};
+use crate::error::AppResult;
+use crate::state::AppState;
+
+/// Most characters of all places that Claude Code is told at once.
+const MAX_PLACES: usize = 60_000;
+/// How many lines around a place are told.
+const AROUND: usize = 12;
+
+/// Merges a branch into another one, in the user's own repository. When both changed the same lines, nothing changes and the
+/// places to decide are given.
+#[tauri::command]
+pub async fn branch_merge(
+    state: State<'_, AppState>,
+    project_id: String,
+    name: String,
+    into: String,
+) -> AppResult<Option<MergeDraft>> {
+    let project = state.store.get_project(&project_id).await?;
+    let (branch, base) = (named(&name)?, named(&into)?);
+    if branch == base {
+        return Err(invalid("A branch cannot be merged into itself."));
+    }
+    require_quiet(&state, &project_id, &name).await?;
+    let root = Path::new(&project.root_path);
+    if let Some((remote, _)) = Git.remote(root).await? {
+        Git.have_branch(root, &remote, &base).await?;
+    }
+    begin(&state, &project, &branch, None, &base).await
+}
+
+/// Brings the newest commits of a branch into the one that is checked out: `from` as the remote has it now, or the branch of
+/// this computer when the remote does not know it. Without `from` it is the same branch of the remote.
+#[tauri::command]
+pub async fn git_get(
+    state: State<'_, AppState>,
+    project_id: String,
+    from: Option<String>,
+) -> AppResult<Option<MergeDraft>> {
+    let project = state.store.get_project(&project_id).await?;
+    require_trust(&project)?;
+    let root = Path::new(&project.root_path);
+    let Some(here) = Git.folder(root).await?.branch else {
+        return Err(invalid("No branch is checked out in your folder."));
+    };
+    let from = named(from.as_deref().unwrap_or(&here))?;
+    let into = named(&here)?;
+    let remote = Git.remote(root).await?.map(|(name, _)| name);
+    if let Some(remote) = &remote {
+        Git.fetch(root, remote).await?;
+    }
+    let there = match &remote {
+        Some(remote) => Git.remote_branches(root, remote).await?,
+        None => Vec::new(),
+    };
+    let remote = remote.filter(|_| there.iter().any(|b| b == from.name()));
+    if remote.is_none() && from == into {
+        return Err(invalid(format!("The remote has no branch {here} yet.")));
+    }
+    begin(&state, &project, &from, remote.as_deref(), &into).await
+}
+
+async fn begin(
+    state: &AppState,
+    project: &Project,
+    from: &PlanBranch,
+    remote: Option<&str>,
+    into: &PlanBranch,
+) -> AppResult<Option<MergeDraft>> {
+    // The work of a task never moves while its branch does.
+    require_quiet(state, &project.id, into.name()).await?;
+    let known = state.store.merge_draft(&project.id).await?;
+    let is_same = |k: &MergeDraft| {
+        (k.from.as_str(), k.remote.as_deref(), k.into.as_str())
+            == (from.name(), remote, into.name())
+    };
+    if let Some(other) = known.as_ref().filter(|k| !is_same(k)) {
+        // What was decided there would be lost.
+        return Err(invalid(format!(
+            "The merge of {} into {} waits for you on the Code tab. Finish it, or forget it there first.",
+            other.from, other.into
+        )));
+    }
+    let source = source(from, remote);
+    let root = Path::new(&project.root_path);
+    let clash = match Git.merge_source(root, &source, into).await? {
+        MergeTry::Done(_) => {
+            state.store.keep_merge_draft(&project.id, None).await?;
+            return Ok(None);
+        }
+        MergeTry::Clash(clash) => clash,
+    };
+    let decisions = match known {
+        // What was decided already still counts.
+        Some(known) if (&known.ours, &known.theirs) == (&clash.ours, &clash.theirs) => {
+            return Ok(Some(known));
+        }
+        // New commits came. What was decided counts for the files where nothing else is open now.
+        Some(known) => {
+            let is_as_before = |path: &str| {
+                let at = |files: &[Conflict]| files.iter().find(|f| f.path == path).cloned();
+                at(&known.files) == at(&clash.files)
+            };
+            let mut decided = known.decisions.clone();
+            decided.retain(|d| is_as_before(&d.path));
+            decided
+        }
+        None => Vec::new(),
+    };
+    let draft = MergeDraft {
+        from: from.name().to_owned(),
+        remote: remote.map(str::to_owned),
+        into: into.name().to_owned(),
+        ours: clash.ours,
+        theirs: clash.theirs,
+        files: clash.files,
+        decisions,
+        explained: Vec::new(),
+    };
+    let kept = state.store.keep_merge_draft(&project.id, Some(&draft));
+    kept.await?;
+    Ok(Some(draft))
+}
+
+fn source(from: &PlanBranch, remote: Option<&str>) -> Source {
+    match remote {
+        Some(remote) => Source::remote(remote, from),
+        None => Source::branch(from),
+    }
+}
+
+/// A project and its merge that is not decided yet.
+async fn open(state: &AppState, project_id: &str) -> AppResult<(Project, MergeDraft)> {
+    let project = state.store.get_project(project_id).await?;
+    let draft = state.store.merge_draft(project_id).await?;
+    let draft = draft.ok_or_else(|| invalid("No merge waits for you here any more."))?;
+    Ok((project, draft))
+}
+
+/// The merge of a project that waits for the user's decisions.
+#[tauri::command]
+pub async fn merge_draft(
+    state: State<'_, AppState>,
+    project_id: String,
+) -> AppResult<Option<MergeDraft>> {
+    Ok(state.store.merge_draft(&project_id).await?)
+}
+
+/// Keeps what the user decided so far. Nothing is merged.
+#[tauri::command]
+pub async fn merge_decide(
+    state: State<'_, AppState>,
+    project_id: String,
+    decisions: Vec<Decision>,
+) -> AppResult<MergeDraft> {
+    let (_, mut draft) = open(&state, &project_id).await?;
+    draft.decisions = decisions;
+    state
+        .store
+        .keep_merge_draft(&project_id, Some(&draft))
+        .await?;
+    Ok(draft)
+}
+
+/// Lets Claude Code say what both sides wanted, and which lines it would take. It decides nothing. It is told nothing of
+/// files or places that may hold secrets.
+#[tauri::command]
+pub async fn merge_explain(
+    state: State<'_, AppState>,
+    project_id: String,
+) -> AppResult<MergeDraft> {
+    let (project, draft) = open(&state, &project_id).await?;
+    let (numbers, told) = places_to_tell(&draft.files);
+    if numbers.is_empty() {
+        return Err(invalid(
+            "There is nothing here that Claude Code can explain: these files are no text, too long, or may hold secrets.",
+        ));
+    }
+    let planner = planner(&state).await?;
+    let sides = [draft.into.as_str(), draft.from.as_str()];
+    let answer = planner.explain_merge(&project, sides, &told, numbers.len(), |_| {});
+    let explained = answer.await?.places.into_iter().filter_map(|said| {
+        let place = *numbers.get(said.place as usize)?;
+        Some(Explained { place, ..said })
+    });
+    let explained = explained.collect();
+    // The user may have decided something meanwhile, or begun another merge.
+    let (_, mut now) = open(&state, &project_id).await?;
+    if (&now.ours, &now.theirs) != (&draft.ours, &draft.theirs) {
+        return Err(invalid(
+            "This merge is over. Look at the one that is there now.",
+        ));
+    }
+    now.explained = explained;
+    state
+        .store
+        .keep_merge_draft(&project_id, Some(&now))
+        .await?;
+    Ok(now)
+}
+
+/// The places that can be told, with the number of each in the whole merge, and the text about them, where they are counted
+/// anew.
+fn places_to_tell(files: &[Conflict]) -> (Vec<u32>, String) {
+    let (mut numbers, mut told, mut number) = (Vec::new(), String::new(), 0);
+    for file in files {
+        for (at, part) in file.parts.iter().enumerate() {
+            let Part::Place(place) = part else {
+                continue;
+            };
+            let text = one_place(numbers.len(), file, at, place);
+            let is_text = !file.is_whole || !(place.ours_is_there && place.theirs_is_there);
+            // Its lines would come back changed, and then stand in the file.
+            let is_plain = !is_secret(&file.path) && mask(&text) == text;
+            if is_text && is_plain && told.len() + text.len() <= MAX_PLACES {
+                numbers.push(number);
+                told += &text;
+            }
+            number += 1;
+        }
+    }
+    (numbers, told)
+}
+
+fn one_place(number: usize, file: &Conflict, at: usize, place: &ConflictPlace) -> String {
+    let same = |at: Option<usize>| match at.and_then(|at| file.parts.get(at)) {
+        Some(Part::Same(text)) => text.as_str(),
+        _ => "",
+    };
+    let before: Vec<&str> = same(at.checked_sub(1)).lines().collect();
+    let before = before[before.len().saturating_sub(AROUND)..].join("\n");
+    let after: Vec<&str> = same(at.checked_add(1)).lines().take(AROUND).collect();
+    let side = |name: &str, text: &str, is_there: bool| match is_there {
+        true => format!("<{name}>\n{text}</{name}>\n"),
+        false => format!("<{name}>(deleted the whole file)</{name}>\n"),
+    };
+    format!(
+        "Place {number}, in {}:\n<before>\n{before}\n</before>\n{}{}{}<after>\n{}\n</after>\n\n",
+        file.path,
+        side("base", &place.base, true),
+        side("ours", &place.ours, place.ours_is_there),
+        side("theirs", &place.theirs, place.theirs_is_there),
+        after.join("\n")
+    )
+}
+
+/// Runs the project's own commands on the merge as it is decided, in a folder of its own. Nothing is merged.
+#[tauri::command]
+pub async fn merge_check(state: State<'_, AppState>, project_id: String) -> AppResult<Vec<Check>> {
+    let (project, draft) = open(&state, &project_id).await?;
+    require_trust(&project)?;
+    let source = source(&named(&draft.from)?, draft.remote.as_deref());
+    let seen = (draft.ours.as_str(), draft.theirs.as_str());
+    let root = Path::new(&project.root_path);
+    let commit = Git
+        .merge_to_try(root, &source, seen, &draft.decisions)
+        .await?;
+    let checks = state
+        .work
+        .try_commit(&Git, state.data_dir(), &project, &commit, COMMAND_LIMIT);
+    Ok(checks.await?)
+}
+
+/// Merges with what the user decided, as one commit that can be undone.
+#[tauri::command]
+pub async fn merge_finish(state: State<'_, AppState>, project_id: String) -> AppResult<()> {
+    let (project, draft) = open(&state, &project_id).await?;
+    if !draft.is_decided() {
+        return Err(invalid("Some places are not decided yet."));
+    }
+    let into = named(&draft.into)?;
+    require_quiet(&state, &project_id, into.name()).await?;
+    let source = source(&named(&draft.from)?, draft.remote.as_deref());
+    let seen = (draft.ours.as_str(), draft.theirs.as_str());
+    let root = Path::new(&project.root_path);
+    Git.merge_decided(root, &source, &into, seen, &draft.decisions)
+        .await?;
+    Ok(state.store.keep_merge_draft(&project_id, None).await?)
+}
+
+/// Forgets a merge that is not ended. Nothing of it was in a branch or a file.
+#[tauri::command]
+pub async fn merge_drop(state: State<'_, AppState>, project_id: String) -> AppResult<()> {
+    Ok(state.store.keep_merge_draft(&project_id, None).await?)
+}
+
+/// Undoes the last merge into the branch that is checked out. The merge is kept under another name.
+#[tauri::command]
+pub async fn git_undo_merge(
+    state: State<'_, AppState>,
+    project_id: String,
+    commit: String,
+) -> AppResult<()> {
+    let project = state.store.get_project(&project_id).await?;
+    let root = Path::new(&project.root_path);
+    let here = Git.folder(root).await?.branch;
+    let Some(here) = here.as_deref().and_then(PlanBranch::new) else {
+        let why = "No branch is checked out in your folder. Nothing was undone.";
+        return Err(GitError::Refused(why.into()).into());
+    };
+    require_quiet(&state, &project_id, here.name()).await?;
+    Ok(Git.undo_merge(root, &here, &commit).await?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_may_be_a_secret_is_not_told_and_the_others_keep_their_number() {
+        let place = |ours: &str| ConflictPlace {
+            ours: ours.into(),
+            ours_is_there: true,
+            theirs_is_there: true,
+            ..ConflictPlace::default()
+        };
+        let file = |path: &str, ours: &str| Conflict {
+            path: path.into(),
+            is_whole: false,
+            parts: vec![Part::Same("a\n".into()), Part::Place(place(ours))],
+        };
+        let files = [file(".env", "KEY=1\n"), file("a.py", "rate = 2\n")];
+        let (numbers, told) = places_to_tell(&files);
+        assert_eq!(numbers, [1]);
+        assert!(
+            told.contains("Place 0, in a.py") && !told.contains("KEY"),
+            "{told}"
+        );
+    }
+}

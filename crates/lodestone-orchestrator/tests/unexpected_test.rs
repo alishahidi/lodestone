@@ -2,17 +2,15 @@
 //! of it loses work or lets wrong work through. The review of phase 6 found these.
 #![cfg(unix)]
 mod common;
-use common::{git, review, works, write, Setup, LIMIT};
+use common::{changed, git, read, review, works, write, Setup, LIMIT};
 use lodestone_domain::{Task, TaskStatus, VerifyCommands};
-use lodestone_git::Git;
+use lodestone_git::{Git, Vcs, Worktree};
 use lodestone_orchestrator::run::TaskLoop;
 use lodestone_orchestrator::schedule::Scheduler;
 use lodestone_runner::fake::{FakeRunner, FakeScript};
 use lodestone_runner::RunSpec;
 use lodestone_store::NewTask;
 use std::time::Duration;
-
-const BRANCH: &str = "lodestone/tasks";
 
 async fn trusted(verify: Option<VerifyCommands>) -> Setup {
     let mut s = Setup::new().await;
@@ -132,7 +130,7 @@ async fn what_passed_the_checks_is_what_is_committed() {
             "-q",
             "--detach",
             fresh.to_str().unwrap(),
-            BRANCH,
+            a.commit_sha.as_deref().unwrap_or("HEAD"),
         ],
     );
     let ok = std::process::Command::new("sh")
@@ -197,30 +195,17 @@ async fn mark_done_keeps_the_work_after_the_prefix_was_changed() {
 }
 
 #[tokio::test]
-async fn mark_done_keeps_the_work_after_the_branch_was_deleted() {
+async fn checked_work_survives_a_look_at_another_branch() {
     let s = trusted(None).await;
-    let sched = Scheduler::new(s.store.clone());
-    let a = refused(&s, &sched).await;
-    git(s.root(), &["branch", "-D", BRANCH]);
-    let done = sched.accept(&Git, s.dir.path(), &a.id).await;
-    assert!(
-        done.is_err() || done.unwrap().commit_sha.is_some(),
-        "marked as done, and its work is not on a branch"
-    );
-}
-
-#[tokio::test]
-async fn checked_work_survives_a_look_at_the_plans_branch() {
-    let s = trusted(None).await;
-    git(s.root(), &["branch", BRANCH]);
+    git(s.root(), &["branch", "other"]);
     task(&s, "a").await;
     let root = s.root().to_owned();
     let r = answering(true, move |_| {
         let root = root.clone();
         works(move |p| {
             write(p, "a/x.txt", "x\n");
-            // The person looks at the plan's branch while the session works.
-            git(&root, &["checkout", "-q", BRANCH]);
+            // The person looks at another branch while the session works.
+            git(&root, &["checkout", "-q", "other"]);
         })
     });
     let sched = Scheduler::new(s.store.clone());
@@ -321,10 +306,10 @@ async fn a_check_cannot_put_files_into_the_checked_commit() {
     task(&s, "a").await;
     let r = answering(true, |_| works(|p| write(p, "a/x.txt", "x\n")));
     go(&s, &Scheduler::new(s.store.clone()), &r).await;
-    let files = git(s.root(), &["diff", "--name-only", "main", BRANCH]);
+    let files = changed(s.root());
     assert!(
         !files.contains("invoice.txt"),
-        "a file outside the scope is in the commit"
+        "a file outside the scope came into the folder"
     );
 }
 
@@ -367,29 +352,26 @@ async fn the_reviewer_sees_the_change_also_with_attributes() {
 }
 
 #[tokio::test]
-async fn a_crash_while_marking_done_loses_no_commit() {
+async fn a_crash_while_marking_done_loses_no_work() {
     let s = trusted(None).await;
     let sched = Scheduler::new(s.store.clone());
     let a = refused(&s, &sched).await;
-    // Killed after the commit reached the branch and before the database knew.
-    let tree = s
-        .dir
-        .path()
-        .join("worktrees")
-        .join(&s.project.id)
-        .join(&a.id);
-    git(&tree, &["add", "-A"]);
-    git(&tree, &["commit", "-qm", "[lodestone] accepted"]);
-    let c = git(&tree, &["rev-parse", "HEAD"]);
-    git(
-        s.root(),
-        &["update-ref", &format!("refs/heads/{BRANCH}"), &c],
-    );
+    // Killed after the work came into the folder and before the database knew.
+    let tree = s.dir.path().join("worktrees");
+    let tree = Worktree {
+        path: tree.join(&s.project.id).join(&a.id),
+        base: git(s.root(), &["rev-parse", "main"]),
+    };
+    Git.collect(&tree).await.unwrap();
+    Git.commit(&tree, "[lodestone] accepted").await.unwrap();
+    Git.land(s.root(), &tree, "main", &a.id).await.unwrap();
     lodestone_orchestrator::recover::recover(&s.store, &Git, s.dir.path())
         .await
         .unwrap();
     let done = sched.accept(&Git, s.dir.path(), &a.id).await.unwrap();
-    assert_eq!(done.commit_sha.as_deref(), Some(c.as_str()));
+    assert_eq!(done.status, TaskStatus::Done);
+    assert_eq!(read(s.root(), "a/x.txt"), "good work");
+    assert!(done.commit_sha.is_some());
 }
 
 #[tokio::test]

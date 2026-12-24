@@ -20,29 +20,11 @@ pub struct NewMilestone {
     pub goal: String,
     /// Position.
     pub order: i64,
-    /// The branch for its commits; the one for tasks without a plan when `None`.
+    /// The branch its work is for; the one that is checked out when it begins when `None`.
     pub branch: Option<String>,
-    /// Finished work comes into the user's folder. If not, the branch collects commits.
-    pub in_folder: bool,
     /// Names its plan. The branch does without it.
     pub plan: Option<String>,
 }
-
-/// A plan whose tasks are all over and that made commits. All tasks of a project without a plan count as one.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OverPlan {
-    /// The project.
-    pub project_id: String,
-    /// The branch with its commits.
-    pub branch: String,
-    /// When the last of its tasks was over.
-    pub since: i64,
-    /// Its only task, when it is a request of its own without a plan.
-    pub request_id: Option<String>,
-}
-
-/// The branch of tasks that belong to no plan.
-pub const TASKS_BRANCH: &str = "lodestone/tasks";
 
 pub(crate) struct MilestoneRow {
     pub(crate) id: String,
@@ -51,7 +33,6 @@ pub(crate) struct MilestoneRow {
     pub(crate) goal: String,
     pub(crate) order: i64,
     pub(crate) branch: String,
-    pub(crate) in_folder: bool,
     pub(crate) plan: Option<String>,
     pub(crate) status: String,
     pub(crate) created_at: i64,
@@ -69,7 +50,6 @@ impl TryFrom<MilestoneRow> for Milestone {
             goal: r.goal,
             order: r.order,
             branch: r.branch,
-            in_folder: r.in_folder,
             plan: r.plan,
             status: parse(&r.status)?,
             created_at: r.created_at,
@@ -95,17 +75,16 @@ pub(crate) async fn insert_milestone(
 ) -> StoreResult<String> {
     let id = input.id.clone().unwrap_or_else(new_id);
     let status = MilestoneStatus::Todo.as_str();
-    let branch = input.branch.as_deref().unwrap_or(TASKS_BRANCH);
+    let branch = input.branch.as_deref().unwrap_or_default();
     sqlx::query!(
-        r#"INSERT INTO milestones (id, project_id, title, goal, "order", branch, in_folder, plan, status, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"#,
+        r#"INSERT INTO milestones (id, project_id, title, goal, "order", branch, plan, status, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"#,
         id,
         input.project_id,
         input.title,
         input.goal,
         input.order,
         branch,
-        input.in_folder,
         input.plan,
         status,
         now,
@@ -117,49 +96,27 @@ pub(crate) async fn insert_milestone(
 }
 
 impl Store {
-    /// The branch that a task's commit goes to: the one of its plan.
+    /// The branch that a task works for. Empty when it begins on the one that is checked out then.
     pub async fn branch_for_task(&self, task: &Task) -> StoreResult<String> {
         Ok(match &task.milestone_id {
             Some(id) => self.get_milestone(id).await?.branch,
-            None => TASKS_BRANCH.to_owned(),
+            None => String::new(),
         })
     }
 
-    /// The branch that a task works for, and whether its work comes into the user's folder there.
-    pub async fn place_for_task(&self, task: &Task) -> StoreResult<(String, bool)> {
-        Ok(match &task.milestone_id {
-            Some(id) => {
-                let milestone = self.get_milestone(id).await?;
-                (milestone.branch, milestone.in_folder)
-            }
-            None => (TASKS_BRANCH.to_owned(), false),
-        })
-    }
-
-    /// The plans of a workspace whose tasks are all over and that made commits, the one that is over longest first.
-    pub async fn over_plans(&self, workspace_id: &str) -> StoreResult<Vec<OverPlan>> {
-        let rows = sqlx::query_as!(
-            OverPlan,
-            r#"WITH over AS (
-                 SELECT t.project_id, COALESCE(m.branch, ?2) AS branch,
-                   CASE WHEN COUNT(*) = 1 AND MIN(t.way) <> 'plan' THEN MIN(t.id) END AS request_id
-                 FROM projects p JOIN tasks t ON t.project_id = p.id
-                 LEFT JOIN milestones m ON m.id = t.milestone_id
-                 WHERE p.workspace_id = ?1 AND p.status <> 'archived' AND COALESCE(m.in_folder, 0) = 0
-                 GROUP BY 1, 2
-                 HAVING SUM(t.status NOT IN ('done', 'skipped')) = 0
-                    AND SUM(t.status = 'done' AND t.commit_sha IS NOT NULL) > 0)
-               SELECT o.project_id AS "project_id!: String", o.branch AS "branch!: String",
-                 (SELECT COALESCE(MAX(e.created_at), 0) FROM tasks t
-                  LEFT JOIN milestones m ON m.id = t.milestone_id
-                  JOIN events e ON e.task_id = t.id AND e.kind = 'task.status_changed'
-                  WHERE t.project_id = o.project_id AND COALESCE(m.branch, ?2) = o.branch) AS "since!: i64",
-                 o.request_id AS "request_id?: String"
-               FROM over o ORDER BY 3, 1, 2"#,
-            workspace_id,
-            TASKS_BRANCH
-        );
-        Ok(rows.fetch_all(&self.pool).await?)
+    /// Notes the branch that the work of a plan has begun on, when it had none. The rest of the plan is for it too.
+    pub async fn note_work_begins_on(&self, milestone_id: &str, branch: &str) -> StoreResult<()> {
+        let now = now_ms();
+        sqlx::query!(
+            "UPDATE milestones SET branch = ?1, updated_at = ?2
+             WHERE branch = '' AND (id = ?3 OR (project_id, plan) = (SELECT project_id, plan FROM milestones WHERE id = ?3))",
+            branch,
+            now,
+            milestone_id
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
     }
 
     /// Creates a milestone.
@@ -174,7 +131,7 @@ impl Store {
     pub async fn get_milestone(&self, id: &str) -> StoreResult<Milestone> {
         let row = sqlx::query_as!(
             MilestoneRow,
-            r#"SELECT id, project_id, title, goal, "order", branch, in_folder AS "in_folder: bool", plan, status, created_at, updated_at
+            r#"SELECT id, project_id, title, goal, "order", branch, plan, status, created_at, updated_at
                FROM milestones WHERE id = ?"#,
             id
         )
@@ -188,7 +145,7 @@ impl Store {
     pub async fn list_milestones(&self, project_id: &str) -> StoreResult<Vec<Milestone>> {
         let rows = sqlx::query_as!(
             MilestoneRow,
-            r#"SELECT id, project_id, title, goal, "order", branch, in_folder AS "in_folder: bool", plan, status, created_at, updated_at
+            r#"SELECT id, project_id, title, goal, "order", branch, plan, status, created_at, updated_at
                FROM milestones WHERE project_id = ? ORDER BY "order", id"#,
             project_id
         )
@@ -315,80 +272,29 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_plan_is_over_when_all_its_tasks_are_and_one_has_a_commit() {
+    async fn a_plan_without_a_branch_gets_the_one_it_begins_on() {
         let (store, _dir) = temp_store().await;
         let p = seed_project(&store).await;
-        let mut plans = Vec::new();
-        // The rates have two milestones.
-        for branch in ["lodestone/rates", "lodestone/rates", "lodestone/texts"] {
+        let mut made = Vec::new();
+        for (plan, branch) in [("a", None), ("a", None), ("b", None), ("a", Some("main"))] {
             let new = NewMilestone {
                 project_id: p.id.clone(),
-                branch: Some(branch.into()),
+                plan: Some(plan.into()),
+                branch: branch.map(str::to_owned),
                 ..Default::default()
             };
-            plans.push(store.create_milestone(&new).await.unwrap().id);
+            made.push(store.create_milestone(&new).await.unwrap().id);
         }
-        let add = async |id: &str, milestone: Option<&String>| {
-            let new = NewTask {
-                id: Some(id.into()),
-                project_id: p.id.clone(),
-                milestone_id: milestone.cloned(),
-                title: id.into(),
-                ..Default::default()
-            };
-            store.create_task(&new).await.unwrap();
-        };
-        let go = async |id: &str, steps: &[&str]| {
-            for to in steps {
-                let to = to.parse().unwrap();
-                store.set_task_status(id, to, None).await.unwrap();
-            }
-        };
-        let done = ["ready", "in_progress", "verifying", "done"];
-        let over = async || {
-            let found = store.over_plans(&p.workspace_id).await.unwrap();
-            found.into_iter().map(|o| o.branch).collect::<Vec<_>>()
-        };
-        add("rate", Some(&plans[0])).await;
-        add("round", Some(&plans[1])).await;
-        add("text", Some(&plans[2])).await;
-        go("rate", &done).await;
         store
-            .set_task_result("rate", None, Some("abc"))
+            .note_work_begins_on(&made[0], "feat/rates")
             .await
             .unwrap();
-        assert!(over().await.is_empty());
-        go("round", &["ready", "skipped"]).await;
-        // Nothing of it was changed, so there is nothing to merge.
-        go("text", &done).await;
-        assert_eq!(over().await, ["lodestone/rates"]);
-        let since = async || store.over_plans(&p.workspace_id).await.unwrap()[0].since;
-        let before = since().await;
-        store
-            .set_task_result("rate", Some("Later."), Some("abc"))
-            .await
-            .unwrap();
-        assert_eq!(since().await, before);
-
-        add("alone", None).await;
-        go("alone", &done).await;
-        store
-            .set_task_result("alone", None, Some("def"))
-            .await
-            .unwrap();
-        assert_eq!(over().await, ["lodestone/rates", TASKS_BRANCH]);
-        assert!(store.over_plans("else").await.unwrap().is_empty());
-
-        // A request of its own is named, because it has no plan to look at.
-        let way = lodestone_domain::TaskWay::Quick;
-        let asked = store.add_request(&p.id, "Say hello", way).await.unwrap();
-        go(&asked.id, &done).await;
-        store
-            .set_task_result(&asked.id, None, Some("fed"))
-            .await
-            .unwrap();
-        let found = store.over_plans(&p.workspace_id).await.unwrap();
-        let requests: Vec<_> = found.into_iter().filter_map(|o| o.request_id).collect();
-        assert_eq!(requests, [asked.id]);
+        // It stays where it began.
+        store.note_work_begins_on(&made[1], "other").await.unwrap();
+        let mut found = Vec::new();
+        for id in &made {
+            found.push(store.get_milestone(id).await.unwrap().branch);
+        }
+        assert_eq!(found, ["feat/rates", "feat/rates", "", "main"]);
     }
 }

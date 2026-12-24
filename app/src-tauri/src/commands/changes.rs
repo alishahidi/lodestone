@@ -224,7 +224,7 @@ pub struct ChangeWork {
     pub items: Vec<WorkItem>,
     /// What their sessions want to do and wait to be allowed, the oldest first.
     pub asks: Vec<Permission>,
-    /// The branch that has their commits, in every project.
+    /// The branch that their work is for, when it is the same everywhere.
     pub branch: Option<String>,
     /// What came of checking the projects together, as they are now. `None` when that was not done yet.
     pub together: Option<Together>,
@@ -246,9 +246,14 @@ pub async fn change_work(state: State<'_, AppState>, change_id: String) -> AppRe
     }
     let mut asks = store.open_permissions().await?;
     asks.retain(|a| tasks.iter().any(|(_, t)| t.id == a.task_id));
-    let branch = match tasks.first() {
-        Some((_, task)) => Some(store.branch_for_task(task).await?),
-        None => None,
+    let mut branches = Vec::new();
+    for (_, task) in &tasks {
+        branches.push(store.branch_for_task(task).await?);
+    }
+    branches.dedup();
+    let branch = match branches.as_slice() {
+        [one] if !one.is_empty() => Some(one.clone()),
+        _ => None,
     };
     let together = state.work.last_together(&Git, &change_id).await?;
     Ok(ChangeWork {
@@ -282,7 +287,7 @@ pub async fn change_approve_work(
     Ok(state.store.approve_work(&change_id, &works).await?)
 }
 
-/// Takes the work of one project off its branch. The commit is kept. What is left is checked together again.
+/// Takes the work of one project out of its folder again. It is kept. What is left is checked together again.
 #[tauri::command]
 pub async fn change_roll_back(
     app: AppHandle,

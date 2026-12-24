@@ -1,8 +1,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { Link } from "react-router";
 import type { ChangePart, ChangeSet, ChangeWork, ProjectSummary, ReviewedWork, Task, WorkItem, WorkVerdict } from "@/bindings";
-import { Button, DecideButton } from "@/components/Button";
-import { CopyButton } from "@/components/CopyButton";
+import { Button, DecideButton, LinkButton } from "@/components/Button";
 import { ErrorState, LoadingState, OldData } from "@/components/Feedback";
 import { Icon } from "@/components/Icon";
 import { Markdown } from "@/components/Markdown";
@@ -126,7 +125,7 @@ function Part({ change, part, item, name, checking, isRead }: {
       ) : (
         <div className="flex min-w-0 flex-col gap-2 pt-2">
           <Checked task={task} />
-          {commit ? <Changes task={task} /> : <p className="text-fg2">Nothing was committed, so there is nothing to decide.</p>}
+          {commit ? <Changes task={task} /> : <p className="text-fg2">No file was changed, so there is nothing to decide.</p>}
         </div>
       )}
     </Section>
@@ -164,21 +163,21 @@ function Mismatch({ change, projects, outcome }: Around & Pick<ChangeWork, "outc
   );
 }
 
-/** What is left for the user when everything is decided. Lodestone never merges into the user's own branch. */
-function Next({ change, projects, branch }: Around & { branch: string }) {
+/** What is left for the user when everything is decided. Lodestone commits nothing by itself. */
+function Next({ change, projects }: Around) {
   const approved = changing(change).filter((p) => p.verdict === "approved");
-  if (approved.length === 0) return <p className="text-fg2">You rolled everything back. No project has the change.</p>;
-  const command = `git merge ${branch}`;
+  if (approved.length === 0) return <p className="text-fg2">You took everything out again. No project has the change.</p>;
   return (
     <Section title="What comes next">
       <div className="flex min-w-0 flex-col items-start gap-2 pt-3">
-        <p>
-          Nothing is merged yet: that is up to you. Run this in {approved.map((p) => nameIn(projects, p.project_id)).join(", ")}, or open a pull request with the branch.
-        </p>
-        <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">
-          <code className="min-w-0 [overflow-wrap:anywhere]">{command}</code>
-          <CopyButton text={command} what="the command" />
-        </div>
+        <p>The work is in the folder of each project, not committed. Look at it there, then commit it and go on.</p>
+        <ul className="flex min-w-0 flex-wrap gap-2">
+          {approved.map((p) => (
+            <li key={p.project_id}>
+              <LinkButton to={`/p/${p.project_id}/code`}>{`Code of ${nameIn(projects, p.project_id)}`}</LinkButton>
+            </li>
+          ))}
+        </ul>
       </div>
     </Section>
   );
@@ -196,7 +195,7 @@ export function ReviewView({ change, projects }: Around) {
 
 function Review({ change, projects, work, above }: Around & { work: ChangeWork; above: ReactNode }) {
   const approve = useApproveWork(change.id);
-  const { items, outcome, checking, branch } = work;
+  const { items, outcome, checking } = work;
   const read = useReadDiffs(isFinished(change) ? items.filter(({ task }) => task.commit_sha).map(({ task }) => task.id) : []);
   if (!isFinished(change)) {
     return (
@@ -231,14 +230,14 @@ function Review({ change, projects, work, above }: Around & { work: ChangeWork; 
       </div>
       <Failure error={approve.error} />
       <Mismatch change={change} projects={projects} outcome={outcome} />
-      {decidable.length === 0 && <p className="text-fg2">No project has a commit, so there is nothing to approve.</p>}
-      {decidable.length > 0 && waiting.length === 0 && branch && <Next change={change} projects={projects} branch={branch} />}
+      {decidable.length === 0 && <p className="text-fg2">No project has changed files, so there is nothing to approve.</p>}
+      {decidable.length > 0 && waiting.length === 0 && <Next change={change} projects={projects} />}
       {waiting.length > 0 && (
         // One line in both cases, so that no button moves away under the pointer when a change arrives.
         <p className="text-fg2">
           {unread.length > 0
             ? `You can approve a change when it is on the screen. Not there yet: ${unread.map((p) => nameIn(projects, p.project_id)).join(", ")}.`
-            : `${plural(waiting.length, "project")} to look at. Approving merges nothing: each change stays on its branch.`}
+            : `${plural(waiting.length, "project")} to look at. Approving commits nothing: each change stays in the folder of its project.`}
         </p>
       )}
       {parts.map((part) => (

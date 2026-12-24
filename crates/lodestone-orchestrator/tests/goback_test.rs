@@ -8,12 +8,12 @@ use std::path::Path;
 use std::time::Duration;
 
 use common::session::Work;
-use common::{git, write};
+use common::{changed, git, read, write};
 use lodestone_domain::{
     BudgetScope, Checkpoint, CheckpointKind, GoBack, RunExitStatus, RunKind, Task, TaskStatus,
     Usage,
 };
-use lodestone_git::{Git, PlanBranch, Vcs};
+use lodestone_git::{Git, Vcs};
 use lodestone_orchestrator::recover::recover;
 use lodestone_orchestrator::run::TaskError;
 use lodestone_orchestrator::schedule::Scheduler;
@@ -73,17 +73,13 @@ fn text(work: &Work, file: &str) -> Option<String> {
     Some(text.trim().to_owned())
 }
 
-/// The files that the plan's branch changed, and what is in one of them.
+/// The files that came into the user's folder, and what is in one of them.
 fn committed(work: &Work) -> String {
-    let range = ["diff", "--name-only", "main", "lodestone/tasks"];
-    git(work.setup.root(), &range)
+    changed(work.setup.root())
 }
 
-fn on_branch(work: &Work, file: &str) -> String {
-    git(
-        work.setup.root(),
-        &["show", &format!("lodestone/tasks:{file}")],
-    )
+fn in_folder(work: &Work, file: &str) -> String {
+    read(work.setup.root(), file)
 }
 
 async fn messages_heard(work: &Work) -> Vec<bool> {
@@ -125,7 +121,7 @@ async fn the_same_session_goes_on_and_is_told_that_its_files_are_older() {
     assert!(told.contains("Go on with the task where you stopped"));
     assert!(!told.contains("Totals need a rate."), "it knows its task");
     assert_eq!(committed(&work), "invoice.txt\nsrc/four.txt");
-    assert_eq!(on_branch(&work, "invoice.txt"), "total, rate");
+    assert_eq!(in_folder(&work, "invoice.txt"), "total, rate");
     let left = work.setup.store.get_return(&work.task.id).await.unwrap();
     assert_eq!(left, None);
 }
@@ -305,11 +301,7 @@ async fn a_task_goes_back_while_it_is_checked_and_after_it_needed_a_person() {
     let task = back(&work, &seen[1], GoBack::Files).await.unwrap();
     assert_eq!((task.status, task.commit_sha), (TaskStatus::Paused, None));
     assert_eq!(text(&work, "src/late.txt"), None);
-    assert_eq!(
-        committed_branch(&work),
-        "",
-        "nothing was brought to the branch"
-    );
+    assert_eq!(committed(&work), "", "nothing was brought to the branch");
     work.ended().await;
 
     // Now it is refused, and goes back from there.
@@ -328,11 +320,6 @@ async fn a_task_goes_back_while_it_is_checked_and_after_it_needed_a_person() {
     assert_eq!(committed(&work), "invoice.txt\nsrc/four.txt");
 }
 
-fn committed_branch(work: &Work) -> String {
-    let range = ["log", "--format=%s", "main..lodestone/tasks"];
-    git(work.setup.root(), &range)
-}
-
 #[tokio::test]
 async fn a_base_that_moved_on_goes_back_too_and_the_other_work_stays() {
     let (work, seen) = after_two_steps().await;
@@ -345,12 +332,11 @@ async fn a_base_that_moved_on_goes_back_too_and_the_other_work_stays() {
     write(&other.path, "notes.md", "notes\n");
     Git.collect(&other).await.unwrap();
     Git.commit(&other, "Write notes").await.unwrap();
-    let branch = PlanBranch::new("lodestone/tasks").unwrap();
     back(&work, &seen[2], GoBack::Files).await.unwrap();
     Git.collect(&old).await.unwrap();
     Git.commit(&old, "Add a rate").await.unwrap();
-    Git.merge(root, &other, &branch).await.unwrap();
-    Git.merge(root, &old, &branch).await.unwrap();
+    Git.land(root, &other, "main", "other").await.unwrap();
+    Git.land(root, &old, "main", &work.task.id).await.unwrap();
     assert!(folder.join("notes.md").exists());
 
     back(&work, &seen[1], GoBack::Files).await.unwrap();
@@ -363,7 +349,7 @@ async fn a_base_that_moved_on_goes_back_too_and_the_other_work_stays() {
     work.start().await;
     assert_eq!(work.ended().await.status, TaskStatus::Done);
     assert_eq!(committed(&work), "invoice.txt\nnotes.md\nsrc/four.txt");
-    assert_eq!(on_branch(&work, "invoice.txt"), "total, rate");
+    assert_eq!(in_folder(&work, "invoice.txt"), "total, rate");
 }
 
 #[tokio::test]
@@ -398,7 +384,7 @@ async fn lodestone_may_be_closed_before_it_goes_on() {
         assert_eq!(work.ended().await.status, TaskStatus::Done);
         assert!(work.asked(2).0.contains("--resume s"));
         assert_eq!(committed(&work), "invoice.txt\nsrc/four.txt");
-        assert_eq!(on_branch(&work, "invoice.txt"), "total, rate");
+        assert_eq!(in_folder(&work, "invoice.txt"), "total, rate");
     }
 }
 
@@ -647,7 +633,7 @@ done"#;
     work.until(|| said().contains("Use cents.")).await;
     assert!(work.asked(2).0.contains("--fork-session"));
     assert_eq!(work.ended().await.status, TaskStatus::Done);
-    assert_eq!(on_branch(&work, "invoice.txt"), "total, rate");
+    assert_eq!(in_folder(&work, "invoice.txt"), "total, rate");
 }
 
 #[tokio::test]
@@ -722,7 +708,7 @@ async fn files_that_are_only_half_back_are_never_taken_as_done() {
     let refused = work.scheduler.accept(&Git, dir, id).await;
     let why = refused.unwrap_err().to_string();
     assert!(why.contains("files of two checkpoints"), "{why}");
-    assert_eq!(committed_branch(&work), "");
+    assert_eq!(committed(&work), "");
 
     // It finishes that before its session goes on.
     work.plays(FINISHES);
@@ -818,10 +804,10 @@ esac"#
     work.go("notes");
     assert_eq!(work.ended().await.status, TaskStatus::Done);
     assert_eq!(status(&notes).await, TaskStatus::Done);
-    let files = "guide/a.md\ninvoice.txt\nnotes/a.md\nsrc/four.txt";
+    let files = "invoice.txt\nguide/a.md\nnotes/a.md\nsrc/four.txt";
     assert_eq!(committed(&work), files);
     // What waited for it began with its files.
-    assert_eq!(on_branch(&work, "guide/a.md"), "total, rate\nfour");
+    assert_eq!(in_folder(&work, "guide/a.md"), "total, rate\nfour");
 }
 
 #[tokio::test]

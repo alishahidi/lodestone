@@ -7,6 +7,7 @@ import { ProjectScreen } from "./ProjectScreen";
 
 const mocks = vi.hoisted(() => ({
   projectGet: vi.fn(),
+  gitFacts: vi.fn(),
   projectList: vi.fn(),
   activityList: vi.fn(),
   projectDelete: vi.fn(),
@@ -20,12 +21,16 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/bindings", () => ({ commands: mocks, tauriEvents: { dragEnter: { listen: () => Promise.resolve(() => undefined) }, dragLeave: { listen: () => Promise.resolve(() => undefined) }, dragDrop: { listen: () => Promise.resolve(() => undefined) } }, events: {} }));
 
 const billing = aProject("p1", "w1", "billing-api", "running");
-const nothing = { running: [], paused: [], with_you: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] };
+const nothing = { running: [], paused: [], with_you: [], plans: [], needs_you: [], commits: [], ended: [], asks: [] };
 const show = (route: string) => renderWithProviders(<ProjectScreen />, { route, path: "/p/:id/:tab?" });
 
 describe("ProjectScreen", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    mocks.gitFacts.mockResolvedValue({
+      main: null, target: null, base: null, finish: { value: "merge", why: "nothing else is known" }, pattern: { value: "{type}/{name}", why: "nothing else is known" },
+      shared: [], style: [], template: null, rule_files: [], branches: [],
+    });
     mocks.attachList.mockResolvedValue([]);
     mocks.projectFilesLike.mockResolvedValue([]);
     mocks.projectGet.mockResolvedValue(billing);
@@ -39,25 +44,15 @@ describe("ProjectScreen", () => {
 
   it("says on every tab what needs the user in this project, and only in this one", async () => {
     const item = (n: number, project_id: string) => ({ task: aTask(n, { project_id, status: "needs_human", status_reason: "Tests: 1 failed" }), project: "x", circles: null });
-    const plan = { project_id: "p1", project: "billing-api", branch: "lodestone/rates", since: 5, is_seen: true, request_id: null };
-    mocks.workNow.mockResolvedValue({ ...nothing, needs_you: [item(1, "p1"), item(2, "p2")], finished: [plan], asks: [anAsk({ project_id: "p2" })] });
+    mocks.workNow.mockResolvedValue({ ...nothing, needs_you: [item(1, "p1"), item(2, "p2")], asks: [anAsk({ project_id: "p2" })] });
     for (const tab of ["overview", "board", "graph", "budget", "library", "reports", "settings", "plan"]) {
       const { unmount } = show(`/p/p1/${tab}`);
       const band = await screen.findByRole("region", { name: "Needs you" });
       expect(within(band).getByRole("region", { name: "BIL-1 needs you" })).toHaveTextContent("Tests: 1 failed");
       expect(band).not.toHaveTextContent("BIL-2");
       expect(within(band).queryByRole("region", { name: /asks$/ })).toBeNull();
-      // The Plan tab is the place that this leads to.
-      expect(within(band).queryAllByRole("link", { name: /finished plan/ })).toHaveLength(tab === "plan" ? 0 : 1);
       unmount();
     }
-  });
-
-  it("says on the Plan tab that a request without a plan is finished", async () => {
-    const plan = { project_id: "p1", project: "billing-api", branch: "lodestone/rates", since: 5, is_seen: true, request_id: "t7" };
-    mocks.workNow.mockResolvedValue({ ...nothing, finished: [plan] });
-    show("/p/p1/plan");
-    expect(await screen.findByRole("link", { name: "Look at the finished request of billing-api" })).toBeInTheDocument();
   });
 
   it("says when it cannot be read what needs the user", async () => {

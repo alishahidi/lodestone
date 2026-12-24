@@ -6,7 +6,7 @@ mod common;
 use std::time::Duration;
 
 use common::session::Work;
-use common::{git, review, works, write, Setup, LIMIT};
+use common::{changed, review, works, write, Setup, LIMIT};
 use lodestone_domain::packet::PartKind;
 use lodestone_domain::{
     GoBack, LinkDraft, LinkKind, MessageState, Project, RunKind, Task, TaskStatus,
@@ -69,7 +69,7 @@ async fn work_that_starts_from_nothing_takes_back_what_the_earlier_one_told() {
     let done = run(&setup, &runner, &task).await.unwrap();
     assert_eq!(done.status, TaskStatus::Done);
     assert!(states(&setup, &web).await.is_empty());
-    assert_eq!(git(setup.root(), &["status", "--short"]), "");
+    assert_eq!(changed(setup.root()), "invoice.txt");
 }
 
 #[tokio::test]

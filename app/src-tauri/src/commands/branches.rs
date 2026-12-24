@@ -8,10 +8,11 @@ use std::time::Duration;
 
 use lodestone_domain::branches::{free_name, is_shared, name_from, name_problem};
 use lodestone_domain::{
-    BranchChoice, Finish, GitWords, Id, Project, ProjectBranch, PullState, Task, TaskStatus,
+    BranchChoice, Fact, Finish, GitWords, Id, Project, ProjectBranch, PullState, Task, TaskStatus,
     Timestamp,
 };
 use lodestone_git::{Git, LocalBranch, PlanBranch, Standing, Vcs};
+use lodestone_orchestrator::facts::{text_in, tool_for, Facts};
 use lodestone_planner::run::Planner;
 use lodestone_runner::ClaudeRunner;
 use serde::Serialize;
@@ -69,8 +70,6 @@ pub struct BranchRow {
     pub name: String,
     /// The branch that it goes to.
     pub base: Option<String>,
-    /// What the user wants when the work is over.
-    pub finish: Finish,
     /// Lodestone made it, so it may delete it.
     pub is_ours: bool,
     /// The user has it checked out.
@@ -148,31 +147,11 @@ async fn tasks_by_branch(
         .collect();
     for task in state.store.list_tasks(project_id).await? {
         let name = task.milestone_id.as_deref().and_then(|id| names.get(id));
-        let name = name.copied().unwrap_or(lodestone_store::TASKS_BRANCH);
+        // One that has not begun is on no branch yet.
+        let name = name.copied().unwrap_or_default();
         by_branch.entry(name.to_owned()).or_default().push(task);
     }
     Ok(by_branch)
-}
-
-/// The branch that new work starts from when the user says nothing.
-pub(super) fn usual_base(project: &Project, all: &[LocalBranch]) -> AppResult<String> {
-    let is_there = |name: &str| all.iter().any(|b| b.name == name);
-    if let Some(base) = &project.settings.branches.base {
-        return match is_there(base) {
-            true => Ok(base.clone()),
-            false => Err(invalid(format!(
-                "The settings say that new branches start from {base}, but there is no such branch. Change it in Settings."
-            ))),
-        };
-    }
-    let current = all.iter().find(|b| b.is_current).map(|b| b.name.clone());
-    let usual = ["main", "master", "develop"]
-        .into_iter()
-        .find(|n| is_there(n));
-    let base = current.or(usual.map(str::to_owned));
-    base.ok_or_else(|| {
-        invalid("Lodestone cannot see which branch to start from. Choose one in Settings.")
-    })
 }
 
 /// Which branch a request would get, and which others are there.
@@ -192,10 +171,29 @@ async fn suggest(
     request: &str,
     name: Option<&str>,
 ) -> AppResult<BranchIdea> {
-    let all = Git.branches(Path::new(&project.root_path)).await?;
+    let root = Path::new(&project.root_path);
+    let all = Git.branches(root).await?;
     let tasks = tasks_by_branch(state, &project.id).await?;
-    let settings = &project.settings.branches;
-    let base = usual_base(project, &all)?;
+    let facts = Facts::read(&state.store, project).await?;
+    let is_there = |b: &Fact<String>| facts.branches.contains(&b.value);
+    let base = match facts.base() {
+        Some(base) if is_there(&base) => base.value,
+        Some(base) => {
+            return Err(invalid(format!(
+            "New branches start from {} by {}, but there is no such branch. Change it in Settings.",
+            base.value, base.why
+        )))
+        }
+        None => {
+            return Err(invalid(
+                "Lodestone cannot see which branch to start from. Choose one in Settings.",
+            ))
+        }
+    };
+    let finish = facts
+        .finish(root, None, facts.target_of("").as_ref())
+        .await?
+        .value;
     let numbers = tasks.values().flatten();
     let numbers = numbers.filter_map(|t| t.key.rsplit('-').next()?.parse::<u64>().ok());
     let key = format!("{}-{}", project.key_prefix, numbers.max().unwrap_or(0) + 1);
@@ -208,7 +206,7 @@ async fn suggest(
                 .any(|b| b.name == name || b.name.starts_with(&below))
     };
     let first = name.map_or_else(
-        || name_from(&settings.pattern, request, &key),
+        || name_from(&facts.pattern().value, request, &key),
         str::to_owned,
     );
     let options = all.iter().map(|b| BranchOption {
@@ -221,12 +219,12 @@ async fn suggest(
     let new = BranchChoice {
         name: free_name(&first, is_taken),
         base,
-        finish: settings.finish,
+        finish,
         is_new: true,
     };
     let here = all.iter().find(|b| b.is_current);
     Ok(BranchIdea {
-        choice: here.map_or_else(|| new.clone(), |b| here_on(project, &b.name)),
+        choice: here.map_or_else(|| new.clone(), |b| here_on(&b.name)),
         new,
         options: options.collect(),
     })
@@ -263,16 +261,18 @@ pub(super) async fn words(
     what: &str,
     work: &str,
 ) -> AppResult<GitWords> {
+    let planner = planner(state).await?;
+    Ok(planner.git_words(project, what, work, |_| {}).await?)
+}
+
+/// What asks the user's own Claude Code.
+pub(super) async fn planner(state: &AppState) -> AppResult<Planner<ClaudeRunner>> {
     let claude = state
         .claude_path()
         .await
         .ok_or_else(AppError::claude_missing)?;
-    let planner = Planner::new(
-        ClaudeRunner::new(&claude),
-        state.store.clone(),
-        state.data_dir(),
-    );
-    Ok(planner.git_words(project, what, work, |_| {}).await?)
+    let runner = ClaudeRunner::new(&claude);
+    Ok(Planner::new(runner, state.store.clone(), state.data_dir()))
 }
 
 /// Makes the user's folder ready for new work, which comes there when it is finished: the branch that is checked out, or the
@@ -296,7 +296,7 @@ pub(super) async fn prepare(
     let here = folder.branch.as_deref();
     let choice = match (chosen, here) {
         (Some(choice), _) => choice,
-        (None, Some(here)) => here_on(project, here),
+        (None, Some(here)) => here_on(here),
         (None, None) => {
             let why = "No branch is checked out in your folder. Choose one, or a new one.";
             return Err(invalid(why));
@@ -345,11 +345,11 @@ fn require_own_name(name: &PlanBranch) -> AppResult<()> {
 }
 
 /// Work in the user's folder as it is.
-fn here_on(project: &Project, here: &str) -> BranchChoice {
+fn here_on(here: &str) -> BranchChoice {
     BranchChoice {
         name: here.to_owned(),
         base: here.to_owned(),
-        finish: project.settings.branches.finish,
+        finish: Finish::Keep,
         is_new: false,
     }
 }
@@ -406,12 +406,12 @@ pub async fn branch_list(
     let all = Git.branches(root).await?;
     let known = state.store.known_branches(&project_id).await?;
     let mut tasks = tasks_by_branch(&state, &project_id).await?;
-    let usual = usual_base(&project, &all).ok();
+    let facts = Facts::read(&state.store, &project).await?;
     let mut rows = Vec::with_capacity(all.len());
     for branch in &all {
         let about = known.iter().find(|k| k.name == branch.name);
         let own = tasks.remove(&branch.name).unwrap_or_default();
-        rows.push(row(root, &project, branch, about, own, usual.as_deref()).await);
+        rows.push(row(root, &facts, branch, about, own).await);
     }
     rows.sort_by_key(|r| r.tasks.is_empty() && !r.is_ours);
     Ok(rows)
@@ -419,15 +419,18 @@ pub async fn branch_list(
 
 async fn row(
     root: &Path,
-    project: &Project,
+    facts: &Facts,
     branch: &LocalBranch,
     about: Option<&ProjectBranch>,
     tasks: Vec<Task>,
-    usual: Option<&str>,
 ) -> BranchRow {
     let has_work = about.is_some() || !tasks.is_empty();
-    let base = about.map(|a| a.base.as_str()).or(usual);
+    // Where a new branch started is where its work goes, unless the user said something else.
+    let began = about.filter(|a| !a.is_users).map(|a| a.base.clone());
+    let base = facts.chosen_for(&branch.name).or(began);
+    let base = base.or_else(|| facts.target_of(&branch.name).map(|t| t.value));
     let base = base.filter(|b| *b != branch.name && has_work);
+    let base = base.as_deref();
     let standing = match (
         PlanBranch::new(&branch.name),
         base.and_then(PlanBranch::new),
@@ -443,10 +446,9 @@ async fn row(
     BranchRow {
         name: branch.name.clone(),
         base: base.map(str::to_owned),
-        finish: about.map_or(project.settings.branches.finish, |a| a.finish),
-        is_ours: about.map_or(!tasks.is_empty(), |a| !a.is_users) && !is_shared(&branch.name),
+        is_ours: about.map_or(!tasks.is_empty(), |a| !a.is_users) && !facts.is_shared(&branch.name),
         is_current: branch.is_current,
-        is_shared: is_shared(&branch.name),
+        is_shared: facts.is_shared(&branch.name),
         changed_at: branch.changed_at,
         ahead: standing.map(|s| s.ahead),
         behind: standing.map(|s| s.behind),
@@ -520,30 +522,6 @@ pub(super) async fn require_quiet(
     }
 }
 
-/// Merges a branch into another one, in the user's own repository. Changes nothing when that is not possible.
-#[tauri::command]
-pub async fn branch_merge(
-    state: State<'_, AppState>,
-    project_id: String,
-    name: String,
-    into: String,
-) -> AppResult<()> {
-    let project = state.store.get_project(&project_id).await?;
-    let (branch, base) = (named(&name)?, named(&into)?);
-    if branch == base {
-        return Err(invalid("A branch cannot be merged into itself."));
-    }
-    require_quiet(&state, &project_id, &name).await?;
-    // The work of a task never moves while its branch does.
-    require_quiet(&state, &project_id, &into).await?;
-    let root = Path::new(&project.root_path);
-    if let Some((remote, _)) = Git.remote(root).await? {
-        Git.have_branch(root, &remote, &base).await?;
-    }
-    Git.merge_into(root, &branch, &base).await?;
-    Ok(())
-}
-
 /// Refuses for a project that the user does not trust yet: its own hooks may run.
 pub(super) fn require_trust(project: &Project) -> AppResult<()> {
     match project.trusted_at {
@@ -551,24 +529,6 @@ pub(super) fn require_trust(project: &Project) -> AppResult<()> {
         None => Err(invalid(
             "Lodestone needs your trust in this project first: its own git hooks may run.",
         )),
-    }
-}
-
-/// The program that makes a pull request at an address, by the name of its host.
-pub(super) fn tool_for(address: &str) -> Option<&'static str> {
-    let rest = address.split_once("://").map_or(address, |(_, rest)| rest);
-    let host = rest.split('/').next().unwrap_or_default();
-    // A path on this computer has no host.
-    if host.is_empty() || !(address.contains("://") || host.contains(':')) {
-        return None;
-    }
-    let host = host.to_ascii_lowercase();
-    if host.contains("github") {
-        Some("gh")
-    } else if host.contains("gitlab") {
-        Some("glab")
-    } else {
-        None
     }
 }
 
@@ -582,6 +542,14 @@ fn plain_address(address: &str) -> String {
         }
         None => address.to_owned(),
     }
+}
+
+/// The text that pull requests of a project begin with, by a file of the team.
+async fn template(state: &AppState, project: &Project) -> Option<String> {
+    let root = Path::new(&project.root_path);
+    let facts = Facts::read(&state.store, project).await.ok()?;
+    let file = facts.all(root).await.ok()?.template?;
+    text_in(root, &file)
 }
 
 /// What a pull request would say, from the commits and tasks, without tokens.
@@ -619,6 +587,10 @@ pub async fn branch_pull_draft(
             .map(|s| format!("- {s}"))
             .collect::<Vec<_>>()
             .join("\n"),
+    };
+    let text = match template(state.inner(), &project).await {
+        Some(template) => format!("{text}\n\n{template}").trim().to_owned(),
+        None => text,
     };
     let remote = Git.remote(root).await?;
     Ok(PullDraft {
@@ -659,6 +631,12 @@ pub async fn branch_pull_words(
         done.collect::<Vec<_>>().join("\n\n")
     );
     let work: String = work.chars().take(10 * MAX_TOLD).collect();
+    let work = match template(state.inner(), &project).await {
+        Some(template) => {
+            format!("{work}\n\nThe text fills in this template of the team:\n{template}")
+        }
+        None => work,
+    };
     let what = "the title and the text of a pull request";
     words(&state, &project, what, &work).await
 }
@@ -690,7 +668,7 @@ pub async fn pull(
     let project = state.store.get_project(project_id).await?;
     let root = Path::new(&project.root_path);
     let (branch, base) = (named(name)?, named(into)?);
-    if is_shared(branch.name()) || branch == base {
+    if Facts::read(&state.store, &project).await?.is_shared(name) || branch == base {
         return Err(invalid(format!(
             "{name} is not pushed from here. Choose a branch with work of its own."
         )));

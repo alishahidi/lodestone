@@ -135,7 +135,10 @@ async fn work_starts_from_the_folder_and_lands_in_it_without_a_commit() {
     // Nothing is committed, and what was staged is still that and nothing more.
     assert_eq!(run(&s.root, &["rev-parse", "HEAD"]), head);
     assert_eq!(std::fs::read(s.root.join(".git/index")).unwrap(), index);
-    assert!(Git.has_landed(&s.root, "t1", &commit).await.unwrap());
+    assert!(Git
+        .has_landed(&s.root, BRANCH, "t1", &commit)
+        .await
+        .unwrap());
     assert!(s.is_tidy());
 
     // The next one sees it, and the same state is not kept twice.
@@ -237,7 +240,10 @@ async fn it_can_be_taken_out_and_put_back_and_the_users_edits_stay() {
     assert_eq!(read(&s.root, "a.txt"), "mine\ntwo\n3\n4\n5\n6\n7\n8\n");
     assert_eq!(s.status(), before);
     assert_eq!(read(&s.root, "old/gone.txt"), "old\n");
-    assert!(!Git.has_landed(&s.root, "t1", &commit).await.unwrap());
+    assert!(!Git
+        .has_landed(&s.root, BRANCH, "t1", &commit)
+        .await
+        .unwrap());
     let back = Git.put_back_in_folder(&s.root, BRANCH, "t1", &commit);
     back.await.unwrap();
     assert_eq!(read(&s.root, "a.txt"), "mine\ntwo\n3\n4\n5\n6\n7\neight\n");
@@ -271,7 +277,10 @@ async fn an_interrupted_landing_is_finished_and_never_over_a_new_edit() {
     );
     write(&s.root, "a.txt", "mine\n2\n3\n4\n5\n6\n7\neight\n");
     let copy = std::fs::read(s.root.join("a.txt")).unwrap();
-    assert!(Git.has_landed(&s.root, "t1", &commit).await.unwrap());
+    assert!(Git
+        .has_landed(&s.root, BRANCH, "t1", &commit)
+        .await
+        .unwrap());
     assert_eq!(read(&s.root, "new.txt"), "new\n");
     assert_eq!(std::fs::read(s.root.join("a.txt")).unwrap(), copy);
 
@@ -281,7 +290,10 @@ async fn an_interrupted_landing_is_finished_and_never_over_a_new_edit() {
         &["update-ref", "refs/lodestone/landing/t1", &commit],
     );
     write(&s.root, "a.txt", "something else\n");
-    let e = Git.has_landed(&s.root, "t1", &commit).await.unwrap_err();
+    let e = Git
+        .has_landed(&s.root, BRANCH, "t1", &commit)
+        .await
+        .unwrap_err();
     assert!(e.to_string().contains("a.txt"), "{e}");
     assert_eq!(read(&s.root, "a.txt"), "something else\n");
 }

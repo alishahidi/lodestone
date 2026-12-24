@@ -3,7 +3,7 @@ import type { Task } from "@/bindings";
 import { MarkdownLine } from "@/components/Markdown";
 import { StatusLabel } from "@/components/Status";
 import { formatAge, plural } from "@/lib/format";
-import { isActive, needsPerson } from "@/lib/tasks";
+import { inFolder, isActive, isAnswer, needsPerson } from "@/lib/tasks";
 import { useTaskRuns } from "@/stores/tasks";
 import { Elapsed } from "../plan/Progress";
 
@@ -29,7 +29,7 @@ function Working({ task }: { task: Task }) {
 /** What became of it, in one line. */
 function Outcome({ task }: { task: Task }) {
   if (task.status === "done") {
-    const parts = [task.commit_sha?.slice(0, 7), task.attempts > 0 && plural(task.attempts, "attempt")].filter(Boolean);
+    const parts = [isAnswer(task) ? "answered" : task.commit_sha && inFolder, task.attempts > 0 && plural(task.attempts, "attempt")].filter(Boolean);
     return parts.length > 0 && <span className="text-xs text-fg3">{parts.join(", ")}</span>;
   }
   if (task.status === "paused" || task.status === "with_you") return <StatusLabel status={task.status} className="text-xs" />;

@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use common::{ends_with, git, review, works, write, Setup, LIMIT};
+use common::{changed, ends_with, git, read, review, works, write, Setup, LIMIT};
 use lodestone_domain::{MilestoneStatus, Project, ProjectStatus, Task, TaskStatus};
 use lodestone_git::Git;
 use lodestone_orchestrator::run::{TaskError, TaskLoop, TaskStep};
@@ -18,7 +18,7 @@ use lodestone_runner::RunSpec;
 use lodestone_store::{NewMilestone, NewProject, NewTask};
 use serde_json::json;
 
-const BRANCH: &str = "lodestone/rates-7k2q";
+const BRANCH: &str = "main";
 
 /// A project with a plan, and what works on it.
 struct Work {
@@ -116,9 +116,19 @@ impl Work {
         tasks.iter().map(|t| t.status).collect()
     }
 
-    fn log(&self) -> String {
-        let args = ["log", "--reverse", "--format=%s", BRANCH, "^main"];
-        git(self.setup.root(), &args)
+    /// The commits of the tasks whose work came into the folder, the first one first.
+    async fn log(&self) -> String {
+        let mut tasks = self
+            .setup
+            .store
+            .list_tasks(self.id())
+            .await
+            .expect("the tasks can be read");
+        tasks.retain(|t| t.status == TaskStatus::Done);
+        tasks.sort_by_key(|t| t.updated_at);
+        let commits = tasks.iter().filter_map(|t| t.commit_sha.as_deref());
+        let subject = |c: &str| git(self.setup.root(), &["log", "-1", "--format=%s", c]);
+        commits.map(subject).collect::<Vec<_>>().join("\n")
     }
 }
 
@@ -170,7 +180,7 @@ async fn a_plan_runs_to_its_end_in_order() {
     assert_eq!(project.status, ProjectStatus::Completed);
     assert_eq!(work.statuses().await, [TaskStatus::Done; 3]);
     let expected = ["rates", "invoice", "reports"].map(|f| format!("[lodestone] Change {f}"));
-    assert_eq!(work.log(), expected.join("\n"));
+    assert_eq!(work.log().await, expected.join("\n"));
     let milestones = work.setup.store.list_milestones(work.id()).await.unwrap();
     assert!(milestones.iter().all(|m| m.status == MilestoneStatus::Done));
     assert!(changes.load(Ordering::Relaxed) >= 4);
@@ -178,7 +188,8 @@ async fn a_plan_runs_to_its_end_in_order() {
     assert!(steps.contains(&(invoice.id, TaskStep::Checking)));
     let root = work.setup.root();
     assert_eq!(git(root, &["worktree", "list"]).lines().count(), 1);
-    assert_eq!(git(root, &["status", "--short"]), "");
+    let own = "invoice/a.txt\nrates/a.txt\nreports/a.txt";
+    assert_eq!(changed(root), own);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -214,8 +225,8 @@ async fn tasks_run_side_by_side_but_not_on_the_same_files() {
     let project = work.ended().await;
     assert_eq!(project.status, ProjectStatus::Completed, "{project:?}");
     assert_eq!(running.lock().unwrap().1, 3);
-    assert_eq!(work.log().lines().count(), 5, "one commit for each");
-    let both = git(work.setup.root(), &["show", &format!("{BRANCH}:a/a.txt")]);
+    assert_eq!(work.log().await.lines().count(), 5, "one commit for each");
+    let both = read(work.setup.root(), "a/a.txt");
     assert_eq!(both, "x\nx");
 }
 
@@ -269,7 +280,7 @@ async fn what_is_wrong_for_every_task_pauses_the_project_at_once() {
     assert_eq!(project.status_reason.as_deref(), Some("Not signed in"));
     assert_eq!(signed_out.specs().len(), 1, "no other task tried it");
     assert_eq!(work.statuses().await, [TaskStatus::Ready; 2]);
-    assert_eq!(work.log(), "");
+    assert_eq!(work.log().await, "");
 }
 
 #[tokio::test]
@@ -406,7 +417,7 @@ async fn resume_while_the_last_task_finishes_goes_on_without_a_break() {
     let unused = FakeRunner::default();
     work.start(&unused).await.unwrap();
     assert_eq!(work.ended().await.status, ProjectStatus::Completed);
-    assert_eq!(work.log().lines().count(), 2);
+    assert_eq!(work.log().await.lines().count(), 2);
 }
 
 #[tokio::test]

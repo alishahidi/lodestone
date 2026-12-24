@@ -95,7 +95,7 @@ function Composer({ project, box }: { project: Project; box: RefObject<HTMLTextA
       <Ways
         project={project}
         text={text}
-        planLabel="Continue"
+        planLabel="Plan it"
         planNote={planning ? "This replaces the request you are planning. Its documents stay." : undefined}
         disabled={running}
         onPlan={start}

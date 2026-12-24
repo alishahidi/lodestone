@@ -14,7 +14,7 @@ import { useProjects, useWorkNow, useWorkspace, useWorkspaceBudget } from "@/que
 import { useEverywhere } from "./budget/everywhere";
 import { ChangeList } from "./changes/ChangeList";
 import { LimitNumbers } from "./budget/Limits";
-import { NeedsYou, RecentCommits, RunningRow } from "./live/WorkRows";
+import { NeedsYou, RecentWork, RunningRow } from "./live/WorkRows";
 import { AddProjectDialog } from "./projects/AddProjectDialog";
 import { ProjectsTable } from "./projects/ProjectsTable";
 
@@ -149,7 +149,7 @@ function HomeContent({ workspaceId, projects }: { workspaceId: string; projects:
       <div className="cols grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)]">
         <NeedsYou work={work.data} />
         <Usage workspaceId={workspaceId} />
-        <RecentCommits items={work.data?.commits} />
+        <RecentWork items={work.data?.commits} />
       </div>
       <ChangeList workspaceId={workspaceId} projects={projects} />
       <Section

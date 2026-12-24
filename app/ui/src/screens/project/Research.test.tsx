@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   projectUpdateSettings: vi.fn(),
   projectFoundCommands: vi.fn(), projectLastLook: vi.fn(),
   projectGet: vi.fn(),
+  gitFacts: vi.fn(),
   taskDetail: vi.fn(),
   taskDiff: vi.fn(),
   runLog: vi.fn(),
@@ -36,13 +37,17 @@ const found = (change: Partial<ResearchDocument> = {}): ResearchDocument => ({
 });
 const task = (change: Partial<Task> = {}) => aTask(1, { tags: ["#Research"], scope_paths: [], status: "done", attempts: 1, acceptance_criteria: ["It names one"], ...change });
 const detail = (t: Task, words: string | null): TaskDetail => ({
-  task: t, runs: [aRun("r1", { kind: "research" })], needs_elsewhere: [], blocks_elsewhere: [], branch: "lodestone/a", in_folder: false, max_attempts: 2, tokens: 0,
+  task: t, runs: [aRun("r1", { kind: "research" })], needs_elsewhere: [], blocks_elsewhere: [], branch: "lodestone/a", max_attempts: 2, tokens: 0,
   over_estimate: false, asks: [], messages: [], pausing: false, cancelling: false, found: words,
 });
 
 describe("Research", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    mocks.gitFacts.mockResolvedValue({
+      main: null, target: null, base: null, finish: { value: "merge", why: "nothing else is known" }, pattern: { value: "{type}/{name}", why: "nothing else is known" },
+      shared: [], style: [], template: null, rule_files: [], branches: [],
+    });
     usePlanning.setState({ edits: {} });
     mocks.researchDocuments.mockResolvedValue([found(), found({ id: "d2", title: "Old one", task_id: null, task_key: null })]);
     mocks.runLog.mockResolvedValue({ lines: [], next: 0, cut: false, more: false });

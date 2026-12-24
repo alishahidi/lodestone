@@ -83,6 +83,8 @@ pub struct GitNow {
     pub pr_state: Option<PullState>,
     /// The last commit, when it can be taken back.
     pub undoable: Option<String>,
+    /// The last commit, when it is a merge that Lodestone made and that can be taken back.
+    pub undoable_merge: Option<String>,
     /// What fits next.
     pub next: NextStep,
     /// What fits for the commits that are there, when the changes stay as they are: some files are never committed.
@@ -217,6 +219,7 @@ mod tests {
             pr_url: None,
             pr_state: None,
             undoable: None,
+            undoable_merge: None,
             next: NextStep::Nothing,
             beside: NextStep::Nothing,
         }

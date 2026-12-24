@@ -325,13 +325,13 @@ export function useRunNow(projectId: string) {
   );
 }
 
-/** Does a request at once as one task, on a branch of its own beside every plan. */
+/** Does a request at once as one task, beside every plan. */
 export function useDoRequest(projectId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ request, way }: { request: string; way: TaskWay }) => commands.requestDo(projectId, request, way, useBranches.getState().chosen[projectId] ?? null),
     onSuccess: (_, { request }) => {
-      // The next work gets a branch of its own again.
+      // The next work begins again where the folder is.
       useBranches.getState().choose(projectId, undefined);
       // Not what was typed since.
       if (usePlanning.getState().texts[projectId] === request) usePlanning.getState().clearText(projectId);
@@ -820,9 +820,6 @@ export function useMoveWork(projectId: string) {
   });
 }
 
-/** Nothing tells Lodestone when the user merges a finished plan in a terminal, so it looks again. */
-const MERGE_REFRESH = 10_000;
-
 const workNowOptions = (workspaceId: string) =>
   queryOptions({
     queryKey: qk.workNow(workspaceId),
@@ -834,7 +831,7 @@ const workNowOptions = (workspaceId: string) =>
       return work;
     },
     enabled: workspaceId !== "",
-    refetchInterval: ({ state: { data } }) => (data?.running.length ? 3000 : data?.finished.length ? MERGE_REFRESH : false),
+    refetchInterval: ({ state: { data } }) => (data?.running.length ? 3000 : false),
   });
 
 /** What runs, waits for the user and was finished in a workspace. The tokens of what runs are read again and again. */

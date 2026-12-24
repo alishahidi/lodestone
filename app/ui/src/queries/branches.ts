@@ -50,14 +50,6 @@ export function useCreateBranch(projectId: string) {
   });
 }
 
-export function useMergeBranch(projectId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (v: { name: string; into: string }) => commands.branchMerge(projectId, v.name, v.into),
-    onSettled: () => refresh(qc, projectId),
-  });
-}
-
 export function useDeleteBranch(projectId: string) {
   const qc = useQueryClient();
   return useMutation({

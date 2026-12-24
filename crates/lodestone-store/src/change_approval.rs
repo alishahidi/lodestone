@@ -2,10 +2,7 @@
 
 use std::collections::HashMap;
 
-use lodestone_domain::{
-    branches, AttachedTo, BranchSettings, ChangeSet, ChangeSetState, PartPlan, ProjectSettings,
-    ProjectStatus,
-};
+use lodestone_domain::{AttachedTo, ChangeSet, ChangeSetState, PartPlan, ProjectStatus};
 use serde_json::json;
 use sqlx::SqliteConnection;
 
@@ -21,7 +18,7 @@ fn invalid<T>(why: &str) -> StoreResult<T> {
 }
 
 impl Store {
-    /// Creates the tasks of a planned change set, one in each project that changes, each on a branch with the same name.
+    /// Creates the tasks of a planned change set, one in each project that changes, each for the branch that is checked out there when it begins.
     /// All of them or none. A task needs those of the parts it waits for, also in other projects. `seen` is the version
     /// that the user looked at: another one is refused. When the links changed since then, the new order is kept, and the
     /// user has to look at it first.
@@ -91,7 +88,6 @@ async fn hold_back(tx: &mut SqliteConnection, change_id: &str) -> StoreResult<()
 
 /// Adds the tasks, then what they wait for. Gives the projects that have one.
 async fn insert_tasks(tx: &mut SqliteConnection, change: &ChangeSet) -> StoreResult<Vec<String>> {
-    let branch = shared_branch(tx, change).await?;
     let parts = change
         .parts
         .iter()
@@ -100,7 +96,7 @@ async fn insert_tasks(tx: &mut SqliteConnection, change: &ChangeSet) -> StoreRes
     let mut projects = Vec::new();
     let mut told = Vec::new();
     for (part, plan) in parts {
-        let task_id = insert_part(tx, change, &part.project_id, plan, &branch).await?;
+        let task_id = insert_part(tx, change, &part.project_id, plan).await?;
         // The parts stand in their order, so what this one waits for is there already.
         let needs = part
             .waits_for
@@ -118,45 +114,19 @@ async fn insert_tasks(tx: &mut SqliteConnection, change: &ChangeSet) -> StoreRes
     Ok(projects)
 }
 
-/// The name of the branch, the same in every project: by the pattern of the projects when they agree on one.
-async fn shared_branch(tx: &mut SqliteConnection, change: &ChangeSet) -> StoreResult<String> {
-    let mut patterns = Vec::new();
-    for part in change.parts.iter().filter(|p| p.plan.is_some()) {
-        let settings = sqlx::query_scalar!(
-            "SELECT settings FROM projects WHERE id = ?",
-            part.project_id
-        );
-        let settings = settings.fetch_one(&mut *tx).await?;
-        let settings: ProjectSettings = serde_json::from_str(&settings).unwrap_or_default();
-        patterns.push(settings.branches.pattern);
-    }
-    patterns.dedup();
-    let pattern = match patterns.as_slice() {
-        [one] => one.clone(),
-        _ => BranchSettings::default().pattern,
-    };
-    let id = new_id();
-    let end = id[id.len().saturating_sub(4)..].to_ascii_lowercase();
-    Ok(format!(
-        "{}-{end}",
-        branches::name_from(&pattern, &change.title, "all")
-    ))
-}
-
 /// One part as a milestone with one task, behind what its project has already.
 async fn insert_part(
     tx: &mut SqliteConnection,
     change: &ChangeSet,
     project_id: &str,
     plan: &PartPlan,
-    branch: &str,
 ) -> StoreResult<String> {
     let milestone = NewMilestone {
         project_id: project_id.into(),
         title: change.title.clone(),
         goal: "One part of a change in several projects.".into(),
         order: next_order(tx, project_id).await?,
-        branch: Some(branch.into()),
+        plan: Some(new_id()),
         ..Default::default()
     };
     let milestone_id = insert_milestone(tx, &milestone, now_ms()).await?;
@@ -273,11 +243,8 @@ mod tests {
             );
             branches.push(store.branch_for_task(&task).await.unwrap());
         }
-        assert!(
-            branches[0].starts_with("refactor/rename-amount-amountminor-"),
-            "{branches:?}"
-        );
-        assert!(branches.iter().all(|b| *b == branches[0]));
+        // Each works on the branch that is checked out in its project then.
+        assert_eq!(branches, ["", "", ""]);
         assert_eq!(
             store.get_project(&t.lib).await.unwrap().status,
             ProjectStatus::Draft

@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({ taskBoard: vi.fn(), taskTimes: vi.fn() }));
 vi.mock("@/bindings", () => ({ commands: mocks, events: {} }));
 
 const milestone = (id: string, title: string, order: number): Milestone => ({
-  id, title, order, project_id: "p1", goal: "", branch: "lodestone/x-7k2q", in_folder: false, status: "todo", created_at: 0, updated_at: 0,
+  id, title, order, project_id: "p1", goal: "", branch: "lodestone/x-7k2q", status: "todo", created_at: 0, updated_at: 0,
 });
 const milestones = [milestone("m1", "Rates", 0), milestone("m2", "Reports", 1)];
 const show = () => renderWithProviders(<Roadmap project={aProject("p1", "w1", "billing-api")} />, { route: "/p/p1/roadmap", path: "/p/:id/:tab" });

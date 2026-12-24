@@ -2,7 +2,6 @@ import type { TodayUse, WorkNow } from "@/bindings";
 import type { Status } from "@/components/Status";
 import { formatAge, formatPercent } from "@/lib/format";
 import { taskPath } from "@/lib/tasks";
-import { finishedId, finishedPath } from "@/lib/waiting";
 
 /** Something that happened and that the user may want to know. */
 export interface Notice {
@@ -17,7 +16,7 @@ export interface Notice {
 }
 
 /** What a workspace's work has to say. `workspace` is its name where there are several. */
-export function noticesOf({ asks, plans, needs_you, commits, finished }: WorkNow, workspace: string | null): Notice[] {
+export function noticesOf({ asks, plans, needs_you, commits }: WorkNow, workspace: string | null): Notice[] {
   const where = (project: string) => (workspace ? `${workspace}, ${project}` : project);
   const plain = (title: string) => title.replaceAll("`", "");
   return [
@@ -30,14 +29,6 @@ export function noticesOf({ asks, plans, needs_you, commits, finished }: WorkNow
       at: a.asked_at,
     })),
     ...plans.map((p): Notice => ({ id: `plan ${p.id} ${p.since}`, status: "awaiting_approval", text: "A plan waits for your approval", note: where(p.name), to: `/p/${p.id}/plan`, at: p.since })),
-    ...finished.map((plan): Notice => ({
-      id: `merge ${finishedId(plan)}`,
-      status: "completed",
-      text: `A ${plan.request_id ? "request" : "plan"} is finished. ${plan.is_seen ? "It is not merged yet" : "Lodestone cannot see whether it is merged"}`,
-      note: where(plan.project),
-      to: finishedPath(plan),
-      at: plan.since,
-    })),
     ...needs_you.map(({ task, project }): Notice => ({
       id: `need ${task.id} ${task.updated_at}`,
       status: task.status,

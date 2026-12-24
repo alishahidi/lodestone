@@ -65,7 +65,7 @@ wait_for three
     let folder = std::path::Path::new(&work.setup.project.root_path).to_owned();
     assert_eq!(git(&folder, &["status", "--porcelain"]), "");
     let branches = git(&folder, &["branch", "--format=%(refname:short)"]);
-    assert_eq!(branches, "lodestone/tasks\nmain");
+    assert_eq!(branches, "main");
     work.go("three");
     assert_eq!(work.ended().await.status, TaskStatus::Done);
     assert!(work.seen().await.is_empty(), "they went with its folder");

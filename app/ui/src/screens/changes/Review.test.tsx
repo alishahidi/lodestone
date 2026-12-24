@@ -83,8 +83,8 @@ it("opens the review of finished work, and approves one project or the rest, wit
   expect(screen.queryByText("What comes next")).toBeNull();
   await click("Approve the remaining 2");
   const next = await part("What comes next");
-  expect(next).toHaveTextContent("Nothing is merged yet: that is up to you. Run this in shared-lib, billing-api, web-app");
-  expect(within(next).getByText(/^git merge lodestone\//)).toBeVisible();
+  expect(next).toHaveTextContent("in the folder of each project, not committed");
+  expect(within(next).getByRole("link", { name: "Code of shared-lib" })).toHaveAttribute("href", `/p/${change.parts[0]?.project_id}/code`);
 });
 
 it("rolls one project back, says that the others may not fit, and undoes it", async () => {
@@ -97,7 +97,7 @@ it("rolls one project back, says that the others may not fit, and undoes it", as
   showIt(change);
   await click("Roll back web-app");
   const web = await part("web-app");
-  await waitFor(() => expect(web).toHaveTextContent("You rolled it back. Its commit 4f1c2ab is kept, but it is on no branch."));
+  await waitFor(() => expect(web).toHaveTextContent("You took it out of your folder again. Its work is kept, so you can put it back."));
   expect(screen.getByRole("alert")).toHaveTextContent("web-app does not have the change any more, but shared-lib, billing-api do. The next task in web-app is told what changed.");
   expect(await screen.findByText("Checking the projects together", {}, { timeout: 4000 })).toBeVisible();
   // What is checked must stay the same until the check is over.
@@ -112,7 +112,7 @@ it("shows why a project cannot be rolled back, at that project", async () => {
   showIt(await worked(`${request} merged`));
   await click("Roll back billing-api");
   const billing = await part("billing-api");
-  expect(await within(billing).findByRole("alert")).toHaveTextContent("The change is on main already.");
+  expect(await within(billing).findByRole("alert")).toHaveTextContent("You changed the same lines in your folder since.");
   expect(billing).toHaveTextContent("waiting for you");
 });
 
@@ -131,7 +131,7 @@ it("has nothing to decide before all tasks are over, or without a commit", async
   unmount();
   for (const { task } of approved.parts) if (task) await commands.taskAccept(task.id);
   showIt(change);
-  expect(await screen.findByText("No project has a commit, so there is nothing to approve.")).toBeVisible();
+  expect(await screen.findByText("No project has changed files, so there is nothing to approve.")).toBeVisible();
 });
 
 it("tells Home what waits for a review, and how it ended", async () => {

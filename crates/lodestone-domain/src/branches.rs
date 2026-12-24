@@ -18,10 +18,8 @@ const SHARED: [&str; 5] = ["main", "master", "develop", "development", "trunk"];
 
 string_enum! {
     /// What the user wants when the work on a branch is over. Nothing of it happens without a click.
-    #[derive(Default)]
     pub enum Finish {
         /// It is merged into the branch it started from.
-        #[default]
         Merge => "merge",
         /// It is pushed, and a pull request asks others to look at it.
         PullRequest => "pull_request",
@@ -30,45 +28,43 @@ string_enum! {
     }
 }
 
-/// How a project works with branches.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// What the user said about how a project works with git. What is `None` is found out: see [`crate::facts`].
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(default)]
 pub struct BranchSettings {
     /// The pattern of a name, with `{type}`, `{name}` and `{key}`.
-    pub pattern: String,
-    /// The branch that new ones start from. The one that is checked out when `None`.
+    pub pattern: Option<String>,
+    /// The main branch.
+    pub main: Option<String>,
+    /// The branch that new ones start from.
     pub base: Option<String>,
-    /// What the user wants when the work is over.
-    pub finish: Finish,
+    /// Where work goes when a branch has no target of its own.
+    pub target: Option<String>,
+    /// What happens when the work is over.
+    pub finish: Option<Finish>,
+    /// More branches that a team shares.
+    pub protected: Vec<String>,
     /// The user's own rules for names, commit messages and pull requests. Claude Code follows them.
     pub rules: String,
-}
-
-impl Default for BranchSettings {
-    fn default() -> Self {
-        Self {
-            pattern: "{type}/{name}".into(),
-            base: None,
-            finish: Finish::Merge,
-            rules: String::new(),
-        }
-    }
 }
 
 impl BranchSettings {
     /// Checks what the user typed. Gives a readable reason when it is wrong.
     pub fn validate(&self) -> Result<(), String> {
-        if !self.pattern.contains("{name}") && !self.pattern.contains("{key}") {
-            return Err(
-                "The pattern of a branch needs {name} or {key}, so that each has its own name."
-                    .into(),
-            );
+        if let Some(pattern) = &self.pattern {
+            if !pattern.contains("{name}") && !pattern.contains("{key}") {
+                return Err(
+                    "The pattern of a branch needs {name} or {key}, so that each has its own name."
+                        .into(),
+                );
+            }
+            let example = name_from(pattern, "Say hello", "BIL-1");
+            name_problem(&example).map_or(Ok(()), Err)?;
         }
-        let example = name_from(&self.pattern, "Say hello", "BIL-1");
-        name_problem(&example).map_or(Ok(()), Err)?;
-        if let Some(base) = &self.base {
-            name_problem(base).map_or(Ok(()), Err)?;
+        let named = [&self.main, &self.base, &self.target];
+        for name in named.into_iter().flatten().chain(&self.protected) {
+            name_problem(name).map_or(Ok(()), Err)?;
         }
         if self.rules.chars().count() > MAX_RULES {
             return Err(format!(
@@ -304,7 +300,7 @@ mod tests {
     #[test]
     fn a_pattern_gives_each_branch_its_own_name() {
         let with = |pattern: &str| BranchSettings {
-            pattern: pattern.into(),
+            pattern: Some(pattern.into()),
             ..Default::default()
         };
         assert!(BranchSettings::default().validate().is_ok());

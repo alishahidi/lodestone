@@ -11,7 +11,7 @@ test("a task that ends at once and the one after it both stay on Live until they
   await page.getByRole("link", { name: /^Live/ }).click();
   // It ended before Live was open.
   const first = page.getByRole("article", { name: "BIL-1 live" });
-  await expect(first).toContainText("Done. Its commit is 4f1c2ab.");
+  await expect(first).toContainText("Done, in your folder.");
   await expect(first).toContainText("BIL-2 runs now.");
   await expect(first.getByRole("log")).toBeVisible();
   const second = page.getByRole("article", { name: "BIL-2 live" });
@@ -26,7 +26,7 @@ test("a task that ends at once and the one after it both stay on Live until they
     el.style.maxHeight = "60px";
     el.scrollTop = 20;
   });
-  await expect(second).toContainText("Done. Its commit is", { timeout: 10_000 });
+  await expect(second).toContainText("Done, in your folder.", { timeout: 10_000 });
   await expect(log).toBeFocused();
   expect(await log.evaluate((el) => el.scrollTop)).toBe(20);
   await expect(page.getByRole("heading", { name: "Last tasks" })).toBeVisible({ timeout: 10_000 });

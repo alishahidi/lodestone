@@ -140,18 +140,20 @@ string_enum! {
         Quick => "quick",
         /// The same, and the project's commands check it.
         QuickChecked => "quick_checked",
+        /// A request that changes nothing: one session reads and answers.
+        Answer => "answer",
     }
 }
 
 impl TaskWay {
     /// Whether nobody maps the files before the work, or reviews it.
     pub fn is_quick(self) -> bool {
-        matches!(self, Self::Quick | Self::QuickChecked)
+        matches!(self, Self::Quick | Self::QuickChecked | Self::Answer)
     }
 
     /// Whether the project's commands check the work.
     pub fn has_checks(self) -> bool {
-        self != Self::Quick
+        !matches!(self, Self::Quick | Self::Answer)
     }
 
     /// Whether the task is a request of its own, with its own branch.

@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use common::changes::{does, is_in, Three};
-use common::{git, review};
+use common::{git, read, review};
 use lodestone_domain::{ProjectStatus, TaskStatus};
 use lodestone_git::Git;
 use lodestone_orchestrator::run::TaskError;
@@ -32,11 +32,10 @@ async fn the_projects_run_in_the_order_of_the_links() {
     let order = order.lock().unwrap().clone();
     assert_eq!(order.len(), 3);
     assert_eq!(order[0], t.lib.id);
-    let branch = t.branch().await;
+    assert_eq!(t.branch().await, "main");
     for project in [&t.lib, &t.billing, &t.web] {
         let root = std::path::Path::new(&project.root_path);
-        let text = git(root, &["show", &format!("{branch}:invoice.txt")]);
-        assert_eq!(text, "totalMinor");
+        assert_eq!(read(root, "invoice.txt"), "totalMinor");
         assert_eq!(git(root, &["show", "main:invoice.txt"]), "total");
     }
     let again = t.start(&FakeRunner::answering(does(&Arc::default()))).await;

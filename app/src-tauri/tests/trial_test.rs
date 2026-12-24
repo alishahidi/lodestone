@@ -173,7 +173,6 @@ impl Trial {
             goal: goal.into(),
             order,
             branch: None,
-            in_folder: false,
             plan: None,
         };
         let store = self.store();

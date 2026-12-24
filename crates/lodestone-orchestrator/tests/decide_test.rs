@@ -7,7 +7,7 @@ mod common;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use common::{git, review, works, write, Setup, LIMIT};
+use common::{git, read, review, works, write, Setup, LIMIT};
 use lodestone_domain::{MilestoneStatus, ProjectStatus, Task, TaskStatus};
 use lodestone_git::Git;
 use lodestone_orchestrator::decide::patch_of;
@@ -16,7 +16,7 @@ use lodestone_orchestrator::schedule::Scheduler;
 use lodestone_runner::fake::FakeRunner;
 use lodestone_store::{NewMilestone, NewTask};
 
-const BRANCH: &str = "lodestone/rates-7k2q";
+const BRANCH: &str = "main";
 
 struct Work {
     setup: Setup,
@@ -131,8 +131,8 @@ impl Work {
         worktrees.join(&self.setup.project.id).join(&task.id)
     }
 
-    fn on_branch(&self, file: &str) -> String {
-        git(self.setup.root(), &["show", &format!("{BRANCH}:{file}")])
+    fn in_folder(&self, file: &str) -> String {
+        read(self.setup.root(), file)
     }
 }
 
@@ -167,7 +167,7 @@ async fn what_the_person_says_is_in_the_next_prompt() {
         prompt.contains("Use the word rate, {{not}} total."),
         "{prompt}"
     );
-    assert_eq!(work.on_branch("a/a.txt"), "rate");
+    assert_eq!(work.in_folder("a/a.txt"), "rate");
 }
 
 #[tokio::test]
@@ -239,12 +239,11 @@ async fn accepted_work_becomes_the_commit_of_its_task() {
         done.status_reason.as_deref(),
         Some("You marked it as done.")
     );
-    assert_eq!(work.on_branch("a/a.txt"), "x");
-    assert_eq!(work.on_branch("a/b.txt"), "by hand");
-    let tip = git(work.setup.root(), &["rev-parse", BRANCH]);
-    assert_eq!(done.commit_sha, Some(tip));
-    let log = git(work.setup.root(), &["log", "--format=%s", BRANCH, "^main"]);
-    assert_eq!(log, "[lodestone] Change a");
+    assert_eq!(work.in_folder("a/a.txt"), "x");
+    assert_eq!(work.in_folder("a/b.txt"), "by hand");
+    let commit = done.commit_sha.clone().unwrap();
+    let args = ["log", "-1", "--format=%s", &commit];
+    assert_eq!(git(work.setup.root(), &args), "[lodestone] Change a");
     assert!(!work.folder(&task).exists());
     assert_eq!(work.project().await.0, ProjectStatus::Completed);
     let shown = work.patch(&done).await.unwrap();
@@ -267,20 +266,8 @@ async fn a_task_done_by_hand_needs_no_commit() {
 async fn work_that_does_not_fit_any_more_is_not_accepted() {
     let work = Work::new().await;
     let task = work.refused().await;
-    // Meanwhile the plan's branch got the same file from another task.
-    let (root, beside) = (work.setup.root(), work.setup.dir.path().join("beside"));
-    let path = beside.to_string_lossy();
-    git(
-        root,
-        &["worktree", "add", "--quiet", "--detach", &path, BRANCH],
-    );
-    write(&beside, "a/a.txt", "other\n");
-    git(&beside, &["add", "."]);
-    git(&beside, &["commit", "--quiet", "-m", "Other"]);
-    git(
-        &beside,
-        &["update-ref", &format!("refs/heads/{BRANCH}"), "HEAD"],
-    );
+    // Meanwhile the user's folder got the same file from another task.
+    write(work.setup.root(), "a/a.txt", "other\n");
 
     for _ in 0..2 {
         let refused = work.accept(&task).await.unwrap_err().to_string();
@@ -290,7 +277,7 @@ async fn work_that_does_not_fit_any_more_is_not_accepted() {
             (still.status, still.commit_sha),
             (TaskStatus::NeedsHuman, None)
         );
-        assert_eq!(work.on_branch("a/a.txt"), "other");
+        assert_eq!(work.in_folder("a/a.txt"), "other");
         // Its work is still there to look at.
         assert!(work.patch(&task).await.unwrap().contains("+x"));
     }

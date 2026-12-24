@@ -1,10 +1,10 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT settings FROM projects WHERE id = ?",
+  "query": "SELECT draft FROM merge_drafts WHERE project_id = ?",
   "describe": {
     "columns": [
       {
-        "name": "settings",
+        "name": "draft",
         "ordinal": 0,
         "type_info": "Text"
       }
@@ -16,5 +16,5 @@
       false
     ]
   },
-  "hash": "fb9d03983d4c85dcd8979fcbc8f72bb2e60f41f1a74921e4bd1f22ecee9030c5"
+  "hash": "ff196cf505907f4b7689d66a36c12d42602d4b364d85d383a55919d8902d173b"
 }

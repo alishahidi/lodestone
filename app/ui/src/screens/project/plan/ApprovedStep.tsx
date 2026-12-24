@@ -22,15 +22,13 @@ interface State {
 function describe(project: Project, tasks: Task[], place: Milestone | undefined): State {
   const isFound = tasks.some(isResearch);
   const isOnlyFound = isFound && tasks.every(isResearch);
-  const isHere = place?.in_folder ?? false;
-  const on = place ? ` on the branch ${place.branch}` : "";
-  const becomes = isHere ? `comes into your folder${on} after its checks, not committed` : `becomes one checked commit${on}`;
+  const on = place?.branch ? ` on the branch ${place.branch}` : "";
   const found = "What research finds out becomes a document that you can read on the Overview.";
-  const changes = isFound ? `${isHere ? "The work of each task" : "Each task"} that changes code ${becomes}.` : `${isHere ? "The work of each task" : "Each task"} ${becomes}.`;
-  const commits = isOnlyFound ? found : isFound ? `${changes} ${found}` : changes;
-  const yours = isHere ? "What you change yourself stays as it is." : "Your own files and branches stay as they are.";
+  const changes = `The work of each task${isFound ? " that changes code" : ""} comes into your folder${on} after its checks, not committed.`;
+  const comes = isOnlyFound ? found : isFound ? `${changes} ${found}` : changes;
+  const yours = "What you change yourself stays as it is.";
   if (project.status === "running") {
-    const text = `${commits} You are only asked when a decision is yours.`;
+    const text = `${comes} You are only asked when a decision is yours.`;
     return { status: "running", word: "Running", title: "Work has started", text };
   }
   if (tasks.length > 0 && tasks.every((t) => t.status === "skipped")) {
@@ -38,7 +36,7 @@ function describe(project: Project, tasks: Task[], place: Milestone | undefined)
   }
   if (tasks.length > 0 && tasks.every(isOver)) {
     const read = "What research found out is on the Overview.";
-    const look = isHere ? "Its work is in your folder. Look at it under Code, and commit it when you like it." : `Look at the commits${on}, and merge them when you like them.`;
+    const look = "Its work is in your folder. Look at it under Code, and commit it when you like it.";
     const text = [!isOnlyFound && look, isFound && read, yours].filter(Boolean).join(" ");
     return { status: "done", word: "Plan done", title: "All tasks are done", text };
   }
@@ -49,7 +47,7 @@ function describe(project: Project, tasks: Task[], place: Milestone | undefined)
     const text = [project.status_reason, rest].filter(Boolean).join(" ") || "No task runs.";
     return { status: "paused", word: "Paused", title: "Work is paused", text };
   }
-  return { status: "done", word: "Plan approved", title: "Your tasks are saved", text: `${commits} ${yours}` };
+  return { status: "done", word: "Plan approved", title: "Your tasks are saved", text: `${comes} ${yours}` };
 }
 
 /** Stops the tasks that still run. Mounted only while some do, so "Stopping" is forgotten after it. */

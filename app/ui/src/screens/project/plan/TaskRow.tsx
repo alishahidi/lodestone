@@ -4,7 +4,7 @@ import type { Task } from "@/bindings";
 import { Button } from "@/components/Button";
 import { MarkdownLine } from "@/components/Markdown";
 import { StatusLabel } from "@/components/Status";
-import { isActive, isResearch, needsPerson, taskPath } from "@/lib/tasks";
+import { inFolder, isActive, isResearch, needsPerson, taskPath } from "@/lib/tasks";
 import { useRetryTask } from "@/queries/hooks";
 import { useTaskRuns, type TaskRun } from "@/stores/tasks";
 import { Elapsed, useFocusAfterRun } from "./Progress";
@@ -41,7 +41,7 @@ function Working({ task }: { task: Task }) {
 /** What came of the work: its commit, or why it needs a person. */
 function Outcome({ task }: { task: Task }) {
   if (task.status === "done" && task.commit_sha) {
-    return <p className="text-fg2">Commit {task.commit_sha.slice(0, 7)}</p>;
+    return <p className="text-fg2">Done, {inFolder}</p>;
   }
   if (!needsPerson(task) || !task.status_reason) return null;
   return <p className="whitespace-pre-wrap text-fg2 [overflow-wrap:anywhere]">{task.status_reason}</p>;

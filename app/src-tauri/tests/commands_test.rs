@@ -12,8 +12,9 @@ use lodestone_app_lib::active_runs::Job;
 use lodestone_app_lib::closing::{self, AtWork, CloseAnswer, Closing, Window};
 use lodestone_app_lib::commands::ended::WhatNext;
 use lodestone_app_lib::commands::{
-    approval, branches, budget, changes, documents, folder, health, inbox, library, links,
-    messages, notification, plan, project, report, research, settings, source, task, workspace,
+    approval, branches, budget, changes, documents, folder, health, inbox, library, links, merges,
+    messages, notification, plan, project, report, research, settings, source, task, understand,
+    workspace,
 };
 use lodestone_app_lib::error::AppError;
 use lodestone_app_lib::notifications::{Desktop, Note, SharedDesktop};
@@ -1300,6 +1301,12 @@ async fn a_plan_that_is_not_what_the_user_saw_is_not_approved() {
     assert!(t.state().store.list_tasks(&p.id).await.unwrap().is_empty());
 }
 
+/// What is in a file of the user's folder now.
+fn in_folder(folder: &Path, file: &str) -> String {
+    let text = std::fs::read_to_string(folder.join(file)).unwrap_or_default();
+    text.trim_end().to_owned()
+}
+
 fn git(folder: &Path, args: &[&str]) -> String {
     let output = std::process::Command::new("git")
         .args(args)
@@ -1433,15 +1440,12 @@ esac"#,
     let project = t.state().store.get_project(&p.id).await.unwrap();
     assert_eq!(project.status, ProjectStatus::Completed);
     let folder = Path::new(&p.root_path);
-    let text = git(folder, &["show", "lodestone/tasks:invoice.py"]);
+    let text = in_folder(folder, "invoice.py");
     assert!(text.ends_with("# changed"));
 
     // Its drawer: what ran, what was found, the log and the change.
     let detail = task::task_detail(t.state(), made.id.clone()).await.unwrap();
-    assert_eq!(
-        (detail.branch.as_str(), detail.max_attempts),
-        ("lodestone/tasks", 2)
-    );
+    assert_eq!(detail.max_attempts, 2);
     assert_eq!(detail.runs.len(), 2, "the work and the review");
     let kinds: Vec<_> = detail.runs.iter().map(|r| r.kind).collect();
     assert_eq!(kinds, [RunKind::Execute, RunKind::Verify], "oldest first");
@@ -1819,14 +1823,8 @@ async fn real_claude_does_a_task() {
         "Task: {} {} after {} {:?}",
         ended.key, ended.status, ended.attempts, ended.status_reason
     );
-    println!(
-        "{}",
-        git(
-            folder,
-            &["log", "--stat", "--format=fuller", "lodestone/tasks"]
-        )
-    );
-    println!("{}", git(folder, &["diff", "main", "lodestone/tasks"]));
+    println!("{}", git(folder, &["diff", "--stat"]));
+    println!("{}", git(folder, &["diff"]));
     println!(
         "Status: {:?}",
         git(folder, &["status", "--short", "--branch"])
@@ -2090,7 +2088,7 @@ async fn real_claude_is_steered() {
         println!("{}", said(&t, &run.id).await);
     }
     let folder = Path::new(&p.root_path);
-    println!("{}", git(folder, &["diff", "main", "lodestone/tasks"]));
+    println!("{}", git(folder, &["diff"]));
     let work: Vec<_> = detail
         .runs
         .iter()
@@ -2100,7 +2098,7 @@ async fn real_claude_is_steered() {
     assert_eq!(work[0].session_id, work[1].session_id, "one session");
     assert!(work.iter().all(|r| r.usage.cost_usd > 0.0));
     assert_eq!(ended.status, TaskStatus::Done);
-    let file = |name: &str| git(folder, &["show", &format!("lodestone/tasks:{name}")]);
+    let file = |name: &str| in_folder(folder, name);
     assert!(file("test_invoice.py").contains("def test_free"));
     assert!(file("invoice.py").contains("# Percent, 0 to 100."));
 
@@ -2323,10 +2321,7 @@ async fn real_claude_does_two_tasks_at_once() {
         assert_eq!(ended.status, TaskStatus::Done);
     }
     let folder = Path::new(&p.root_path);
-    println!(
-        "{}",
-        git(folder, &["log", "--stat", "main..lodestone/tasks"])
-    );
+    println!("{}", git(folder, &["diff", "--stat"]));
     println!("Status: {:?}", git(folder, &["status", "--short"]));
     println!("Worktrees: {}", git(folder, &["worktree", "list"]));
     assert!(together > 0, "they ran at the same time");
@@ -2436,13 +2431,7 @@ async fn real_claude_gets_a_packet() {
         }
         assert_eq!(detail.task.status, TaskStatus::Done);
     }
-    println!(
-        "{}",
-        git(
-            folder,
-            &["log", "--stat", "--format=%h %s", "lodestone/tasks"]
-        )
-    );
+    println!("{}", git(folder, &["diff", "--stat"]));
     println!(
         "Status: {:?}",
         git(folder, &["status", "--short", "--branch"])
@@ -2778,15 +2767,14 @@ async fn real_claude_goes_back() {
         println!("{}", said(&t, &run.id).await);
     }
     let root = Path::new(&p.root_path);
-    println!("{}", git(root, &["diff", "main", "lodestone/tasks"]));
+    println!("{}", git(root, &["diff"]));
     assert_eq!(work[0].session_id, work[1].session_id, "it goes on");
     assert_ne!(work[1].session_id, work[2].session_id, "a fork is another");
     assert_ne!(work[2].session_id, work[3].session_id, "a retry is new");
     assert_eq!(ended.status, TaskStatus::Done);
     assert_eq!(ended.description, prompt);
-    let file = git(root, &["show", "lodestone/tasks:invoice.py"]);
+    let file = in_folder(root, "invoice.py");
     assert!(file.contains("rebate"), "{file}");
-    assert_eq!(git(root, &["status", "--porcelain"]).trim(), "");
 }
 
 /// A setup is imported, applied and committed. Then a task follows its rule, gets its skill by a tag, and its hook
@@ -2873,14 +2861,14 @@ async fn real_claude_works_with_an_imported_library() {
         used += &log;
     }
     println!("{} {:?}", detail.task.status, detail.task.status_reason);
-    println!("{}", git(root, &["diff", "main", "lodestone/tasks"]));
+    println!("{}", git(root, &["diff"]));
     assert_eq!(detail.task.status, TaskStatus::Done);
     assert!(used.contains("money-tests"), "the skill was used");
-    let tests = git(root, &["show", "lodestone/tasks:test_invoice.py"]);
+    let tests = in_folder(root, "test_invoice.py");
     assert!(tests.contains("def test_money_"), "{tests}");
     assert!(marks.exists(), "the hook ran");
     // The skill is no part of the change, and its folder is gone.
-    let changed = git(root, &["diff", "--name-only", "main", "lodestone/tasks"]);
+    let changed = git(root, &["diff", "--name-only"]);
     assert_eq!(changed.trim(), "invoice.py\ntest_invoice.py");
 }
 
@@ -3124,13 +3112,7 @@ async fn real_claude_tells_a_linked_project() {
         }
         let all = messages::message_list(t.state(), ws.clone()).await.unwrap();
         println!("Messages: {all:#?}");
-        println!(
-            "{}",
-            git(
-                Path::new(&p.root_path),
-                &["diff", "main", "lodestone/tasks"]
-            )
-        );
+        println!("{}", git(Path::new(&p.root_path), &["diff"]));
         if let Ok(folder) = std::env::var("LODESTONE_REAL_SEEN") {
             let seen = serde_json::json!({ "detail": detail, "packets": packets, "messages": all });
             std::fs::write(
@@ -3168,12 +3150,7 @@ async fn real_claude_tells_a_linked_project() {
         all.iter().all(|m| m.state == MessageState::Read),
         "both were told"
     );
-    let file = |name: &str| {
-        git(
-            Path::new(&web.root_path),
-            &["show", &format!("lodestone/tasks:{name}")],
-        )
-    };
+    let file = |name: &str| in_folder(Path::new(&web.root_path), name);
     assert!(
         file("page.py").contains("amount_minor"),
         "it used what it was told"
@@ -3448,7 +3425,8 @@ esac"#,
         commit: first.commit_sha.clone().unwrap(),
     };
     let folder = Path::new(&both[0].root_path);
-    assert_eq!(git(folder, &["rev-parse", &branch]).trim(), work.commit);
+    assert_eq!(branch, "main");
+    assert_ne!(git(folder, &["status", "--porcelain"]), "", "it is there");
     let approved = changes::change_approve_work(t.state(), id.clone(), vec![work]).await;
     let verdicts = approved.unwrap().parts.into_iter().map(|p| p.verdict);
     let expected = [WorkVerdict::Approved, WorkVerdict::Waiting].map(Some);
@@ -3681,7 +3659,7 @@ async fn real_claude_changes_several_projects() {
     let together = changes::change_check_together(t.state(), id.clone()).await;
     assert_eq!(together.unwrap().outcome(), TogetherOutcome::Passed);
 
-    // The user approves, and merges with the command that the screen gives.
+    // The user approves. The work is in the folder of each project already.
     let works = done.items.iter().map(|i| ReviewedWork {
         project_id: i.task.project_id.clone(),
         commit: i.task.commit_sha.clone().unwrap(),
@@ -3692,10 +3670,6 @@ async fn real_claude_changes_several_projects() {
     assert!(verdicts.clone().count() == 3 && verdicts.eq([WorkVerdict::Approved; 3]));
     keep_change(&t, &id, "approved").await;
     for p in [&billing, &lib, &web] {
-        git(
-            Path::new(&p.root_path),
-            &["merge", "--quiet", "--ff-only", &branch],
-        );
         let trees = git(
             Path::new(&p.root_path),
             &["worktree", "list", "--porcelain"],
@@ -4249,7 +4223,7 @@ async fn a_task_is_shown_with_its_work_and_the_reviews_of_that() {
     assert_eq!(shown().await, (Some(Execute), vec![Verify]));
 }
 
-/// A project with one commit, and a task whose commit is on the branch for tasks.
+/// A project with one commit, and a task whose commit is on the branch of its plan.
 async fn a_finished_plan(t: &TestApp, ws: &str, name: &str) -> (Project, std::path::PathBuf) {
     let folder = t.folder(name);
     std::fs::write(folder.join("README.md"), "Invoices.\n").expect("the test can be set up");
@@ -4267,8 +4241,16 @@ async fn a_finished_plan(t: &TestApp, ws: &str, name: &str) -> (Project, std::pa
     let p = t.add(ws, name, &folder).await;
     let p = p.expect("the test can be set up");
     let store = &t.state().store;
+    let plan = lodestone_store::NewMilestone {
+        project_id: p.id.clone(),
+        title: "Rates".into(),
+        branch: Some("lodestone/tasks".into()),
+        ..Default::default()
+    };
+    let plan = store.create_milestone(&plan).await;
     let new = NewTask {
         project_id: p.id.clone(),
+        milestone_id: Some(plan.expect("the test can be set up").id),
         title: "Rate".into(),
         ..NewTask::default()
     };
@@ -4281,69 +4263,6 @@ async fn a_finished_plan(t: &TestApp, ws: &str, name: &str) -> (Project, std::pa
     let set = store.set_task_result(&made.id, None, Some(&commit)).await;
     set.expect("the test can be set up");
     (p, folder)
-}
-
-/// The project and whether git was seen saying it, of each finished plan.
-async fn finished(t: &TestApp, ws: &str) -> Vec<(String, bool)> {
-    let now = task::work_now(t.state(), ws.to_owned()).await;
-    let now = now.expect("it can be read");
-    let of = now.finished.into_iter().map(|f| (f.project, f.is_seen));
-    of.collect()
-}
-
-#[tokio::test]
-async fn a_finished_plan_waits_until_it_is_merged() {
-    let t = TestApp::new().await;
-    let ws = t.workspace("Acme").await;
-    let (_, billing) = a_finished_plan(&t, &ws, "billing-api").await;
-    let (_, web) = a_finished_plan(&t, &ws, "web-app").await;
-    let both = [("billing-api".to_owned(), true), ("web-app".into(), true)];
-    assert_eq!(finished(&t, &ws).await, both);
-
-    // Merged by hand.
-    let merge = ["merge", "--quiet", "--no-edit", "lodestone/tasks"];
-    git(&billing, &merge);
-    assert_eq!(finished(&t, &ws).await, both[1..]);
-    // Taken over as one new commit, git does not know that it is the same.
-    git(&web, &["merge", "--quiet", "--squash", "lodestone/tasks"]);
-    git(&web, &["commit", "--quiet", "-m", "Rate, squashed"]);
-    assert_eq!(finished(&t, &ws).await, both[1..]);
-    // Without its branch there is nothing left to merge.
-    git(&web, &["branch", "--quiet", "-D", "lodestone/tasks"]);
-    assert_eq!(finished(&t, &ws).await, []);
-}
-
-#[tokio::test]
-async fn a_finished_plan_stays_when_its_folder_is_gone() {
-    let t = TestApp::new().await;
-    let ws = t.workspace("Acme").await;
-    let (_, billing) = a_finished_plan(&t, &ws, "billing-api").await;
-    a_finished_plan(&t, &ws, "web-app").await;
-    std::fs::rename(&billing, billing.with_extension("moved")).unwrap();
-    let want = [("billing-api".to_owned(), false), ("web-app".into(), true)];
-    assert_eq!(finished(&t, &ws).await, want);
-}
-
-#[cfg(unix)]
-#[tokio::test]
-async fn a_repository_that_does_not_answer_holds_up_nothing() {
-    let t = TestApp::new().await;
-    let ws = t.workspace("Acme").await;
-    let (_, billing) = a_finished_plan(&t, &ws, "billing-api").await;
-    a_finished_plan(&t, &ws, "web-app").await;
-    // Whoever reads this file waits for ever.
-    let head = billing.join(".git/HEAD");
-    std::fs::remove_file(&head).unwrap();
-    let made = std::process::Command::new("mkfifo").arg(&head).status();
-    assert!(made.unwrap().success());
-    let want = [("billing-api".to_owned(), false), ("web-app".into(), true)];
-    let began = std::time::Instant::now();
-    assert_eq!(finished(&t, &ws).await, want);
-    assert!(began.elapsed() < Duration::from_secs(3));
-    // And the next look does not wait for it again.
-    let began = std::time::Instant::now();
-    assert_eq!(finished(&t, &ws).await, want);
-    assert!(began.elapsed() < Duration::from_millis(900));
 }
 
 /// The branches that the command lists, by name.
@@ -4362,7 +4281,8 @@ async fn a_branch_is_chosen_merged_and_deleted_by_its_project() {
     let id = p.id.clone();
     // The pattern of the project fills itself in.
     let mut settings = p.settings.clone();
-    settings.branches.pattern = "{type}/{key}-{name}".into();
+    settings.branches.pattern = Some("{type}/{key}-{name}".into());
+    settings.branches.target = Some("main".into());
     let saved = state().store.update_project_settings(&id, &settings).await;
     saved.expect("they can be saved");
     let idea = branches::branch_suggest(state(), id.clone(), "Fix the wrong total".into()).await;
@@ -4404,20 +4324,14 @@ async fn a_branch_is_chosen_merged_and_deleted_by_its_project() {
     assert_eq!(tasks.tasks[0].key, "BIL-1");
 
     let merge = |into: &str| {
-        branches::branch_merge(state(), id.clone(), "lodestone/tasks".into(), into.into())
+        merges::branch_merge(state(), id.clone(), "lodestone/tasks".into(), into.into())
     };
-    // Its branch is from before Lodestone noted where a branch goes.
-    let now = task::work_now(t.state(), ws.clone()).await;
-    let waiting = now.expect("it can be read").finished;
-    assert_eq!(waiting.len(), 1);
-    assert_eq!(waiting[0].base.as_deref(), Some("main"));
-    merge("main").await.expect("it fits");
+    assert_eq!(merge("main").await.expect("it fits"), None);
     assert_eq!(
         std::fs::read_to_string(root.join("rate.txt")).unwrap(),
         "2\n"
     );
     assert!(branch_rows(&t, &p).await["lodestone/tasks"].is_merged);
-    assert_eq!(finished(&t, &ws).await, []);
 
     let delete = |name: &str| branches::branch_delete(state(), id.clone(), name.into());
     assert!(delete("main").await.is_err());
@@ -4455,16 +4369,15 @@ async fn a_request_works_in_the_folder_on_the_branch_that_is_there_or_chosen() {
 
     let task = ask(None).await.expect("it can start");
     assert!(wait().await);
-    let place = state.store.place_for_task(&task).await.unwrap();
-    assert_eq!(place, ("main".to_owned(), true));
+    assert_eq!(state.store.branch_for_task(&task).await.unwrap(), "main");
 
     // A new branch is checked out, and what is not committed comes along.
     let task = ask(Some(choice("feat/rate", true)))
         .await
         .expect("it can start");
     assert!(wait().await);
-    let place = state.store.place_for_task(&task).await.unwrap();
-    assert_eq!(place, ("feat/rate".to_owned(), true));
+    let branch = state.store.branch_for_task(&task).await.unwrap();
+    assert_eq!(branch, "feat/rate");
     assert_eq!(git(&root, &["branch", "--show-current"]), "feat/rate");
     assert_eq!(
         std::fs::read_to_string(root.join("mine.txt")).unwrap(),
@@ -4556,8 +4469,7 @@ async fn a_pull_request_is_pushed_and_asked_for_once() {
     ] {
         assert!(lines.contains(part), "{lines}");
     }
-    // Others look at it now, so it does not wait for the user. A second time it is only pushed.
-    assert_eq!(finished(&t, &ws).await, []);
+    // A second time it is only pushed.
     pull().await.expect("it can be pushed again");
     assert_eq!(std::fs::read_to_string(&asked).unwrap(), lines);
     let main = branches::pull(&state, &p.id, "main", "lodestone/tasks", &words, None).await;
@@ -4636,7 +4548,7 @@ async fn the_users_branch_goes_step_by_step_to_the_target_of_its_project() {
     );
     assert_eq!(pushed.undoable, None);
     // Merged without a pull request, only the push of the target is left.
-    let merge = branches::branch_merge(
+    let merge = merges::branch_merge(
         state(),
         id.clone(),
         "feat/user-change-name".into(),
@@ -4653,4 +4565,109 @@ async fn the_users_branch_goes_step_by_step_to_the_target_of_its_project() {
     git(&root, &["switch", "--quiet", "staging"]);
     let on_target = now().await;
     assert!(on_target.is_shared && on_target.target.is_none());
+}
+
+#[tokio::test]
+async fn a_merge_that_does_not_fit_is_decided_place_by_place_and_can_be_undone() {
+    use lodestone_domain::conflicts::{Decision, Pick};
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let (p, root) = a_finished_plan(&t, &ws, "billing-api").await;
+    let id = p.id.clone();
+    let state = || t.state();
+    std::fs::write(root.join("rate.txt"), "3\n").unwrap();
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "--quiet", "-m", "Another rate"]);
+    std::fs::write(root.join("mine.txt"), "mine\n").unwrap();
+    let before = git(&root, &["rev-parse", "HEAD"]);
+
+    let merge = merges::branch_merge(state(), id.clone(), "lodestone/tasks".into(), "main".into());
+    let draft = merge.await.unwrap().expect("it does not fit");
+    assert_eq!(draft.files[0].path, "rate.txt");
+    // Nothing happened in the folder, and nothing is finished without a decision.
+    assert_eq!(git(&root, &["rev-parse", "HEAD"]), before);
+    assert_eq!(in_folder(&root, "rate.txt"), "3");
+    assert!(merges::merge_finish(state(), id.clone()).await.is_err());
+    let decision = Decision {
+        path: "rate.txt".into(),
+        number: 0,
+        pick: Pick::Own("2 or 3".into()),
+    };
+    let kept = merges::merge_decide(state(), id.clone(), vec![decision]).await;
+    let open = merges::merge_draft(state(), id.clone()).await.unwrap();
+    assert_eq!(open, Some(kept.unwrap()));
+    // Another merge does not throw away what was decided.
+    git(&root, &["branch", "feat/other", "main"]);
+    git(&root, &["branch", "feat/small", "main"]);
+    let other = merges::branch_merge(
+        state(),
+        id.clone(),
+        "feat/small".into(),
+        "feat/other".into(),
+    );
+    assert!(other.await.is_err());
+    let still = merges::merge_draft(state(), id.clone()).await.unwrap();
+    assert_eq!(still, open);
+    merges::merge_finish(state(), id.clone()).await.unwrap();
+    assert_eq!(in_folder(&root, "rate.txt"), "2 or 3");
+    assert_eq!(
+        merges::merge_draft(state(), id.clone()).await.unwrap(),
+        None
+    );
+
+    // Undone, the user's own open file stays.
+    let now = folder::git_now(state(), id.clone()).await.unwrap();
+    let merged = now.undoable_merge.expect("it can be undone");
+    let undo = merges::git_undo_merge(state(), id.clone(), merged);
+    undo.await.unwrap();
+    assert_eq!(git(&root, &["rev-parse", "HEAD"]), before);
+    assert_eq!(in_folder(&root, "rate.txt"), "3");
+    assert_eq!(in_folder(&root, "mine.txt"), "mine");
+}
+
+#[tokio::test]
+async fn facts_say_where_they_are_from_and_the_user_can_change_them() {
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let (p, root) = a_finished_plan(&t, &ws, "billing-api").await;
+    git(&root, &["branch", "staging"]);
+    let read = || folder::git_facts(t.state(), p.id.clone());
+    let found = read().await.unwrap();
+    assert_eq!(found.target, None, "nobody said it");
+    let mut settings = p.settings.clone();
+    settings.branches.target = Some("staging".into());
+    let store = &t.state().store;
+    store
+        .update_project_settings(&p.id, &settings)
+        .await
+        .unwrap();
+    let target = read().await.unwrap().target.expect("the user said it");
+    assert_eq!(target.value, "staging");
+    assert!(!target.why.is_empty());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_request_is_understood_before_anything_happens() {
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let (p, root) = a_finished_plan(&t, &ws, "billing-api").await;
+    let before = git(&root, &["for-each-ref"]);
+    let commit = |quote: &str| {
+        format!(
+            r#"{{"kind":"commit","steps":[{{"step":"commit","words":"Commit it","quote":"{quote}","branch":null}}],"place":"current","branch":null,"gives":"A commit.","question":null}}"#
+        )
+    };
+    // The first answer has a step that nobody asked for.
+    let answers = [commit("and push"), commit("commit")];
+    claude_answering(&t, &answers.each_ref().map(String::as_str)).await;
+    let ask = |words: &str| {
+        let (id, words) = (p.id.clone(), words.to_owned());
+        understand::request_understand(t.state(), id, words, String::new(), None)
+    };
+    assert_eq!(ask("  ").await.unwrap_err().code, "invalid");
+    let found = ask("Only commit what is there").await.unwrap();
+    assert_eq!(found.steps[0].quote, "commit");
+    assert_eq!(git(&root, &["for-each-ref"]), before);
+    assert_eq!(git(&root, &["status", "--porcelain"]), "");
 }

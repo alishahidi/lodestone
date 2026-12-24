@@ -10,8 +10,10 @@ pub mod entities;
 pub mod enums;
 pub mod branches;
 pub mod changes;
+pub mod conflicts;
 pub mod critical;
 pub mod design;
+pub mod facts;
 pub mod fingerprint;
 pub mod git_now;
 pub mod inbox;
@@ -30,6 +32,7 @@ pub mod settings;
 pub mod state;
 pub mod text;
 pub mod tokens;
+pub mod understand;
 pub mod verify;
 pub mod watch;
 

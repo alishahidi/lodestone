@@ -3,10 +3,10 @@
 use std::path::Path;
 
 use lodestone_domain::{Project, ReviewedWork, Task};
-use lodestone_git::Vcs;
+use lodestone_git::{GitError, Vcs};
 use lodestone_store::{Move, Store, StoreError};
 
-use crate::run::{is_there, place_of, Place, TaskError};
+use crate::run::{branch_of, TaskError};
 use crate::schedule::{Desk, Scheduler};
 
 impl Scheduler {
@@ -68,13 +68,21 @@ async fn begin(
     // An earlier try could have got through git and no further. Then the decision stays open.
     let root = Path::new(&project.root_path);
     let was_there = to == Move::RollBack;
-    let place = place_of(store, task).await?;
-    let is_there = is_there(vcs, root, &place, &task.id, commit);
-    if moved.is_err() && is_there.await.ok() == Some(was_there) {
+    // It writes nothing while the folder waits.
+    let nothing_moved = match &moved {
+        Ok(()) => false,
+        Err(TaskError::Git(GitError::FolderWaits(_))) => true,
+        Err(_) => {
+            let branch = branch_of(store, vcs, project, task).await?;
+            let is_there = vcs.has_landed(root, &branch, &task.id, commit).await;
+            is_there.ok() == Some(was_there)
+        }
+    };
+    if nothing_moved {
         store.note_move(change_id, &task.id, None).await?;
     }
     moved?;
-    Ok(note_moved(store, change_id, task, commit, to).await?)
+    Ok(note_moved(store, change_id, task, to).await?)
 }
 
 async fn move_commit(
@@ -85,13 +93,11 @@ async fn move_commit(
     commit: &str,
     to: Move,
 ) -> Result<(), TaskError> {
-    let place = place_of(store, task).await?;
+    let branch = branch_of(store, vcs, project, task).await?;
     let (root, id) = (Path::new(&project.root_path), &task.id);
-    match (to, &place) {
-        (Move::RollBack, Place::Branch(b)) => vcs.take_back(root, b, commit, id).await?,
-        (Move::BringBack, Place::Branch(b)) => vcs.bring_back(root, b, commit).await?,
-        (Move::RollBack, Place::Folder(b)) => vcs.take_out_of_folder(root, b, id, commit).await?,
-        (Move::BringBack, Place::Folder(b)) => vcs.put_back_in_folder(root, b, id, commit).await?,
+    match to {
+        Move::RollBack => vcs.take_out_of_folder(root, &branch, id, commit).await?,
+        Move::BringBack => vcs.put_back_in_folder(root, &branch, id, commit).await?,
     }
     Ok(())
 }
@@ -100,15 +106,13 @@ async fn note_moved(
     store: &Store,
     change_id: &str,
     task: &Task,
-    commit: &str,
     to: Move,
 ) -> Result<Task, StoreError> {
     if to == Move::BringBack {
         return store.note_brought_back(change_id, &task.id).await;
     }
-    let short: String = commit.chars().take(7).collect();
-    let why = format!("You rolled it back. Its commit {short} is kept, but it is on no branch.");
-    store.note_roll_back(change_id, task, &why).await
+    let why = "You took it out of your folder again. Its work is kept, so you can put it back.";
+    store.note_roll_back(change_id, task, why).await
 }
 
 /// Finishes what the user decided when Lodestone was killed in the middle of it. Git does nothing twice. While git
@@ -127,7 +131,7 @@ pub(crate) async fn finish_moves(
             tracing::warn!(task = task.key, error = %e, "a decision about a commit was not finished");
             continue;
         }
-        note_moved(store, &begun.change_id, task, commit, to).await?;
+        note_moved(store, &begun.change_id, task, to).await?;
     }
     Ok(())
 }

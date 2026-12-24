@@ -3,16 +3,16 @@ import { readStoredList, writeStored } from "@/lib/storage";
 
 const KEY = "lodestone.laterPlans";
 
-/** More than anybody leaves unmerged. */
+/** More than anybody has projects. */
 const MOST = 200;
 
 interface LaterStore {
-  /** What the user said "Not now" to: finished plans, see `finishedId`, and looks at projects, see `lookId`. */
+  /** What the user said "Not now" to: looks at projects, see `lookId`. */
   plans: string[];
   sayLater: (plan: string) => void;
 }
 
-/** Which finished plans do not count among what needs the user. The app remembers it. */
+/** What the user does not want to be asked now. The app remembers it. */
 export const useLater = create<LaterStore>()((set, get) => ({
   plans: readStoredList(KEY),
   sayLater: (plan) => {

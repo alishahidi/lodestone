@@ -29,7 +29,6 @@ use tauri_specta::Event;
 
 use crate::commands::by_hand::refuse_while_with_you;
 use crate::commands::ended::{ended_lately, EndedTask};
-use crate::commands::finished::{finished_plans, FinishedPlan};
 use crate::error::{AppError, AppResult};
 use crate::events::{TaskProgressEvent, WorkChangedEvent};
 use crate::state::AppState;
@@ -343,7 +342,7 @@ pub async fn task_put_back(state: State<'_, AppState>, task_id: String) -> AppRe
 }
 
 /// Checks the projects of a change set together when this task was its last open one. Nobody waits for that.
-pub(super) fn check_together_after(app: AppHandle, state: &AppState, task: &Task) {
+pub(crate) fn check_together_after(app: AppHandle, state: &AppState, task: &Task) {
     let (work, data_dir) = (state.work.clone(), state.data_dir().to_owned());
     let (task_id, tell) = (task.id.clone(), announce(app, task.project_id.clone()));
     tauri::async_runtime::spawn(async move {
@@ -366,10 +365,8 @@ pub struct TaskDetail {
     pub needs_elsewhere: Vec<LinkedTask>,
     /// The tasks of other projects that wait for it.
     pub blocks_elsewhere: Vec<LinkedTask>,
-    /// The branch its work is for.
+    /// The branch its work is for. Empty while it has not begun on the one that is checked out then.
     pub branch: String,
-    /// Its finished work comes into the user's folder, not committed. If not, it is a commit on the branch.
-    pub in_folder: bool,
     /// How often Lodestone tries it before a person is needed.
     pub max_attempts: u32,
     /// Tokens of all its runs, as budgets count them.
@@ -384,7 +381,7 @@ pub struct TaskDetail {
     pub pausing: bool,
     /// Whether it was cancelled and its session has not ended yet.
     pub cancelling: bool,
-    /// What a research task found out last, while it is no document yet.
+    /// What a research task found out last, while it is no document yet, or the answer to a question.
     pub found: Option<String>,
 }
 
@@ -401,11 +398,12 @@ pub async fn task_detail(state: State<'_, AppState>, task_id: String) -> AppResu
     let mut asks = state.store.open_permissions().await?;
     asks.retain(|a| a.task_id == task_id);
     let (needs_elsewhere, blocks_elsewhere) = state.store.tasks_elsewhere(&task_id).await?;
-    let found = match task.is_research() && task.status != TaskStatus::Done {
+    let is_document = task.status == TaskStatus::Done && !task.is_answer();
+    let found = match task.is_research() && !is_document {
         true => state.store.research_note(&task_id).await?,
         false => None,
     };
-    let (branch, in_folder) = state.store.place_for_task(&task).await?;
+    let branch = state.store.branch_for_task(&task).await?;
     Ok(TaskDetail {
         found: found.map(|note| note.text),
         needs_elsewhere,
@@ -418,7 +416,6 @@ pub async fn task_detail(state: State<'_, AppState>, task_id: String) -> AppResu
         tokens,
         over_estimate: is_over_estimate(tokens, task.token_estimate),
         branch,
-        in_folder,
         max_attempts: project.settings.max_attempts,
         task,
     })
@@ -629,8 +626,6 @@ pub struct WorkNow {
     pub commits: Vec<WorkItem>,
     /// The tasks whose work ended last, in whatever way, the newest first.
     pub ended: Vec<EndedTask>,
-    /// Plans that are finished and not merged, the one that waits longest first.
-    pub finished: Vec<FinishedPlan>,
     /// What sessions want to do and wait to be allowed, the oldest first.
     pub asks: Vec<Permission>,
 }
@@ -688,7 +683,6 @@ pub async fn work_now(state: State<'_, AppState>, workspace_id: String) -> AppRe
         needs_you: with_runs(&state, needs_you).await?,
         commits: with_runs(&state, commits).await?,
         ended: ended_lately(&state, &workspace_id, &projects).await?,
-        finished: finished_plans(&state, &workspace_id, &projects).await?,
     })
 }
 

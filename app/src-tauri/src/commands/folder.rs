@@ -4,20 +4,17 @@
 use std::path::Path;
 
 use lodestone_context::secrets::is_secret;
-use lodestone_domain::branches::is_shared;
-use lodestone_domain::git_now::{usual_finish, usual_target};
-use lodestone_domain::{BranchSettings, Fact, Finish, GitNow, GitWords, NextStep, Project};
-use lodestone_git::{ChangeKind, Git, GitError};
+use lodestone_domain::facts::{ProjectFacts, QuotedRule};
+use lodestone_domain::{Fact, Finish, GitNow, GitWords, NextStep};
+use lodestone_git::{ChangeKind, Git, GitError, PlanBranch};
+use lodestone_orchestrator::facts::{style, text_in, Facts};
 use serde::Serialize;
 use tauri::State;
 
-use super::branches::{invalid, named, require_quiet, require_trust, tool_for, words};
+use super::branches::{invalid, named, planner, require_quiet, require_trust, words};
 use super::task::{shorten, MAX_PATCH};
 use crate::error::AppResult;
 use crate::state::AppState;
-
-/// How many commits are read to see how a project works.
-const READ: &str = "--max-count=200";
 
 /// Most of a change that is told for a message.
 const MAX_TOLD: usize = 20_000;
@@ -56,17 +53,15 @@ pub async fn git_now(state: State<'_, AppState>, project_id: String) -> AppResul
     let project = state.store.get_project(&project_id).await?;
     let root = Path::new(&project.root_path);
     let folder = Git.folder(root).await?;
-    let remote = Git.remote(root).await?;
-    let address = remote.as_ref().map(|(_, address)| address.as_str());
-    let remote = remote.as_ref().map(|(name, _)| name.as_str());
-    let facts = Facts::read(&state, &project, remote, address).await?;
+    let facts = Facts::read(&state.store, &project).await?;
+    let remote = facts.remote.as_deref();
     let branch = folder.branch.as_deref();
     let shared = branch.is_some_and(|b| facts.is_shared(b));
     let target = branch.filter(|_| !shared).and_then(|b| facts.target_of(b));
     let mut now = GitNow {
         branch: folder.branch.clone(),
         is_shared: shared,
-        finish: facts.finish(root, target.as_ref()).await?,
+        finish: facts.finish(root, branch, target.as_ref()).await?,
         targets: facts
             .branches
             .iter()
@@ -85,6 +80,10 @@ pub async fn git_now(state: State<'_, AppState>, project_id: String) -> AppResul
         pr_url: None,
         pr_state: None,
         undoable: Git.undoable(root).await?,
+        undoable_merge: match branch.and_then(PlanBranch::new) {
+            Some(own) => Git.undoable_merge(root, &own).await?,
+            None => None,
+        },
         next: NextStep::Nothing,
         beside: NextStep::Nothing,
     };
@@ -150,111 +149,6 @@ async fn beside_remote(
     Ok((Git.count(root, here, &[&all]).await?, 0))
 }
 
-/// What git says about how a project works.
-struct Facts<'a> {
-    settings: &'a BranchSettings,
-    remote: Option<&'a str>,
-    /// The remote is at a host with pull requests.
-    has_requests: bool,
-    /// The branch that the remote calls its main one.
-    main: Option<String>,
-    /// Where earlier work went.
-    usual: Option<Fact<String>>,
-    /// The targets that the user chose, the newest first.
-    chosen: Vec<(String, String)>,
-    /// Every branch, here and on the remote.
-    branches: Vec<String>,
-}
-
-impl<'a> Facts<'a> {
-    async fn read(
-        state: &AppState,
-        project: &'a Project,
-        remote: Option<&'a str>,
-        address: Option<&str>,
-    ) -> AppResult<Self> {
-        let root = Path::new(&project.root_path);
-        let main = match remote {
-            Some(remote) => Git.remote_main(root, remote).await?,
-            None => None,
-        };
-        let merges = ["--merges", READ, "--branches", "--remotes"];
-        let merges = Git.messages(root, &merges).await?;
-        let mut branches = match remote {
-            Some(remote) => Git.remote_branches(root, remote).await?,
-            None => Vec::new(),
-        };
-        for own in Git.branches(root).await? {
-            if !branches.contains(&own.name) {
-                branches.push(own.name);
-            }
-        }
-        // The shared ones are looked for most often.
-        branches.sort_by_key(|b| !is_shared(b) && Some(b) != main.as_ref());
-        let usual = usual_target(&merges, main.as_deref()).filter(|t| branches.contains(&t.value));
-        Ok(Self {
-            settings: &project.settings.branches,
-            remote,
-            has_requests: address.and_then(tool_for).is_some(),
-            main,
-            usual,
-            chosen: state.store.chosen_targets(&project.id).await?,
-            branches,
-        })
-    }
-
-    /// Whether the team shares a branch: by its name, as the main branch, or because work goes into it.
-    fn is_shared(&self, name: &str) -> bool {
-        is_shared(name)
-            || self.main.as_deref() == Some(name)
-            || self.usual.as_ref().is_some_and(|t| t.value == name)
-            || self.chosen.iter().any(|(_, target)| target == name)
-    }
-
-    /// Where the work of a branch goes. What the user said comes first, and nobody guesses.
-    fn target_of(&self, branch: &str) -> Option<Fact<String>> {
-        let own = self.chosen.iter().find(|(name, _)| name == branch);
-        let own = own.map(|(_, target)| Fact::new(target.clone(), "you chose it"));
-        let last = self.chosen.first();
-        let last =
-            last.map(|(_, target)| Fact::new(target.clone(), "you chose it for your last branch"));
-        let main = self.main.clone();
-        let main = main.map(|m| {
-            Fact::new(
-                m,
-                format!("the main branch of {}", self.remote.unwrap_or("the remote")),
-            )
-        });
-        let all = [own, last, self.usual.clone(), main];
-        let fits = |t: &Fact<String>| t.value != branch && self.branches.contains(&t.value);
-        all.into_iter().flatten().find(fits)
-    }
-
-    /// How work gets to its target.
-    async fn finish(&self, root: &Path, target: Option<&Fact<String>>) -> AppResult<Fact<Finish>> {
-        if *self.settings != BranchSettings::default() {
-            return Ok(Fact::new(self.settings.finish, "your settings"));
-        }
-        if self.remote.is_none() {
-            return Ok(Fact::new(Finish::Merge, "there is no remote"));
-        }
-        if let Some(target) = target {
-            if let Some(there) = Git.as_shared(root, self.remote, &target.value).await? {
-                let last = Git
-                    .messages(root, &["--first-parent", READ, &there])
-                    .await?;
-                if let Some(seen) = usual_finish(&last) {
-                    return Ok(seen);
-                }
-            }
-        }
-        Ok(match self.has_requests {
-            true => Fact::new(Finish::PullRequest, "the remote has pull requests"),
-            false => Fact::new(Finish::Merge, "no pull request was found"),
-        })
-    }
-}
-
 /// What is not committed in the user's folder.
 #[tauri::command]
 pub async fn git_look(state: State<'_, AppState>, project_id: String) -> AppResult<GitLook> {
@@ -275,15 +169,6 @@ pub async fn git_look(state: State<'_, AppState>, project_id: String) -> AppResu
         stamp: look.stamp,
         style: style(root).await?,
     })
-}
-
-/// First lines of the last commits that somebody wrote.
-async fn style(root: &Path) -> AppResult<Vec<String>> {
-    let last = Git
-        .messages(root, &["--no-merges", "--max-count=5", "HEAD"])
-        .await?;
-    let first = last.iter().filter_map(|m| m.lines().next());
-    Ok(first.map(str::to_owned).collect())
 }
 
 /// Commits the chosen files as they were shown, and gives the commit.
@@ -382,4 +267,35 @@ pub async fn git_target(
         .store
         .choose_target(&project.id, &name, &target)
         .await?)
+}
+
+/// Everything that is known about how a project works with git, and where that is from.
+#[tauri::command]
+pub async fn git_facts(state: State<'_, AppState>, project_id: String) -> AppResult<ProjectFacts> {
+    let project = state.store.get_project(&project_id).await?;
+    let facts = Facts::read(&state.store, &project).await?;
+    Ok(facts.all(Path::new(&project.root_path)).await?)
+}
+
+/// Lets Claude Code look for the rules for git in the files of a project. Each comes with the line that says it, and nothing is
+/// kept: the user takes what is right.
+#[tauri::command]
+pub async fn git_rules(
+    state: State<'_, AppState>,
+    project_id: String,
+) -> AppResult<Vec<QuotedRule>> {
+    let project = state.store.get_project(&project_id).await?;
+    let root = Path::new(&project.root_path);
+    let facts = Facts::read(&state.store, &project).await?.all(root).await?;
+    let texts = facts.rule_files.into_iter().filter_map(|file| {
+        let text = text_in(root, &file)?;
+        Some((file, text.chars().take(MAX_TOLD).collect::<String>()))
+    });
+    let texts: Vec<_> = texts.collect();
+    if texts.is_empty() {
+        return Ok(Vec::new());
+    }
+    let planner = planner(&state).await?;
+    let answer = planner.rules_in(&project, &texts, |_| {}).await?;
+    Ok(answer.rules)
 }

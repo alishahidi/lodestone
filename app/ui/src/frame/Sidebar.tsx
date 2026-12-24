@@ -12,7 +12,6 @@ import { needsWords, waitingIn, whoNeedsYou } from "@/lib/waiting";
 import { useInbox } from "@/queries/inbox";
 import { isOpen, useMessages } from "@/queries/messages";
 import { useHealth, useProjects, useWorkNow, useWorkspaces } from "@/queries/hooks";
-import { useLater } from "@/stores/later";
 import { sections } from "./sections";
 
 /** `isOn` marks it also on a screen that is not below its address. */
@@ -78,8 +77,7 @@ function WorkspaceSwitcher({ workspaceId }: { workspaceId: string | null }) {
 /** Everything in a workspace that needs the user now. */
 function useWaiting(workspaceId: string) {
   const work = useWorkNow(workspaceId).data;
-  const later = useLater((s) => s.plans);
-  return work ? waitingIn(work, later) : [];
+  return work ? waitingIn(work) : [];
 }
 
 /** How many things need the user, as a number to see and in words to hear. Nothing when none does. */

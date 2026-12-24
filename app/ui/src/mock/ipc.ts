@@ -46,7 +46,6 @@ import type {
   CriticalPath,
   DebugRunResult,
   EndedTask,
-  FinishedPlan,
   Event,
   GoBack,
   HealthReport,
@@ -103,6 +102,7 @@ import type {
 import { MAX_NAME_LENGTH, MAX_PREFIX_LENGTH } from "@/lib/names";
 import { folderName } from "@/lib/path";
 import { handleGit, type MockGit } from "./git";
+import { understand } from "./understand";
 import { handleBranches, knownBranches, takeBranch, type MockBranches } from "./branches";
 import { handleChanges, seedChanges, type MockChanges } from "./changes";
 import { forgetPlanned, handleInbox, seedInbox, type MockInbox } from "./inbox";
@@ -481,7 +481,7 @@ function earlierBoard(project: Project, more = 0): Board {
     title,
     goal: "",
     order,
-    branch: "lodestone/safer-invoices-4f9d", in_folder: false,
+    branch: "lodestone/safer-invoices-4f9d",
     status: order === 0 ? ("done" as const) : ("in_progress" as const),
     created_at: t,
     updated_at: t,
@@ -981,7 +981,6 @@ function approvePlan(db: Db, projectId: string, version: number, chosen?: Branch
       goal,
       order,
       branch,
-      in_folder: true,
       status: "todo" as const,
       ...times,
     };
@@ -1130,7 +1129,7 @@ function doRequest(db: Db, projectId: string, request: string, way: TaskWay, cho
   const times = { created_at: t, updated_at: t };
   const title = request.split("\n")[0] ?? request;
   const branch = takeBranch(db.branches, row.project, request, branchNames(db, projectId), chosen);
-  const milestone = { id: id("mi"), project_id: projectId, title, goal: "A request of its own, without a plan.", order: 99, branch, in_folder: true, status: "todo" as const, ...times };
+  const milestone = { id: id("mi"), project_id: projectId, title, goal: "A request of its own, without a plan.", order: 99, branch, status: "todo" as const, ...times };
   const task: Task = {
     id: id("ta"), key: `${row.project.key_prefix}-${row.tasks_total + 1}`, project_id: projectId, milestone_id: milestone.id, title,
     description: title === request ? "" : request, tags: [], size: "s", way, scope_paths: ["**"], context_files: [],
@@ -1152,8 +1151,7 @@ function pauseProject(db: Db, projectId: string): Project {
 function addPart(db: Db, project: Project, plan: PartPlan, depends_on: string[]): Task {
   const row = findProject(db, project.id);
   const times = { created_at: now(), updated_at: now() };
-  const branch = "lodestone/rename-amount-to-amountminor-4f9d";
-  const milestone = { id: id("mi"), project_id: project.id, title: plan.title, goal: "", order: 9, branch, in_folder: false, status: "todo" as const, ...times };
+  const milestone = { id: id("mi"), project_id: project.id, title: plan.title, goal: "", order: 9, branch: "", status: "todo" as const, ...times };
   const key = `${project.key_prefix}-${row.tasks_total + 1}`;
   const task: Task = { ...plan, id: id("ta"), key, project_id: project.id, milestone_id: milestone.id, depends_on, status: "todo", attempts: 0, order: 0, ...times };
   db.approved.set(project.id, [...(db.approved.get(project.id) ?? []), { milestone, tasks: [task] }]);
@@ -1691,22 +1689,6 @@ function endedLately(db: Db, items: WorkItem[]): EndedTask[] {
     .slice(0, 12);
 }
 
-/** The plans whose tasks are all over and that made a commit. Nobody merges anything here. */
-function finishedPlans(db: Db, workspaceId: string): FinishedPlan[] {
-  return db.projects
-    .filter(({ project }) => project.workspace_id === workspaceId)
-    .flatMap(({ project }) => {
-      const { milestones, tasks } = boardOf(db, project.id);
-      const branchOf = (t: Task) => milestones.find((m) => m.id === t.milestone_id)?.branch ?? "lodestone/tasks";
-      return [...new Set(tasks.map(branchOf))]
-        .map((branch) => [branch, tasks.filter((t) => branchOf(t) === branch)] as const)
-        .filter(([, own]) => own.every(isOver) && own.some((t) => t.status === "done" && t.commit_sha))
-        .map(([branch, own]) => ({ branch, own, about: knownBranches(db.branches, project.id).find((k) => k.name === branch) }))
-        .filter(({ about }) => !about?.merged && !about?.gone && !about?.pr_state && about?.finish !== "keep")
-        .map(({ branch, own, about }) => ({ base: about?.base ?? "main", finish: about?.finish ?? project.settings.branches?.finish ?? "merge", project_id: project.id, project: project.name, branch, since: Math.max(...own.map((t) => t.updated_at)), is_seen: true, request_id: own.length === 1 && own[0]!.way !== "plan" ? own[0]!.id : null }));
-    });
-}
-
 /** What runs, waits and was finished in a workspace. */
 function workNow(db: Db, workspaceId: string): WorkNow {
   const items = db.projects
@@ -1726,7 +1708,6 @@ function workNow(db: Db, workspaceId: string): WorkNow {
     needs_you: having("needs_human", "failed", "blocked").sort((a, b) => a.task.updated_at - b.task.updated_at),
     commits: having("done").filter(({ task }) => task.commit_sha).sort((a, b) => b.task.updated_at - a.task.updated_at).slice(0, 5),
     ended: endedLately(db, items),
-    finished: finishedPlans(db, workspaceId),
   };
 }
 
@@ -2173,7 +2154,19 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "git_undo_commit":
     case "git_push":
     case "git_target":
-      return handleGit(db.git, knownBranches(db.branches, String(a.projectId)), String(a.projectId), cmd, a);
+    case "git_get":
+    case "git_undo_merge":
+    case "git_facts":
+    case "git_rules":
+    case "merge_draft":
+    case "merge_decide":
+    case "merge_explain":
+    case "merge_check":
+    case "merge_finish":
+    case "merge_drop":
+      return handleGit(db.git, knownBranches(db.branches, String(a.projectId)), findProject(db, a.projectId).project, cmd, a);
+    case "request_understand":
+      return understand(String(a.request), String(a.correction), knownBranches(db.branches, String(a.projectId)).map((k) => k.name));
     case "branch_suggest":
     case "branch_name":
     case "branch_list":
@@ -2285,7 +2278,7 @@ function handle(db: Db, cmd: string, a: Args): unknown {
       const others = db.projects.filter((r) => r.project.id !== task.project_id).flatMap((r) => boardOf(db, r.project.id).tasks);
       const needs_elsewhere = others.filter((t) => task.depends_on.includes(t.id));
       const blocks_elsewhere = others.filter((t) => t.depends_on.includes(task.id));
-      return { task, needs_elsewhere, blocks_elsewhere, messages: messagesOf(db, task), pausing: db.pausing.has(task.id), cancelling: db.cancelling.has(task.id), asks: asksOf(db, task), runs: runsOf(task), branch: place?.branch ?? "lodestone/tasks", in_folder: place?.in_folder ?? false, max_attempts: 2, tokens: isOverEstimate(task) ? 182_000 : 41_000, over_estimate: isOverEstimate(task) };
+      return { task, needs_elsewhere, blocks_elsewhere, messages: messagesOf(db, task), pausing: db.pausing.has(task.id), cancelling: db.cancelling.has(task.id), asks: asksOf(db, task), runs: runsOf(task), branch: place?.branch ?? "lodestone/tasks", max_attempts: 2, tokens: isOverEstimate(task) ? 182_000 : 41_000, over_estimate: isOverEstimate(task) };
     }
     case "task_diff": {
       const patch = patchOf(findTask(db, a.taskId));

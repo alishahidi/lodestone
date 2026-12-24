@@ -19,7 +19,7 @@ vi.mock("@/bindings", () => ({ commands, events: {} }));
 
 const project = aProject("p1", "w1", "billing-api");
 const row = (name: string, change: Partial<BranchRow> = {}): BranchRow => ({
-  name, base: "main", finish: "merge", is_ours: true, is_current: false, is_shared: false, changed_at: 5, ahead: 1, behind: 0, is_merged: false,
+  name, base: "main", is_ours: true, is_current: false, is_shared: false, changed_at: 5, ahead: 1, behind: 0, is_merged: false,
   tasks: [{ id: "t1", key: "BIL-1", title: "Count words", status: "done" }], pr_url: null, pr_state: null, ...change,
 });
 const idea = (name: string): BranchIdea => ({

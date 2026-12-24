@@ -28,7 +28,7 @@ function Rest({ item: { task }, part, project, change, projects }: Around & { it
             <MarkdownLine text={task.summary} />
           </p>
         )}
-        <p className="text-fg2">{task.commit_sha ? `Committed as ${task.commit_sha.slice(0, 7)}.` : task.status_reason || "Nothing was committed."}</p>
+        <p className="text-fg2">{task.commit_sha ? "Its work is in the folder of the project." : task.status_reason || "No file was changed."}</p>
       </>
     );
   }
@@ -89,7 +89,7 @@ function summary(change: ChangeSet, items: WorkItem[]): string {
   if (isReviewed(change)) return "Nothing is left to do.";
   if (tasks.every(isOver)) return "Nothing is left to do. Look at the work, then approve it or roll it back.";
   if (tasks.some(needsPerson)) return "A task needs you.";
-  if (tasks.some(isActive)) return "Each project works on a branch of its own. You can send a message to a task while it works.";
+  if (tasks.some(isActive)) return "Each project gets its part into its own folder. You can send a message to a task while it works.";
   return change.started_at == null ? "The tasks are on the boards of their projects. Start them all together here." : "No task runs now.";
 }
 

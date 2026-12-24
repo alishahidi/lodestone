@@ -1,13 +1,14 @@
 import type { Task } from "@/bindings";
 import { ErrorState, LoadingState, OldData } from "@/components/Feedback";
 import { Markdown } from "@/components/Markdown";
-import { isActive } from "@/lib/tasks";
+import { isActive, isAnswer } from "@/lib/tasks";
 import { useResearch } from "@/queries/hooks";
 import { ResearchView } from "../research/ResearchView";
 
-/** What a research task found out: its document, or what is there before it is one. */
+/** What a research task found out: its document, or what is there before it is one. A question has only its answer. */
 export function Result({ task, found }: { task: Task; found: string | null }) {
   const research = useResearch(task.project_id);
+  if (task.status === "done" && isAnswer(task) && found) return <Markdown text={found} />;
   if (task.status === "done") {
     const own = research.data?.find((f) => f.task_id === task.id);
     if (own) {
@@ -33,7 +34,9 @@ export function Result({ task, found }: { task: Task; found: string | null }) {
         ? "This is the result before. It is looked into again."
         : task.status === "skipped"
           ? "The task was skipped, so later tasks do not read this."
-          : "This is not accepted yet, so later tasks do not read it. Mark the task as done to keep it as it is.";
+          : isAnswer(task)
+            ? "This is the answer until now."
+            : "This is not accepted yet, so later tasks do not read it. Mark the task as done to keep it as it is.";
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <p className="text-fg2">{note}</p>

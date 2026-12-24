@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use lodestone_git::{Git, GitError, PlanBranch, Standing, Vcs};
+use lodestone_git::{Git, GitError, MergeTry, PlanBranch, Source, Standing};
 
 fn run(folder: &Path, args: &[&str]) -> String {
     let output = Command::new("git").args(args).current_dir(folder).output();
@@ -29,6 +29,10 @@ fn project() -> (tempfile::TempDir, PathBuf) {
     commit(&root, "rates.py", "RATE = 2\n");
     run(&root, &["switch", "--quiet", "main"]);
     (dir, root)
+}
+
+async fn merge(root: &Path, from: &PlanBranch, into: &PlanBranch) -> Result<MergeTry, GitError> {
+    Git.merge_source(root, &Source::branch(from), into).await
 }
 
 fn commit(root: &Path, file: &str, text: &str) {
@@ -59,7 +63,10 @@ async fn a_merge_moves_the_branch_and_the_files_together() {
     // Both moved on, so a commit joins them.
     commit(&root, "invoice.py", "total = 3\n");
     std::fs::write(root.join("notes.txt"), "mine\n").unwrap();
-    let new = Git.merge_into(&root, &rates, &main).await.unwrap();
+    let done = merge(&root, &rates, &main).await.unwrap();
+    let MergeTry::Done(new) = done.clone() else {
+        panic!("{done:?}")
+    };
     assert_eq!(run(&root, &["rev-parse", "main"]), new);
     assert_eq!(
         run(&root, &["log", "-1", "--format=%s"]),
@@ -68,7 +75,7 @@ async fn a_merge_moves_the_branch_and_the_files_together() {
     assert!(root.join("rates.py").exists());
     assert_eq!(run(&root, &["status", "--porcelain"]), "?? notes.txt");
     // Again, there is nothing to do.
-    assert_eq!(Git.merge_into(&root, &rates, &main).await.unwrap(), new);
+    assert_eq!(merge(&root, &rates, &main).await.unwrap(), done);
 }
 
 #[tokio::test]
@@ -76,7 +83,7 @@ async fn a_merge_into_a_branch_that_is_not_checked_out_leaves_the_folder_alone()
     let (_dir, root) = project();
     run(&root, &["branch", "develop"]);
     std::fs::write(root.join("invoice.py"), "not saved\n").unwrap();
-    Git.merge_into(&root, &named("feat/rates"), &named("develop"))
+    merge(&root, &named("feat/rates"), &named("develop"))
         .await
         .unwrap();
     assert_eq!(run(&root, &["show", "develop:rates.py"]), "RATE = 2");
@@ -97,7 +104,7 @@ async fn what_does_not_fit_changes_nothing() {
             run(&root, &["status", "--porcelain"]),
             run(&root, &["diff"]),
         ];
-        let e = Git.merge_into(&root, &rates, &main).await.unwrap_err();
+        let e = merge(&root, &rates, &main).await.unwrap_err();
         assert!(
             matches!(&e, GitError::Refused(why) if why.contains(part)),
             "{e}"
@@ -120,7 +127,13 @@ async fn what_does_not_fit_changes_nothing() {
         "mine\n"
     );
     commit(&root, "rates.py", "RATE = 5\n");
-    refused("the same lines of rates.py").await;
+    let before = run(&root, &["for-each-ref"]);
+    let MergeTry::Clash(clash) = merge(&root, &rates, &main).await.unwrap() else {
+        panic!("they do not fit")
+    };
+    assert_eq!(clash.files[0].path, "rates.py");
+    assert_eq!(run(&root, &["for-each-ref"]), before);
+    assert_eq!(run(&root, &["status", "--porcelain"]), "");
 }
 
 #[tokio::test]
@@ -179,29 +192,4 @@ async fn a_push_is_never_forced() {
     );
     assert!(Git.push(&root, "origin", &rates).await.is_err());
     assert_eq!(run(&bare, &["rev-parse", "feat/rates"]), there);
-}
-
-#[tokio::test]
-async fn a_branch_without_commits_of_its_own_sees_what_was_merged() {
-    let (_dir, root) = project();
-    let (work, main) = (named("feat/later"), named("main"));
-    let before = Git.open_branch(&root, &work).await.unwrap();
-    Git.merge_into(&root, &named("feat/rates"), &main)
-        .await
-        .unwrap();
-    let merged = run(&root, &["rev-parse", "main"]);
-    assert_ne!(before, merged);
-    assert_eq!(
-        Git.catch_up(&root, &work, Some(&main)).await.unwrap(),
-        merged
-    );
-    assert_eq!(run(&root, &["rev-parse", "feat/later"]), merged);
-    // One with work that is nowhere else is never moved.
-    run(&root, &["switch", "--quiet", "feat/later"]);
-    commit(&root, "later.py", "x = 1\n");
-    let own = run(&root, &["rev-parse", "HEAD"]);
-    run(&root, &["switch", "--quiet", "main"]);
-    commit(&root, "invoice.py", "total = 3\n");
-    assert_eq!(Git.catch_up(&root, &work, Some(&main)).await.unwrap(), own);
-    assert_eq!(run(&root, &["rev-parse", "feat/later"]), own);
 }

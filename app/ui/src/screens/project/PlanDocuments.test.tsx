@@ -119,7 +119,7 @@ const milestones: ApprovedMilestone[] = [
       title: "Rates",
       goal: "Rates are known.",
       order: 0,
-      branch: "lodestone/rates-7k2q", in_folder: false,
+      branch: "lodestone/rates-7k2q",
       status: "todo",
       created_at: 50,
       updated_at: 50,
@@ -136,7 +136,7 @@ describe("The written plan", () => {
     vi.resetAllMocks();
     mocks.attachList.mockResolvedValue([]);
     mocks.projectFilesLike.mockResolvedValue([]);
-    mocks.workNow.mockResolvedValue({ running: [], paused: [], with_you: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] });
+    mocks.workNow.mockResolvedValue({ running: [], paused: [], with_you: [], plans: [], needs_you: [], commits: [], ended: [], asks: [] });
     usePlanning.setState({ texts: {}, runs: {}, views: {}, edits: {} });
     const project = aProject("p1", "w1", "billing-api", "draft");
     mocks.healthCheck.mockResolvedValue(healthy);

@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{ends_with, git, review, works, write, Setup, LIMIT};
+use common::{changed, ends_with, git, read, review, works, write, Setup, LIMIT};
 use lodestone_domain::verify::{Check, CheckKind, CheckStatus};
 use lodestone_domain::{BudgetScope, RunKind, Task, TaskStatus};
 use lodestone_git::{Git, Vcs};
@@ -118,7 +118,7 @@ async fn what_must_be_corrected_goes_back_into_the_task() {
     let again = &runner.specs()[3].prompt;
     assert!(again.contains("Design review: 1 to correct"), "{again}");
     assert!(again.contains("It has no label. Instead: Name it."));
-    let shown = git(setup.root(), &["show", "lodestone/tasks:invoice.txt"]);
+    let shown = read(setup.root(), "invoice.txt");
     assert_eq!(shown, "rate: 2");
 }
 
@@ -275,7 +275,7 @@ async fn the_reviewer_sees_the_screens_with_the_change() {
     );
     assert!(server_is_gone(&setup).await);
     // What the server wrote is no part of the work.
-    let files = git(setup.root(), &["ls-tree", "--name-only", "lodestone/tasks"]);
+    let files = changed(setup.root());
     assert!(!files.contains("left-behind"), "{files}");
 }
 
@@ -477,7 +477,7 @@ async fn mark_done_does_not_commit_what_the_server_wrote() {
     let task = waits_for_design(&setup).await;
     let s = lodestone_orchestrator::schedule::Scheduler::new(setup.store.clone());
     s.accept(&Git, setup.dir.path(), &task.id).await.unwrap();
-    let files = git(setup.root(), &["ls-tree", "--name-only", "lodestone/tasks"]);
+    let files = changed(setup.root());
     assert!(!files.contains("left-behind"), "{files}");
 }
 
@@ -518,7 +518,7 @@ async fn mark_done_does_not_commit_what_a_test_command_wrote() {
     assert_eq!(waits.status, TaskStatus::NeedsHuman, "{waits:?}");
     let s = lodestone_orchestrator::schedule::Scheduler::new(setup.store.clone());
     s.accept(&Git, setup.dir.path(), &task.id).await.unwrap();
-    let files = git(setup.root(), &["ls-tree", "--name-only", "lodestone/tasks"]);
+    let files = changed(setup.root());
     assert!(!files.contains("left-behind"), "{files}");
 }
 

@@ -1287,4 +1287,28 @@ Step 2, landing:
 - **"Take it out again"** takes only the change of that task out. Its commit is kept below `refs/lodestone/left/`, so "Put it back in my folder" works. Both are refused when the same lines were changed since.
 - **The branch is the one that is checked out.** Another one, or a new one, is checked out in the folder with `git switch`, which carries open edits along or refuses. It is not done while a task works for the branch that is there.
 - **Shared branches may be worked on,** because nothing is committed there without a click.
-- **A milestone knows its place** (`in_folder`) and its plan (`plan`), so several requests on one branch do not wait for each other. Plans from before, and changes in several projects, still collect commits on a branch of Lodestone; step 5 decides about them.
+- **A milestone knows its place** (`in_folder`) and its plan (`plan`), so several requests on one branch do not wait for each other. (Changed by D115: every request lands in the folder.)
+
+## D115. One way for all work, and Lodestone says what it understood
+Steps 3 to 5 of [git and kinds of work](../superpowers/specs/2026-12-24-git-and-kinds-of-work-design.md). It replaces what was left of D113.
+
+Understanding a request:
+- **Nothing starts before the user saw the steps.** A small call without tools (`understand.md`) says what is asked for. The user corrects it with a sentence, answers its one question, or starts it. Who knows the way can still choose it at once, without that call.
+- **Lodestone checks the answer** (`understand.rs` in the domain) and gives it one form: each step must quote words of the request, a branch must exist, and only words allow no change of files.
+- **Steps of git are buttons.** Commit, get, push, merge and pull request that a request asks for are shown. None runs by itself, and none follows from another.
+- **Work without code is a task of the way `answer`.** Its session can only read. It ends with a text, not with a commit, and nothing comes into the folder.
+
+Merges that do not fit:
+- **A merge is a draft until it is finished.** The folder and the branches are as before. The draft is kept in the database, so it waits after a restart.
+- **The user decides each place:** one side, the other, both, own words, or what Claude Code suggests. The suggestion decides nothing. Claude Code sees no place that may hold a secret.
+- **The checks of the project can run on the merge before it is finished,** in a folder of its own.
+- **One draft for each project.** Another merge is refused while one waits, because its decisions would be lost.
+- **A merge can be taken back** until some remote branch has it, like a commit.
+- A merge that was begun in a terminal is only told: it must be ended there.
+
+One way:
+- **All work lands in the folder of its project, not committed.** Plans, single tasks and changes in several projects. There is no branch that collects commits of Lodestone, and no list of finished plans that wait for a merge: the line at the top says the next step.
+- **Plans from before** that made commits keep the branch with them, and their open tasks wait until the user is on it. Others go on with the branch that is checked out.
+- **A change in several projects** lands in each project's own folder. "Roll back" takes it out there, and "Undo rollback" puts it back.
+- **Work that waited for its branch comes by itself** when the user is back on it, but only exactly as it was checked. When something else changed the same files, it needs the user.
+- **Facts about a project are shown with their source,** and what the user says counts more. Rules that Claude Code finds in files need a quote that is really there, and the user takes each one.

@@ -7,8 +7,7 @@ import { SureButton } from "@/components/SureButton";
 import { cn } from "@/lib/cn";
 import { errorMessage } from "@/lib/errors";
 import { plural } from "@/lib/format";
-import { useMergeBranch } from "@/queries/branches";
-import { useGitNow, usePush, useTarget } from "@/queries/git";
+import { useGet, useGitNow, useMergeBranch, useMergeDraft, usePush, useTarget } from "@/queries/git";
 import { PullDialog } from "../branches/PullDialog";
 import { useTrustFirst } from "../plan/useTrustFirst";
 
@@ -62,9 +61,11 @@ function Next({ project, now, isCode }: { project: Project; now: GitNow; isCode:
   const push = usePush(project.id);
   const merge = useMergeBranch(project.id);
   const { withTrust, dialog } = useTrustFirst(project);
+  const get = useGet(project.id);
+  const isMerging = Boolean(useMergeDraft(project.id).data);
   const [isAsking, setAsking] = useState(false);
   const { branch, target } = now;
-  const error = push.error ?? merge.error;
+  const error = push.error ?? merge.error ?? get.error;
   const pushIt = (name: string) => withTrust(() => push.mutate(name));
   // Some files are never committed. So what fits for the commits stands beside the look at the changes.
   const isLook = now.next === "look";
@@ -80,7 +81,8 @@ function Next({ project, now, isCode }: { project: Project; now: GitNow; isCode:
     if (isLook && !hasStep) return null;
     if (now.next === "end_it") return <span className="text-human">Git is in the middle of {now.middle}. End it in your editor or terminal.</span>;
     if (!branch) return <span className="text-human">No branch is checked out in your folder</span>;
-    if (kind === "push" && now.incoming > 0) return <span className="text-human">Pull first: {now.remote} has commits that are not here</span>;
+    // They have to be here before anything can be pushed.
+    if (kind === "push" && now.incoming > 0) return null;
     if (kind === "push" && now.is_shared) return <SureButton variant={variant} sure={`Push ${branch} now`} busy={push.isPending} onConfirm={() => pushIt(branch)}>{push.isPending ? "Pushing" : `Push ${branch}`}</SureButton>;
     if (kind === "push") return <DecideButton variant={variant} busy={push.isPending} onDecide={() => pushIt(branch)}>{push.isPending ? "Pushing" : "Push"}</DecideButton>;
     if (kind === "choose_target") return <span className="text-fg2">Choose where this branch goes</span>;
@@ -99,9 +101,29 @@ function Next({ project, now, isCode }: { project: Project; now: GitNow; isCode:
       return <SureButton variant="quiet" sure={`Merge into ${target.value} now`} busy={merge.isPending} onConfirm={() => merge.mutate({ name: branch, into: target.value })}>Merge without one</SureButton>;
     return null;
   };
+  /** What others did: on the remote, and in the branch that this one goes into. */
+  const news = () => {
+    if (!branch || now.middle) return null;
+    const from = (name: string | null) => withTrust(() => get.mutate(name));
+    const word = now.incoming > 0 ? `Get ${plural(now.incoming, "commit")}` : "Pull";
+    return (
+      <>
+        {now.remote && (now.incoming > 0 || isCode) && (
+          <DecideButton variant={now.incoming > 0 ? "default" : "quiet"} title={`Brings what is new on ${now.remote} into ${branch}`} busy={get.isPending} onDecide={() => from(null)}>{get.isPending ? "Getting" : word}</DecideButton>
+        )}
+        {isCode && target && target.value !== branch && (
+          <DecideButton variant="quiet" title={`Brings what is new in ${target.value} into ${branch}`} busy={get.isPending} onDecide={() => from(target.value)}>{`Bring in ${target.value}`}</DecideButton>
+        )}
+      </>
+    );
+  };
+  if (isMerging) {
+    return isCode ? <span className="ml-auto text-human">Decide the merge below</span> : <LinkButton className="ml-auto" variant="primary" to={`/p/${project.id}/code`}>A merge waits for you</LinkButton>;
+  }
   return (
     <>
       <span className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
+        {news()}
         {other()}
         {step()}
         {look()}

@@ -144,12 +144,8 @@ async fn recover_task(
     let commit = task.commit_sha.as_deref();
     if let Some(commit) = commit.filter(|_| task.status == TaskStatus::Verifying) {
         let root = Path::new(&project.root_path);
-        let (_, in_folder) = store.place_for_task(task).await?;
-        let is_there = match in_folder {
-            true => vcs.has_landed(root, &task.id, commit).await,
-            false => vcs.is_on_a_branch(root, commit).await,
-        };
-        match is_there {
+        let branch = store.branch_for_task(task).await?;
+        match vcs.has_landed(root, &branch, &task.id, commit).await {
             Ok(true) => {
                 store.increment_task_attempts(&task.id).await?;
                 let done = TaskStatus::Done;

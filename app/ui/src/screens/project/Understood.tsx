@@ -1,0 +1,103 @@
+import { useState, type ReactNode } from "react";
+import type { Asked, Project, Understood, WorkKind } from "@/bindings";
+import { Button, DecideButton, LinkButton } from "@/components/Button";
+import { Field } from "@/components/Field";
+import { SureButton } from "@/components/SureButton";
+import { WriteBox } from "@/components/WriteBox";
+import { errorMessage } from "@/lib/errors";
+import { useGet, useGitNow, usePush } from "@/queries/git";
+import { FinishBranch } from "./branches/FinishBranch";
+import { useTrustFirst } from "./plan/useTrustFirst";
+
+/** What sort of work it is, in words. */
+const kinds: Record<WorkKind, string> = {
+  feature: "Something new",
+  fix: "A bug fix",
+  report: "Only a report",
+  review: "Only a review",
+  investigate: "Only finding the cause",
+  commit: "Only a commit",
+  pull_request: "Only a pull request",
+  pull: "Getting the newest commits",
+  merge: "Only a merge",
+  conflicts: "Solving conflicts",
+};
+
+/** The button for a step of git. The user clicks each of them, and none follows from another. */
+function GitStep({ project, asked }: { project: Project; asked: Asked }) {
+  const now = useGitNow(project.id).data;
+  const get = useGet(project.id);
+  const push = usePush(project.id);
+  const { withTrust, dialog } = useTrustFirst(project);
+  const branch = now?.branch;
+  const base = asked.branch ?? now?.target?.value;
+  const error = get.error ?? push.error;
+  const button = () => {
+    if (asked.step === "commit") return <LinkButton to={`/p/${project.id}/code`}>Look at it and commit</LinkButton>;
+    if (!branch) return <span className="text-human">No branch is checked out in your folder</span>;
+    if (asked.step === "get")
+      return <DecideButton busy={get.isPending} onDecide={() => withTrust(() => get.mutate(asked.branch ?? null))}>{get.isPending ? "Getting" : asked.branch ? `Bring in ${asked.branch}` : "Get the newest commits"}</DecideButton>;
+    if (asked.step === "push") {
+      const pushIt = () => withTrust(() => push.mutate(branch));
+      const word = push.isPending ? "Pushing" : `Push ${branch}`;
+      return now.is_shared ? <SureButton variant="default" sure={`Push ${branch} now`} busy={push.isPending} onConfirm={pushIt}>{word}</SureButton> : <DecideButton busy={push.isPending} onDecide={pushIt}>{word}</DecideButton>;
+    }
+    if (!base || base === branch) return <span className="text-fg2">Choose above where {branch} goes</span>;
+    return <FinishBranch projectId={project.id} name={branch} base={base} finish={asked.step === "merge" ? "merge" : "pull_request"} />;
+  };
+  return (
+    <>
+      {button()}
+      {error && <span role="alert" className="basis-full text-failed wrap-anywhere">{errorMessage(error)}</span>}
+      {dialog}
+    </>
+  );
+}
+
+const isGit = ({ step }: Asked) => step !== "change" && step !== "answer";
+
+/** What Claude Code understood of a request, before anything starts: the user corrects it, or starts it. */
+export function UnderstoodCard({ project, answer, isAsking, error, onCorrect, children }: {
+  project: Project;
+  answer: Understood;
+  /** Claude Code is asked again. */
+  isAsking: boolean;
+  error: unknown;
+  onCorrect: (words: string) => void;
+  /** The buttons that start it. */
+  children: ReactNode;
+}) {
+  const [words, setWords] = useState("");
+  const changes = answer.steps.some((s) => s.step === "change");
+  const cannot = !words.trim() || isAsking;
+  const send = () => cannot || onCorrect(words.trim());
+  return (
+    <section aria-label="What Claude Code understood" className="flex min-w-0 basis-full flex-col gap-3 rounded border border-line p-3">
+      <div role="status">
+        <h3 className="font-bold">{answer.steps.length > 0 ? kinds[answer.kind] : "One question first"}</h3>
+        <ol className="flex min-w-0 list-decimal flex-col gap-2 ps-5">
+          {answer.steps.map((asked, i) => (
+            <li key={i} className="min-w-0">
+              <span className="flex min-w-0 flex-wrap items-center gap-2">
+                <bdi className="min-w-0 wrap-anywhere" title={`You said: ${asked.quote}`}>{asked.words}</bdi>
+                {isGit(asked) && (changes ? <span className="text-xs text-fg2">after the work, when you click it</span> : <GitStep project={project} asked={asked} />)}
+              </span>
+            </li>
+          ))}
+        </ol>
+        <p dir="auto" className="text-fg2 wrap-anywhere">{answer.gives}</p>
+      </div>
+      {answer.question && <p dir="auto" className="text-human wrap-anywhere">{answer.question}</p>}
+      <Field label={answer.question ? "Your answer" : "Is something different? Say it here."} error={error ? errorMessage(error) : null}>
+        {({ id, describedBy }) => (
+          <WriteBox id={id} aria-describedby={describedBy} rows={1} enterSends value={words} onChange={setWords} onSend={send}>
+            <Button className="self-start" aria-disabled={cannot} onClick={send}>
+              {isAsking ? "Reading it again" : answer.question ? "Answer" : "Correct it"}
+            </Button>
+          </WriteBox>
+        )}
+      </Field>
+      {children}
+    </section>
+  );
+}

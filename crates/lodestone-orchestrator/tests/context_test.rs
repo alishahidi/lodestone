@@ -115,7 +115,7 @@ async fn a_few_changed_files_keep_their_old_line_and_many_are_asked_about() {
     let runner = FakeRunner::new([purposes(), change("one\n"), good()]);
     run(&setup, &runner, &Stop::default()).await.1.unwrap();
     // The next plan starts from here.
-    git(setup.root(), &["merge", "--quiet", "lodestone/tasks"]);
+    next_plan(&setup);
     // One fewer than is worth a question.
     for n in 1..=4 {
         write(
@@ -125,16 +125,14 @@ async fn a_few_changed_files_keep_their_old_line_and_many_are_asked_about() {
         );
     }
     commit(&setup, "Four");
-    git(setup.root(), &["branch", "-D", "lodestone/tasks"]);
     let runner = FakeRunner::new([change("two\n"), good()]);
     run(&setup, &runner, &Stop::default()).await.1.unwrap();
     let told = &runner.specs()[0].prompt;
     assert!(told.contains("- src/part_1.py: Does part 1.\n    def sub()\n"));
 
-    git(setup.root(), &["merge", "--quiet", "lodestone/tasks"]);
+    next_plan(&setup);
     write(setup.root(), "src/part_5.py", "def sub(): ...\n");
     commit(&setup, "One more");
-    git(setup.root(), &["branch", "-D", "lodestone/tasks"]);
     let runner = FakeRunner::new([purposes(), change("three\n"), good()]);
     run(&setup, &runner, &Stop::default()).await.1.unwrap();
     let asked = &runner.specs()[0].prompt;
@@ -285,8 +283,9 @@ fn questions(runner: &FakeRunner) -> usize {
 
 /// The next plan starts from what the tasks made.
 fn next_plan(setup: &Setup) {
-    git(setup.root(), &["merge", "--quiet", "lodestone/tasks"]);
-    git(setup.root(), &["branch", "-D", "lodestone/tasks"]);
+    git(setup.root(), &["add", "--all"]);
+    let args = ["commit", "--quiet", "--allow-empty", "-m", "Done"];
+    git(setup.root(), &args);
 }
 
 #[tokio::test]

@@ -15,7 +15,6 @@ import { useHealth, useHomeDir, usePauseProject, useProject, useStartProject, us
 import { ProjectLibrary } from "@/screens/library/LibraryScreen";
 import { NeedsBand } from "@/screens/needs/NeedsBand";
 import { ProjectReports } from "@/screens/reports/ProjectReports";
-import { useLater } from "@/stores/later";
 import { Budget } from "./Budget";
 import { Board } from "./board/Board";
 import { Branches } from "./branches/Branches";
@@ -88,10 +87,9 @@ function Header({ project: p }: { project: Project }) {
 /** What needs the user in this project, on every tab. */
 function Needs({ project, tab }: { project: Project; tab: string }) {
   const work = useWorkNow(project.workspace_id);
-  const later = useLater((s) => s.plans);
-  // The Plan tab shows the plan itself, but not a request that never had one.
-  const isShown = (w: Waiting) => tab !== "plan" || w.kind === "ask" || w.kind === "task" || (w.kind === "finished" && Boolean(w.plan.request_id));
-  const waiting = work.data ? waitingIn(work.data, later).filter((w) => w.projectId === project.id && isShown(w)) : [];
+  // The Plan tab shows the plan itself.
+  const isShown = (w: Waiting) => tab !== "plan" || w.kind !== "plan";
+  const waiting = work.data ? waitingIn(work.data).filter((w) => w.projectId === project.id && isShown(w)) : [];
   return (
     <>
       <OldData title="Could not read what needs you" query={work} />

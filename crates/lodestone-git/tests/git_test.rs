@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use lodestone_git::{ChangeKind, Git, GitError, Merged, PlanBranch, Vcs, Worktree};
+use lodestone_git::{ChangeKind, Git, GitError, PlanBranch, Vcs, Worktree};
 
 /// A repository with one commit, and a place for worktrees next to it.
 struct Repo {
@@ -39,8 +39,8 @@ impl Repo {
     }
 
     async fn worktree(&self, name: &str) -> Worktree {
-        let tip = Git.open_branch(&self.root, &branch()).await;
-        let tip = tip.expect("the branch can be made");
+        let tip = Git.head(&self.root).await;
+        let tip = tip.expect("there is a commit");
         let tree = Git.add_worktree(&self.root, &self.place(name), &tip).await;
         tree.expect("the worktree can be made")
     }
@@ -73,8 +73,8 @@ fn branch() -> PlanBranch {
     PlanBranch::new("lodestone/many-currencies").expect("a branch of Lodestone")
 }
 
-#[tokio::test]
-async fn no_task_writes_to_a_shared_branch() {
+#[test]
+fn a_name_that_git_could_misread_is_no_branch() {
     for bad in [
         "lodestone/",
         "lodestone/../main",
@@ -85,22 +85,6 @@ async fn no_task_writes_to_a_shared_branch() {
     ] {
         assert_eq!(PlanBranch::new(bad), None, "{bad}");
     }
-    let repo = Repo::new();
-    let tree = repo.worktree("BIL-1").await;
-    write(&tree.path, "rate.txt", "2\n");
-    Git.collect(&tree).await.unwrap();
-    Git.commit(&tree, "Rate").await.unwrap();
-    // Also when the user has something else checked out.
-    repo.git(&["switch", "--quiet", "-c", "mine"]);
-    let before = repo.own();
-    let main = PlanBranch::new("main").unwrap();
-    for refused in [
-        Git.open_branch(&repo.root, &main).await.unwrap_err(),
-        Git.merge(&repo.root, &tree, &main).await.unwrap_err(),
-    ] {
-        assert!(matches!(refused, GitError::Refused(_)), "{refused}");
-    }
-    assert_eq!(repo.own(), before);
 }
 
 #[tokio::test]
@@ -156,18 +140,17 @@ async fn a_task_becomes_one_commit_and_the_persons_work_stays() {
         .commit(&tree, "[lodestone] # Add a rate\n\nBIL-1")
         .await
         .unwrap();
-    let merged = Git.merge(&repo.root, &tree, &branch()).await.unwrap();
-    assert_eq!(merged, Merged::Done(commit.clone()));
     Git.remove_worktree(&repo.root, &tree.path).await.unwrap();
 
     assert_eq!(repo.own(), before);
-    assert_eq!(repo.git(&["rev-parse", branch().name()]), commit);
-    let log = repo.git(&["log", "--format=%s|%an", "main..lodestone/many-currencies"]);
+    let log = repo.git(&["log", "--format=%s|%an", &format!("main..{commit}")]);
     assert_eq!(log, "[lodestone] # Add a rate|Acme Developer");
     let files = repo.git(&["ls-tree", "-r", "--name-only", "-z", &commit]);
     assert!(!files.contains("report.xml"), "{files}");
     assert!(!tree.path.exists());
-    assert_eq!(repo.git(&["for-each-ref", "refs/lodestone"]), "");
+    // What was not in a commit has a name, and stands on the commit of the task.
+    let kept = repo.git(&["for-each-ref", "--format=%(refname)", "refs/lodestone"]);
+    assert_eq!(repo.git(&["rev-parse", &format!("{kept}^")]), commit);
 }
 
 #[tokio::test]
@@ -220,65 +203,6 @@ async fn a_repository_inside_is_noticed_and_ignored_files_are_not_listed() {
 }
 
 #[tokio::test]
-async fn a_branch_that_moved_on_is_built_upon_and_must_be_checked_again() {
-    let repo = Repo::new();
-    let first = repo.worktree("BIL-1").await;
-    let second = repo.worktree("BIL-2").await;
-    write(&first.path, "a.py", "a\n");
-    write(&second.path, "b.py", "b\n");
-    for (tree, title) in [(&first, "[lodestone] A"), (&second, "[lodestone] B")] {
-        Git.collect(tree).await.unwrap();
-        Git.commit(tree, title).await.unwrap();
-    }
-    let done = Git.merge(&repo.root, &first, &branch()).await.unwrap();
-    let Merged::Done(tip) = done else {
-        panic!("{done:?}")
-    };
-    // Left by a check: it must not be in the way.
-    write(&second.path, "a.py", "junk\n");
-    let moved = Git.merge(&repo.root, &second, &branch()).await.unwrap();
-    let Merged::Moved(tree) = moved else {
-        panic!("{moved:?}")
-    };
-    assert_eq!(tree.base, tip);
-    assert_eq!(
-        repo.git(&["rev-parse", branch().name()]),
-        tip,
-        "not merged yet"
-    );
-    assert_eq!(
-        std::fs::read_to_string(tree.path.join("a.py")).unwrap(),
-        "a\n"
-    );
-    let changes = Git.collect(&tree).await.unwrap();
-    assert_eq!(changes.len(), 1, "only its own: {changes:?}");
-    let merged = Git.merge(&repo.root, &tree, &branch()).await.unwrap();
-    assert!(matches!(merged, Merged::Done(_)));
-    let log = repo.git(&["log", "--format=%s", "main..lodestone/many-currencies"]);
-    assert_eq!(log, "[lodestone] B\n[lodestone] A");
-}
-
-#[tokio::test]
-async fn a_conflict_changes_nothing() {
-    let repo = Repo::new();
-    let first = repo.worktree("BIL-1").await;
-    let second = repo.worktree("BIL-2").await;
-    for (tree, text) in [(&first, "one\n"), (&second, "two\n")] {
-        write(&tree.path, "invoice.py", text);
-        Git.collect(tree).await.unwrap();
-        Git.commit(tree, "[lodestone] Change").await.unwrap();
-    }
-    Git.merge(&repo.root, &first, &branch()).await.unwrap();
-    let tip = repo.git(&["rev-parse", branch().name()]);
-    let mine = run(&second.path, &["rev-parse", "HEAD"]);
-    let conflict = Git.merge(&repo.root, &second, &branch()).await.unwrap();
-    assert_eq!(conflict, Merged::Conflict(vec!["invoice.py".into()]));
-    assert_eq!(repo.git(&["rev-parse", branch().name()]), tip);
-    assert_eq!(run(&second.path, &["rev-parse", "HEAD"]), mine);
-    assert_eq!(run(&second.path, &["status", "--porcelain"]), "");
-}
-
-#[tokio::test]
 async fn what_is_left_in_a_worktree_is_kept() {
     let repo = Repo::new();
     let tree = repo.worktree("BIL-1").await;
@@ -301,24 +225,6 @@ async fn what_is_left_in_a_worktree_is_kept() {
     Git.remove_worktree(&repo.root, &repo.place("BIL-9"))
         .await
         .unwrap();
-}
-
-#[tokio::test]
-async fn a_checked_out_branch_is_not_moved() {
-    let repo = Repo::new();
-    let tree = repo.worktree("BIL-1").await;
-    write(&tree.path, "a.py", "a\n");
-    Git.collect(&tree).await.unwrap();
-    Git.commit(&tree, "[lodestone] A").await.unwrap();
-    repo.git(&["switch", "--quiet", branch().name()]);
-    let before = repo.own();
-    for refused in [
-        Git.merge(&repo.root, &tree, &branch()).await.unwrap_err(),
-        Git.open_branch(&repo.root, &branch()).await.unwrap_err(),
-    ] {
-        assert!(matches!(refused, GitError::CheckedOut { .. }), "{refused}");
-    }
-    assert_eq!(repo.own(), before);
 }
 
 #[tokio::test]
@@ -349,7 +255,7 @@ async fn the_repositorys_hooks_do_not_run() {
 #[tokio::test]
 async fn a_project_that_cannot_be_worked_on_is_refused_with_the_reason() {
     let dir = tempfile::tempdir().unwrap();
-    let open = |root: PathBuf| async move { Git.open_branch(&root, &branch()).await.unwrap_err() };
+    let open = |root: PathBuf| async move { Git.begin_in_folder(&root, "main").await.unwrap_err() };
     let none = open(dir.path().to_owned()).await;
     assert!(matches!(none, GitError::NoRepository), "{none}");
     run(dir.path(), &["init", "--quiet"]);
@@ -384,22 +290,6 @@ async fn what_the_checks_left_is_taken_away_and_the_work_stays() {
     assert_eq!(text("new.txt"), "new\n");
     assert!(!tree.path.join("report").exists());
     assert!(tree.path.join("node_modules/left-pad/index.js").exists());
-}
-
-#[tokio::test]
-async fn it_is_known_whether_a_commit_reached_a_branch() {
-    let repo = Repo::new();
-    let tree = repo.worktree("BIL-1").await;
-    write(&tree.path, "invoice.py", "# rates\n");
-    Git.collect(&tree).await.unwrap();
-    let commit = Git.commit(&tree, "Rates").await.unwrap();
-    assert!(!Git.is_on_a_branch(&repo.root, &commit).await.unwrap());
-    Git.merge(&repo.root, &tree, &branch()).await.unwrap();
-    assert!(Git.is_on_a_branch(&repo.root, &commit).await.unwrap());
-    let unknown = "0123456789012345678901234567890123456789";
-    assert!(!Git.is_on_a_branch(&repo.root, unknown).await.unwrap());
-    let nowhere = repo.dir.path().join("gone");
-    assert!(Git.is_on_a_branch(&nowhere, &commit).await.is_err());
 }
 
 #[tokio::test]

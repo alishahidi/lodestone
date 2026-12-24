@@ -75,7 +75,7 @@ describe("Plan tab", () => {
     vi.resetAllMocks();
     mocks.attachList.mockResolvedValue([]);
     mocks.projectFilesLike.mockResolvedValue([]);
-    mocks.workNow.mockResolvedValue({ running: [], paused: [], with_you: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] });
+    mocks.workNow.mockResolvedValue({ running: [], paused: [], with_you: [], plans: [], needs_you: [], commits: [], ended: [], asks: [] });
     usePlanning.setState({ texts: {}, runs: {}, views: {} });
     mocks.healthCheck.mockResolvedValue(healthy);
     mocks.projectGet.mockResolvedValue(billing);
@@ -270,7 +270,7 @@ describe("Plan tab", () => {
   it("starts from the Overview", async () => {
     const run = pendingSizing();
     show("overview");
-    const go = await screen.findByRole("button", { name: "Continue" });
+    const go = await screen.findByRole("button", { name: "Plan it" });
     expect(go).toBeDisabled();
     await userEvent.type(await request(), "Dark theme");
     await userEvent.click(go);
@@ -281,7 +281,7 @@ describe("Plan tab", () => {
 
     // One request at a time.
     await userEvent.click(screen.getByRole("tab", { name: "Overview" }));
-    expect(await screen.findByRole("button", { name: "Continue" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "Plan it" })).toBeDisabled();
     await run.resolve(draft);
     await waitFor(async () => expect(await request()).toHaveValue(""));
   });

@@ -103,8 +103,35 @@ export const commands = {
 	branchList: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<BranchRow[]>("branch_list", { projectId }, options),
 	/** Makes a branch for later work. The folder of the user stays where it is. */
 	branchCreate: (projectId: string, name: string, base: string, finish: Finish, options?: InvokeOptions) => __TAURI_INVOKE<null>("branch_create", { projectId, name, base, finish }, options),
-	/** Merges a branch into another one, in the user's own repository. Changes nothing when that is not possible. */
-	branchMerge: (projectId: string, name: string, into: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("branch_merge", { projectId, name, into }, options),
+	/**
+	 * Merges a branch into another one, in the user's own repository. When both changed the same lines, nothing changes and the
+	 * places to decide are given.
+	 */
+	branchMerge: (projectId: string, name: string, into: string, options?: InvokeOptions) => __TAURI_INVOKE<MergeDraft | null>("branch_merge", { projectId, name, into }, options),
+	/**
+	 * Brings the newest commits of a branch into the one that is checked out: `from` as the remote has it now, or the branch of
+	 * this computer when the remote does not know it. Without `from` it is the same branch of the remote.
+	 */
+	gitGet: (projectId: string, from: string | null, options?: InvokeOptions) => __TAURI_INVOKE<MergeDraft | null>("git_get", { projectId, from }, options),
+	/** The merge of a project that waits for the user's decisions. */
+	mergeDraft: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<MergeDraft | null>("merge_draft", { projectId }, options),
+	/** Keeps what the user decided so far. Nothing is merged. */
+	mergeDecide: (projectId: string, decisions: Decision[], options?: InvokeOptions) => __TAURI_INVOKE<MergeDraft>("merge_decide", { projectId, decisions }, options),
+	/**
+	 * Lets Claude Code say what both sides wanted, and which lines it would take. It decides nothing. It is told nothing of
+	 * files or places that may hold secrets.
+	 */
+	mergeExplain: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<MergeDraft>("merge_explain", { projectId }, options),
+	/** Runs the project's own commands on the merge as it is decided, in a folder of its own. Nothing is merged. */
+	mergeCheck: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<Check[]>("merge_check", { projectId }, options),
+	/** Merges with what the user decided, as one commit that can be undone. */
+	mergeFinish: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("merge_finish", { projectId }, options),
+	/** Forgets a merge that is not ended. Nothing of it was in a branch or a file. */
+	mergeDrop: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("merge_drop", { projectId }, options),
+	/** Undoes the last merge into the branch that is checked out. The merge is kept under another name. */
+	gitUndoMerge: (projectId: string, commit: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_undo_merge", { projectId, commit }, options),
+	/** Says which steps a request asks for. `correction` is what the user said about `before`, the answer until now. */
+	requestUnderstand: (projectId: string, request: string, correction: string, before: Understood | null, options?: InvokeOptions) => __TAURI_INVOKE<Understood>("request_understand", { projectId, request, correction, before }, options),
 	/** What a pull request would say, from the commits and tasks, without tokens. */
 	branchPullDraft: (projectId: string, name: string, into: string, options?: InvokeOptions) => __TAURI_INVOKE<PullDraft>("branch_pull_draft", { projectId, name, into }, options),
 	/** Lets Claude Code write the words of a pull request by the rules of the user. */
@@ -135,6 +162,13 @@ export const commands = {
 	gitPush: (projectId: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_push", { projectId, name }, options),
 	/** Keeps where the work of a branch goes. */
 	gitTarget: (projectId: string, name: string, target: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_target", { projectId, name, target }, options),
+	/** Everything that is known about how a project works with git, and where that is from. */
+	gitFacts: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectFacts>("git_facts", { projectId }, options),
+	/**
+	 * Lets Claude Code look for the rules for git in the files of a project. Each comes with the line that says it, and nothing is
+	 * kept: the user takes what is right.
+	 */
+	gitRules: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<QuotedRule[]>("git_rules", { projectId }, options),
 	/**
 	 * Approves the written plan, so its milestones and tasks exist. `roadmap_version` is the version
 	 * the user saw; the code is `changed` when the file has another one. Finished work comes into the
@@ -425,7 +459,7 @@ export const commands = {
 	changeCheckTogether: (changeId: string, options?: InvokeOptions) => __TAURI_INVOKE<Together>("change_check_together", { changeId }, options),
 	/** Notes that the user approves the work of these projects: the commits that they looked at. Nothing is merged. */
 	changeApproveWork: (changeId: string, works: ReviewedWork[], options?: InvokeOptions) => __TAURI_INVOKE<ChangeSet>("change_approve_work", { changeId, works }, options),
-	/** Takes the work of one project off its branch. The commit is kept. What is left is checked together again. */
+	/** Takes the work of one project out of its folder again. It is kept. What is left is checked together again. */
 	changeRollBack: (changeId: string, work: ReviewedWork, options?: InvokeOptions) => __TAURI_INVOKE<ChangeSet>("change_roll_back", { changeId, work }, options),
 	/** Brings back the work of a project that was rolled back. All is checked together again. */
 	changeBringBack: (changeId: string, projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<ChangeSet>("change_bring_back", { changeId, projectId }, options),
@@ -636,6 +670,27 @@ export type ApprovedMilestone = {
 	tasks: Task[],
 };
 
+/**  One step of what was asked for. */
+export type Asked = {
+	/**  What it does. */
+	step: AskedStep,
+	/**  The same in a few simple words, in the language of the request. */
+	words: string,
+	/**  The words of the request that ask for it, copied exactly. */
+	quote: string,
+	/**  The other branch, for get, merge and pull_request when the request names one. Else null. */
+	branch?: string | null,
+};
+
+/**  Where the work of a request goes. */
+export type AskedPlace = 
+/**  The branch that is checked out. */
+"current" | 
+/**  A new branch. */
+"new" | 
+/**  Another branch that the request names. */
+"named";
+
 /**  A question about the request, and what the user chose. */
 export type AskedQuestion = {
 	/**  The question with its options. */
@@ -643,6 +698,23 @@ export type AskedQuestion = {
 	/**  What the user chose or wrote, once they did. */
 	answer?: string | null,
 };
+
+/**  One building block of a request. */
+export type AskedStep = 
+/**  Claude Code reads and answers. Nothing changes. */
+"answer" | 
+/**  Claude Code changes files. */
+"change" | 
+/**  The newest commits come into the branch that is checked out. */
+"get" | 
+/**  A branch is merged into another one. */
+"merge" | 
+/**  The changes are committed. */
+"commit" | 
+/**  The branch is pushed. */
+"push" | 
+/**  Others are asked to take the branch in. */
+"pull_request";
 
 /**  What would be stopped now. */
 export type AtWork = {
@@ -739,8 +811,6 @@ export type BranchRow = {
 	name: string,
 	/**  The branch that it goes to. */
 	base?: string | null,
-	/**  What the user wants when the work is over. */
-	finish: Finish,
 	/**  Lodestone made it, so it may delete it. */
 	is_ours: boolean,
 	/**  The user has it checked out. */
@@ -763,14 +833,20 @@ export type BranchRow = {
 	pr_state?: PullState | null,
 };
 
-/**  How a project works with branches. */
+/**  What the user said about how a project works with git. What is `None` is found out: see [`crate::facts`]. */
 export type BranchSettings = {
 	/**  The pattern of a name, with `{type}`, `{name}` and `{key}`. */
-	pattern?: string,
-	/**  The branch that new ones start from. The one that is checked out when `None`. */
+	pattern?: string | null,
+	/**  The main branch. */
+	main?: string | null,
+	/**  The branch that new ones start from. */
 	base?: string | null,
-	/**  What the user wants when the work is over. */
-	finish?: Finish,
+	/**  Where work goes when a branch has no target of its own. */
+	target?: string | null,
+	/**  What happens when the work is over. */
+	finish?: Finish | null,
+	/**  More branches that a team shares. */
+	protected?: string[],
 	/**  The user's own rules for names, commit messages and pull requests. Claude Code follows them. */
 	rules?: string,
 };
@@ -899,7 +975,7 @@ export type ChangeWork = {
 	items: WorkItem[],
 	/**  What their sessions want to do and wait to be allowed, the oldest first. */
 	asks: Permission[],
-	/**  The branch that has their commits, in every project. */
+	/**  The branch that their work is for, when it is the same everywhere. */
 	branch?: string | null,
 	/**  What came of checking the projects together, as they are now. `None` when that was not done yet. */
 	together?: Together | null,
@@ -1040,6 +1116,30 @@ export type Confidence =
 /**  It is a guess that somebody must check. */
 "low";
 
+/**  A file that git could not join by itself. */
+export type Conflict = {
+	/**  Its path in the project. */
+	path: string,
+	/**  The whole file is the only place: one side deleted it, or it is no text. */
+	is_whole: boolean,
+	/**  All of it, in order. */
+	parts: Part[],
+};
+
+/**  One place that two sides changed in different ways. */
+export type ConflictPlace = {
+	/**  What both sides began with. */
+	base: string,
+	/**  What the branch has that gets the merge. */
+	ours: string,
+	/**  What the other branch has. */
+	theirs: string,
+	/**  False when the branch that gets the merge deleted the file. */
+	ours_is_there: boolean,
+	/**  False when the other branch deleted the file. */
+	theirs_is_there: boolean,
+};
+
 /**  Input for creating a project. */
 export type CreateProjectInput = {
 	/**  Owning workspace. */
@@ -1086,6 +1186,16 @@ export type DebugRunResult = {
 	outcome: RunOutcome,
 	/**  Raw stream log on disk. */
 	log_path: string,
+};
+
+/**  What the user decided about one place. */
+export type Decision = {
+	/**  The file. */
+	path: string,
+	/**  Which of its places, counted from 0. */
+	number: number,
+	/**  What to take. */
+	pick: Pick,
 };
 
 /**  What a look through the projects found. */
@@ -1170,6 +1280,22 @@ export type EventSource =
 /**  The user, by hand in a terminal. */
 "user";
 
+/**  What a model says about one place. */
+export type Explained = {
+	/**  The number of the place, as it was given. */
+	place: number,
+	/**  What the branch that gets the merge wanted here, in one simple sentence. */
+	ours_wanted: string,
+	/**  What the other branch wanted here, in one simple sentence. */
+	theirs_wanted: string,
+	/**  Exactly the lines that should stand in this place, without conflict markers. Empty when no line should. */
+	text: string,
+	/**  Why, in one simple sentence. What the user must check, when it is not sure. */
+	why: string,
+	/**  True only when both wishes are clear and the lines keep both. */
+	is_sure: boolean,
+};
+
 /**  Something about a project, and how Lodestone knows it. */
 export type Fact<T> = {
 	/**  What is so. */
@@ -1244,26 +1370,6 @@ export type Finish =
 "pull_request" | 
 /**  It stays as it is. */
 "keep";
-
-/**  A plan whose tasks are all over, and whose commits the user has not merged. */
-export type FinishedPlan = {
-	/**  The project. */
-	project_id: string,
-	/**  Its name. */
-	project: string,
-	/**  The branch with the commits. */
-	branch: string,
-	/**  When the last of its tasks was over. */
-	since: number,
-	/**  Whether git was seen saying that it is not merged. If not, it may be. */
-	is_seen: boolean,
-	/**  Its only task, when it is a request of its own without a plan. */
-	request_id?: string | null,
-	/**  The branch that it goes to, when that is known. */
-	base?: string | null,
-	/**  What the user wants with it. */
-	finish: Finish,
-};
 
 /**  Whose folder is opened. */
 export type FolderOf = 
@@ -1365,6 +1471,8 @@ export type GitNow = {
 	pr_state?: PullState | null,
 	/**  The last commit, when it can be taken back. */
 	undoable?: string | null,
+	/**  The last commit, when it is a merge that Lodestone made and that can be taken back. */
+	undoable_merge?: string | null,
 	/**  What fits next. */
 	next: NextStep,
 	/**  What fits for the commits that are there, when the changes stay as they are: some files are never committed. */
@@ -1956,6 +2064,26 @@ url: string;
 /**  Headers of each request. */
 headers: { [key in string]: string } };
 
+/**  A merge that waits for the user's decisions. Nothing of it is in a branch or a file yet. */
+export type MergeDraft = {
+	/**  The branch that is brought in. */
+	from: string,
+	/**  The remote that has it, when it is not the one of this computer. */
+	remote?: string | null,
+	/**  The branch that gets it. */
+	into: string,
+	/**  Where `into` ended when the merge began. */
+	ours: string,
+	/**  Where `from` ended. */
+	theirs: string,
+	/**  The files to decide. */
+	files: Conflict[],
+	/**  What was decided so far. */
+	decisions: Decision[],
+	/**  What a model said, by the number of the place in the whole merge. */
+	explained: Explained[],
+};
+
 /**  How far a message is. */
 export type MessageState = 
 /**  The task that wrote it is not done, so what it says is not true yet. */
@@ -1993,10 +2121,8 @@ export type Milestone = {
 	goal: string,
 	/**  Position among the project's milestones. */
 	order: number,
-	/**  The git branch that its plan's work is for. */
+	/**  The git branch that its plan's work is for. Empty until the work begins on the one that is checked out then. */
 	branch: string,
-	/**  Finished work comes into the user's own folder, not committed. If not, the branch collects its commits. */
-	in_folder: boolean,
 	/**  Names its plan, when several plans can be on one branch. */
 	plan?: string | null,
 	/**  Status. */
@@ -2138,6 +2264,13 @@ export type PacketPart = {
 	note: string,
 };
 
+/**  A part of a file. */
+export type Part = 
+/**  Git joined it, or nobody changed it. */
+({ same: string }) & { place?: never } | 
+/**  The user has to decide. */
+({ place: ConflictPlace }) & { same?: never };
+
 /**  How the part of one project fits in the limits of that project. */
 export type PartCheck = {
 	/**  The project. */
@@ -2232,6 +2365,17 @@ export type PermissionMode =
 "acceptEdits" | 
 /**  Bypass every permission check ("Full autonomy"). */
 "bypassPermissions";
+
+/**  What the user takes for a place. */
+export type Pick = 
+/**  What the branch has that gets the merge. */
+"ours" | 
+/**  What the other branch has. */
+"theirs" | 
+/**  First the one, then the other. */
+"both" | 
+/**  This text. */
+{ own: string };
 
 /**  One item that a proposal adds, changes or removes. */
 export type Placed = {
@@ -2416,6 +2560,30 @@ export type ProjectBudget = {
 	expensive: TaskUse[],
 	/**  What happens near a limit. */
 	rules: BudgetRules,
+};
+
+/**  How a project works with git. */
+export type ProjectFacts = {
+	/**  The main branch. `None` when nobody says which it is. */
+	main?: Fact<string> | null,
+	/**  Where work goes when a branch has no target of its own. */
+	target?: Fact<string> | null,
+	/**  How it gets there. */
+	finish: Fact<Finish>,
+	/**  Where new branches start. */
+	base?: Fact<string> | null,
+	/**  How they are named. */
+	pattern: Fact<string>,
+	/**  Branches that a team shares. */
+	shared: Fact<string>[],
+	/**  First lines of the last commits, whose style new ones follow. */
+	style: string[],
+	/**  The file with the text that pull requests begin with. */
+	template?: string | null,
+	/**  Files that can have rules in words. */
+	rule_files: string[],
+	/**  Every branch, here and on the remote. */
+	branches: string[],
 };
 
 /**  A project beside the library. */
@@ -2683,6 +2851,16 @@ export type Question = {
 	options: string[],
 	/**  The answer used when the user does not choose. Exactly one of `options`. */
 	default_option: string,
+};
+
+/**  A rule for git, and the line that says it. */
+export type QuotedRule = {
+	/**  The rule in one short sentence. */
+	rule: string,
+	/**  The line that says it, copied exactly. */
+	quote: string,
+	/**  The file with that line, as it was given. */
+	file: string,
 };
 
 /**  An item that a proposal removes, because another one says the same. */
@@ -3165,10 +3343,8 @@ export type TaskDetail = {
 	needs_elsewhere: LinkedTask[],
 	/**  The tasks of other projects that wait for it. */
 	blocks_elsewhere: LinkedTask[],
-	/**  The branch its work is for. */
+	/**  The branch its work is for. Empty while it has not begun on the one that is checked out then. */
 	branch: string,
-	/**  Its finished work comes into the user's folder, not committed. If not, it is a commit on the branch. */
-	in_folder: boolean,
 	/**  How often Lodestone tries it before a person is needed. */
 	max_attempts: number,
 	/**  Tokens of all its runs, as budgets count them. */
@@ -3183,7 +3359,7 @@ export type TaskDetail = {
 	pausing: boolean,
 	/**  Whether it was cancelled and its session has not ended yet. */
 	cancelling: boolean,
-	/**  What a research task found out last, while it is no document yet. */
+	/**  What a research task found out last, while it is no document yet, or the answer to a question. */
 	found?: string | null,
 };
 
@@ -3341,7 +3517,9 @@ export type TaskWay =
 /**  One session at once: no checks, no map of the files and no review. */
 "quick" | 
 /**  The same, and the project's commands check it. */
-"quick_checked";
+"quick_checked" | 
+/**  A request that changes nothing: one session reads and answers. */
+"answer";
 
 /**  UI theme. */
 export type Theme = 
@@ -3419,6 +3597,22 @@ export type TrustInfo = {
 	dev_server?: string | null,
 	/**  Files with which it replaces Lodestone's own prompts. */
 	prompts: string[],
+};
+
+/**  What a request asks for. */
+export type Understood = {
+	/**  What sort of work it mainly is. */
+	kind: WorkKind,
+	/**  The steps, in order. Only what the request asks for. */
+	steps: Asked[],
+	/**  Where the work goes. */
+	place: AskedPlace,
+	/**  The branch, when `place` is named. Else null. */
+	branch?: string | null,
+	/**  What the user has at the end, in one short sentence in the language of the request. */
+	gives: string,
+	/**  One short question, only when it is unclear what is wanted and the answer changes the steps. Else null. */
+	question?: string | null,
 };
 
 /**  Token counters for a run. */
@@ -3524,6 +3718,29 @@ export type WorkItem = {
 	circles?: Circles | null,
 };
 
+/**  What sort of work a request is. */
+export type WorkKind = 
+/**  Something new, or something that is made different. */
+"feature" | 
+/**  Something that is wrong is made right. */
+"fix" | 
+/**  Only words about the project. No file changes. */
+"report" | 
+/**  Only an opinion about code or a change. No file changes. */
+"review" | 
+/**  Only the cause of something. No file changes. */
+"investigate" | 
+/**  What is in the folder is committed, and nothing else. */
+"commit" | 
+/**  Others are asked to take in a branch, and nothing else. */
+"pull_request" | 
+/**  The newest commits of the remote or of another branch come in. */
+"pull" | 
+/**  One branch goes into another one. */
+"merge" | 
+/**  Two sides that do not fit are joined. */
+"conflicts";
+
 /**  What happens in a workspace. */
 export type WorkNow = {
 	/**  Tasks that are worked on or checked. */
@@ -3540,8 +3757,6 @@ export type WorkNow = {
 	commits: WorkItem[],
 	/**  The tasks whose work ended last, in whatever way, the newest first. */
 	ended: EndedTask[],
-	/**  Plans that are finished and not merged, the one that waits longest first. */
-	finished: FinishedPlan[],
 	/**  What sessions want to do and wait to be allowed, the oldest first. */
 	asks: Permission[],
 };

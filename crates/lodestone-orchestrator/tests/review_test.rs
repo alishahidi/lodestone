@@ -6,7 +6,7 @@ mod common;
 use std::path::Path;
 
 use common::changes::{does, Three};
-use common::git;
+use common::{changed, git, read, write};
 use lodestone_domain::{MessageState, Project, ReviewedWork, TaskStatus, WorkVerdict};
 use lodestone_git::Git;
 use lodestone_runner::fake::FakeRunner;
@@ -79,15 +79,16 @@ async fn work_is_approved_alone_or_all_at_once_and_only_as_it_was_seen() {
     let rest = [billing, work_in(&t, &t.web).await];
     t.store().approve_work(id, &rest).await.unwrap();
     assert_eq!(verdicts(&t).await, [Some(Approved); 3]);
-    // It is a decision, and no merge.
-    assert_ne!(tip(&t.lib, "main"), tip(&t.lib, &t.branch().await));
+    // It is a decision, and nothing is committed.
+    assert_eq!(changed(Path::new(&t.lib.root_path)), "invoice.txt");
 }
 
 #[tokio::test]
 async fn one_project_is_rolled_back_and_brought_back_alone() {
     use WorkVerdict::{Approved, RolledBack, Waiting};
     let t = finished().await;
-    let (id, branch) = (&t.change.id, t.branch().await);
+    let id = &t.change.id;
+    let own = |project: &Project| changed(Path::new(&project.root_path));
     let (lib, web) = (work_in(&t, &t.lib).await, work_in(&t, &t.web).await);
     let task = t.task_in(&t.web).await;
     t.store()
@@ -98,11 +99,11 @@ async fn one_project_is_rolled_back_and_brought_back_alone() {
     let back = t.scheduler.roll_back(&Git, id, &web).await.unwrap();
     assert_eq!(back.status, TaskStatus::Skipped);
     let why = back.status_reason.unwrap();
-    assert!(why.contains(&web.commit[..7]), "{why}");
+    assert!(why.contains("out of your folder"), "{why}");
     let expected = [Approved, Waiting, RolledBack].map(Some);
     assert_eq!(verdicts(&t).await, expected);
-    assert_eq!(tip(&t.web, &branch), tip(&t.web, "main"));
-    assert_ne!(tip(&t.lib, &branch), tip(&t.lib, "main"));
+    assert_eq!(own(&t.web), "");
+    assert_eq!(own(&t.lib), "invoice.txt");
     let kept = format!("refs/lodestone/left/{}/{}", task.id, web.commit);
     assert_eq!(tip(&t.web, &kept), web.commit);
     // Not twice, and the drawer of the task does not offer a way around the review.
@@ -113,7 +114,7 @@ async fn one_project_is_rolled_back_and_brought_back_alone() {
     let again = t.scheduler.bring_back(&Git, id, &t.web.id).await.unwrap();
     assert_eq!(again.status, TaskStatus::Done);
     assert_eq!(again.status_reason, task.status_reason);
-    assert_eq!(tip(&t.web, &branch), web.commit);
+    assert_eq!(own(&t.web), "invoice.txt");
     // The user looks at it once more.
     let expected = [Approved, Waiting, Waiting].map(Some);
     assert_eq!(verdicts(&t).await, expected);
@@ -124,7 +125,7 @@ async fn one_project_is_rolled_back_and_brought_back_alone() {
 #[tokio::test]
 async fn nothing_is_rolled_back_that_would_lose_work_or_is_somewhere_else() {
     let t = finished().await;
-    let (id, branch) = (&t.change.id, t.branch().await);
+    let id = &t.change.id;
     let refused = async |project: &Project| {
         let work = work_in(&t, project).await;
         let refused = t.scheduler.roll_back(&Git, id, &work).await;
@@ -132,30 +133,23 @@ async fn nothing_is_rolled_back_that_would_lose_work_or_is_somewhere_else() {
         assert_eq!(task.status, TaskStatus::Done);
         refused.unwrap_err().to_string()
     };
-    let run = |project: &Project, args: &[&str]| git(Path::new(&project.root_path), args);
+    let root = |project: &Project| Path::new(&project.root_path).to_owned();
 
-    // The user merged it already.
-    run(&t.lib, &["merge", "--quiet", &branch]);
+    // The user has another branch open.
+    git(&root(&t.lib), &["checkout", "--quiet", "-b", "other"]);
     let why = refused(&t.lib).await;
-    assert!(why.contains("on main already"), "{why}");
-    // The user has the branch open.
-    run(&t.billing, &["checkout", "--quiet", &branch]);
+    assert!(why.contains("Switch back to main"), "{why}");
+    assert_eq!(read(&root(&t.lib), "invoice.txt"), "totalMinor");
+    // The user went on in the same lines.
+    write(&root(&t.billing), "invoice.txt", "mine\n");
     let why = refused(&t.billing).await;
-    assert!(why.contains("is checked out"), "{why}");
-    // The user added something of their own.
-    run(
-        &t.billing,
-        &["commit", "--quiet", "--allow-empty", "-m", "Own"],
-    );
-    run(&t.billing, &["checkout", "--quiet", "main"]);
-    let own = tip(&t.billing, &branch);
-    let why = refused(&t.billing).await;
-    assert!(why.contains("Nothing was moved"), "{why}");
-    assert_eq!(tip(&t.billing, &branch), own);
-    // The user deleted the branch.
-    run(&t.web, &["branch", "--quiet", "-D", &branch]);
-    let why = refused(&t.web).await;
-    assert!(why.contains("or deleted"), "{why}");
+    assert!(why.contains("same lines of invoice.txt"), "{why}");
+    assert_eq!(read(&root(&t.billing), "invoice.txt"), "mine");
+    // The user wrote something else, and it stays there.
+    write(&root(&t.web), "note.txt", "mine\n");
+    let web = work_in(&t, &t.web).await;
+    t.scheduler.roll_back(&Git, id, &web).await.unwrap();
+    assert_eq!(changed(&root(&t.web)), "note.txt");
 }
 
 #[tokio::test]

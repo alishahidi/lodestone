@@ -16,8 +16,14 @@ export const isOver = ({ status }: Pick<Task, "status">) => status === "done" ||
 export const needsPerson = ({ status }: Task) =>
   status === "needs_human" || status === "failed" || status === "blocked";
 
+/** Where finished work is, in the few words that fit on a card. */
+export const inFolder = "in your folder";
+
+/** A question to Claude Code: it reads, and answers. */
+export const isAnswer = ({ way }: Pick<Task, "way">) => way === "answer";
+
 /** It finds something out and changes no files. The backend compares tags the same way. */
-export const isResearch = ({ tags }: Pick<Task, "tags">) => tags.some((t) => t.trim().replace(/^#+/, "").trim().toLowerCase() === "research");
+export const isResearch = ({ tags, way }: Pick<Task, "tags" | "way">) => isAnswer({ way }) || tags.some((t) => t.trim().replace(/^#+/, "").trim().toLowerCase() === "research");
 
 /** Its files can go back to a checkpoint. */
 export const canGoBack = (task: Task) => !isResearch(task) && (hasSession(task) || task.status === "failed" || task.status === "needs_human");

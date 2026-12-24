@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
-use lodestone_git::{ChangeKind, Git, GitError, Merged, PlanBranch, Snapshot, Vcs, Worktree};
+use lodestone_git::{ChangeKind, Git, GitError, Merged, Snapshot, Vcs, Worktree};
 
 /// A repository with one commit, and a worktree of a task beside it.
 struct Task {
@@ -29,8 +29,8 @@ impl Task {
         fill(&root);
         run(&root, &["add", "."]);
         run(&root, &["commit", "--quiet", "-m", "First"]);
-        let tip = Git.open_branch(&root, &branch()).await;
-        let tip = tip.expect("the branch can be made");
+        let tip = Git.begin_in_folder(&root, "main").await;
+        let tip = tip.expect("the folder can be read");
         let place = dir.path().join("worktrees").join("BIL-1");
         let tree = Git.add_worktree(&root, &place, &tip).await;
         let tree = tree.expect("the worktree can be made");
@@ -77,10 +77,6 @@ fn write(folder: &Path, file: &str, text: &str) {
     let path = folder.join(file);
     std::fs::create_dir_all(path.parent().expect("a file has a folder")).expect("it can be made");
     std::fs::write(path, text).expect("it can be written");
-}
-
-fn branch() -> PlanBranch {
-    PlanBranch::new("lodestone/many-currencies").expect("a branch of Lodestone")
 }
 
 /// Everything in a folder, with the content of its files. Git's own objects are left out.
@@ -174,7 +170,7 @@ async fn another_base_makes_another_snapshot() {
     let before = task.keep(None).await;
     Git.collect(&task.tree).await.unwrap();
     Git.commit(&task.tree, "Change it").await.unwrap();
-    // The plan's branch moved on: this work now stands on that of another task.
+    // The folder moved on: this work now stands on that of another task.
     let other = task.root.with_file_name("other");
     let other_tree = Git
         .add_worktree(&task.root, &other, &task.tree.base)
@@ -183,9 +179,15 @@ async fn another_base_makes_another_snapshot() {
     write(&other, "notes.md", "notes\n");
     Git.collect(&other_tree).await.unwrap();
     Git.commit(&other_tree, "Write notes").await.unwrap();
-    let merged = Git.merge(&task.root, &other_tree, &branch()).await.unwrap();
+    let merged = Git
+        .land(&task.root, &other_tree, "main", "other_tree")
+        .await
+        .unwrap();
     assert!(matches!(merged, Merged::Done(_)));
-    let moved = Git.merge(&task.root, &task.tree, &branch()).await.unwrap();
+    let moved = Git
+        .land(&task.root, &task.tree, "main", "task.tree")
+        .await
+        .unwrap();
     let Merged::Moved(moved) = moved else {
         panic!("it moved on: {moved:?}");
     };
@@ -534,8 +536,11 @@ async fn a_snapshot_comes_back_with_the_base_it_had() {
     write(&other.path, "notes.md", "notes\n");
     Git.collect(&other).await.unwrap();
     Git.commit(&other, "Write notes").await.unwrap();
-    Git.merge(&task.root, &other, &branch()).await.unwrap();
-    let moved = Git.merge(&task.root, &task.tree, &branch()).await.unwrap();
+    Git.land(&task.root, &other, "main", "other").await.unwrap();
+    let moved = Git
+        .land(&task.root, &task.tree, "main", "task.tree")
+        .await
+        .unwrap();
     let Merged::Moved(moved) = moved else {
         panic!("it moved on: {moved:?}");
     };
@@ -559,7 +564,7 @@ async fn a_snapshot_comes_back_with_the_base_it_had() {
         "not that it deletes the other's file"
     );
     Git.commit(&back, "Change it").await.unwrap();
-    let again = Git.merge(&task.root, &back, &branch()).await.unwrap();
+    let again = Git.land(&task.root, &back, "main", "back").await.unwrap();
     assert!(matches!(again, Merged::Moved(_)), "{again:?}");
 }
 
@@ -687,14 +692,13 @@ async fn going_back_works_when_the_persons_git_follows_submodules() {
         assert!(gone.is_ok(), "submodule.recurse={recurse}: {gone:?}");
         assert!(!place.join("n.py").exists());
 
-        // The way into the plan's branch takes away what the checks left.
+        // The way into the folder takes away what the checks left.
         Git.go_to(&tree, &one.commit, &two.commit).await.unwrap();
         Git.collect(&tree).await.unwrap();
         Git.commit(&tree, "BIL-1").await.unwrap();
         write(&place, "left.log", "x\n");
-        let head = run(&task.root, &["rev-parse", branch().name()]);
-        assert_ne!(head, tree.base, "so the commit is rebased");
-        let merged = Git.merge(&task.root, &tree, &branch()).await;
+        write(&task.root, "mine.py", "mine\n");
+        let merged = Git.land(&task.root, &tree, "main", "tree").await;
         assert!(merged.is_ok(), "submodule.recurse={recurse}: {merged:?}");
         assert!(!place.join("left.log").exists());
     }
@@ -916,6 +920,6 @@ async fn it_works_with_whatever_the_person_has_set() {
     assert_eq!(Git.collect(&task.tree).await.unwrap().len(), 3);
     Git.restore(&task.tree).await.unwrap();
     Git.commit(&task.tree, "BIL-1").await.unwrap();
-    let merged = Git.merge(&task.root, &task.tree, &branch()).await;
+    let merged = Git.land(&task.root, &task.tree, "main", "task.tree").await;
     assert!(matches!(merged, Ok(Merged::Done(_))), "{merged:?}");
 }

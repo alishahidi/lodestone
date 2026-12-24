@@ -6,11 +6,14 @@ use lodestone_budget::Blocked;
 use lodestone_context::packet::{inside, packet, Piece};
 use lodestone_context::secrets::mask;
 use lodestone_domain::changes::answer::ChangeSetAnswer;
+use lodestone_domain::conflicts::ExplainedAnswer;
 use lodestone_domain::design::DesignAnswer;
+use lodestone_domain::facts::{RulesAnswer, USUAL_PATTERN};
 use lodestone_domain::inbox::answer::{AlignmentAnswer, ProposalsAnswer};
 use lodestone_domain::plan::{DocumentsAnswer, QuestionsAnswer, Roadmap, SizeAnswer};
 use lodestone_domain::purposes::PurposesAnswer;
-use lodestone_domain::research::{ResearchAnswer, ResearchNote};
+use lodestone_domain::research::{ReplyAnswer, ResearchAnswer, ResearchNote};
+use lodestone_domain::understand::Understood;
 use lodestone_domain::verify::ReviewAnswer;
 use lodestone_domain::watch::WatchAnswer;
 use lodestone_domain::GitWords;
@@ -23,11 +26,13 @@ use lodestone_runner::{AgentRunner, Attachment, RunOutcome, RunSpec, RunnerError
 use lodestone_store::{new_id, NewRun, NewWorkspaceRun, Store, StoreError};
 
 use crate::answer::{
-    alignment_schema, change_set_schema, design_schema, documents_schema, git_words_schema,
-    proposals_schema, purposes_schema, questions_schema, read_alignment, read_change_set,
-    read_design, read_documents, read_git_words, read_proposals, read_purposes, read_questions,
-    read_research, read_review, read_roadmap, read_size, read_watch, research_schema,
-    review_schema, roadmap_schema, size_schema, watch_schema, Rejected,
+    alignment_schema, change_set_schema, design_schema, documents_schema, explained_schema,
+    git_words_schema, proposals_schema, purposes_schema, questions_schema, read_alignment,
+    read_change_set, read_design, read_documents, read_explained, read_git_words, read_proposals,
+    read_purposes, read_questions, read_reply, read_research, read_review, read_roadmap,
+    read_rules, read_size, read_understood, read_watch, reply_schema, research_schema,
+    review_schema, roadmap_schema, rules_schema, size_schema, understood_schema, watch_schema,
+    Rejected,
 };
 use crate::attached::{for_a_plan, with_files, Told};
 use crate::documents::DocumentError;
@@ -92,6 +97,8 @@ struct Job {
     model: Option<String>,
     /// It may search the web and open pages.
     web: bool,
+    /// All it may know is in its prompt, so it gets no tools.
+    is_told_all: bool,
     /// What its prompt is made of, when the user can look at that.
     pieces: Vec<Piece>,
     /// Files of the user that it must not read, with the folder they are in.
@@ -119,6 +126,7 @@ impl Job {
             attachments: vec![],
             model: None,
             web: false,
+            is_told_all: false,
             pieces: vec![],
         }
     }
@@ -131,7 +139,7 @@ impl Job {
     /// Whether all it may know is in its prompt. What somebody dropped can be a stranger's text, and must
     /// not make a session look around on this computer.
     fn has_no_tools(&self) -> bool {
-        self.is_only_help() || self.kind == RunKind::Propose
+        self.is_told_all || self.is_only_help() || self.kind == RunKind::Propose
     }
 }
 
@@ -550,7 +558,10 @@ impl<R: AgentRunner> Planner<R> {
             git_words_schema(),
         );
         let settings = &project.settings.branches;
-        let names = format!("Names of branches look like {}.", settings.pattern);
+        let names = format!(
+            "Names of branches look like {}.",
+            settings.pattern.as_deref().unwrap_or(USUAL_PATTERN)
+        );
         let rules = format!("{names}\n{}", settings.rules);
         let values = [("what", what), ("rules", rules.trim()), ("work", work)];
         self.ask(
@@ -561,6 +572,123 @@ impl<R: AgentRunner> Planner<R> {
             on_event,
         )
         .await
+    }
+
+    /// Says what a request asks for, with `correction` for what the user said about the answer before. `state` is how the
+    /// project stands in git, as text. `on_event` as in [`Planner::size`].
+    pub async fn understand(
+        &self,
+        project: &Project,
+        request: &str,
+        correction: &str,
+        state: &str,
+        branches: &[String],
+        on_event: impl FnMut(PlanningEvent) + Send,
+    ) -> Result<Understood, PlanningError> {
+        let job = Job {
+            is_told_all: true,
+            ..Job::new(
+                &project.root_path,
+                RunKind::Route,
+                5,
+                Template::Understand,
+                understood_schema(),
+            )
+        };
+        let values = [
+            ("request", request),
+            ("correction", correction),
+            ("state", state),
+        ];
+        let read = |json: &str| read_understood(json, request, correction, branches);
+        self.ask(Asker::Project(project), &job, &values, read, on_event)
+            .await
+    }
+
+    /// Answers a request that changes nothing, by reading in `folder`. `on_event` as in [`Planner::size`].
+    pub async fn answer(
+        &self,
+        project: &Project,
+        task: &Task,
+        folder: &Path,
+        rules: &str,
+        state: &str,
+        on_event: impl FnMut(PlanningEvent) + Send,
+    ) -> Result<ReplyAnswer, PlanningError> {
+        let material = self.store.task_material(&task.id).await?;
+        let Told {
+            text,
+            files: attachments,
+        } = with_files(&self.task_as_it_is_now(task).await?, &material);
+        let job = Job {
+            task_id: Some(task.id.clone()),
+            model: task.model.clone(),
+            attachments,
+            ..Job::new(
+                folder,
+                RunKind::Research,
+                project.settings.max_turns_for(task.size),
+                Template::Answer,
+                reply_schema(),
+            )
+        };
+        let values = [("task", text.as_str()), ("rules", rules), ("state", state)];
+        self.ask(Asker::Project(project), &job, &values, read_reply, on_event)
+            .await
+    }
+
+    /// Explains the places of a merge that do not fit, and says which lines to take. `places` are `count` numbered places as
+    /// text. `on_event` as in [`Planner::size`].
+    pub async fn explain_merge(
+        &self,
+        project: &Project,
+        [ours, theirs]: [&str; 2],
+        places: &str,
+        count: usize,
+        on_event: impl FnMut(PlanningEvent) + Send,
+    ) -> Result<ExplainedAnswer, PlanningError> {
+        let job = Job {
+            is_told_all: true,
+            ..Job::new(
+                &project.root_path,
+                RunKind::Plan,
+                5,
+                Template::Resolve,
+                explained_schema(),
+            )
+        };
+        let values = [("ours", ours), ("theirs", theirs), ("places", places)];
+        let read = |json: &str| read_explained(json, count);
+        self.ask(Asker::Project(project), &job, &values, read, on_event)
+            .await
+    }
+
+    /// Finds the rules for git in some files of the project, which are given as paths and texts. `on_event` as in
+    /// [`Planner::size`].
+    pub async fn rules_in(
+        &self,
+        project: &Project,
+        files: &[(String, String)],
+        on_event: impl FnMut(PlanningEvent) + Send,
+    ) -> Result<RulesAnswer, PlanningError> {
+        let job = Job {
+            is_told_all: true,
+            ..Job::new(
+                &project.root_path,
+                RunKind::Route,
+                5,
+                Template::Facts,
+                rules_schema(),
+            )
+        };
+        let told = files
+            .iter()
+            .map(|(path, text)| format!("File {path}:\n{text}"));
+        let told = told.collect::<Vec<_>>().join("\n\n");
+        let values = [("files", told.as_str())];
+        let read = |json: &str| read_rules(json, files);
+        self.ask(Asker::Project(project), &job, &values, read, on_event)
+            .await
     }
 
     /// Says whether a session still works on its task. `steps` is what it did last, as text. `on_event` as

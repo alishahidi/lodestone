@@ -1,0 +1,59 @@
+//! What a request asks for, before anything of it happens. The answer is only shown: the user starts the work, and clicks every
+//! step of git.
+
+use std::path::Path;
+
+use lodestone_domain::understand::Understood;
+use lodestone_domain::Project;
+use lodestone_orchestrator::facts::Facts;
+use tauri::State;
+
+use super::branches::{invalid, planner};
+use crate::error::AppResult;
+use crate::state::AppState;
+
+/// How many of the last tasks are told: a request can be about one of them.
+const LAST_TASKS: usize = 5;
+
+/// Says which steps a request asks for. `correction` is what the user said about `before`, the answer until now.
+#[tauri::command]
+pub async fn request_understand(
+    state: State<'_, AppState>,
+    project_id: String,
+    request: String,
+    correction: String,
+    before: Option<Understood>,
+) -> AppResult<Understood> {
+    if request.trim().is_empty() {
+        return Err(invalid("Write what you want first."));
+    }
+    let project = state.store.get_project(&project_id).await?;
+    let (mut told, branches) = standing(&state, &project).await;
+    if let Some(before) = before {
+        let before = serde_json::to_string(&before)
+            .map_err(|e| invalid(format!("The answer before cannot be read. {e}")))?;
+        told += &format!("\n\nYour first answer, which the user corrects:\n{before}");
+    }
+    let planner = planner(&state).await?;
+    let answer = planner.understand(&project, &request, &correction, &told, &branches, |_| {});
+    Ok(answer.await?)
+}
+
+/// How the project stands, as text, and its branches. Without git a request can still be about files.
+async fn standing(state: &AppState, project: &Project) -> (String, Vec<String>) {
+    let root = Path::new(&project.root_path);
+    let (mut told, branches) = match Facts::read(&state.store, project).await {
+        Ok(facts) => (facts.told(root).await.unwrap_or_default(), facts.branches),
+        Err(e) => (format!("Git cannot be read here: {e}"), Vec::new()),
+    };
+    let mut tasks = state
+        .store
+        .list_tasks(&project.id)
+        .await
+        .unwrap_or_default();
+    tasks.sort_by_key(|t| std::cmp::Reverse(t.updated_at));
+    for task in tasks.iter().take(LAST_TASKS) {
+        told += &format!("\nA task of before: {} ({})", task.title, task.status);
+    }
+    (told, branches)
+}

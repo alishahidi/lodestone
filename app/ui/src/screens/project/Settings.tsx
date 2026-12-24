@@ -4,7 +4,7 @@ import { Section } from "@/components/Section";
 import { useProjectSettings } from "@/queries/hooks";
 import { usePlanning } from "@/stores/planning";
 import { ReadyCheck } from "./ReadyCheck";
-import { BranchRules } from "./settings/BranchRules";
+import { HowItWorks } from "./settings/HowItWorks";
 import { CheckCommands } from "./settings/CheckCommands";
 import { Limits, Models } from "./settings/Limits";
 import { Autonomy, Permissions } from "./settings/Permissions";
@@ -128,7 +128,7 @@ export function Settings({ project }: { project: Project }) {
         </div>
         <div className="flex min-w-0 flex-col gap-6">
           <ReadyCheck project={project} />
-          <BranchRules project={project} />
+          <HowItWorks project={project} />
           <CheckCommands project={project} />
           <TaskFolder project={project} />
           <Permissions project={project} />

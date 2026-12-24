@@ -17,7 +17,6 @@ import { useOwnSessions } from "@/queries/byHand";
 import { useHeldPanes, useHomeDir, useWorkNow } from "@/queries/hooks";
 import { useDrafts } from "@/stores/drafts";
 import { useEndedStore } from "@/stores/ended";
-import { useLater } from "@/stores/later";
 import { NeedsBand } from "../needs/NeedsBand";
 import { ByHand } from "../project/task/ByHand";
 import { Pane } from "./Pane";
@@ -64,7 +63,7 @@ function LiveContent({ work, workspaceId }: { work: WorkNow; workspaceId: string
   const { running, paused, asks } = work;
   // A question is answered in the pane of its task.
   const isInPane = (taskId: string) => panes.some(({ item }) => item.task.id === taskId);
-  const waiting = waitingIn({ ...work, asks: asks.filter((a) => !isInPane(a.task_id)) }, useLater((s) => s.plans));
+  const waiting = waitingIn({ ...work, asks: asks.filter((a) => !isInPane(a.task_id)) });
   const projects = new Set(running.map((i) => i.task.project_id)).size;
   const runs = running.length > 0 ? `${plural(running.length, "task")} in ${plural(projects, "project")}` : "Nothing runs";
   const waits = paused.length > 0 && `${plural(paused.length, "task")} ${paused.length === 1 ? "is" : "are"} paused`;

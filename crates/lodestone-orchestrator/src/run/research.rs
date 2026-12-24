@@ -3,6 +3,7 @@
 
 use std::path::Path;
 
+use lodestone_context::map::Map;
 use lodestone_context::packet::Piece;
 use lodestone_context::secrets::{is_secret, mask};
 use lodestone_domain::research::document;
@@ -19,10 +20,11 @@ use lodestone_runner::AgentRunner;
 use lodestone_store::{Store, StoreError};
 
 use super::{
-    listed, newest, place_of, stopped_early, worktree_of, TaskError, TaskEvent, TaskLoop, TaskStep,
+    branch_of, listed, stopped_early, worktree_of, TaskError, TaskEvent, TaskLoop, TaskStep,
     MAX_ROUNDS,
 };
 use crate::context::{dependencies, documents, links, research, Mapper};
+use crate::facts::Facts;
 use crate::stop::Stop;
 use crate::verify::judged;
 
@@ -42,6 +44,8 @@ struct Told {
     links: Piece,
     map: Piece,
     files: String,
+    /// How the project stands in git, for an answer.
+    state: String,
 }
 
 /// How an attempt ended.
@@ -72,10 +76,17 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             templates.load(template)?;
         }
         let root = Path::new(&project.root_path);
-        let place = place_of(self.store(), &task).await?;
+        let branch = branch_of(self.store(), &self.vcs, project, &task).await?;
         let changing = self.repository.lock().await;
         // It reads what a task would begin with.
-        let tip = newest(self.store(), &self.vcs, project, &place).await?;
+        let tip = self.vcs.begin_in_folder(root, &branch).await?;
+        let state = match task.is_answer() {
+            true => {
+                let facts = Facts::read(self.store(), project).await?;
+                facts.told_with_changes(root, &tip).await?
+            }
+            false => String::new(),
+        };
         let folder = worktree_of(self.planner.data_dir(), project, &task);
         let tree = self.vcs.add_worktree(root, &folder, &tip).await?;
         drop(changing);
@@ -87,7 +98,9 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             .and_then(|done| done)
             .map_err(TaskError::Secrets)?;
 
-        let ended = self.rounds(project, task, &tree, stop, on_event).await;
+        let ended = self
+            .rounds(project, task, &tree, state, stop, on_event)
+            .await;
         let _changing = self.repository.lock().await;
         // Back as they were: what is different in a folder is kept when that is removed.
         if let Err(e) = self.vcs.restore(&tree).await {
@@ -104,11 +117,14 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         project: &Project,
         mut task: Task,
         tree: &Worktree,
+        state: String,
         stop: &Stop,
         on_event: &mut (impl FnMut(TaskEvent) + Send),
     ) -> Result<Task, TaskError> {
         let id = task.id.clone();
-        let told = self.told(project, &task, tree, stop, on_event).await?;
+        let told = self
+            .told(project, &task, tree, state, stop, on_event)
+            .await?;
         let max = i64::from(project.settings.max_attempts);
         loop {
             let ended = self
@@ -142,6 +158,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         project: &Project,
         task: &Task,
         tree: &Worktree,
+        state: String,
         stop: &Stop,
         on_event: &mut (impl FnMut(TaskEvent) + Send),
     ) -> Result<Told, TaskError> {
@@ -152,7 +169,11 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             stop,
         };
         let mut pass_on = |event| on_event(TaskEvent::Run(event));
-        let map = mapper.map(project, task, tree, &mut pass_on).await?;
+        let map = match task.is_answer() {
+            // The question says where to look, and a map can cost more than the answer.
+            true => Piece::map(&Map::default(), 0),
+            false => mapper.map(project, task, tree, &mut pass_on).await?,
+        };
         let (rules, architecture) = documents(self.store(), project).await?;
         let all = self.store().list_tasks(&project.id).await?;
         let mut files = task.context_files.clone();
@@ -165,6 +186,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             links: links(self.store(), project, task).await?,
             map,
             files: listed(&files),
+            state,
         })
     }
 
@@ -250,10 +272,24 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
                 stop.follow(&event);
                 on_event(TaskEvent::Run(event));
             };
-            let answer = self
-                .planner
-                .research(project, task, &tree.path, &told.files, known, hear)
-                .await?;
+            let (text, summary) = match task.is_answer() {
+                true => {
+                    let rules = &told.rules.text;
+                    let answer =
+                        self.planner
+                            .answer(project, task, &tree.path, rules, &told.state, hear);
+                    let answer = answer.await?;
+                    (answer.text, answer.summary)
+                }
+                false => {
+                    let answer = self
+                        .planner
+                        .research(project, task, &tree.path, &told.files, known, hear)
+                        .await?;
+                    let text = document(&task.title, &answer, &seen.opened());
+                    (text, answer.summary)
+                }
+            };
             let runs = self.store().list_task_runs(&task.id).await?;
             let run = runs.into_iter().find(|r| r.kind == RunKind::Research);
             let gone = || StoreError::not_found("run", &task.id);
@@ -261,8 +297,8 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             let note = ResearchNote {
                 task_id: task.id.clone(),
                 run_id: run.id,
-                text: mask(&document(&task.title, &answer, &seen.opened())),
-                summary: mask(answer.summary.trim()),
+                text: mask(text.trim()),
+                summary: mask(summary.trim()),
                 looked_at: mask(&seen.lines(&tree.path)),
                 waits: true,
                 created_at: run.ended_at.unwrap_or(run.started_at),
@@ -319,6 +355,10 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         stop: &Stop,
         on_event: &mut (impl FnMut(TaskEvent) + Send),
     ) -> Result<Ended, TaskError> {
+        if task.is_answer() {
+            // The user reads it. Nothing else depends on it.
+            return Ok(Ended::Right(note));
+        }
         let run = self.store().get_run(&note.run_id).await?;
         // Lodestone was closed before it was a document, or before it was noted that it is refused.
         if let Some(report) = run.report {
@@ -400,16 +440,18 @@ pub(super) fn not_reviewed(why: &impl std::fmt::Display) -> String {
     )
 }
 
-/// Makes a document of the result, and the summary that the next tasks are told.
+/// Makes a document of the result, and the summary that the next tasks are told. An answer is only for the user.
 pub(crate) async fn publish(
     store: &Store,
     project: &Project,
     task: &Task,
     note: &ResearchNote,
 ) -> Result<(), TaskError> {
-    Documents::new(store, project)
-        .put_research(task, &note.text)
-        .await?;
+    if !task.is_answer() {
+        Documents::new(store, project)
+            .put_research(task, &note.text)
+            .await?;
+    }
     store
         .set_task_result(&task.id, Some(&note.summary), None)
         .await?;

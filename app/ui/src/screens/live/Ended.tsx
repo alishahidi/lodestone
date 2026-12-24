@@ -4,7 +4,7 @@ import type { EndedTask, Task, WhatNext } from "@/bindings";
 import { MarkdownLine } from "@/components/Markdown";
 import { formatRelative } from "@/lib/format";
 import { endOf } from "@/lib/live";
-import { isResearch, needsPerson, taskPath } from "@/lib/tasks";
+import { inFolder, isResearch, needsPerson, taskPath } from "@/lib/tasks";
 import { useNow } from "@/lib/useNow";
 import { useOnScreen } from "@/lib/useOnScreen";
 import { useEndedStore } from "@/stores/ended";
@@ -14,15 +14,7 @@ function How({ task }: { task: Task }) {
   if (needsPerson(task)) return <p>{task.status_reason || "It goes on only when you decide."}</p>;
   if (task.status === "skipped") return <p>{task.status_reason || "You skipped it."}</p>;
   if (!task.commit_sha) return <p>{task.status_reason || (isResearch(task) ? "Done. What it found out is on its Result tab." : "Done, without a change of files.")}</p>;
-  return (
-    <p>
-      Done. Its commit is{" "}
-      <Link className="lk" to={taskPath(task)} aria-label={`Commit ${task.commit_sha.slice(0, 7)} of ${task.key}`}>
-        {task.commit_sha.slice(0, 7)}
-      </Link>
-      .
-    </p>
-  );
+  return <p>Done, {inFolder}.</p>;
 }
 
 /** What comes next, in words. */

@@ -47,7 +47,7 @@ const report = {
     { number: 2, met: false, reason: "No test." },
   ],
 };
-const detail = (t: Task, ...runs: Run[]): TaskDetail => ({ task: t, runs, needs_elsewhere: [], blocks_elsewhere: [], branch: "lodestone/rates-7k2q", in_folder: false, max_attempts: 2, tokens: 0, over_estimate: false, asks: [], messages: [], pausing: false, cancelling: false });
+const detail = (t: Task, ...runs: Run[]): TaskDetail => ({ task: t, runs, needs_elsewhere: [], blocks_elsewhere: [], branch: "lodestone/rates-7k2q", max_attempts: 2, tokens: 0, over_estimate: false, asks: [], messages: [], pausing: false, cancelling: false });
 const page = (text: string, change: Partial<LogPage> = {}): LogPage => ({
   lines: [{ kind: "said", parent: null, text }], next: 10, cut: false, more: false, ...change,
 });
@@ -114,7 +114,7 @@ describe("Task drawer", () => {
   it("offers the way back below the reason when the session went in circles", async () => {
     const circles = { run_id: "r1", error: "No rate", count: 3, checkpoint_id: "c1", steps: 2 };
     mocks.projectGet.mockResolvedValue(aProject("p1", "w1", "billing-api"));
-    mocks.workNow.mockResolvedValue({ running: [], commits: [], ended: [], finished: [], needs_you: [{ task: other("t7", "BIL-7", {}), circles: null }, { task: task(), circles }] });
+    mocks.workNow.mockResolvedValue({ running: [], commits: [], ended: [], needs_you: [{ task: other("t7", "BIL-7", {}), circles: null }, { task: task(), circles }] });
     mocks.taskGoBack.mockResolvedValue(task({ status: "paused" }));
     show(task());
     await userEvent.click(await button("Roll back 2 steps"));
@@ -397,7 +397,7 @@ describe("Task drawer", () => {
     mocks.taskAccept.mockRejectedValue({ code: "invalid", message: "Another task changed the same lines.", details: null });
     await userEvent.click(await button("Mark as done"));
     const done = await screen.findByRole("dialog", { name: "Mark BIL-1 as done?" });
-    expect(await within(done).findByText(/The file it changed becomes a commit on lodestone\/rates-7k2q/)).toBeInTheDocument();
+    expect(await within(done).findByText(/The file it changed comes into your folder, not committed/)).toBeInTheDocument();
     await userEvent.click(within(done).getByRole("button", { name: "Mark as done" }));
     expect(await within(done).findByRole("alert")).toHaveTextContent("the same lines");
   });
@@ -407,13 +407,13 @@ describe("Task drawer", () => {
     for (const name of [/try again/, "Skip", "Mark as done"]) expect(await button(name)).toBeDisabled();
     unmount();
     show(task({ status: "done", status_reason: null, commit_sha: "e41f0a93bc52" }));
-    expect(await screen.findByText("e41f0a9")).toBeInTheDocument();
+    expect(await screen.findByText("came into your folder")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
   });
 
   it("takes finished work out of the folder, and puts it back", async () => {
     const landed = task({ status: "done", status_reason: null, commit_sha: "e41f0a93bc52" });
-    const here = (t: Task) => mocks.taskDetail.mockResolvedValue({ ...detail(t), in_folder: true });
+    const here = (t: Task) => mocks.taskDetail.mockResolvedValue(detail(t));
     here(landed);
     mocks.taskTakeOut.mockRejectedValueOnce({ code: "git", message: "The same lines of a.ts were changed since. Nothing was written.", details: null });
     const { unmount } = show(landed);

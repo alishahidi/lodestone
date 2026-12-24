@@ -7,10 +7,8 @@ import { Section, SectionEmpty } from "@/components/Section";
 import { StatusDot, StatusLabel, type Status } from "@/components/Status";
 import { formatAge, formatTokens } from "@/lib/format";
 import { taskPath } from "@/lib/tasks";
-import { finishedId, finishedPath, waitingIn } from "@/lib/waiting";
-import { useLater } from "@/stores/later";
+import { waitingIn } from "@/lib/waiting";
 import { useTaskRuns } from "@/stores/tasks";
-import { mergeText } from "../needs/NeedsBand";
 import { Elapsed } from "../project/plan/Progress";
 import { tokensOf } from "../project/task/runs";
 
@@ -64,20 +62,15 @@ function Need({ status, title, note, action }: { status: Status; title: ReactNod
   );
 }
 
-/**
- * Commands that wait to be allowed, plans that wait for approval or to be merged, and tasks that go on only when the user
- * decides. `work` is missing until it is read. A plan with "Not now" stays, but does not count.
- */
+/** Commands that wait to be allowed, plans that wait for approval, and tasks that go on only when the user decides. `work` is missing until it is read. */
 export function NeedsYou({ work }: { work: WorkNow | undefined }) {
   const items = work?.needs_you;
   const plans = work?.plans ?? [];
   const asks = work?.asks ?? [];
-  const finished = work?.finished ?? [];
-  const later = useLater((s) => s.plans);
-  const count = work ? waitingIn(work, later).length : 0;
+  const count = work ? waitingIn(work).length : 0;
   return (
     <Section title="Needs you" note={count || undefined}>
-      {items && count + finished.length === 0 && <SectionEmpty>Approvals and tasks that got stuck will wait for you here.</SectionEmpty>}
+      {items && count === 0 && <SectionEmpty>Approvals and tasks that got stuck will wait for you here.</SectionEmpty>}
       <ul>
         {asks.map((a) => (
           <Need
@@ -125,34 +118,21 @@ export function NeedsYou({ work }: { work: WorkNow | undefined }) {
             }
           />
         ))}
-        {finished.map((plan) => (
-          <Need
-            key={finishedId(plan)}
-            status="completed"
-            title={`A ${plan.request_id ? "request" : "plan"} is finished`}
-            note={`${plan.project}${later.includes(finishedId(plan)) ? ", not now" : ""}. ${mergeText(plan)}`}
-            action={
-              <LinkButton to={finishedPath(plan)} aria-label={`Look at the finished ${plan.request_id ? "request" : "plan"} of ${plan.project}`}>
-                Look at it
-              </LinkButton>
-            }
-          />
-        ))}
       </ul>
     </Section>
   );
 }
 
-/** The latest commits of all projects. */
-export function RecentCommits({ items }: { items: WorkItem[] | undefined }) {
+/** The work that came into the folders of all projects last. */
+export function RecentWork({ items }: { items: WorkItem[] | undefined }) {
   return (
-    <Section title="Recent commits">
-      {items?.length === 0 && <SectionEmpty>Commits from finished tasks will be listed here.</SectionEmpty>}
+    <Section title="Finished lately">
+      {items?.length === 0 && <SectionEmpty>The work of finished tasks will be listed here.</SectionEmpty>}
       <ul>
         {items?.map(({ task, project }) => (
           <li key={task.id}>
             <Link className="li rowbtn" to={taskPath(task)} title={`${task.key} in ${project}`}>
-              <span className="shrink-0 text-accent">{task.commit_sha?.slice(0, 7)}</span>
+              <span className="shrink-0 text-accent">{task.key}</span>
               <span className="min-w-0 flex-1 truncate">
                 <MarkdownLine text={task.title} />
               </span>

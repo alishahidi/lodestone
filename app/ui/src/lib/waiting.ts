@@ -1,30 +1,19 @@
-import type { FinishedPlan, Permission, WaitingPlan, WorkItem, WorkNow } from "@/bindings";
+import type { Permission, WaitingPlan, WorkItem, WorkNow } from "@/bindings";
 import { plural } from "@/lib/format";
-import { taskPath } from "@/lib/tasks";
 
 /** One thing that goes on only when the user does something. */
 export type Waiting = { id: string; projectId: string; /** The key of its task, or its project. */ name: string } & (
   | { kind: "ask"; ask: Permission }
   | { kind: "task"; item: WorkItem }
   | { kind: "plan"; plan: WaitingPlan }
-  | { kind: "finished"; plan: FinishedPlan }
 );
 
-/** Names a finished plan as it is now. When more of its tasks are over, it is another one. */
-export const finishedId = ({ project_id, branch, since }: FinishedPlan) => `${project_id} ${branch} ${since}`;
-
-/** Where a finished plan is shown. A request of its own has no plan to look at, but a task. */
-export const finishedPath = ({ project_id, request_id }: FinishedPlan) => (request_id ? taskPath({ id: request_id, project_id }) : `/p/${project_id}/plan`);
-
-/** Everything that needs the user, the most urgent first. `later` holds the finished plans for which they said "Not now". */
-export function waitingIn({ asks, needs_you, plans, finished }: WorkNow, later: string[]): Waiting[] {
+/** Everything that needs the user, the most urgent first. */
+export function waitingIn({ asks, needs_you, plans }: WorkNow): Waiting[] {
   return [
     ...asks.map((ask): Waiting => ({ kind: "ask", id: `ask ${ask.id}`, projectId: ask.project_id, name: ask.task_key, ask })),
     ...needs_you.map((item): Waiting => ({ kind: "task", id: `task ${item.task.id}`, projectId: item.task.project_id, name: item.task.key, item })),
     ...plans.map((plan): Waiting => ({ kind: "plan", id: `plan ${plan.id}`, projectId: plan.id, name: plan.name, plan })),
-    ...finished
-      .filter((plan) => !later.includes(finishedId(plan)))
-      .map((plan): Waiting => ({ kind: "finished", id: `finished ${finishedId(plan)}`, projectId: plan.project_id, name: plan.project, plan })),
   ];
 }
 

@@ -25,8 +25,7 @@ export function Retry({ task, onClose }: { task: Task; onClose: () => void }) {
   const diff = useTaskDiff(task.id, false);
   const hasWork = !isResearch(task) && Boolean(diff.data?.patch);
   // It would not fit to the other change a second time either.
-  const cannotKeep = /^(Another task changed|Your folder has other changes in) the same lines/.test(task.status_reason ?? "");
-  const newest = useTask(task.id).data?.in_folder ? "what is in your folder now" : "the newest state of the plan's branch";
+  const cannotKeep = /Your folder has other changes in the same lines/.test(task.status_reason ?? "");
   const [chosen, setChosen] = useState<"keep" | "afresh" | null>(null);
   const keep = hasWork && !cannotKeep && chosen !== "afresh";
   const send = () =>
@@ -43,7 +42,7 @@ export function Retry({ task, onClose }: { task: Task; onClose: () => void }) {
           ? "With words from you, it looks again and corrects its last result. Without them, a result that only waits for its review is reviewed. The project goes on too."
           : hasWork && !cannotKeep
             ? "Choose what happens with what the last try changed. The project goes on too."
-            : `It starts from ${newest}. What this try changed is not used. The project goes on too.`
+            : "It starts from what is in your folder now. What this try changed is not used. The project goes on too."
       }
       footer={
         <>
@@ -75,7 +74,7 @@ export function Retry({ task, onClose }: { task: Task; onClose: () => void }) {
             <input type="radio" name="work" checked={!keep} onChange={() => setChosen("afresh")} />
             <span>
               Start again
-              <span className="block text-xs text-fg2">{`It starts from ${newest}. What this try changed is not used.`}</span>
+              <span className="block text-xs text-fg2">It starts from what is in your folder now. What this try changed is not used.</span>
             </span>
           </label>
         </fieldset>
@@ -116,18 +115,13 @@ function FoundText({ task }: { task: Task }) {
 
 /** What marking a task as done does with its change. */
 function DoneText({ task }: { task: Task }) {
-  const place = useTask(task.id).data;
   const diff = useTaskDiff(task.id, false);
   if (diff.isPending) return "Looking at what it changed.";
   if (diff.isError) return `What it changed cannot be read. ${errorMessage(diff.error)}`;
   const files = filesOf(diff.data?.patch ?? "").length;
-  if (files === 0) return "It has no change, so there is no commit. Use this when you did it yourself, or when it is not needed.";
-  if (place?.in_folder) {
-    const comes = files === 1 ? "The file it changed comes" : `The ${files} files it changed come`;
-    return `${comes} into your folder, not committed, although Lodestone's checks did not accept it. Look at the diff first.`;
-  }
-  const what = files === 1 ? "The file it changed becomes" : `The ${files} files it changed become`;
-  return `${what} a commit on ${place?.branch ?? "the plan's branch"}, although Lodestone's checks did not accept it. Look at the diff first.`;
+  if (files === 0) return "It has no change, so nothing comes into your folder. Use this when you did it yourself, or when it is not needed.";
+  const comes = files === 1 ? "The file it changed comes" : `The ${files} files it changed come`;
+  return `${comes} into your folder, not committed, although Lodestone's checks did not accept it. Look at the diff first.`;
 }
 
 function Confirm({ task, as, onClose }: { task: Task; as: "skipped" | "done"; onClose: () => void }) {

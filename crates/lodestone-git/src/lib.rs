@@ -1,7 +1,7 @@
-//! What Lodestone does with git: one branch per plan, one worktree per task.
+//! What Lodestone does with git: one worktree for each task.
 //!
 //! Tasks work only in Lodestone's own worktrees. Finished work comes into the person's own folder, not committed: see `land`.
-//! Everything else there happens only by their click: see `folder`, and `branches` for other branches and remotes.
+//! Everything else there happens only by their click: see `folder`, `merge`, and `branches` for other branches and remotes.
 
 mod branches;
 mod command;
@@ -10,6 +10,7 @@ mod copy;
 mod discard;
 mod folder;
 mod land;
+mod merge;
 mod repo;
 mod snapshot;
 
@@ -19,6 +20,7 @@ pub use copies::{copied, put_copies, take_copies, values_in_files, values_of_cop
 pub use copy::{check_address, copy};
 pub use discard::remove_folder;
 pub use folder::{Folder, FolderLook};
+pub use merge::{Clash, MergeTry, Source};
 pub use repo::Git;
 
 use std::future::Future;
@@ -96,15 +98,15 @@ pub struct PushAddress {
     pub only_push: bool,
 }
 
-/// What came of bringing a commit into the plan's branch.
+/// What came of bringing the work of a task into the person's folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Merged {
-    /// The branch ends with this commit now.
+    /// The change of this commit is there now.
     Done(String),
-    /// The branch had moved on. The commit is on top of it now, only in the worktree: this
+    /// The folder had moved on. The work is on top of it now, only in the worktree: this
     /// combination was never checked.
     Moved(Worktree),
-    /// The branch had moved on, and these files do not fit together. Nothing changed.
+    /// The folder had moved on, and these files do not fit together. Nothing changed.
     Conflict(Vec<String>),
 }
 
@@ -119,23 +121,6 @@ pub struct Snapshot {
 
 /// The version control a task needs.
 pub trait Vcs: Send + Sync {
-    /// Makes sure that the plan's branch exists, made from the commit the person has checked out,
-    /// and gives its last commit. Refuses a project that cannot be worked on, with the reason.
-    fn open_branch(
-        &self,
-        root: &Path,
-        branch: &PlanBranch,
-    ) -> impl Future<Output = Result<String, GitError>> + Send;
-
-    /// Moves a branch without commits of its own up to `base`, or to what the person has checked out, so that a task sees
-    /// what was merged meanwhile. Gives its last commit. One with commits that are not there stays where it is.
-    fn catch_up(
-        &self,
-        root: &Path,
-        branch: &PlanBranch,
-        base: Option<&PlanBranch>,
-    ) -> impl Future<Output = Result<String, GitError>> + Send;
-
     /// Makes a worktree at `path` with the files of `commit`. What a stopped task left there is
     /// kept as a commit under `refs/lodestone/left/` first.
     fn add_worktree(
@@ -180,14 +165,6 @@ pub trait Vcs: Send + Sync {
         tree: &Worktree,
         message: &str,
     ) -> impl Future<Output = Result<String, GitError>> + Send;
-
-    /// Brings the worktree's commit into the plan's branch.
-    fn merge(
-        &self,
-        root: &Path,
-        tree: &Worktree,
-        branch: &PlanBranch,
-    ) -> impl Future<Output = Result<Merged, GitError>> + Send;
 
     /// The worktree at `path`, when there is one, with the base it had last.
     fn open_worktree(
@@ -255,32 +232,6 @@ pub trait Vcs: Send + Sync {
         most: u64,
     ) -> impl Future<Output = Result<Vec<Option<String>>, GitError>> + Send;
 
-    /// Takes the last commit off the plan's branch, so that it ends with the one before. The commit is kept below `keep`.
-    /// Refuses when the branch ends with something else, or when the commit is on another branch too. It is no error when
-    /// that was done before.
-    fn take_back(
-        &self,
-        root: &Path,
-        branch: &PlanBranch,
-        commit: &str,
-        keep: &str,
-    ) -> impl Future<Output = Result<(), GitError>> + Send;
-
-    /// Puts a commit that was taken back on the plan's branch again.
-    fn bring_back(
-        &self,
-        root: &Path,
-        branch: &PlanBranch,
-        commit: &str,
-    ) -> impl Future<Output = Result<(), GitError>> + Send;
-
-    /// Whether a commit is on one of the repository's branches. A commit nobody knows is on none.
-    fn is_on_a_branch(
-        &self,
-        root: &Path,
-        commit: &str,
-    ) -> impl Future<Output = Result<bool, GitError>> + Send;
-
     /// Every address the repository's remotes push to.
     fn push_addresses(
         &self,
@@ -302,6 +253,12 @@ pub trait Vcs: Send + Sync {
         folder: &Path,
     ) -> impl Future<Output = Result<(), GitError>> + Send;
 
+    /// The branch that the person has checked out. `None` when it is a commit without a branch.
+    fn current_branch(
+        &self,
+        root: &Path,
+    ) -> impl Future<Output = Result<Option<String>, GitError>> + Send;
+
     /// The commit that the person has checked out.
     fn head(&self, root: &Path) -> impl Future<Output = Result<String, GitError>> + Send;
 
@@ -314,7 +271,7 @@ pub trait Vcs: Send + Sync {
     ) -> impl Future<Output = Result<String, GitError>> + Send;
 
     /// Writes the change of the worktree's commit into the person's folder, not committed. When the folder is not what the work
-    /// began with, the work is put on top of what is there now and only that worktree is given, as [`Vcs::merge`] does.
+    /// began with, the work is put on top of what is there now and only that worktree is given.
     fn land(
         &self,
         root: &Path,
@@ -323,10 +280,12 @@ pub trait Vcs: Send + Sync {
         task: &str,
     ) -> impl Future<Output = Result<Merged, GitError>> + Send;
 
-    /// Whether the commit of a task is in the person's folder. Finishes a landing that was interrupted.
+    /// Whether the commit of a task is in the person's folder. Finishes a landing that was interrupted, but only while the
+    /// folder is on `branch`.
     fn has_landed(
         &self,
         root: &Path,
+        branch: &str,
         task: &str,
         commit: &str,
     ) -> impl Future<Output = Result<bool, GitError>> + Send;

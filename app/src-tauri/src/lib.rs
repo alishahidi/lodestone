@@ -6,10 +6,10 @@ pub mod closing;
 pub mod commands;
 pub mod error;
 pub mod events;
+pub mod landing;
 pub mod limits;
 mod logging;
 pub mod looks;
-pub mod merges;
 pub mod notifications;
 pub mod open_with;
 pub mod state;
@@ -83,7 +83,16 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::branches::branch_name,
             commands::branches::branch_list,
             commands::branches::branch_create,
-            commands::branches::branch_merge,
+            commands::merges::branch_merge,
+            commands::merges::git_get,
+            commands::merges::merge_draft,
+            commands::merges::merge_decide,
+            commands::merges::merge_explain,
+            commands::merges::merge_check,
+            commands::merges::merge_finish,
+            commands::merges::merge_drop,
+            commands::merges::git_undo_merge,
+            commands::understand::request_understand,
             commands::branches::branch_pull_draft,
             commands::branches::branch_pull_words,
             commands::branches::branch_pull,
@@ -96,6 +105,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::folder::git_undo_commit,
             commands::folder::git_push,
             commands::folder::git_target,
+            commands::folder::git_facts,
+            commands::folder::git_rules,
             commands::approval::plan_approve,
             commands::approval::plan_approved,
             commands::approval::plan_run_now,
@@ -350,6 +361,7 @@ fn set_up(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             app.manage(AppState::new(store, data_dir));
             notifications::follow(app.handle().clone(), notifier);
             limits::follow(app.handle().clone());
+            landing::follow(app.handle().clone());
             commands::by_hand::follow(app.handle().clone());
             commands::by_hand::listen_for_own(app.handle());
             for window in &app.config().app.windows {

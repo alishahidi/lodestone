@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use crate::command::{failed, git, look, run_for_user, try_git, GitError};
-use crate::repo::{add, cached, changes, commit_at, patch, require_own_repository};
+use crate::repo::{add, cached, changes, commit_at, patch, require_own_repository, PATCH};
 use crate::snapshot::Look;
 use crate::{Change, Git, PlanBranch, Worktree};
 
@@ -203,7 +203,7 @@ impl Git {
                 "Your folder is in the middle of {what}. End it there first."
             ));
         }
-        let mut args = vec!["switch", "--quiet", "--no-guess"];
+        let mut args = vec!["switch", "--quiet", "--no-guess", "--no-overwrite-ignore"];
         if from.is_some() {
             args.push("--create");
         }
@@ -311,6 +311,18 @@ impl Git {
             Ok(count) if said.ok => Ok(count),
             _ => Err(failed(&args, &said)),
         }
+    }
+
+    /// What the commits of the checked out branch changed since it left `there`, as a patch.
+    pub async fn change_since(&self, root: &Path, there: &str) -> Result<String, GitError> {
+        let from = look(root, &["merge-base", there, "HEAD"]).await?;
+        if !from.ok {
+            // They have no commit in common.
+            return Ok(String::new());
+        }
+        let from = from.line();
+        let args = [&["diff-tree", "-r"][..], &PATCH, &[from.as_str(), "HEAD"]].concat();
+        patch(root, &args, &[]).await
     }
 
     /// Whole messages of the last commits that `from` reaches. `args` choose which.

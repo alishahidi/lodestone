@@ -26,7 +26,7 @@ const item = (n: number, change: Partial<Task> = {}): WorkItem => ({
   over_estimate: false, reviews: [], unread: [], pausing: false, cancelling: false, circles: null,
 });
 const ended = (n: number, change: Partial<Task> = done, next: EndedTask["next"] = null): EndedTask => ({ item: item(n, change), ended_at: 1000 + n, next });
-const nothing: WorkNow = { running: [], paused: [], with_you: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] };
+const nothing: WorkNow = { running: [], paused: [], with_you: [], plans: [], needs_you: [], commits: [], ended: [], asks: [] };
 const work = (change: Partial<WorkNow>) => h.commands.workNow.mockResolvedValue({ ...nothing, ...change });
 /** The same as {@link work}, and the window hears that something changed. */
 const becomes = async (change: Partial<WorkNow>) => {
@@ -54,8 +54,7 @@ it("keeps the pane of a task that ends in its place, with its log, how it ended 
   const log = await within(first).findByRole("log");
   log.focus();
   await becomes({ running: [item(2), item(3)], ended: [ended(1, done, { kind: "task", id: "t3", key: "BIL-3", runs: true })] });
-  await waitFor(() => expect(first).toHaveTextContent("Done. Its commit is 4f1c2ab."));
-  expect(within(first).getByRole("link", { name: "Commit 4f1c2ab of BIL-1" })).toHaveAttribute("href", "/p/p1/board?task=t1");
+  await waitFor(() => expect(first).toHaveTextContent("Done, in your folder."));
   expect(first).toHaveTextContent("BIL-3 runs now.");
   // The next one comes first, and the others stay in their order. The log is the same one.
   expect(keys()).toEqual(["BIL-3", "BIL-1", "BIL-2"]);
@@ -76,7 +75,7 @@ it("keeps the reader in the log of the work while it is reviewed and when the ta
   // What goes on now is the review.
   expect(await pane(1)).toHaveTextContent("haiku");
   await becomes({ ended: [{ ...ended(1), item: { ...item(1, done), reviews: [review] } }] });
-  await waitFor(async () => expect(await pane(1)).toHaveTextContent("Its commit is"));
+  await waitFor(async () => expect(await pane(1)).toHaveTextContent("in your folder"));
   expect(within(await pane(1)).getByRole("log")).toBe(log);
   expect(log).toHaveFocus();
 });

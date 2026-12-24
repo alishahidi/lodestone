@@ -737,6 +737,14 @@ impl Store {
         self.get_task(id).await
     }
 
+    /// The projects with a task that needs the user although its work has a commit: it can wait for its branch.
+    pub async fn projects_with_waiting_work(&self) -> StoreResult<Vec<String>> {
+        let ids = sqlx::query_scalar!(
+            "SELECT DISTINCT project_id FROM tasks WHERE status = 'needs_human' AND commit_sha IS NOT NULL ORDER BY 1"
+        );
+        Ok(ids.fetch_all(&self.pool).await?)
+    }
+
     /// Deletes a task. Tasks that depend on it lose that dependency.
     pub async fn delete_task(&self, id: &str) -> StoreResult<()> {
         let done = sqlx::query!("DELETE FROM tasks WHERE id = ?", id)

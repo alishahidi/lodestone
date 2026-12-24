@@ -138,7 +138,9 @@ test("the keyboard alone sizes a request, and focus is never lost", async ({ pag
   await open(page, "/p/pr0004");
   const box = page.getByRole("textbox", { name: /What do you want to build/ });
   await box.fill("Bill in many currencies");
-  await page.keyboard.press("Tab"); // Attach is disabled, so this is Continue
+  await page.keyboard.press("Tab"); // Continue, which asks Claude Code first
+  await page.keyboard.press("Tab"); // Plan it
+  await expect(page.getByRole("button", { name: "Plan it" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("tab", { name: "Plan" })).toHaveAttribute("aria-selected", "true");
   await expect(box).toBeFocused();
@@ -148,7 +150,9 @@ test("the keyboard alone sizes a request, and focus is never lost", async ({ pag
   await expect(page.getByRole("button", { name: "Size this request" })).toBeEnabled();
   await expect(box).toBeFocused();
 
+  await page.keyboard.press("Tab"); // Continue again
   await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Size this request" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("radio", { name: /Large/ })).toBeChecked();
   await expect(box).toBeFocused();
@@ -164,6 +168,8 @@ test("the keyboard alone sizes a request, and focus is never lost", async ({ pag
   await page.keyboard.press("Enter");
   await expect(page.getByRole("button", { name: "Cancel" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Five questions before planning" })).toBeFocused();
+  // They come when they are written. Until then Tab goes past them.
+  await expect(page.getByRole("radio", { name: "Any ISO 4217 code" })).toBeEnabled();
   await page.keyboard.press("Tab");
   await page.keyboard.press("Space");
   await page.keyboard.press("ArrowRight");
@@ -302,7 +308,7 @@ test("a small request runs at once until it is a commit", async ({ page }) => {
   await page.getByRole("button", { name: "Run it now" }).press("Enter");
   await page.getByRole("button", { name: "Trust and run" }).press("Enter");
   await expect(page.getByRole("heading", { name: "All tasks are done" })).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByText("Commit 4f1c2ab")).toBeVisible();
+  await expect(page.getByText("Done, in your folder")).toBeVisible();
 });
 
 test("tasks change places with the mouse and with the keyboard, and keep the focus", async ({ page }) => {
@@ -805,25 +811,6 @@ for (const [width, height] of [[1024, 700], [1280, 820]] as const)
     await expect(band).toHaveCount(0);
     await expect(page.getByRole("link", { name: /^Live/ })).toHaveAccessibleName(/2 things need you/);
   });
-
-test("a finished plan waits to be merged on every screen, and Not now takes it out of the number", async ({ page }) => {
-  await page.goto("/?mock=quick#/p/pr0004");
-  await page.getByRole("button", { name: "Resume project" }).click();
-  const row = page.getByRole("region", { name: "The finished plan of billing-api needs you" });
-  await expect(row).toBeVisible({ timeout: 15_000 });
-  const live = page.getByRole("link", { name: /^Live/ });
-  await expect(live).toHaveAccessibleName(/1 thing needs you/);
-  await live.click();
-  await expect(row).toContainText("not in your own branch yet");
-  await expect(row.getByRole("button", { name: /^Not now/ })).toHaveAttribute("aria-disabled", "false");
-  await row.getByRole("button", { name: /^Not now/ }).press("Enter");
-  await expect(row).toHaveCount(0);
-  await expect(live).not.toHaveAccessibleName(/need/);
-  await expect(page.locator("#main")).toBeFocused();
-  await page.getByRole("link", { name: "Home" }).click();
-  await page.getByRole("link", { name: "Look at the finished plan of billing-api" }).click();
-  await expect(page.getByRole("tab", { name: "Plan", exact: true })).toHaveAttribute("aria-selected", "true");
-});
 
 test("a branch is made, and merged only when its work is over", async ({ page }) => {
   await page.goto("/#/p/pr0004/branches");

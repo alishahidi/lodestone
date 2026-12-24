@@ -9,6 +9,7 @@ pub mod decide;
 pub mod detect;
 mod drift;
 mod edit;
+pub mod facts;
 mod goback;
 pub mod guard;
 pub mod limits;

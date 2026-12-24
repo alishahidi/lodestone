@@ -563,7 +563,7 @@ for (const { suffix, theme, width, height } of looks) {
   test(`work is done${suffix}`, async ({ page }) => {
     test.slow();
     await started(page);
-    await expect(page.getByText("Commit 4f1c2ab").first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("Done, in your folder").first()).toBeVisible({ timeout: 15_000 });
     await shot(page, "Plan-first-commit");
     await expect(page.getByRole("heading", { name: "All tasks are done" })).toBeVisible({ timeout: 30_000 });
     await shot(page, "Plan-done");
@@ -574,6 +574,36 @@ for (const { suffix, theme, width, height } of looks) {
     await page.getByRole("radio", { name: /Small/ }).click();
     await expect(page.getByRole("button", { name: "Run it now" })).toBeVisible();
     await shot(page, "Plan-one-task");
+  });
+
+  test(`git and what a request asks for${suffix}`, async ({ page }) => {
+    await open(page, "/p/pr0004");
+    const box = page.getByRole("textbox", { name: /What do you want to build/ });
+    await box.fill("Fix the rounding and push it");
+    await page.getByRole("button", { name: "Continue" }).click();
+    await expect(page.getByRole("heading", { name: "A bug fix" })).toBeVisible();
+    await shot(page, "Overview-understood");
+    await box.fill("make it better");
+    await page.getByRole("button", { name: "Continue" }).click();
+    await expect(page.getByLabel("Your answer")).toBeVisible();
+    await shot(page, "Overview-question");
+    await page.evaluate(() => (window.location.hash = "/p/pr0004/code"));
+    const git = page.getByRole("region", { name: "Git" });
+    await git.getByRole("combobox").selectOption("main");
+    await git.getByRole("button", { name: "Bring in main" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Trust and run" }).click();
+    await page.getByRole("button", { name: "Let Claude Code explain it" }).click();
+    await expect(page.getByText("Both can be done one after the other.")).toBeVisible();
+    await shot(page, "Code-merge");
+    await page.getByRole("radio", { name: "Take what Claude Code suggests" }).click();
+    await page.getByRole("radio", { name: /^Delete the file/ }).click();
+    await page.getByRole("button", { name: "Try it with my checks" }).click();
+    await expect(page.getByText("npm test, 3.1 s")).toBeVisible();
+    await shot(page, "Code-merge-decided");
+    await page.getByRole("button", { name: "Finish the merge" }).click();
+    await page.getByRole("button", { name: "Merge it now" }).click();
+    await expect(page.getByRole("button", { name: "Undo the merge" })).toBeVisible();
+    await shot(page, "Code-merged");
   });
 
   test(`app screens${suffix}`, async ({ page }) => {

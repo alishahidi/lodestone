@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT project_id FROM tasks WHERE status = 'needs_human' AND commit_sha IS NOT NULL ORDER BY 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "project_id",
+        "ordinal": 0,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5c6e68a838f784977240af6dbc01177763f6ef4c15922eaf2543eec41fcb71e7"
+}

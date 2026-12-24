@@ -65,7 +65,7 @@ pub use inbox::NewDrop;
 pub use library::{ItemDraft, ItemVersion};
 pub use library_files::LibraryApply;
 pub use library_sources::{ItemOrigin, SourceDraft, TakenItem};
-pub use milestones::{NewMilestone, OverPlan, TASKS_BRANCH};
+pub use milestones::NewMilestone;
 pub use permissions::NewPermission;
 pub use project_messages::LinkedProject;
 pub use projects::{NewProject, ProjectStats};
@@ -217,7 +217,7 @@ mod migration_tests {
 
     /// Plans that were approved before Lodestone could work on them.
     #[tokio::test]
-    async fn an_older_plan_gets_a_branch_of_its_own() {
+    async fn an_older_plan_without_work_begins_on_the_branch_that_is_there() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(DB_FILE_NAME);
         let old = Store::connect(&path).await.unwrap();
@@ -231,7 +231,9 @@ mod migration_tests {
              INSERT INTO projects (id, workspace_id, name, root_path, created_at, updated_at)
                 VALUES ('p', 'w', 'billing-api', '/a', 1, 1);
              INSERT INTO milestones (id, project_id, title, created_at, updated_at)
-                VALUES ('m', 'p', 'Rates', 123, 123);",
+                VALUES ('m', 'p', 'Rates', 123, 123), ('n', 'p', 'Texts', 456, 456);
+             INSERT INTO tasks (id, project_id, milestone_id, title, status, commit_sha, created_at, updated_at)
+                VALUES ('t', 'p', 'n', 'Texts', 'done', 'abc', 456, 456);",
         )
         .execute(&old.pool)
         .await
@@ -239,7 +241,11 @@ mod migration_tests {
         old.close().await;
         let store = Store::open(&path).await.unwrap();
         let milestone = store.get_milestone("m").await.unwrap();
-        assert_eq!(milestone.branch, "lodestone/plan-123");
+        assert_eq!(milestone.branch, "");
+        // One with commits keeps the branch that they are on.
+        let other = store.get_milestone("n").await.unwrap();
+        assert_eq!(other.branch, "lodestone/plan-456");
+        assert_ne!(milestone.plan, other.plan);
         assert_eq!(store.get_project("p").await.unwrap().trusted_at, None);
     }
 

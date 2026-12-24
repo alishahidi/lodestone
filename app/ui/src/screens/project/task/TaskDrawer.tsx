@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { Task, TaskDetail, TaskStatus } from "@/bindings";
+import type { Task, TaskDetail } from "@/bindings";
 import { Drawer } from "@/components/Dialog";
 import { CopyButton } from "@/components/CopyButton";
 import { ErrorState, LoadingState } from "@/components/Feedback";
@@ -8,7 +8,7 @@ import { StatusDot, StatusLabel } from "@/components/Status";
 import { OpenIn } from "@/components/OpenIn";
 import { Tabs } from "@/components/Tabs";
 import { formatEstimate, formatTokens } from "@/lib/format";
-import { hasFolder, hasSession, isActive, isOver, isResearch, needsPerson } from "@/lib/tasks";
+import { hasFolder, hasSession, isActive, isAnswer, isOver, isResearch, needsPerson } from "@/lib/tasks";
 import { useGoesBack, useProject, useTask, useWorkNow } from "@/queries/hooks";
 import { useTaskRuns } from "@/stores/tasks";
 import { Asks } from "./Asks";
@@ -64,11 +64,8 @@ function Fact({ name, children }: { name: string; children: ReactNode }) {
   );
 }
 
-/** Why a task that is over has no commit. */
-const noCommit: Partial<Record<TaskStatus, string>> = { done: "none, nothing was changed", skipped: "none, it was skipped" };
-
-/** Where the work of a task is that comes into the user's folder. */
-function inFolder(task: Task): string {
+/** Where the work of a task is. */
+function placeOf(task: Task): string {
   if (task.status === "done") return task.commit_sha ? "came into your folder" : "nothing was changed";
   if (task.status === "skipped") return "not in your folder";
   return "comes into your folder after its checks";
@@ -93,21 +90,14 @@ function Facts({ task, all, detail }: { task: Task; all: Task[]; detail: TaskDet
       {!research && (
         <>
           <Fact name="Branch">
+            {detail && !detail.branch && "the one that is checked out when it begins"}
             {detail?.branch && (
               <>
                 {detail.branch} <CopyButton iconOnly text={detail.branch} what="the branch" />
               </>
             )}
           </Fact>
-          {detail?.in_folder ? <Fact name="Work">{inFolder(task)}</Fact> : <Fact name="Commit">
-            {task.commit_sha?.slice(0, 7) ?? noCommit[task.status] ?? "after verification"}
-            {task.commit_sha && (
-              <>
-                {" "}
-                <CopyButton iconOnly text={task.commit_sha} what="the commit" />
-              </>
-            )}
-          </Fact>}
+          <Fact name="Work">{placeOf(task)}</Fact>
         </>
       )}
     </dl>
@@ -137,7 +127,9 @@ function CirclesOffer({ task }: { task: Task }) {
 /** One task: what it is, how it goes, what it changed, and what the user can decide about it. */
 export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; onClose: () => void }) {
   const detail = useTask(task.id);
-  const [tab, setTab] = useState("log");
+  const [chosenTab, setTab] = useState<string | null>(null);
+  // Who asked a question wants the answer, as soon as it is there.
+  const tab = chosenTab ?? (isAnswer(task) && task.status === "done" ? "diff" : "log");
   /** The run whose log is shown. The newest one, until the user chooses. */
   const [chosen, setChosen] = useState<string | null>(null);
   /** The run whose packet is shown. The newest work, until the user chooses. */
@@ -216,7 +208,7 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
           <Attempt task={task} detail={detail.data} />
         </>
       }
-      footer={isOver(task) ? (detail.data?.in_folder && task.commit_sha ? <InFolder task={task} /> : undefined) : (
+      footer={isOver(task) ? (task.commit_sha && !research ? <InFolder task={task} /> : undefined) : (
           <>
             {hasSession(task) && <PauseTask task={task} pausing={detail.data?.pausing ?? false} ends={ends} />}
             {task.status !== "with_you" && <Decide task={task} />}

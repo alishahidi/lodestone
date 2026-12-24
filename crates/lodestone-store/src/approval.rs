@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use lodestone_domain::plan::{PlannedTask, Roadmap};
-use lodestone_domain::{keys, AttachedTo, BranchChoice, Milestone, PlanDraft};
+use lodestone_domain::{AttachedTo, BranchChoice, Milestone, PlanDraft};
 use serde_json::json;
 use sqlx::SqliteConnection;
 
@@ -29,7 +29,7 @@ impl Store {
             .await
     }
 
-    /// The same, for the branch that was chosen: finished work comes into the user's folder there.
+    /// The same, for the branch that was chosen.
     pub async fn approve_plan_on(
         &self,
         project_id: &str,
@@ -49,16 +49,8 @@ impl Store {
         )
         .fetch_one(&mut *tx)
         .await?;
-        let branch =
-            chosen.map_or_else(|| keys::branch_for(&request, &new_id()), |b| b.name.clone());
-        let milestones = insert_plan(
-            &mut tx,
-            project_id,
-            roadmap,
-            (&branch, chosen.is_some()),
-            now,
-        )
-        .await?;
+        let branch = chosen.map(|b| b.name.as_str());
+        let milestones = insert_plan(&mut tx, project_id, roadmap, branch, now).await?;
         sqlx::query!(
             "UPDATE documents SET approved = 1
              WHERE project_id = ? AND kind IN ('rules', 'prd', 'architecture', 'roadmap')",
@@ -100,7 +92,7 @@ impl Store {
     pub async fn approved_milestones(&self, project_id: &str) -> StoreResult<Vec<Milestone>> {
         let rows = sqlx::query_as!(
             MilestoneRow,
-            r#"SELECT m.id, m.project_id, m.title, m.goal, m."order", m.branch, m.in_folder AS "in_folder: bool", m.plan, m.status, m.created_at, m.updated_at
+            r#"SELECT m.id, m.project_id, m.title, m.goal, m."order", m.branch, m.plan, m.status, m.created_at, m.updated_at
                FROM milestones m
                JOIN plan_drafts d ON d.project_id = m.project_id AND d.approved_at = m.created_at
                WHERE m.project_id = ? ORDER BY m."order", m.id"#,
@@ -166,11 +158,11 @@ async fn insert_plan(
     conn: &mut SqliteConnection,
     project_id: &str,
     roadmap: &Roadmap,
-    (branch, in_folder): (&str, bool),
+    branch: Option<&str>,
     now: i64,
 ) -> StoreResult<usize> {
     let first = next_order(conn, project_id).await?;
-    let plan = in_folder.then(new_id);
+    let plan = new_id();
     let ids: HashMap<&str, String> = roadmap.tasks().map(|t| (t.id.as_str(), new_id())).collect();
     for (order, planned) in (first..).zip(&roadmap.milestones) {
         let milestone = NewMilestone {
@@ -178,9 +170,8 @@ async fn insert_plan(
             title: planned.title.clone(),
             goal: planned.goal.clone(),
             order,
-            branch: Some(branch.into()),
-            in_folder,
-            plan: plan.clone(),
+            branch: branch.map(str::to_owned),
+            plan: Some(plan.clone()),
             ..Default::default()
         };
         let milestone_id = insert_milestone(conn, &milestone, now).await?;
@@ -336,10 +327,9 @@ mod tests {
         assert_eq!(titles, ["Rates", "Reports"]);
         assert_eq!(milestones[0].goal, "Rates is there.");
         let tasks = store.list_tasks(&p.id).await.unwrap();
-        // One branch for the whole plan.
-        let branch = store.branch_for_task(&tasks[0]).await.unwrap();
-        assert!(branch.starts_with("lodestone/many-currencies-"), "{branch}");
-        assert!(milestones.iter().all(|m| m.branch == branch));
+        // It gets its branch when it begins, all of it the same.
+        assert!(milestones.iter().all(|m| m.branch.is_empty()));
+        assert!(milestones[0].plan.is_some() && milestones[0].plan == milestones[1].plan);
         let keys: Vec<_> = tasks.iter().map(|t| t.key.as_str()).collect();
         assert_eq!(keys, ["GYM-1", "GYM-2", "GYM-3"]);
         assert_eq!(tasks[0].milestone_id.as_ref(), Some(&milestones[0].id));

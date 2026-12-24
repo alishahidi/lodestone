@@ -179,7 +179,7 @@ export function Branches({ project }: { project: Project }) {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <div className="flex min-w-0 flex-wrap items-center gap-4">
-        <p className="min-w-0 flex-1 basis-60 text-fg2">Lodestone works only on branches of its own, or on one that you choose. It merges, pushes and deletes only when you click.</p>
+        <p className="min-w-0 flex-1 basis-60 text-fg2">Work comes into your folder, on the branch that is checked out or that you choose. Lodestone commits, merges, pushes and deletes only when you click.</p>
         <Button onClick={() => setNew(true)}>
           <Icon name="plus" />
           New branch
@@ -187,7 +187,7 @@ export function Branches({ project }: { project: Project }) {
       </div>
       <Section title="With work of Lodestone" note={work.length || undefined}>
         {work.length === 0 ? (
-          <EmptyState text="No work yet. Each request gets a branch, and it shows here." />
+          <EmptyState text="No work yet. The branch of each request shows here." />
         ) : (
           <ul>
             {work.map((r) => (

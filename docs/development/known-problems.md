@@ -117,3 +117,6 @@ Surprises that cost time once. Add one when it happens; remove it when it is gon
 - A dialog hides the screen behind it from a screen reader, but not a part with `aria-live`. An empty one that is always there leaves the screen half open.
 - `--safe-mode` and `--bare` of Claude Code switch hooks off and win over `CLAUDE_CODE_SAFE_MODE=0` and `CLAUDE_CODE_SIMPLE=0`.
 - A box for writing cannot keep a piece of code apart, so `rate()` in a Persian line shows its brackets on the other side there. Everywhere else code has its own direction.
+- `git rebase` drops a commit that became empty, and `HEAD` is then the commit below it. Use `--empty=keep` where the commit itself is needed.
+- `git add` on a copy of the index skips files with `skip-worktree` or `assume-unchanged`, so an edit in them is not seen. `git ls-files -v` tells which these are.
+- `inbox.spec.ts` "keyboard alone" can fail on a busy computer after "Read and propose": it waits a fixed 400 ms for the next screen. Alone it passed 16 of 16.

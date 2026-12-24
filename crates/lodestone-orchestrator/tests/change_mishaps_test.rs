@@ -7,10 +7,10 @@ use std::path::Path;
 use std::time::Duration;
 
 use common::changes::{does, Three};
-use common::{git, write, LIMIT};
+use common::{git, read, write, LIMIT};
 use lodestone_domain::changes::together::{Together, TogetherOutcome};
 use lodestone_domain::{Project, ReviewedWork, TaskStatus, WorkVerdict};
-use lodestone_git::{Git, PlanBranch, Vcs};
+use lodestone_git::{Git, Vcs};
 use lodestone_orchestrator::recover::recover;
 use lodestone_orchestrator::run::TaskError;
 use lodestone_orchestrator::schedule::Scheduler;
@@ -191,7 +191,7 @@ async fn projects_with_like_names_are_not_taken_for_each_other() {
     assert_ne!(made.outcome(), TogetherOutcome::Failed, "{made:?}");
 }
 
-/// Lodestone is killed after git moved the branch and before that was noted.
+/// Lodestone is killed after the work was taken out of the folder and before that was noted.
 #[tokio::test]
 async fn a_rollback_that_was_cut_off_is_finished_or_undone() {
     let t = finished().await;
@@ -199,11 +199,13 @@ async fn a_rollback_that_was_cut_off_is_finished_or_undone() {
     let commit = task.commit_sha.clone().unwrap();
     let branch = t.branch().await;
     let root = Path::new(&t.web.root_path);
-    let own = PlanBranch::new(&branch).unwrap();
     let begun = Some(Move::RollBack);
     let noted = t.store().note_move(&t.change.id, &task.id, begun).await;
     noted.unwrap();
-    Git.take_back(root, &own, &commit, &task.id).await.unwrap();
+    let out = Git
+        .take_out_of_folder(root, &branch, &task.id, &commit)
+        .await;
+    out.unwrap();
     recover(t.store(), &Git, t.setup.dir.path()).await.unwrap();
 
     let work = ReviewedWork {
@@ -215,10 +217,10 @@ async fn a_rollback_that_was_cut_off_is_finished_or_undone() {
         let mut parts = c.parts.into_iter();
         parts.find(|p| p.project_id == t.web.id)?.verdict
     });
-    let on_branch = git(root, &["rev-parse", &branch]) == commit;
+    let is_there = read(root, "invoice.txt") == "totalMinor";
     assert!(
-        part != Some(WorkVerdict::Approved) || on_branch,
-        "approved, but \"git merge {branch}\" brings nothing: the commit is on no branch"
+        part != Some(WorkVerdict::Approved) || is_there,
+        "approved, but the work is not in the folder"
     );
 }
 
@@ -236,8 +238,7 @@ async fn an_undo_that_was_cut_off_is_finished_as_soon_as_git_allows_it() {
     let begun = Some(Move::BringBack);
     t.store().note_move(id, &task.id, begun).await.unwrap();
 
-    let branch = t.branch().await;
-    git(root, &["checkout", "--quiet", &branch]);
+    git(root, &["checkout", "--quiet", "-b", "other"]);
     recover(t.store(), &Git, t.setup.dir.path()).await.unwrap();
     assert_eq!(t.task_in(&t.web).await.status, TaskStatus::Skipped);
     let approved = t
@@ -249,7 +250,7 @@ async fn an_undo_that_was_cut_off_is_finished_as_soon_as_git_allows_it() {
     git(root, &["checkout", "--quiet", "main"]);
     recover(t.store(), &Git, t.setup.dir.path()).await.unwrap();
     assert_eq!(t.task_in(&t.web).await.status, TaskStatus::Done);
-    assert_eq!(git(root, &["rev-parse", &branch]), work.commit);
+    assert_eq!(read(root, "invoice.txt"), "totalMinor");
     assert!(t.store().approve_work(id, &[work]).await.is_ok());
 }
 

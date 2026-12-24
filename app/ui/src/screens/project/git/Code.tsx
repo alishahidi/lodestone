@@ -9,9 +9,10 @@ import { cn } from "@/lib/cn";
 import { errorMessage } from "@/lib/errors";
 import { plural } from "@/lib/format";
 import { filesOf } from "@/lib/patch";
-import { useCommit, useCommitWords, useGitLook, useGitNow, useUndoCommit } from "@/queries/git";
+import { useCommit, useCommitWords, useGitLook, useGitNow, useMergeDraft, useUndoCommit, useUndoMerge } from "@/queries/git";
 import { useTrustFirst } from "../plan/useTrustFirst";
 import { FileChange } from "../task/Changes";
+import { MergeToDecide } from "./MergeToDecide";
 
 const kindOf = (f: ChangedFile) => (f.is_repository ? "a repository of its own" : f.is_new ? "new" : f.is_deleted ? "deleted" : "changed");
 
@@ -24,6 +25,21 @@ function Undo({ project, commit, subject }: { project: Project; commit: string; 
       <span className="min-w-0 wrap-anywhere">Last commit: <bdi>{subject}</bdi>. It is not pushed.</span>
       <SureButton variant="default" sure="Take it back, keep the changes" busy={undo.isPending} onConfirm={() => undo.mutate(commit)}>
         Undo the commit
+      </SureButton>
+      {undo.isError && <span role="alert" className="text-failed wrap-anywhere">{errorMessage(undo.error)}</span>}
+    </p>
+  );
+}
+
+/** The same for a merge that Lodestone made. */
+function UndoMerge({ project, commit, subject }: { project: Project; commit: string; subject?: string }) {
+  const undo = useUndoMerge(project.id);
+  return (
+    <p className="flex min-w-0 flex-wrap items-center gap-2 text-fg2">
+      <Icon name="commit" />
+      <span className="min-w-0 wrap-anywhere">Last merge: <bdi>{subject}</bdi>. It is not pushed.</span>
+      <SureButton variant="default" sure="Go back to before the merge" busy={undo.isPending} onConfirm={() => undo.mutate(commit)}>
+        Undo the merge
       </SureButton>
       {undo.isError && <span role="alert" className="text-failed wrap-anywhere">{errorMessage(undo.error)}</span>}
     </p>
@@ -67,20 +83,27 @@ function CommitForm({ project, look, paths, shared }: { project: Project; look: 
 export function Code({ project }: { project: Project }) {
   const query = useGitLook(project.id);
   const now = useGitNow(project.id).data;
+  const merge = useMergeDraft(project.id);
   const [left, setLeft] = useState<string[]>([]);
   const [chosen, setChosen] = useState<string>();
   const look = query.data;
   const patches = useMemo(() => filesOf(look?.patch ?? ""), [look?.patch]);
   if (query.isError && !look) return <ErrorState title="Could not read your changes" error={query.error} onRetry={() => void query.refetch()} />;
   if (!look) return <LoadingState label="Reading your changes" rows={6} />;
-  const undo = now?.undoable && <Undo project={project} commit={now.undoable} subject={look.style[0]} />;
-  if (look.files.length === 0) return <div className="flex min-w-0 flex-col gap-4"><EmptyState text="Everything is committed. Changes in your folder show here." />{undo}</div>;
+  const undo = now?.undoable_merge ? (
+    <UndoMerge project={project} commit={now.undoable_merge} subject={look.style[0]} />
+  ) : now?.undoable ? (
+    <Undo project={project} commit={now.undoable} subject={look.style[0]} />
+  ) : null;
+  const waiting = merge.isError ? <ErrorState title="Could not read the merge" error={merge.error} onRetry={() => void merge.refetch()} /> : merge.data && <MergeToDecide key={merge.data.ours + merge.data.theirs} project={project} draft={merge.data} />;
+  if (look.files.length === 0) return <div className="flex min-w-0 flex-col gap-4">{waiting}<EmptyState text="Everything is committed. Changes in your folder show here." />{undo}</div>;
   const open = look.files.find((f) => f.path === chosen) ?? look.files[0]!;
   const patch = patches.find((p) => p.path === open.path);
   const isTicked = (f: ChangedFile) => !f.is_repository && !left.includes(f.path);
   const tick = (path: string, on: boolean) => setLeft(on ? left.filter((p) => p !== path) : [...left, path]);
   return (
     <div className="flex min-w-0 flex-col gap-4">
+      {waiting}
       <h2 className="sr-only">What is not committed</h2>
       <CommitForm project={project} look={look} paths={look.files.filter(isTicked).map((f) => f.path)} shared={now?.is_shared ? (now.branch ?? null) : null} />
       <div className="grid min-w-0 gap-4 min-[900px]:grid-cols-[280px_minmax(0,1fr)]">

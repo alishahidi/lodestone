@@ -43,11 +43,19 @@ pub enum Template {
     ResearchReview,
     /// Whether the design of a change is good.
     DesignReview,
+    /// What a request asks for.
+    Understand,
+    /// A request that changes nothing.
+    Answer,
+    /// The places of a merge that do not fit.
+    Resolve,
+    /// The rules for git that stand in a project's files.
+    Facts,
 }
 
 impl Template {
     /// Every template.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 22] = [
         Self::Size,
         Self::Questions,
         Self::Documents,
@@ -66,6 +74,10 @@ impl Template {
         Self::Research,
         Self::ResearchReview,
         Self::DesignReview,
+        Self::Understand,
+        Self::Answer,
+        Self::Resolve,
+        Self::Facts,
     ];
 
     /// Its file name, also for the user's own version.
@@ -89,6 +101,10 @@ impl Template {
             Self::Research => "research.md",
             Self::ResearchReview => "research_review.md",
             Self::DesignReview => "design_review.md",
+            Self::Understand => "understand.md",
+            Self::Answer => "answer.md",
+            Self::Resolve => "resolve.md",
+            Self::Facts => "facts.md",
         }
     }
 
@@ -136,6 +152,10 @@ impl Template {
             ],
             Self::ResearchReview => &["task", "criteria", "looked_at", "result"],
             Self::DesignReview => &["task", "rules", "scope", "pictures", "change"],
+            Self::Understand => &["request", "correction", "state"],
+            Self::Answer => &["task", "rules", "state"],
+            Self::Resolve => &["ours", "theirs", "places"],
+            Self::Facts => &["files"],
         }
     }
 
@@ -159,6 +179,10 @@ impl Template {
             Self::Research => include_str!("../../../prompts/research.md"),
             Self::ResearchReview => include_str!("../../../prompts/research_review.md"),
             Self::DesignReview => include_str!("../../../prompts/design_review.md"),
+            Self::Understand => include_str!("../../../prompts/understand.md"),
+            Self::Answer => include_str!("../../../prompts/answer.md"),
+            Self::Resolve => include_str!("../../../prompts/resolve.md"),
+            Self::Facts => include_str!("../../../prompts/facts.md"),
         }
     }
 }

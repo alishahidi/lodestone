@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE milestones SET branch = ?1, updated_at = ?2\n             WHERE branch = '' AND (id = ?3 OR (project_id, plan) = (SELECT project_id, plan FROM milestones WHERE id = ?3))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "c0e5e491e6c325e53498d2b95088b7322d52460abb5a04401afeab83c143d6e5"
+}

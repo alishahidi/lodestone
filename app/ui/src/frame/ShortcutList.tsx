@@ -4,7 +4,6 @@ import { Dialog } from "@/components/Dialog";
 import { taskPath } from "@/lib/tasks";
 import { waitingIn, type Waiting } from "@/lib/waiting";
 import { useAllWork, useChangeAllWork, useHealth, useProjects, useWorkNow } from "@/queries/hooks";
-import { useLater } from "@/stores/later";
 import { hasDialog } from "./hasDialog";
 import { shortcutOf, shortcuts, useShortcutList } from "./shortcuts";
 
@@ -28,7 +27,6 @@ export function Shortcuts({ workspaceId }: { workspaceId: string | null }) {
   const projectId = useMatch("/p/:id/*")?.params.id;
   const projects = useProjects(workspaceId ?? "").data;
   const work = useWorkNow(workspaceId ?? "").data;
-  const later = useLater((s) => s.plans);
   const all = useAllWork().data;
   const change = useChangeAllWork();
   const claudeMissing = useHealth().data?.claude.found === false;
@@ -41,7 +39,7 @@ export function Shortcuts({ workspaceId }: { workspaceId: string | null }) {
       if (e.repeat || (hasDialog() && !(name === "next" && search.includes("task=")))) return;
       if (name === "list") setOpen(true);
       if (name === "next") {
-        const to = nextPlace(work ? waitingIn(work, later) : [], pathname + search);
+        const to = nextPlace(work ? waitingIn(work) : [], pathname + search);
         if (to) void navigate(to);
       }
       if (name === "request") {

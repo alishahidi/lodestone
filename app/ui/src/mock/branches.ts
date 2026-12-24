@@ -40,7 +40,9 @@ export function takeBranch(all: MockBranches, project: Project, request: string,
 }
 
 function suggest(known: Known[], project: Project, request: string, taken: string[]): BranchIdea {
-  const { pattern = "{type}/{name}", base, finish = "merge" } = project.settings.branches ?? {};
+  const { base, ...rest } = project.settings.branches ?? {};
+  const pattern = rest.pattern ?? "{type}/{name}";
+  const finish = rest.finish ?? "merge";
   const words = request.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
   const type = words.includes("fix") ? "fix" : words.includes("test") ? "test" : "feat";
   const own = words.filter((w) => !["a", "the", "fix", "add", "to"].includes(w)).slice(0, 5).join("-") || "work";
@@ -62,7 +64,7 @@ interface Board {
   tasks: Task[];
 }
 
-function rowsOf(known: Known[], project: Project, board: Board, now: number): BranchRow[] {
+function rowsOf(known: Known[], board: Board, now: number): BranchRow[] {
   const nameOf = (t: Task) => board.milestones.find((m) => m.id === t.milestone_id)?.branch ?? "lodestone/tasks";
   const names = [...new Set([...board.tasks.map(nameOf), ...known.map((k) => k.name)])];
   return names
@@ -76,7 +78,6 @@ function rowsOf(known: Known[], project: Project, board: Board, now: number): Br
       return {
         name,
         base: hasBase ? (about?.base ?? "main") : null,
-        finish: about?.finish ?? project.settings.branches?.finish ?? "merge",
         is_ours: !isUsers,
         is_current: name === "feat/login",
         is_shared: shared.includes(name),
@@ -94,7 +95,7 @@ function rowsOf(known: Known[], project: Project, board: Board, now: number): Br
 /** Answers the commands about branches. */
 export function handleBranches(all: MockBranches, project: Project, board: Board, cmd: string, a: Args): unknown {
   const known = knownBranches(all, project.id);
-  const rows = () => rowsOf(known, project, board, Date.now());
+  const rows = () => rowsOf(known, board, Date.now());
   const taken = board.tasks.map((t) => board.milestones.find((m) => m.id === t.milestone_id)?.branch ?? "lodestone/tasks");
   const name = String(a.name);
   /** What is known of the branch. One from before is noted now. */
@@ -103,7 +104,7 @@ export function handleBranches(all: MockBranches, project: Project, board: Board
     if (!row) throw err("invalid", `There is no branch ${name} any more.`);
     const there = known.find((k) => k.name === name);
     if (there) return there;
-    const made: Known = { name, base: row.base ?? "main", finish: row.finish, is_users: false };
+    const made: Known = { name, base: row.base ?? "main", finish: "merge", is_users: false };
     known.push(made);
     return made;
   };

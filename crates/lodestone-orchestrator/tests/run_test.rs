@@ -4,11 +4,11 @@
 
 mod common;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use common::{ends_with, git, review, works, write, Setup, LIMIT};
+use common::{changed, ends_with, git, read, review, works, write, Setup, LIMIT};
 use lodestone_domain::verify::{CheckKind, CheckStatus};
 use lodestone_domain::{
     ItemBody, McpServer, ProjectSettings, RunExitStatus, RunKind, Task, TaskStatus,
@@ -22,8 +22,6 @@ use lodestone_planner::run::PlanningEvent;
 use lodestone_runner::fake::{FakeRunner, FakeScript};
 use lodestone_store::{event_kinds, ItemDraft, NewEvent, NewTask, TaskPatch};
 use serde_json::{json, Value};
-
-const BRANCH: &str = "lodestone/tasks";
 
 fn names_the_rate() -> FakeScript {
     works(|p| write(p, "invoice.txt", "total, rate\n"))
@@ -56,13 +54,13 @@ async fn now(setup: &Setup, task: &Task) -> Task {
     task.expect("the task is there")
 }
 
-fn commits(setup: &Setup) -> usize {
-    let count = git(setup.root(), &["rev-list", "--count", BRANCH]);
-    count.parse().expect("git gives a number")
+/// The files that came into the user's folder.
+fn landed(setup: &Setup) -> String {
+    changed(setup.root())
 }
 
 #[tokio::test]
-async fn a_task_becomes_a_checked_commit_on_the_plans_branch() {
+async fn checked_work_comes_into_the_folder_and_is_kept_as_one_commit() {
     let setup = trusted().await;
     let task = setup.task().await;
     let main = git(setup.root(), &["rev-parse", "main"]);
@@ -80,18 +78,17 @@ async fn a_task_becomes_a_checked_commit_on_the_plans_branch() {
 
     assert_eq!((done.status, done.attempts), (TaskStatus::Done, 1));
     assert_eq!(done.summary.as_deref(), Some("Added the rate."));
-    let tip = git(setup.root(), &["rev-parse", BRANCH]);
-    assert_eq!(done.commit_sha.as_ref(), Some(&tip));
-    let message = git(setup.root(), &["log", "-1", "--format=%B", BRANCH]);
+    let commit = done.commit_sha.unwrap();
+    let message = git(setup.root(), &["log", "-1", "--format=%B", &commit]);
     let key = &task.key;
     let expected = format!("[lodestone] Add a rate\n\nAdded the rate.\n\nTask: {key}");
     assert_eq!(message, expected);
-    let changed = git(setup.root(), &["diff", "--name-only", "main", BRANCH]);
-    assert_eq!(changed, "invoice.txt");
-    // The person's own folder and branch are as they were, and nothing is left behind.
+    let args = ["show", "--format=", "--name-only", &commit];
+    assert_eq!(git(setup.root(), &args), "invoice.txt");
+    // Nothing is committed for the person, their own file is as it was, and nothing is left behind.
     assert_eq!(git(setup.root(), &["rev-parse", "main"]), main);
     let status = git(setup.root(), &["status", "--short"]);
-    assert_eq!(status, "?? notes.txt");
+    assert_eq!(status, "M invoice.txt\n?? notes.txt");
     assert_eq!(git(setup.root(), &["worktree", "list"]).lines().count(), 1);
 
     use TaskStep::*;
@@ -492,7 +489,7 @@ async fn a_refused_attempt_is_corrected_with_the_verifiers_output() {
     let second = &runner.specs()[1].prompt;
     assert!(second.contains("broken is there") && second.contains("broken is outside"));
     assert!(second.contains("Add a rate"), "the task is said again");
-    assert_eq!(commits(&setup), 2, "one commit on top of the first");
+    assert_eq!(landed(&setup), "invoice.txt");
 }
 
 #[tokio::test]
@@ -506,7 +503,7 @@ async fn after_the_last_attempt_the_task_needs_a_person() {
     assert_eq!((ended.status, ended.attempts), (TaskStatus::NeedsHuman, 2));
     let reason = ended.status_reason.unwrap();
     assert!(reason.contains("0 of 1 criteria met"), "{reason}");
-    assert_eq!(commits(&setup), 1, "nothing was committed");
+    assert_eq!(landed(&setup), "", "nothing came into the folder");
     // Its folder stays for the person.
     let folder = setup.dir.path().join("worktrees").join(&setup.project.id);
     assert!(folder.join(&task.id).join("invoice.txt").exists());
@@ -562,7 +559,7 @@ async fn a_session_that_cannot_work_is_not_the_tasks_fault() {
         let task = now(&setup, &task).await;
         assert_eq!((task.status, task.attempts), (TaskStatus::Ready, 0));
         assert_eq!(task.status_reason, Some(error.to_string()));
-        assert_eq!(commits(&setup), 1);
+        assert_eq!(landed(&setup), "");
     }
     let running = setup.store.mark_interrupted_runs().await.unwrap();
     assert!(running.is_empty(), "no run is left open");
@@ -651,25 +648,7 @@ async fn a_task_waits_for_what_it_needs_and_gets_its_summary() {
     assert!(runner.specs()[0]
         .prompt
         .contains(", Add a rate:\nAdded the rate."));
-    assert_eq!(commits(&setup), 3);
-}
-
-/// Puts a commit on the plan's branch, as another task would.
-fn commit_beside(root: &Path, file: &str, text: &str) {
-    let place = root.with_file_name("beside");
-    let path = place.to_string_lossy();
-    git(
-        root,
-        &["worktree", "add", "--quiet", "--detach", &path, BRANCH],
-    );
-    write(&place, file, text);
-    git(&place, &["add", "."]);
-    git(&place, &["commit", "--quiet", "-m", "Other"]);
-    git(
-        &place,
-        &["update-ref", &format!("refs/heads/{BRANCH}"), "HEAD"],
-    );
-    git(root, &["worktree", "remove", "--force", &path]);
+    assert_eq!(landed(&setup), "invoice.txt\nsrc/use.txt");
 }
 
 #[tokio::test]
@@ -677,32 +656,46 @@ async fn two_tasks_that_changed_the_same_lines_need_a_person() {
     let setup = trusted().await;
     let task = setup.task().await;
     let root = setup.root().to_owned();
-    let meanwhile =
-        review(true, "Yes.").on_start(move |_| commit_beside(&root, "invoice.txt", "sum\n"));
+    let meanwhile = review(true, "Yes.").on_start(move |_| write(&root, "invoice.txt", "sum\n"));
     let runner = FakeRunner::new([names_the_rate(), meanwhile]);
     let ended = run(&setup, &runner, &task).await.unwrap();
     assert_eq!(ended.status, TaskStatus::NeedsHuman);
     let reason = ended.status_reason.unwrap();
     assert!(reason.contains("same lines of invoice.txt"), "{reason}");
-    let text = git(setup.root(), &["show", &format!("{BRANCH}:invoice.txt")]);
-    assert_eq!(text, "sum", "the other task's work stays");
+    let text = read(setup.root(), "invoice.txt");
+    assert_eq!(text, "sum", "the other work stays");
 }
 
 #[tokio::test]
-async fn work_is_checked_again_when_the_branch_moved_on() {
+async fn work_is_checked_again_when_another_task_ended_meanwhile() {
     let setup = trusted().await;
     let task = setup.task().await;
     // Another task ends while this one is reviewed.
-    let root = setup.root().to_owned();
-    let meanwhile =
-        review(true, "Yes.").on_start(move |_| commit_beside(&root, "other.txt", "other\n"));
+    let (root, store, other) = (
+        setup.root().to_owned(),
+        setup.store.clone(),
+        setup.task().await,
+    );
+    let meanwhile = review(true, "Yes.").on_start(move |_| {
+        write(&root, "other.txt", "other\n");
+        let (store, id) = (store.clone(), other.id.clone());
+        let ends = async move {
+            use TaskStatus::{Done, InProgress, Ready, Verifying};
+            for to in [Ready, InProgress, Verifying, Done] {
+                store.set_task_status(&id, to, None).await.unwrap();
+            }
+            store.set_task_result(&id, None, Some("abc")).await.unwrap();
+        };
+        let ends = move || tokio::runtime::Runtime::new().unwrap().block_on(ends);
+        std::thread::spawn(ends).join().unwrap();
+    });
     let runner = FakeRunner::new([names_the_rate(), meanwhile, review(true, "Still.")]);
     let done = run(&setup, &runner, &task).await.unwrap();
     assert_eq!(done.status, TaskStatus::Done);
     assert_eq!(runner.specs().len(), 3, "reviewed twice");
-    let files = git(setup.root(), &["ls-tree", "--name-only", BRANCH]);
+    let files = landed(&setup);
     assert!(files.contains("other.txt"));
-    let text = git(setup.root(), &["show", &format!("{BRANCH}:invoice.txt")]);
+    let text = read(setup.root(), "invoice.txt");
     assert_eq!(text, "total, rate");
     // The review saw only this task's change.
     assert!(!runner.specs()[2].prompt.contains("other.txt"));
@@ -786,7 +779,7 @@ async fn a_task_can_be_stopped_in_each_part() {
         assert_eq!((task.status, task.attempts), (TaskStatus::Ready, 0));
         write(setup.dir.path(), "fast", "");
     }
-    assert_eq!(commits(&setup), 1);
+    assert_eq!(landed(&setup), "");
 }
 
 #[tokio::test]

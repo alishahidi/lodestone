@@ -4,14 +4,20 @@
 use std::path::Path;
 use std::time::Duration;
 
+use lodestone_domain::verify::Check;
 use lodestone_domain::{Project, Task, TaskStatus};
 use lodestone_git::{GitError, Merged, Vcs, Worktree};
 use lodestone_store::Store;
 
 use crate::by_hand::hold;
+use crate::commands::{copy_files, environment};
 use crate::run::research::publish;
-use crate::run::{bring, message, place_of, same_lines, worktree_of, Place, TaskError, MAX_MOVES};
+use crate::run::{
+    branch_of, message, same_lines, waits_for_folder, worktree_of, worktrees_of, TaskError,
+    MAX_MOVES,
+};
 use crate::schedule::{Desk, Scheduler};
+use crate::verify::Before;
 
 /// How often a folder is looked for when git fails, and the pause in between.
 const LOOKS: u32 = 6;
@@ -145,6 +151,103 @@ impl Scheduler {
         Ok(done)
     }
 
+    /// Brings work that passed every check into the user's folder, when that is back on its branch. Gives the tasks that are
+    /// done now. What somebody changed since the checks waits for a decision of the user.
+    pub async fn land_waiting(
+        &self,
+        vcs: &impl Vcs,
+        data_dir: &Path,
+        project_id: &str,
+    ) -> Result<Vec<Task>, TaskError> {
+        let all = self.store.list_tasks(project_id).await?;
+        let mut done = Vec::new();
+        if !all.iter().any(waits_for_folder) {
+            return Ok(done);
+        }
+        let project = self.store.get_project(project_id).await?;
+        let Some(here) = vcs.current_branch(Path::new(&project.root_path)).await? else {
+            return Ok(done);
+        };
+        for task in all.iter().filter(|t| waits_for_folder(t)) {
+            if self.store.branch_for_task(task).await? != here {
+                continue;
+            }
+            match self.land_one(vcs, data_dir, &project, &task.id).await {
+                Ok(landed) => done.extend(landed),
+                // It waits on, and the user can still decide.
+                Err(e) => tracing::debug!(task = task.key, error = %e, "work still waits"),
+            }
+        }
+        Ok(done)
+    }
+
+    async fn land_one(
+        &self,
+        vcs: &impl Vcs,
+        data_dir: &Path,
+        project: &Project,
+        task_id: &str,
+    ) -> Result<Option<Task>, TaskError> {
+        let desk = self.desk.lock().await;
+        let _hold = hold(data_dir, &self.store.get_task(task_id).await?)?;
+        let (_, task) = self.undecided(&desk, task_id, TaskStatus::Done).await?;
+        let Some(checked) = task.commit_sha.clone().filter(|_| waits_for_folder(&task)) else {
+            return Ok(None);
+        };
+        let root = Path::new(&project.root_path);
+        let Some(mut tree) = work_in_folder(vcs, data_dir, project, &task).await? else {
+            return Ok(None);
+        };
+        // Only what was checked comes by itself.
+        if vcs.peek(&tree).await? != vcs.show(root, &checked).await? {
+            return Ok(None);
+        }
+        let before = self.store.list_tasks(&project.id).await?;
+        let branch = self.store.branch_for_task(&task).await?;
+        let changing = self.repository.lock().await;
+        let mut landed = None;
+        for _ in 0..=MAX_MOVES {
+            match vcs.land(root, &tree, &branch, &task.id).await? {
+                Merged::Done(commit) => {
+                    landed = Some(commit);
+                    break;
+                }
+                Merged::Moved(moved) => {
+                    tree = moved;
+                    // Noted first, so that it is known as the checked one the next time.
+                    let commit = vcs.head(&tree.path).await?;
+                    self.store
+                        .set_task_result(task_id, task.summary.as_deref(), Some(&commit))
+                        .await?;
+                }
+                Merged::Conflict(files) => {
+                    let why = same_lines(&files);
+                    self.store
+                        .set_task_status(task_id, TaskStatus::NeedsHuman, Some(&why))
+                        .await?;
+                    return Ok(None);
+                }
+            }
+        }
+        drop(changing);
+        let Some(commit) = landed else {
+            return Ok(None);
+        };
+        self.store
+            .set_task_result(task_id, task.summary.as_deref(), Some(&commit))
+            .await?;
+        let why =
+            "It passed every check, and came into your folder when you were back on its branch.";
+        let done = self
+            .store
+            .set_task_status(task_id, TaskStatus::Done, Some(why))
+            .await?;
+        self.tidy(vcs, data_dir, project, &task).await;
+        self.settle(&desk, &project.id, &before).await?;
+        self.wake_waiting(&desk, task_id).await?;
+        Ok(Some(done))
+    }
+
     /// Takes the finished work of a task out of the user's folder again. Their own edits stay, and its commit is kept.
     pub async fn take_out(&self, vcs: &impl Vcs, task_id: &str) -> Result<Task, TaskError> {
         let desk = self.desk.lock().await;
@@ -183,10 +286,10 @@ impl Scheduler {
         status: TaskStatus,
     ) -> Result<(Project, Task, String, String), TaskError> {
         let task = self.store.get_task(task_id).await?;
-        let place = place_of(&self.store, &task).await?;
         let project = self.store.get_project(&task.project_id).await?;
-        match (place, task.commit_sha.clone()) {
-            (Place::Folder(branch), Some(commit)) if task.status == status => {
+        match task.commit_sha.clone() {
+            Some(commit) if task.status == status => {
+                let branch = self.store.branch_for_task(&task).await?;
                 Ok((project, task, branch, commit))
             }
             _ => Err(TaskError::NotReady(format!(
@@ -230,7 +333,7 @@ impl Scheduler {
         mut tree: Worktree,
     ) -> Result<Option<String>, TaskError> {
         let root = Path::new(&project.root_path);
-        let place = place_of(&self.store, task).await?;
+        let branch = branch_of(&self.store, vcs, project, task).await?;
         let _changing = self.repository.lock().await;
         let changes = vcs.collect(&tree).await?;
         if changes.is_empty() {
@@ -241,23 +344,19 @@ impl Scheduler {
             let why = format!("{} cannot be kept: {} {why}.", task.key, inner.path);
             return Err(TaskError::NotReady(why));
         }
-        // The person may have deleted the branch, for example after merging it.
-        if let Place::Branch(branch) = &place {
-            vcs.open_branch(root, branch).await?;
-        }
         let summary = task.summary.as_deref().unwrap_or(ACCEPTED);
         let has_rules = !project.settings.branches.rules.trim().is_empty();
         let message = message(task, summary, has_rules && task.summary.is_some());
         vcs.commit(&tree, &message).await?;
         for _ in 0..=MAX_MOVES {
-            match bring(vcs, root, &tree, &place, &task.id).await? {
+            match vcs.land(root, &tree, &branch, &task.id).await? {
                 Merged::Done(commit) => return Ok(Some(commit)),
                 Merged::Moved(moved) => tree = moved,
                 Merged::Conflict(files) => {
                     let why = format!(
                         "{} cannot be marked as done. {} Try it again, so it starts from the newest state.",
                         task.key,
-                        same_lines(&place, &files)
+                        same_lines(&files)
                     );
                     return Err(TaskError::NotReady(why));
                 }
@@ -265,6 +364,36 @@ impl Scheduler {
         }
         let why = "What is there keeps changing. Pause the project, then try this again.";
         Err(TaskError::NotReady(why.into()))
+    }
+
+    /// Runs the project's own commands on a commit that is on no branch, in a folder of its own.
+    pub async fn try_commit(
+        &self,
+        vcs: &impl Vcs,
+        data_dir: &Path,
+        project: &Project,
+        commit: &str,
+        limit: Duration,
+    ) -> Result<Vec<Check>, TaskError> {
+        let root = Path::new(&project.root_path);
+        let folder = worktrees_of(data_dir, project).join("merge");
+        let changing = self.repository.lock().await;
+        let tree = vcs.add_worktree(root, &folder, commit).await?;
+        let remotes = vcs.push_addresses(root).await?;
+        drop(changing);
+        let checks = async {
+            copy_files(project, &tree.path).await?;
+            let env = environment(&project.settings, &tree.path, &remotes);
+            Ok(Before::look(project, &tree.path, false, env, limit)
+                .await
+                .checks)
+        };
+        let checks = checks.await;
+        let _changing = self.repository.lock().await;
+        if let Err(e) = vcs.remove_worktree(root, &tree.path).await {
+            tracing::warn!(error = %e, "a worktree was not removed");
+        }
+        checks
     }
 
     /// Removes the task's folder. What was in it is kept in git.

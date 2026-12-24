@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO merge_drafts (project_id, draft, updated_at) VALUES (?, ?, ?)\n             ON CONFLICT (project_id) DO UPDATE SET draft = excluded.draft, updated_at = excluded.updated_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "affb614c026835b73a9e9d66194f089a2e18e5abe5396c9b50706880f9c5c17b"
+}

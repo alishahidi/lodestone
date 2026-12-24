@@ -3,7 +3,7 @@
 //! Nothing of the user is ever lost here. Everything is made ready beside the folder. A file is written only while it still is
 //! what was read a moment ago, and otherwise nothing is written at all. What the user staged stays as it is.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Component, Path, PathBuf};
@@ -70,20 +70,7 @@ impl Git {
     /// The state of the user's folder as a commit that is on no branch, or its last commit when nothing else is there. Tracked
     /// and new files, but no ignored ones. Fails when the folder is not on `branch`, or is in the middle of something.
     pub(crate) async fn state(&self, root: &Path, branch: &str) -> Result<String, GitError> {
-        let folder = self.folder(root).await?;
-        if let Some(what) = folder.middle {
-            return Err(GitError::FolderWaits(format!(
-                "Your folder is in the middle of {what}. End it there first."
-            )));
-        }
-        if folder.branch.as_deref() != Some(branch) {
-            let now = folder
-                .branch
-                .map_or_else(|| "no branch is".to_owned(), |b| format!("{b} is"));
-            return Err(GitError::FolderWaits(format!(
-                "This work is for the branch {branch}, but {now} checked out in your folder. Switch back to {branch} first."
-            )));
-        }
+        self.require_branch(root, branch).await?;
         let base = commit_at(root, "HEAD").await?.ok_or(GitError::NoCommit)?;
         let tree = Worktree {
             path: root.to_owned(),
@@ -106,6 +93,25 @@ impl Git {
         let commit = git(root, &args).await?.line();
         git(root, &["update-ref", LAST, &commit]).await?;
         Ok(commit)
+    }
+
+    /// Refuses when the folder is not on `branch`, or is in the middle of something.
+    async fn require_branch(&self, root: &Path, branch: &str) -> Result<(), GitError> {
+        let folder = self.folder(root).await?;
+        if let Some(what) = folder.middle {
+            return Err(GitError::FolderWaits(format!(
+                "Your folder is in the middle of {what}. End it there first."
+            )));
+        }
+        if folder.branch.as_deref() != Some(branch) {
+            let now = folder
+                .branch
+                .map_or_else(|| "no branch is".to_owned(), |b| format!("{b} is"));
+            return Err(GitError::FolderWaits(format!(
+                "This work is for the branch {branch}, but {now} checked out in your folder. Switch back to {branch} first."
+            )));
+        }
+        Ok(())
     }
 
     pub(crate) async fn begin(&self, root: &Path, branch: &str) -> Result<String, GitError> {
@@ -150,6 +156,7 @@ impl Git {
     pub(crate) async fn is_in_folder(
         &self,
         root: &Path,
+        branch: &str,
         task: &str,
         commit: &str,
     ) -> Result<bool, GitError> {
@@ -159,6 +166,7 @@ impl Git {
         if commit_at(root, &on_the_way(task)).await?.as_deref() != Some(commit) {
             return Ok(false);
         }
+        self.require_branch(root, branch).await?;
         match write(root, &format!("{commit}^"), commit).await {
             Ok(()) => {
                 note_landed(root, task, commit).await?;
@@ -247,7 +255,7 @@ impl Git {
 
 fn in_the_way(files: &[PathBuf]) -> GitError {
     GitError::FolderWaits(format!(
-        "These files in your folder are in the way: git ignores them, or they change all the time: {}. Nothing was written there.",
+        "These files in your folder are in the way: git ignores them or was told not to look at them, or they change all the time: {}. Nothing was written there.",
         named(files)
     ))
 }
@@ -359,6 +367,7 @@ async fn write(root: &Path, from: &str, to: &str) -> Result<(), Stopped> {
     let ready = Ready::make(root, to, &steps).await?;
     let marks: Vec<Mark> = steps.iter().map(|s| mark(&root.join(&s.path))).collect();
     let there = entries(root).await?;
+    let unseen = unseen(root).await?;
     let mut open = Vec::new();
     let mut changed = Vec::new();
     for (step, mark) in steps.into_iter().zip(marks) {
@@ -368,7 +377,9 @@ async fn write(root: &Path, from: &str, to: &str) -> Result<(), Stopped> {
         if !is_hidden && now == step.new {
             continue;
         }
-        if is_hidden || now != step.old {
+        // Git does not look at such a file, so an edit in it is not in `now`.
+        let is_unseen = mark.is_some() && unseen.contains(&step.path);
+        if is_hidden || is_unseen || now != step.old {
             changed.push(step.path);
         } else {
             open.push((step, mark));
@@ -392,6 +403,19 @@ async fn write(root: &Path, from: &str, to: &str) -> Result<(), Stopped> {
         }
     }
     Ok(())
+}
+
+/// The files that the user told git not to look at (`skip-worktree`, `assume-unchanged`), as people do for their own settings.
+async fn unseen(root: &Path) -> Result<HashSet<PathBuf>, GitError> {
+    let listed = git(root, &["ls-files", "-v", "-z"]).await?;
+    // A letter, a space, and the path. `S` is skipped, and a small letter is taken for unchanged.
+    let read = |line: &[u8]| {
+        let is_unseen = line
+            .first()
+            .is_some_and(|l| *l == b'S' || l.is_ascii_lowercase());
+        is_unseen.then(|| line.get(2..).map(path_of)).flatten()
+    };
+    Ok(listed.raw_parts().filter_map(read).collect())
 }
 
 /// Every file of the folder as git sees it now.

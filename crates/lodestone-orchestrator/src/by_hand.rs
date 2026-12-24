@@ -23,7 +23,7 @@ use crate::commands::{copy_files, environment};
 use crate::decide::open_folder;
 use crate::goback::{already_begun, last_session};
 use crate::guard::{Given, Programs, Watched};
-use crate::run::{newest, place_of, work_spec, worktree_of, TaskError, NOT_REVIEWED};
+use crate::run::{branch_of, work_spec, worktree_of, TaskError, NOT_REVIEWED};
 use crate::schedule::Scheduler;
 use crate::steer::RESUMED;
 
@@ -200,10 +200,7 @@ pub async fn open(
         return Err(TaskError::NotTrusted);
     }
     if task.is_research() {
-        return refuse(format!(
-            "{} finds something out and has no folder.",
-            task.key
-        ));
+        return refuse(format!("{} changes nothing and has no folder.", task.key));
     }
     let Some(lock) = lock(data_dir, &task.id)? else {
         return refuse(format!("{} is open in another terminal.", task.key));
@@ -243,8 +240,8 @@ pub async fn open(
         Some(tree) => tree,
         None => {
             // The folder is made on the newest state of the plan. When that fails, it is made the next time.
-            let place = place_of(store, &task).await?;
-            let tip = newest(store, vcs, &project, &place).await?;
+            let branch = branch_of(store, vcs, &project, &task).await?;
+            let tip = vcs.begin_in_folder(root, &branch).await?;
             let tree = vcs.add_worktree(root, &folder, &tip).await?;
             store.forget_checkpoints(&task.id).await?;
             tree

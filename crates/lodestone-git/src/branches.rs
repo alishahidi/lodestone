@@ -1,10 +1,10 @@
-//! What the user does with branches from the window: look at them, make, merge, push and delete one. Nothing here is
+//! What the user does with branches from the window: look at them, make, push and delete one. Nothing here is
 //! reached by a session, nothing is forced, and what does not fit changes nothing.
 
 use std::path::Path;
 
-use crate::command::{failed, git, look, run_for_user, try_git, GitError};
-use crate::repo::{commit_at, require_not_checked_out, require_own_repository, worktrees};
+use crate::command::{failed, git, look, run_for_user, GitError};
+use crate::repo::{commit_at, require_not_checked_out, require_own_repository};
 use crate::{Git, PlanBranch};
 
 /// Most branches that are looked at, the newest first.
@@ -148,66 +148,6 @@ impl Git {
         Ok(text.lines().map(str::to_owned).collect())
     }
 
-    /// Merges a branch into `base`, and gives the commit that `base` ends with then. All of it is tried out without
-    /// touching anything first. Changes nothing when the two do not fit together, when the user has unsaved changes in
-    /// a folder with `base`, or when `base` moved meanwhile.
-    pub async fn merge_into(
-        &self,
-        root: &Path,
-        branch: &PlanBranch,
-        base: &PlanBranch,
-    ) -> Result<String, GitError> {
-        require_own_repository(root).await?;
-        let (from, to) = (branch.full_name(), base.full_name());
-        let Some(tip) = commit_at(root, &from).await? else {
-            return refused(format!("There is no branch {} any more.", branch.name()));
-        };
-        let Some(old) = commit_at(root, &to).await? else {
-            return refused(format!(
-                "There is no branch {} in this project.",
-                base.name()
-            ));
-        };
-        if self.is_in(root, &tip, &old).await? {
-            return Ok(old);
-        }
-        let open = worktrees(root).await?;
-        let open = open.into_iter().find(|w| w.branch.as_ref() == Some(&to));
-        if let Some(folder) = &open {
-            if !folder.is_at(root) {
-                return Err(GitError::CheckedOut {
-                    branch: base.name().to_owned(),
-                    path: folder.path.clone(),
-                });
-            }
-            require_clean(root, base).await?;
-        }
-        let new = match self.is_in(root, &old, &tip).await? {
-            true => tip,
-            false => merged(root, branch, base, &old, &tip).await?,
-        };
-        if open.is_some() {
-            // Moves the branch and the files together, and refuses when a new file of the user is in the way.
-            let args = ["merge", "--ff-only", "--quiet", "--no-autostash", &new];
-            let output = try_git(root, &args, "").await?;
-            if !output.ok {
-                return refused(format!(
-                    "Git did not merge it, and nothing changed. {}",
-                    output.said()
-                ));
-            }
-            return Ok(new);
-        }
-        // Git moves the branch only when it still ends there.
-        let moved = try_git(root, &["update-ref", &to, &new, &old], "").await?;
-        match moved.ok {
-            true => Ok(new),
-            false => Err(GitError::MovedOn {
-                branch: base.name().to_owned(),
-            }),
-        }
-    }
-
     /// Deletes a branch. Its last commit keeps a name below `refs/lodestone/left`, so nothing is lost.
     pub async fn delete_branch(&self, root: &Path, branch: &PlanBranch) -> Result<(), GitError> {
         require_not_checked_out(root, branch).await?;
@@ -263,67 +203,4 @@ impl Git {
             false => Err(failed(&args, &output)),
         }
     }
-}
-
-/// Refuses while the user's folder has changes that are not committed, or is in the middle of something.
-async fn require_clean(root: &Path, base: &PlanBranch) -> Result<(), GitError> {
-    let sparse = ["config", "--bool", "core.sparseCheckout"];
-    if try_git(root, &sparse, "").await?.line() == "true" {
-        return refused(format!(
-            "Your folder has only a part of the project checked out. Merge into {} there yourself.",
-            base.name()
-        ));
-    }
-    let args = [
-        "status",
-        "--porcelain",
-        "--untracked-files=no",
-        "--ignore-submodules=none",
-    ];
-    if !git(root, &args).await?.stdout.is_empty() {
-        return refused(format!(
-            "Your folder has changes in {} that are not committed. Commit or stash them, then merge again. Nothing changed.",
-            base.name()
-        ));
-    }
-    Ok(())
-}
-
-/// Makes the commit that joins two branches, without a folder and without moving a branch.
-async fn merged(
-    root: &Path,
-    branch: &PlanBranch,
-    base: &PlanBranch,
-    old: &str,
-    tip: &str,
-) -> Result<String, GitError> {
-    let args = [
-        "merge-tree",
-        "--write-tree",
-        "--name-only",
-        "--no-messages",
-        "-z",
-        old,
-        tip,
-    ];
-    let output = try_git(root, &args, "").await?;
-    let mut parts = output.parts().into_iter();
-    let tree = parts.next();
-    if !output.ok {
-        let files: Vec<String> = parts.collect();
-        if files.is_empty() {
-            return Err(failed(&args, &output));
-        }
-        return refused(format!(
-            "{} and {} changed the same lines of {}. Nothing was merged. Merge {} into the branch yourself, or ask for that in a new request on this branch.",
-            branch.name(),
-            base.name(),
-            files.join(", "),
-            base.name()
-        ));
-    }
-    let tree = tree.unwrap_or_default();
-    let message = format!("Merge branch '{}'", branch.name());
-    let args = ["commit-tree", &tree, "-p", old, "-p", tip, "-m", &message];
-    Ok(git(root, &args).await?.line())
 }

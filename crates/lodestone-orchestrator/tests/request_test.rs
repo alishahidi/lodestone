@@ -5,7 +5,7 @@ mod common;
 
 use std::time::{Duration, Instant};
 
-use common::{git, works, write, Setup, LIMIT};
+use common::{changed, git, works, write, Setup, LIMIT};
 use lodestone_domain::verify::{CheckKind, CheckStatus};
 use lodestone_domain::{ProjectStatus, TaskStatus, TaskWay};
 use lodestone_git::Git;
@@ -64,13 +64,13 @@ async fn a_quick_request_is_one_session_and_starts_nothing_else() {
         is(CheckKind::Test, CheckStatus::Skipped) && is(CheckKind::Review, CheckStatus::Skipped)
     );
 
-    // On a branch of its own. The user's branch and the plan are as they were.
-    let branch = store.branch_for_task(&task).await.unwrap();
-    assert!(branch.starts_with("lodestone/name-the-rate-"), "{branch}");
+    // On the branch that the user has, in their folder. Nothing is committed there, and the plan is as it was.
+    assert_eq!(store.branch_for_task(&task).await.unwrap(), "main");
     assert_eq!(
-        git(setup.root(), &["rev-parse", &branch]),
-        done.commit_sha.unwrap()
+        git(setup.root(), &["branch", "--format=%(refname)"]),
+        "refs/heads/main"
     );
+    assert_ne!(changed(setup.root()), "");
     assert_eq!(git(setup.root(), &["rev-parse", "main"]), main);
     let other = store.get_task(&other.id).await.unwrap();
     assert!(matches!(other.status, TaskStatus::Todo | TaskStatus::Ready));

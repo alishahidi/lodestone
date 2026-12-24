@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use common::{ends_with, git, review, works, write, Setup, LIMIT};
+use common::{changed, ends_with, git, review, works, write, Setup, LIMIT};
 use lodestone_domain::packet::PartKind;
 use lodestone_domain::{RunExitStatus, RunKind, Task, TaskStatus};
 use lodestone_git::Git;
@@ -128,10 +128,8 @@ async fn an_answer_becomes_a_document_and_changes_no_code() {
     assert!(text.contains(&format!("- {PAGE}: prices\n")));
     assert!(text.contains("- https://other.example.com/: limits (not opened"));
     // Nothing of the project ran or changed, and nothing is left behind.
-    assert_eq!(
-        git(setup.root(), &["rev-parse", "lodestone/tasks"]),
-        git(setup.root(), &["rev-parse", "main"])
-    );
+    let own = changed(setup.root());
+    assert!(own.lines().all(|f| f.starts_with(".lodestone/")), "{own}");
     assert_eq!(git(setup.root(), &["worktree", "list"]).lines().count(), 1);
 
     let specs = runner.specs();

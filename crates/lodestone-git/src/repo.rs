@@ -4,8 +4,6 @@ use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
-use lodestone_domain::branches::is_shared;
-
 use crate::command::{
     failed, git, git_with, look, path_of, repository_around, try_git, try_git_here, GitError,
     Output,
@@ -49,7 +47,7 @@ pub(crate) const CLEAN: [&str; 6] = [
 ];
 
 /// How every patch is written: whole, and whatever the person's own settings are.
-const PATCH: [&str; 8] = [
+pub(crate) const PATCH: [&str; 8] = [
     "--patch",
     "--no-ext-diff",
     "--no-textconv",
@@ -113,41 +111,6 @@ impl Git {
 }
 
 impl Vcs for Git {
-    async fn open_branch(&self, root: &Path, branch: &PlanBranch) -> Result<String, GitError> {
-        require_own_repository(root).await?;
-        require_own_work(branch)?;
-        let head = commit_at(root, "HEAD").await?.ok_or(GitError::NoCommit)?;
-        // Found out now, and not after a task has spent its tokens.
-        require_identity(root).await?;
-        require_not_checked_out(root, branch).await?;
-        let name = branch.full_name();
-        if let Some(tip) = commit_at(root, &name).await? {
-            return Ok(tip);
-        }
-        // The empty value at the end: only when there is still no such branch.
-        git(root, &["update-ref", &name, &head, ""]).await?;
-        Ok(head)
-    }
-
-    async fn catch_up(
-        &self,
-        root: &Path,
-        branch: &PlanBranch,
-        base: Option<&PlanBranch>,
-    ) -> Result<String, GitError> {
-        let tip = self.open_branch(root, branch).await?;
-        let base = base.map_or_else(|| "HEAD".to_owned(), PlanBranch::full_name);
-        let Some(newest) = commit_at(root, &base).await? else {
-            return Ok(tip);
-        };
-        if newest == tip || !self.is_in(root, &tip, &newest).await? {
-            return Ok(tip);
-        }
-        // Only when it still ends there.
-        git(root, &["update-ref", &branch.full_name(), &newest, &tip]).await?;
-        Ok(newest)
-    }
-
     async fn add_worktree(
         &self,
         root: &Path,
@@ -240,29 +203,6 @@ impl Vcs for Git {
         head(&tree.path).await
     }
 
-    async fn merge(
-        &self,
-        root: &Path,
-        tree: &Worktree,
-        branch: &PlanBranch,
-    ) -> Result<Merged, GitError> {
-        require_own_work(branch)?;
-        clean(&tree.path).await?;
-        require_not_checked_out(root, branch).await?;
-        let commit = head(&tree.path).await?;
-        let name = branch.full_name();
-        // Git moves the branch only when it still ends at the base.
-        let advance = ["update-ref", &name, &commit, &tree.base];
-        let output = try_git(root, &advance, "").await?;
-        if output.ok {
-            return Ok(Merged::Done(commit));
-        }
-        match commit_at(root, &name).await? {
-            Some(tip) if tip != tree.base => rebase(tree, tip).await,
-            _ => Err(failed(&advance, &output)),
-        }
-    }
-
     async fn open_worktree(&self, root: &Path, path: &Path) -> Result<Option<Worktree>, GitError> {
         let known = worktrees(root).await?;
         if !path.exists() || !known.iter().any(|w| w.is_at(path)) {
@@ -339,62 +279,6 @@ impl Vcs for Git {
         Ok((0..ids.len()).map(text).collect())
     }
 
-    async fn take_back(
-        &self,
-        root: &Path,
-        branch: &PlanBranch,
-        commit: &str,
-        keep: &str,
-    ) -> Result<(), GitError> {
-        let name = branch.full_name();
-        let others = [
-            "for-each-ref",
-            "--format=%(refname)",
-            "--contains",
-            commit,
-            "refs/heads",
-            "refs/remotes",
-        ];
-        let others = git(root, &others).await?;
-        let others = String::from_utf8_lossy(&others.stdout).into_owned();
-        let others = others.lines().filter(|other| *other != name);
-        let others: Vec<_> = others
-            .map(|o| o.trim_start_matches("refs/heads/"))
-            .map(|o| o.trim_start_matches("refs/remotes/").to_owned())
-            .collect();
-        if !others.is_empty() {
-            return Err(GitError::Elsewhere(others));
-        }
-        let kept = format!("refs/lodestone/left/{keep}/{commit}");
-        git(root, &["update-ref", &kept, commit]).await?;
-        move_by_one(root, branch, commit, false).await
-    }
-
-    async fn bring_back(
-        &self,
-        root: &Path,
-        branch: &PlanBranch,
-        commit: &str,
-    ) -> Result<(), GitError> {
-        move_by_one(root, branch, commit, true).await
-    }
-
-    async fn is_on_a_branch(&self, root: &Path, commit: &str) -> Result<bool, GitError> {
-        if commit_at(root, commit).await?.is_none() {
-            // Also when there is no repository any more, and then nobody can tell.
-            require_own_repository(root).await?;
-            return Ok(false);
-        }
-        let args = [
-            "for-each-ref",
-            "--count=1",
-            "--contains",
-            commit,
-            "refs/heads",
-        ];
-        Ok(!git(root, &args).await?.stdout.is_empty())
-    }
-
     async fn push_addresses(&self, root: &Path) -> Result<Vec<PushAddress>, GitError> {
         let args = ["config", "-z", "--get-regexp", r"^remote\..*\.(push)?url$"];
         // Without a remote this is no success.
@@ -437,6 +321,10 @@ impl Vcs for Git {
         head(root).await
     }
 
+    async fn current_branch(&self, root: &Path) -> Result<Option<String>, GitError> {
+        Ok(self.folder(root).await?.branch)
+    }
+
     async fn begin_in_folder(&self, root: &Path, branch: &str) -> Result<String, GitError> {
         self.begin(root, branch).await
     }
@@ -451,8 +339,14 @@ impl Vcs for Git {
         self.put_in_folder(root, tree, branch, task).await
     }
 
-    async fn has_landed(&self, root: &Path, task: &str, commit: &str) -> Result<bool, GitError> {
-        self.is_in_folder(root, task, commit).await
+    async fn has_landed(
+        &self,
+        root: &Path,
+        branch: &str,
+        task: &str,
+        commit: &str,
+    ) -> Result<bool, GitError> {
+        self.is_in_folder(root, branch, task, commit).await
     }
 
     async fn take_out_of_folder(
@@ -567,7 +461,16 @@ pub(crate) fn cached(tree: &Worktree) -> Vec<&str> {
 
 /// Puts the worktree's commit on top of `tip`.
 pub(crate) async fn rebase(tree: &Worktree, tip: String) -> Result<Merged, GitError> {
-    let args = ["rebase", "--quiet", "--onto", &tip, &tree.base];
+    // Somebody made the same change meanwhile: the commit is empty then, but it stays. Without it the last commit would be
+    // the whole state of the user's folder, and "take it out again" would take all of that.
+    let args = [
+        "rebase",
+        "--quiet",
+        "--empty=keep",
+        "--onto",
+        &tip,
+        &tree.base,
+    ];
     let output = try_git(&tree.path, &args, "").await?;
     if output.ok {
         git(&tree.path, &["update-ref", BASE, &tip]).await?;
@@ -721,18 +624,6 @@ pub(crate) async fn commit_at(root: &Path, name: &str) -> Result<Option<String>,
     Ok(output.ok.then(|| output.line()))
 }
 
-/// The work of a task never goes right onto a branch that a team shares. Such a branch only gets work by a merge that the
-/// user asked for.
-fn require_own_work(branch: &PlanBranch) -> Result<(), GitError> {
-    match is_shared(branch.name()) {
-        true => Err(GitError::Refused(format!(
-            "Tasks do not write to {} directly. Choose a branch of their own, and merge it when you like the work.",
-            branch.name()
-        ))),
-        false => Ok(()),
-    }
-}
-
 /// The project must be a whole repository: a worktree and a commit always hold all of it.
 pub(crate) async fn require_own_repository(root: &Path) -> Result<(), GitError> {
     let output = repository_around(root).await?;
@@ -780,38 +671,6 @@ pub(crate) async fn worktrees(root: &Path) -> Result<Vec<Listed>, GitError> {
         }
     }
     Ok(listed)
-}
-
-/// Moves the branch from the commit before this one to it, or back. Nothing happens when it is there already.
-async fn move_by_one(
-    root: &Path,
-    branch: &PlanBranch,
-    commit: &str,
-    forward: bool,
-) -> Result<(), GitError> {
-    require_not_checked_out(root, branch).await?;
-    let moved_on = || GitError::MovedOn {
-        branch: branch.name().to_owned(),
-    };
-    let name = branch.full_name();
-    let before = commit_at(root, &format!("{commit}^")).await?;
-    let before = before.ok_or_else(moved_on)?;
-    let (from, to) = match forward {
-        true => (before.as_str(), commit),
-        false => (commit, before.as_str()),
-    };
-    let tip = commit_at(root, &name).await?;
-    if tip.as_deref() == Some(to) {
-        return Ok(());
-    }
-    // Git moves the branch only when it still ends there.
-    match try_git(root, &["update-ref", &name, to, from], "")
-        .await?
-        .ok
-    {
-        true => Ok(()),
-        false => Err(moved_on()),
-    }
 }
 
 pub(crate) async fn require_not_checked_out(

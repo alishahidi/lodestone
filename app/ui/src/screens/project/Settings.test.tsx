@@ -8,7 +8,7 @@ import { aProject } from "@/test/data";
 import { renderWithProviders } from "@/test/render";
 import { Settings } from "./Settings";
 
-const mocks = vi.hoisted(() => ({ projectGet: vi.fn(), projectUpdateSettings: vi.fn(), projectFoundCommands: vi.fn(), projectLastLook: vi.fn(), branchList: vi.fn() }));
+const mocks = vi.hoisted(() => ({ projectGet: vi.fn(), projectUpdateSettings: vi.fn(), projectFoundCommands: vi.fn(), projectLastLook: vi.fn(), gitFacts: vi.fn(), gitRules: vi.fn() }));
 vi.mock("@/bindings", () => ({ commands: mocks, events: {} }));
 
 let stored: ProjectSettings;
@@ -31,7 +31,10 @@ describe("Project settings", () => {
       stored = settings;
       return project();
     });
-    mocks.branchList.mockResolvedValue([{ name: "main", tasks: [] }, { name: "develop", tasks: [] }]);
+    mocks.gitFacts.mockResolvedValue({
+      main: { value: "main", why: "the remote says so" }, target: null, base: { value: "main", why: "it is the main branch" }, finish: { value: "merge", why: "no pull request was seen" },
+      pattern: { value: "{type}/{name}", why: "nothing else is known" }, shared: [], style: [], template: null, rule_files: ["CONTRIBUTING.md"], branches: ["main", "develop"],
+    });
     mocks.projectLastLook.mockResolvedValue(null);
     mocks.projectFoundCommands.mockResolvedValue({ build: ["cargo build", "npm run build"], test: ["cargo test"], lint: [], contract: [], setup: [] });
   });
@@ -48,21 +51,27 @@ describe("Project settings", () => {
     await waitFor(() => expect(stored.models).toEqual({ plan: "claude-opus-5-6", execute: "opus", research: "haiku" }));
   });
 
-  it("keeps how the project works with branches, and refuses a pattern that gives every branch the same name", async () => {
+  it("shows how the project works with git and where that is from, and keeps what the user says instead", async () => {
+    mocks.gitRules.mockResolvedValue([{ rule: "Short messages.", quote: "Keep it short", file: "CONTRIBUTING.md" }]);
     show();
-    const branches = await part("Branches");
-    const pattern = branches.getByLabelText("Names of new branches");
-    expect(pattern).toHaveValue("{type}/{name}");
-    await userEvent.clear(pattern);
+    const git = await part("How this project works with git");
+    const pattern = await git.findByLabelText("Names of new branches");
+    expect(git.getByLabelText("Main branch")).toHaveDisplayValue("main, as found");
+    expect(git.getByLabelText("Main branch")).toHaveAccessibleDescription(/From: the remote says so\./);
+    // What nobody knows is not guessed.
+    expect(git.getByLabelText("Work goes into")).toHaveAccessibleDescription(/does not guess/);
     await userEvent.type(pattern, "{{type}/work");
-    expect(branches.getByRole("alert")).toHaveTextContent("It needs {name} or {key}");
+    expect(git.getByRole("alert")).toHaveTextContent("It needs {name} or {key}");
     await userEvent.type(pattern, "-{{key}");
-    expect(branches.getByText(/For example feat\/work-BIL-7\./)).toBeInTheDocument();
-    await userEvent.selectOptions(await branches.findByLabelText("Start from"), "develop");
-    await userEvent.selectOptions(branches.getByLabelText("When the work is finished"), "pull_request");
-    await userEvent.type(branches.getByLabelText("Your rules for Claude Code"), "Short messages.");
-    await userEvent.click(branches.getByRole("button", { name: /^Save/ }));
-    await waitFor(() => expect(stored.branches).toEqual({ pattern: "{type}/work-{key}", base: "develop", finish: "pull_request", rules: "Short messages." }));
+    expect(git.getByText(/For example feat\/work-BIL-7\./)).toBeInTheDocument();
+    await userEvent.selectOptions(git.getByLabelText("Work goes into"), "develop");
+    await userEvent.selectOptions(git.getByLabelText("When the work is finished"), "pull_request");
+    await userEvent.click(git.getByRole("button", { name: "Find rules in my files" }));
+    await userEvent.click(await git.findByRole("button", { name: "Add: Short messages." }));
+    await userEvent.click(git.getByRole("button", { name: /^Save/ }));
+    await waitFor(() =>
+      expect(stored.branches).toEqual({ main: null, target: "develop", base: null, finish: "pull_request", pattern: "{type}/work-{key}", protected: [], rules: "Short messages." }),
+    );
   });
 
   it("keeps a limit when the user leaves the field, and refuses what is no limit", async () => {

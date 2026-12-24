@@ -120,7 +120,7 @@ function Approve({ change, projects, onBack }: { change: ChangeSet; projects: Pr
           Nothing was approved. {errorMessage(approve.error)}
         </p>
       )}
-      {count > 0 && <p className="text-xs text-fg3">Each project gets its task, on a new branch with the same name in all of them. A task starts when those before it are done.</p>}
+      {count > 0 && <p className="text-xs text-fg3">Each project gets its task. The work comes into its own folder, on the branch that is checked out there. A task starts when those before it are done.</p>}
     </div>
   );
 }

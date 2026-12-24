@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import type { FinishedPlan, WaitingPlan, WorkItem } from "@/bindings";
+import type { WaitingPlan, WorkItem } from "@/bindings";
 import { Button, LinkButton } from "@/components/Button";
 import { MarkdownLine } from "@/components/Markdown";
 import { StatusLabel, type Status } from "@/components/Status";
@@ -8,10 +8,8 @@ import { plural } from "@/lib/format";
 import { taskPath } from "@/lib/tasks";
 import { useHoldFocus } from "@/lib/useHoldFocus";
 import { useSettled } from "@/lib/useSettled";
-import { finishedId, finishedPath, type Waiting } from "@/lib/waiting";
-import { useLater } from "@/stores/later";
+import type { Waiting } from "@/lib/waiting";
 import { Asks } from "../project/task/Asks";
-import { FinishBranch } from "../project/branches/FinishBranch";
 import { Decide } from "../project/task/Decide";
 import { RollBackSteps } from "../project/task/RollBackSteps";
 
@@ -80,36 +78,10 @@ function NeedsApproval({ plan }: { plan: WaitingPlan }) {
   );
 }
 
-/** What is to say about the commits of a finished plan. */
-export const mergeText = ({ branch, is_seen }: FinishedPlan) =>
-  `Its commits are on the branch ${branch}${is_seen ? ", and not in your own branch yet." : ". Lodestone cannot see whether it is merged."}`;
-
-function NeedsMerge({ plan }: { plan: FinishedPlan }) {
-  const sayLater = useLater((s) => s.sayLater);
-  const wait = !useSettled();
-  const what = plan.request_id ? "request" : "plan";
-  return (
-    <section className="li flex-wrap" aria-label={`The finished ${what} of ${plan.project} needs you`}>
-      <p className="min-w-60 flex-1 text-fg2 [overflow-wrap:anywhere]">
-        <StatusLabel status="completed" className="mr-2" />
-        <b>A {what} of {plan.project} is finished.</b> {mergeText(plan)}
-      </p>
-      {plan.base && plan.finish !== "keep" && <FinishBranch projectId={plan.project_id} name={plan.branch} base={plan.base} finish={plan.finish} wait={wait} />}
-      <LinkButton variant="quiet" to={finishedPath(plan)} aria-label={`Look at the finished ${what} of ${plan.project}`}>
-        Look at it
-      </LinkButton>
-      <Button variant="quiet" aria-label={`Not now: the finished ${what} of ${plan.project}`} aria-disabled={wait} onClick={() => wait || sayLater(finishedId(plan))}>
-        Not now
-      </Button>
-    </section>
-  );
-}
-
 function One({ waiting, isNamed }: { waiting: Waiting; isNamed: boolean }) {
   if (waiting.kind === "ask") return <Asks asks={[waiting.ask]} className="rounded" named />;
   if (waiting.kind === "task") return <NeedsTask item={waiting.item} isNamed={isNamed} />;
-  if (waiting.kind === "plan") return <NeedsApproval plan={waiting.plan} />;
-  return <NeedsMerge plan={waiting.plan} />;
+  return <NeedsApproval plan={waiting.plan} />;
 }
 
 /**

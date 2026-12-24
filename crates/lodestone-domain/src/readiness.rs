@@ -288,7 +288,6 @@ pub(crate) mod tests {
             goal: String::new(),
             order,
             branch: "lodestone/tasks".into(),
-            in_folder: false,
             plan: None,
             status: MilestoneStatus::Todo,
             created_at: 0,

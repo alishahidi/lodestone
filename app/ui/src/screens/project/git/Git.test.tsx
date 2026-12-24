@@ -1,7 +1,7 @@
-import { cleanup, screen, waitFor } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { GitLook, GitNow } from "@/bindings";
+import type { GitLook, GitNow, MergeDraft } from "@/bindings";
 import { aProject } from "@/test/data";
 import { renderWithProviders } from "@/test/render";
 import { Code } from "./Code";
@@ -11,6 +11,7 @@ const { commands } = vi.hoisted(() => ({
   commands: {
     gitNow: vi.fn(), gitLook: vi.fn(), gitCommit: vi.fn(), gitCommitWords: vi.fn(), gitUndoCommit: vi.fn(), gitPush: vi.fn(), gitTarget: vi.fn(),
     branchMerge: vi.fn(), branchPullDraft: vi.fn(), branchPull: vi.fn(),
+    gitGet: vi.fn(), gitUndoMerge: vi.fn(), mergeDraft: vi.fn(), mergeDecide: vi.fn(), mergeExplain: vi.fn(), mergeCheck: vi.fn(), mergeFinish: vi.fn(), mergeDrop: vi.fn(),
   },
 }));
 vi.mock("@/bindings", () => ({ commands, events: {} }));
@@ -19,7 +20,7 @@ const project = { ...aProject("p1", "w1", "acme-web"), trusted_at: 1 };
 const now = (change: Partial<GitNow> = {}): GitNow => ({
   branch: "feat/user-change-name", is_shared: false, target: { value: "staging", why: "you chose it" }, targets: ["staging", "main", "release/2.4"],
   finish: { value: "pull_request", why: "seen" }, changed: 0, remote: "origin", unpushed: 0, incoming: 0, ahead: 0, behind: 0, target_unpushed: 0,
-  middle: null, pr_url: null, pr_state: null, undoable: null, next: "nothing", beside: "nothing", ...change,
+  middle: null, pr_url: null, pr_state: null, undoable: null, undoable_merge: null, next: "nothing", beside: "nothing", ...change,
 });
 const look: GitLook = {
   files: [
@@ -32,6 +33,7 @@ const look: GitLook = {
 beforeEach(() => {
   vi.resetAllMocks();
   commands.gitLook.mockResolvedValue(look);
+  commands.mergeDraft.mockResolvedValue(null);
 });
 
 describe("The line that says where the user is in git", () => {
@@ -92,6 +94,56 @@ describe("The line that says where the user is in git", () => {
     await waitFor(() => expect(screen.getByLabelText("Title")).toHaveValue("Change a name"));
     await userEvent.click(screen.getByRole("button", { name: "Push and create" }));
     expect(commands.branchPull).toHaveBeenCalledWith("p1", "feat/user-change-name", "main", "Change a name", "");
+  });
+});
+
+const place = (ours: string, theirs: string) => ({ place: { base: "", ours, theirs, ours_is_there: true, theirs_is_there: true } });
+const draft: MergeDraft = {
+  from: "staging", remote: "origin", into: "feat/user-change-name", ours: "a", theirs: "b", decisions: [], explained: [],
+  files: [{ path: "a.ts", is_whole: false, parts: [{ same: "top\n" }, place("mine 1\n", "other 1\n"), { same: "middle\n" }, place("mine 2\n", "other 2\n")] }],
+};
+
+describe("A merge that does not fit", () => {
+  it("is decided place by place, and merged only after that and a second click", async () => {
+    commands.gitNow.mockResolvedValue(now());
+    commands.gitGet.mockResolvedValue(null);
+    commands.mergeDraft.mockResolvedValue(draft);
+    commands.mergeExplain.mockResolvedValue({ ...draft, explained: [{ place: 1, ours_wanted: "Counts.", theirs_wanted: "Rounds.", text: "both 2\n", why: "Both fit.", is_sure: false }] });
+    renderWithProviders(<Code project={project} />);
+    const first = await screen.findByRole("region", { name: "Place 1 of 2, in a.ts" });
+    const second = screen.getByRole("region", { name: "Place 2 of 2, in a.ts" });
+    expect(screen.getByRole("button", { name: "Finish the merge" })).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(within(first).getByRole("radio", { name: "Take what origin/staging has" }));
+    await userEvent.click(screen.getByRole("button", { name: "Let Claude Code explain it" }));
+    expect(await within(second).findByText("Rounds.")).toBeVisible();
+    // An explanation decides nothing.
+    expect(within(second).getByText("Not decided")).toBeVisible();
+    await userEvent.click(within(second).getByRole("radio", { name: "Take what Claude Code suggests" }));
+    expect(commands.mergeDecide).toHaveBeenLastCalledWith("p1", [
+      { path: "a.ts", number: 0, pick: "theirs" },
+      { path: "a.ts", number: 1, pick: { own: "both 2\n" } },
+    ]);
+    // Lines of one's own count as soon as they are typed.
+    await userEvent.click(within(first).getByRole("radio", { name: "Write it myself" }));
+    await userEvent.type(within(first).getByLabelText("These lines will stand there"), "x");
+    expect(commands.mergeDecide).toHaveBeenLastCalledWith("p1", expect.arrayContaining([{ path: "a.ts", number: 0, pick: { own: "mine 1\nx" } }]));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Finish the merge" })).not.toHaveAttribute("aria-disabled", "true"));
+    await userEvent.click(screen.getByRole("button", { name: "Finish the merge" }));
+    expect(commands.mergeFinish).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Merge it now" }));
+    expect(commands.mergeFinish).toHaveBeenCalledWith("p1");
+  });
+
+  it("can be undone after a second click, and the newest commits come after one", async () => {
+    commands.gitNow.mockResolvedValue(now({ undoable_merge: "m1", incoming: 2 }));
+    commands.gitGet.mockResolvedValue(null);
+    renderWithProviders(<><GitBar project={project} isCode /><Code project={project} /></>);
+    await userEvent.click(await screen.findByRole("button", { name: "Undo the merge" }));
+    expect(commands.gitUndoMerge).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Go back to before the merge" }));
+    expect(commands.gitUndoMerge).toHaveBeenCalledWith("p1", "m1");
+    await userEvent.click(screen.getByRole("button", { name: "Get 2 commits" }));
+    expect(commands.gitGet).toHaveBeenCalledWith("p1", null);
   });
 });
 

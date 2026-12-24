@@ -70,6 +70,7 @@ cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_c
 cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude_changes   # one request for several projects, twice: in order, and in a circle, spends tokens
 cargo test -p lodestone-library --test claude_test -- --ignored --nocapture   # whether it reads the files of a library, spends tokens
 cargo test -p lodestone-inbox --test claude_test -- --ignored --nocapture   # what it proposes for notes, a picture and a long chat, and for a library with doubles, spends tokens
+cargo test -p lodestone-planner --test understand_test -- --ignored --nocapture   # whether 25 requests are understood, in English and Persian, spends tokens
 cargo test -p lodestone-planner --test changes_test -- --ignored --nocapture   # plans one change in four small projects, spends tokens
 cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude_plans   # plans a large request, takes minutes, spends tokens
 # a whole plan on a copy of a project, spends tokens; with LODESTONE_REAL_KILL=2 Lodestone is killed during the second task
