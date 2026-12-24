@@ -10,13 +10,23 @@ const file = (name: string) => ({
 const releases: Record<string, string[] | null> = {
   "acme/empty": null,
   "acme/alpha": null,
-  "acme/lodestone": ["Lodestone_1.2.0_amd64.AppImage", "Lodestone_1.2.0_amd64.deb", "SHA256SUMS"],
+  "acme/lodestone": [
+    "Lodestone_1.2.0_amd64.AppImage",
+    "Lodestone_1.2.0_amd64.deb",
+    "Lodestone-1.2.0-1.x86_64.rpm",
+    "SHA256SUMS",
+  ],
   "acme/small": ["Lodestone_1.2.0_amd64.deb"],
 };
 
 const github = createServer((request, response) => {
   if (request.url?.includes("/releases?")) {
-    const names = ["Lodestone_0.1.0-alpha.1_amd64.AppImage", "SHA256SUMS"];
+    const names = [
+      "Lodestone_0.1.0-alpha.1_amd64.AppImage",
+      "Lodestone_0.1.0-alpha.1_amd64.deb",
+      "Lodestone-0.1.0-alpha.1-1.x86_64.rpm",
+      "SHA256SUMS",
+    ];
     const alpha = { tag_name: "v0.1.0-alpha.1", prerelease: true, assets: names.map(file) };
     response.end(JSON.stringify(request.url.startsWith("/repos/acme/alpha/") ? [alpha] : []));
     return;

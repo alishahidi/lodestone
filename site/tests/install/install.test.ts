@@ -1,14 +1,26 @@
 import { execFile, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { installScript } from "../../src/lib/installScript";
+
+const script = readFileSync(join(import.meta.dirname, "../../../install.sh"), "utf8");
 
 const NAME = "Lodestone_9.0.0_amd64.AppImage";
+const DEB = "Lodestone_9.0.0_amd64.deb";
+const RPM = "Lodestone-9.0.0-1.x86_64.rpm";
 const hasCommand = (name: string) => spawnSync("sh", ["-c", `command -v ${name}`]).status === 0;
 const sumOf = (text: string) => createHash("sha256").update(text).digest("hex");
 
@@ -25,6 +37,7 @@ class Releases {
   isFinal = true;
   /** What GitHub answers instead of 200 or 404, such as 403 when it was asked too often. */
   status = 0;
+  tag = "v9.0.0";
   address = "";
   #server: Server | undefined;
 
@@ -46,15 +59,17 @@ class Releases {
     const app = `#!/bin/sh\necho "app ${name} started with:$*"\n`;
     this.files = new Map([
       [NAME, app],
-      ["SHA256SUMS", `${sumOf(app)}  ${NAME}\n`],
+      [DEB, name],
+      [RPM, name],
     ]);
+    this.files.set("SHA256SUMS", [...this.files].map(([file, text]) => `${sumOf(text)}  ${file}\n`).join(""));
   }
 
   #answer(url: string): string | undefined {
     const release = (folder: string, names: string[]) => ({
-      assets: names.map((name) => ({ browser_download_url: `${this.address}/${folder}/${name}` })),
+      assets: names.map((name) => ({ browser_download_url: `${this.address}/${folder}/${this.tag}/${name}` })),
     });
-    const newest = release("files", ["Lodestone_9.0.0_aarch64.AppImage", NAME, "SHA256SUMS"]);
+    const newest = release("files", ["Lodestone_9.0.0_aarch64.AppImage", NAME, DEB, RPM, "SHA256SUMS"]);
     if (url === "/repos/acme/lodestone/releases/latest") return this.isFinal ? JSON.stringify(newest) : undefined;
     if (url.startsWith("/repos/acme/lodestone/releases?")) {
       const others = [
@@ -64,7 +79,7 @@ class Releases {
       ];
       return JSON.stringify(others);
     }
-    return this.files.get(url.replace("/files/", ""));
+    return this.files.get(url.replace(`/files/${this.tag}/`, ""));
   }
 }
 
@@ -72,6 +87,22 @@ const shells = [
   { shell: "dash", command: ["dash"] },
   { shell: "bash --posix", command: ["bash", "--posix"] },
 ].filter(({ command }) => hasCommand(command[0] ?? ""));
+
+/** All that the script finds in its PATH, besides what a test adds. No test meets the real sudo or apt. */
+const TOOLS =
+  "bash cat chmod cp curl cut dash dirname getconf git grep head id mkdir mktemp mv rm rmdir sed sh sha256sum sort tail touch uname";
+
+function toolsIn(folder: string, own: Record<string, string> = {}): string {
+  mkdirSync(folder, { recursive: true });
+  for (const name of TOOLS.split(" ")) {
+    const path = spawnSync("sh", ["-c", `command -v ${name}`], { encoding: "utf8" }).stdout.trim();
+    if (path) symlinkSync(path, join(folder, name));
+  }
+  for (const [name, text] of Object.entries(own)) {
+    writeFileSync(join(folder, name), `#!/bin/sh\n${text}\n`, { mode: 0o755 });
+  }
+  return folder;
+}
 
 const releases = new Releases();
 const before = realHome();
@@ -86,7 +117,7 @@ it("is tried with a strict shell", () => {
 
 it.runIf(hasCommand("shellcheck"))("has nothing that shellcheck warns about", () => {
   const { stdout } = spawnSync("shellcheck", ["-s", "sh", "-"], {
-    input: installScript("acme/lodestone"),
+    input: script,
     encoding: "utf8",
   });
   expect(stdout).toBe("");
@@ -97,20 +128,27 @@ describe.each(shells)("install.sh with $shell", ({ command }) => {
   const [program = "", ...options] = command;
   const folder = mkdtempSync(join(tmpdir(), "lodestone-install-"));
   const home = join(folder, "my home");
+  const tools = toolsIn(join(folder, "tools"));
   const data = join(home, ".local/share");
   const app = join(data, "lodestone/start");
 
   const runText = async (text: string, args: string[] = [], env: Record<string, string> = {}) => {
-    const script = join(folder, "install.sh");
-    writeFileSync(script, text);
+    const file = join(folder, "install.sh");
+    writeFileSync(file, text);
     return new Promise<{ code: number; said: string }>((done) => {
-      const given = { PATH: process.env["PATH"], HOME: home, LODESTONE_API: releases.address, ...env };
-      execFile(program, [...options, script, ...args], { env: given }, (error, stdout, stderr) => {
+      const given = {
+        PATH: tools,
+        HOME: home,
+        LODESTONE_REPO: "acme/lodestone",
+        LODESTONE_API: releases.address,
+        ...env,
+      };
+      execFile(program, [...options, file, ...args], { env: given }, (error, stdout, stderr) => {
         done({ code: error ? Number(error.code) : 0, said: stdout + stderr });
       });
     });
   };
-  const run = (...args: string[]) => runText(installScript("acme/lodestone"), args);
+  const run = (...args: string[]) => runText(script, args);
   const started = (...args: string[]) => spawnSync(app, args, { encoding: "utf8" }).stdout.trim();
   const files = () =>
     readdirSync(data, { recursive: true, withFileTypes: true })
@@ -129,7 +167,7 @@ describe.each(shells)("install.sh with $shell", ({ command }) => {
   it("installs, and the app starts", async () => {
     releases.publish("one");
     const { code, said } = await run();
-    expect(said).toContain("is installed. Open it");
+    expect(said).toContain("Lodestone 9.0.0 is installed.\nOpen it");
     expect(code).toBe(0);
     expect(started("a", "b")).toBe("app one started with:a b");
   });
@@ -163,12 +201,12 @@ describe.each(shells)("install.sh with $shell", ({ command }) => {
     releases.isFinal = false;
     releases.publish("alpha");
     const { code, said } = await run();
-    expect(said).toContain("This version is not final.");
+    expect(said).toContain("This is an early version.");
     expect(code).toBe(0);
     expect(started()).toBe("app alpha started with:");
     releases.isFinal = true;
     releases.publish("two");
-    expect((await run()).said).not.toContain("not final");
+    expect((await run()).said).not.toContain("early version");
   });
 
   it("changes nothing when GitHub refuses to answer", async () => {
@@ -200,7 +238,7 @@ describe.each(shells)("install.sh with $shell", ({ command }) => {
   });
 
   it("does nothing when only a part of the script arrives", async () => {
-    const whole = installScript("acme/lodestone");
+    const whole = script;
     releases.publish("four");
     for (const share of [0.3, 0.6, 0.9, 0.99]) await runText(whole.slice(0, Math.floor(whole.length * share)));
     expect(started()).toBe("app two started with:");
@@ -218,10 +256,135 @@ describe.each(shells)("install.sh with $shell", ({ command }) => {
     expect((await run("--nope")).code).toBe(1);
   });
 
-  it("installs nothing before there is a repository", async () => {
-    expect((await runText(installScript(null))).said).toBe(
-      "Error: Lodestone is not released yet. Nothing was installed.\n",
-    );
+  it("installs nothing before there is a release", async () => {
+    const { code, said } = await runText(script, [], { LODESTONE_REPO: "acme/other" });
+    expect(said).toContain("GitHub answered 404. Nothing was installed.");
+    expect(code).toBe(1);
+  });
+});
+
+// What each package manager is asked to do is written down, and the version that it "installs" is the text of the package.
+const systems = [
+  {
+    system: "apt",
+    file: DEB,
+    adds: "apt-get install -y",
+    removes: "apt-get remove -y lodestone",
+    own: {
+      "apt-get": 'case "$1" in install) cat "$3" > "$STATE/version" ;; remove) rm "$STATE/version" ;; esac',
+      "dpkg-query": '[ -e "$STATE/version" ] || exit 1; printf "installed "; cat "$STATE/version"',
+    },
+  },
+  ...["dnf", "zypper"].map((name) => ({
+    system: name,
+    file: RPM,
+    adds: name === "dnf" ? "dnf install -y" : "zypper --non-interactive install --allow-unsigned-rpm",
+    removes:
+      name === "dnf"
+        ? "dnf remove -y --setopt=clean_requirements_on_remove=False lodestone"
+        : "zypper --non-interactive remove lodestone",
+    own: {
+      [name]:
+        'case "$*" in *remove*) rm "$STATE/version" ;; *) for last; do :; done; cat "$last" > "$STATE/version" ;; esac',
+      rpm: '[ -e "$STATE/version" ] || { echo "package lodestone is not installed"; exit 1; }; cat "$STATE/version"',
+    },
+  })),
+];
+
+describe.each(systems)("install.sh on a system with $system", ({ file, adds, removes, own }) => {
+  const folder = mkdtempSync(join(tmpdir(), "lodestone-package-"));
+  const data = join(folder, "data");
+  const sudo = 'echo "$*" >> "$STATE/asked"; exec "$@"';
+  const tools = toolsIn(join(folder, "tools"), { ...own, sudo });
+  const noSudo = toolsIn(join(folder, "no-sudo"), own);
+  const appimage = join(data, "lodestone/Lodestone.AppImage");
+  const run = (args: string[] = [], PATH = tools) =>
+    new Promise<{ code: number; said: string; asked: string }>((done) => {
+      rmSync(join(folder, "asked"), { force: true });
+      const env = {
+        PATH,
+        HOME: folder,
+        XDG_DATA_HOME: data,
+        STATE: folder,
+        LODESTONE_REPO: "acme/lodestone",
+        LODESTONE_API: releases.address,
+      };
+      // As in the line that people copy: the script comes through standard input.
+      const child = execFile("sh", ["-s", "--", ...args], { env }, (error, stdout, stderr) => {
+        const asked = existsSync(join(folder, "asked")) ? readFileSync(join(folder, "asked"), "utf8") : "";
+        done({ code: error ? Number(error.code) : 0, said: stdout + stderr, asked });
+      });
+      child.stdin?.end(script);
+    });
+  const publish = (version: string) => {
+    releases.tag = `v${version}`;
+    releases.publish(version.replace("-", "~"));
+  };
+  afterAll(() => {
+    releases.tag = "v9.0.0";
+    rmSync(folder, { recursive: true });
+  });
+
+  it("installs the package, and says before that it needs root", async () => {
+    publish("9.0.0-alpha.1");
+    const { code, said, asked } = await run();
+    expect(said).toMatch(/SHA-256 sum is right[^]*sudo may ask[^]*Lodestone 9\.0\.0-alpha\.1 is installed/);
+    expect(code).toBe(0);
+    expect(asked).toContain(adds);
+    expect(asked).toContain(file);
+    expect(existsSync(appimage)).toBe(false);
+  });
+
+  it("asks for nothing when there is nothing newer", async () => {
+    const { said, asked } = await run();
+    expect(said).toContain("already have the newest");
+    expect(asked).toBe("");
+  });
+
+  it("refuses a file with a wrong sum, without root", async () => {
+    publish("9.0.0-alpha.2");
+    releases.files.set(file, "something else");
+    const { code, said, asked } = await run();
+    expect(said).toContain("does not match its SHA-256 sum. The Lodestone that you have was not changed.");
+    expect(code).toBe(1);
+    expect(asked).toBe("");
+  });
+
+  it("updates an alpha to the final version, and never goes back", async () => {
+    publish("9.0.0");
+    expect((await run()).said).toContain("is updated to 9.0.0");
+    publish("9.0.0-alpha.3");
+    const { said, asked } = await run();
+    expect(said).toContain("Nothing was changed.");
+    expect(asked).toBe("");
+  });
+
+  it("changes to the AppImage when that is asked for, keeps to it, and never leaves two", async () => {
+    publish("9.0.0");
+    const { said, asked } = await run(["--appimage"]);
+    expect(said).toContain("is installed");
+    expect(asked).toBe(`${removes}\n`);
+    expect(existsSync(appimage)).toBe(true);
+    const again = await run();
+    expect(again.said).toContain("already have the newest");
+    expect(again.asked).toBe("");
+    expect((await run(["--remove"])).asked).toBe("");
+    expect(existsSync(appimage)).toBe(false);
+  });
+
+  it("takes the AppImage when there is no sudo", async () => {
+    expect((await run([], noSudo)).said).toContain("There is no sudo here");
+    expect(existsSync(appimage)).toBe(true);
+    await run(["--remove"], noSudo);
+  });
+
+  it("removes the package, and says where the data stays", async () => {
+    await run();
+    mkdirSync(join(data, "dev.lodestone.app"), { recursive: true });
+    const { said, asked } = await run(["--remove"]);
+    expect(asked).toBe(`${removes}\n`);
+    expect(said).toContain(`still in ${data}/dev.lodestone.app`);
+    expect((await run(["--remove"])).said).toBe("There is nothing to remove.\n");
   });
 });
 

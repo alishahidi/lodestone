@@ -56,11 +56,22 @@ describe("a release", () => {
     ["a.AppImage", false],
     ["a_x64.AppImage", false],
   ])("offers the script only for a name that install.sh looks for: %s", (name, expected) => {
-    expect(readRelease(release([name, "SHA256SUMS"]))?.canInstallByScript).toBe(expected);
+    const all = [name, "a_amd64.deb", "a.x86_64.rpm", "SHA256SUMS"];
+    expect(readRelease(release(all))?.canInstallByScript).toBe(expected);
+    for (const missing of all) {
+      const rest = all.filter((other) => other !== missing);
+      expect(readRelease(release(rest))?.canInstallByScript, missing).toBe(false);
+    }
   });
 
   it("leaves out a file whose upload is not finished", () => {
-    const answer = { tag_name: "1.0.0", assets: [file("a_amd64.AppImage"), file("SHA256SUMS", "starter")] };
+    const answer = {
+      tag_name: "1.0.0",
+      assets: [
+        ...["a_amd64.AppImage", "a_amd64.deb", "a.x86_64.rpm"].map((name) => file(name)),
+        file("SHA256SUMS", "starter"),
+      ],
+    };
     expect(readRelease(answer)?.canInstallByScript).toBe(false);
   });
 

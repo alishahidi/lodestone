@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { seo } from "../../src/content/seo";
-import { installScript } from "../../src/lib/installScript";
 import { licenceName } from "../../src/lib/licence";
 import { shellWord } from "../../src/lib/shell";
 import type { Site } from "../../src/lib/site";
@@ -69,10 +68,5 @@ describe("commands", () => {
   it("name a file as one word", () => {
     expect(shellWord("Lodestone_1.0.0_amd64.deb")).toBe("Lodestone_1.0.0_amd64.deb");
     expect(shellWord("a b's.deb")).toBe("'a b'\\''s.deb'");
-  });
-
-  it("install.sh knows its repository, or says that there is none", () => {
-    expect(installScript("acme/lodestone")).toContain('REPO="${LODESTONE_REPO:-acme/lodestone}"');
-    expect(installScript(null)).toContain('REPO="${LODESTONE_REPO:-}"');
   });
 });

@@ -11,7 +11,7 @@ export interface Release {
   /** What kind of early version it is, when GitHub marks it as a pre-release. Null for a final one. */
   early: "alpha" | "beta" | "pre-release" | null;
   files: Partial<Record<Format, ReleaseFile>>;
-  /** Whether `install.sh` works with it. It needs `SHA256SUMS`, and an AppImage that names the processor. */
+  /** Whether `install.sh` works with it on every system: all three files that name the processor, and `SHA256SUMS`. */
   canInstallByScript: boolean;
 }
 
@@ -23,6 +23,7 @@ export interface GitHubOptions {
   waits?: readonly number[];
 }
 
+const formats = ["appimage", "deb", "rpm"] as const;
 const endings: Record<Format, RegExp> = { appimage: /\.AppImage$/, deb: /\.deb$/, rpm: /\.rpm$/ };
 /** As `install.sh` looks for it. */
 const usualProcessor = /amd64|x86_64/;
@@ -56,7 +57,7 @@ export function readRelease(answer: unknown): Release | null {
   if (answer["draft"] === true) return null;
   const all = filesOf(answer["assets"]);
   const files: Release["files"] = {};
-  for (const format of ["appimage", "deb", "rpm"] as const) {
+  for (const format of formats) {
     const file = fileFor(format, all);
     if (file) files[format] = file;
   }
@@ -66,7 +67,7 @@ export function readRelease(answer: unknown): Release | null {
     version: answer["tag_name"].replace(/^v(?=\d)/, ""),
     early: answer["prerelease"] === true ? earlyKind(answer["tag_name"]) : null,
     files,
-    canInstallByScript: hasChecksums && usualProcessor.test(files.appimage?.name ?? ""),
+    canInstallByScript: hasChecksums && formats.every((format) => usualProcessor.test(files[format]?.name ?? "")),
   };
 }
 

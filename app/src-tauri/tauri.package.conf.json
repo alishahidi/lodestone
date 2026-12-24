@@ -20,6 +20,7 @@
         "depends": ["git"],
         "section": "devel",
         "files": {
+          "/usr/share/icons/hicolor/scalable/apps/lodestone-app.svg": "icons/lodestone.svg",
           "/usr/share/doc/lodestone/copyright": "../../LICENSE",
           "/usr/share/doc/lodestone/NOTICE": "../../NOTICE",
           "/usr/share/doc/lodestone/THIRD-PARTY-LICENSES.txt": "../../target/THIRD-PARTY-LICENSES.txt"
@@ -28,6 +29,7 @@
       "rpm": {
         "depends": ["git"],
         "files": {
+          "/usr/share/icons/hicolor/scalable/apps/lodestone-app.svg": "icons/lodestone.svg",
           "/usr/share/licenses/lodestone/LICENSE": "../../LICENSE",
           "/usr/share/licenses/lodestone/NOTICE": "../../NOTICE",
           "/usr/share/licenses/lodestone/THIRD-PARTY-LICENSES.txt": "../../target/THIRD-PARTY-LICENSES.txt"

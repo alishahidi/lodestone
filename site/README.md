@@ -28,7 +28,7 @@ pnpm test:browser        # every state of the page in a real browser, at four wi
 
 | Path                       | Holds                                                                                                |
 | -------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `src/pages/`               | The page, `404`, `robots.txt`, `sitemap.xml` and `install.sh`                                        |
+| `src/pages/`               | The page, `404`, `robots.txt` and `sitemap.xml`                                                      |
 | `src/layouts/Base.astro`   | The head: titles, addresses, pictures for shared links, data for search engines, order of the styles |
 | `src/components/sections/` | One file for each section, with its texts and styles                                                 |
 | `src/components/app/`      | The pieces of the app that the examples are made of                                                  |
@@ -36,7 +36,6 @@ pnpm test:browser        # every state of the page in a real browser, at four wi
 | `src/content/`             | What repeats or decides something: features, questions, what is supported, facts, titles, settings   |
 | `src/scripts/`             | The examples, the iron filings and the menu. Without them the page still shows everything            |
 | `src/lib/`                 | What the build finds out: the address, the newest release, the licence                               |
-| `src/install/install.sh`   | The script that visitors may run. The build writes the repository into it                            |
 | `tests/`                   | `unit`, `sync` (the page against the app), `install`, `browser`                                      |
 
 ## How it stays in step
@@ -59,8 +58,8 @@ page in the same commit.
 
 **With the releases.** Each build asks GitHub for the newest final release, or the newest early one while none is final,
 and writes only what is true then: "in development" without a release, else its version, the word "alpha" or "beta" for an
-early one, and its files for Linux. `install.sh` is offered only when
-the release has an AppImage and `SHA256SUMS`. When GitHub cannot be asked, the build fails and the old page stays.
+early one, and its files for Linux. `install.sh`, which
+stands at the root of the repository and is tested here, is offered only when the release has all three files and `SHA256SUMS`. When GitHub cannot be asked, the build fails and the old page stays.
 
 **With the licence.** It is named as soon as a `LICENSE` file is in the repository.
 
@@ -84,7 +83,7 @@ the release has an AppImage and `SHA256SUMS`. When GitHub cannot be asked, the b
 ### After that
 
 `.github/workflows/published.yml` starts the site again when a release is published, taken back or deleted. The page needs these
-files in it: the AppImage (with `amd64` or `x86_64` in its name, or `install.sh` does not find it), `.deb` and `.rpm`, and
+files in it: the AppImage, `.deb` and `.rpm` (with `amd64` or `x86_64` in their names, or `install.sh` does not find them), and
 `SHA256SUMS`. `scripts/package.sh` makes them.
 
 The site is also built once a day. GitHub stops such daily runs after 60 days without a change in the repository.

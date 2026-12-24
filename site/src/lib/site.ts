@@ -14,7 +14,7 @@ export interface Site {
   licence: string | null;
   /** Null: the page says that Lodestone is in development. */
   release: Release | null;
-  /** The address of `install.sh`, only when it works. */
+  /** The address of `install.sh` in the repository, only when it works. The README gives the same one. */
   script: string | null;
   /** Whether the page shows `lodestone claude` and `lodestone open`. */
   showsCommand: boolean;
@@ -32,6 +32,8 @@ const inventedRelease: Release = {
   },
 };
 
+const scriptOf = (repository: string) => `https://raw.githubusercontent.com/${repository}/main/install.sh`;
+
 const licences = import.meta.glob<string>("../../../LICEN[SC]E*", { eager: true, query: "?raw", import: "default" });
 
 async function load(): Promise<Site> {
@@ -43,20 +45,19 @@ async function load(): Promise<Site> {
       repository: "acme/lodestone",
       github: "https://github.example/acme/lodestone",
       release: inventedRelease,
-      script: "https://lodestone.example/install.sh",
+      script: scriptOf("acme/lodestone"),
       showsCommand: packagesBringCommand,
     };
   }
   const release = repository
     ? await newestRelease(repository, { api: process.env["GITHUB_API_URL"], token: process.env["GITHUB_TOKEN"] })
     : null;
-  const canInstall = release?.canInstallByScript === true && address.protocol === "https:";
   return {
     ...common,
     repository,
     github: repository ? `${process.env["GITHUB_SERVER_URL"] ?? "https://github.com"}/${repository}` : null,
     release,
-    script: canInstall ? new URL("install.sh", address).href : null,
+    script: repository && release?.canInstallByScript ? scriptOf(repository) : null,
     showsCommand: release === null || packagesBringCommand,
   };
 }

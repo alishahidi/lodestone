@@ -30,7 +30,9 @@ test("released: every file, and the script with its sums", async ({ visit }) => 
     "href",
     "https://files.example/Lodestone_1.2.0_amd64.AppImage",
   );
-  await expect(page.getByText("curl -fsSL https://lodestone.example/install.sh | sh", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("curl -fsSL https://raw.githubusercontent.com/acme/lodestone/main/install.sh | sh", { exact: true }),
+  ).toBeVisible();
   await expect(page.getByText("In development")).toHaveCount(0);
   // The packages bring the command, and the AppImage does not: the page says so.
   await expect(page.getByText("lodestone claude --guard")).toHaveCount(1);
@@ -44,7 +46,7 @@ test("only an alpha: it says so clearly, and offers its files", async ({ visit }
   await expect(page.locator("[data-unfinished]")).toContainText("This is an alpha.");
   await expect(page.getByRole("link", { name: "Download the AppImage" })).toHaveAttribute("href", /alpha\.1_amd64/);
   await expect(
-    page.getByText("curl -fsSL https://acme.github.io/lodestone/install.sh | sh", { exact: true }),
+    page.getByText("curl -fsSL https://raw.githubusercontent.com/acme/alpha/main/install.sh | sh", { exact: true }),
   ).toBeVisible();
   await expect(page.getByText("In development")).toHaveCount(0);
 });
@@ -87,10 +89,7 @@ for (const name of Object.keys(states) as StateName[]) {
         (link) => (link as HTMLLinkElement).href,
       ),
     );
-    for (const url of [
-      ...own,
-      ...["share.png", "robots.txt", "sitemap.xml", "install.sh"].map((file) => address + file),
-    ]) {
+    for (const url of [...own, ...["share.png", "robots.txt", "sitemap.xml"].map((file) => address + file)]) {
       expect(url.startsWith(address), url).toBe(true);
       expect((await request.get(url)).status(), url).toBe(200);
     }

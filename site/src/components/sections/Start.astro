@@ -46,7 +46,7 @@ const downloads = [
     <SectionHead title={release ? "install lodestone" : "what a first start looks like"} size="large">
       {release
         ? script
-          ? "Choose the file for your system, or let the script install the AppImage for your user."
+          ? "One line installs it on every Linux that it works on. Or choose the file for your system."
           : "Choose the file for your system."
         : "Lodestone is in development, and there is no package to download yet. Here is what you will need and what happens when you open it."}
     </SectionHead>
@@ -68,17 +68,22 @@ const downloads = [
         <div class:list={["install", { single: !script }]}>
           {script && (
             <div class="install-way">
-              <h3>with a script</h3>
+              <h3>with one line</h3>
               <p>
-                It installs the AppImage for your user, without root. It checks the SHA-256 sum and adds a menu entry.
-                Read it first:
+                It finds your system, takes the package that fits, checks its SHA-256 sum and adds Lodestone to your
+                menu. The same line updates it later.
               </p>
-              <Command label="Command that shows the script" lines={[`curl -fsSL ${script} | less`]} />
-              <p>Then install. The same command updates it later.</p>
               <Command label="Command that installs" lines={[`curl -fsSL ${script} | sh`]} />
               <details>
-                <summary>Remove it</summary>
-                <p>This removes what the script installed, and nothing else.</p>
+                <summary>Read it first, install without root, or remove it</summary>
+                <p>Read the script:</p>
+                <Command label="Command that shows the script" lines={[`curl -fsSL ${script} | less`]} />
+                <p>Install the AppImage, for your user only and without root:</p>
+                <Command
+                  label="Command that installs without root"
+                  lines={[`curl -fsSL ${script} | sh -s -- --appimage`]}
+                />
+                <p>Remove Lodestone. Your projects and its data stay:</p>
                 <Command label="Command that removes" lines={[`curl -fsSL ${script} | sh -s -- --remove`]} />
               </details>
             </div>
