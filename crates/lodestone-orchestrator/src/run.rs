@@ -1252,7 +1252,10 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             }
             drop(changing);
             if let Err(e @ GitError::FolderWaits(_)) = &merged {
-                let reason = format!("{PASSED} {e} It comes there by itself then.");
+                let reason = format!(
+                    "{} {e} It comes there by itself then.",
+                    ready_words(job.task.way)
+                );
                 // Kept, so that only what was checked comes by itself.
                 let commit = Some(self.vcs.head(&tree.path).await?);
                 return Ok(Attempt::Waiting {
@@ -1396,10 +1399,20 @@ pub(crate) fn worktree_of(data_dir: &Path, project: &Project, task: &Task) -> Pa
 
 /// How the reason of a task begins whose work is right and waits only for the user's folder.
 const PASSED: &str = "The work passed every check.";
+/// The same for a way that checks nothing.
+const UNCHECKED: &str = "The work is done, without checks.";
 
-/// Whether the work of a task passed every check, and waits for its branch in the user's folder.
+/// How the reason begins, by the way of the task.
+fn ready_words(way: TaskWay) -> &'static str {
+    match way.has_checks() {
+        true => PASSED,
+        false => UNCHECKED,
+    }
+}
+
+/// Whether the work of a task is right, and waits for its branch in the user's folder.
 pub(crate) fn waits_for_folder(task: &Task) -> bool {
-    let passed = |r: &String| r.starts_with(PASSED);
+    let passed = |r: &String| r.starts_with(PASSED) || r.starts_with(UNCHECKED);
     task.status == TaskStatus::NeedsHuman
         && task.commit_sha.is_some()
         && task.status_reason.as_ref().is_some_and(passed)

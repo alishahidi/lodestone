@@ -182,6 +182,34 @@ async fn work_that_waited_comes_by_itself_and_only_as_it_was_checked() {
 }
 
 #[tokio::test]
+async fn work_that_nobody_checked_waits_too_and_does_not_say_that_it_was_checked() {
+    let setup = setup().await;
+    let (dir, id) = (setup.dir.path(), &setup.project.id);
+    let task = setup.store.add_request(id, "Add a rate", TaskWay::Quick);
+    let task = task.await.unwrap();
+    let root = setup.root().to_owned();
+    let away = works(move |folder| {
+        write(folder, "rate.txt", "new\n");
+        git(&root, &["switch", "--quiet", "main"]);
+    });
+    let task = run(&setup, &FakeRunner::new([away]), &task).await;
+    let why = task.status_reason.unwrap();
+    assert_eq!(task.status, TaskStatus::NeedsHuman, "{why}");
+    assert!(
+        why.starts_with("The work is done, without checks."),
+        "{why}"
+    );
+
+    git(setup.root(), &["switch", "--quiet", BRANCH]);
+    let desk = Scheduler::new(setup.store.clone());
+    let done = desk.land_waiting(&Git, dir, id).await.unwrap();
+    assert_eq!(done.len(), 1);
+    let why = done[0].status_reason.as_deref().unwrap();
+    assert!(!why.contains("check"), "{why}");
+    assert_eq!(read(&setup, "rate.txt"), "new\n");
+}
+
+#[tokio::test]
 async fn a_question_is_answered_and_changes_nothing() {
     let setup = setup().await;
     let before = status(&setup);

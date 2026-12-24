@@ -1,10 +1,13 @@
 import { create } from "zustand";
 import type { Understood } from "@/bindings";
+import type { Said } from "@/lib/request";
 
 interface Known {
   /** The words that it was said about. */
   request: string;
   answer: Understood;
+  /** What the user said about the answers before this one, the oldest first. The work needs it too. */
+  said: Said[];
 }
 
 interface UnderstoodStore {

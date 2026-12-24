@@ -8,7 +8,7 @@ import { StatusDot, StatusLabel } from "@/components/Status";
 import { OpenIn } from "@/components/OpenIn";
 import { Tabs } from "@/components/Tabs";
 import { formatEstimate, formatTokens } from "@/lib/format";
-import { hasFolder, hasSession, isActive, isAnswer, isOver, isResearch, needsPerson } from "@/lib/tasks";
+import { hasFolder, hasSession, isActive, isAnswer, isOver, isResearch, isReviewed, needsPerson } from "@/lib/tasks";
 import { useGoesBack, useProject, useTask, useWorkNow } from "@/queries/hooks";
 import { useTaskRuns } from "@/stores/tasks";
 import { Asks } from "./Asks";
@@ -79,7 +79,7 @@ function Facts({ task, all, detail }: { task: Task; all: Task[]; detail: TaskDet
   const research = isResearch(task);
   return (
     <dl className="grid grid-cols-[64px_minmax(0,1fr)] content-start gap-x-2 gap-y-1">
-      <Fact name="Scope">{research ? "changes no files" : task.scope_paths.join(", ") || "none"}</Fact>
+      <Fact name="Scope">{research ? "changes no files" : task.scope_paths.map((p) => (p === "**" ? "all files" : p)).join(", ") || "none"}</Fact>
       <Fact name="Needs">{needs.map(word).join("; ") || "nothing"}</Fact>
       <Fact name="Blocks">{blocks.map((t) => t.key).join(", ") || "nothing"}</Fact>
       <Fact name="Tokens">
@@ -238,7 +238,8 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
           </p>
         )}
         <div className="grid gap-6 min-[900px]:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
-          <Criteria task={task} detail={detail.data} />
+          {/* Where nobody reviews the work, nothing would ever be said about them. */}
+          {isReviewed(task) && <Criteria task={task} detail={detail.data} />}
           <Facts task={task} all={all} detail={detail.data} />
         </div>
         <Tabs

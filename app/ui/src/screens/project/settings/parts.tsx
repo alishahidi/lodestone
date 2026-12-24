@@ -54,14 +54,16 @@ export function SaveLine({ cannot, why, busy, isSaved, error }: {
   isSaved: boolean;
   error: unknown;
 }) {
+  // What is typed stays as a draft, so it looks saved. Who leaves now has to know that it does not count.
+  const isOpen = !cannot && !busy && !error;
   return (
     <div className="flex flex-wrap items-center gap-3">
       {/* Not `disabled`: that would lose the focus. */}
-      <Button type="submit" busy={busy} aria-disabled={cannot}>
+      <Button type="submit" variant={isOpen ? "primary" : "default"} busy={busy} aria-disabled={cannot}>
         Save
       </Button>
       <span role="status" className="text-xs text-fg2">
-        {isSaved ? <Saved /> : cannot && !busy && !error && (why ?? "Nothing is changed.")}
+        {isSaved ? <Saved /> : isOpen ? <span className="text-human">Not saved yet.</span> : cannot && !busy && !error && (why ?? "Nothing is changed.")}
       </span>
       {Boolean(error) && (
         <span role="alert" className="text-xs text-failed wrap-anywhere">

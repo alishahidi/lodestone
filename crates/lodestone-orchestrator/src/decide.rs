@@ -236,8 +236,12 @@ impl Scheduler {
         self.store
             .set_task_result(task_id, task.summary.as_deref(), Some(&commit))
             .await?;
-        let why =
-            "It passed every check, and came into your folder when you were back on its branch.";
+        let why = match task.way.has_checks() {
+            true => {
+                "It passed every check, and came into your folder when you were back on its branch."
+            }
+            false => "It came into your folder when you were back on its branch.",
+        };
         let done = self
             .store
             .set_task_status(task_id, TaskStatus::Done, Some(why))

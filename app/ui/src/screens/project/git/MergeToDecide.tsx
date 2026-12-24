@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import type { Conflict, ConflictPlace, Decision, Explained, MergeDraft, Pick, Project } from "@/bindings";
-import { Button } from "@/components/Button";
+import { Button, LinkButton } from "@/components/Button";
 import { Field, Textarea } from "@/components/Field";
 import { Working } from "@/components/Working";
 import { Section } from "@/components/Section";
@@ -9,6 +9,7 @@ import { SureButton } from "@/components/SureButton";
 import { errorMessage } from "@/lib/errors";
 import { plural } from "@/lib/format";
 import { useDecide, useDropMerge, useExplainMerge, useFinishMerge, useTryMerge } from "@/queries/git";
+import { usePlanning } from "@/stores/planning";
 import { useTrustFirst } from "../plan/useTrustFirst";
 import { CheckRow } from "../task/Verifier";
 
@@ -143,6 +144,7 @@ export function MergeToDecide({ project, draft }: { project: Project; draft: Mer
   const finish = useFinishMerge(project.id);
   const drop = useDropMerge(project.id);
   const { withTrust, dialog } = useTrustFirst(project);
+  const hasDraft = usePlanning((s) => Boolean(s.settingDrafts[`${project.id}/checks`]));
   const places = placesOf(draft.files);
   const pickOf = (p: OpenPlace) => draft.decisions.find((d) => d.path === p.file.path && d.number === p.number)?.pick;
   const left = places.filter((p) => pickOf(p) === undefined).length;
@@ -178,7 +180,10 @@ export function MergeToDecide({ project, draft }: { project: Project; draft: Mer
       <div className="flex min-w-0 flex-col gap-3 border-t border-line py-4">
         {attempt.data &&
           (attempt.data.length === 0 ? (
-            <p className="text-fg2">This project has no commands to try it with. You can add them in Settings.</p>
+            <p className="flex min-w-0 flex-wrap items-center gap-2">
+              {hasDraft ? <span className="text-human">The commands you typed in Settings are not saved yet.</span> : <span className="text-fg2">This project has no commands to try it with.</span>}
+              <LinkButton to={`/p/${project.id}/settings`}>{hasDraft ? "Save them in Settings" : "Add them in Settings"}</LinkButton>
+            </p>
           ) : (
             <ul aria-label="How the merge does with your checks">
               {attempt.data.map((check) => (

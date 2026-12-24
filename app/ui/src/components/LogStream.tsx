@@ -29,6 +29,9 @@ const filters: Record<Filter, { label: string; fits: (line: LogLine) => boolean 
   failed: { label: "Only errors", fits: (l) => l.kind === "failed" },
 };
 
+/** A tool of an MCP server is called "mcp__server__add_note". What it does is enough here, and the whole name is its title. */
+const toolName = (kind: string) => kind.replace(/^mcp__.+?__/, "").replaceAll("_", " ");
+
 function Text({ line, isAll, onToggle }: { line: LogLine; isAll: boolean; onToggle: () => void }) {
   const isLong = line.text.length > LONG;
   const text = isLong && !isAll ? `${line.text.slice(0, LONG)}…` : line.text;
@@ -136,7 +139,7 @@ export function LogStream({ lines: all, label = "Log", style, tools = false }: {
               style={{ position: "absolute", top: 0, left: 0, right: 0, transform: `translateY(${item.start}px)` }}
             >
               <span>{l.time}</span>
-              <span>{l.kind}</span>
+              <span className="truncate" title={l.kind}>{toolName(l.kind)}</span>
               <Text line={l} isAll={whole.has(l.id)} onToggle={() => toggle(l.id)} />
             </div>
           );

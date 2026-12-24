@@ -51,9 +51,9 @@ function Part({ block }: { block: Block }) {
       return <pre dir="ltr" className="code">{block.text}</pre>;
     case "list":
       return (
-        <ul className="flex flex-col gap-2">
+        <ul dir="auto" className="flex flex-col gap-2">
           {block.items.map((item, i) => (
-            <li key={i} className="flex gap-2" style={{ marginLeft: item.depth * 16 }}>
+            <li key={i} className="flex gap-2" style={{ marginInlineStart: item.depth * 16 }}>
               <span aria-hidden={item.marker === null} className="shrink-0 text-fg3">
                 {item.marker === null ? "-" : `${item.marker}.`}
               </span>
@@ -67,7 +67,7 @@ function Part({ block }: { block: Block }) {
     case "table":
       return (
         <div className="overflow-x-auto">
-          <table className="tbl text">
+          <table dir="auto" className="tbl text">
             <thead>
               <tr>
                 {block.head.map((cell, i) => (

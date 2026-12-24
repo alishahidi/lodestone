@@ -329,12 +329,13 @@ export function useRunNow(projectId: string) {
 export function useDoRequest(projectId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ request, way }: { request: string; way: TaskWay }) => commands.requestDo(projectId, request, way, useBranches.getState().chosen[projectId] ?? null),
-    onSuccess: (_, { request }) => {
+    /** `typed` is what stands in the box. The request can say more: what the user answered. */
+    mutationFn: ({ request, way }: { request: string; typed: string; way: TaskWay }) => commands.requestDo(projectId, request, way, useBranches.getState().chosen[projectId] ?? null),
+    onSuccess: (_, { typed }) => {
       // The next work begins again where the folder is.
       useBranches.getState().choose(projectId, undefined);
       // Not what was typed since.
-      if (usePlanning.getState().texts[projectId] === request) usePlanning.getState().clearText(projectId);
+      if (usePlanning.getState().texts[projectId] === typed) usePlanning.getState().clearText(projectId);
       qc.invalidateQueries({ queryKey: qk.allAttached });
       qc.invalidateQueries({ queryKey: qk.project(projectId) });
       return qc.invalidateQueries({ queryKey: qk.board(projectId) });

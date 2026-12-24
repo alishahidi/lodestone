@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { WorkNow } from "@/bindings";
 import { LogStream, type LogLine } from "@/components/LogStream";
-import { MarkdownLine } from "@/components/Markdown";
+import { Markdown, MarkdownLine } from "@/components/Markdown";
 import { WriteBox } from "@/components/WriteBox";
 import { nextPlace } from "@/frame/ShortcutList";
 import { shortcutOf } from "@/frame/shortcuts";
@@ -82,15 +82,22 @@ it("gives every box the direction of its words, and code its own", () => {
   expect(screen.getByText("rate()")).toHaveAttribute("dir", "ltr");
 });
 
+it("gives a whole list and a table the direction of their words", () => {
+  renderWithProviders(<Markdown text={"1. `rename` نام را عوض می‌کند\n\n| نام | کار |\n| --- | --- |\n| یک | دو |"} />);
+  expect(screen.getByRole("list")).toHaveAttribute("dir", "auto");
+  expect(screen.getByRole("table")).toHaveAttribute("dir", "auto");
+});
+
 it("searches and filters the log, and shows all of a long line", async () => {
   // This browser has no layout, and a log shows only the lines that have room.
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(400);
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
   const line = (id: string, kind: string, text: string): LogLine => ({ id, time: "14:02", kind, text });
   const long = `${"x".repeat(700)} the end`;
-  const lines = [line("1", "Claude", "See https://example.com/a."), line("2", "Bash", "cargo test"), line("3", "failed", long)];
+  const lines = [line("0", "mcp__lodestone__add_note", "No issue number"), line("1", "Claude", "See https://example.com/a."), line("2", "Bash", "cargo test"), line("3", "failed", long)];
   renderWithProviders(<LogStream tools lines={lines} style={{ height: 400 }} />);
   const log = screen.getByRole("log");
+  expect(await within(log).findByText("add note")).toHaveAttribute("title", "mcp__lodestone__add_note");
   await userEvent.click(await within(log).findByRole("button", { name: "https://example.com/a" }));
   expect(mocks.linkOpen).toHaveBeenCalledWith("https://example.com/a");
   expect(log).not.toHaveTextContent("the end");
@@ -100,7 +107,7 @@ it("searches and filters the log, and shows all of a long line", async () => {
   expect(log).not.toHaveTextContent("cargo test");
   await choose(screen.getByLabelText("Lines of the log"), "Everything");
   await userEvent.type(screen.getByLabelText("Search in the log"), "CARGO");
-  expect(screen.getByText("1 of 3 lines")).toBeInTheDocument();
+  expect(screen.getByText("1 of 4 lines")).toBeInTheDocument();
   expect(log).toHaveTextContent("cargo test");
 });
 

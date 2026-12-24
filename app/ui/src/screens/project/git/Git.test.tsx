@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { GitLook, GitNow, MergeDraft } from "@/bindings";
 import { aProject } from "@/test/data";
+import { usePlanning } from "@/stores/planning";
 import { choose, take } from "@/test/pick";
 import { renderWithProviders } from "@/test/render";
 import { Code } from "./Code";
@@ -105,6 +106,26 @@ const draft: MergeDraft = {
 };
 
 describe("A merge that does not fit", () => {
+  it("leads to the settings when there is no command to try it with, also when one was typed and not saved", async () => {
+    commands.gitNow.mockResolvedValue(now());
+    commands.gitLook.mockResolvedValue(look);
+    const pick = "ours" as const;
+    commands.mergeDraft.mockResolvedValue({ ...draft, decisions: [0, 1].map((number) => ({ path: "a.ts", number, pick })) });
+    commands.mergeCheck.mockResolvedValue([]);
+    const show = async () => {
+      renderWithProviders(<Code project={project} />);
+      await userEvent.click(await screen.findByRole("button", { name: "Try it with my checks" }));
+    };
+    await show();
+    expect(await screen.findByRole("link", { name: "Add them in Settings" })).toHaveAttribute("href", "/p/p1/settings");
+    cleanup();
+    usePlanning.setState({ settingDrafts: { "p1/checks": { test: "own", test_line: "make test" } } });
+    await show();
+    expect(await screen.findByText(/not saved yet/)).toBeVisible();
+    expect(screen.getByRole("link", { name: "Save them in Settings" })).toBeVisible();
+    usePlanning.setState({ settingDrafts: {} });
+  });
+
   it("is decided place by place, and merged only after that and a second click", async () => {
     commands.gitNow.mockResolvedValue(now());
     commands.gitGet.mockResolvedValue(null);

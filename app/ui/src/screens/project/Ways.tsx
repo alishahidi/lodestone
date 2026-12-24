@@ -7,6 +7,7 @@ import { Working } from "@/components/Working";
 import { SendKey } from "@/components/WriteBox";
 import { errorMessage } from "@/lib/errors";
 import { taskPath } from "@/lib/tasks";
+import { wholeRequest } from "@/lib/request";
 import { suggestWay, taskWay, ways, type Way } from "@/lib/ways";
 import { useDoRequest, useHealth } from "@/queries/hooks";
 import { useUnderstand } from "@/queries/understand";
@@ -26,7 +27,8 @@ export function Ways({ project, text, planLabel, planNote, disabled, onPlan }: {
   /** What the user should know about a plan here. */
   planNote?: string;
   disabled: boolean;
-  onPlan: () => void;
+  /** Begins a plan for the request, with everything that the user said about it. */
+  onPlan: (request: string) => void;
 }) {
   const navigate = useNavigate();
   const claudeMissing = useHealth().data?.claude.found === false;
@@ -38,20 +40,22 @@ export function Ways({ project, text, planLabel, planNote, disabled, onPlan }: {
   const isEmpty = !text.trim();
   /** What was understood of other words says nothing about these. */
   const answer = !isEmpty && known?.request === text ? known.answer : undefined;
+  const said = answer ? (known?.said ?? []) : [];
+  const whole = wholeRequest(text, answer, said);
   const has = (step: "change" | "answer") => answer?.steps.some((s) => s.step === step) ?? false;
   const isBusy = run.isPending || understand.isPending;
   const off = disabled || claudeMissing || isEmpty;
   const start = (way: TaskWay) =>
-    withTrust(() => run.mutate({ request: text, way }, { onSuccess: (task) => (keep(project.id, undefined), navigate(taskPath(task))) }));
+    withTrust(() => run.mutate({ request: whole, typed: text, way }, { onSuccess: (task) => (keep(project.id, undefined), navigate(taskPath(task))) }));
   // The plan is first: it changes nothing, whoever presses Enter too early.
   const all: { way: Way | "checked"; label: string; note: string; onSelect: () => void }[] = [
-    { way: "plan", label: planLabel, note: ways.plan.what, onSelect: () => (keep(project.id, undefined), onPlan()) },
+    { way: "plan", label: planLabel, note: ways.plan.what, onSelect: () => (keep(project.id, undefined), onPlan(whole)) },
     { way: "normal", label: ways.normal.button, note: ways.normal.what, onSelect: () => start(taskWay("normal", false)) },
     { way: "quick", label: ways.quick.button, note: ways.quick.what, onSelect: () => start(taskWay("quick", false)) },
     { way: "checked", label: "Do it now, with checks", note: "The same, and your checks run after it.", onSelect: () => start(taskWay("quick", true)) },
   ];
   // Before it is understood, the way that asks is the usual one.
-  const fits = answer ? suggestWay(text) : null;
+  const fits = answer ? suggestWay([text, ...said.map((s) => s.words)].join("\n")) : null;
   const main = all.find((w) => w.way === fits);
   const note = claudeMissing
     ? "Claude Code is not found, so nothing can start."

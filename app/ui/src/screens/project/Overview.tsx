@@ -86,8 +86,8 @@ function Composer({ project, box }: { project: Project; box: RefObject<HTMLTextA
   const setText = usePlanning((s) => s.setText);
   const draft = usePlanDraft(projectId).data;
   const planning = draft && !draft.approved_at;
-  const start = () => {
-    sizeRequest.mutate(text);
+  const start = (request: string) => {
+    sizeRequest.mutate(request);
     navigate(`/p/${projectId}/plan`, { state: { sizing: true } });
   };
   return (

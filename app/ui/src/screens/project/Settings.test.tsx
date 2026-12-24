@@ -130,6 +130,8 @@ describe("Project settings", () => {
     const { unmount } = show();
     await choose(await screen.findByLabelText("Lint"), "My own command");
     await userEvent.type(screen.getByLabelText("Lint: my own command"), "make lint");
+    // It stays when the user leaves, so it has to say that it does not count yet.
+    expect((await part("Verify commands")).getByText("Not saved yet.")).toBeVisible();
     unmount();
     show();
     expect(await screen.findByLabelText("Lint: my own command")).toHaveValue("make lint");

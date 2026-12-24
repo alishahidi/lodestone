@@ -76,6 +76,15 @@ describe("Notification tray", () => {
     expect(screen.queryByRole("button", { name: /new$/ })).toBeNull();
   });
 
+  it("asks for the user only when something waits, not for finished work", async () => {
+    const { unmount } = show();
+    expect(await screen.findByRole("button", { name: "Notifications, 4 new" })).toHaveTextContent("needs human");
+    unmount();
+    mocks.workNow.mockImplementation(async (id: string) => (id === "w1" ? { ...nothing, commits: works.w1!.commits } : nothing));
+    show();
+    expect(await screen.findByRole("button", { name: "Notifications, 1 new" })).toHaveTextContent("done");
+  });
+
   it("says when today's budget is nearly used, and when a workspace cannot be read", async () => {
     mocks.budgetToday.mockResolvedValue({ used: 75, limit: { scope: "daily", used: 75, limit: 100, percent: 75, level: "warn" }, rules });
     mocks.workNow.mockImplementation((id: string) => (id === "w1" ? Promise.resolve(nothing) : Promise.reject({ code: "db", message: "The database is locked.", details: null })));

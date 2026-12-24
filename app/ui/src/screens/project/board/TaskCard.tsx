@@ -49,7 +49,8 @@ interface Props {
 
 /** A task on the board. */
 export function TaskCard({ task, to, overEstimate, describedBy }: Props) {
-  const scope = task.scope_paths.join(", ");
+  // "**" is every file, as in a request: that tells the reader nothing.
+  const scope = task.scope_paths.filter((p) => p !== "**").join(", ");
   return (
     <Link className="task" to={to} aria-describedby={describedBy} aria-keyshortcuts={describedBy && "Alt+ArrowUp Alt+ArrowDown"}>
       <span className="flex min-w-0 items-center gap-2">

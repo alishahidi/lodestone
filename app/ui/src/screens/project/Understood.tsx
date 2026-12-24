@@ -16,7 +16,7 @@ const kinds: Record<WorkKind, string> = {
   fix: "A bug fix",
   report: "Only a report",
   review: "Only a review",
-  investigate: "Only finding the cause",
+  investigate: "Only an answer",
   commit: "Only a commit",
   pull_request: "Only a pull request",
   pull: "Getting the newest commits",
@@ -76,23 +76,31 @@ export function UnderstoodCard({ project, answer, isAsking, error, onCorrect, ch
 }) {
   const [words, setWords] = useState("");
   const changes = answer.steps.some((s) => s.step === "change");
+  // The only step of a question says already what the user gets.
+  const isAnswer = answer.steps.length === 1 && answer.steps[0]?.step === "answer";
   const cannot = !words.trim();
   const send = () => cannot || isAsking || onCorrect(words.trim());
   return (
     <section aria-label="What Claude Code understood" className="-mx-3 flex min-w-0 basis-full flex-col gap-3 border-t border-line px-3 pt-3">
       <div role="status">
         <h3 className="font-bold">{answer.steps.length > 0 ? kinds[answer.kind] : "One question first"}</h3>
-        <ol className="flex min-w-0 list-decimal flex-col gap-2 ps-5">
+        {/* The numbers are text: WebKit draws the marker of a list in the middle of words from right to left. */}
+        <ol className="flex min-w-0 list-none flex-col gap-2">
           {answer.steps.map((asked, i) => (
-            <li key={i} className="min-w-0">
+            <li key={i} dir="auto" className="flex min-w-0 gap-2">
+              {answer.steps.length > 1 && <span aria-hidden="true" className="shrink-0">{i + 1}.</span>}
               <span className="flex min-w-0 flex-wrap items-center gap-2">
-                <bdi className="min-w-0 wrap-anywhere" title={`You said: ${asked.quote}`}>{asked.words}</bdi>
-                {isGit(asked) && (changes ? <span className="text-xs text-fg2">after the work, when you click it</span> : <GitStep project={project} asked={asked} />)}
+                <span className="min-w-0 wrap-anywhere" title={`You said: ${asked.quote}`}>{asked.words}</span>
+                {isGit(asked) && (
+                  <span dir="ltr" className="flex min-w-0 flex-wrap items-center gap-2">
+                    {changes ? <span className="text-xs text-fg2">after the work, when you click it</span> : <GitStep project={project} asked={asked} />}
+                  </span>
+                )}
               </span>
             </li>
           ))}
         </ol>
-        <p dir="auto" className="text-fg2 wrap-anywhere">{answer.gives}</p>
+        {!isAnswer && <p dir="auto" className="text-fg2 wrap-anywhere">{answer.gives}</p>}
       </div>
       {answer.question && <p dir="auto" className="text-human wrap-anywhere">{answer.question}</p>}
       <Field label={answer.question ? "Your answer" : "Is something different? Say it here."} error={error ? errorMessage(error) : null}>

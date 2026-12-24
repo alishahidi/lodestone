@@ -1,5 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { commands, type Understood } from "@/bindings";
+import type { Said } from "@/lib/request";
 import { useBranches } from "@/stores/branches";
 import { useUnderstood } from "@/stores/understood";
 
@@ -16,14 +17,22 @@ async function chooseBranch(projectId: string, request: string, { place, branch,
   choose(projectId, place === "named" && branch ? { ...idea, name: branch, base: branch, is_new: false } : idea);
 }
 
+/** What the user said until now about the answers to a request. */
+function saidOf(projectId: string, request: string): Said[] {
+  const known = useUnderstood.getState().known[projectId];
+  return known?.request === request ? known.said : [];
+}
+
 /** Lets Claude Code say what a request asks for. Nothing starts. `correction` is about `before`, the answer until now. */
 export function useUnderstand(projectId: string) {
   return useMutation({
     mutationFn: async (v: { request: string; correction: string; before: Understood | null }) => {
-      const answer = await commands.requestUnderstand(projectId, v.request, v.correction, v.before);
+      const said = v.before ? [...saidOf(projectId, v.request), { question: v.before.question ?? null, words: v.correction }] : [];
+      // An earlier correction still counts, so each is told again.
+      const answer = await commands.requestUnderstand(projectId, v.request, said.map((s) => s.words).join("\n"), v.before);
       await chooseBranch(projectId, v.request, answer, v.before !== null);
-      return answer;
+      return { answer, said };
     },
-    onSuccess: (answer, { request }) => useUnderstood.getState().keep(projectId, { request, answer }),
+    onSuccess: ({ answer, said }, { request }) => useUnderstood.getState().keep(projectId, { request, answer, said }),
   });
 }

@@ -30,7 +30,8 @@ export function Tray({ workspaceId }: { workspaceId: string | null }) {
     ...works.flatMap(({ data }, i) => (data ? noticesOf(data, workspaces.length > 1 ? (workspaces[i]?.name ?? null) : null) : [])),
   ]);
   const isNew = (id: string) => !read.includes(id);
-  const fresh = notices.filter((n) => isNew(n.id)).length;
+  const news = notices.filter((n) => isNew(n.id));
+  const fresh = news.length;
   const markRead = (ids: string[]) => {
     const all = [...new Set([...read, ...ids])];
     // Only what is still there is remembered, so the list does not grow for ever. What is not read yet may be there.
@@ -45,7 +46,8 @@ export function Tray({ workspaceId }: { workspaceId: string | null }) {
       <D.Trigger asChild>
         <Button variant="quiet" iconOnly className="relative" aria-label={fresh > 0 ? `Notifications, ${fresh} new` : "Notifications"} title="Notifications">
           <Icon name="bell" />
-          {fresh > 0 && <StatusDot status="needs_human" className="absolute top-0.5 right-0.5 scale-75" />}
+          {/* Finished work alone asks nothing of the user. */}
+          {fresh > 0 && <StatusDot status={news.every((n) => n.status === "done") ? "done" : "needs_human"} className="absolute top-0.5 right-0.5 scale-75" />}
         </Button>
       </D.Trigger>
       <D.Portal container={document.querySelector<HTMLElement>(".app")}>

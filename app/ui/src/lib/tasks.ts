@@ -19,6 +19,9 @@ export const needsPerson = ({ status }: Task) =>
 /** Where finished work is, in the few words that fit on a card. */
 export const inFolder = "in your folder";
 
+/** Another session reviews its work. The quick ways and an answer have no review. */
+export const isReviewed = ({ way }: Pick<Task, "way">) => way === undefined || way === "plan" || way === "normal";
+
 /** A question to Claude Code: it reads, and answers. */
 export const isAnswer = ({ way }: Pick<Task, "way">) => way === "answer";
 

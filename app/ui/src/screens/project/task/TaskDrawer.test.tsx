@@ -1,5 +1,5 @@
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { LogPage, Packet, Run, Task, TaskDetail } from "@/bindings";
@@ -151,6 +151,20 @@ describe("Task drawer", () => {
     expect(drawer).toHaveTextContent("Branchlodestone/rates-7k2q");
     const criteria = within(drawer).getAllByRole("listitem").map((li) => li.textContent);
     expect(criteria).toEqual(["metIt rounds", "not metIt is tested"]);
+  });
+
+  it("shows no criteria where nobody reviews the work", async () => {
+    const answered = task({ way: "answer", status: "done" });
+    mocks.taskDetail.mockResolvedValue(detail(answered));
+    show(answered);
+    await screen.findByText("changes no files");
+    expect(screen.queryByText("Acceptance criteria")).toBeNull();
+    cleanup();
+    const quick = task({ way: "quick", status: "done", scope_paths: ["**"] });
+    mocks.taskDetail.mockResolvedValue(detail(quick));
+    show(quick);
+    await screen.findByText("all files");
+    expect(screen.queryByText("Acceptance criteria")).toBeNull();
   });
 
   it("does not show what was found about work that is thrown away", async () => {
