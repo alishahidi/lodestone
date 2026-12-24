@@ -20,6 +20,7 @@ pub use copies::{copied, put_copies, take_copies, values_in_files, values_of_cop
 pub use copy::{check_address, copy};
 pub use discard::remove_folder;
 pub use folder::{Folder, FolderLook};
+pub use land::InFolder;
 pub use merge::{Clash, MergeTry, Source};
 pub use repo::Git;
 

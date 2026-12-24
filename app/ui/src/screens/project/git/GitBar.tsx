@@ -16,6 +16,7 @@ import { PullDialog } from "../branches/PullDialog";
 import { useTrustFirst } from "../plan/useTrustFirst";
 import { MESSAGE_ID } from "./Code";
 import { MergeDialog } from "./MergeDialog";
+import { MoveDialog } from "./MoveDialog";
 import { MERGE_ID } from "./MergeToDecide";
 import { TargetSelect } from "./TargetSelect";
 
@@ -159,12 +160,14 @@ function Next({ project, now, isCode }: { project: Project; now: GitNow; isCode:
   const [isPulling, setPulling] = useState(false);
   const [asked, setAsked] = useState<Step | null>(null);
   const [isAny, setAny] = useState(false);
+  const [isMoving, setMoving] = useState(false);
   const { next, bring, others, isBusy, error, dialog } = useSteps(project, now, isCode, () => setPulling(true));
   const code = `/p/${project.id}/code`;
   const isLook = now.next === "look";
   // On the tab with the code, the look at it is there already.
   const inMenu = isMerging ? [] : isLook && next && !isCode ? [next, ...others] : others;
   const items = inMenu.map((step): MenuItem => ({ label: step.word, note: step.note, onSelect: () => (step.sure ? setAsked(step) : step.run()) }));
+  if (!isMerging && !now.middle && now.branch) items.push({ label: "Move to another branch…", note: now.changed > 0 ? "What is not committed comes along" : "A new one, or one that is there", onSelect: () => setMoving(true) });
   if (!isMerging && !now.middle) items.push({ label: "Merge branches…", note: "Any branch into any other one", onSelect: () => setAny(true) });
   const main = (): ReactNode => {
     // What only leads somewhere is no main button: the open tab has its own.
@@ -191,6 +194,7 @@ function Next({ project, now, isCode }: { project: Project; now: GitNow; isCode:
       {error && <p role="alert" className="col-span-full min-w-0 text-failed wrap-anywhere">{errorMessage(error)}</p>}
       {dialog}
       {isAny && <MergeDialog project={project} onClose={() => setAny(false)} />}
+      {isMoving && <MoveDialog projects={[project]} onClose={() => setMoving(false)} />}
       {asked && <AskFirst step={asked} onClose={() => setAsked(null)} />}
       {isPulling && now.branch && now.target && <PullDialog projectId={project.id} name={now.branch} base={now.target.value} targets={now.targets} onClose={() => setPulling(false)} />}
     </>

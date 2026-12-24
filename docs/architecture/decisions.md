@@ -1336,3 +1336,11 @@ Before, only the request could be changed, and the whole plan was made anew.
 - **It is a new session each time,** not one that goes on: the plan can have been changed by hand meanwhile, and what was said before is in the plan already.
 - **What was said stays with the plan** (`change_set_talk`). "Plan it again" makes a new plan and forgets it. When a change fails, the old plan stays, and the words stay in their field.
 - **"Edit" at each task** opens the editor that approved tasks have. The checks are those for a planned task. A plan that changed since it was read is not overwritten.
+
+## D119. One branch for a workspace task, and finished work can move (in the owner's trial)
+The owner started a workspace task on `staging`, and saw only afterwards that they wanted a branch. This adds to D113 and D114.
+- **"Work on" beside "Approve"** chooses one branch for all projects of the plan. Where it is there, the work goes on in it. Where it is not, it is made from the branch that the project starts from. All projects or none: when one refuses, the others go back.
+- **"Move to another branch"** takes what is not committed along: in the git menu, beside the commit on a shared branch, and in Review for all projects of a workspace task. It is a `git switch`, so git refuses when something would be lost. It uses no tokens and commits nothing.
+- **Work that is not committed belongs to the branch that is checked out,** because the files are there. So the plan follows, also when the user switches in a terminal, and "Roll back" still works. What counts as proof is a file in the folder that is just as the task left it.
+  When Lodestone itself moves the work, a file that the user changed since is enough. Work that is committed stays with its branch.
+- **Not while a task works:** its work is for the branch that it began on.

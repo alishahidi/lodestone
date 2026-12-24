@@ -164,7 +164,7 @@ describe("What the review of phase 15 found", () => {
   it("on Live there are no checkpoints and no check of the project for research", async () => {
     const t = task({ status: "in_progress" });
     renderWithProviders(<Pane asks={[]} item={{ task: t, project: "billing-api", run: null, over_estimate: false, reviews: [], unread: [], pausing: false, cancelling: false } as never} />);
-    expect(screen.queryByText(/checked as it is/)).toBeNull();
+    expect(screen.queryByText(/checks run once on the unchanged code/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Checkpoints of BIL-1" })).toBeNull();
   });
   it("a message to paused research waits until it goes on", async () => {

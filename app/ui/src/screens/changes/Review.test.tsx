@@ -60,7 +60,7 @@ const planned = async (text = request): Promise<ChangeSet> => {
 const worked = (text = request) =>
   quickly(async () => {
     const change = await planned(text);
-    await commands.changeApprove(change.id, change.version);
+    await commands.changeApprove(change.id, change.version, null);
     await commands.changeStart(change.id);
     while (!(await commands.changeWork(change.id)).together);
     return change;
@@ -124,7 +124,7 @@ it("approves nothing that is not on the screen", async () => {
 
 it("has nothing to decide before all tasks are over, or without a commit", async () => {
   const change = await planned();
-  const approved = await commands.changeApprove(change.id, change.version);
+  const approved = await commands.changeApprove(change.id, change.version, null);
   const { unmount } = show(`/w/${WS}/changes/${change.id}?step=review`);
   expect(await screen.findByText(/You can decide when all tasks are over/)).toBeVisible();
   expect(screen.queryByRole("button", { name: /^Approve/ })).toBeNull();

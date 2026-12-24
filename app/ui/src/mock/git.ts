@@ -1,6 +1,6 @@
 /** The user's own folder in the browser's stand-in. Nothing here is git. */
 import type { Check, Decision, Explained, Finish, GitLook, GitNow, GitWords, MergeDraft, Project, ProjectFacts, QuotedRule } from "@/bindings";
-import type { Known } from "./branches";
+import { hereOf, type Known } from "./branches";
 import { err } from "./library";
 
 type Args = Record<string, unknown>;
@@ -66,6 +66,7 @@ function factsOf({ settings }: Project): ProjectFacts {
 }
 
 function nowOf(f: Folder, known: Known[]): GitNow {
+  const branch = hereOf(known);
   const about = known.find((k) => k.name === branch);
   const has = about?.pr_url != null;
   const beside = !f.target ? "choose_target" : f.unpushed ? "push" : f.ahead && !has ? "pull_request" : "nothing";

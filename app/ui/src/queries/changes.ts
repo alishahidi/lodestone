@@ -149,8 +149,8 @@ function refreshTasks(qc: QueryClient) {
 export function useApproveChange({ id, version }: ChangeSet) {
   const qc = useQueryClient();
   const start = useStartChange(id);
-  return useMutation<ChangeSet, Error, { start: boolean }>({
-    mutationFn: () => commands.changeApprove(id, version),
+  return useMutation<ChangeSet, Error, { start: boolean; branch: string | null }>({
+    mutationFn: (v) => commands.changeApprove(id, version, v.branch),
     onSuccess: (change, v) => {
       qc.setQueryData(qk.change(change.id), { change, planning: false });
       if (v.start) start.mutate();

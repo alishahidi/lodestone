@@ -332,6 +332,8 @@ pub async fn task_accept(
 /// Takes the finished work of a task out of the user's folder. What they changed themselves stays, and the work is kept.
 #[tauri::command]
 pub async fn task_take_out(state: State<'_, AppState>, task_id: String) -> AppResult<Task> {
+    let project_id = state.store.get_task(&task_id).await?.project_id;
+    state.work.follow_folder(&project_id, None).await?;
     Ok(state.work.take_out(&Git, &task_id).await?)
 }
 

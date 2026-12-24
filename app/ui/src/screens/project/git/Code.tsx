@@ -14,6 +14,7 @@ import { useCommit, useCommitWords, useGitLook, useGitNow, useMergeDraft, useUnd
 import { useTrustFirst } from "../plan/useTrustFirst";
 import { FileChange } from "../task/Changes";
 import { MergeToDecide } from "./MergeToDecide";
+import { MoveDialog } from "./MoveDialog";
 
 /** By this the line with the branch finds the box for the message. */
 export const MESSAGE_ID = "commit-message";
@@ -55,6 +56,7 @@ function CommitForm({ project, look, paths, shared }: { project: Project; look: 
   const ask = useCommitWords(project.id);
   const { withTrust, dialog } = useTrustFirst(project);
   const [message, setMessage] = useState("");
+  const [isMoving, setMoving] = useState(false);
   const why = paths.length === 0 ? "Choose a file below" : message.trim() ? null : "Write a message first";
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -76,8 +78,14 @@ function CommitForm({ project, look, paths, shared }: { project: Project; look: 
         </Button>
         {why && !ask.isPending && <span className="text-xs text-fg2">{why}</span>}
         <Working of={ask}>reads the change</Working>
-        {shared && <span className="text-human">This goes right onto {shared}, which the team shares.</span>}
+        {shared && (
+          <span className="flex min-w-0 flex-wrap items-center gap-2 text-human">
+            This goes right onto {shared}, which the team shares.
+            <Button onClick={() => setMoving(true)}>Move to another branch</Button>
+          </span>
+        )}
       </div>
+      {isMoving && <MoveDialog projects={[project]} about={message} onClose={() => setMoving(false)} />}
       {commit.isError && <p role="alert" className="whitespace-pre-line text-failed wrap-anywhere">{errorMessage(commit.error)}</p>}
       {ask.isError && <p role="alert" className="text-failed wrap-anywhere">{errorMessage(ask.error)}</p>}
       {dialog}

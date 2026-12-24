@@ -31,6 +31,9 @@ export const isResearch = ({ tags, way }: Pick<Task, "tags" | "way">) => isAnswe
 /** Its files can go back to a checkpoint. */
 export const canGoBack = (task: Task) => !isResearch(task) && (hasSession(task) || task.status === "failed" || task.status === "needs_human");
 
+/** What happens between the start of a task and its session. */
+export const checkedFirst = "Your own checks run once on the unchanged code, so that Lodestone knows what was broken before. Then Claude Code starts.";
+
 /** Where a task is shown: its drawer, over the board. */
 export const taskPath = ({ id, project_id }: Pick<Task, "id" | "project_id">) => `/p/${project_id}/board?task=${id}`;
 

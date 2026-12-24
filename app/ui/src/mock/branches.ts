@@ -11,6 +11,19 @@ export interface Known extends Omit<BranchChoice, "is_new"> {
   gone?: boolean;
   pr_url?: string;
   pr_state?: PullState;
+  /** It is checked out in the folder. */
+  here?: boolean;
+}
+
+/** The branch in the folder of a project. */
+export const hereOf = (known: Known[]) => known.find((k) => k.here)?.name ?? "feat/login";
+
+/** Checks out a branch in the folder, and makes it when it is not there. */
+export function switchTo(all: MockBranches, projectId: string, name: string, base?: string) {
+  const known = knownBranches(all, projectId);
+  const here = hereOf(known);
+  if (!known.some((k) => k.name === name && !k.gone)) known.push({ name, base: base ?? here, finish: "merge", is_users: false });
+  for (const k of known) k.here = k.name === name;
 }
 
 /** What the stand-in keeps about branches, by project. */
@@ -53,7 +66,7 @@ function suggest(known: Known[], project: Project, request: string, taken: strin
   for (let n = 2; isTaken(name); n += 1) name = `${first}-${n}`;
   const names = [...new Set([...there.map((k) => k.name), ...taken.filter((t) => !known.some((k) => k.name === t))])];
   return {
-    choice: { name: "feat/login", base: "feat/login", finish, is_new: false },
+    choice: { name: hereOf(known), base: hereOf(known), finish, is_new: false },
     new: { name, base: base ?? "main", finish, is_new: true },
     options: names.map((n) => ({ name: n, tasks: taken.filter((t) => t === n).length, why_not: null })),
   };
@@ -79,7 +92,7 @@ function rowsOf(known: Known[], board: Board, now: number): BranchRow[] {
         name,
         base: hasBase ? (about?.base ?? "main") : null,
         is_ours: !isUsers,
-        is_current: name === "feat/login",
+        is_current: name === hereOf(known),
         is_shared: shared.includes(name),
         changed_at: Math.max(now - 48 * HOUR, ...tasks.map((t) => t.updated_at)),
         ahead: hasBase ? (about?.merged ? 0 : done) : null,

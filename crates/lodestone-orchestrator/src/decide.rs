@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use lodestone_domain::verify::Check;
 use lodestone_domain::{Project, Task, TaskStatus};
-use lodestone_git::{GitError, Merged, Vcs, Worktree};
+use lodestone_git::{Git, GitError, InFolder, Merged, Vcs, Worktree};
 use lodestone_store::Store;
 
 use crate::by_hand::hold;
@@ -149,6 +149,55 @@ impl Scheduler {
         self.settle(&desk, &project.id, &before).await?;
         self.wake_waiting(&desk, task_id).await?;
         Ok(done)
+    }
+
+    /// Work that is not committed belongs to the branch that is checked out: the files are there. So a plan follows when the
+    /// user takes its work to another branch, here or in a terminal. `from` is the branch that Lodestone itself just left.
+    /// Then the work counts also when the user changed it since.
+    pub async fn follow_folder(
+        &self,
+        project_id: &str,
+        from: Option<&str>,
+    ) -> Result<(), TaskError> {
+        let project = self.store.get_project(project_id).await?;
+        let root = Path::new(&project.root_path);
+        let folder = Git.folder(root).await?;
+        let Some(here) = folder.branch else {
+            return Ok(());
+        };
+        // The window asks every few seconds, and reading all changed files takes a moment.
+        let mut followed = self.followed.lock().await;
+        let seen = (here.clone(), folder.changed);
+        if folder.changed == 0 || (from.is_none() && followed.get(project_id) == Some(&seen)) {
+            return Ok(());
+        }
+        let mut plans = Vec::new();
+        for task in self.store.list_tasks(project_id).await? {
+            let (Some(plan), Some(commit)) = (&task.milestone_id, &task.commit_sha) else {
+                continue;
+            };
+            let branch = self.store.branch_for_task(&task).await?;
+            if task.status == TaskStatus::Done && !branch.is_empty() && branch != here {
+                let least = match from == Some(branch.as_str()) {
+                    true => InFolder::Changed,
+                    false => InFolder::AsItWas,
+                };
+                plans.push((plan.clone(), commit.clone(), least));
+            }
+        }
+        if plans.is_empty() {
+            return Ok(());
+        }
+        let _changing = self.repository.lock().await;
+        let commits: Vec<String> = plans.iter().map(|p| p.1.clone()).collect();
+        let found = Git.not_committed(root, &here, &commits).await?;
+        for ((plan, _, least), is) in plans.iter().zip(found) {
+            if is >= *least {
+                self.store.move_plan(plan, &here).await?;
+            }
+        }
+        followed.insert(project_id.to_owned(), seen);
+        Ok(())
     }
 
     /// Brings work that passed every check into the user's folder, when that is back on its branch. Gives the tasks that are

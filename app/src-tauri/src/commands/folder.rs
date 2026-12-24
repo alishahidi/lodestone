@@ -53,6 +53,9 @@ pub async fn git_now(state: State<'_, AppState>, project_id: String) -> AppResul
     let project = state.store.get_project(&project_id).await?;
     let root = Path::new(&project.root_path);
     let folder = Git.folder(root).await?;
+    if let Err(e) = state.work.follow_folder(&project_id, None).await {
+        tracing::debug!(error = %e, "the work did not follow the folder");
+    }
     let facts = Facts::read(&state.store, &project).await?;
     let remote = facts.remote.as_deref();
     let branch = folder.branch.as_deref();

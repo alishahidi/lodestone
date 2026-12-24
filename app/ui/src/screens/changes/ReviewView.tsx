@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import type { ChangePart, ChangeSet, ChangeWork, ProjectSummary, ReviewedWork, Task, WorkItem, WorkVerdict } from "@/bindings";
 import { Button, DecideButton, LinkButton } from "@/components/Button";
@@ -13,10 +13,11 @@ import { taskPath } from "@/lib/tasks";
 import { useApproveWork, useBringBack, useChangeWork, useRollBack } from "@/queries/changes";
 import { useReadDiffs, useTask } from "@/queries/hooks";
 import { useMessages } from "@/queries/messages";
+import { MoveDialog } from "@/screens/project/git/MoveDialog";
 import { Changes } from "@/screens/project/task/Changes";
 import { checkNames } from "@/screens/project/task/Verifier";
 import { Together } from "./Together";
-import { changing, isFinished, nameIn } from "./words";
+import { changing, isFinished, nameIn, projectsOf } from "./words";
 
 interface Around {
   change: ChangeSet;
@@ -183,6 +184,19 @@ function Next({ change, projects }: Around) {
   );
 }
 
+/** On which branch the work is, and the way to another one. */
+function OnBranch({ change, projects, branch }: Around & { branch: string | null }) {
+  const [isMoving, setMoving] = useState(false);
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+      <Icon name="git" />
+      <span className="min-w-0 text-fg2 wrap-anywhere">{branch ? <>The work is on <b dir="ltr">{branch}</b> in every project.</> : "The projects have the work on different branches."}</span>
+      <Button onClick={() => setMoving(true)}>Move to another branch</Button>
+      {isMoving && <MoveDialog projects={projectsOf(changing(change), projects)} about={change.title} onClose={() => setMoving(false)} />}
+    </div>
+  );
+}
+
 /** The work of all projects under each other, to approve or to roll back. */
 export function ReviewView({ change, projects }: Around) {
   const work = useChangeWork(change.id);
@@ -229,6 +243,7 @@ function Review({ change, projects, work, above }: Around & { work: ChangeWork; 
         )}
       </div>
       <Failure error={approve.error} />
+      {decidable.length > 0 && <OnBranch change={change} projects={projects} branch={work.branch ?? null} />}
       <Mismatch change={change} projects={projects} outcome={outcome} />
       {decidable.length === 0 && <p className="text-fg2">No project has changed files, so there is nothing to approve.</p>}
       {decidable.length > 0 && waiting.length === 0 && <Next change={change} projects={projects} />}

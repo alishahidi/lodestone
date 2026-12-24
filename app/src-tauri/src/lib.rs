@@ -83,6 +83,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::branches::branch_name,
             commands::branches::branch_list,
             commands::branches::branch_create,
+            commands::branches::branch_move,
             commands::merges::branch_merge,
             commands::merges::git_get,
             commands::merges::merge_draft,

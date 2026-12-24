@@ -75,6 +75,8 @@ pub struct Scheduler {
     pub(crate) desk: Arc<Mutex<Desk>>,
     /// Held while a repository changes, by the tasks and by what a person decides.
     pub(crate) repository: Arc<Mutex<()>>,
+    /// The branch and the number of changed files of each folder when it was last looked whose work is there.
+    pub(crate) followed: Arc<Mutex<HashMap<Id, (String, u32)>>>,
 }
 
 #[derive(Debug, Default)]
@@ -195,6 +197,7 @@ impl Scheduler {
             store,
             desk: Arc::default(),
             repository: Arc::default(),
+            followed: Arc::default(),
         }
     }
 

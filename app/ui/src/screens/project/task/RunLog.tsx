@@ -4,7 +4,7 @@ import { ErrorState, LoadingState } from "@/components/Feedback";
 import { LogStream } from "@/components/LogStream";
 import { formatMoment } from "@/lib/format";
 import { readable } from "@/lib/runLog";
-import { isActive } from "@/lib/tasks";
+import { checkedFirst, isActive } from "@/lib/tasks";
 import { useRunLog } from "@/queries/hooks";
 import { runWord } from "./runWord";
 
@@ -32,5 +32,5 @@ function Lines({ task, run }: { task: Task; run: Run }) {
 /** What Claude Code said and did in a run, as it happens. */
 export function RunLog({ task, run }: { task: Task; run: Run | undefined }) {
   if (run) return <Lines key={run.id} task={task} run={run} />;
-  return quiet(isActive(task) ? "The project is checked as it is, before Claude Code starts." : "Nobody has worked on this task yet.");
+  return quiet(isActive(task) ? checkedFirst : "Nobody has worked on this task yet.");
 }

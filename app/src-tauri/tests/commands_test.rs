@@ -3271,9 +3271,9 @@ async fn a_change_in_two_projects_is_planned_checked_and_approved() {
     );
 
     let version = planned.version;
-    let old = changes::change_approve(t.state(), id.clone(), version - 1).await;
+    let old = changes::change_approve(t.state(), id.clone(), version - 1, None).await;
     assert_eq!(old.unwrap_err().code, "invalid");
-    let approved = changes::change_approve(t.state(), id.clone(), version)
+    let approved = changes::change_approve(t.state(), id.clone(), version, None)
         .await
         .unwrap();
     assert!(approved.parts.iter().all(|p| p.task.is_some()));
@@ -3302,7 +3302,7 @@ async fn nothing_changes_in_a_change_set_while_it_is_planned() {
             let again = changes::plan_change(&state, &id, |_| {}).await;
             let ids = vec![web.id.clone()];
             let edited = changes::change_describe(t.state(), id.clone(), "x".into(), ids).await;
-            let approved = changes::change_approve(t.state(), id.clone(), 1).await;
+            let approved = changes::change_approve(t.state(), id.clone(), 1, None).await;
             for refused in [again, edited, approved] {
                 assert_eq!(refused.unwrap_err().code, "busy");
             }
@@ -3337,20 +3337,12 @@ async fn nothing_changes_in_a_change_set_while_it_is_planned() {
 async fn the_tasks_of_a_change_run_in_all_its_projects_and_nowhere_before_all_are_trusted() {
     let t = TestApp::new().await;
     let (_, both, id) = a_change(&t).await;
-    for p in &both {
-        let folder = Path::new(&p.root_path);
-        std::fs::write(folder.join("README.md"), "# Acme\n").expect("the test can be set up");
-        git(folder, &["init", "--quiet", "--initial-branch=main"]);
-        git(folder, &["config", "user.name", "Acme Developer"]);
-        git(folder, &["config", "user.email", "dev@acme.example"]);
-        git(folder, &["add", "."]);
-        git(folder, &["commit", "--quiet", "-m", "Begin"]);
-    }
+    both.iter().for_each(in_git);
     claude_answering(&t, &[&TWO_PARTS.replace('\n', "")]).await;
     let planned = changes::plan_change(&t.state(), &id, |_| {}).await.unwrap();
     let start = || async { changes::start_change(&t.state(), &id, |_| |_| {}).await };
     assert_eq!(start().await.unwrap_err().code, "invalid", "not approved");
-    changes::change_approve(t.state(), id.clone(), planned.version)
+    changes::change_approve(t.state(), id.clone(), planned.version, None)
         .await
         .unwrap();
 
@@ -3420,14 +3412,14 @@ esac"#,
     assert_eq!(again.unwrap().outcome(), TogetherOutcome::Passed);
     let first = &done.items[0].task;
     let branch = done.branch.unwrap();
-    let work = ReviewedWork {
+    let seen = ReviewedWork {
         project_id: first.project_id.clone(),
         commit: first.commit_sha.clone().unwrap(),
     };
     let folder = Path::new(&both[0].root_path);
     assert_eq!(branch, "main");
     assert_ne!(git(folder, &["status", "--porcelain"]), "", "it is there");
-    let approved = changes::change_approve_work(t.state(), id.clone(), vec![work]).await;
+    let approved = changes::change_approve_work(t.state(), id.clone(), vec![seen]).await;
     let verdicts = approved.unwrap().parts.into_iter().map(|p| p.verdict);
     let expected = [WorkVerdict::Approved, WorkVerdict::Waiting].map(Some);
     assert_eq!(verdicts.collect::<Vec<_>>(), expected);
@@ -3436,6 +3428,86 @@ esac"#,
         "invalid",
         "nothing is left"
     );
+
+    // The user forgot to choose a branch. The work moves to a new one, in all projects or in none.
+    let ids = || both.iter().map(|p| p.id.clone()).collect::<Vec<_>>();
+    let to = |name: &str| branches::branch_move(t.state(), ids(), name.into());
+    let head = |p: &Project| git(Path::new(&p.root_path), &["branch", "--show-current"]);
+    let web = Path::new(&both[1].root_path);
+    git(web, &["branch", "feat/amount/old"]);
+    let refused = to("feat/amount").await.unwrap_err();
+    assert!(refused.message.starts_with("web-app: "), "{refused:?}");
+    assert_eq!(both.each_ref().map(head), ["main", "main"]);
+    assert_eq!(git(folder, &["branch", "--list", "feat/*"]), "");
+    git(web, &["branch", "-D", "feat/amount/old"]);
+    to("feat/amount").await.unwrap();
+    assert_eq!(both.each_ref().map(head), ["feat/amount", "feat/amount"]);
+    assert_ne!(git(folder, &["status", "--porcelain"]), "", "it came along");
+    assert_eq!(work().await.branch.as_deref(), Some("feat/amount"));
+    // They switch in a terminal, and it follows. So it can still be rolled back.
+    git(web, &["switch", "--quiet", "-c", "by-hand"]);
+    folder::git_now(t.state(), both[1].id.clone())
+        .await
+        .unwrap();
+    let last = work().await.items.pop().unwrap().task;
+    let of = t.state().store.branch_for_task(&last).await;
+    assert_eq!(of.unwrap(), "by-hand");
+    git(web, &["switch", "--quiet", "main"]);
+    let back = ReviewedWork {
+        project_id: both[1].id.clone(),
+        commit: last.commit_sha.unwrap(),
+    };
+    changes::roll_back(&t.state(), &id, &back).await.unwrap();
+    assert_eq!(git(web, &["status", "--porcelain"]), "");
+}
+
+fn in_git(p: &Project) {
+    let folder = Path::new(&p.root_path);
+    std::fs::write(folder.join("README.md"), "# Acme\n").expect("the test can be set up");
+    git(folder, &["init", "--quiet", "--initial-branch=main"]);
+    git(folder, &["config", "user.name", "Acme Developer"]);
+    git(folder, &["config", "user.email", "dev@acme.example"]);
+    git(folder, &["add", "."]);
+    git(folder, &["commit", "--quiet", "-m", "Begin"]);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_change_is_approved_for_a_branch_in_all_its_projects_or_in_none() {
+    let t = TestApp::new().await;
+    let (_, both, id) = a_change(&t).await;
+    both.iter().for_each(in_git);
+    claude_answering(&t, &[&TWO_PARTS.replace('\n', "")]).await;
+    let planned = changes::plan_change(&t.state(), &id, |_| {}).await.unwrap();
+    let approve = |version, name: &str| {
+        changes::change_approve(t.state(), id.clone(), version, Some(name.into()))
+    };
+    let head = |p: &Project| git(Path::new(&p.root_path), &["branch", "--show-current"]);
+    let on = || both.each_ref().map(head);
+    let all = |p: &Project| git(Path::new(&p.root_path), &["branch", "--list", "feat/*"]);
+
+    project_trust(&t, &both[0]).await;
+    let refused = approve(planned.version, "feat/amount").await.unwrap_err();
+    assert!(refused.message.starts_with("web-app: "), "{refused:?}");
+    assert!(refused.message.contains("trust"), "{refused:?}");
+    project_trust(&t, &both[1]).await;
+    assert!(approve(planned.version - 1, "feat/amount").await.is_err());
+    assert!(approve(planned.version, "no good").await.is_err());
+    assert_eq!(on(), ["main", "main"]);
+    assert_eq!(both.each_ref().map(all), ["", ""], "nothing stays behind");
+
+    // It is there in one of them already.
+    git(Path::new(&both[1].root_path), &["branch", "feat/amount"]);
+    let approved = approve(planned.version, "feat/amount").await.unwrap();
+    assert_eq!(on(), ["feat/amount", "feat/amount"]);
+    for part in approved.parts {
+        let task = t.state().store.get_task(&part.task.unwrap().id).await;
+        let branch = t.state().store.branch_for_task(&task.unwrap()).await;
+        assert_eq!(branch.unwrap(), "feat/amount");
+    }
+    let rows = branch_rows(&t, &both[0]).await;
+    assert!(rows["feat/amount"].is_ours);
+    assert!(!branch_rows(&t, &both[1]).await["feat/amount"].is_ours);
 }
 
 #[cfg(unix)]
@@ -3595,7 +3667,7 @@ async fn real_claude_changes_several_projects() {
         web.id,
         "it uses the others"
     );
-    let approved = changes::change_approve(t.state(), id.clone(), planned.version).await;
+    let approved = changes::change_approve(t.state(), id.clone(), planned.version, None).await;
     approved.unwrap();
     for p in all {
         project_trust(&t, p).await;
@@ -3729,7 +3801,7 @@ async fn real_claude_changes_a_circle_of_projects() {
     println!("{}\n{}\n", planned.title, planned.contract);
     let waits: Vec<_> = planned.parts.iter().map(|p| p.waits_for.len()).collect();
     assert_eq!(waits, [0, 1], "one after the other, although both wait");
-    let approved = changes::change_approve(t.state(), id.clone(), planned.version).await;
+    let approved = changes::change_approve(t.state(), id.clone(), planned.version, None).await;
     approved.unwrap();
     for p in [&billing, &web] {
         project_trust(&t, p).await;

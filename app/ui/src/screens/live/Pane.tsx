@@ -10,7 +10,7 @@ import { Tape } from "@/components/Meters";
 import { StatusLabel } from "@/components/Status";
 import { formatClock, formatTokens, formatUsd } from "@/lib/format";
 import { tapeOf, tapeText } from "@/lib/tape";
-import { canGoBack, isActive, isResearch, needsPerson, taskPath } from "@/lib/tasks";
+import { canGoBack, checkedFirst, isActive, isResearch, needsPerson, taskPath } from "@/lib/tasks";
 import { useLate } from "@/lib/useLate";
 import { useHoldFocus } from "@/lib/useHoldFocus";
 import { useKeepFocus } from "@/lib/useKeepFocus";
@@ -169,7 +169,7 @@ export function Pane({ item: { task, project, run: newest, reviews, over_estimat
           }}
         />
       )}
-      {!run && !rest && !checkpoints && quiet(isResearch(task) ? "Claude Code starts soon." : "The project is checked as it is, before Claude Code starts.")}
+      {!run && !rest && !checkpoints && quiet(isResearch(task) ? "Claude Code starts soon." : checkedFirst)}
       <Asks asks={asks} />
       {/* Hidden and not gone: a message that is half written stays. */}
       {(!rest || isHalfWritten) && (

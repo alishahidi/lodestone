@@ -58,14 +58,45 @@ pub(crate) fn rules_for(files: &[&str], cwd: &Path, agent: &str, rules: &Rules) 
     ))
 }
 
-/// The files that a command names: words that are a file.
-pub(crate) fn files_in<'a>(command: &'a str, cwd: &Path) -> Vec<&'a str> {
-    let ends = |c: char| c.is_whitespace() || "'\"`;|&<>()=".contains(c);
+/// The files that a command names: words that are a file. A variable that the command sets itself is filled in.
+pub(crate) fn files_in(command: &str, cwd: &Path) -> Vec<String> {
+    let ends = |c: char| c.is_whitespace() || "'\"`;|&<>()".contains(c);
     let words = command.split(ends).filter(|w| !w.is_empty());
-    words
-        .take(MOST_WORDS)
-        .filter(|w| cwd.join(w).is_file())
-        .collect()
+    let mut known: Vec<(String, String)> = Vec::new();
+    let mut files = Vec::new();
+    // In `SRC="src/main"` the value is the next word.
+    let mut waits: Option<String> = None;
+    for word in words.take(MOST_WORDS) {
+        let mut word = word.to_owned();
+        for (name, value) in &known {
+            word = word.replace(&format!("${{{name}}}"), value);
+            word = word.replace(&format!("${name}"), value);
+        }
+        let set = match (waits.take(), word.split_once('=')) {
+            (Some(name), _) => Some((name, word.clone())),
+            (None, Some((name, value))) if is_name(name) => {
+                Some((name.to_owned(), value.to_owned()))
+            }
+            _ => None,
+        };
+        let parts = word.split('=').filter(|w| cwd.join(w).is_file());
+        files.extend(parts.map(str::to_owned));
+        match set {
+            Some((name, value)) if value.is_empty() => waits = Some(name),
+            Some((name, value)) => {
+                known.retain(|(n, _)| *n != name);
+                known.push((name, value));
+                // The longest name first: `$UP` is not `$U` with a P.
+                known.sort_by_key(|(n, _)| std::cmp::Reverse(n.len()));
+            }
+            None => {}
+        }
+    }
+    files
+}
+
+fn is_name(word: &str) -> bool {
+    !word.is_empty() && word.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 #[cfg(test)]
@@ -126,6 +157,15 @@ mod tests {
             None,
         );
         assert!(shown.unwrap().contains("Text of notes.md."));
+        for command in [
+            "D=src; cat $D/A.java",
+            "D=\"src\" && head ${D}/A.java",
+            "DD=no D=src DD=x; cat $D/A.java",
+        ] {
+            let agent = Some(command);
+            let said = say("PostToolUse", "Bash", json!({ "command": command }), agent);
+            assert!(said.is_some_and(|t| t.contains("java.md")), "{command}");
+        }
         let none = say("PostToolUse", "Bash", json!({ "command": "ls src" }), None);
         assert_eq!(none, None);
         say("SessionStart", "", json!({}), None);

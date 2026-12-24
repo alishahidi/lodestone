@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { commands, type Finish, type GitWords } from "@/bindings";
 import { useBranches } from "@/stores/branches";
@@ -26,6 +26,13 @@ export function useBranchIdea(projectId: string, request: string) {
   });
 }
 
+/** The same for several projects at once, in their order. */
+export function useBranchIdeas(projectIds: string[], request: string) {
+  return useQueries({
+    queries: projectIds.map((id) => ({ queryKey: qk.branchIdea(id, request), queryFn: () => commands.branchSuggest(id, request), refetchOnWindowFocus: true })),
+  });
+}
+
 /** Lets Claude Code name the branch by the rules of the user. */
 export function useNameBranch(projectId: string) {
   return useMutation({ mutationFn: (request: string) => commands.branchName(projectId, request) });
@@ -47,6 +54,15 @@ export function useCreateBranch(projectId: string) {
   return useMutation({
     mutationFn: (v: { name: string; base: string; finish: Finish }) => commands.branchCreate(projectId, v.name, v.base, v.finish),
     onSettled: () => refresh(qc, projectId),
+  });
+}
+
+/** Switches the folders of these projects to a branch, with what is not committed. */
+export function useMoveBranch() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { projectIds: string[]; name: string }) => commands.branchMove(v.projectIds, v.name),
+    onSettled: (_data, _error, v) => Promise.all(v.projectIds.map((id) => refresh(qc, id))),
   });
 }
 

@@ -53,6 +53,17 @@ fn mark(path: &Path) -> Mark {
     Some((about.modified().ok()?, about.len(), about.ino()))
 }
 
+/// How much of a commit is in the folder without being committed there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum InFolder {
+    /// None of its files.
+    No,
+    /// Some of its files are changed, but no one is as the commit has it.
+    Changed,
+    /// At least one file is just as the commit has it.
+    AsItWas,
+}
+
 /// Why nothing was written.
 enum Stopped {
     /// These files are not what they were when the folder was read.
@@ -211,6 +222,32 @@ impl Git {
         let before = format!("{commit}^");
         self.join(root, branch, &before, commit).await?;
         note_landed(root, task, commit).await
+    }
+
+    /// Which of these commits have their change in the folder, not committed.
+    pub async fn not_committed(
+        &self,
+        root: &Path,
+        branch: &str,
+        commits: &[String],
+    ) -> Result<Vec<InFolder>, GitError> {
+        let now = self.state(root, branch).await?;
+        let mine = steps(root, "HEAD", &now).await?;
+        let mine: HashMap<PathBuf, Entry> = mine.into_iter().map(|s| (s.path, s.new)).collect();
+        let mut found = Vec::new();
+        for commit in commits {
+            // A commit that is gone says nothing.
+            let its = steps(root, &format!("{commit}^"), commit).await;
+            let its = its.unwrap_or_default();
+            let there = its.iter().filter_map(|s| Some((s, mine.get(&s.path)?)));
+            found.push(
+                there.fold(InFolder::No, |all, (step, now)| match step.new == *now {
+                    true => InFolder::AsItWas,
+                    false => all.max(InFolder::Changed),
+                }),
+            );
+        }
+        Ok(found)
     }
 
     /// Joins the change between two commits with what is in the folder now, and writes the result there. Nothing is written

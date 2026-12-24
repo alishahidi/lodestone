@@ -86,10 +86,11 @@ fn after_tool(input: &Input, rules: &Rules) -> Option<Value> {
         "Bash" => files_in(text("command").unwrap_or_default(), &input.cwd),
         "Read" | "Edit" | "MultiEdit" | "Write" | "NotebookEdit" => {
             let named = text("file_path").or_else(|| text("notebook_path"));
-            named.into_iter().collect()
+            named.into_iter().map(str::to_owned).collect()
         }
         _ => vec![],
     };
+    let files: Vec<&str> = files.iter().map(String::as_str).collect();
     let agent = input.agent_id.as_deref().unwrap_or("-");
     let given = rules_for(&files, &input.cwd, agent, rules);
     let said: Vec<String> = advice(rules).into_iter().chain(given).collect();

@@ -9,6 +9,8 @@ import { errorMessage } from "@/lib/errors";
 import { formatEstimate, plural } from "@/lib/format";
 import { taskPath } from "@/lib/tasks";
 import { useApproveChange, useChangeCheck } from "@/queries/changes";
+import { useBranches } from "@/stores/branches";
+import { SharedBranch, useSharedBranch } from "../project/SharedBranch";
 import { LimitsLeft, LimitWarnings } from "../project/plan/PlanBudget";
 import { TaskWords } from "../project/plan/RoadmapView";
 import { useTrustAll } from "../project/plan/useTrustFirst";
@@ -99,8 +101,20 @@ function Approve({ change, projects, onBack }: { change: ChangeSet; projects: Pr
   const parts = changing(change);
   const { withTrust, dialog } = useTrustAll(projectsOf(parts, projects));
   const count = parts.length;
+  const chosen = useBranches((s) => s.forAll[change.id]);
+  const choose = useBranches((s) => s.chooseForAll);
+  const own = projectsOf(parts, projects);
+  const shared = useSharedBranch(own, change.request, chosen);
+  const branch = shared.name;
+  // A branch can only be switched in a project that the user trusts.
+  const run = (start: boolean) => {
+    const approves = () => approve.mutate({ start, branch });
+    if (start || branch !== null) withTrust(approves);
+    else approves();
+  };
   return (
     <div className="flex min-w-0 flex-col gap-3 pt-4">
+      {count > 0 && <SharedBranch projects={own} shared={shared} chosen={chosen} onChoose={(to) => choose(change.id, to)} />}
       {/* In a narrow window the main button is above the others, not below them. */}
       <div className="flex min-w-0 flex-wrap-reverse items-center justify-end gap-2">
         {onBack && (
@@ -110,10 +124,10 @@ function Approve({ change, projects, onBack }: { change: ChangeSet; projects: Pr
         )}
         {count > 0 && (
           <>
-            <DecideButton busy={approve.isPending} onDecide={() => approve.mutate({ start: false })}>
+            <DecideButton busy={approve.isPending} off={branch === ""} onDecide={() => run(false)}>
               Approve only
             </DecideButton>
-            <DecideButton variant="primary" busy={approve.isPending} onDecide={() => withTrust(() => approve.mutate({ start: true }))}>
+            <DecideButton variant="primary" busy={approve.isPending} off={branch === ""} onDecide={() => run(true)}>
               Approve and start
             </DecideButton>
           </>
@@ -125,7 +139,7 @@ function Approve({ change, projects, onBack }: { change: ChangeSet; projects: Pr
           Nothing was approved. {errorMessage(approve.error)}
         </p>
       )}
-      {count > 0 && <p className="text-xs text-fg3">Each project gets its task. The work comes into its own folder, on the branch that is checked out there. A task starts when those before it are done.</p>}
+      {count > 0 && <p className="text-xs text-fg3">Each project gets its task. The work comes into its own folder, on this branch, and is not committed. A task starts when those before it are done.</p>}
     </div>
   );
 }

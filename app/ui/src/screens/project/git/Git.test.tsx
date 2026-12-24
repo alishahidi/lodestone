@@ -12,7 +12,7 @@ import { GitBar } from "./GitBar";
 const { commands } = vi.hoisted(() => ({
   commands: {
     gitNow: vi.fn(), gitLook: vi.fn(), gitCommit: vi.fn(), gitCommitWords: vi.fn(), gitUndoCommit: vi.fn(), gitPush: vi.fn(), gitTarget: vi.fn(),
-    branchMerge: vi.fn(), branchPullDraft: vi.fn(), branchPull: vi.fn(),
+    branchMerge: vi.fn(), branchMove: vi.fn(), branchSuggest: vi.fn(), branchPullDraft: vi.fn(), branchPull: vi.fn(),
     gitGet: vi.fn(), gitUndoMerge: vi.fn(), mergeDraft: vi.fn(), mergeDecide: vi.fn(), mergeExplain: vi.fn(), mergeCheck: vi.fn(), mergeFinish: vi.fn(), mergeDrop: vi.fn(),
   },
 }));
@@ -52,6 +52,22 @@ describe("The line that says where the user is in git", () => {
     expect(screen.getByRole("link", { name: "Look at the code" })).toHaveAttribute("href", "/p/p1/code");
     await choose(screen.getByRole("combobox"), "release/2.4");
     expect(commands.gitTarget).toHaveBeenCalledWith("p1", "feat/user-change-name", "release/2.4");
+  });
+
+  it("moves what is not committed to another branch", async () => {
+    const fresh = { name: "feat/names", base: "main", finish: "merge", is_new: true };
+    commands.branchSuggest.mockResolvedValue({ choice: { ...fresh, name: "staging", is_new: false }, new: fresh, options: ["staging", "feat/old"].map((name) => ({ name, tasks: 0, why_not: null })) });
+    commands.branchMove.mockRejectedValueOnce({ code: "git", message: "Your file a.ts would be lost." }).mockResolvedValue(null);
+    bar(now({ branch: "staging", is_shared: true, changed: 2, next: "look" }));
+    await take("More for git", /^Move to another branch/);
+    expect(await screen.findByText(/new, from staging/)).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Move" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Nothing was moved. Your file a.ts would be lost.");
+    await choose(screen.getByRole("combobox", { name: "Move it to" }), "feat/old");
+    expect(screen.getByText(/is there, your folder switches to it/)).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Move" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(commands.branchMove.mock.calls).toEqual([[["p1"], "feat/names"], [["p1"], "feat/old"]]);
   });
 
   it("asks for a target that nobody knows, and does not name one", async () => {

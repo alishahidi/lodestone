@@ -103,7 +103,7 @@ import { MAX_NAME_LENGTH, MAX_PREFIX_LENGTH } from "@/lib/names";
 import { folderName } from "@/lib/path";
 import { handleGit, type MockGit } from "./git";
 import { understand } from "./understand";
-import { handleBranches, knownBranches, takeBranch, type MockBranches } from "./branches";
+import { handleBranches, hereOf, knownBranches, switchTo, takeBranch, type MockBranches } from "./branches";
 import { handleChanges, seedChanges, type MockChanges } from "./changes";
 import { forgetPlanned, handleInbox, seedInbox, type MockInbox } from "./inbox";
 import { handleLibrary, seedLibrary, type MockLibrary } from "./library";
@@ -2178,6 +2178,9 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "branch_pull_check":
     case "branch_delete":
       return handleBranches(db.branches, findProject(db, a.projectId).project, boardOf(db, String(a.projectId)), cmd, a);
+    case "branch_move":
+      (a.projectIds as string[]).forEach((p) => switchTo(db.branches, p, String(a.name)));
+      return null;
     case "request_do":
       return doRequest(db, String(a.projectId), String(a.request).trim(), a.way as TaskWay, a.branch as BranchChoice | null);
     case "plan_approved":
@@ -2324,6 +2327,7 @@ function handle(db: Db, cmd: string, a: Args): unknown {
             addTask: (project: Project, plan: PartPlan, needs: string[]) => addPart(db, project, plan, needs),
             check: (p: string, estimates: number[]) => budgetCheck(db, p, estimates),
             start: (p: string, task: string) => void startProject(db, p, task),
+            branch: (p: string, name?: string) => (name && switchTo(db.branches, p, name), hereOf(knownBranches(db.branches, p))),
             work: (tasks: Task[]) => ({ items: tasks.map((t) => itemOf(db, t)), asks: tasks.flatMap((t) => asksOf(db, t)) }),
           };
           return handleChanges(around, cmd, a);

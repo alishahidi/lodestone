@@ -104,6 +104,11 @@ export const commands = {
 	/** Makes a branch for later work. The folder of the user stays where it is. */
 	branchCreate: (projectId: string, name: string, base: string, finish: Finish, options?: InvokeOptions) => __TAURI_INVOKE<null>("branch_create", { projectId, name, base, finish }, options),
 	/**
+	 * Switches the folders of these projects to a branch, which is made where it is not there. What is not committed comes along,
+	 * and Lodestone's work with it. All of them or none: git refuses when something would be lost.
+	 */
+	branchMove: (projectIds: string[], name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("branch_move", { projectIds, name }, options),
+	/**
 	 * Merges a branch into another one, in the user's own repository. When both changed the same lines, nothing changes and the
 	 * places to decide are given.
 	 */
@@ -453,9 +458,10 @@ export const commands = {
 	changeDelete: (changeId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("change_delete", { changeId }, options),
 	/**
 	 * Approves a change set, so that every project that changes has its task. `version` is the one that the user saw.
-	 * Nothing is started: see [`change_start`].
+	 * Nothing is started: see [`change_start`]. The work is for `branch` in each of them, which is checked out then and made where
+	 * it is not there. Without one it is for what is checked out when the work begins.
 	 */
-	changeApprove: (changeId: string, version: number, options?: InvokeOptions) => __TAURI_INVOKE<ChangeSet>("change_approve", { changeId, version }, options),
+	changeApprove: (changeId: string, version: number, branch: string | null, options?: InvokeOptions) => __TAURI_INVOKE<ChangeSet>("change_approve", { changeId, version, branch }, options),
 	/**
 	 * Starts the tasks of an approved change set in all its projects, or goes on with them. A project that waits for another
 	 * one goes on when that is done. How it goes is sent as `task:progress` and `work:changed`.

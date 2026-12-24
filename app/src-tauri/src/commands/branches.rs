@@ -395,6 +395,103 @@ pub(super) async fn undo(state: &AppState, project: &Project, place: Option<Plac
     }
 }
 
+/// Makes the folders of several projects ready for work on a branch with the same name: it goes on where that is there, and
+/// begins where it is not. All of them or none. With `along`, a new one begins right where the folder is.
+pub(super) async fn prepare_all(
+    state: &AppState,
+    projects: Vec<Project>,
+    name: &str,
+    along: bool,
+) -> AppResult<Vec<(Project, Option<Place>)>> {
+    let mut ready = Vec::new();
+    for project in projects {
+        let place = match choice_in(state, &project, name, along).await {
+            Ok(choice) => prepare(state, &project, Some(choice)).await,
+            Err(e) => Err(e),
+        };
+        match place {
+            Ok(place) => ready.push((project, place)),
+            Err(mut e) => {
+                undo_all(state, ready).await;
+                e.message = format!("{}: {}", project.name, e.message);
+                return Err(e);
+            }
+        }
+    }
+    Ok(ready)
+}
+
+pub(super) async fn undo_all(state: &AppState, places: Vec<(Project, Option<Place>)>) {
+    for (project, place) in places.into_iter().rev() {
+        undo(state, &project, place).await;
+    }
+}
+
+async fn choice_in(
+    state: &AppState,
+    project: &Project,
+    name: &str,
+    along: bool,
+) -> AppResult<BranchChoice> {
+    let root = Path::new(&project.root_path);
+    let name = named(name)?;
+    let all = Git.branches(root).await?;
+    if all.iter().any(|b| b.name == name.name()) {
+        return Ok(here_on(name.name()));
+    }
+    let idea = suggest(state, project, "", None).await;
+    if !along {
+        let new = idea?.new;
+        return Ok(BranchChoice {
+            name: name.name().to_owned(),
+            ..new
+        });
+    }
+    let here = all
+        .iter()
+        .find(|b| b.is_current)
+        .ok_or_else(|| invalid("No branch is checked out in your folder. Switch to one first."))?;
+    Ok(BranchChoice {
+        name: name.name().to_owned(),
+        base: here.name.clone(),
+        finish: idea.map_or(Finish::Keep, |i| i.new.finish),
+        is_new: true,
+    })
+}
+
+/// Switches the folders of these projects to a branch, which is made where it is not there. What is not committed comes along,
+/// and Lodestone's work with it. All of them or none: git refuses when something would be lost.
+#[tauri::command]
+pub async fn branch_move(
+    state: State<'_, AppState>,
+    project_ids: Vec<Id>,
+    name: String,
+) -> AppResult<()> {
+    let mut projects = Vec::new();
+    for id in &project_ids {
+        projects.push(state.store.get_project(id).await?);
+    }
+    let places = prepare_all(&state, projects, &name, true).await?;
+    for (project, place) in places {
+        note(&state, &project.id, place.as_ref()).await?;
+        let from = place.as_ref().and_then(|p| p.came_from.as_deref());
+        state.work.follow_folder(&project.id, from).await?;
+    }
+    Ok(())
+}
+
+/// Keeps whose branch it is that gets the work: only what Lodestone made may it delete.
+pub(super) async fn note(
+    state: &AppState,
+    project_id: &str,
+    place: Option<&Place>,
+) -> AppResult<()> {
+    if let Some(place) = place {
+        state.store.note_branch(project_id, &place.choice).await?;
+    }
+    Ok(())
+}
+
 /// The branches of a project, those with work of Lodestone first.
 #[tauri::command]
 pub async fn branch_list(

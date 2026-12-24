@@ -7,7 +7,9 @@ import { Toaster, toast } from "sonner";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { commands, type ChangeSet } from "@/bindings";
 import { installMockIpc } from "@/mock/ipc";
+import { useBranches } from "@/stores/branches";
 import { useChangeStore } from "@/stores/changes";
+import { choose } from "@/test/pick";
 import { ChangeList } from "./ChangeList";
 import { ChangeScreen, NewChangeScreen } from "./ChangeScreen";
 
@@ -58,6 +60,7 @@ const showIt = ({ id }: ChangeSet) => show(`/w/${WS}/changes/${id}`);
 beforeEach(() => {
   installMockIpc();
   useChangeStore.setState({ drafts: {}, wishes: {}, runs: {}, open: null });
+  useBranches.setState({ forAll: {} });
 });
 afterEach(() => {
   cleanup();
@@ -116,6 +119,33 @@ it("shows the order, the contract and what stays, and approves what was seen", a
   // The drawer of a task knows what it waits for in other projects.
   const detail = await commands.taskDetail(change?.parts[1]?.task?.id ?? "");
   expect([detail.needs_elsewhere.length, detail.blocks_elsewhere.length]).toEqual([1, 1]);
+});
+
+it("is approved for a new branch in all its projects", async () => {
+  const change = await planned();
+  showIt(change);
+  const where = await screen.findByRole("list", { name: "The branch in each project" });
+  expect(where).toHaveTextContent("shared-lib: feat/login");
+  await choose(screen.getByRole("combobox", { name: "Work on" }), "A new branch");
+  const name = screen.getByRole("textbox", { name: "Name of the branch" });
+  expect(name).toHaveValue("feat/rename-amount-in-billing-api");
+  await userEvent.clear(name);
+  expect(await button("Approve only")).toHaveAttribute("aria-disabled", "true");
+  await userEvent.type(name, "feat/amount");
+  expect(where).toHaveTextContent("web-app: new, from main");
+  const approve = vi.spyOn(commands, "changeApprove");
+  await click("Approve only");
+  const trust = async () => {
+    for (;;) {
+      const dialog = screen.queryByRole("dialog");
+      const yes = dialog && within(dialog).queryByRole("button", { name: /^Trust/ });
+      if (!yes) return;
+      await userEvent.click(yes);
+    }
+  };
+  await trust();
+  await waitFor(() => expect(approve).toHaveBeenCalledWith(change.id, change.version, "feat/amount"));
+  await waitFor(async () => expect((await commands.changeWork(change.id)).branch).toBe("feat/amount"));
 });
 
 it("says why nothing was approved, and shows the plan as it is now", async () => {
@@ -243,7 +273,7 @@ it("lists the change sets on Home, with the finished ones folded together", asyn
   expect(row).toHaveTextContent("shared-lib, billing-api, web-appawaiting approval");
   expect(row).toHaveAttribute("href", `/w/${WS}/changes/${change.id}`);
   cleanup();
-  const approved = await commands.changeApprove(change.id, change.version);
+  const approved = await commands.changeApprove(change.id, change.version, null);
   for (const { task } of approved.parts) if (task) await commands.taskSkip(task.id);
   list();
   expect(await screen.findByText("1 finished")).toBeVisible();
@@ -287,7 +317,7 @@ it("asks for trust in each project, then approves and starts them in their order
 it("starts nothing when one project is not trusted", async () => {
   const start = vi.spyOn(commands, "changeStart");
   const change = await planned();
-  await commands.changeApprove(change.id, change.version);
+  await commands.changeApprove(change.id, change.version, null);
   showIt(change);
   await click("Start");
   await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Not now" }));
@@ -297,7 +327,7 @@ it("starts nothing when one project is not trusted", async () => {
 
 it("shows what is done, what was skipped, what needs the user and what goes on", async () => {
   const change = await trusted(await planned());
-  const approved = await commands.changeApprove(change.id, change.version);
+  const approved = await commands.changeApprove(change.id, change.version, null);
   const [lib, billing] = approved.parts.map((p) => p.task?.id ?? "");
   await commands.taskAccept(lib ?? "");
   const original = commands.changeWork;
@@ -318,7 +348,7 @@ it("shows what is done, what was skipped, what needs the user and what goes on",
 
 it("says why it did not start, and can be tried again", async () => {
   const change = await trusted(await planned());
-  await commands.changeApprove(change.id, change.version);
+  await commands.changeApprove(change.id, change.version, null);
   vi.spyOn(commands, "changeStart").mockRejectedValueOnce({ code: "invalid", message: "shared-lib did not start. Its folder is gone." });
   showIt(change);
   await click("Start");
@@ -331,7 +361,7 @@ it("says why it did not start, and can be tried again", async () => {
 /** A change set whose tasks are all over: done by Lodestone, by the user, or skipped. */
 const finished = async (text = request, names?: string[]) => {
   const change = await trusted(await planned(text, names));
-  const approved = await commands.changeApprove(change.id, change.version);
+  const approved = await commands.changeApprove(change.id, change.version, null);
   const original = commands.changeWork;
   const ids = approved.parts.flatMap((p) => p.task?.id ?? []);
   for (const id of ids.slice(1)) await commands.taskSkip(id);
@@ -362,7 +392,7 @@ it("shows why projects do not fit together, and never claims what nobody checked
 
 it("says which task nobody verified", async () => {
   const change = await trusted(await planned());
-  const approved = await commands.changeApprove(change.id, change.version);
+  const approved = await commands.changeApprove(change.id, change.version, null);
   for (const { task } of approved.parts) if (task) await commands.taskAccept(task.id);
   showIt(change);
   expect(await screen.findByText(/^You marked SHA-\d+, BIL-\d+, WEB-\d+ as done, so they were not verified$/)).toBeVisible();

@@ -60,7 +60,7 @@ const planned = async (text = request): Promise<ChangeSet> => {
 const worked = (text = request) =>
   quickly(async () => {
     const change = await planned(text);
-    await commands.changeApprove(change.id, change.version);
+    await commands.changeApprove(change.id, change.version, null);
     await commands.changeStart(change.id);
     while (!(await commands.changeWork(change.id)).together);
     return change;
@@ -80,7 +80,7 @@ const list = async () => {
 it("says that the projects may not fit when a task was skipped and the others have the change (D85)", async () => {
   const change = await quickly(async () => {
     const c = await planned();
-    const { parts } = await commands.changeApprove(c.id, c.version);
+    const { parts } = await commands.changeApprove(c.id, c.version, null);
     await commands.taskSkip(parts[2]?.task?.id ?? "");
     await commands.changeStart(c.id);
     while (!(await commands.changeWork(c.id)).together);
@@ -122,7 +122,7 @@ it("does not say that tasks will start when all is approved", async () => {
 
 it("does not say that tasks start by themselves after 'Approve only'", async () => {
   const change = await planned();
-  await commands.changeApprove(change.id, change.version);
+  await commands.changeApprove(change.id, change.version, null);
   show(`/w/${WS}/changes/${change.id}?step=plan`);
   await screen.findByText("What comes next");
   expect(screen.queryByText(/A task starts when those before it are done/)).toBeNull();
@@ -130,7 +130,7 @@ it("does not say that tasks start by themselves after 'Approve only'", async () 
 
 it("does not show '0 of 3 done' as done on Home when every task was skipped", async () => {
   const change = await planned();
-  const { parts } = await commands.changeApprove(change.id, change.version);
+  const { parts } = await commands.changeApprove(change.id, change.version, null);
   for (const { task } of parts) if (task) await commands.taskSkip(task.id);
   await list();
   await userEvent.click(await screen.findByText("1 finished"));
@@ -139,7 +139,7 @@ it("does not show '0 of 3 done' as done on Home when every task was skipped", as
 
 it("forgets why it did not start once it went on another way", async () => {
   const change = await planned();
-  await commands.changeApprove(change.id, change.version);
+  await commands.changeApprove(change.id, change.version, null);
   const real = commands.changeStart;
   const start = vi.spyOn(commands, "changeStart").mockImplementation(async (id) => {
     await real(id);
@@ -156,7 +156,7 @@ it("forgets why it did not start once it went on another way", async () => {
 
 it("does not say that a task starts soon when its project works on something else and it was not started (D82)", async () => {
   const change = await planned();
-  await commands.changeApprove(change.id, change.version);
+  await commands.changeApprove(change.id, change.version, null);
   const lib = change.parts[0]?.project_id;
   const all = (await commands.projectList(WS)).map((s) => ({ ...s, project: { ...s.project, status: s.project.id === lib ? ("running" as const) : s.project.status, status_reason: null } }));
   vi.spyOn(commands, "projectList").mockResolvedValue(all);
@@ -168,8 +168,8 @@ it("does not say that a task starts soon when its project works on something els
 it("stand-in: starting one workspace task leaves the tasks of another one alone, as the backend does (D82)", async () => {
   const [a, b] = await quickly(async () => {
     const [first, second] = [await planned(), await planned(`${request} again`)];
-    await commands.changeApprove(first.id, first.version);
-    await commands.changeApprove(second.id, second.version);
+    await commands.changeApprove(first.id, first.version, null);
+    await commands.changeApprove(second.id, second.version, null);
     await commands.changeStart(first.id);
     while (!(await commands.changeWork(first.id)).together);
     // Long enough for another task.

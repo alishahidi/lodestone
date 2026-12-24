@@ -4,7 +4,7 @@ use chrono::Local;
 use lodestone_budget::check_plan;
 use lodestone_domain::changes::together::{Together, TogetherOutcome};
 use lodestone_domain::{
-    BudgetScope, ChangeSet, ChangeSetState, Id, PartPlan, Permission, ReviewedWork, RunKind,
+    BudgetScope, ChangeSet, ChangeSetState, Id, PartPlan, Permission, ReviewedWork, RunKind, Task,
 };
 use lodestone_git::Git;
 use lodestone_orchestrator::commands::COMMAND_LIMIT;
@@ -15,6 +15,7 @@ use serde::Serialize;
 use tauri::{AppHandle, State};
 use tauri_specta::Event;
 
+use super::branches::{note, prepare_all, undo_all};
 use super::budget::PlanCheck;
 use super::plan::{follow, Progress};
 use super::task::{announce, check_together_after, task_loop, with_runs, WorkItem, STOP_LIMIT};
@@ -239,15 +240,43 @@ pub async fn change_delete(state: State<'_, AppState>, change_id: String) -> App
 }
 
 /// Approves a change set, so that every project that changes has its task. `version` is the one that the user saw.
-/// Nothing is started: see [`change_start`].
+/// Nothing is started: see [`change_start`]. The work is for `branch` in each of them, which is checked out then and made where
+/// it is not there. Without one it is for what is checked out when the work begins.
 #[tauri::command]
 pub async fn change_approve(
     state: State<'_, AppState>,
     change_id: String,
     version: i64,
+    branch: Option<String>,
 ) -> AppResult<ChangeSet> {
     let _ticket = reserve(&state, &change_id)?;
-    Ok(state.store.approve_change_set(&change_id, version).await?)
+    let store = &state.store;
+    let Some(branch) = branch else {
+        return Ok(store.approve_change_set(&change_id, version).await?);
+    };
+    let mut projects = Vec::new();
+    for part in store.get_change_set(&change_id).await?.parts {
+        if part.plan.is_some() {
+            projects.push(store.get_project(&part.project_id).await?);
+        }
+    }
+    let places = prepare_all(&state, projects, &branch, false).await?;
+    let change = match store.approve_change_set(&change_id, version).await {
+        Ok(change) => change,
+        Err(e) => {
+            undo_all(&state, places).await;
+            return Err(e.into());
+        }
+    };
+    for linked in change.parts.iter().filter_map(|p| p.task.as_ref()) {
+        if let Some(plan) = store.get_task(&linked.id).await?.milestone_id {
+            store.move_plan(&plan, branch.trim()).await?;
+        }
+    }
+    for (project, place) in &places {
+        note(&state, &project.id, place.as_ref()).await?;
+    }
+    Ok(change)
 }
 
 /// Starts the tasks of an approved change set in all its projects, or goes on with them. A project that waits for another
@@ -350,9 +379,15 @@ pub async fn change_roll_back(
     change_id: String,
     work: ReviewedWork,
 ) -> AppResult<ChangeSet> {
-    let task = state.work.roll_back(&Git, &change_id, &work).await?;
+    let task = roll_back(&state, &change_id, &work).await?;
     check_together_after(app, &state, &task);
     Ok(state.store.get_change_set(&change_id).await?)
+}
+
+/// [`change_roll_back`] without the window and without the check after it.
+pub async fn roll_back(state: &AppState, change_id: &str, work: &ReviewedWork) -> AppResult<Task> {
+    state.work.follow_folder(&work.project_id, None).await?;
+    Ok(state.work.roll_back(&Git, change_id, work).await?)
 }
 
 /// Brings back the work of a project that was rolled back. All is checked together again.

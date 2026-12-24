@@ -30,6 +30,8 @@ export interface AroundChanges {
   check: (projectId: string, estimates: number[]) => PlanCheck;
   /** Works on the task of one project. */
   start: (projectId: string, taskId: string) => void;
+  /** Switches the folder of a project, and gives the branch that is there. Without a name nothing changes. */
+  branch: (projectId: string, name?: string) => string;
   /** How the work on tasks goes. */
   work: (tasks: Task[]) => Pick<ChangeWork, "items" | "asks">;
 }
@@ -125,7 +127,7 @@ function describe(around: AroundChanges, set: ChangeSet, request: string, ids: s
   return Object.assign(set, { request: request.trim(), title: "", contract: "", state: "described", problem: null, parts, version: set.version + 1, updated_at: Date.now() });
 }
 
-function approve(around: AroundChanges, set: ChangeSet, version: number): ChangeSet {
+function approve(around: AroundChanges, set: ChangeSet, version: number, branch: string | null): ChangeSet {
   if (set.version !== version) throw err("invalid", "This plan has changed since you read it. Look at it again, then approve it.");
   if (!set.parts.some((p) => p.plan)) throw err("invalid", "Nothing changes in this plan.");
   const tasks = new Map<string, string>();
@@ -135,6 +137,7 @@ function approve(around: AroundChanges, set: ChangeSet, version: number): Change
     const task = around.addTask(project, part.plan, part.waits_for.map((id) => tasks.get(id) ?? ""));
     tasks.set(part.project_id, task.id);
     part.task = linked(task);
+    if (branch) around.branch(project.id, branch);
   }
   return Object.assign(set, { state: "approved", version: set.version + 1, updated_at: Date.now() });
 }
@@ -236,7 +239,8 @@ function workOf(around: AroundChanges, set: ChangeSet): ChangeWork {
   const report = now?.commits === commits ? now.report : undefined;
   const checks = report?.parts.flatMap((p) => p.checks);
   const outcome = checks && (checks.some((c) => c.status === "failed") ? "failed" : checks.length > 0 ? "passed" : "no_tests");
-  return { ...around.work(tasks), branch: "main", together: report ?? null, outcome: outcome ?? null, checking: now !== undefined && !now.report };
+  const branches = [...new Set(tasks.map((t) => around.branch(t.project_id)))];
+  return { ...around.work(tasks), branch: branches.length === 1 ? branches[0]! : null, together: report ?? null, outcome: outcome ?? null, checking: now !== undefined && !now.report };
 }
 
 /** Answers the `change_*` commands. */
@@ -297,7 +301,7 @@ export function handleChanges(around: AroundChanges, cmd: string, a: Args): unkn
       changes.sets = changes.sets.filter((s) => s.id !== id);
       return null;
     case "change_approve":
-      return approve(around, free(), Number(a.version));
+      return approve(around, free(), Number(a.version), (a.branch as string | null) ?? null);
     case "change_start":
       return start(around, entry(find()).change);
     case "change_work":

@@ -6,7 +6,7 @@ use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use lodestone_git::{Git, GitError, Merged, Vcs, Worktree};
+use lodestone_git::{Git, GitError, InFolder, Merged, Vcs, Worktree};
 
 const BRANCH: &str = "feat/name";
 
@@ -313,4 +313,34 @@ async fn a_file_and_a_folder_can_change_places() {
     out.await.unwrap();
     assert_eq!(read(&s.root, "old/gone.txt"), "old\n");
     assert_eq!(read(&s.root, "note.txt"), "my note\n");
+}
+
+#[tokio::test]
+async fn it_is_known_which_work_is_in_the_folder_and_not_committed() {
+    let s = Setup::new();
+    let mut commits = Vec::new();
+    for (task, file) in [("t1", "one.txt"), ("t2", "two.txt"), ("t3", "three.txt")] {
+        let tree = s.begin(task).await;
+        write(&tree.path, file, "from a task\n");
+        Git.collect(&tree).await.expect("it is seen");
+        Git.commit(&tree, task).await.expect("it is committed");
+        let landed = Git.land(&s.root, &tree, BRANCH, task).await;
+        let Ok(Merged::Done(commit)) = landed else {
+            panic!("{landed:?}")
+        };
+        commits.push(commit);
+    }
+    // The user commits the first one, and goes on in the second.
+    run(&s.root, &["add", "one.txt"]);
+    run(
+        &s.root,
+        &["commit", "--quiet", "-m", "One", "--", "one.txt"],
+    );
+    write(&s.root, "two.txt", "mine\n");
+    commits.push("0123456789012345678901234567890123456789".into());
+    let before = run(&s.root, &["status", "--porcelain"]);
+    let found = Git.not_committed(&s.root, BRANCH, &commits).await;
+    use InFolder::{AsItWas, Changed, No};
+    assert_eq!(found.unwrap(), [No, Changed, AsItWas, No]);
+    assert_eq!(run(&s.root, &["status", "--porcelain"]), before);
 }

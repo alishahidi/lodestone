@@ -405,7 +405,7 @@ describe("Live", () => {
     now({ ...item(1, "billing-api"), run: null }, item(2, "web-app"));
     mocks.runLog.mockRejectedValue({ code: "log", message: "The log of this run cannot be read.", details: null });
     show();
-    expect(await screen.findByText(/checked as it is, before Claude Code starts/)).toBeInTheDocument();
+    expect(await screen.findByText(/checks run once on the unchanged code/)).toBeInTheDocument();
     expect(await screen.findByRole("alert")).toHaveTextContent("cannot be read");
   });
 
@@ -420,7 +420,7 @@ describe("Live", () => {
     unmount();
     now({ ...item(1, "billing-api"), run: aRun("r1", { exit_status: "failed" }) });
     show();
-    expect(await screen.findByText(/checked as it is, before Claude Code starts/)).toBeInTheDocument();
+    expect(await screen.findByText(/checks run once on the unchanged code/)).toBeInTheDocument();
   });
 
   it("says so when nothing runs, and when it cannot load", async () => {

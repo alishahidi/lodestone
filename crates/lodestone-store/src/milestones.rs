@@ -119,6 +119,21 @@ impl Store {
         Ok(())
     }
 
+    /// Notes that work is for another branch now, with the rest of its plan that was for the same one.
+    pub async fn move_plan(&self, milestone_id: &str, branch: &str) -> StoreResult<()> {
+        let now = now_ms();
+        sqlx::query!(
+            "UPDATE milestones SET branch = ?1, updated_at = ?2
+             WHERE id = ?3 OR (project_id, plan, branch) = (SELECT project_id, plan, branch FROM milestones WHERE id = ?3)",
+            branch,
+            now,
+            milestone_id
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
     /// Creates a milestone.
     pub async fn create_milestone(&self, input: &NewMilestone) -> StoreResult<Milestone> {
         let mut conn = self.pool.acquire().await?;
@@ -296,5 +311,11 @@ mod tests {
             found.push(store.get_milestone(id).await.unwrap().branch);
         }
         assert_eq!(found, ["feat/rates", "feat/rates", "", "main"]);
+        store.move_plan(&made[1], "feat/moved").await.unwrap();
+        let mut found = Vec::new();
+        for id in &made {
+            found.push(store.get_milestone(id).await.unwrap().branch);
+        }
+        assert_eq!(found, ["feat/moved", "feat/moved", "", "main"]);
     }
 }
