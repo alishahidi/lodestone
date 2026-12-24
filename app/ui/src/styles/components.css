@@ -169,6 +169,15 @@
     overflow: hidden;
     flex: none;
   }
+  /* The smallest window has room for all of it when the rows are a little lower. */
+  @media (max-height: 660px) {
+    .side .nav {
+      height: 28px;
+    }
+    .side > .scroll {
+      min-height: 84px;
+    }
+  }
   .side .fade {
     transition: opacity 0.2s ease;
   }

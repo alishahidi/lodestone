@@ -7,7 +7,7 @@ import { Section, SectionEmpty } from "@/components/Section";
 import { StatusDot, StatusLabel, type Status } from "@/components/Status";
 import { formatAge, formatTokens } from "@/lib/format";
 import { taskPath } from "@/lib/tasks";
-import { finishedId, waitingIn } from "@/lib/waiting";
+import { finishedId, finishedPath, waitingIn } from "@/lib/waiting";
 import { useLater } from "@/stores/later";
 import { useTaskRuns } from "@/stores/tasks";
 import { mergeText } from "../needs/NeedsBand";
@@ -129,10 +129,10 @@ export function NeedsYou({ work }: { work: WorkNow | undefined }) {
           <Need
             key={finishedId(plan)}
             status="completed"
-            title="A plan is finished"
+            title={`A ${plan.request_id ? "request" : "plan"} is finished`}
             note={`${plan.project}${later.includes(finishedId(plan)) ? ", not now" : ""}. ${mergeText(plan)}`}
             action={
-              <LinkButton to={`/p/${plan.project_id}/plan`} aria-label={`Look at the finished plan of ${plan.project}`}>
+              <LinkButton to={finishedPath(plan)} aria-label={`Look at the finished ${plan.request_id ? "request" : "plan"} of ${plan.project}`}>
                 Look at it
               </LinkButton>
             }

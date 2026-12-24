@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use lodestone_git::{Git, GitError, PlanBranch, Standing};
+use lodestone_git::{Git, GitError, PlanBranch, Standing, Vcs};
 
 fn run(folder: &Path, args: &[&str]) -> String {
     let output = Command::new("git").args(args).current_dir(folder).output();
@@ -179,4 +179,29 @@ async fn a_push_is_never_forced() {
     );
     assert!(Git.push(&root, "origin", &rates).await.is_err());
     assert_eq!(run(&bare, &["rev-parse", "feat/rates"]), there);
+}
+
+#[tokio::test]
+async fn a_branch_without_commits_of_its_own_sees_what_was_merged() {
+    let (_dir, root) = project();
+    let (work, main) = (named("feat/later"), named("main"));
+    let before = Git.open_branch(&root, &work).await.unwrap();
+    Git.merge_into(&root, &named("feat/rates"), &main)
+        .await
+        .unwrap();
+    let merged = run(&root, &["rev-parse", "main"]);
+    assert_ne!(before, merged);
+    assert_eq!(
+        Git.catch_up(&root, &work, Some(&main)).await.unwrap(),
+        merged
+    );
+    assert_eq!(run(&root, &["rev-parse", "feat/later"]), merged);
+    // One with work that is nowhere else is never moved.
+    run(&root, &["switch", "--quiet", "feat/later"]);
+    commit(&root, "later.py", "x = 1\n");
+    let own = run(&root, &["rev-parse", "HEAD"]);
+    run(&root, &["switch", "--quiet", "main"]);
+    commit(&root, "invoice.py", "total = 3\n");
+    assert_eq!(Git.catch_up(&root, &work, Some(&main)).await.unwrap(), own);
+    assert_eq!(run(&root, &["rev-parse", "feat/later"]), own);
 }

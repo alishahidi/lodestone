@@ -23,7 +23,7 @@ use crate::commands::{copy_files, environment};
 use crate::decide::open_folder;
 use crate::goback::{already_begun, last_session};
 use crate::guard::{Given, Programs, Watched};
-use crate::run::{branch_of, work_spec, worktree_of, TaskError, NOT_REVIEWED};
+use crate::run::{branch_of, newest, work_spec, worktree_of, TaskError, NOT_REVIEWED};
 use crate::schedule::Scheduler;
 use crate::steer::RESUMED;
 
@@ -244,7 +244,7 @@ pub async fn open(
         None => {
             // The folder is made on the newest state of the plan. When that fails, it is made the next time.
             let branch = branch_of(store, &task).await?;
-            let tip = vcs.open_branch(root, &branch).await?;
+            let tip = newest(store, vcs, &project, &branch).await?;
             let tree = vcs.add_worktree(root, &folder, &tip).await?;
             store.forget_checkpoints(&task.id).await?;
             tree

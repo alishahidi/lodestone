@@ -224,6 +224,14 @@ impl Vcs for NoMerge {
     async fn open_branch(&self, root: &Path, branch: &PlanBranch) -> Result<String, GitError> {
         Git.open_branch(root, branch).await
     }
+    async fn catch_up(
+        &self,
+        root: &Path,
+        branch: &PlanBranch,
+        base: Option<&PlanBranch>,
+    ) -> Result<String, GitError> {
+        Git.catch_up(root, branch, base).await
+    }
     async fn add_worktree(
         &self,
         root: &Path,

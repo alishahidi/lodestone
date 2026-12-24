@@ -151,7 +151,7 @@ async fn tasks_by_branch(
 }
 
 /// The branch that new work starts from when the user says nothing.
-fn usual_base(project: &Project, all: &[LocalBranch]) -> AppResult<String> {
+pub(super) fn usual_base(project: &Project, all: &[LocalBranch]) -> AppResult<String> {
     let is_there = |name: &str| all.iter().any(|b| b.name == name);
     if let Some(base) = &project.settings.branches.base {
         return match is_there(base) {

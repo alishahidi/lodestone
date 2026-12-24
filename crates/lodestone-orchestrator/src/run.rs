@@ -585,7 +585,10 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             folder.set_extension("before");
         }
         let changing = self.repository.lock().await;
-        let tip = self.vcs.open_branch(root, &branch).await?;
+        let tip = match base {
+            Some(_) => self.vcs.open_branch(root, &branch).await?,
+            None => newest(self.store(), &self.vcs, project, &branch).await?,
+        };
         if base.is_none() {
             // They were in the folder that is made afresh.
             self.store().forget_checkpoints(&task.id).await?;
@@ -1349,6 +1352,24 @@ pub(crate) async fn branch_of(store: &Store, task: &Task) -> Result<PlanBranch, 
     PlanBranch::new(&name).ok_or_else(|| {
         TaskError::NotReady(format!("{name} is not a branch Lodestone may write to."))
     })
+}
+
+/// The last commit of a branch for a task that begins. What was merged into its base meanwhile is in it, when it has no
+/// commits of its own. A branch of the user is never moved.
+pub(crate) async fn newest(
+    store: &Store,
+    vcs: &impl Vcs,
+    project: &Project,
+    branch: &PlanBranch,
+) -> Result<String, TaskError> {
+    let root = Path::new(&project.root_path);
+    let known = store.known_branches(&project.id).await?;
+    let known = known.into_iter().find(|b| b.name == branch.name());
+    if known.as_ref().is_some_and(|b| b.is_users) {
+        return Ok(vcs.open_branch(root, branch).await?);
+    }
+    let base = known.and_then(|b| PlanBranch::new(&b.base));
+    Ok(vcs.catch_up(root, branch, base.as_ref()).await?)
 }
 
 /// A task that cannot be done inside its paths ends this way: the prompt asks for it.

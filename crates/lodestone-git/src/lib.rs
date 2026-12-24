@@ -124,6 +124,15 @@ pub trait Vcs: Send + Sync {
         branch: &PlanBranch,
     ) -> impl Future<Output = Result<String, GitError>> + Send;
 
+    /// Moves a branch without commits of its own up to `base`, or to what the person has checked out, so that a task sees
+    /// what was merged meanwhile. Gives its last commit. One with commits that are not there stays where it is.
+    fn catch_up(
+        &self,
+        root: &Path,
+        branch: &PlanBranch,
+        base: Option<&PlanBranch>,
+    ) -> impl Future<Output = Result<String, GitError>> + Send;
+
     /// Makes a worktree at `path` with the files of `commit`. What a stopped task left there is
     /// kept as a commit under `refs/lodestone/left/` first.
     fn add_worktree(

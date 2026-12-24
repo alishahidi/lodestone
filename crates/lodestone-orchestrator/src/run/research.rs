@@ -19,8 +19,8 @@ use lodestone_runner::AgentRunner;
 use lodestone_store::{Store, StoreError};
 
 use super::{
-    branch_of, listed, stopped_early, worktree_of, TaskError, TaskEvent, TaskLoop, TaskStep,
-    MAX_ROUNDS,
+    branch_of, listed, newest, stopped_early, worktree_of, TaskError, TaskEvent, TaskLoop,
+    TaskStep, MAX_ROUNDS,
 };
 use crate::context::{dependencies, documents, links, research, Mapper};
 use crate::stop::Stop;
@@ -75,7 +75,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         let branch = branch_of(self.store(), &task).await?;
         let changing = self.repository.lock().await;
         // It reads what the tasks before it did, and not what the user has in their folder.
-        let tip = self.vcs.open_branch(root, &branch).await?;
+        let tip = newest(self.store(), &self.vcs, project, &branch).await?;
         let folder = worktree_of(self.planner.data_dir(), project, &task);
         let tree = self.vcs.add_worktree(root, &folder, &tip).await?;
         drop(changing);

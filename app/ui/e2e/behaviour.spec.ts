@@ -21,6 +21,8 @@ const overflow = (page: Page, selector: string) =>
 
 test("the smallest window shows the whole frame", async ({ page }) => {
   await open(page, "/w/ws0001", { width: 960, height: 600 });
+  // The projects come a moment later, and take their room from the rest.
+  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /billing-api/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "Collapse", exact: true })).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(0);
 });

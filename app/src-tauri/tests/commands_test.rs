@@ -4403,7 +4403,11 @@ async fn a_branch_is_chosen_merged_and_deleted_by_its_project() {
     let merge = |into: &str| {
         branches::branch_merge(state(), id.clone(), "lodestone/tasks".into(), into.into())
     };
-    assert_eq!(finished(&t, &ws).await.len(), 1);
+    // Its branch is from before Lodestone noted where a branch goes.
+    let now = task::work_now(t.state(), ws.clone()).await;
+    let waiting = now.expect("it can be read").finished;
+    assert_eq!(waiting.len(), 1);
+    assert_eq!(waiting[0].base.as_deref(), Some("main"));
     merge("main").await.expect("it fits");
     assert_eq!(
         std::fs::read_to_string(root.join("rate.txt")).unwrap(),

@@ -137,6 +137,25 @@ impl Vcs for Git {
         Ok(head)
     }
 
+    async fn catch_up(
+        &self,
+        root: &Path,
+        branch: &PlanBranch,
+        base: Option<&PlanBranch>,
+    ) -> Result<String, GitError> {
+        let tip = self.open_branch(root, branch).await?;
+        let base = base.map_or_else(|| "HEAD".to_owned(), PlanBranch::full_name);
+        let Some(newest) = commit_at(root, &base).await? else {
+            return Ok(tip);
+        };
+        if newest == tip || !self.is_in(root, &tip, &newest).await? {
+            return Ok(tip);
+        }
+        // Only when it still ends there.
+        git(root, &["update-ref", &branch.full_name(), &newest, &tip]).await?;
+        Ok(newest)
+    }
+
     async fn add_worktree(
         &self,
         root: &Path,

@@ -1,16 +1,20 @@
 //! Finished plans whose commits are not in the user's own branch yet.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use lodestone_domain::{Finish, Id, Project, ProjectBranch, PullState, Timestamp};
-use lodestone_git::PlanBranch;
+use lodestone_git::{Git, PlanBranch};
 use lodestone_store::OverPlan;
 use serde::Serialize;
 
 use crate::error::AppResult;
 use crate::merges::Going;
 use crate::state::AppState;
+
+/// How long a project may take to say its branches. The user waits for the screen.
+const PATIENCE: Duration = Duration::from_secs(1);
 
 /// A plan whose tasks are all over, and whose commits the user has not merged.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
@@ -106,5 +110,19 @@ pub(super) async fn finished_plans(
             request_id: plan.request_id,
         })
     };
-    Ok(over.into_iter().filter_map(waits).collect())
+    let mut finished: Vec<FinishedPlan> = over.into_iter().filter_map(waits).collect();
+    // One from before Lodestone noted where a branch goes.
+    // A repository that did not answer above is not asked again.
+    let unknown = |p: &&mut FinishedPlan| p.base.is_none() && p.is_seen;
+    for plan in finished.iter_mut().filter(unknown) {
+        let Some(project) = projects.iter().find(|p| p.id == plan.project_id) else {
+            continue;
+        };
+        let asked = Git.branches(Path::new(&project.root_path));
+        if let Ok(Ok(all)) = tokio::time::timeout(PATIENCE, asked).await {
+            let base = super::branches::usual_base(project, &all).ok();
+            plan.base = base.filter(|b| *b != plan.branch);
+        }
+    }
+    Ok(finished)
 }

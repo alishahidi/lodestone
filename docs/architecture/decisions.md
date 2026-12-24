@@ -1265,6 +1265,7 @@ The design is in [branches](../superpowers/specs/2026-12-24-branches-design.md).
 - **What protects changed from the name to a list:** no task ever writes to `main`, `master`, `develop`, `development` or `trunk`, nor to a branch that somebody has checked out.
 - **Merge, push, pull request and delete are commands of the window alone,** each after a click. A session has no way to them, and the guard stays as it was. While a task works on the branch they are refused.
 - **A merge changes nothing when it cannot be whole:** with unsaved work in its way or a conflict it says why. A push is never forced. Only branches that Lodestone made can be deleted, and their last commit stays under `refs/lodestone/left/branches/`.
+- **A task that begins sees what was merged meanwhile:** a branch of Lodestone without commits of its own moves up to its base first. A branch of the user is never moved.
 - **Claude Code only writes words:** a name, a commit message, the text of a pull request, by the user's rules. Lodestone checks the name like any other.
 - Pull requests use the user's own `gh` or `glab`, chosen by the host of the remote. For another host Lodestone pushes and says that the request is made on the website.
 - A workspace task has the same branch in every project: by their pattern when they share one, else by the usual one.
