@@ -121,6 +121,10 @@ impl Store {
     /// database, first copies it to `backup_dir`. Without that copy it does not migrate.
     pub async fn open_with_backup(path: &Path, backup_dir: &Path) -> StoreResult<Self> {
         let store = Self::connect(path).await?;
+        if backup::last_migration(&store).await? > MIGRATIONS.iter().map(|m| m.version).max() {
+            store.close().await;
+            return Err(StoreError::Newer);
+        }
         backup::backup_before_update(&store, &MIGRATIONS, backup_dir).await?;
         store.migrate().await?;
         Ok(store)

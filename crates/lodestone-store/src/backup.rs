@@ -38,6 +38,19 @@ pub async fn backup_daily(
     Ok(made)
 }
 
+/// The newest migration that a database has had. `None` for a new, empty one.
+pub(crate) async fn last_migration(store: &Store) -> StoreResult<Option<i64>> {
+    let tables: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM sqlite_master WHERE name = '_sqlx_migrations'")
+            .fetch_one(store.pool())
+            .await?;
+    if tables == 0 {
+        return Ok(None);
+    }
+    let last = sqlx::query_scalar("SELECT COALESCE(MAX(version), 0) FROM _sqlx_migrations");
+    Ok(Some(last.fetch_one(store.pool()).await?))
+}
+
 /// Copies an existing database that `migrations` is about to change to
 /// `backup_dir/before-update-<its last migration>.db`.
 pub(crate) async fn backup_before_update(
@@ -45,16 +58,9 @@ pub(crate) async fn backup_before_update(
     migrations: &Migrator,
     backup_dir: &Path,
 ) -> StoreResult<()> {
-    let tables: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM sqlite_master WHERE name = '_sqlx_migrations'")
-            .fetch_one(store.pool())
-            .await?;
-    if tables == 0 {
-        return Ok(()); // A new, empty database.
-    }
-    let applied: i64 = sqlx::query_scalar("SELECT COALESCE(MAX(version), 0) FROM _sqlx_migrations")
-        .fetch_one(store.pool())
-        .await?;
+    let Some(applied) = last_migration(store).await? else {
+        return Ok(());
+    };
     if migrations.iter().all(|m| m.version <= applied) {
         return Ok(());
     }
@@ -192,6 +198,32 @@ mod tests {
         let copy = Store::open_read_only(&backups.join("before-update-0.db"))
             .await
             .unwrap();
+        assert_eq!(copy.list_workspaces().await.unwrap()[0].name, "Acme");
+    }
+
+    #[tokio::test]
+    async fn an_update_keeps_the_data_and_the_old_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, backups) = (dir.path().join("l.db"), dir.path().join("backups"));
+        // As the version before the last migration left it.
+        let mut known: Vec<_> = crate::MIGRATIONS.iter().cloned().collect();
+        let newest = known.pop().unwrap().version;
+        let before = known.last().unwrap().version;
+        let older = Migrator {
+            migrations: known.into(),
+            ..Migrator::DEFAULT
+        };
+        let store = Store::connect(&path).await.unwrap();
+        older.run(store.pool()).await.unwrap();
+        store.create_workspace("Acme", "").await.unwrap();
+        store.close().await;
+
+        let store = Store::open_with_backup(&path, &backups).await.unwrap();
+        assert_eq!(last_migration(&store).await.unwrap(), Some(newest));
+        assert_eq!(store.list_workspaces().await.unwrap()[0].name, "Acme");
+        let copy = backups.join(format!("before-update-{before}.db"));
+        let copy = Store::open_read_only(&copy).await.unwrap();
+        assert_eq!(last_migration(&copy).await.unwrap(), Some(before));
         assert_eq!(copy.list_workspaces().await.unwrap()[0].name, "Acme");
     }
 

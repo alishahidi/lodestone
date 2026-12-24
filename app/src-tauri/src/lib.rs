@@ -20,7 +20,7 @@ use std::sync::Mutex;
 
 use lodestone_git::Git;
 use lodestone_orchestrator::recover::recover;
-use lodestone_store::{backup_daily, Store, DB_FILE_NAME};
+use lodestone_store::{backup_daily, Store, StoreError, DB_FILE_NAME};
 use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use tauri_specta::{collect_commands, collect_events, Builder};
@@ -43,6 +43,7 @@ pub const BINDINGS_PATH: &str = "../ui/src/bindings.ts";
 pub fn specta_builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
         .commands(collect_commands![
+            commands::about::about_app,
             commands::health::health_check,
             commands::health::guard_check,
             commands::by_hand::link_open,
@@ -318,6 +319,14 @@ fn claim(data_dir: &Path) -> Result<Option<File>, String> {
 
 /// What the user reads when the database cannot be opened.
 fn start_problem(data_dir: &Path, reason: &str) -> String {
+    if reason == StoreError::Newer.to_string() {
+        return format!(
+            "{reason}\n\nThis is Lodestone {}. Nothing was changed. Install the newest version again to go on with your data.\n\n\
+             The data: {}",
+            env!("CARGO_PKG_VERSION"),
+            data_dir.display(),
+        );
+    }
     format!(
         "Lodestone couldn't open its database.\n\n{reason}\n\nThe database: {}\nBackups: {}\n\n\
          To go back to a backup, move the database away and copy a backup to its place.",
@@ -466,6 +475,31 @@ mod tests {
         let text = start_problem(dir.path(), &reason);
         assert!(text.contains("not a database"), "{text}");
         assert!(text.contains("backups"), "{text}");
+    }
+
+    #[tokio::test]
+    async fn data_of_a_newer_lodestone_is_left_alone_and_explained() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = open_store(dir.path()).await.unwrap();
+        sqlx::query(
+            "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time)
+             VALUES (99991231000000, 'from later', 1, x'00', 0)",
+        )
+        .execute(store.pool())
+        .await
+        .unwrap();
+        store.close().await;
+        std::fs::remove_dir_all(dir.path().join(BACKUPS_DIR)).unwrap();
+        let file = dir.path().join(DB_FILE_NAME);
+        let before = std::fs::read(&file).unwrap();
+
+        let reason = open_store(dir.path()).await.unwrap_err();
+        let text = start_problem(dir.path(), &reason);
+        assert!(text.contains("newer version of Lodestone"), "{text}");
+        assert!(text.contains("Nothing was changed"), "{text}");
+        assert!(!text.contains("copy a backup"), "{text}");
+        assert_eq!(std::fs::read(&file).unwrap(), before);
+        assert!(!dir.path().join(BACKUPS_DIR).exists());
     }
 
     #[cfg(unix)]

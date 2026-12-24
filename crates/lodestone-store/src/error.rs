@@ -12,6 +12,9 @@ pub enum StoreError {
     /// Applying migrations failed.
     #[error("migration failed: {0}")]
     Migrate(#[from] sqlx::migrate::MigrateError),
+    /// The database was changed by a version that knows more than this one.
+    #[error("A newer version of Lodestone has used this data, and this older one cannot read it.")]
+    Newer,
     /// The requested row does not exist.
     #[error("{entity} {id} not found")]
     NotFound {

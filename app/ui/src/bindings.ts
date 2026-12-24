@@ -8,6 +8,8 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 
 /** Commands */
 export const commands = {
+	/** What Lodestone is, and what it runs on. */
+	aboutApp: (options?: InvokeOptions) => __TAURI_INVOKE<About>("about_app", undefined, options),
 	/** Checks Claude Code (installed, version, signed in) and git. */
 	healthCheck: (options?: InvokeOptions) => __TAURI_INVOKE<HealthReport>("health_check", undefined, options),
 	/**
@@ -571,6 +573,18 @@ export const tauriEvents = {
 };
 
 /* Types */
+/**  This Lodestone. */
+export type About = {
+	/**  Its version, such as `0.1.0-alpha.1`. */
+	version: string,
+	/**  `alpha`, `beta` or another word for a version that is not final. `None` for a final one. */
+	stage?: string | null,
+	/**  The system in words for a report, without the name of the computer or of the user. */
+	system: string,
+	/**  Where the database, the logs and the backups are. */
+	data_dir: string,
+};
+
 /**  What Claude Code is doing now. */
 export type Activity = 
 /**  Working on its next step. */

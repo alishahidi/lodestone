@@ -1,5 +1,6 @@
 //! Tauri commands, grouped by area. Each maps to store/orchestrator calls.
 
+pub mod about;
 pub mod approval;
 pub mod attach;
 pub mod branches;
