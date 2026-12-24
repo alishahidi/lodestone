@@ -1,10 +1,11 @@
 import { useEffect, useRef, type RefObject } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import type { Project, ProjectSummary, TaskDraft } from "@/bindings";
-import { Button } from "@/components/Button";
+import { Button, LinkButton } from "@/components/Button";
 import { ErrorState, LoadingState, OldData } from "@/components/Feedback";
 import { Section, SectionEmpty } from "@/components/Section";
 import { MarkdownLine } from "@/components/Markdown";
+import { MovingList } from "@/components/MovingList";
 import { StatusDot, StatusLabel } from "@/components/Status";
 import { SureButton } from "@/components/SureButton";
 import { formatRelative, formatTokens, formatUsd, formatWhen } from "@/lib/format";
@@ -90,16 +91,21 @@ function Composer({ project, box }: { project: Project; box: RefObject<HTMLTextA
     navigate(`/p/${projectId}/plan`, { state: { sizing: true } });
   };
   return (
-    <RequestBox projectId={projectId} text={text} onChange={(t) => setText(projectId, t)} readOnly={running} inputRef={box}>
-      {running && <span className="min-w-0 flex-1 text-fg2">A request is being planned. See Plan.</span>}
-      <Ways
+    <RequestBox project={project} text={text} onChange={(t) => setText(projectId, t)} readOnly={running} inputRef={box}>
+      {running && (
+        <span className="flex min-w-0 flex-1 basis-full flex-wrap items-center gap-2 text-fg2">
+          <StatusLabel status="in_progress">A request is being planned</StatusLabel>
+          <LinkButton to={`/p/${projectId}/plan`}>See how it goes</LinkButton>
+        </span>
+      )}
+      {!running && <Ways
         project={project}
         text={text}
         planLabel="Plan it"
         planNote={planning ? "This replaces the request you are planning. Its documents stay." : undefined}
         disabled={running}
         onPlan={start}
-      />
+      />}
     </RequestBox>
   );
 }
@@ -109,7 +115,7 @@ function Activity({ projectId }: { projectId: string }) {
   if (activity.isError) {
     return <ErrorState title="Could not load activity" error={activity.error} onRetry={() => activity.refetch()} />;
   }
-  if (!activity.data) return <LoadingState label="Loading activity" rows={4} />;
+  if (!activity.data) return <LoadingState as="list" label="Loading activity" rows={8} />;
   if (activity.data.length === 0) return <SectionEmpty>Nothing has happened here yet.</SectionEmpty>;
   return (
     <ol>
@@ -163,17 +169,22 @@ function ProjectStats({ project }: { project: Project }) {
     return <ErrorState title="Could not load the numbers" error={projects.error} onRetry={() => projects.refetch()} />;
   }
   const summary = projects.data?.find((s) => s.project.id === project.id);
-  return summary ? <Stats summary={summary} /> : <LoadingState label="Loading numbers" rows={2} />;
+  return summary ? <Stats summary={summary} /> : <LoadingState as="numbers" label="Loading numbers" rows={4} />;
 }
 
 /** The project's tasks that are worked on now. */
 function Running({ project }: { project: Project }) {
-  const running = useWorkNow(project.workspace_id).data?.running.filter((i) => i.task.project_id === project.id) ?? [];
+  const work = useWorkNow(project.workspace_id);
+  if (!work.data) {
+    if (work.isError) return <SectionEmpty>It is not known what runs.</SectionEmpty>;
+    return <LoadingState as="list" label="Loading what runs" rows={1} />;
+  }
+  const running = work.data.running.filter((i) => i.task.project_id === project.id);
   if (running.length === 0) return <SectionEmpty>This project&apos;s running tasks show up here.</SectionEmpty>;
   return (
-    <ul>
+    <MovingList ids={running.map((i) => i.task.id)}>
       {running.map(({ task }) => (
-        <li key={task.id}>
+        <li key={task.id} data-move={task.id}>
           <Link className="li rowbtn" to={taskPath(task)}>
             <span className="min-w-0 flex-1 truncate">
               <b>{task.key}</b> <bdi><MarkdownLine text={task.title} /></bdi>
@@ -182,7 +193,7 @@ function Running({ project }: { project: Project }) {
           </Link>
         </li>
       ))}
-    </ul>
+    </MovingList>
   );
 }
 
@@ -212,7 +223,10 @@ export function Overview({ project }: { project: Project }) {
         </Section>
         <ResearchSection projectId={project.id} />
         <Section title="Instructions in effect">
-          <SectionEmpty>Rules, skills and hooks from your library will be listed here.</SectionEmpty>
+          <div className="flex flex-col items-start gap-2 py-3">
+            <p className="text-fg2">Rules, skills and hooks from your library.</p>
+            <LinkButton to={`/p/${project.id}/library`}>See them</LinkButton>
+          </div>
         </Section>
       </div>
     </div>

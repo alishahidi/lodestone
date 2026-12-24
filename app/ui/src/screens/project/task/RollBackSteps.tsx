@@ -7,12 +7,12 @@ import { useGoBack, useGoesBack } from "@/queries/hooks";
 /** Puts the files of a task back to before its session began to go in circles. Nothing when no file was changed since. */
 export function RollBackSteps({ task, circles, wait = false }: { task: Task; circles: Circles; wait?: boolean }) {
   const { goBack, error } = useGoBack(task);
-  const busy = useGoesBack(task.id) || wait;
+  const busy = useGoesBack(task.id);
   const { checkpoint_id: checkpointId, steps } = circles;
   if (!checkpointId || steps < 1) return null;
   return (
     <>
-      <Button aria-disabled={busy} title="Its files go back to before the error, and it is paused" onClick={() => busy || goBack({ checkpointId, how: "files" })}>
+      <Button busy={busy} waits={wait} title="Its files go back to before the error, and it is paused" onClick={() => goBack({ checkpointId, how: "files" })}>
         Roll back {plural(steps, "step")}
       </Button>
       {error && !busy && (

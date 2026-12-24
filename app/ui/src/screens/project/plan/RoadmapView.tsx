@@ -1,5 +1,6 @@
 import type { PlannedTask, Roadmap } from "@/bindings";
 import { Button } from "@/components/Button";
+import { Icon } from "@/components/Icon";
 import { SureButton } from "@/components/SureButton";
 import { MarkdownLine } from "@/components/Markdown";
 import { formatEstimate, plural } from "@/lib/format";
@@ -43,11 +44,11 @@ function TaskButtons({ task, milestone, edit }: { task: PlannedTask; milestone: 
       <Button variant="quiet" aria-label={`Change ${task.id}`} disabled={edit.busy} onClick={() => edit.onEdit(task, milestone)}>
         Change
       </Button>
-      <Button variant="quiet" aria-label={`Move ${task.id} up`} disabled={edit.busy} onClick={() => edit.onMove(task, -1)}>
-        Up
+      <Button variant="quiet" iconOnly title="Up" aria-label={`Move ${task.id} up`} disabled={edit.busy} onClick={() => edit.onMove(task, -1)}>
+        <Icon name="up" />
       </Button>
-      <Button variant="quiet" aria-label={`Move ${task.id} down`} disabled={edit.busy} onClick={() => edit.onMove(task, 1)}>
-        Down
+      <Button variant="quiet" iconOnly title="Down" aria-label={`Move ${task.id} down`} disabled={edit.busy} onClick={() => edit.onMove(task, 1)}>
+        <Icon name="down" />
       </Button>
       <SureButton sure="Delete it now" label={`Delete ${task.id}`} busy={edit.busy} onConfirm={() => edit.onDelete(task)}>
         Delete

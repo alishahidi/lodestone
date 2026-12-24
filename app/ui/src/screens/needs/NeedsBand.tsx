@@ -1,8 +1,9 @@
 import { useRef, useState, type ReactNode } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import type { WaitingPlan, WorkItem } from "@/bindings";
 import { Button, LinkButton } from "@/components/Button";
 import { MarkdownLine } from "@/components/Markdown";
+import { Moves } from "@/components/Moves";
 import { StatusLabel, type Status } from "@/components/Status";
 import { plural } from "@/lib/format";
 import { taskPath } from "@/lib/tasks";
@@ -20,7 +21,7 @@ const FIRST = 2;
 function Row({ label, status, title, text, children }: { label: string; status: Status; title: ReactNode; text: string; children: ReactNode }) {
   return (
     <section className="band items-start!" aria-label={label}>
-      <div className="flex min-w-60 flex-1 flex-col gap-1 [overflow-wrap:anywhere]">
+      <div className="flex min-w-60 flex-1 flex-col gap-1 [overflow-wrap:anywhere] max-[760px]:basis-full">
         <div>
           <StatusLabel status={status} className="mr-2" />
           {title}
@@ -40,6 +41,7 @@ function whyStopped({ task, circles }: WorkItem): string {
 
 function NeedsTask({ item, isNamed }: { item: WorkItem; isNamed: boolean }) {
   const { task, project, circles } = item;
+  const navigate = useNavigate();
   // It appears by itself and pushes down what the user may be about to click.
   const wait = !useSettled();
   return (
@@ -54,16 +56,13 @@ function NeedsTask({ item, isNamed }: { item: WorkItem; isNamed: boolean }) {
           <bdi>
             <MarkdownLine text={task.title} />
           </bdi>
-          {isNamed && <span className="text-fg2"> in {project}</span>}
+          {isNamed && <> <span className="inline-block max-w-full align-bottom text-fg2">in {project}</span></>}
         </>
       }
       text={whyStopped(item)}
     >
       {circles && <RollBackSteps task={task} circles={circles} wait={wait} />}
-      <Decide task={task} wait={wait} />
-      <LinkButton variant="quiet" to={taskPath(task)} aria-label={`Open ${task.key}`}>
-        Open
-      </LinkButton>
+      <Decide task={task} wait={wait} more={[{ label: "Open", note: "Its log, its change and its history", icon: "task", onSelect: () => void navigate(taskPath(task)) }]} />
     </Row>
   );
 }
@@ -93,17 +92,22 @@ export function NeedsBand({ waiting, isNamed = false }: { waiting: Waiting[]; is
   const band = useRef<HTMLDivElement>(null);
   const shown = isAll ? waiting : waiting.slice(0, FIRST);
   const hold = useHoldFocus(band, waiting.map((w) => w.id).join());
-  if (waiting.length === 0) return null;
   return (
-    <div ref={band} tabIndex={-1} role="region" aria-label="Needs you" className="flex min-w-0 shrink-0 flex-col gap-2 outline-none" {...hold}>
-      {shown.map((one) => (
-        <One key={one.id} waiting={one} isNamed={isNamed} />
-      ))}
-      {waiting.length > FIRST && (
-        <Button variant="quiet" className="self-start" aria-expanded={isAll} onClick={() => setAll(!isAll)}>
-          {isAll ? `Show the first ${FIRST}` : `Show all ${waiting.length}`}
-        </Button>
+    <Moves box={band} ids={waiting.map((w) => w.id)} order={shown.map((w) => w.id).join()}>
+      {waiting.length > 0 && (
+        <div ref={band} tabIndex={-1} role="region" aria-label="Needs you" className="flex min-w-0 shrink-0 flex-col gap-2 outline-none" {...hold}>
+          {shown.map((one) => (
+            <div key={one.id} data-move={one.id} className="min-w-0">
+              <One waiting={one} isNamed={isNamed} />
+            </div>
+          ))}
+          {waiting.length > FIRST && (
+            <Button variant="quiet" className="self-start" aria-expanded={isAll} onClick={() => setAll(!isAll)}>
+              {isAll ? `Show the first ${FIRST}` : `Show all ${waiting.length}`}
+            </Button>
+          )}
+        </div>
       )}
-    </div>
+    </Moves>
   );
 }

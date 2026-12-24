@@ -64,7 +64,7 @@ export function FirstProject({ onDone, onImport, onBack }: {
         <Button variant="quiet" onClick={onBack}>
           Back
         </Button>
-        <Button variant="primary" type="submit" disabled={create.isPending || !folder.trim()}>
+        <Button variant="primary" type="submit" busy={create.isPending} disabled={!folder.trim()} why={!folder.trim() && "Choose a folder first"}>
           Add this project
         </Button>
         <Button variant="quiet" className="ml-auto" onClick={onImport}>

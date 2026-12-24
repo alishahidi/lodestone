@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { Instruction, InstructionFrom, ProjectSummary } from "@/bindings";
 import { EmptyState, ErrorState, LoadingState } from "@/components/Feedback";
-import { Field, Input, Select } from "@/components/Field";
+import { Field, Input } from "@/components/Field";
+import { Select } from "@/components/Select";
 import { Section } from "@/components/Section";
 import { formatUsed, plural } from "@/lib/format";
 import { useEffective } from "@/queries/library";
@@ -61,7 +62,7 @@ function List({ projectId, path, itemPath }: { projectId: string; path: string; 
   if (found.isError) {
     return <ErrorState title="Could not load the instructions" error={found.error} onRetry={() => found.refetch()} />;
   }
-  if (!found.data) return <LoadingState label="Loading the instructions" rows={8} />;
+  if (!found.data) return <LoadingState as="split" label="Loading the instructions" rows={8} />;
   // About four characters are one token.
   const tokens = Math.ceil(found.data.reduce((sum, i) => sum + i.text.length, 0) / 4);
   return (
@@ -100,13 +101,7 @@ export function Effective({ projects, itemPath }: { projects: ProjectSummary[]; 
       <div className="cols grid-cols-[200px_minmax(0,1fr)] gap-4!">
         <Field label="Project">
           {({ id }) => (
-            <Select id={id} value={project.id} onChange={(e) => keep({ project: e.target.value, path: typed })}>
-              {projects.map(({ project: p }) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </Select>
+            <Select id={id} value={project.id} options={projects.map(({ project: p }) => ({ value: p.id, label: p.name }))} onChange={(id) => keep({ project: id, path: typed })} />
           )}
         </Field>
         <Field label="File path">

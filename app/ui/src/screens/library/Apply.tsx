@@ -57,7 +57,7 @@ export function Result({ results, projects, onUndone }: {
             {done.some((r) => r.backup) && "Copies of what was there are in .lodestone/backups in each project."}
           </span>
           {written.length > 0 && (
-            <Button aria-disabled={undo.isPending} onClick={() => !undo.isPending && undo.run(written, onUndone)}>
+            <Button busy={undo.isPending} onClick={() => undo.run(written, onUndone)}>
               Undo
             </Button>
           )}
@@ -183,14 +183,14 @@ export function Apply({ projects }: { projects: ProjectLibraryState[] }) {
     );
   };
 
-  const button = apply.isPending ? "Applying" : chosen.length === 0 ? "Nothing to apply" : `Apply to ${plural(chosen.length, "project")}`;
+  const button = chosen.length === 0 ? "Nothing to apply" : `Apply to ${plural(chosen.length, "project")}`;
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
         <p className="min-w-0 flex-1 text-fg2">
           Look at the changes before they are written. What you or somebody else wrote stays, and a copy of each file is kept.
         </p>
-        <Button variant="primary" aria-disabled={apply.isPending || chosen.length === 0} onClick={run}>
+        <Button variant="primary" busy={apply.isPending} aria-disabled={chosen.length === 0} onClick={run}>
           {button}
         </Button>
       </div>

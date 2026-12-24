@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import type { Project, RunKind, TaskSize } from "@/bindings";
-import { Input, Select } from "@/components/Field";
+import { Input } from "@/components/Field";
+import { Select, named } from "@/components/Select";
 import { Section } from "@/components/Section";
 import { useSetting, type SettingsChange } from "@/queries/hooks";
 import { notChanged, SettingRow } from "./parts";
@@ -24,12 +25,8 @@ function Model({ project, kind, label, usual }: { project: Project } & (typeof j
   const { value: now, save, error } = useSetting(project, project.settings.models?.[kind] ?? usual, (model) => (all) => ({ models: { ...all.models, [kind]: model } }));
   return (
     <SettingRow id={id} label={label} error={notChanged(error)}>
-      <Select id={id} className="w-40" value={now} onChange={(e) => save(e.target.value)}>
-        {/* The full name of a model can stand here too. */}
-        {[...new Set([...models, now])].map((m) => (
-          <option key={m}>{m}</option>
-        ))}
-      </Select>
+      {/* The full name of a model can stand here too. */}
+      <Select id={id} className="w-40" value={now} options={named([...new Set([...models, now])])} onChange={save} />
     </SettingRow>
   );
 }
@@ -110,11 +107,7 @@ export function Limits({ project }: { project: Project }) {
       ))}
       <NumberRow project={project} label="Attempts before asking you" value={max_attempts} max={10} change={(n) => ({ max_attempts: n })} />
       <SettingRow id={id} label="Tasks at once" error={notChanged(atOnce.error)}>
-        <Select id={id} className="w-20" value={atOnce.value} onChange={(e) => atOnce.save(Number(e.target.value))}>
-          {[1, 2, 3].map((n) => (
-            <option key={n}>{n}</option>
-          ))}
-        </Select>
+        <Select id={id} className="w-20" value={String(atOnce.value)} options={named(["1", "2", "3"])} onChange={(n) => atOnce.save(Number(n))} />
       </SettingRow>
     </Section>
   );

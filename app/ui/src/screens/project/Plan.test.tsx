@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Activity, PlanDraft } from "@/bindings";
 import { usePlanning } from "@/stores/planning";
 import { aProject, aSummary, healthy, missing } from "@/test/data";
+import { entry, take } from "@/test/pick";
 import { renderWithProviders } from "@/test/render";
 import { ProjectScreen } from "./ProjectScreen";
 
@@ -88,10 +89,9 @@ describe("Plan tab", () => {
     const run = pendingSizing();
     show();
     const box = await request();
-    const size = screen.getByRole("button", { name: "Size this request" });
-    expect(size).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Other ways" })).toBeDisabled();
     await userEvent.type(box, "Bill in many currencies");
-    await userEvent.click(size);
+    await take("Other ways", /^Size this request/);
     expect(mocks.planSizeRequest).toHaveBeenCalledWith("p1", "Bill in many currencies");
     expect(screen.getByRole("status")).toHaveTextContent("Reading the project to size this");
     expect(box).toHaveAttribute("readonly");
@@ -157,11 +157,11 @@ describe("Plan tab", () => {
     show();
     const box = await request();
     await userEvent.type(box, " ");
-    expect(screen.queryByRole("button", { name: "Size again" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Other ways" })).not.toBeInTheDocument();
     await userEvent.type(box, "and PDFs");
     expect(screen.getByText("The request changed after it was sized.")).toBeInTheDocument();
     pendingSizing();
-    await userEvent.click(screen.getByRole("button", { name: "Size again" }));
+    await take("Other ways", /^Size again/);
     expect(mocks.planSizeRequest).toHaveBeenCalledWith("p1", "Bill in many currencies and PDFs");
     expect(screen.queryByRole("radio", { name: /Large/ })).not.toBeInTheDocument();
   });
@@ -170,7 +170,7 @@ describe("Plan tab", () => {
     pendingSizing();
     show();
     await userEvent.type(await request(), "Dark theme");
-    await userEvent.click(screen.getByRole("button", { name: "Size this request" }));
+    await take("Other ways", /^Size this request/);
     const announce = (project_id: string, attempt: number) =>
       act(() => tries.listeners.forEach((l) => l({ payload: { project_id, attempt, activity: { kind: "thinking" } } })));
     announce("p2", 2);
@@ -185,7 +185,7 @@ describe("Plan tab", () => {
     await userEvent.type(await request(), "Dark theme");
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      await userEvent.click(screen.getByRole("button", { name: "Size this request" }));
+      await take("Other ways", /^Size this request/);
       const doing = (activity: Activity) =>
         act(() => tries.listeners.forEach((l) => l({ payload: { project_id: "p1", attempt: 1, activity } })));
       doing({ kind: "reading", file: "invoice.py" });
@@ -215,25 +215,26 @@ describe("Plan tab", () => {
     show();
     const box = await request();
     await userEvent.type(box, "Dark theme");
-    await userEvent.click(screen.getByRole("button", { name: "Size this request" }));
+    await take("Other ways", /^Size this request/);
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(mocks.planCancel).toHaveBeenCalledWith("p1");
-    expect(screen.getByRole("button", { name: "Stopping" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveAttribute("aria-disabled", "true");
     await run.reject({ code: "cancelled", message: "Cancelled.", details: null });
-    expect(await screen.findByRole("button", { name: "Size this request" })).toBeEnabled();
+    await waitFor(() => expect(box).toHaveFocus());
+    expect(await entry("Other ways", /^Size this request/)).toBeEnabled();
+    await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(box).toHaveValue("Dark theme");
-    expect(box).toHaveFocus();
   });
 
   it("explains a failure and can try again", async () => {
     mocks.planSizeRequest.mockRejectedValueOnce({ code: "run_failed", message: "Not signed in", details: "log" });
     show();
     await userEvent.type(await request(), "Dark theme");
-    await userEvent.click(screen.getByRole("button", { name: "Size this request" }));
+    await take("Other ways", /^Size this request/);
     expect(await screen.findByRole("alert")).toHaveTextContent("Not signed in");
     mocks.planSizeRequest.mockResolvedValueOnce(draft);
-    await userEvent.click(screen.getByRole("button", { name: "Size this request" }));
+    await take("Other ways", /^Size this request/);
     expect(await screen.findByRole("heading", { name: /sizes this as large/ })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
@@ -245,7 +246,7 @@ describe("Plan tab", () => {
     await userEvent.click(screen.getByRole("tab", { name: "Board" }));
     await userEvent.click(screen.getByRole("tab", { name: "Plan" }));
     expect(await request()).toHaveValue("Dark theme");
-    await userEvent.click(screen.getByRole("button", { name: "Size this request" }));
+    await take("Other ways", /^Size this request/);
     await userEvent.click(screen.getByRole("tab", { name: "Board" }));
     await userEvent.click(screen.getByRole("tab", { name: "Plan" }));
     expect(await screen.findByRole("button", { name: "Cancel" })).toBeInTheDocument();
@@ -257,7 +258,7 @@ describe("Plan tab", () => {
     mocks.planGet.mockResolvedValue(draft);
     show();
     await userEvent.type(await request(), " too");
-    await waitFor(() => expect(screen.getByRole("button", { name: "Size again" })).toBeDisabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Other ways" })).toBeDisabled());
     expect(screen.getByRole("radio", { name: /Large/ })).toBeChecked();
   });
 
@@ -270,18 +271,18 @@ describe("Plan tab", () => {
   it("starts from the Overview", async () => {
     const run = pendingSizing();
     show("overview");
-    const go = await screen.findByRole("button", { name: "Plan it" });
-    expect(go).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "Other ways" })).toBeDisabled();
     await userEvent.type(await request(), "Dark theme");
-    await userEvent.click(go);
-    expect(screen.getByRole("tab", { name: "Plan" })).toHaveAttribute("aria-selected", "true");
+    await take("Other ways", /^Plan it/);
+    expect(await screen.findByRole("tab", { name: "Plan", selected: true })).toBeInTheDocument();
     expect(mocks.planSizeRequest).toHaveBeenCalledWith("p1", "Dark theme");
     expect(await screen.findByRole("button", { name: "Cancel" })).toBeInTheDocument();
     expect(await request()).toHaveFocus();
 
     // One request at a time.
     await userEvent.click(screen.getByRole("tab", { name: "Overview" }));
-    expect(await screen.findByRole("button", { name: "Plan it" })).toBeDisabled();
+    expect(await screen.findByRole("link", { name: "See how it goes" })).toHaveAttribute("href", "/p/p1/plan");
+    expect(screen.queryByRole("button", { name: "Other ways" })).toBeNull();
     await run.resolve(draft);
     await waitFor(async () => expect(await request()).toHaveValue(""));
   });

@@ -49,7 +49,7 @@ function Beside({ workspaceId, children }: {
   if (found.isError) {
     return <ErrorState title="Could not compare your projects" error={found.error} onRetry={() => found.refetch()} />;
   }
-  return <LoadingState label="Comparing your projects with the library" rows={8} />;
+  return <LoadingState as="split" label="Comparing your projects with the library" rows={8} />;
 }
 
 function EffectiveTab({ workspaceId }: { workspaceId: string }) {
@@ -58,12 +58,12 @@ function EffectiveTab({ workspaceId }: { workspaceId: string }) {
   if (projects.isError) {
     return <ErrorState title="Could not load the projects" error={projects.error} onRetry={() => projects.refetch()} />;
   }
-  return <LoadingState label="Loading the projects" rows={8} />;
+  return <LoadingState as="split" label="Loading the projects" rows={8} />;
 }
 
 function PacksTab({ workspaceId }: { workspaceId: string }) {
   const name = useWorkspaces().data?.find((w) => w.id === workspaceId)?.name;
-  return name === undefined ? <LoadingState label="Loading the packs" rows={8} /> : <Packs workspaceId={workspaceId} name={name} />;
+  return name === undefined ? <LoadingState as="split" label="Loading the packs" rows={8} /> : <Packs workspaceId={workspaceId} name={name} />;
 }
 
 function TabContent({ tab, workspaceId }: { tab: string; workspaceId: string }) {

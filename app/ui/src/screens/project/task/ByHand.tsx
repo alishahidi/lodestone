@@ -30,7 +30,7 @@ export function ByHand({ task }: { task: Task }) {
         {mine ? "Open it again" : "Go on by hand"}
       </Button>
       {mine && (
-        <Button variant="primary" disabled={back.isPending} onClick={() => back.mutate()}>
+        <Button variant="primary" busy={back.isPending} onClick={() => back.mutate()}>
           Give it back
         </Button>
       )}

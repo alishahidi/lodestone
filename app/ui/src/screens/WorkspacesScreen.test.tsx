@@ -103,7 +103,7 @@ describe("WorkspacesScreen", () => {
     mocks.projectList.mockReturnValue(new Promise(() => undefined));
     renderWithProviders(<WorkspacesScreen />);
     await screen.findByRole("link", { name: "Acme" });
-    expect(screen.getByText("loading")).toBeInTheDocument();
+    expect(await screen.findByText("loading")).toBeInTheDocument();
     expect(screen.queryByText("idle")).toBeNull();
     expect(screen.queryByText("never")).toBeNull();
   });

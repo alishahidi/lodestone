@@ -1,6 +1,7 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import type { Board, Milestone, Project, Task, TaskStatus } from "@/bindings";
 import { Button } from "@/components/Button";
+import { Moves } from "@/components/Moves";
 import { SortableList } from "@/components/SortableList";
 import { StatusDot, StatusLabel } from "@/components/Status";
 import { useMoveTask } from "@/queries/hooks";
@@ -47,7 +48,7 @@ function Cards({ tasks, pathOf, over }: { tasks: Task[] } & CardRules) {
   return (
     <ul className="flex min-w-0 flex-col gap-2">
       {tasks.map((task) => (
-        <li key={task.id} className="min-w-0">
+        <li key={task.id} data-move={task.id} className="min-w-0">
           <TaskCard task={task} to={pathOf(task)} overEstimate={over.includes(task.id)} />
         </li>
       ))}
@@ -174,12 +175,14 @@ export function Columns({ boards, pathOf, filtered = false, someProjects = false
   // A paused task, and one that the user has, is in the middle of its work, so it stays where it was.
   const columnOf = (task: Task) => (task.status === "paused" || task.status === "with_you" ? "in_progress" : task.status);
   const tasks = boards.flatMap(({ board }) => board.tasks);
+  const box = useRef<HTMLDivElement>(null);
   const rules = { pathOf, over: boards.flatMap(({ board }) => board.over_estimate) };
   const inColumn = (status: TaskStatus) => tasks.filter((t) => columnOf(t) === status);
   const quiet = (text: string) => <p className="py-2 text-xs text-fg3">{filtered ? "None match." : someProjects ? "None here." : text}</p>;
   return (
     // Wider than the window: only the board scrolls sideways.
-    <div className="scroll pb-2">
+    <Moves box={box} ids={tasks.map((t) => t.id)} order={filtered ? "filtered" : tasks.map((t) => columnOf(t) + t.id).join()}>
+    <div ref={box} className="scroll pb-2">
       <div className="grid min-h-100" style={grid}>
         {columns.map(({ status, title, empty }) => {
           const own = inColumn(status);
@@ -212,5 +215,6 @@ export function Columns({ boards, pathOf, filtered = false, someProjects = false
         })}
       </div>
     </div>
+    </Moves>
   );
 }

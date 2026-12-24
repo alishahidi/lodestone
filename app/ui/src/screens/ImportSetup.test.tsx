@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { commands, tauriEvents, type Workspace } from "@/bindings";
 import { installMockIpc } from "@/mock/ipc";
+import { choose } from "@/test/pick";
 import { renderWithProviders } from "@/test/render";
 import { ImportSetup } from "./ImportSetup";
 
@@ -47,10 +48,10 @@ it("compares with the library that is chosen, and keeps the keyboard there", asy
   // The first workspace has another rule of this name.
   expect(await screen.findByRole("checkbox", { name: "Take Tests" })).not.toBeChecked();
   const into = screen.getByLabelText("Into the library of");
-  await userEvent.selectOptions(into, "A new workspace");
+  await choose(into, "A new workspace");
   await waitFor(() => expect(screen.getByRole("checkbox", { name: "Take Tests" })).toBeChecked());
   expect(screen.getByLabelText("Into the library of")).toHaveFocus();
-  await userEvent.selectOptions(screen.getByLabelText("Into the library of"), "Acme Platform");
+  await choose(screen.getByLabelText("Into the library of"), "Acme Platform");
   await waitFor(() => expect(screen.getByRole("checkbox", { name: "Take Tests" })).not.toBeChecked());
   await userEvent.click(await button("Add 4 items"));
   await waitFor(() => expect(onDone).toHaveBeenCalledWith("ws0001"));

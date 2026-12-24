@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { BudgetRules, LimitRow, PlanCheck, PlanWarning, Project, Roadmap } from "@/bindings";
-import { ErrorState } from "@/components/Feedback";
+import { ErrorState, LoadingState } from "@/components/Feedback";
 import { StatusLabel } from "@/components/Status";
 import { formatTokens, formatUsed, plural } from "@/lib/format";
 import { useBudgetCheck } from "@/queries/hooks";
@@ -116,7 +116,7 @@ export function PlanBudget({ project, roadmap }: { project: Project; roadmap: Ro
   const estimates = roadmap.milestones.flatMap((m) => m.tasks.map((t) => t.token_estimate));
   const check = useBudgetCheck(project.id, estimates);
   if (!check.data) {
-    if (!check.isError) return <p className="pt-2 text-fg2">Checking the budget.</p>;
+    if (!check.isError) return <LoadingState label="Checking the budget" as="table" rows={4} />;
     return <ErrorState title="The budget could not be checked" error={check.error} onRetry={() => check.refetch()} />;
   }
   return (

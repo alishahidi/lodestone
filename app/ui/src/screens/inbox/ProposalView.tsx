@@ -126,7 +126,7 @@ function Actions({ look, busy, onEdit, onDecide }: {
     <div className="flex min-w-0 flex-wrap items-center gap-2">
       <Button
         variant="primary"
-        aria-disabled={busy || Boolean(problem)}
+        busy={busy} aria-disabled={Boolean(problem)}
         title={problem ? "It does not fit the library" : undefined}
         onClick={(e) => !problem && decide(e, "accepted")}
       >

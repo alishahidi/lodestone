@@ -172,7 +172,7 @@ export function QuestionsStep({ draft }: { draft: PlanDraft }) {
           <Button
             variant="primary"
             className="ml-auto"
-            disabled={claudeMissing || save.isPending || own.isPending}
+            busy={own.isPending} disabled={claudeMissing || save.isPending}
             onClick={() => writePlan.mutate(undefined)}
           >
             {answered === questions.length ? "Write the plan" : "Write the plan with sensible defaults"}

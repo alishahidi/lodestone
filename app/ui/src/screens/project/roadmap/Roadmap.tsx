@@ -60,7 +60,7 @@ export function Roadmap({ project }: { project: Project }) {
   if (failed) {
     return <ErrorState title="Could not load the roadmap" error={failed.error} onRetry={() => void failed.refetch()} />;
   }
-  if (!board.data || !times.data) return <LoadingState label="Loading the roadmap" rows={8} />;
+  if (!board.data || !times.data) return <LoadingState as="list" label="Loading the roadmap" rows={8} />;
   const { milestones, tasks } = board.data;
   const parts = partsOf(milestones, tasks, times.data);
   if (parts.length === 0) {

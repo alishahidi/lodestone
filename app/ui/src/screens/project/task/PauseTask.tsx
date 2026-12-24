@@ -15,24 +15,25 @@ export function PauseTask({ task, pausing, ends }: { task: Task; pausing: boolea
   const checking = task.status === "verifying";
   const why = ends ? "Its session ends now" : waits ? (isResearch(task) ? "It finishes its question first" : "It finishes its step first") : checking ? "The work is checked now, and no session runs" : undefined;
   const word = paused ? "Resume" : waits ? "Pausing" : "Pause";
-  const busy = Boolean(why) || resume.isPending;
+  const busy = pause.isPending || resume.isPending;
   return (
     <>
       <Button
         variant="quiet"
         // Not `disabled`: that would lose the focus.
-        aria-disabled={busy}
+        busy={busy}
+        aria-disabled={Boolean(why)}
         aria-label={`${word} ${task.key}`}
         aria-describedby={why && note}
         title={why ?? word}
-        onClick={() => busy || (paused ? resume : pause).mutate(undefined)}
+        onClick={() => why || (paused ? resume : pause).mutate(undefined)}
       >
         <Icon name={paused ? "play" : "pause"} />
         {/* A narrow pane on Live has no room for the word. */}
-        <span className="@max-[300px]:hidden">{word}</span>
+        <span className={ends ? "@max-[360px]:hidden" : "@max-[284px]:hidden"}>{word}</span>
       </Button>
       {why && (
-        <span id={note} className="min-w-0 text-xs text-fg2 @max-[300px]:sr-only">
+        <span id={note} className="order-last min-w-0 basis-full px-1 text-xs text-fg2 @max-[284px]:sr-only">
           {why}
         </span>
       )}

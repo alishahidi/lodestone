@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResearchDocument, Task, TaskDetail } from "@/bindings";
 import { usePlanning } from "@/stores/planning";
 import { aProject, aRun, aTask } from "@/test/data";
+import { take } from "@/test/pick";
 import { renderWithProviders } from "@/test/render";
 import { ResearchSection } from "./research/ResearchView";
 import { Settings } from "./Settings";
@@ -108,7 +109,7 @@ describe("Research", () => {
     await userEvent.click(await screen.findByRole("tab", { name: "Result" }));
     expect(await screen.findByText("Two services are named.")).toBeVisible();
     expect(screen.getByText(/not accepted yet/)).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "Mark as done" }));
+    await take("More for BIL-1", /^Mark as done/);
     expect(await screen.findByText(/becomes a document that later tasks read/)).toBeVisible();
     expect(mocks.taskDiff).not.toHaveBeenCalled();
   });

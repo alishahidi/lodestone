@@ -167,7 +167,7 @@ export function LiveScreen() {
   if (work.isError && !work.data) {
     return <ErrorState title="Could not load what runs" error={work.error} onRetry={() => work.refetch()} />;
   }
-  if (!work.data) return <LoadingState label="Loading what runs" rows={8} />;
+  if (!work.data) return <LoadingState page as="panes" label="Loading what runs" rows={8} />;
   // Another workspace is another Live: what was seen there before is asked anew.
   return <LiveContent key={workspaceId} work={work.data} workspaceId={workspaceId} />;
 }

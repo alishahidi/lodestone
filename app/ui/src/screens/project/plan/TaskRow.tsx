@@ -65,7 +65,7 @@ export function TaskRow({ task }: { task: Task }) {
         </span>
         {!working && <StatusLabel status={task.status} />}
         {stuck && (
-          <Button disabled={retry.isPending} onClick={() => retry.mutate({ taskId: task.id })} aria-label={`Try again ${task.key}`}>
+          <Button busy={retry.isPending} onClick={() => retry.mutate({ taskId: task.id })} aria-label={`Try again ${task.key}`}>
             Try again
           </Button>
         )}

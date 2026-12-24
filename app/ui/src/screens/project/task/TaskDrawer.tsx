@@ -17,7 +17,7 @@ import { CancelTask } from "./CancelTask";
 import { Changes } from "./Changes";
 import { CheckpointsInHistory } from "./Checkpoints";
 import { Decide, InFolder } from "./Decide";
-import { EditTask } from "./EditTask";
+import { useEditTask } from "./EditTask";
 import { History } from "./History";
 import { PacketView } from "./PacketView";
 import { PauseTask } from "./PauseTask";
@@ -92,9 +92,9 @@ function Facts({ task, all, detail }: { task: Task; all: Task[]; detail: TaskDet
           <Fact name="Branch">
             {detail && !detail.branch && "the one that is checked out when it begins"}
             {detail?.branch && (
-              <>
-                {detail.branch} <CopyButton iconOnly text={detail.branch} what="the branch" />
-              </>
+              <span className="flex min-w-0 items-center gap-2">
+                <span className="min-w-0 truncate" title={detail.branch}>{detail.branch}</span> <CopyButton iconOnly text={detail.branch} what="the branch" />
+              </span>
             )}
           </Fact>
           <Fact name="Work">{placeOf(task)}</Fact>
@@ -138,6 +138,7 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
   const cancelling = detail.data?.cancelling ?? false;
   const research = isResearch(task);
   const ends = useGoesBack(task.id) || cancelling;
+  const edit = useEditTask(task, onClose);
   const body = useRef<HTMLDivElement>(null);
   /** The button that opened another tab went away with its own, so the keyboard goes on from the tab that opened. */
   const fromHistory = useRef(false);
@@ -162,7 +163,7 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
     if (detail.isError && !detail.data) {
       return <ErrorState title="Could not load this task" error={detail.error} onRetry={() => detail.refetch()} />;
     }
-    if (!detail.data) return <LoadingState label="Loading the task" rows={6} />;
+    if (!detail.data) return <LoadingState as="list" label="Loading the task" rows={6} />;
     if (tab === "log") {
       const unread = detail.data.messages.filter((m) => !m.heard_at);
       return (
@@ -193,6 +194,12 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
     );
   }
 
+  const places = (
+    <>
+      <ByHand key={task.id} task={task} />
+      {hasFolder(task) && <OpenIn of={{ kind: "task", id: task.id }} name={task.key} />}
+    </>
+  );
   const tabs = { log: "Live log", packet: "Context packet", diff: research ? "Result" : "Diff", verifier: "Verifier", history: "History" };
   return (
     <Drawer
@@ -211,10 +218,8 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
       footer={isOver(task) ? (task.commit_sha && !research ? <InFolder task={task} /> : undefined) : (
           <>
             {hasSession(task) && <PauseTask task={task} pausing={detail.data?.pausing ?? false} ends={ends} />}
-            {task.status !== "with_you" && <Decide task={task} />}
-            <ByHand key={task.id} task={task} />
-            <EditTask task={task} onGone={onClose} />
-            {hasFolder(task) && <OpenIn of={{ kind: "task", id: task.id }} name={task.key} />}
+            {task.status === "with_you" ? places : <Decide task={task} isMain more={edit.items} busy={edit.isBusy}>{places}</Decide>}
+            {edit.parts}
             {hasSession(task) && <CancelTask task={task} cancelling={cancelling} ends={ends} />}
           </>
         )}

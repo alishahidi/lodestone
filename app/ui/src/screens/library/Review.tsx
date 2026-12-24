@@ -82,7 +82,7 @@ function Notes({ notes }: { notes: string[] }) {
 export function Review({ review, busy, error, isOld = false, left = [], onLeave, keepsFocus = false, onTake, onAgain, onBack }: {
   review: SourceReview;
   /** What is going on, as the word on the button. */
-  busy: "Reading" | "Taking" | null;
+  busy: "reading" | "taking" | null;
   /** It was compared with another library than the one that is chosen now, so nothing can be taken. */
   isOld?: boolean;
   /** The places of the items that the user did not want when this source was shown before. */
@@ -123,8 +123,8 @@ export function Review({ review, busy, error, isOld = false, left = [], onLeave,
   const shown = items[open ?? groups[0]?.rows[0]?.at ?? 0];
   const isUpdate = chosen.length > 0 && chosen.every((at) => items[at]?.state !== "new");
   const button =
-    busy ?? (chosen.length === 0 ? "Nothing chosen" : `${isUpdate ? "Update" : "Add"} ${plural(chosen.length, "item")}`);
-  const canRun = !busy && !isOld && chosen.length > 0;
+    chosen.length === 0 ? "Nothing chosen" : `${isUpdate ? "Update" : "Add"} ${plural(chosen.length, "item")}`;
+  const canRun = !isOld && chosen.length > 0;
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -139,11 +139,11 @@ export function Review({ review, busy, error, isOld = false, left = [], onLeave,
               : "Look at the items before they join your library. Your projects get them when you apply the library."}
           </p>
         </div>
-        <Button variant="quiet" disabled={busy === "Taking"} onClick={onBack}>
+        <Button variant="quiet" disabled={busy === "taking"} onClick={onBack}>
           Back
         </Button>
         {all.length > 0 && (
-          <Button variant="primary" aria-disabled={!canRun} onClick={() => canRun && onTake(chosen)}>
+          <Button variant="primary" busy={busy !== null} aria-disabled={!canRun} onClick={() => canRun && onTake(chosen)}>
             {button}
           </Button>
         )}

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { ProjectStatus, TaskStatus } from "@/bindings";
 import { cn } from "@/lib/cn";
 
@@ -59,12 +59,20 @@ interface Props {
   className?: string;
 }
 
+/** A status that changes while it is looked at fades in, so that the change is seen. */
+function useChanged(status: Status) {
+  const [first] = useState(status);
+  return { key: status, className: status === first ? undefined : "appear" };
+}
+
 /** Glyph and word. Colour only reinforces them. */
 export function StatusLabel({ status, children, className }: Props) {
-  return <span className={cn("st", `st-${glyph[status]}`, className)}>{children ?? statusWord[status]}</span>;
+  const changed = useChanged(status);
+  return <span key={changed.key} className={cn("st", `st-${glyph[status]}`, changed.className, className)}>{children ?? statusWord[status]}</span>;
 }
 
 /** Glyph only. The word stays in the text for screen readers. */
 export function StatusDot({ status, children, className }: Props) {
-  return <span className={cn("st o", `st-${glyph[status]}`, className)}>{children ?? statusWord[status]}</span>;
+  const changed = useChanged(status);
+  return <span key={changed.key} className={cn("st o", `st-${glyph[status]}`, changed.className, className)}>{children ?? statusWord[status]}</span>;
 }

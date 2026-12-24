@@ -45,7 +45,7 @@ function DevServer({ project }: { project: Project }) {
   const pages = text.split("\n").map((p) => p.trim()).filter(Boolean);
   const problem = pagesProblem(pages);
   const isSame = command.trim() === saved.command && pages.join("\n") === saved.pages;
-  const cannot = isSame || Boolean(problem) || change.isPending;
+  const cannot = isSame || Boolean(problem);
   const save = () =>
     change.mutate(
       { dev_server: command.trim() || null, design_pages: pages },
@@ -61,7 +61,7 @@ function DevServer({ project }: { project: Project }) {
       className="flex flex-col gap-3 py-2"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!cannot) save();
+        if (!cannot && !change.isPending) save();
       }}
     >
       <Field label="Dev server command" hint="It has to print its address or its port, such as http://localhost:5173.">
@@ -74,7 +74,7 @@ function DevServer({ project }: { project: Project }) {
           <Textarea id={id} aria-describedby={describedBy} aria-invalid={invalid} rows={3} value={text} placeholder="/" spellCheck={false} onChange={(e) => write({ pages: e.target.value })} />
         )}
       </Field>
-      <SaveLine cannot={cannot} isSaved={change.isSuccess && isSame} error={change.error} />
+      <SaveLine cannot={cannot} busy={change.isPending} isSaved={change.isSuccess && isSame} error={change.error} />
     </form>
   );
 }
@@ -125,12 +125,12 @@ export function Settings({ project }: { project: Project }) {
             />
           </Section>
           <LookAndFeel project={project} />
+          <CheckCommands project={project} />
+          <TaskFolder project={project} />
         </div>
         <div className="flex min-w-0 flex-col gap-6">
           <ReadyCheck project={project} />
           <HowItWorks project={project} />
-          <CheckCommands project={project} />
-          <TaskFolder project={project} />
           <Permissions project={project} />
           <Autonomy project={project} />
           <ProjectItself project={project} />

@@ -14,6 +14,7 @@ import { ProjectScreen } from "@/screens/project/ProjectScreen";
 import { Decide } from "@/screens/project/task/Decide";
 import { usePlanning } from "@/stores/planning";
 import { aProject, aSummary, aTask, healthy } from "@/test/data";
+import { choose } from "@/test/pick";
 import { renderWithProviders } from "@/test/render";
 
 const mocks = vi.hoisted(() => {
@@ -95,9 +96,9 @@ it("searches and filters the log, and shows all of a long line", async () => {
   expect(log).not.toHaveTextContent("the end");
   await userEvent.click(within(log).getByRole("button", { name: "Show all of it" }));
   expect(log).toHaveTextContent("the end");
-  await userEvent.selectOptions(screen.getByLabelText("Lines of the log"), "failed");
+  await choose(screen.getByLabelText("Lines of the log"), "Only errors");
   expect(log).not.toHaveTextContent("cargo test");
-  await userEvent.selectOptions(screen.getByLabelText("Lines of the log"), "all");
+  await choose(screen.getByLabelText("Lines of the log"), "Everything");
   await userEvent.type(screen.getByLabelText("Search in the log"), "CARGO");
   expect(screen.getByText("1 of 3 lines")).toBeInTheDocument();
   expect(log).toHaveTextContent("cargo test");

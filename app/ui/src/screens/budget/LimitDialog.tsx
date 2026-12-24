@@ -42,14 +42,14 @@ export function LimitDialog({ limit: { row, label, about }, onClose }: { limit: 
       footer={
         <>
           {row.limit && (
-            <Button variant="quiet" className="mr-auto" onClick={() => set(null)} disabled={save.isPending}>
+            <Button variant="quiet" className="mr-auto" onClick={() => set(null)} busy={save.isPending}>
               Remove limit
             </Button>
           )}
           <Button variant="quiet" onClick={onClose} disabled={save.isPending}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form={formId} disabled={save.isPending || tokens === null}>
+          <Button variant="primary" type="submit" form={formId} busy={save.isPending} disabled={tokens === null}>
             Save
           </Button>
         </>

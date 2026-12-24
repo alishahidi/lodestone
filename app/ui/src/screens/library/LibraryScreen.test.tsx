@@ -10,6 +10,7 @@ import { installMockIpc } from "@/mock/ipc";
 import { ProjectScreen } from "@/screens/project/ProjectScreen";
 import { useLibraryDrafts } from "@/stores/library";
 import { LibraryScreen } from "./LibraryScreen";
+import { choose } from "@/test/pick";
 
 const show = (route: string) =>
   render(
@@ -110,7 +111,7 @@ describe("Items", () => {
     show("/w/ws0001/library?kind=agent");
     await userEvent.click(await button("New agent"));
     await userEvent.type(screen.getByLabelText("Name"), "planner");
-    await userEvent.selectOptions(screen.getByLabelText("Used by"), "Only some projects");
+    await choose(screen.getByLabelText("Used by"), "Only some projects");
     expect(screen.getByText(/no project uses it/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("checkbox", { name: "infra" }));
     await userEvent.type(screen.getByLabelText("When to use it"), "Plans work.");
@@ -136,7 +137,7 @@ describe("Items", () => {
     expect(screen.getByLabelText("Timeout in seconds")).toHaveValue(120);
     await userEvent.click(await button(/^MCP servers/));
     expect(await screen.findByLabelText("Arguments")).toHaveValue("postgres-mcp\n--read-only");
-    await userEvent.selectOptions(screen.getByLabelText("Reached by"), "http");
+    await choose(screen.getByLabelText("Reached by"), "an address (http)");
     await userEvent.type(screen.getByLabelText("Address"), "https://mcp.example.com");
     await userEvent.type(screen.getByLabelText("Headers"), "Authorization: Bearer ${{TOKEN}");
     await userEvent.click(await button("Save"));

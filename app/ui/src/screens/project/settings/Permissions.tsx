@@ -19,13 +19,13 @@ function Blocked({ project }: { project: Project }) {
   const { typed, write, forgetSaved } = useSettingDraft(project.id, "blocked", saved);
   const rules = [...new Set(typed.lines.split("\n").map((l) => l.trim()).filter(Boolean))];
   const isSame = rules.join("\n") === saved.lines;
-  const cannot = isSame || change.isPending;
+  const cannot = isSame;
   return (
     <form
       className="flex min-w-0 flex-col gap-3 py-3"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!cannot) change.mutate({ bash_denylist: rules }, { onSuccess: forgetSaved });
+        if (!cannot && !change.isPending) change.mutate({ bash_denylist: rules }, { onSuccess: forgetSaved });
       }}
     >
       <Field
@@ -36,7 +36,7 @@ function Blocked({ project }: { project: Project }) {
           <Textarea id={id} aria-describedby={describedBy} rows={4} value={typed.lines} placeholder="npm run deploy*" spellCheck={false} onChange={(e) => write({ lines: e.target.value })} />
         )}
       </Field>
-      <SaveLine cannot={cannot} isSaved={change.isSuccess && isSame} error={change.error} />
+      <SaveLine cannot={cannot} busy={change.isPending} isSaved={change.isSuccess && isSame} error={change.error} />
     </form>
   );
 }

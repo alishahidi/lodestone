@@ -69,7 +69,7 @@ afterEach(() => {
 
 it("chooses projects from the request until the user decides, and plans them", async () => {
   show();
-  expect(await button("Plan the change set")).toBeDisabled();
+  expect(await button("Plan the workspace task")).toBeDisabled();
   await userEvent.type(await box(), "Rename amount in billing-api");
   for (const name of ["billing-api", "web-app", "shared-lib", "mobile", "infra"]) expect(await project(name)).toBeChecked();
   expect(await project("docs-site")).not.toBeChecked();
@@ -82,7 +82,7 @@ it("chooses projects from the request until the user decides, and plans them", a
   expect(await project("docs-site")).toBeChecked();
   expect(await project("mobile")).not.toBeChecked();
 
-  await click("Plan the change set");
+  await click("Plan the workspace task");
   expect(await screen.findByText("Claude Code looks into 3 projects")).toBeVisible();
   expect(await screen.findByText(/reading invoice\.ts/)).toBeVisible();
   const steps = await screen.findByRole("list", { name: "What each project does" }, { timeout: 4000 });
@@ -160,7 +160,7 @@ it("can be stopped, and nothing is lost", async () => {
   installMockIpc();
   show();
   await userEvent.type(await box(), request);
-  await click("Plan the change set");
+  await click("Plan the workspace task");
   await click("Stop");
   expect(await screen.findByText("You stopped it. Nothing was planned.")).toBeVisible();
   expect(await box()).toHaveValue(request);
@@ -171,13 +171,13 @@ it("can be stopped, and nothing is lost", async () => {
 it("says why it could not be planned, also after a restart, and tries again", async () => {
   show();
   await userEvent.type(await box(), "broken web-app");
-  await click("Plan the change set");
+  await click("Plan the workspace task");
   expect(await screen.findByRole("alert", {}, { timeout: 4000 })).toHaveTextContent("Could not plan itClaude Code is not signed in.");
   const [change] = await all();
   cleanup();
   if (change) showIt(change);
   expect(await screen.findByRole("alert")).toHaveTextContent("Claude Code is not signed in.");
-  await click("Plan the change set");
+  await click("Plan the workspace task");
   expect(await button("Approve only")).toBeVisible();
 });
 
@@ -197,7 +197,7 @@ it("goes on when the user leaves, and keeps what is written", async () => {
   await click("Leave");
   await click("Elsewhere");
   expect(await box()).toHaveValue(request);
-  await click("Plan the change set");
+  await click("Plan the workspace task");
   await screen.findByText(/looks into 3 projects/);
   await click("Leave");
   expect(await screen.findByText("Rename amount to amountMinor: the plan waits for you on Home.", {}, { timeout: 4000 })).toBeVisible();
@@ -207,7 +207,7 @@ it("keeps what is written when it cannot be saved", async () => {
   vi.spyOn(commands, "changeCreate").mockRejectedValue({ code: "storage", message: "The disk is full." });
   show();
   await userEvent.type(await box(), request);
-  await click("Plan the change set");
+  await click("Plan the workspace task");
   expect(await screen.findByRole("alert")).toHaveTextContent("The disk is full.");
   expect(await box()).toHaveValue(request);
 });
@@ -223,8 +223,8 @@ it("plans nothing without Claude Code", async () => {
   installMockIpc();
   show();
   await userEvent.type(await box(), request);
-  await waitFor(async () => expect(await button("Plan the change set")).toHaveAccessibleDescription("Claude Code is not found"));
-  expect(await button("Plan the change set")).toBeDisabled();
+  await waitFor(async () => expect(await button("Plan the workspace task")).toHaveAccessibleDescription("Claude Code is not found"));
+  expect(await button("Plan the workspace task")).toBeDisabled();
 });
 
 it("lists the change sets on Home, with the finished ones folded together", async () => {

@@ -9,6 +9,7 @@ import { commands } from "@/bindings";
 import { installMockIpc } from "@/mock/ipc";
 import { useLinkNotes } from "@/stores/links";
 import { LinksScreen } from "./LinksScreen";
+import { choose } from "@/test/pick";
 
 const WS = "ws0001";
 const show = () =>
@@ -82,7 +83,7 @@ it("keeps a saved note when the link is changed in a dialog that was opened whil
   // The user takes a second to think. The note is long saved by then.
   await wait(500);
   expect((await api())?.note).toBe("Dates are UTC.");
-  await userEvent.selectOptions(await screen.findByLabelText("How it depends"), "gets events from");
+  await choose(await screen.findByLabelText("How it depends"), "gets events from");
   await click("Save");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect((await api())?.note).toBe("Dates are UTC.");
@@ -127,7 +128,7 @@ it("shows the link that was changed when the two lists are read one after the ot
   await click(/^web-app, running/);
   await click(/^billing-api is an API/);
   await click("Change link");
-  await userEvent.selectOptions(await screen.findByLabelText("Project"), "mobile");
+  await choose(await screen.findByLabelText("Project"), "mobile");
   await click("Save");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   await wait(200);
@@ -165,8 +166,8 @@ it("starts a new link with the project that is shown beside the map", async () =
   show();
   expect(await button("shared-lib, running, 2 links")).toHaveAttribute("aria-pressed", "true");
   await click("Add link");
-  const project = await screen.findByLabelText<HTMLSelectElement>("Project");
-  expect(project.selectedOptions[0]?.text).toBe("shared-lib");
+  const project = await screen.findByLabelText<HTMLButtonElement>("Project");
+  expect(project).toHaveTextContent("shared-lib");
 });
 
 it("forgets a new link when the user cancels it", async () => {

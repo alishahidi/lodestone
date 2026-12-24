@@ -2,8 +2,9 @@ import * as D from "@radix-ui/react-dialog";
 import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import type { Theme } from "@/bindings";
-import { useKeyboard } from "@/components/Dialog";
+import { scrim, useKeyboard } from "@/components/Dialog";
 import { Icon, type IconName } from "@/components/Icon";
+import { Leaves } from "@/components/Moves";
 import { cn } from "@/lib/cn";
 import { errorMessage } from "@/lib/errors";
 import { search, type Findable } from "@/lib/search";
@@ -181,8 +182,9 @@ export function Palette({ open, onOpenChange, ...where }: { open: boolean; onOpe
   return (
     <D.Root open={open} onOpenChange={onOpenChange}>
       <D.Portal container={document.querySelector<HTMLElement>(".app")}>
-        <D.Overlay className="fixed inset-0 z-40 bg-[color-mix(in_srgb,var(--sunk)_68%,transparent)]" />
-        <D.Content {...keyboard} className="dlg fixed top-(--top) left-1/2 z-50 flex max-h-[min(484px,calc(100vh-var(--top)-16px))] w-[600px] max-w-[90vw] -translate-x-1/2 flex-col [--top:min(96px,12vh)]">
+        <D.Overlay className={scrim} />
+        <D.Content {...keyboard} className="dlg fixed top-(--top) inset-x-0 z-50 mx-auto flex max-h-[min(484px,calc(100vh-var(--top)-16px))] w-[600px] max-w-[90vw] flex-col [--top:min(96px,12vh)]">
+          <Leaves of={keyboard.ref} />
           <D.Title className="sr-only">Search or run</D.Title>
           <D.Description className="sr-only">Type to find a project, a task, a page or an action.</D.Description>
           <Content {...where} onClose={() => onOpenChange(false)} />

@@ -1,5 +1,6 @@
 import type { FoundCommands, Project, VerifyCommands } from "@/bindings";
-import { Field, Input, Select } from "@/components/Field";
+import { Field, Input } from "@/components/Field";
+import { Select } from "@/components/Select";
 import { ErrorState, LoadingState } from "@/components/Feedback";
 import { Section } from "@/components/Section";
 import { useFoundCommands, useProjectSettings } from "@/queries/hooks";
@@ -42,11 +43,17 @@ function Command({ label, hint, found, choice, line, onChoice, onLine }: {
     <div className="flex min-w-0 flex-col gap-2">
       <Field label={label} hint={hint}>
         {({ id, describedBy }) => (
-          <Select id={id} aria-describedby={describedBy} value={choice} onChange={(e) => onChoice(e.target.value as Choice)}>
-            <option value="found">{found.length > 0 ? "What Lodestone finds" : "What Lodestone finds: nothing yet"}</option>
-            <option value="own">My own command</option>
-            <option value="none">Run nothing</option>
-          </Select>
+          <Select
+            id={id}
+            aria-describedby={describedBy}
+            value={choice}
+            options={[
+              { value: "found", label: found.length > 0 ? "What Lodestone finds" : "What Lodestone finds: nothing yet" },
+              { value: "own", label: "My own command" },
+              { value: "none", label: "Run nothing" },
+            ]}
+            onChange={onChoice}
+          />
         )}
       </Field>
       {choice === "found" && found.map((l) => <code key={l} className="wrap-anywhere">{l}</code>)}
@@ -70,17 +77,17 @@ export function CheckCommands({ project }: { project: Project }) {
   const next = toSettings(typed);
   const isSame = JSON.stringify(next) === JSON.stringify(toSettings(saved));
   const isEmpty = kinds.some(({ kind }) => typed[kind] === "own" && !next[kind]);
-  const cannot = isSame || isEmpty || change.isPending;
+  const cannot = isSame || isEmpty;
   return (
     <Section title="Verify commands">
-      {found.isPending && <LoadingState label="Looking for the commands of the project" rows={3} />}
+      {found.isPending && <LoadingState as="form" label="Looking for the commands of the project" rows={3} />}
       {found.isError && <ErrorState title="Could not look for the commands" error={found.error} onRetry={() => void found.refetch()} />}
       {found.data && (
         <form
           className="flex min-w-0 flex-col gap-4 py-3"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!cannot) change.mutate({ verify: next }, { onSuccess: forgetSaved });
+            if (!cannot && !change.isPending) change.mutate({ verify: next }, { onSuccess: forgetSaved });
           }}
         >
           <p className="text-xs text-fg2">After each task they run in its folder, with your rights. When one fails, the task goes back.</p>
@@ -97,7 +104,7 @@ export function CheckCommands({ project }: { project: Project }) {
               onLine={(line) => write({ [`${kind}_line`]: line })}
             />
           ))}
-          <SaveLine cannot={cannot} isSaved={change.isSuccess && isSame} error={change.error} />
+          <SaveLine cannot={cannot} busy={change.isPending} why={isEmpty && !isSame ? "Write the command first." : null} isSaved={change.isSuccess && isSame} error={change.error} />
         </form>
       )}
     </Section>

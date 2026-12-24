@@ -1,8 +1,9 @@
 import { useId, useState, type FormEvent, type ReactNode } from "react";
-import type { LinkDraft, LinkKind, Project, ProjectLink } from "@/bindings";
+import type { LinkDraft, Project, ProjectLink } from "@/bindings";
 import { Button } from "@/components/Button";
 import { Dialog } from "@/components/Dialog";
-import { Field, Input, Select, Textarea } from "@/components/Field";
+import { Field, Input, Textarea } from "@/components/Field";
+import { Select } from "@/components/Select";
 import { errorMessage } from "@/lib/errors";
 import { MAX_NAME_LENGTH } from "@/lib/names";
 import { useAddLink, useChangeLink } from "@/queries/links";
@@ -96,12 +97,12 @@ function LinkForm({ title, action, projects, ends, onChange, save, onSubmit, onC
 }) {
   const formId = useId();
   const isSame = ends.from_id === ends.to_id;
-  const cannotSave = save.isPending || isSame || !ends.title.trim();
+  const cannotSave = isSame || !ends.title.trim();
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (!cannotSave) onSubmit();
+    if (!cannotSave && !save.isPending) onSubmit();
   }
-  const choices = projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>);
+  const choices = projects.map((p) => ({ value: p.id, label: p.name }));
   return (
     <Dialog
       open
@@ -112,7 +113,7 @@ function LinkForm({ title, action, projects, ends, onChange, save, onSubmit, onC
       footer={
         <>
           <Button variant="quiet" onClick={onCancel} disabled={save.isPending}>Cancel</Button>
-          <Button variant="primary" type="submit" form={formId} disabled={cannotSave}>
+          <Button variant="primary" type="submit" form={formId} busy={save.isPending} disabled={cannotSave} why={!isSame && !ends.title.trim() && "Say what it is about"}>
             {action}
           </Button>
         </>
@@ -120,20 +121,16 @@ function LinkForm({ title, action, projects, ends, onChange, save, onSubmit, onC
     >
       <form id={formId} className="flex flex-col gap-4" onSubmit={submit}>
         <Field label="Project">
-          {({ id }) => <Select id={id} value={ends.to_id} onChange={(e) => onChange({ to_id: e.target.value })}>{choices}</Select>}
+          {({ id }) => <Select id={id} value={ends.to_id} options={choices} onChange={(to_id) => onChange({ to_id })} />}
         </Field>
         <Field label="How it depends">
           {({ id }) => (
-            <Select id={id} value={ends.kind} onChange={(e) => onChange({ kind: e.target.value as LinkKind })}>
-              {kinds.map(([kind, words]) => <option key={kind} value={kind}>{words}</option>)}
-            </Select>
+            <Select id={id} value={ends.kind} options={kinds.map(([value, label]) => ({ value, label }))} onChange={(kind) => onChange({ kind })} />
           )}
         </Field>
         <Field label="On which project" error={isSame ? "A project cannot depend on itself. Choose two projects." : null}>
           {({ id, describedBy, invalid }) => (
-            <Select id={id} aria-describedby={describedBy} aria-invalid={invalid} value={ends.from_id} onChange={(e) => onChange({ from_id: e.target.value })}>
-              {choices}
-            </Select>
+            <Select id={id} aria-describedby={describedBy} aria-invalid={invalid} value={ends.from_id} options={choices} onChange={(from_id) => onChange({ from_id })} />
           )}
         </Field>
         <Field label="What it is about" hint="The name of the package, the API, the events or the file." error={save.error ? errorMessage(save.error) : null}>

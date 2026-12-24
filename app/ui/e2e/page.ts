@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 /** Opens a route of the app on the mock backend. */
 export async function open(page: Page, route: string, size = { width: 1280, height: 820 }) {
@@ -71,8 +71,10 @@ export async function showTheme(page: Page, theme: "light" | "dark") {
   }, theme);
 }
 /** Text with less contrast than AA asks for, and fields whose edge can hardly be seen. Colours are drawn, so that every notation is understood. */
-export const contrast = (page: Page) =>
-  page.locator("body").evaluate((body) => {
+export const contrast = async (page: Page) => {
+  // What fades in is measured when it is there. Something that turns without an end is not waited for.
+  await page.evaluate(() => Promise.race([new Promise((done) => setTimeout(done, 1000)), Promise.all(document.getAnimations().filter((a) => a.playState === "running" && a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined)))]));
+  return page.locator("body").evaluate((body) => {
     const c = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
     const rgba = (color: string) => {
       c.clearRect(0, 0, 1, 1);
@@ -116,7 +118,7 @@ export const contrast = (page: Page) =>
       const ratio = ratioOf(el, getComputedStyle(el).color);
       if (ratio < 4.5) out.add(`${ratio.toFixed(2)} "${el.textContent?.slice(0, 40)}" ${el.className}`);
     }
-    for (const el of body.querySelectorAll<HTMLElement>("input:not([type=checkbox],[type=radio],[type=file]),select,textarea,.sw i")) {
+    for (const el of body.querySelectorAll<HTMLElement>("input:not([type=checkbox],[type=radio],[type=file]),select,.sel:not(.plain),.askbox,textarea,.sw i")) {
       const { borderTopWidth, borderTopColor } = getComputedStyle(el);
       if (!el.checkVisibility() || el.closest("[aria-disabled=true],:disabled") || borderTopWidth === "0px") continue;
       const [a, b] = [lum(rgba(borderTopColor)), lum(ground(el.parentElement))];
@@ -125,6 +127,7 @@ export const contrast = (page: Page) =>
     }
     return [...out];
   });
+};
 /** What a screen reader or a keyboard would stumble over, by the rules of WCAG that a program can check. */
 export const barriers = (page: Page) =>
   page.locator("body").evaluate((body) => {
@@ -180,3 +183,17 @@ export const barriers = (page: Page) =>
     if (first.length !== 1) out.add(`${first.length} main headings`);
     return [...out];
   });
+/** Opens one of our own selects and takes an entry, as the user does. */
+export async function choose(page: Page, control: Locator, label: string) {
+  await control.click();
+  await page.getByRole("option").filter({ has: page.getByText(label, { exact: true }) }).click();
+}
+/** Opens a menu by the name of its button and takes an entry. With `press` the keyboard does it. */
+export async function take(page: Page, menu: string, name: RegExp, press?: "Enter") {
+  const button = page.getByRole("button", { name: menu });
+  const item = page.getByRole("menuitem", { name });
+  await (press ? button.press(press) : button.click());
+  await (press ? item.press(press) : item.click());
+}
+/** The other way than "Continue" on the Plan tab. */
+export const size = (page: Page, press?: "Enter") => take(page, "Other ways", /^Size this request/, press);

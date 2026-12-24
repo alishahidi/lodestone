@@ -1,7 +1,7 @@
 import { Link } from "react-router";
 import type { ChangePart, ChangeSet, ProjectSummary } from "@/bindings";
 import { Button, DecideButton } from "@/components/Button";
-import { ErrorState } from "@/components/Feedback";
+import { ErrorState, LoadingState } from "@/components/Feedback";
 import { Markdown, MarkdownLine } from "@/components/Markdown";
 import { Section } from "@/components/Section";
 import { StatusLabel } from "@/components/Status";
@@ -64,7 +64,7 @@ function BeforeYouStart({ change, projects }: { change: ChangeSet; projects: Pro
   const check = useChangeCheck(change);
   if (!check.data) {
     if (check.isError) return <ErrorState title="The budget could not be checked" error={check.error} onRetry={() => void check.refetch()} />;
-    return <p className="py-2 text-fg2">Checking the budget.</p>;
+    return <LoadingState label="Checking the budget" as="table" rows={5} />;
   }
   const { estimate, shared, parts } = check.data;
   const models = [...new Set(parts.map((p) => p.model))];
@@ -97,15 +97,16 @@ function Approve({ change, projects, onBack }: { change: ChangeSet; projects: Pr
   const count = parts.length;
   return (
     <div className="flex min-w-0 flex-col gap-3 pt-4">
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
+      {/* In a narrow window the main button is above the others, not below them. */}
+      <div className="flex min-w-0 flex-wrap-reverse items-center justify-end gap-2">
         {onBack && (
-          <Button variant="quiet" onClick={onBack}>
+          <Button variant="quiet" className="mr-auto" onClick={onBack}>
             Back
           </Button>
         )}
         {count > 0 && (
           <>
-            <DecideButton className="ml-auto" busy={approve.isPending} onDecide={() => approve.mutate({ start: false })}>
+            <DecideButton busy={approve.isPending} onDecide={() => approve.mutate({ start: false })}>
               Approve only
             </DecideButton>
             <DecideButton variant="primary" busy={approve.isPending} onDecide={() => withTrust(() => approve.mutate({ start: true }))}>

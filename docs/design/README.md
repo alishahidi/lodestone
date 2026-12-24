@@ -76,6 +76,15 @@ The look and behaviour of every version-1 screen, made in Claude Design from
 
 Record any change from the design here, with its reason.
 
+- **A finished feel (24 December 2026),** asked for by the owner in the trial. Where a line below says something else, this one counts:
+  - **Lists to choose from** are ours (`components/Select.tsx`), with a tick, the keys, and a search box for branches with "you are here" and "shared". No `<select>` is left. It opens over dialogs and turns at the edge of the window.
+  - **Buttons:** one filled button for each place. A button that only leads somewhere is outlined. Quiet ones have a soft ground, so that they never look like text. What is seldom used is behind "..." (`More` in `components/Menu.tsx`). An off button says why, and a busy one shows a small sign that turns, keeps its width and cannot be pressed twice.
+  - **The request box** is one box: "Work on" and "Attach" above the words, one button below them. "Plan it", "As one task" and "Do it now" are behind the arrow beside "Continue".
+  - **The line about git** has two rows: where the branch goes, with the target as a list in that place, and how it stands.
+  - **What needs you:** one button and "..." in each row.
+  - **Loading** (`components/Loading.tsx`): grey shapes in the form of what comes, seen only after 150 ms. Their room is there at once, so nothing jumps.
+  - **Motion** (`--quick`, `--calm`, `lib/motion.ts`, `components/Moves.tsx`): lists, menus, dialogs, tabs, rows, cards and a changed status, 120 to 220 ms, and nothing at all when the computer asks for less motion.
+  - **In a narrow window** "Needs you" on Home has the whole width, and the header of a project shortens its path and stays one row.
 - The fonts are the full Fantasque TTFs, with italics, instead of the prototype's Latin subset.
 - Dark `--fg3` and `--skipped` are `#9c9990` instead of `#99968d`, so they pass AA on `--sel` (4.57 instead of 4.40).
 - The workspace switcher is a menu of workspaces plus "All workspaces", instead of a link to the Workspaces screen.

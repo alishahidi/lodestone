@@ -55,7 +55,7 @@ export function AddProjectDialog({ workspaceId, onClose }: { workspaceId: string
           <Button variant="quiet" onClick={onClose} disabled={create.isPending}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form={formId} disabled={create.isPending || !rootPath.trim()}>
+          <Button variant="primary" type="submit" form={formId} busy={create.isPending} disabled={!rootPath.trim()} why={!rootPath.trim() && "Choose a folder first"}>
             Add project
           </Button>
         </>

@@ -6,6 +6,7 @@ import { emptyTask } from "@/lib/roadmap";
 import { usePlanning } from "@/stores/planning";
 import { useTaskEdits } from "@/stores/taskEdits";
 import { aProject, aProjectBudget, aSummary, healthy, missing } from "@/test/data";
+import { choose, take } from "@/test/pick";
 import { renderWithProviders } from "@/test/render";
 import { ProjectScreen } from "./ProjectScreen";
 
@@ -253,7 +254,7 @@ describe("The written plan", () => {
     show();
     await userEvent.click(await screen.findByRole("button", { name: "History" }));
     expect(await screen.findByRole("region", { name: "Changes since version 2" })).toHaveTextContent("-two+three");
-    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Older version" }), "1");
+    await choose(screen.getByRole("combobox", { name: "Older version" }), /^Version 1,/);
     await userEvent.click(screen.getByRole("button", { name: "Restore version 1" }));
     expect(mocks.planSaveDocument).toHaveBeenCalledWith("p1", "prd", "one", 3);
     await waitFor(() => expect(toast.success).toHaveBeenCalled());
@@ -407,7 +408,7 @@ describe("The written plan", () => {
 
     mocks.planSizeRequest.mockResolvedValueOnce({ ...sized, request: "Dark theme", questions: null });
     await userEvent.type(await screen.findByRole("textbox", { name: /What do you want/ }), "Dark theme");
-    await userEvent.click(screen.getByRole("button", { name: "Size this request" }));
+    await take("Other ways", /^Size this request/);
     expect(await screen.findByRole("button", { name: "Continue to questions" })).toBeEnabled();
   });
 
@@ -514,7 +515,7 @@ describe("The written plan", () => {
     await userEvent.click(screen.getByRole("button", { name: "Plan another request" }));
     mocks.planSizeRequest.mockResolvedValueOnce(medium);
     await userEvent.type(await screen.findByRole("textbox", { name: /What do you want/ }), "Dark theme");
-    await userEvent.click(screen.getByRole("button", { name: "Size this request" }));
+    await take("Other ways", /^Size this request/);
     await userEvent.click(await screen.findByRole("button", { name: "Continue to the tasks" }));
     mocks.planApprove.mockResolvedValueOnce({ ...medium, approved_at: 99 });
     await userEvent.click(await screen.findByRole("button", { name: "Approve only" }));

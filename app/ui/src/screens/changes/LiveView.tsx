@@ -98,7 +98,7 @@ export function LiveView({ change, projects }: Around) {
   const work = useChangeWork(change.id);
   if (!work.data) {
     if (work.isError) return <ErrorState title="Could not load its tasks" error={work.error} onRetry={() => void work.refetch()} />;
-    return <LoadingState label="Loading its tasks" rows={8} />;
+    return <LoadingState as="panes" label="Loading its tasks" rows={8} />;
   }
   const { items, asks } = work.data;
   const parts = changing(change);

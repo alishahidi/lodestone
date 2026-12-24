@@ -51,7 +51,7 @@ export function Precedence({ workspaceId }: { workspaceId: string }) {
   if (order.isError && !order.data) {
     return <ErrorState title="Could not load the order" error={order.error} onRetry={() => order.refetch()} />;
   }
-  if (!order.data) return <LoadingState label="Loading the order" rows={6} />;
+  if (!order.data) return <LoadingState as="list" label="Loading the order" rows={6} />;
   const list = order.data;
   return (
     <div className="cols grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] max-[1000px]:grid-cols-1">

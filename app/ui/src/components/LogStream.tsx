@@ -2,7 +2,8 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Button } from "./Button";
 import { CopyButton } from "./CopyButton";
-import { Input, Select } from "./Field";
+import { Input } from "./Field";
+import { Select } from "./Select";
 import { Linked } from "./Markdown";
 
 /** One line of a run's log. */
@@ -160,13 +161,7 @@ export function LogStream({ lines: all, label = "Log", style, tools = false }: {
     <div className="flex min-h-0 min-w-0 flex-col gap-2">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <Input className="min-w-30 flex-1 basis-40" type="search" aria-label="Search in the log" placeholder="Search in the log" value={words} onChange={(e) => setWords(e.target.value)} />
-        <Select className="w-auto!" aria-label="Lines of the log" value={filter} onChange={(e) => setFilter(e.target.value as Filter)}>
-          {Object.entries(filters).map(([value, f]) => (
-            <option key={value} value={value}>
-              {f.label}
-            </option>
-          ))}
-        </Select>
+        <Select className="w-auto!" aria-label="Lines of the log" value={filter} options={(Object.keys(filters) as Filter[]).map((value) => ({ value, label: filters[value].label }))} onChange={setFilter} />
         <CopyButton variant="quiet" text={lines.map((l) => `${l.time} ${l.kind} ${l.text}`).join("\n")} what="these lines" />
         <span role="status" className="text-xs text-fg2">
           {(wanted || filter !== "all") && `${lines.length} of ${all.length} lines`}

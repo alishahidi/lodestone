@@ -5,13 +5,14 @@ import { Button } from "@/components/Button";
 import { CopyButton } from "@/components/CopyButton";
 import { Dialog } from "@/components/Dialog";
 import { EmptyState, ErrorState, LoadingState } from "@/components/Feedback";
-import { Field, Input, Select } from "@/components/Field";
+import { Field, Input } from "@/components/Field";
+import { Select, worded } from "@/components/Select";
 import { Icon } from "@/components/Icon";
 import { OutLink } from "@/components/OutLink";
 import { Section } from "@/components/Section";
 import { StatusLabel } from "@/components/Status";
 import { SureButton } from "@/components/SureButton";
-import { branchState, finishes, finishWords } from "@/lib/branches";
+import { branchOptions, branchState, finishWords } from "@/lib/branches";
 import { errorMessage } from "@/lib/errors";
 import { formatRelative, plural } from "@/lib/format";
 import { isOver, taskPath } from "@/lib/tasks";
@@ -34,8 +35,8 @@ function PullRequest({ projectId, row }: { projectId: string; row: BranchRow }) 
   return (
     <p className="flex min-w-0 flex-wrap items-center gap-2 text-fg2">
       <OutLink href={row.pr_url}>{row.pr_url}</OutLink>
-      <Button variant="quiet" aria-label={`Check the pull request of ${row.name}`} aria-disabled={check.isPending} onClick={() => !check.isPending && check.mutate(row.name)}>
-        {check.isPending ? "Looking" : "Check it now"}
+      <Button variant="quiet" aria-label={`Check the pull request of ${row.name}`} busy={check.isPending} onClick={() => check.mutate(row.name)}>
+        Check it now
       </Button>
       {check.isError && <span role="alert" className="text-failed wrap-anywhere">{errorMessage(check.error)}</span>}
     </p>
@@ -108,10 +109,11 @@ function NewBranch({ project, onClose }: { project: Project; onClose: () => void
   const base = typed.base ?? idea.data?.choice.base ?? "";
   const finish = typed.finish ?? idea.data?.choice.finish ?? "merge";
   const [isWaiting, setWaiting] = useState(false);
-  const cannot = !typed.name.trim() || create.isPending || isWaiting;
+  const cannot = !typed.name.trim();
+  const isBusy = create.isPending || isWaiting;
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (cannot) return;
+    if (cannot || isBusy) return;
     // A fast user is done before the branches are read. The Enter counts, and the branch is made right after.
     setWaiting(true);
     const read = idea.data ?? (await idea.refetch({ cancelRefetch: false })).data;
@@ -129,7 +131,7 @@ function NewBranch({ project, onClose }: { project: Project; onClose: () => void
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" type="submit" form="new-branch" aria-disabled={cannot}>
+          <Button variant="primary" type="submit" form="new-branch" busy={isBusy} aria-disabled={cannot} why={cannot && "Write a name first"}>
             Create branch
           </Button>
         </>
@@ -144,22 +146,12 @@ function NewBranch({ project, onClose }: { project: Project; onClose: () => void
         </Field>
         <Field label="Start from">
           {({ id }) => (
-            <Select id={id} value={base} onChange={(e) => setTyped({ ...typed, base: e.target.value })}>
-              {(idea.data?.options ?? []).map((o) => (
-                <option key={o.name}>{o.name}</option>
-              ))}
-            </Select>
+            <Select id={id} value={base} find="Find a branch" options={branchOptions((idea.data?.options ?? []).map((o) => o.name))} onChange={(base) => setTyped({ ...typed, base })} />
           )}
         </Field>
         <Field label="When it is finished">
           {({ id }) => (
-            <Select id={id} value={finish} onChange={(e) => setTyped({ ...typed, finish: e.target.value as Finish })}>
-              {finishes.map((f) => (
-                <option key={f} value={f}>
-                  {finishWords[f]}
-                </option>
-              ))}
-            </Select>
+            <Select id={id} value={finish} options={worded(finishWords)} onChange={(finish) => setTyped({ ...typed, finish })} />
           )}
         </Field>
       </form>
@@ -172,7 +164,7 @@ export function Branches({ project }: { project: Project }) {
   const list = useBranchList(project.id);
   const [isNew, setNew] = useState(false);
   if (list.isError && !list.data) return <ErrorState title="Could not read the branches" error={list.error} onRetry={() => void list.refetch()} />;
-  if (!list.data) return <LoadingState label="Reading the branches" rows={5} />;
+  if (!list.data) return <LoadingState as="list" label="Reading the branches" rows={5} />;
   const isWork = (r: BranchRow) => r.is_ours || r.tasks.length > 0;
   const work = list.data.filter(isWork);
   const others = list.data.filter((r) => !isWork(r));

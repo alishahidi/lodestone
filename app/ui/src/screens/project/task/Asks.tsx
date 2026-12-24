@@ -48,7 +48,7 @@ function Ask({ ask, more, className, named }: { ask: Permission; more: number; c
         </Button>
         <Button {...reply(false)}>Deny</Button>
         {ask.tool === "Bash" && (
-          <Button variant="quiet" aria-disabled={busy} onClick={() => busy || setAlways(true)}>
+          <Button variant="quiet" busy={busy} onClick={() => setAlways(true)}>
             Always allow…
           </Button>
         )}

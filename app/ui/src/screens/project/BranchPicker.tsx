@@ -1,117 +1,103 @@
-import { useEffect, useState } from "react";
-import type { BranchChoice, BranchIdea, BranchOption, Project } from "@/bindings";
+import { useEffect } from "react";
+import type { BranchChoice, BranchIdea, Project } from "@/bindings";
 import { Button } from "@/components/Button";
-import { Field, Input, Select } from "@/components/Field";
-import { Icon } from "@/components/Icon";
+import { Skeleton } from "@/components/Feedback";
+import { Field, Input } from "@/components/Field";
+import { Select } from "@/components/Select";
+import { Working } from "@/components/Working";
+import { branchOptions } from "@/lib/branches";
 import { errorMessage } from "@/lib/errors";
-import { plural } from "@/lib/format";
+import { useLate } from "@/lib/useLate";
 import { useBranchIdea, useNameBranch } from "@/queries/branches";
+import { useShared } from "@/queries/git";
 import { useBranches } from "@/stores/branches";
 
 /** A new branch is one of the choices, and no branch can have this name. */
 const NEW = " new";
 
-const optionText = ({ name, tasks }: BranchOption) => (tasks > 0 ? `${name}, with ${plural(tasks, "task")}` : name);
+/** The branch that is checked out in the folder. */
+const hereIn = ({ choice }: BranchIdea) => (choice.is_new ? null : choice.name);
 
-function Fields({ project, request, choice, idea }: { project: Project; request: string; choice: BranchChoice; idea: BranchIdea }) {
-  const { options } = idea;
-  /** The branch that is checked out in the folder. */
-  const here = idea.choice.is_new ? null : idea.choice.name;
-  const choose = useBranches((s) => s.choose);
-  const ask = useNameBranch(project.id);
-  const isNamed = useBranches((s) => s.named[project.id] ?? false);
-  const write = (change: Partial<BranchChoice>) => choose(project.id, { ...choice, ...change }, isNamed || change.name !== undefined);
-  const usable = options.filter((o) => !o.why_not && o.name !== here);
-  function workOn(name: string) {
-    if (name === here) choose(project.id, undefined);
-    else if (name === NEW) choose(project.id, idea.new);
-    else choose(project.id, { ...idea.new, name, base: name, is_new: false });
-  }
-  const known = options.some((o) => o.name === choice.base) ? options : [{ name: choice.base, tasks: 0, why_not: null }, ...options];
-  return (
-    <div className="flex min-w-0 flex-col gap-3 rounded border border-line p-3">
-      <Field label="Work on" hint="Finished work comes into your folder on this branch. Nothing is committed before you do it.">
-        {({ id, describedBy }) => (
-          <Select
-            id={id}
-            aria-describedby={describedBy}
-            value={choice.is_new ? NEW : choice.name}
-            onChange={(e) => workOn(e.target.value)}
-          >
-            {here && <option value={here}>{`${here}, as now`}</option>}
-            <option value={NEW}>A new branch</option>
-            {!choice.is_new && choice.name !== here && !usable.some((o) => o.name === choice.name) && <option>{choice.name}</option>}
-            {usable.map((o) => (
-              <option key={o.name} value={o.name}>
-                {optionText(o)}
-              </option>
-            ))}
-          </Select>
-        )}
-      </Field>
-      {choice.is_new && (
-        <>
-          <Field label="Name of the branch" error={ask.isError ? errorMessage(ask.error) : null}>
-            {({ id, describedBy, invalid }) => (
-              <div className="flex flex-wrap gap-2">
-                <Input id={id} aria-describedby={describedBy} aria-invalid={invalid} className="flex-1 basis-60" dir="ltr" value={choice.name} spellCheck={false} autoComplete="off" onChange={(e) => write({ name: e.target.value })} />
-                <Button aria-disabled={ask.isPending} title="It follows your rules in Settings, and uses a few tokens." onClick={() => !ask.isPending && ask.mutate(request, { onSuccess: (name) => write({ name }) })}>
-                  {ask.isPending ? "Asking" : "Let Claude Code name it"}
-                </Button>
-              </div>
-            )}
-          </Field>
-          <Field label="Start from">
-            {({ id }) => (
-              <Select id={id} value={choice.base} onChange={(e) => write({ base: e.target.value })}>
-                {known.map((o) => (
-                  <option key={o.name}>{o.name}</option>
-                ))}
-              </Select>
-            )}
-          </Field>
-        </>
-      )}
-    </div>
-  );
-}
-
-/** Says for which branch the next work is, and lets the user change it. Without a change it is the one in their folder. */
-export function BranchPicker({ project, request }: { project: Project; request: string }) {
+/** For which branch the next work is: what the user chose, or the one in their folder. */
+function useChoice(project: Project, request: string) {
   const idea = useBranchIdea(project.id, request);
   const chosen = useBranches((s) => s.chosen[project.id]);
   const isNamed = useBranches((s) => s.named[project.id] ?? false);
   const choose = useBranches((s) => s.choose);
-  const [isOpen, setOpen] = useState(false);
+  return { idea, chosen, isNamed, choose: (choice: BranchChoice | undefined, named?: boolean) => choose(project.id, choice, named), choice: chosen ?? idea.data?.choice };
+}
+
+/** Chooses the branch for the next work, above the box of the request. */
+export function BranchPicker({ project, request }: { project: Project; request: string }) {
+  const { idea, chosen, isNamed, choose, choice } = useChoice(project, request);
+  const shared = useShared(project.id);
+  const isLate = useLate(idea.isPending);
   const name = idea.data?.new.name;
+  const write = useBranches((s) => s.choose);
   // The user wants a new branch, and goes on writing the request.
   useEffect(() => {
-    if (name && chosen?.is_new && !isNamed && chosen.name !== name) choose(project.id, { ...chosen, name });
-  }, [name, chosen, isNamed, choose, project.id]);
-  if (idea.isError) return <p className="text-xs text-fg2 wrap-anywhere">Lodestone cannot see the branches. {errorMessage(idea.error)}</p>;
-  if (!idea.data) return null;
-  const choice = chosen ?? idea.data.choice;
-  const isHere = !choice.is_new && !idea.data.choice.is_new && choice.name === idea.data.choice.name;
+    if (name && chosen?.is_new && !isNamed && chosen.name !== name) write(project.id, { ...chosen, name });
+  }, [name, chosen, isNamed, write, project.id]);
+  if (idea.isError) return <p className="min-w-0 px-2 text-xs text-fg2 wrap-anywhere">Lodestone cannot see the branches. {errorMessage(idea.error)}</p>;
+  if (!idea.data || !choice) return <span className="flex h-8 items-center px-2">{isLate && <Skeleton width="180px" height={16} />}</span>;
+  const { options, new: fresh } = idea.data;
+  const here = hereIn(idea.data);
+  const usable = options.filter((o) => !o.why_not).map((o) => o.name);
+  const names = [...(here ? [here] : []), ...(choice.is_new ? [] : [choice.name]), ...usable];
+  const workOn = (to: string) => {
+    if (to === here) choose(undefined);
+    else if (to === NEW) choose(fresh);
+    else choose({ ...fresh, name: to, base: to, is_new: false });
+  };
+  const switches = !choice.is_new && choice.name !== here;
   return (
-    <div className="flex min-w-0 basis-full flex-col gap-2">
-      <div className="flex min-w-0 flex-wrap items-center gap-2 text-fg2">
-        <Icon name="git" />
-        <span className="min-w-0 wrap-anywhere">
-          {choice.is_new ? "Makes the branch " : isHere ? "Works on " : "Switches your folder to "}
-          <code>{choice.name}</code>
-          {choice.is_new && (
-            <>
-              {" from "}
-              <code>{choice.base}</code>
-            </>
+    <span className="flex min-w-0 flex-1 basis-60 flex-wrap items-center gap-x-1 text-fg2">
+      <span className="px-2">Work on</span>
+      <Select
+        look="plain"
+        icon="git"
+        className="w-auto! max-w-72 font-bold"
+        aria-label="Work on"
+        title="Finished work comes into your folder on this branch. Nothing is committed before you do it."
+        find="Find a branch"
+        value={choice.is_new ? NEW : choice.name}
+        options={[{ value: NEW, label: "A new branch" }, ...branchOptions(names, { here, shared, tasks: Object.fromEntries(options.map((o) => [o.name, o.tasks])) })]}
+        onChange={workOn}
+      />
+      {switches && <span className="text-xs">Your folder switches to it</span>}
+    </span>
+  );
+}
+
+/** The name of a new branch and where it starts. Nothing when the work goes on an old one. */
+export function NewBranchFields({ project, request }: { project: Project; request: string }) {
+  const { idea, isNamed, choose, choice } = useChoice(project, request);
+  const shared = useShared(project.id);
+  const ask = useNameBranch(project.id);
+  if (!choice?.is_new || !idea.data) return null;
+  const write = (change: Partial<BranchChoice>) => choose({ ...choice, ...change }, isNamed || change.name !== undefined);
+  return (
+    <div className="flex min-w-0 basis-full flex-wrap items-start gap-3 border-t border-line p-2 pt-3">
+      <div className="min-w-0 flex-1 basis-60">
+        <Field label="Name of the branch" error={ask.isError ? errorMessage(ask.error) : null}>
+          {({ id, describedBy, invalid }) => (
+            <Input id={id} aria-describedby={describedBy} aria-invalid={invalid} dir="ltr" value={choice.name} spellCheck={false} autoComplete="off" onChange={(e) => write({ name: e.target.value })} />
           )}
-          {choice.is_new ? ", in your folder" : isHere ? " in your folder, as it is now" : ""}
-        </span>
-        <Button variant="quiet" aria-expanded={isOpen} aria-label={isOpen ? "Close the branch" : "Change the branch"} onClick={() => setOpen(!isOpen)}>
-          {isOpen ? "Close" : "Change"}
-        </Button>
+        </Field>
       </div>
-      {isOpen && <Fields project={project} request={request} choice={choice} idea={idea.data} />}
+      <div className="w-48 min-w-0">
+        <Field label="Start from">
+          {({ id }) => (
+            <Select id={id} find="Find a branch" value={choice.base} options={branchOptions([choice.base, ...idea.data.options.map((o) => o.name)], { here: hereIn(idea.data), shared })} onChange={(base) => write({ base })} />
+          )}
+        </Field>
+      </div>
+      <div className="flex min-w-0 basis-full flex-wrap items-center gap-2">
+        <Button variant="quiet" busy={ask.isPending} title="It follows your rules in Settings, and uses a few tokens." onClick={() => ask.mutate(request, { onSuccess: (name) => write({ name }) })}>
+          Let Claude Code name it
+        </Button>
+        <Working of={ask}>looks for a name</Working>
+      </div>
     </div>
   );
 }

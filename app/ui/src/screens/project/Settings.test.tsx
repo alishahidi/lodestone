@@ -5,6 +5,7 @@ import type { ProjectSettings } from "@/bindings";
 import { useProject } from "@/queries/hooks";
 import { usePlanning } from "@/stores/planning";
 import { aProject } from "@/test/data";
+import { choose } from "@/test/pick";
 import { renderWithProviders } from "@/test/render";
 import { Settings } from "./Settings";
 
@@ -43,11 +44,11 @@ describe("Project settings", () => {
     stored = { models: { plan: "claude-opus-5-6" } };
     show();
     const models = await part("Models");
-    expect(models.getByLabelText("Planning")).toHaveValue("claude-opus-5-6");
-    expect(models.getByLabelText("Working on tasks")).toHaveValue("sonnet");
+    expect(models.getByLabelText("Planning")).toHaveTextContent("claude-opus-5-6");
+    expect(models.getByLabelText("Working on tasks")).toHaveTextContent("sonnet");
     // Both count, although the second is chosen before the first is saved.
-    await userEvent.selectOptions(models.getByLabelText("Working on tasks"), "opus");
-    await userEvent.selectOptions(models.getByLabelText("Research"), "haiku");
+    await choose(models.getByLabelText("Working on tasks"), "opus");
+    await choose(models.getByLabelText("Research"), "haiku");
     await waitFor(() => expect(stored.models).toEqual({ plan: "claude-opus-5-6", execute: "opus", research: "haiku" }));
   });
 
@@ -56,7 +57,7 @@ describe("Project settings", () => {
     show();
     const git = await part("How this project works with git");
     const pattern = await git.findByLabelText("Names of new branches");
-    expect(git.getByLabelText("Main branch")).toHaveDisplayValue("main, as found");
+    expect(git.getByLabelText("Main branch")).toHaveTextContent("main, as found");
     expect(git.getByLabelText("Main branch")).toHaveAccessibleDescription(/From: the remote says so\./);
     // What nobody knows is not guessed.
     expect(git.getByLabelText("Work goes into")).toHaveAccessibleDescription(/does not guess/);
@@ -64,8 +65,8 @@ describe("Project settings", () => {
     expect(git.getByRole("alert")).toHaveTextContent("It needs {name} or {key}");
     await userEvent.type(pattern, "-{{key}");
     expect(git.getByText(/For example feat\/work-BIL-7\./)).toBeInTheDocument();
-    await userEvent.selectOptions(git.getByLabelText("Work goes into"), "develop");
-    await userEvent.selectOptions(git.getByLabelText("When the work is finished"), "pull_request");
+    await choose(git.getByLabelText("Work goes into"), "develop");
+    await choose(git.getByLabelText("When the work is finished"), "Create a pull request");
     await userEvent.click(git.getByRole("button", { name: "Find rules in my files" }));
     await userEvent.click(await git.findByRole("button", { name: "Add: Short messages." }));
     await userEvent.click(git.getByRole("button", { name: /^Save/ }));
@@ -91,7 +92,7 @@ describe("Project settings", () => {
     const attempts = limits.getByLabelText("Attempts before asking you");
     await userEvent.clear(attempts);
     await userEvent.type(attempts, "4{Enter}");
-    await userEvent.selectOptions(limits.getByLabelText("Tasks at once"), "3");
+    await choose(limits.getByLabelText("Tasks at once"), "3");
     await waitFor(() => expect(stored).toEqual({ max_turns: { s: 45 }, max_attempts: 4, concurrency: 3 }));
   });
 
@@ -111,7 +112,7 @@ describe("Project settings", () => {
     expect(await checks.findByText("cargo test")).toBeVisible();
     const save = checks.getByRole("button", { name: "Save" });
     expect(save).toHaveAttribute("aria-disabled", "true");
-    await userEvent.selectOptions(checks.getByLabelText("Build"), "own");
+    await choose(checks.getByLabelText("Build"), "My own command");
     const own = checks.getByLabelText("Build: my own command");
     expect(own).toHaveValue("cargo build && npm run build");
     await userEvent.clear(own);
@@ -119,7 +120,7 @@ describe("Project settings", () => {
     expect(mocks.projectUpdateSettings).not.toHaveBeenCalled();
     expect(own).toHaveAccessibleDescription(/Write a command/);
     await userEvent.type(own, " make ");
-    await userEvent.selectOptions(checks.getByLabelText("Test"), "none");
+    await choose(checks.getByLabelText("Test"), "Run nothing");
     await userEvent.click(save);
     expect(await checks.findByText("Saved.")).toBeVisible();
     expect(stored).toEqual({ verify: { setup: null, build: "make", test: "", lint: null, contract: null } });
@@ -127,7 +128,7 @@ describe("Project settings", () => {
 
   it("keeps commands that were typed and not saved when the user leaves", async () => {
     const { unmount } = show();
-    await userEvent.selectOptions(await screen.findByLabelText("Lint"), "own");
+    await choose(await screen.findByLabelText("Lint"), "My own command");
     await userEvent.type(screen.getByLabelText("Lint: my own command"), "make lint");
     unmount();
     show();
@@ -139,7 +140,7 @@ describe("Project settings", () => {
     show();
     const checks = await part("Verify commands");
     await userEvent.click(await checks.findByRole("button", { name: "Try again" }));
-    expect(await checks.findByLabelText("Build")).toHaveValue("found");
+    expect(await checks.findByLabelText("Build")).toHaveTextContent("What Lodestone finds");
   });
 
   it("allows subagents without touching the other tools", async () => {

@@ -3,7 +3,8 @@ import { useLocation, useParams, useSearchParams } from "react-router";
 import type { ProjectStatus, ProjectSummary } from "@/bindings";
 import { Button } from "@/components/Button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/Feedback";
-import { Input, Select } from "@/components/Field";
+import { Input } from "@/components/Field";
+import { Select } from "@/components/Select";
 import { Icon } from "@/components/Icon";
 import { PageHeader } from "@/components/PageHeader";
 import { statusWord } from "@/components/Status";
@@ -60,27 +61,16 @@ function FilterBar({ filter, onChange }: { filter: ProjectFilter; onChange: (fil
         className="w-42"
         aria-label="Status"
         value={filter.status}
-        onChange={(e) => onChange({ ...filter, status: e.target.value as ProjectFilter["status"] })}
-      >
-        <option value="all">Any status</option>
-        {statuses.map((s) => (
-          <option key={s} value={s}>
-            {statusWord[s]}
-          </option>
-        ))}
-      </Select>
+        options={[{ value: "all", label: "Any status" }, ...statuses.map((s) => ({ value: s, label: statusWord[s] }))]}
+        onChange={(status) => onChange({ ...filter, status })}
+      />
       <Select
         className="w-42"
         aria-label="Sort"
         value={filter.order}
-        onChange={(e) => onChange({ ...filter, order: e.target.value as Order })}
-      >
-        {Object.entries(orders).map(([value, o]) => (
-          <option key={value} value={value}>
-            {o.label}
-          </option>
-        ))}
-      </Select>
+        options={(Object.keys(orders) as Order[]).map((value) => ({ value, label: orders[value].label }))}
+        onChange={(order) => onChange({ ...filter, order })}
+      />
     </div>
   );
 }
@@ -137,7 +127,7 @@ export function ProjectsScreen() {
       <ErrorState title="Could not load projects" error={projects.error} onRetry={() => projects.refetch()} />
     );
   }
-  if (!projects.data) return <LoadingState label="Loading projects" rows={8} />;
+  if (!projects.data) return <LoadingState page as="table" label="Loading projects" rows={8} />;
 
   const all = projects.data.length;
   return (

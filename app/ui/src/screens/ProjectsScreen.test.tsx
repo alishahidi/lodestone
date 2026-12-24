@@ -51,7 +51,7 @@ describe("ProjectsScreen", () => {
     mocks.projectList.mockResolvedValue(all);
     renderWithProviders(<ProjectsScreen />, { route: "/w/w1/projects?status=paused&order=nothing", path: "/w/:ws/projects" });
     expect(await screen.findByText("1 of 3 projects")).toBeInTheDocument();
-    expect(screen.getByLabelText("Status")).toHaveValue("paused");
-    expect(screen.getByLabelText("Sort")).toHaveValue("active");
+    expect(screen.getByLabelText("Status")).toHaveTextContent("paused");
+    expect(screen.getByLabelText("Sort")).toHaveTextContent("Last active");
   });
 });

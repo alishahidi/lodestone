@@ -108,7 +108,7 @@ export function Graph({ project }: { project: Project }) {
   if (failed) {
     return <ErrorState title="Could not load the graph" error={failed.error} onRetry={() => void failed.refetch()} />;
   }
-  if (!board.data || !critical.data) return <LoadingState label="Loading the graph" rows={8} />;
+  if (!board.data || !critical.data) return <LoadingState as="panes" label="Loading the graph" rows={8} />;
   const { tasks } = board.data;
   if (tasks.length === 0) {
     return (

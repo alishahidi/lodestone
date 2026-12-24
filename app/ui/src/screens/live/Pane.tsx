@@ -11,6 +11,7 @@ import { StatusLabel } from "@/components/Status";
 import { formatClock, formatTokens, formatUsd } from "@/lib/format";
 import { tapeOf, tapeText } from "@/lib/tape";
 import { canGoBack, isActive, isResearch, needsPerson, taskPath } from "@/lib/tasks";
+import { useLate } from "@/lib/useLate";
 import { useHoldFocus } from "@/lib/useHoldFocus";
 import { useKeepFocus } from "@/lib/useKeepFocus";
 import { useCheckpoints, useGoesBack, useRunLog, useRunLogs } from "@/queries/hooks";
@@ -27,7 +28,10 @@ import { runWord } from "../project/task/runWord";
 import { Ended } from "./Ended";
 import { useStepText } from "./WorkRows";
 
-const quiet = (text: string) => <p className="flex-1 border-t border-line p-3 text-fg2">{text}</p>;
+const quiet = (text: ReactNode) => <p className="flex-1 border-t border-line p-3 text-fg2">{text}</p>;
+
+/** Only when it takes a while: a log is there at once most of the time. */
+const LoadingLog = () => useLate() && "Loading the log.";
 
 /** A run in ticks. It reads what is new, also while something else stands in the place of the log. */
 function RunTape({ task, run }: { task: Task; run: Run }) {
@@ -50,7 +54,7 @@ function Log({ task, runs }: { task: Task; runs: Run[] }) {
     return [start, ...(logs[i + 1]?.data ?? []).map((line) => ({ ...line, id: `${run.id} ${line.id}` }))];
   }));
   if (log?.isError && !log.data) return <ErrorState title="Could not read the log" error={log.error} onRetry={() => void log.refetch()} />;
-  if (lines.length === 0) return quiet(log?.data ? "Claude Code has not said anything yet." : "Loading the log.");
+  if (lines.length === 0) return quiet(log?.data ? "Claude Code has not said anything yet." : <LoadingLog />);
   return <LogStream lines={lines} label={`Log of ${task.key}`} style={{ flex: 1, borderTop: "1px solid var(--line)" }} />;
 }
 
@@ -88,7 +92,7 @@ export function Pane({ item: { task, project, run: newest, reviews, over_estimat
   // While it is reviewed, the review is what goes on.
   const now = (!rest && reviews.at(-1)) || run;
   return (
-    <article ref={pane} className="pane flex min-h-0 min-w-0 flex-col overflow-x-hidden overflow-y-auto" tabIndex={-1} aria-label={`${task.key} live`} {...focus}>
+    <article ref={pane} data-tall={checkpoints || asks.length > 0 || undefined} className="pane appear flex min-h-0 min-w-0 flex-col overflow-x-hidden overflow-y-auto" tabIndex={-1} aria-label={`${task.key} live`} {...focus}>
       <div className="flex min-w-0 flex-col gap-1 px-3 pt-3 pb-1">
         <div className="flex min-w-0 items-center gap-2">
           <Link className="lk shrink-0 py-0.5 font-bold" to={taskPath(task)}>
@@ -135,8 +139,8 @@ export function Pane({ item: { task, project, run: newest, reviews, over_estimat
           </span>
         )}
         {run && now && <RunTape key={now.id} task={task} run={now} />}
-        <div className="@container -mx-2" hidden={!canGoBack(task) && Boolean(rest)}>
-          <div className="flex min-w-0 items-center gap-2 @max-[300px]:gap-0">
+        <div className="@container pt-1" hidden={!canGoBack(task) && Boolean(rest)}>
+          <div className="flex min-w-0 flex-wrap items-center gap-2 @max-[284px]:gap-1">
             {!rest && <PauseTask task={task} pausing={pausing} ends={ends} />}
             {!isResearch(task) && <Button
               ref={toggle}

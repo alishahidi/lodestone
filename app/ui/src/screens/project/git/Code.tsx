@@ -5,6 +5,7 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/Feedback";
 import { Field, Textarea } from "@/components/Field";
 import { Icon } from "@/components/Icon";
 import { SureButton } from "@/components/SureButton";
+import { Working } from "@/components/Working";
 import { cn } from "@/lib/cn";
 import { errorMessage } from "@/lib/errors";
 import { plural } from "@/lib/format";
@@ -13,6 +14,9 @@ import { useCommit, useCommitWords, useGitLook, useGitNow, useMergeDraft, useUnd
 import { useTrustFirst } from "../plan/useTrustFirst";
 import { FileChange } from "../task/Changes";
 import { MergeToDecide } from "./MergeToDecide";
+
+/** By this the line with the branch finds the box for the message. */
+export const MESSAGE_ID = "commit-message";
 
 const kindOf = (f: ChangedFile) => (f.is_repository ? "a repository of its own" : f.is_new ? "new" : f.is_deleted ? "deleted" : "changed");
 
@@ -51,25 +55,27 @@ function CommitForm({ project, look, paths, shared }: { project: Project; look: 
   const ask = useCommitWords(project.id);
   const { withTrust, dialog } = useTrustFirst(project);
   const [message, setMessage] = useState("");
-  const cannot = !message.trim() || paths.length === 0 || commit.isPending;
+  const why = paths.length === 0 ? "Choose a file below" : message.trim() ? null : "Write a message first";
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!cannot) withTrust(() => commit.mutate({ paths, message, stamp: look.stamp }, { onSuccess: () => setMessage("") }));
+    if (!why && !commit.isPending) withTrust(() => commit.mutate({ paths, message, stamp: look.stamp }, { onSuccess: () => setMessage("") }));
   };
   return (
     <form className="flex min-w-0 flex-col gap-2" onSubmit={submit}>
       <Field label="Message" hint={look.style[0] ? `Your last commit: ${look.style[0]}` : undefined}>
-        {({ id, describedBy }) => <Textarea id={id} aria-describedby={describedBy} rows={2} value={message} onChange={(e) => setMessage(e.target.value)} />}
+        {({ id, describedBy }) => <span id={MESSAGE_ID} tabIndex={-1} onFocus={(e) => e.target === e.currentTarget && e.currentTarget.querySelector("textarea")?.focus()}><Textarea id={id} aria-describedby={describedBy} rows={2} value={message} onChange={(e) => setMessage(e.target.value)} /></span>}
       </Field>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <Button variant="primary" type="submit" aria-disabled={cannot}>{commit.isPending ? "Committing" : `Commit ${plural(paths.length, "file")}`}</Button>
+        <Button variant="primary" type="submit" busy={commit.isPending} aria-disabled={Boolean(why)} title={why ?? undefined}>{`Commit ${plural(paths.length, "file")}`}</Button>
         <Button
-          aria-disabled={ask.isPending || paths.length === 0}
+          busy={ask.isPending} aria-disabled={paths.length === 0}
           title="It reads the change and uses a few tokens."
-          onClick={() => !ask.isPending && paths.length > 0 && ask.mutate(paths, { onSuccess: (w) => setMessage([w.title, w.text].filter(Boolean).join("\n\n")) })}
+          onClick={() => paths.length > 0 && ask.mutate(paths, { onSuccess: (w) => setMessage([w.title, w.text].filter(Boolean).join("\n\n")) })}
         >
-          {ask.isPending ? "Claude Code writes" : "Let Claude Code write it"}
+          Let Claude Code write it
         </Button>
+        {why && !ask.isPending && <span className="text-xs text-fg2">{why}</span>}
+        <Working of={ask}>reads the change</Working>
         {shared && <span className="text-human">This goes right onto {shared}, which the team shares.</span>}
       </div>
       {commit.isError && <p role="alert" className="whitespace-pre-line text-failed wrap-anywhere">{errorMessage(commit.error)}</p>}
@@ -89,7 +95,7 @@ export function Code({ project }: { project: Project }) {
   const look = query.data;
   const patches = useMemo(() => filesOf(look?.patch ?? ""), [look?.patch]);
   if (query.isError && !look) return <ErrorState title="Could not read your changes" error={query.error} onRetry={() => void query.refetch()} />;
-  if (!look) return <LoadingState label="Reading your changes" rows={6} />;
+  if (!look) return <LoadingState as="form" label="Reading your changes" rows={6} />;
   const undo = now?.undoable_merge ? (
     <UndoMerge project={project} commit={now.undoable_merge} subject={look.style[0]} />
   ) : now?.undoable ? (

@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Board, Milestone, Task } from "@/bindings";
 import { aProject, aSummary, aTask } from "@/test/data";
+import { choose } from "@/test/pick";
 import { renderWithProviders } from "@/test/render";
 import { BoardScreen } from "./BoardScreen";
 
@@ -78,7 +79,7 @@ describe("the workspace board when things go wrong", () => {
     boards.p2!.tasks.push(web(4, { status: "needs_human" }));
     show();
     await column("To do");
-    await userEvent.selectOptions(screen.getByLabelText("Project"), "billing-api");
+    await choose(screen.getByLabelText("Project"), "billing-api");
     expect(await column("Needs human")).not.toHaveTextContent("Nothing needs you.");
   });
 

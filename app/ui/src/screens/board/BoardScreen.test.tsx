@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Board, Milestone, Task } from "@/bindings";
 import { aProject, aSummary, aTask } from "@/test/data";
+import { choose } from "@/test/pick";
 import { renderWithProviders } from "@/test/render";
 import { BoardScreen } from "./BoardScreen";
 
@@ -50,10 +51,10 @@ describe("Workspace board", () => {
   it("shows one project, or the tasks that match some words", async () => {
     show();
     await column("To do");
-    await userEvent.selectOptions(screen.getByLabelText("Project"), "web-app");
+    await choose(screen.getByLabelText("Project"), "web-app");
     expect(keysIn(await column("To do"))).toEqual(["WEB-1"]);
     expect(screen.getByText("3 of 6 tasks")).toBeInTheDocument();
-    await userEvent.selectOptions(screen.getByLabelText("Project"), "All projects");
+    await choose(screen.getByLabelText("Project"), "All projects");
     await userEvent.type(screen.getByLabelText("Filter tasks"), "bil-2");
     expect(keysIn(await column("To do"))).toEqual(["BIL-2"]);
     // Something is verified: the words only hide it.

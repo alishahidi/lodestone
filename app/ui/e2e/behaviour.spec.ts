@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { choose, size, take } from "./page";
 
 // What only a real browser can show: sizes, scrolling, focus and motion. Runs on the mock backend.
 
@@ -139,20 +140,24 @@ test("the keyboard alone sizes a request, and focus is never lost", async ({ pag
   const box = page.getByRole("textbox", { name: /What do you want to build/ });
   await box.fill("Bill in many currencies");
   await page.keyboard.press("Tab"); // Continue, which asks Claude Code first
-  await page.keyboard.press("Tab"); // Plan it
-  await expect(page.getByRole("button", { name: "Plan it" })).toBeFocused();
+  await page.keyboard.press("Tab"); // The other ways, and the first of them is the plan
+  await expect(page.getByRole("button", { name: "Other ways" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("menuitem", { name: /^Plan it/ })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("tab", { name: "Plan" })).toHaveAttribute("aria-selected", "true");
   await expect(box).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Cancel" })).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("button", { name: "Size this request" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Other ways" })).toBeEnabled();
   await expect(box).toBeFocused();
 
   await page.keyboard.press("Tab"); // Continue again
   await page.keyboard.press("Tab");
-  await expect(page.getByRole("button", { name: "Size this request" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Other ways" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("menuitem", { name: /^Size this request/ })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("radio", { name: /Large/ })).toBeChecked();
   await expect(box).toBeFocused();
@@ -215,7 +220,7 @@ test("the keyboard alone sizes a request, and focus is never lost", async ({ pag
 test("a table in a document shows its whole text", async ({ page }) => {
   await open(page, "/p/pr0004/plan", { width: 1024, height: 700 });
   await page.getByRole("textbox", { name: /What do you want to build/ }).fill("Bill in many currencies");
-  await page.getByRole("button", { name: "Size this request" }).click();
+  await size(page);
   await page.getByRole("button", { name: "Continue to questions" }).click();
   await page.getByRole("button", { name: /Write the plan/ }).click();
   await page.getByRole("tab", { name: "ARCHITECTURE.md" }).click();
@@ -244,7 +249,7 @@ test("the focus stays when questions are asked and a plan is stopped", async ({ 
   await open(page, "/p/pr0004/plan");
   const request = page.getByRole("textbox", { name: /What do you want to build/ });
   await request.fill("Bill in many currencies");
-  await page.getByRole("button", { name: "Size this request" }).click();
+  await size(page);
   await page.getByRole("button", { name: "Continue to questions" }).press("Enter");
   await expect(request).toBeFocused();
   await page.getByRole("button", { name: /Write the plan/ }).press("Enter");
@@ -265,7 +270,7 @@ test("at twice the text size nothing makes the page scroll sideways", async ({ p
   await open(page, "/p/pr0004/plan", { width: 640, height: 410 });
   await expect(page.getByRole("tab", { name: "Settings" })).toBeAttached();
   await page.getByRole("textbox", { name: /What do you want to build/ }).fill("Bill in many currencies");
-  await page.getByRole("button", { name: "Size this request" }).click();
+  await size(page);
   await expect(page.getByRole("radio", { name: /Large/ })).toBeVisible();
   const wider = await page.locator("#main").evaluate((main) => main.scrollWidth - main.clientWidth);
   expect(wider).toBe(0);
@@ -274,7 +279,7 @@ test("at twice the text size nothing makes the page scroll sideways", async ({ p
 test("the keyboard alone trusts a project, starts it, pauses it and stops it", async ({ page }) => {
   await page.goto("/?mock=working#/p/pr0004/plan");
   await page.getByRole("textbox", { name: /What do you want to build/ }).fill("Bill in many currencies");
-  await page.getByRole("button", { name: "Size this request" }).press("Enter");
+  await size(page, "Enter");
   await page.getByRole("radio", { name: /Medium/ }).click();
   await page.getByRole("button", { name: "Draft the tasks" }).press("Enter");
   const go = page.getByRole("button", { name: "Approve and start" });
@@ -303,7 +308,7 @@ test("the keyboard alone trusts a project, starts it, pauses it and stops it", a
 test("a small request runs at once until it is a commit", async ({ page }) => {
   await open(page, "/p/pr0004/plan");
   await page.getByRole("textbox", { name: /What do you want to build/ }).fill("Bill in many currencies");
-  await page.getByRole("button", { name: "Size this request" }).press("Enter");
+  await size(page, "Enter");
   await page.getByRole("radio", { name: /Small/ }).click();
   await page.getByRole("button", { name: "Run it now" }).press("Enter");
   await page.getByRole("button", { name: "Trust and run" }).press("Enter");
@@ -324,6 +329,7 @@ test("tasks change places with the mouse and with the keyboard, and keep the foc
   };
   await expect.poll(keys).toEqual(["BIL-41", "BIL-43"]);
   const places = async () => {
+    await list.getByRole("listitem").last().scrollIntoViewIfNeeded();
     const first = await list.getByRole("listitem").first().boundingBox();
     const second = await list.getByRole("listitem").last().boundingBox();
     if (!first || !second) throw new Error("no tasks");
@@ -369,7 +375,9 @@ test("a task opens in a drawer with its log, change and checks, and the user dec
   await expect(drawer.getByText("attempt 2 of 2")).toBeVisible();
   // The log goes on by itself.
   await expect(drawer.getByRole("log")).toContainText("One test fails");
-  for (const name of [/Say something and try again/, /Skip/, /Mark as done/]) await expect(drawer.getByRole("button", { name })).toBeDisabled();
+  await drawer.getByRole("button", { name: "More for BIL-32" }).click();
+  for (const name of [/^Say something and try again/, /^Skip/, /^Mark as done/]) await expect(page.getByRole("menuitem", { name })).toHaveAttribute("aria-disabled", "true");
+  await page.keyboard.press("Escape");
   await drawer.getByRole("tab", { name: "Context packet" }).click();
   await expect(drawer.getByText("What was wrong before")).toBeVisible();
   const text = drawer.getByLabel("The whole text");
@@ -391,7 +399,8 @@ test("a task opens in a drawer with its log, change and checks, and the user dec
 
   // The card, and not the band above the board that names it too.
   await page.locator("a.task", { hasText: "BIL-44" }).click();
-  await drawer.getByRole("button", { name: "Skip" }).click();
+  await expect(drawer).toBeVisible();
+  await take(page, "More for BIL-44", /^Skip/);
   await page.getByRole("dialog", { name: "Skip BIL-44?" }).getByRole("button", { name: "Skip" }).click();
   await expect(page.getByRole("dialog", { name: "Skip BIL-44?" })).toHaveCount(0);
   await expect(drawer.getByText("skipped", { exact: true })).toBeVisible();
@@ -402,6 +411,7 @@ test("a task opens in a drawer with its log, change and checks, and the user dec
 /** The first list that can be sorted, and where its first and last rows are. */
 async function sortable(page: Page) {
   const list = page.getByRole("list", { name: "To do in Payment reminders" });
+  await list.getByRole("listitem").last().scrollIntoViewIfNeeded();
   const first = await list.getByRole("listitem").first().boundingBox();
   const last = await list.getByRole("listitem").last().boundingBox();
   if (!first || !last) throw new Error("no tasks");
@@ -792,7 +802,7 @@ for (const [width, height] of [[1024, 700], [1280, 820]] as const)
     await expect(rows).toHaveCount(4);
     await expect(band.getByRole("region", { name: "SHA-8 needs you" }).getByRole("button", { name: /^Roll back/ })).toHaveCount(0);
     const back = band.getByRole("region", { name: "WEB-19 needs you" }).getByRole("button", { name: "Roll back 2 steps" });
-    await expect(back).toHaveAttribute("aria-disabled", "false");
+    await expect(back).not.toHaveAttribute("aria-disabled", "true");
     await back.press("Enter");
     // The keyboard stays with what is left.
     await expect(rows).toHaveCount(3);
@@ -805,8 +815,8 @@ for (const [width, height] of [[1024, 700], [1280, 820]] as const)
     await expect(rows).toHaveAccessibleName("SHA-8 needs you");
     await page.getByRole("tab", { name: "Board" }).click();
     await expect(rows).toHaveCount(1);
-    await expect(rows.getByRole("button", { name: "Skip" })).toHaveAttribute("aria-disabled", "false");
-    await rows.getByRole("button", { name: "Skip" }).press("Enter");
+    await expect(rows.getByRole("button", { name: "More for SHA-8" })).not.toHaveAttribute("aria-disabled", "true");
+    await take(page, "More for SHA-8", /^Skip/, "Enter");
     await page.getByRole("dialog").getByRole("button", { name: "Skip" }).press("Enter");
     await expect(band).toHaveCount(0);
     await expect(page.getByRole("link", { name: /^Live/ })).toHaveAccessibleName(/2 things need you/);
@@ -958,7 +968,7 @@ test("a setup becomes a first workspace, and fits into the smallest window", asy
   await open(page, "/setup", { width: 960, height: 600 });
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: "Choose folder" }).click();
-  await page.getByLabel("Into the library of").selectOption("A new workspace");
+  await choose(page, page.getByLabel("Into the library of"), "A new workspace");
   await page.getByLabel("Name of the new workspace").fill("Billing");
   for (const size of [{ width: 960, height: 600 }, { width: 640, height: 410 }]) {
     await page.setViewportSize(size);
@@ -1003,7 +1013,7 @@ test("the user's change goes from the folder to a pull request, one click after 
   await expect(git).toContainText("1 commit not pushed");
   await expect(page.getByRole("button", { name: "Undo the commit" })).toBeVisible();
   await git.getByRole("button", { name: "Push" }).click();
-  await git.getByRole("combobox").selectOption("main");
+  await choose(page, git.getByRole("combobox"), "main");
   await git.getByRole("button", { name: "Create pull request into main" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Push and create" }).click();
   await expect(page.getByRole("dialog")).toContainText("pull/7");

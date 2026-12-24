@@ -447,7 +447,7 @@ describe("Review of phase 10", () => {
   });
   const work = (change: object) => mocks.workNow.mockResolvedValue({ running: [], paused: [], with_you: [], plans: [], needs_you: [], commits: [], ended: [], asks: [], ...change });
   const settled = async (name: string) => {
-    await waitFor(() => expect(screen.getByRole("button", { name })).toHaveAttribute("aria-disabled", "false"), { timeout: 2000 });
+    await waitFor(() => expect(screen.getByRole("button", { name })).not.toHaveAttribute("aria-disabled", "true"), { timeout: 2000 });
     return screen.getByRole("button", { name });
   };
 
@@ -544,7 +544,7 @@ describe("Review of phase 10", () => {
     const dialog = screen.getByRole("dialog", { name: "Cancel BIL-1?" });
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel the task" }));
     for (const name of ["Cancel the task", "Keep it"]) {
-      expect(within(dialog).getByRole("button", { name })).toBeDisabled();
+      expect(within(dialog).getByRole("button", { name })).toSatisfy((b: HTMLButtonElement) => b.disabled || b.getAttribute("aria-disabled") === "true");
       await userEvent.click(within(dialog).getByRole("button", { name }));
     }
     await userEvent.keyboard("{Escape}");

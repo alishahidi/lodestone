@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
 import type { Task } from "@/bindings";
@@ -6,6 +6,7 @@ import { Button } from "@/components/Button";
 import { Dialog } from "@/components/Dialog";
 import { Field } from "@/components/Field";
 import { Icon } from "@/components/Icon";
+import { More, type MenuItem } from "@/components/Menu";
 import { SendKey, WriteBox } from "@/components/WriteBox";
 import { errorMessage } from "@/lib/errors";
 import { filesOf } from "@/lib/patch";
@@ -46,17 +47,17 @@ export function Retry({ task, onClose }: { task: Task; onClose: () => void }) {
       }
       footer={
         <>
+          <SendKey />
           <Button variant="quiet" disabled={retry.isPending} onClick={onClose}>
             Cancel
           </Button>
           <Button
             variant="primary"
-            disabled={retry.isPending}
+            busy={retry.isPending}
             onClick={send}
           >
             Try again
           </Button>
-          <SendKey />
         </>
       }
     >
@@ -137,12 +138,13 @@ function Confirm({ task, as, onClose }: { task: Task; as: "skipped" | "done"; on
       description={!done ? skip : isResearch(task) ? <FoundText task={task} /> : <DoneText task={task} />}
       footer={
         <>
+          <SendKey />
           <Button variant="quiet" disabled={decide.isPending} onClick={onClose}>
             Cancel
           </Button>
           <Button
             variant="primary"
-            disabled={decide.isPending}
+            busy={decide.isPending}
             onClick={() =>
               decide.mutate(
                 { taskId: task.id, as },
@@ -178,11 +180,11 @@ function PlanIt({ task, wait }: { task: Task; wait: boolean }) {
     const request = task.description.trim() || task.title;
     // What is typed there already stays, and nothing is asked for twice.
     if (!text.includes(request)) setText(task.project_id, [text.trimEnd(), request].filter(Boolean).join("\n\n"));
-    toast.success("The request is in the box", { description: `Press Continue to plan it. ${task.key} stays until you skip it.` });
+    toast.success("The request is in the box", { description: `${task.key} stays until you skip it.` });
     void navigate(`/p/${task.project_id}`);
   };
   return (
-    <Button variant="primary" aria-disabled={wait || running} why={running && "Another request is being planned now"} onClick={() => wait || running || plan()}>
+    <Button variant="primary" waits={wait} aria-disabled={running} why={running && "Another request is being planned now"} onClick={() => running || plan()}>
       Plan it
     </Button>
   );
@@ -198,7 +200,7 @@ export function InFolder({ task }: { task: Task }) {
     move.mutate({ taskId: task.id, to: isIn ? "out" : "in" }, { onSuccess: () => void toast.success(isIn ? `${task.key} is out of your folder` : `${task.key} is in your folder again`) });
   return (
     <>
-      <Button aria-disabled={move.isPending} title={isIn ? "Your own changes stay, and its work is kept" : undefined} onClick={() => move.isPending || run()}>
+      <Button busy={move.isPending} title={isIn ? "Your own changes stay, and its work is kept" : undefined} onClick={() => run()}>
         {isIn ? "Take it out again" : "Put it back in my folder"}
       </Button>
       {move.error && <p role="alert" className="min-w-0 text-failed wrap-anywhere">{errorMessage(move.error)}</p>}
@@ -206,33 +208,44 @@ export function InFolder({ task }: { task: Task }) {
   );
 }
 
-/** What the user can decide about a task that is not over. While `wait`, the buttons do nothing yet. */
-export function Decide({ task, wait = false }: { task: Task; wait?: boolean }) {
+/**
+ * What the user can decide about a task that is not over: one button, and a menu with what is needed seldom. While `wait`, they
+ * do nothing yet. `more` goes into the menu too, and with `isMain` the button is the main one of its place.
+ */
+export function Decide({ task, wait = false, isMain = false, more = [], busy = false, children }: {
+  task: Task;
+  wait?: boolean;
+  isMain?: boolean;
+  more?: MenuItem[];
+  /** Something of `more` goes on. */
+  busy?: boolean;
+  /** Between the button and the menu. */
+  children?: ReactNode;
+}) {
   const [open, setOpen] = useState<"retry" | "skipped" | "done" | null>(null);
   const close = () => setOpen(null);
-  const ask = (what: typeof open) => ({ "aria-disabled": wait, onClick: () => wait || setOpen(what) });
-  const active = isActive(task);
-  const why = active ? "Lodestone works on it. Pause or cancel it first." : undefined;
+  const why = isActive(task) ? "Lodestone works on it. Pause or cancel it first." : undefined;
+  const canRetry = needsPerson(task);
+  const tooLarge = isTooLarge(task);
+  const items: MenuItem[] = [
+    ...(canRetry
+      ? []
+      : [{ label: "Say something and try again", icon: "retry" as const, why: why ?? (task.status === "paused" ? "It is paused. Send it a message, then resume it." : "It was not tried yet."), onSelect: () => setOpen("retry") }]),
+    ...more,
+    { label: "Skip", note: "Go on without it", icon: "skip", why, onSelect: () => setOpen("skipped") },
+    { label: "Mark as done", note: "Although no check accepted it", icon: "check", why: why ?? (task.status === "blocked" ? "It waits for other tasks. It has to be ready first." : undefined), onSelect: () => setOpen("done") },
+  ];
   return (
     <>
-      {isTooLarge(task) && <PlanIt task={task} wait={wait} />}
-      <Button
-        disabled={!needsPerson(task)}
-        why={why ?? (needsPerson(task) ? undefined : task.status === "paused" ? "It is paused. Send it a message, then resume it." : "It was not tried yet")}
-        {...ask("retry")}
-      >
-        <Icon name="retry" />
-        Say something and try again
-      </Button>
-      <Button variant="quiet" disabled={active} title={why} {...ask("skipped")}>
-        <Icon name="skip" />
-        Skip
-      </Button>
-      {/* A blocked task has to be ready before it can be anything else. */}
-      <Button variant="quiet" disabled={active || task.status === "blocked"} title={why} {...ask("done")}>
-        <Icon name="check" />
-        Mark as done
-      </Button>
+      {tooLarge && <PlanIt task={task} wait={wait} />}
+      {canRetry && (
+        <Button variant={isMain && !tooLarge ? "primary" : "default"} waits={wait} onClick={() => setOpen("retry")}>
+          <Icon name="retry" />
+          Say something and try again
+        </Button>
+      )}
+      {children}
+      <More of={task.key} items={items} waits={wait} busy={busy} />
       {open === "retry" && <Retry task={task} onClose={close} />}
       {(open === "skipped" || open === "done") && <Confirm task={task} as={open} onClose={close} />}
     </>

@@ -164,5 +164,5 @@ export function Items({ shelf }: { shelf: Shelf }) {
   if (items.isError) {
     return <ErrorState title="Could not load the library" error={items.error} onRetry={() => items.refetch()} />;
   }
-  return <LoadingState label="Loading the library" rows={8} />;
+  return <LoadingState as="split" label="Loading the library" rows={8} />;
 }

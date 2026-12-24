@@ -7,6 +7,7 @@ import { WriteBox } from "@/components/WriteBox";
 import { errorMessage } from "@/lib/errors";
 import { useGet, useGitNow, usePush } from "@/queries/git";
 import { FinishBranch } from "./branches/FinishBranch";
+import { TargetSelect } from "./git/TargetSelect";
 import { useTrustFirst } from "./plan/useTrustFirst";
 
 /** What sort of work it is, in words. */
@@ -36,13 +37,19 @@ function GitStep({ project, asked }: { project: Project; asked: Asked }) {
     if (asked.step === "commit") return <LinkButton to={`/p/${project.id}/code`}>Look at it and commit</LinkButton>;
     if (!branch) return <span className="text-human">No branch is checked out in your folder</span>;
     if (asked.step === "get")
-      return <DecideButton busy={get.isPending} onDecide={() => withTrust(() => get.mutate(asked.branch ?? null))}>{get.isPending ? "Getting" : asked.branch ? `Bring in ${asked.branch}` : "Get the newest commits"}</DecideButton>;
+      return <DecideButton busy={get.isPending} onDecide={() => withTrust(() => get.mutate(asked.branch ?? null))}>{asked.branch ? `Bring in ${asked.branch}` : "Get the newest commits"}</DecideButton>;
     if (asked.step === "push") {
       const pushIt = () => withTrust(() => push.mutate(branch));
-      const word = push.isPending ? "Pushing" : `Push ${branch}`;
+      const word = `Push ${branch}`;
       return now.is_shared ? <SureButton variant="default" sure={`Push ${branch} now`} busy={push.isPending} onConfirm={pushIt}>{word}</SureButton> : <DecideButton busy={push.isPending} onDecide={pushIt}>{word}</DecideButton>;
     }
-    if (!base || base === branch) return <span className="text-fg2">Choose above where {branch} goes</span>;
+    if (!base || base === branch)
+      return (
+        <span className="flex min-w-0 flex-wrap items-center gap-2 text-fg2">
+          Into
+          <TargetSelect project={project} now={now} />
+        </span>
+      );
     return <FinishBranch projectId={project.id} name={branch} base={base} finish={asked.step === "merge" ? "merge" : "pull_request"} />;
   };
   return (
@@ -69,10 +76,10 @@ export function UnderstoodCard({ project, answer, isAsking, error, onCorrect, ch
 }) {
   const [words, setWords] = useState("");
   const changes = answer.steps.some((s) => s.step === "change");
-  const cannot = !words.trim() || isAsking;
-  const send = () => cannot || onCorrect(words.trim());
+  const cannot = !words.trim();
+  const send = () => cannot || isAsking || onCorrect(words.trim());
   return (
-    <section aria-label="What Claude Code understood" className="flex min-w-0 basis-full flex-col gap-3 rounded border border-line p-3">
+    <section aria-label="What Claude Code understood" className="-mx-3 flex min-w-0 basis-full flex-col gap-3 border-t border-line px-3 pt-3">
       <div role="status">
         <h3 className="font-bold">{answer.steps.length > 0 ? kinds[answer.kind] : "One question first"}</h3>
         <ol className="flex min-w-0 list-decimal flex-col gap-2 ps-5">
@@ -91,7 +98,7 @@ export function UnderstoodCard({ project, answer, isAsking, error, onCorrect, ch
       <Field label={answer.question ? "Your answer" : "Is something different? Say it here."} error={error ? errorMessage(error) : null}>
         {({ id, describedBy }) => (
           <WriteBox id={id} aria-describedby={describedBy} rows={1} enterSends value={words} onChange={setWords} onSend={send}>
-            <Button className="self-start" aria-disabled={cannot} onClick={send}>
+            <Button className="self-start" busy={isAsking} aria-disabled={cannot} onClick={send}>
               {isAsking ? "Reading it again" : answer.question ? "Answer" : "Correct it"}
             </Button>
           </WriteBox>

@@ -71,7 +71,7 @@ function ClaudePath({ saved }: { saved: string }) {
           onChange={(e) => setPath(e.target.value)}
           placeholder={(!saved && claude?.path) || "Find it automatically"}
         />
-        <Button type="submit" disabled={busy}>
+        <Button type="submit" busy={busy}>
           Check
         </Button>
       </SettingRow>
@@ -169,7 +169,7 @@ function Programs({ saved }: { saved: OpenCommands }) {
       ))}
       <div className="flex items-center justify-end gap-2 py-2">
         {set.error && <span role="alert" className="text-failed">{errorMessage(set.error)}</span>}
-        <Button type="submit" disabled={!changed || set.isPending}>
+        <Button type="submit" busy={set.isPending} disabled={!changed}>
           Save
         </Button>
       </div>
@@ -233,7 +233,7 @@ export function AppSettingsScreen() {
       <ErrorState title="Could not load settings" error={settings.error} onRetry={() => settings.refetch()} />
     );
   }
-  if (!settings.data) return <LoadingState label="Loading settings" rows={6} />;
+  if (!settings.data) return <LoadingState page as="form" label="Loading settings" rows={6} />;
   return (
     <>
       <PageHeader title="Settings" />

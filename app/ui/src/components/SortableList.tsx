@@ -153,10 +153,11 @@ export function SortableList<T>({
           return (
             <li
               key={id}
+              data-move={id}
               title={hint}
               className={cn("min-w-0 cursor-grab select-none", shown?.id === id && "relative z-10 cursor-grabbing [&>*]:border-fg3")}
-              // Rows slide aside only during a drag. After it they are in their new places at once.
-              style={shown ? { transform: `translateY(${shift(i, shown)}px)`, transition: shown.id === id ? "none" : "transform 0.15s ease" } : undefined}
+              // Rows slide aside during a drag.
+              style={shown ? { transform: `translateY(${shift(i, shown)}px)`, transition: shown.id === id ? "none" : "transform var(--quick) var(--ease)" } : undefined}
               onPointerDown={(e) => onPointerDown(e, id, i)}
               onPointerMove={onPointerMove}
               onPointerUp={onPointerUp}

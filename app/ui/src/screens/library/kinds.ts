@@ -147,6 +147,8 @@ export function programOf(body: ItemBody): string {
 /** A number of items of one kind, such as "2 rules". */
 export function countOf(kind: Kind, n: number): string {
   if (kind === "context") return `${n} ${n === 1 ? "document" : "documents"}`;
+  // Both are words for many. One of them is one file.
+  if (n === 1 && (kind === "instructions" || kind === "request")) return kind === "request" ? "1 file of requests" : "1 file of instructions";
   const { one, title } = kinds.find((k) => k.kind === kind) ?? { one: "item", title: "Items" };
   return `${n} ${n === 1 ? one : title.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}`;
 }

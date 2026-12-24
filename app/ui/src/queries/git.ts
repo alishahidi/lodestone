@@ -112,5 +112,8 @@ export function useGitFacts(projectId: string) {
   return useQuery({ queryKey: qk.gitFacts(projectId), queryFn: () => commands.gitFacts(projectId) });
 }
 
+/** The branches that the team shares, as far as they are known already. A list of branches does not wait for them. */
+export const useShared = (projectId: string) => useGitFacts(projectId).data?.shared.map((s) => s.value) ?? [];
+
 /** Lets Claude Code look for rules in the files of a project. */
 export const useFindRules = (projectId: string) => useMutation({ mutationFn: () => commands.gitRules(projectId) });

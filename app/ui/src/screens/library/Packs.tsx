@@ -63,8 +63,8 @@ function Import({ typed, onType, busy, error, onLook }: {
             <Icon name="folder" />
             Choose folder
           </Button>
-          <Button variant="primary" type="submit" aria-disabled={busy || !typed.trim()}>
-            {busy ? "Reading" : "Preview pack"}
+          <Button variant="primary" type="submit" busy={busy} aria-disabled={!typed.trim()}>
+            Preview pack
           </Button>
         </div>
         <p className="text-fg2">
@@ -122,7 +122,7 @@ function Installed({ sources, items, busy, onLook }: {
             <Button variant="quiet" aria-label={`Remove ${source.name}`} onClick={() => setRemoving(source)}>
               Remove
             </Button>
-            <Button aria-label={`Update ${source.name}`} aria-disabled={busy} onClick={() => !busy && onLook(source)}>
+            <Button aria-label={`Update ${source.name}`} busy={busy} onClick={() => onLook(source)}>
               Update
             </Button>
           </li>
@@ -133,7 +133,7 @@ function Installed({ sources, items, busy, onLook }: {
               <p dir="auto" className="truncate">Skills of Lodestone</p>
               <p className="text-xs text-fg3">For APIs, screens, databases, errors and releases. Not in your library yet.</p>
             </div>
-            <Button aria-label="Look at the skills of Lodestone" aria-disabled={busy} onClick={() => !busy && onLook({ kind: "built_in", address: "" })}>
+            <Button aria-label="Look at the skills of Lodestone" busy={busy} onClick={() => onLook({ kind: "built_in", address: "" })}>
               Look at them
             </Button>
           </li>
@@ -151,7 +151,7 @@ export function Reading({ onCancel }: { onCancel: () => void }) {
   useEffect(() => box.current?.focus(), []);
   return (
     <div ref={box} tabIndex={-1} className="flex min-w-0 flex-col items-start gap-4 [&>[role=status]]:w-full">
-      <LoadingState label="Reading the source" rows={8} />
+      <LoadingState as="split" label="Reading the source" rows={8} />
       <Button onClick={onCancel}>Cancel</Button>
     </div>
   );
@@ -206,7 +206,7 @@ export function Packs({ workspaceId, name }: { workspaceId: string; name: string
       <Review
         key={review.id}
         review={review}
-        busy={take.isPending ? "Taking" : null}
+        busy={take.isPending ? "taking" : null}
         error={take.error}
         onAgain={() => read({ kind: review.kind, address: review.address })}
         onBack={() => look.reset()}
@@ -227,7 +227,7 @@ export function Packs({ workspaceId, name }: { workspaceId: string; name: string
   };
   const failed = [sources, items].find((q) => q.isError);
   if (failed) return <ErrorState title="Could not load the packs" error={failed.error} onRetry={() => void failed.refetch()} />;
-  if (!sources.data || !items.data) return <LoadingState label="Loading the packs" rows={8} />;
+  if (!sources.data || !items.data) return <LoadingState as="split" label="Loading the packs" rows={8} />;
   return (
     <>
       {away()}

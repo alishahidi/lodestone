@@ -1,18 +1,21 @@
 import { useId, useRef, type ReactNode, type Ref } from "react";
+import type { Project } from "@/bindings";
 import { AttachButton, Attachments, useAttachments } from "@/components/Attachments";
 import { useAtFiles } from "@/components/AtFiles";
 import { WriteBox } from "@/components/WriteBox";
+import { useUnderstood } from "@/stores/understood";
+import { BranchPicker, NewBranchFields } from "./BranchPicker";
 
-/** Where the user says what to build, with its files, and a row of notes and buttons below. */
+/** Where the user says what to build. All of it is one box: the branch and the files above the words, and what can be done below. */
 export function RequestBox({
-  projectId,
+  project,
   text,
   onChange,
   readOnly,
   inputRef,
   children,
 }: {
-  projectId: string;
+  project: Project;
   text: string;
   onChange: (text: string) => void;
   /** While the request is being sized. */
@@ -21,22 +24,28 @@ export function RequestBox({
   children: ReactNode;
 }) {
   const id = useId();
+  // What was understood stands below the words, so they take only the room they need.
+  const isUnderstood = useUnderstood((s) => text !== "" && s.known[project.id]?.request === text);
   const all = useRef<HTMLDivElement>(null);
-  const to = { kind: "project", id: projectId } as const;
+  const to = { kind: "project", id: project.id } as const;
   const { add, paste, isOver } = useAttachments(to, readOnly);
-  const { write, list } = useAtFiles({ projects: [{ id: projectId, name: "" }], text, onChange, around: all, label: "Files of the project" });
+  const { write, list } = useAtFiles({ projects: [{ id: project.id, name: "" }], text, onChange, around: all, label: "Files of the project" });
   return (
     <section className="flex min-w-0 flex-col gap-2" aria-labelledby={id}>
-      <div className="flex min-w-0 items-center gap-2">
-        <h2 id={id} className="min-w-0 flex-1 text-base font-bold">
-          What do you want to build or change?
-        </h2>
-        <AttachButton busy={readOnly} add={add} isOver={isOver} />
-      </div>
-      <div ref={all} className="flex min-w-0">
+      <h2 id={id} className="flex min-h-8 items-center text-base font-bold">
+        What do you want to build or change?
+      </h2>
+      <div ref={all} className="askbox">
+        {/* Above the words: Tab goes from the box to what sends them. */}
+        <div className="flex min-w-0 flex-wrap items-center gap-2 border-b border-line p-1">
+          {!readOnly && <BranchPicker project={project} request={text} />}
+          <AttachButton busy={readOnly} add={add} isOver={isOver} />
+          {!readOnly && <NewBranchFields project={project} request={text} />}
+        </div>
         <WriteBox
           inputRef={inputRef}
-          rows={4}
+          rows={isUnderstood ? 1 : 4}
+          className="bare"
           value={text}
           readOnly={readOnly}
           onChange={write}
@@ -44,9 +53,11 @@ export function RequestBox({
           aria-labelledby={id}
           placeholder="Send customers a reminder three days before an invoice is due"
         >
-          {!readOnly && list}
-          <Attachments to={to} busy={readOnly} add={add} />
-          <div className="flex min-w-0 flex-wrap items-center gap-2 empty:hidden">{children}</div>
+          <div className="flex min-w-0 flex-col gap-2 px-3 pb-2 empty:hidden">
+            {!readOnly && list}
+            <Attachments to={to} busy={readOnly} add={add} />
+            <div className="flex min-w-0 flex-wrap items-center gap-2 empty:hidden">{children}</div>
+          </div>
         </WriteBox>
       </div>
     </section>

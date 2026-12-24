@@ -26,14 +26,14 @@ export function TaskFolder({ project }: { project: Project }) {
   const next = variablesOf(typed.variables);
   const files = linesOf(typed.files);
   const isSame = files.join("\n") === saved.files && textOf(next.variables) === saved.variables && !next.wrong;
-  const cannot = isSame || Boolean(next.wrong) || change.isPending;
+  const cannot = isSame || Boolean(next.wrong);
   return (
     <Section title="Folder of a task">
       <form
         className="flex min-w-0 flex-col gap-4 py-3"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!cannot) change.mutate({ copied_files: files, variables: next.variables }, { onSuccess: forgetSaved });
+          if (!cannot && !change.isPending) change.mutate({ copied_files: files, variables: next.variables }, { onSuccess: forgetSaved });
         }}
       >
         <p className="text-xs text-fg2">Each task works in a folder of its own, with only what is committed. Here you say what else it needs. The command that sets it up is under "Verify commands".</p>
@@ -51,7 +51,7 @@ export function TaskFolder({ project }: { project: Project }) {
             <Textarea id={id} aria-describedby={describedBy} aria-invalid={invalid} rows={3} value={typed.variables} placeholder="PORT=$LODESTONE_PORT" spellCheck={false} onChange={(e) => write({ variables: e.target.value })} />
           )}
         </Field>
-        <SaveLine cannot={cannot} isSaved={change.isSuccess && isSame} error={change.error} />
+        <SaveLine cannot={cannot} busy={change.isPending} why={next.wrong && !isSame ? "Correct the line above first." : null} isSaved={change.isSuccess && isSame} error={change.error} />
       </form>
     </Section>
   );

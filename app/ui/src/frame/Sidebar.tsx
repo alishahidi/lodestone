@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, useMatch, useNavigate } from "react-router";
 import type { HealthReport } from "@/bindings";
+import { Skeleton } from "@/components/Feedback";
 import { Icon } from "@/components/Icon";
 import { Logo } from "@/components/Logo";
 import { Menu } from "@/components/Menu";
 import { StatusDot, StatusLabel } from "@/components/Status";
 import { cn } from "@/lib/cn";
 import { readStored, writeStored } from "@/lib/storage";
+import { useLate } from "@/lib/useLate";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { needsWords, waitingIn, whoNeedsYou } from "@/lib/waiting";
 import { useInbox } from "@/queries/inbox";
@@ -42,10 +44,12 @@ function useCollapsed(): [boolean, () => void] {
 }
 
 /** Opens another workspace, or the list of all of them. */
-function WorkspaceSwitcher({ workspaceId }: { workspaceId: string | null }) {
+function WorkspaceSwitcher({ workspaceId, isFinding }: { workspaceId: string | null; isFinding: boolean }) {
   const navigate = useNavigate();
   const workspaces = useWorkspaces();
   const current = workspaces.data?.find((w) => w.id === workspaceId);
+  const isWaiting = isFinding || (workspaceId !== null && workspaces.isPending);
+  const isLate = useLate(isWaiting);
   const items = [
     ...(workspaces.data ?? []).map((w) => ({
       label: w.name,
@@ -64,9 +68,9 @@ function WorkspaceSwitcher({ workspaceId }: { workspaceId: string | null }) {
           type="button"
           className="nav wsnav mb-2 border border-line text-fg"
           title="Switch workspace"
-          aria-label={`Workspace: ${current?.name ?? "none"}. Switch workspace`}
+          aria-label={`Workspace: ${current?.name ?? (isWaiting ? "loading" : "none")}. Switch workspace`}
         >
-          <span className="wsname block min-w-0 flex-1 truncate">{current?.name ?? "Choose a workspace"}</span>
+          <span className="wsname block min-w-0 flex-1 truncate">{current?.name ?? (isWaiting ? isLate && <Skeleton width="96px" /> : "Choose a workspace")}</span>
           <Icon name="chevrons-up-down" />
         </button>
       }
@@ -128,6 +132,21 @@ function Sections({ workspaceId }: { workspaceId: string }) {
   );
 }
 
+/** Rows in grey, in the place of links that are not known yet. */
+function RowShapes({ rows }: { rows: number }) {
+  return (
+    <div aria-hidden className="flex-1 overflow-hidden">
+      {Array.from({ length: rows }, (_, i) => <div key={i} className="flex h-8 items-center gap-2 px-2"><Skeleton width="16px" /><Skeleton width={i % 2 ? "88px" : "112px"} /></div>)}
+    </div>
+  );
+}
+
+/** The sections in grey, until it is known to which workspace the open project belongs. */
+function SectionShapes() {
+  const isLate = useLate();
+  return isLate ? <RowShapes rows={sections.length} /> : <div className="flex-1" />;
+}
+
 /** The workspace's projects, each with its status glyph. */
 function ProjectList({ workspaceId }: { workspaceId: string }) {
   const projects = useProjects(workspaceId);
@@ -139,6 +158,8 @@ function ProjectList({ workspaceId }: { workspaceId: string }) {
   useEffect(() => {
     if (isThere) list.current?.querySelector(".on")?.scrollIntoView?.({ block: "nearest" });
   }, [open, isThere]);
+  const isLate = useLate(projects.isPending);
+  if (isLate) return <><div className="fade px-2 pt-4 pb-1 text-xs whitespace-nowrap text-fg3">Projects</div><RowShapes rows={4} /></>;
   if (!projects.data?.length) return <div className="flex-1" />;
   return (
     <>
@@ -180,7 +201,7 @@ function HealthLine() {
 }
 
 /** The left column: workspace switcher, sections, projects, settings and health. */
-export function Sidebar({ workspaceId }: { workspaceId: string | null }) {
+export function Sidebar({ workspaceId, isFinding }: { workspaceId: string | null; isFinding: boolean }) {
   const [collapsed, toggle] = useCollapsed();
   const action = collapsed ? "Expand" : "Collapse";
   return (
@@ -194,9 +215,9 @@ export function Sidebar({ workspaceId }: { workspaceId: string | null }) {
       >
         <Logo extended={!collapsed} />
       </button>
-      <WorkspaceSwitcher workspaceId={workspaceId} />
+      <WorkspaceSwitcher workspaceId={workspaceId} isFinding={isFinding} />
       {workspaceId && <Sections workspaceId={workspaceId} />}
-      {workspaceId ? <ProjectList workspaceId={workspaceId} /> : <div className="flex-1" />}
+      {workspaceId ? <ProjectList workspaceId={workspaceId} /> : isFinding ? <SectionShapes /> : <div className="flex-1" />}
       <div className="my-2 border-t border-line" />
       <NavItem to="/settings" title="Settings">
         <Icon name="settings" />

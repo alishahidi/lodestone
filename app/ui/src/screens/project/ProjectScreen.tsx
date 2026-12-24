@@ -2,7 +2,8 @@ import { Navigate, useNavigate, useParams } from "react-router";
 import type { Project } from "@/bindings";
 import { Button } from "@/components/Button";
 import { CopyButton } from "@/components/CopyButton";
-import { ErrorState, LoadingState, OldData } from "@/components/Feedback";
+import { ErrorState, OldData, Skeleton } from "@/components/Feedback";
+import { shapes, Waits, type Shape } from "@/components/Loading";
 import { Icon } from "@/components/Icon";
 import { OpenIn } from "@/components/OpenIn";
 import { Segmented } from "@/components/Segmented";
@@ -19,7 +20,7 @@ import { Budget } from "./Budget";
 import { Board } from "./board/Board";
 import { Branches } from "./branches/Branches";
 import { Code } from "./git/Code";
-import { GitBar } from "./git/GitBar";
+import { GitBar, GitBarShape } from "./git/GitBar";
 import { Graph } from "./graph/Graph";
 import { Overview } from "./Overview";
 import { Plan } from "./Plan";
@@ -49,9 +50,10 @@ function PauseOrResume({ project: { id, status } }: { project: Project }) {
   return (
     <>
       <Button
+        busy={change.isPending}
         disabled={missing || (!paused && status !== "running")}
         why={missing ? "Claude Code is not found" : !paused && status !== "running" && "Nothing is running"}
-        onClick={() => !change.isPending && change.mutate(undefined)}
+        onClick={() => change.mutate(undefined)}
       >
         <Icon name={paused ? "play" : "pause"} />
         {paused ? "Resume project" : "Pause project"}
@@ -68,15 +70,15 @@ function PauseOrResume({ project: { id, status } }: { project: Project }) {
 function Header({ project: p }: { project: Project }) {
   const home = useHomeDir();
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
-      <h1 dir="auto" className="truncate text-xl font-bold">{p.name}</h1>
-      <StatusLabel status={p.status} />
-      {p.stack_hint && <span className="text-fg2">{p.stack_hint}</span>}
-      <span className="path truncate" title={p.root_path}>
+    <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 min-[900px]:flex-nowrap">
+      <h1 dir="auto" className="truncate text-xl font-bold min-[900px]:max-w-1/2 min-[900px]:shrink-0">{p.name}</h1>
+      <StatusLabel status={p.status} className="shrink-0" />
+      {p.stack_hint && <span className="min-w-0 truncate text-fg2" title={p.stack_hint}>{p.stack_hint}</span>}
+      <span className="path min-w-0 shrink-[8] truncate" title={p.root_path}>
         {shortPath(p.root_path, home)}
       </span>
       <CopyButton iconOnly text={p.root_path} what="the path" />
-      <span className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
+      <span className="ml-auto flex min-w-0 flex-wrap items-center gap-2 min-[900px]:shrink-0">
         <OpenIn of={{ kind: "project", id: p.id }} name={p.name} />
         <PauseOrResume project={p} />
       </span>
@@ -112,18 +114,43 @@ function TabContent({ tab, project }: { tab: string; project: Project }) {
   return <ProjectReports key={project.id} project={project} />;
 }
 
+const tabShapes: Record<string, Shape> = { code: "split", branches: "list", board: "board", graph: "map", budget: "chart", reports: "table", roadmap: "list", settings: "form", library: "split" };
+
+/** A project in grey: its header, the line about git, the tabs, and the open tab. */
+function ProjectShape({ tab }: { tab: string }) {
+  return (
+    <Waits label="Loading project">
+      <div className="flex min-w-0 flex-col gap-2">
+        <div className="flex h-8 items-center justify-between gap-4"><Skeleton width="280px" height={20} /><Skeleton width="260px" height={32} /></div>
+        <GitBarShape />
+        <div className="flex h-9 items-center gap-4 border-b border-line">{tabs.map((t) => <Skeleton key={t.name} width="64px" />)}</div>
+        {tab === "overview" ? (
+          <div className="cols grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] gap-10 pt-6">
+            <div className="flex min-w-0 flex-col gap-3"><Skeleton width="260px" height={16} /><Skeleton height={190} /></div>
+            <div className="flex min-w-0 flex-col gap-4"><Skeleton height={40} /><Skeleton height={40} /></div>
+          </div>
+        ) : (
+          <div className="flex min-w-0 flex-col gap-6 pt-6"><Skeleton width="160px" height={32} />{shapes[tabShapes[tab] ?? "text"](6)}</div>
+        )}
+      </div>
+    </Waits>
+  );
+}
+
 /** A project: its header and tabs. The open tab is in the route. */
 export function ProjectScreen() {
   const { id = "", tab = "overview" } = useParams();
   const navigate = useNavigate();
   const project = useProject(id);
+  const work = useWorkNow(project.data?.workspace_id ?? "");
 
   if (project.isError && !project.data) {
     return (
       <ErrorState title="Could not load this project" error={project.error} onRetry={() => project.refetch()} />
     );
   }
-  if (!project.data) return <LoadingState label="Loading project" rows={8} />;
+  // What needs the user stands above the tabs. When it came later, it would push down what the user is about to click.
+  if (!project.data || (work.isPending && work.failureCount + work.errorUpdateCount === 0)) return <ProjectShape tab={tab} />;
   const open = tabs.find((t) => t.views.includes(tab));
   if (!open) return <Navigate to={`/p/${id}`} replace />;
 
@@ -150,7 +177,9 @@ export function ProjectScreen() {
                   onChange={(v) => navigate(`/p/${p.id}/${v}`)}
                 />
               )}
-              <TabContent tab={tab} project={p} />
+              <div key={tab} className="appear min-w-0">
+                <TabContent tab={tab} project={p} />
+              </div>
             </div>
           ),
         }))}

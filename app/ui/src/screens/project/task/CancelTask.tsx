@@ -29,7 +29,7 @@ function Reason({ task, onClose }: { task: Task; onClose: () => void }) {
           <Button variant="quiet" disabled={cancel.isPending} onClick={onClose}>
             Keep it
           </Button>
-          <Button variant="danger" disabled={cancel.isPending} onClick={() => cancel.mutate(words, { onSuccess: onClose })}>
+          <Button variant="danger" busy={cancel.isPending} onClick={() => cancel.mutate(words, { onSuccess: onClose })}>
             Cancel the task
           </Button>
         </>

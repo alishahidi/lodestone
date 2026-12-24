@@ -141,7 +141,7 @@ export function DebugScreen() {
           {health.isError && (
             <ErrorState title="Could not check your tools" error={health.error} onRetry={() => health.refetch()} />
           )}
-          {health.isPending && <LoadingState label="Checking your tools" />}
+          {health.isPending && <LoadingState as="list" label="Checking your tools" />}
           {health.data && <Health report={health.data} home={home} />}
         </Section>
         <Section title="Tiny test run">

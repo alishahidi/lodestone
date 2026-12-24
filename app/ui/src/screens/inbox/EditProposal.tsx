@@ -1,7 +1,8 @@
 import { useEffect, useRef, type FormEvent } from "react";
-import type { Addition, ItemEdit, LibraryItem, LinkKind, ProjectSummary, ProposalDraft } from "@/bindings";
+import type { Addition, ItemEdit, LibraryItem, ProjectSummary, ProposalDraft } from "@/bindings";
 import { Button } from "@/components/Button";
-import { Field, Select } from "@/components/Field";
+import { Field } from "@/components/Field";
+import { Select, worded } from "@/components/Select";
 import { errorMessage } from "@/lib/errors";
 import { MAX_NAME_LENGTH } from "@/lib/names";
 import { useEditProposal, useIsSaving } from "@/queries/inbox";
@@ -28,14 +29,7 @@ function ProjectSelect({ label, value, projects, onChange }: {
   return (
     <Field label={label}>
       {({ id }) => (
-        <Select id={id} value={isThere ? value : ""} onChange={(e) => onChange(e.target.value)}>
-          {!isThere && <option value="">Choose a project</option>}
-          {projects.map(({ project }) => (
-            <option key={project.id} value={project.id}>
-              {project.name}
-            </option>
-          ))}
-        </Select>
+        <Select id={id} value={isThere ? value : ""} placeholder="Choose a project" options={projects.map(({ project }) => ({ value: project.id, label: project.name }))} onChange={onChange} />
       )}
     </Field>
   );
@@ -84,13 +78,7 @@ function LinkFields({ adds, projects, onChange }: Props<"link">) {
         <ProjectSelect label="Project that needs it" value={adds.to_id} projects={projects} onChange={(to_id) => onChange({ ...adds, to_id })} />
         <Field label="How">
           {({ id }) => (
-            <Select id={id} value={adds.link} onChange={(e) => onChange({ ...adds, link: e.target.value as LinkKind })}>
-              {Object.entries(linkWords).map(([link, words]) => (
-                <option key={link} value={link}>
-                  {words}
-                </option>
-              ))}
-            </Select>
+            <Select id={id} value={adds.link} options={worded(linkWords)} onChange={(link) => onChange({ ...adds, link })} />
           )}
         </Field>
       </Pair>
@@ -177,7 +165,7 @@ export function EditProposal({ dropId, id, draft, items, projects, onChange }: {
         <Button variant="primary" type="submit" aria-disabled={isSaving}>
           {isSaving ? "Saving" : "Save"}
         </Button>
-        <Button variant="quiet" aria-disabled={isSaving} onClick={() => !isSaving && setEditing(id, undefined)}>
+        <Button variant="quiet" busy={isSaving} onClick={() => setEditing(id, undefined)}>
           Cancel
         </Button>
       </div>

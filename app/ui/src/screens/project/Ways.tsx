@@ -1,7 +1,9 @@
-import { useState } from "react";
 import { useNavigate } from "react-router";
 import type { Project, TaskWay } from "@/bindings";
 import { Button } from "@/components/Button";
+import { Icon } from "@/components/Icon";
+import { Menu } from "@/components/Menu";
+import { Working } from "@/components/Working";
 import { SendKey } from "@/components/WriteBox";
 import { errorMessage } from "@/lib/errors";
 import { taskPath } from "@/lib/tasks";
@@ -9,7 +11,6 @@ import { suggestWay, taskWay, ways, type Way } from "@/lib/ways";
 import { useDoRequest, useHealth } from "@/queries/hooks";
 import { useUnderstand } from "@/queries/understand";
 import { useUnderstood } from "@/stores/understood";
-import { BranchPicker } from "./BranchPicker";
 import { useTrustFirst } from "./plan/useTrustFirst";
 import { UnderstoodCard } from "./Understood";
 
@@ -29,7 +30,6 @@ export function Ways({ project, text, planLabel, planNote, disabled, onPlan }: {
 }) {
   const navigate = useNavigate();
   const claudeMissing = useHealth().data?.claude.found === false;
-  const [withChecks, setWithChecks] = useState(false);
   const run = useDoRequest(project.id);
   const understand = useUnderstand(project.id);
   const known = useUnderstood((s) => s.known[project.id]);
@@ -39,40 +39,56 @@ export function Ways({ project, text, planLabel, planNote, disabled, onPlan }: {
   /** What was understood of other words says nothing about these. */
   const answer = !isEmpty && known?.request === text ? known.answer : undefined;
   const has = (step: "change" | "answer") => answer?.steps.some((s) => s.step === step) ?? false;
-  const off = disabled || claudeMissing || isEmpty || run.isPending || understand.isPending;
+  const isBusy = run.isPending || understand.isPending;
+  const off = disabled || claudeMissing || isEmpty;
   const start = (way: TaskWay) =>
     withTrust(() => run.mutate({ request: text, way }, { onSuccess: (task) => (keep(project.id, undefined), navigate(taskPath(task))) }));
-  const go = (way: Exclude<Way, "plan">) => start(taskWay(way, withChecks));
-  const plan = () => (keep(project.id, undefined), onPlan());
-  const send = { variant: "primary", "data-send": true } as const;
+  // The plan is first: it changes nothing, whoever presses Enter too early.
+  const all: { way: Way | "checked"; label: string; note: string; onSelect: () => void }[] = [
+    { way: "plan", label: planLabel, note: ways.plan.what, onSelect: () => (keep(project.id, undefined), onPlan()) },
+    { way: "normal", label: ways.normal.button, note: ways.normal.what, onSelect: () => start(taskWay("normal", false)) },
+    { way: "quick", label: ways.quick.button, note: ways.quick.what, onSelect: () => start(taskWay("quick", false)) },
+    { way: "checked", label: "Do it now, with checks", note: "The same, and your checks run after it.", onSelect: () => start(taskWay("quick", true)) },
+  ];
   // Before it is understood, the way that asks is the usual one.
   const fits = answer ? suggestWay(text) : null;
-  const look = (way: Way) => (way === fits ? send : {});
+  const main = all.find((w) => w.way === fits);
+  const note = claudeMissing
+    ? "Claude Code is not found, so nothing can start."
+    : isEmpty
+      ? "Write what you want first."
+      : main
+        ? `Fits by its size. ${main.note}`
+        : "Claude Code first says what it understood. It changes nothing.";
   const direct = (
-    <div className="flex min-w-0 flex-wrap items-center gap-2">
-      <span className="min-w-0 flex-1 basis-60 text-fg2">
-        {fits ? `Fits by its size: ${fits === "plan" ? planLabel : ways[fits].button}. ${ways[fits].what}` : "Claude Code first says what it understood. It changes nothing."}
+    <div className="flex min-w-0 basis-full flex-wrap items-center gap-2">
+      <span className="min-w-0 flex-1 basis-60 text-xs text-fg2">{understand.isPending ? <Working of={understand}>reads your request</Working> : note}</span>
+      <span className="ml-auto flex items-center gap-2">
+        <SendKey />
+        <span className="flex">
+          <Button
+            variant="primary"
+            data-send
+            className="rounded-r-none"
+            title={main ? undefined : "You see the steps, and can correct them before anything starts."}
+            busy={isBusy}
+            disabled={off}
+            onClick={() => (main ? main.onSelect() : understand.mutate({ request: text, correction: "", before: null }))}
+          >
+            {main?.label ?? "Continue"}
+          </Button>
+          <Menu
+            label="Other ways"
+            blocked={off || isBusy}
+            items={all.filter((w) => w !== main)}
+            trigger={
+              <Button variant="primary" iconOnly className="w-8 rounded-l-none border-l-onfill/40" aria-label="Other ways" title="Other ways" disabled={off} aria-disabled={isBusy}>
+                <Icon name="chevd" className="turn" />
+              </Button>
+            }
+          />
+        </span>
       </span>
-      {!answer && (
-        <Button {...send} title="You see the steps, and can correct them before anything starts." disabled={off} onClick={() => understand.mutate({ request: text, correction: "", before: null })}>
-          {understand.isPending ? "Reading it" : "Continue"}
-        </Button>
-      )}
-      {/* The plan is first: it changes nothing, whoever presses Enter too early. */}
-      <Button {...look("plan")} title={ways.plan.what} disabled={off} onClick={plan}>
-        {planLabel}
-      </Button>
-      <Button {...look("normal")} title={ways.normal.what} disabled={off} onClick={() => go("normal")}>
-        {ways.normal.button}
-      </Button>
-      <Button {...look("quick")} title={ways.quick.what} disabled={off} onClick={() => go("quick")}>
-        {run.isPending ? "Starting" : ways.quick.button}
-      </Button>
-      <SendKey />
-      <label className="ck text-fg2">
-        <input type="checkbox" checked={withChecks} disabled={off} onChange={(e) => setWithChecks(e.target.checked)} />
-        Quick with checks
-      </label>
     </div>
   );
   return (
@@ -88,27 +104,22 @@ export function Ways({ project, text, planLabel, planNote, disabled, onPlan }: {
           onCorrect={(correction) => understand.mutate({ request: text, correction, before: answer })}
         >
           {/* Without steps something is unclear. Who does not want to answer can still choose a way. */}
-          {(has("change") || answer.steps.length === 0) && (
-            <>
-              {direct}
-              <BranchPicker project={project} request={text} />
-            </>
-          )}
+          {(has("change") || answer.steps.length === 0) && direct}
           {!has("change") && has("answer") && (
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               <span className="min-w-0 flex-1 basis-60 text-fg2">One session reads and answers. No file is changed.</span>
-              <Button {...send} disabled={off} onClick={() => start("answer")}>
-                {run.isPending ? "Starting" : "Get the answer"}
-              </Button>
-              <SendKey />
+              <span className="ml-auto flex items-center gap-2">
+                <SendKey />
+                <Button variant="primary" data-send busy={isBusy} disabled={off} onClick={() => start("answer")}>
+                  Get the answer
+                </Button>
+              </span>
             </div>
           )}
         </UnderstoodCard>
       ) : (
         <>
           {direct}
-          {/* Below the buttons: Tab goes from the box to what sends its words. */}
-          {!isEmpty && !disabled && <BranchPicker project={project} request={text} />}
           {understand.error && (
             <p role="alert" className="wrap-anywhere text-failed">
               It was not understood. {errorMessage(understand.error)} You can still choose a way yourself.

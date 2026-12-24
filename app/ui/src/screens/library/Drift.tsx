@@ -21,7 +21,6 @@ function ByHand({ project, file }: { project: ProjectLibraryState; file: Library
   const part = useKeepFocus<HTMLDivElement>();
   // Promises, and no callbacks of `mutate`: this part can be gone before they are called, because the file is fine again.
   const take = (onlyHere: boolean) => {
-    if (busy) return;
     void pull.mutateAsync({ path: file.path, onlyHere }).then((item) => {
       toast.success(onlyHere ? `${project.name} has its own ${item.name} now.` : `${item.name} is changed in the library.`);
     }, failed);
@@ -39,10 +38,10 @@ function ByHand({ project, file }: { project: ProjectLibraryState; file: Library
         title={`${project.name}: ${handWords(file)}`}
         action={
           <span className="flex flex-wrap items-center justify-end gap-2">
-            <Button disabled={cannot} aria-disabled={busy} onClick={() => take(false)}>
+            <Button disabled={cannot} busy={busy} onClick={() => take(false)}>
               Pull into library
             </Button>
-            <Button variant="quiet" disabled={cannot} aria-disabled={busy} onClick={() => take(true)}>
+            <Button variant="quiet" disabled={cannot} busy={busy} onClick={() => take(true)}>
               Keep only here
             </Button>
             {/* Taking the library's text throws somebody's work out of the file. */}
@@ -118,8 +117,8 @@ export function Drift({ projects, applyPath, busy, onCheck }: {
     <div className="flex min-w-0 flex-col gap-6">
       <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
         <p className="min-w-0 flex-1 text-fg2">The files in your projects beside what the library says now.</p>
-        <Button aria-disabled={busy} onClick={() => !busy && onCheck()}>
-          {busy ? "Checking" : "Check now"}
+        <Button busy={busy} onClick={onCheck}>
+          Check now
         </Button>
       </div>
       <div className="min-w-0 overflow-x-auto">

@@ -1,11 +1,13 @@
 import { Fragment, useEffect, useState } from "react";
 import { Link, useMatch } from "react-router";
 import { Button, LinkButton } from "@/components/Button";
+import { Skeleton } from "@/components/Feedback";
 import { Icon } from "@/components/Icon";
 import { Gauge } from "@/components/Meters";
 import { StatusLabel } from "@/components/Status";
 import { formatPercent, formatTokens, formatUsed, plural } from "@/lib/format";
 import { useAllWork, useBudgetToday, useChangeAllWork, useHealth, useProject, useWorkNow, useWorkspaces } from "@/queries/hooks";
+import { useLate } from "@/lib/useLate";
 import { hasDialog } from "./hasDialog";
 import { Palette } from "./Palette";
 import { Tray } from "./Tray";
@@ -14,6 +16,8 @@ import { Tray } from "./Tray";
 export interface Crumb {
   label: string;
   to?: string;
+  /** Its name is not known yet. */
+  waits?: boolean;
 }
 
 const pages: Record<string, string> = {
@@ -29,7 +33,7 @@ function title(word: string): string {
 }
 
 /** Breadcrumb steps for the current route: workspace / project / page. */
-function useCrumbs(workspaceId: string | null): Crumb[] {
+function useCrumbs(workspaceId: string | null, isFinding: boolean): Crumb[] {
   const page = useMatch("/:page")?.params.page;
   const home = useMatch("/w/:ws");
   const change = useMatch("/w/:ws/changes/:change");
@@ -44,12 +48,13 @@ function useCrumbs(workspaceId: string | null): Crumb[] {
   const projectMatch = useMatch("/p/:id/:tab?");
   const projectId = projectMatch?.params.id ?? "";
   const project = useProject(projectId, { enabled: Boolean(projectId) });
-  const workspace = useWorkspaces().data?.find((w) => w.id === workspaceId);
-  const ws: Crumb = { label: workspace?.name ?? "Workspaces", to: "/workspaces" };
+  const workspaces = useWorkspaces();
+  const workspace = workspaces.data?.find((w) => w.id === workspaceId);
+  const ws: Crumb = { label: workspace?.name ?? "Workspaces", to: "/workspaces", waits: isFinding || (workspaceId !== null && workspaces.isPending) };
 
   if (projectMatch) {
     const name = project.data?.name ?? "Project";
-    return [ws, { label: name, to: `/p/${projectId}` }, { label: title(projectMatch.params.tab ?? "overview") }];
+    return [ws, { label: name, to: `/p/${projectId}`, waits: project.isPending }, { label: title(projectMatch.params.tab ?? "overview") }];
   }
   if (home) return [ws, { label: "Home" }];
   if (change) return [ws, { label: "Home", to: `/w/${workspaceId}` }, { label: change.params.change === "new" ? "New workspace task" : "Workspace task" }];
@@ -63,6 +68,17 @@ function useCrumbs(workspaceId: string | null): Crumb[] {
   if (reports) return [ws, { label: "Reports" }];
   if (page && pages[page]) return workspace ? [ws, { label: pages[page] }] : [{ label: pages[page] }];
   return [ws];
+}
+
+/** Grey, in the place of a name that is not known yet. `children` is for a screen reader. */
+function Unnamed({ children }: { children: string }) {
+  const isLate = useLate();
+  return (
+    <>
+      <span className="sr-only">{children}</span>
+      <Skeleton width="80px" className={isLate ? undefined : "invisible"} />
+    </>
+  );
 }
 
 function Breadcrumb({ crumbs }: { crumbs: Crumb[] }) {
@@ -83,7 +99,7 @@ function Breadcrumb({ crumbs }: { crumbs: Crumb[] }) {
               </b>
             ) : (
               <Link to={c.to} className="truncate hover:text-fg">
-                {c.label}
+                {c.waits ? <Unnamed>{c.label}</Unnamed> : c.label}
               </Link>
             )}
           </Fragment>
@@ -156,14 +172,15 @@ function PauseAll({ workspaceId }: { workspaceId: string | null }) {
   const runs = `${count}Each task finishes its step first.`;
   const goesOn = missing ? "Claude Code is not found" : `Goes on with ${plural(all?.paused ?? 0, "project")}`;
   const word = paused ? "Resume all" : "Pause all";
-  const busy = change.isPending || missing || (running === 0 && !paused && !finishing);
+  const cannot = missing || (running === 0 && !paused && !finishing);
   return (
     <Button
       // Not `disabled`: that would lose the focus.
-      aria-disabled={busy}
+      busy={change.isPending}
+      aria-disabled={cannot}
       aria-label={word}
       title={running > 0 || finishing ? runs : paused ? goesOn : "Nothing is running"}
-      onClick={() => busy || change.mutate(paused ? "resume" : "pause")}
+      onClick={() => cannot || change.mutate(paused ? "resume" : "pause")}
     >
       <Icon name={paused ? "play" : "pause"} />
       <span className="hide-xs">{word}</span>
@@ -199,8 +216,8 @@ function SearchButton({ workspaceId }: { workspaceId: string | null }) {
 }
 
 /** The bar above every screen. */
-export function TopBar({ workspaceId }: { workspaceId: string | null }) {
-  const crumbs = useCrumbs(workspaceId);
+export function TopBar({ workspaceId, isFinding }: { workspaceId: string | null; isFinding: boolean }) {
+  const crumbs = useCrumbs(workspaceId, isFinding);
   return (
     <header className="topbar">
       <Breadcrumb crumbs={crumbs} />

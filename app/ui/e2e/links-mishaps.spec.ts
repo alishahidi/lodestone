@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { cut, invoke, open } from "./page";
+import { cut, invoke, open, choose } from "./page";
 
 const WS = "ws0001";
 type Made = { id: string };
@@ -90,12 +90,10 @@ test("the project that is open is seen on a large map", async ({ page }) => {
 test("a map of four columns uses the room of a large window", async ({ page }) => {
   await open(page, `/w/${WS}/links`, { width: 1920, height: 1080 });
   await expect(page.getByRole("button", { name: /^billing-api, running/ })).toBeVisible();
-  const all = (await invoke(page, "project_list", { workspaceId: WS })) as { project: { id: string; name: string } }[];
-  const id = (name: string) => all.find((p) => p.project.name === name)!.project.id;
   await page.getByRole("button", { name: "Add link" }).click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByLabel("Project", { exact: true }).selectOption(id("docs-site"));
-  await dialog.getByLabel("On which project").selectOption(id("web-app"));
+  await choose(page, dialog.getByLabel("Project", { exact: true }), "docs-site");
+  await choose(page, dialog.getByLabel("On which project"), "web-app");
   await dialog.getByLabel("What it is about").fill("API pages");
   await dialog.getByRole("button", { name: "Add link" }).click();
   await expect(dialog).toHaveCount(0);

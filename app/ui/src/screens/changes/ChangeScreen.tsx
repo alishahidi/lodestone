@@ -31,8 +31,8 @@ function Planning({ entry: { change } }: { entry: ChangeEntry }) {
   return (
     <>
       <Steps at={1}>
-        <Button aria-disabled={isStopping} onClick={() => !isStopping && stop.mutate()}>
-          {isStopping ? "Stopping" : "Stop"}
+        <Button busy={isStopping} onClick={() => stop.mutate()}>
+          Stop
         </Button>
       </Steps>
       <div className="flex min-w-0 flex-col">
@@ -143,7 +143,7 @@ export function ChangeScreen() {
     );
   }
   const failed = [found, projects].find((q) => q.isError);
-  if (!failed) return <LoadingState label="Loading the workspace task" rows={8} />;
+  if (!failed) return <LoadingState page as="list" label="Loading the workspace task" rows={8} />;
   return (
     <>
       <ErrorState title="Could not load this workspace task" error={failed.error} onRetry={() => void failed.refetch()} />
@@ -169,6 +169,6 @@ export function NewChangeScreen() {
       </>
     );
   }
-  if (!projects.isError) return <LoadingState label="Loading the projects" rows={8} />;
+  if (!projects.isError) return <LoadingState page as="list" label="Loading the projects" rows={8} />;
   return <ErrorState title="Could not load the projects" error={projects.error} onRetry={() => void projects.refetch()} />;
 }

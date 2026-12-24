@@ -40,8 +40,8 @@ function Reading({ dropped }: { dropped: InboxDrop }) {
   return (
     <>
       <PageHeader title={`Reading ${isLibrary ? "your library" : dropped.name}`}>
-        <Button aria-disabled={isStopping} onClick={() => !isStopping && stop.mutate()}>
-          {isStopping ? "Stopping" : "Stop"}
+        <Button busy={isStopping} onClick={() => stop.mutate()}>
+          Stop
         </Button>
       </PageHeader>
       <div className="flex min-w-0 flex-col">
@@ -162,7 +162,7 @@ export function DropScreen() {
       </>
     );
   }
-  if (!found.isError) return <LoadingState label="Loading the proposals" rows={8} />;
+  if (!found.isError) return <LoadingState page as="split" label="Loading the proposals" rows={8} />;
   return (
     <>
       <ErrorState title="Could not load it" error={found.error} onRetry={() => void found.refetch()} />

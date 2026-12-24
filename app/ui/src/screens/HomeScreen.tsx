@@ -2,9 +2,11 @@ import { useState, type CSSProperties } from "react";
 import { Link, useParams } from "react-router";
 import type { BudgetRules, BudgetScope, LimitRow, ProjectSummary, WorkNow } from "@/bindings";
 import { Button, LinkButton } from "@/components/Button";
-import { EmptyState, ErrorState, LoadingState } from "@/components/Feedback";
+import { EmptyState, ErrorState, LoadingState, Skeleton } from "@/components/Feedback";
+import { Waits } from "@/components/Loading";
 import { Icon } from "@/components/Icon";
 import { Gauge, ProgressBar } from "@/components/Meters";
+import { MovingList } from "@/components/MovingList";
 import { PageHeader } from "@/components/PageHeader";
 import { Section, SectionEmpty } from "@/components/Section";
 import { Segmented, type Segment } from "@/components/Segmented";
@@ -17,6 +19,9 @@ import { LimitNumbers } from "./budget/Limits";
 import { NeedsYou, RecentWork, RunningRow } from "./live/WorkRows";
 import { AddProjectDialog } from "./projects/AddProjectDialog";
 import { ProjectsTable } from "./projects/ProjectsTable";
+
+/** What needs the user, the budget and what finished. In a narrow window the first has the whole width. */
+const three = "cols grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)] max-[1100px]:grid-cols-2 max-[1100px]:[&>:first-child]:col-span-full";
 
 type View = "table" | "tiles";
 
@@ -71,7 +76,7 @@ function Usage({ workspaceId }: { workspaceId: string }) {
       {budget.isError && !budget.data && (
         <ErrorState title="Could not load the budget" error={budget.error} onRetry={() => budget.refetch()} />
       )}
-      {budget.isPending && <LoadingState label="Loading the budget" rows={2} />}
+      {budget.isPending && <LoadingState as="list" label="Loading the budget" rows={2} />}
       {rules && today && workspace && (
         <>
           <BudgetLine label={`Today${everywhere}`} row={today} rules={rules} />
@@ -136,20 +141,20 @@ function HomeContent({ workspaceId, projects }: { workspaceId: string; projects:
       >
         {/* The projects below stay, also when this cannot be read. */}
         {work.isError && !work.data && <ErrorState title="Could not load what runs" error={work.error} onRetry={() => work.refetch()} />}
-        {work.isPending && <LoadingState label="Loading what runs" rows={2} />}
+        {work.isPending && <LoadingState as="list" label="Loading what runs" rows={2} />}
         {work.data && running.length === 0 && (
           <SectionEmpty>Tasks show up here while Claude Code works on them.</SectionEmpty>
         )}
-        <ul>
+        <MovingList ids={running.map((i) => i.task.id)}>
           {running.map((item) => (
             <RunningRow key={item.task.id} item={item} />
           ))}
-        </ul>
+        </MovingList>
       </Section>
-      <div className="cols grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)]">
-        <NeedsYou work={work.data} />
+      <div className={three}>
+        <NeedsYou work={work.data} isFailed={work.isError} />
         <Usage workspaceId={workspaceId} />
-        <RecentWork items={work.data?.commits} />
+        <RecentWork items={work.data?.commits} isFailed={work.isError} />
       </div>
       <ChangeList workspaceId={workspaceId} projects={projects} />
       <Section
@@ -172,6 +177,24 @@ function HomeContent({ workspaceId, projects }: { workspaceId: string; projects:
   );
 }
 
+/** Home in grey: its title, what runs, three columns, and the projects. */
+function HomeShape() {
+  const part = (rows: number) => (
+    <div>
+      <div className="flex h-8 items-center border-b border-line"><Skeleton width="96px" /></div>
+      {Array.from({ length: rows }, (_, i) => <div key={i} className="li"><Skeleton width={i % 2 ? "55%" : "75%"} /></div>)}
+    </div>
+  );
+  return (
+    <Waits label="Loading workspace home">
+      <div className="flex h-8 items-center justify-between"><Skeleton width="160px" height={20} /><Skeleton width="240px" height={32} /></div>
+      {part(2)}
+      <div className={three}>{part(3)}{part(3)}{part(3)}</div>
+      {part(6)}
+    </Waits>
+  );
+}
+
 /** Workspace home: what runs, what needs the user, usage, and every project. */
 export function HomeScreen() {
   const { ws: workspaceId = "" } = useParams();
@@ -184,7 +207,7 @@ export function HomeScreen() {
   if (failed) {
     return <ErrorState title="Could not load this workspace" error={failed.error} onRetry={() => failed.refetch()} />;
   }
-  if (!workspace.data || !projects.data) return <LoadingState label="Loading workspace home" rows={8} />;
+  if (!workspace.data || !projects.data) return <HomeShape />;
 
   const { name } = workspace.data;
   const severalProjects = projects.data.length > 1;

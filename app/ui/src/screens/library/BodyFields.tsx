@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import type { ItemBody, McpServer } from "@/bindings";
-import { Field, Input, Select, Textarea } from "@/components/Field";
+import { Field, Input, Textarea } from "@/components/Field";
+import { Select, named, worded } from "@/components/Select";
 import { Icon } from "@/components/Icon";
 import { ItemFiles } from "./ItemFiles";
 import { kinds, parseLines, parseList, parsePairs, writePairs } from "./kinds";
@@ -80,7 +81,7 @@ function RuleFields({ body, onChange }: Props<"rule">) {
       />
       <Field
         label={`Priority ${body.priority}`}
-        hint="Among rules for every file, and among rules for some paths, the higher one wins. Which of the two sorts wins is on Precedence."
+        hint="Among rules for every file, and among rules for some paths, the higher one wins."
       >
         {({ id, describedBy }) => (
           <input
@@ -104,22 +105,14 @@ function InstructionsFields({ body, onChange }: Props<"instructions">) {
   return (
     <Field label="File" hint="It becomes a marked part of this file. What the project wrote there stays. It has no priority: rules have one.">
       {({ id, describedBy }) => (
-        <Select
-          id={id}
-          aria-describedby={describedBy}
-          value={body.file}
-          onChange={(e) => onChange({ ...body, file: e.target.value as typeof body.file })}
-        >
-          {Object.entries(files).map(([file, label]) => (
-            <option key={file} value={file}>
-              {label}
-            </option>
-          ))}
-        </Select>
+        <Select id={id} aria-describedby={describedBy} value={body.file} options={worded(files)} onChange={(file) => onChange({ ...body, file })} />
       )}
     </Field>
   );
 }
+
+/** Claude Code takes the model itself. No model has this name. */
+const CHOOSES = " chooses";
 
 const models = ["opus", "sonnet", "haiku"];
 const tools = ["Read", "Grep", "Glob", "Edit", "Write", "Bash"];
@@ -142,7 +135,7 @@ function AgentFields({ body, onChange }: Props<"agent">) {
     setParts(next);
     onChange({ ...body, tools: allOf(next) });
   };
-  const named = body.model && !models.includes(body.model) ? [...models, body.model] : models;
+  const known = body.model && !models.includes(body.model) ? [...models, body.model] : models;
   const flip = (tool: string, on: boolean) => allow({ typed, boxes: on ? [...boxes, tool] : boxes.filter((t) => t !== tool) });
   return (
     <>
@@ -155,12 +148,7 @@ function AgentFields({ body, onChange }: Props<"agent">) {
       />
       <Field label="Model">
         {({ id }) => (
-          <Select id={id} value={body.model ?? ""} onChange={(e) => onChange({ ...body, model: e.target.value || null })}>
-            <option value="">Claude Code chooses</option>
-            {named.map((m) => (
-              <option key={m}>{m}</option>
-            ))}
-          </Select>
+          <Select id={id} value={body.model ?? CHOOSES} options={[{ value: CHOOSES, label: "Claude Code chooses" }, ...named(known)]} onChange={(model) => onChange({ ...body, model: model === CHOOSES ? null : model })} />
         )}
       </Field>
       <fieldset className="flex min-w-0 flex-col">
@@ -235,13 +223,7 @@ function HookFields({ body, onChange, listPath }: Props<"hook"> & { listPath: st
       <Pair>
         <Field label="When">
           {({ id }) => (
-            <Select id={id} value={body.event} onChange={(e) => onChange({ ...body, event: e.target.value })}>
-              {events.map((event) => (
-                <option key={event} value={event}>
-                  {moments[event] ? `${moments[event]} (${event})` : event}
-                </option>
-              ))}
-            </Select>
+            <Select id={id} value={body.event} options={events.map((event) => ({ value: event, label: moments[event] ? `${moments[event]} (${event})` : event }))} onChange={(event) => onChange({ ...body, event })} />
           )}
         </Field>
         <Text
@@ -308,13 +290,7 @@ function ServerFields({ body, onChange }: Props<"mcp_server">) {
     <>
       <Field label="Reached by">
         {({ id }) => (
-          <Select id={id} value={server.type} onChange={(e) => reach(e.target.value as McpServer["type"])}>
-            {Object.entries(reached).map(([type, label]) => (
-              <option key={type} value={type}>
-                {label}
-              </option>
-            ))}
-          </Select>
+          <Select id={id} value={server.type} options={worded(reached)} onChange={reach} />
         )}
       </Field>
       {server.type === "stdio" ? (

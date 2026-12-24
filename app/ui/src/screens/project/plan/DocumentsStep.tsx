@@ -219,7 +219,7 @@ export function DocumentsStep({ project, draft }: { project: Project; draft: Pla
   const [tab, setTab] = useState("prd");
   // When only reading it again failed, the plan and an open editor stay.
   if (!plan.data) {
-    if (!plan.isError) return <LoadingState label="Loading the documents" rows={6} />;
+    if (!plan.isError) return <LoadingState as="split" label="Loading the documents" rows={6} />;
     return <ErrorState title="Could not load the documents" error={plan.error} onRetry={() => plan.refetch()} />;
   }
   return (

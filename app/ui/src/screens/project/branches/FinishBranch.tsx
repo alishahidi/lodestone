@@ -23,7 +23,7 @@ export function FinishBranch({ projectId, name, base, finish }: {
         </Button>
       ) : (
         <SureButton variant="default" sure="Merge it now" label={`Merge ${name} into ${base}`} busy={merge.isPending} onConfirm={() => merge.mutate({ name, into: base })}>
-          {merge.isPending ? "Merging" : `Merge into ${base}`}
+          {`Merge into ${base}`}
         </SureButton>
       )}
       {merge.isError && (

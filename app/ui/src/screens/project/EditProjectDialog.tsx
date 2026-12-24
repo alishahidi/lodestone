@@ -44,7 +44,8 @@ export function EditProjectDialog({ project, onClose }: { project: Project; onCl
             variant="primary"
             type="submit"
             form={formId}
-            disabled={update.isPending || !name.trim() || !keyPrefix.trim()}
+            busy={update.isPending} disabled={!name.trim() || !keyPrefix.trim()}
+            why={(!name.trim() || !keyPrefix.trim()) && "It needs a name and a prefix"}
           >
             Save
           </Button>

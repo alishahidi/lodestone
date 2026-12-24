@@ -132,9 +132,9 @@ function Fixes({ report, checks }: { report: HealthReport; checks: ToolChecks })
         )}
       </div>
       <div>
-        <Button variant="primary" type="submit" disabled={busy}>
+        <Button variant="primary" type="submit" busy={busy}>
           <Icon name="refresh" />
-          {busy ? "Checking…" : "Check again"}
+          Check again
         </Button>
       </div>
     </form>
@@ -204,7 +204,7 @@ export function SetupScreen({ onDone, onProject }: {
     const what = failed === health ? "Could not check your tools" : "Could not load your workspaces";
     return <ErrorState title={what} error={failed.error} onRetry={() => void failed.refetch()} />;
   }
-  if (!health.data || !workspaces.data) return <LoadingState label="Checking your tools" rows={5} />;
+  if (!health.data || !workspaces.data) return <LoadingState page as="list" label="Checking your tools" rows={5} />;
   const first = isFirst ?? workspaces.data.length === 0;
   const next = () => {
     setIsFirst(first);

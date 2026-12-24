@@ -78,5 +78,5 @@ export function BudgetScreen() {
   if (budget.isError) {
     return <ErrorState title="Could not load the budget" error={budget.error} onRetry={() => budget.refetch()} />;
   }
-  return <LoadingState label="Loading the budget" rows={8} />;
+  return <LoadingState page as="chart" label="Loading the budget" rows={8} />;
 }

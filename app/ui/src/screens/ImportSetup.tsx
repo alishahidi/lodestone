@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { SourceReview, Workspace } from "@/bindings";
 import { Button } from "@/components/Button";
-import { Field, Input, Select } from "@/components/Field";
+import { Field, Input } from "@/components/Field";
+import { Select } from "@/components/Select";
 import { Icon } from "@/components/Icon";
 import { errorMessage } from "@/lib/errors";
 import { readLastWorkspace } from "@/lib/lastWorkspace";
@@ -31,14 +32,7 @@ function Where({ workspaces, into, name, error, busy, onInto, onName }: {
       {workspaces.length > 0 && (
         <Field label="Into the library of">
           {({ id }) => (
-            <Select id={id} value={into} disabled={busy} onChange={(e) => onInto(e.target.value)}>
-              {workspaces.map((w) => (
-                <option key={w.id} value={w.id}>
-                  {w.name}
-                </option>
-              ))}
-              <option value={NEW}>A new workspace</option>
-            </Select>
+            <Select id={id} value={into} disabled={busy} options={[...workspaces.map((w) => ({ value: w.id, label: w.name })), { value: NEW, label: "A new workspace" }]} onChange={onInto} />
           )}
         </Field>
       )}
@@ -135,7 +129,7 @@ export function ImportSetup({ workspaces, onBack, onDone }: {
         <Review
           key={review.id}
           review={review}
-          busy={isTaking ? "Taking" : look.isPending ? "Reading" : null}
+          busy={isTaking ? "taking" : look.isPending ? "reading" : null}
           isOld={look.isError}
           left={left}
           onLeave={setLeft}
@@ -168,8 +162,8 @@ export function ImportSetup({ workspaces, onBack, onDone }: {
         <Icon name="folder" />
         <p>Drop a folder here, or choose one.</p>
         <div className="flex flex-wrap gap-2">
-          <Button aria-disabled={look.isPending} onClick={() => !look.isPending && void choose()}>
-            {look.isPending ? "Reading" : "Choose folder"}
+          <Button busy={look.isPending} onClick={() => void choose()}>
+            Choose folder
           </Button>
           {look.isPending && (
             <Button variant="quiet" onClick={() => look.reset()}>

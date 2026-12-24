@@ -37,10 +37,10 @@ export function AttachButton({ busy, add, isOver }: { busy: boolean } & Adding) 
     <Button
       variant="quiet"
       className="shrink-0"
-      disabled={busy}
-      aria-disabled={add.isPending}
+      busy={add.isPending}
+      aria-disabled={busy}
       title="Files, or a picture that you paste into the box. You can also drop files on the window."
-      onClick={() => !add.isPending && void choose()}
+      onClick={() => busy || void choose()}
     >
       <Icon name="image" />
       {isOver ? "Let go to attach it" : "Attach"}
@@ -64,7 +64,7 @@ export function Attachments({ to, busy, add }: { to: AttachedTo; busy: boolean }
                 {file.name}
               </span>
               <span className="text-xs text-fg3">{formatBytes(file.bytes)}</span>
-              <Button variant="quiet" iconOnly aria-label={`Take away ${file.name}`} title="Take it away" disabled={busy || remove.isPending} onClick={() => remove.mutate(file.id)}>
+              <Button variant="quiet" iconOnly aria-label={`Take away ${file.name}`} title="Take it away" busy={busy} disabled={remove.isPending} onClick={() => remove.mutate(file.id)}>
                 <Icon name="x" />
               </Button>
             </li>

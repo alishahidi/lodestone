@@ -10,6 +10,7 @@ import { installMockIpc } from "@/mock/ipc";
 import { useLinkNotes } from "@/stores/links";
 import { LinksScreen } from "./LinksScreen";
 import { edgesOf, relation } from "./words";
+import { choose } from "@/test/pick";
 
 const WS = "ws0001";
 const show = (ws = WS) => {
@@ -103,7 +104,7 @@ it("adds a link, shows it, changes it and deletes it", async () => {
   show();
   await click("Add link");
   const dialog = within(await screen.findByRole("dialog", { name: "Add a link" }));
-  const pick = async (label: string, name: string) => userEvent.selectOptions(dialog.getByLabelText(label), name);
+  const pick = async (label: string, name: string) => choose(dialog.getByLabelText(label), name);
   await pick("Project", "docs-site");
   await pick("How it depends", "reads the configuration of");
   await pick("On which project", "docs-site");
@@ -135,8 +136,8 @@ it("says why a link was not added, and keeps the form", async () => {
   show();
   await click("Add link");
   const dialog = within(await screen.findByRole("dialog"));
-  await userEvent.selectOptions(dialog.getByLabelText("Project"), "web-app");
-  await userEvent.selectOptions(dialog.getByLabelText("On which project"), "shared-lib");
+  await choose(dialog.getByLabelText("Project"), "web-app");
+  await choose(dialog.getByLabelText("On which project"), "shared-lib");
   await userEvent.type(dialog.getByLabelText("What it is about"), "@Acme/Money");
   await userEvent.click(dialog.getByRole("button", { name: "Add link" }));
   expect(await dialog.findByRole("alert")).toHaveTextContent("already");
@@ -147,7 +148,7 @@ it("leaves the tasks of a project behind that is not part of the link any more",
   show();
   await click(/^web-app calls its API/);
   await click("Change link");
-  await userEvent.selectOptions(await screen.findByLabelText("Project"), "mobile");
+  await choose(await screen.findByLabelText("Project"), "mobile");
   await click("Save");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect((await kept()).find((l) => l.kind === "api")?.tasks.map((t) => t.key)).toEqual(["BIL-32"]);

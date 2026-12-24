@@ -25,7 +25,7 @@ function ProjectTasks({ project, filter, chosen, onToggle }: { project: Project;
       ) : board.isError ? (
         <ErrorState title="Could not load the tasks" error={board.error} onRetry={() => void board.refetch()} />
       ) : (
-        <LoadingState label="Loading the tasks" />
+        <LoadingState as="list" label="Loading the tasks" />
       )}
       {tasks.map((task) => (
         <label key={task.id} className="ck min-h-8 min-w-0">
@@ -62,7 +62,7 @@ export function TasksDialog({ workspaceId, projects, link, onClose }: { workspac
       footer={
         <>
           <Button variant="quiet" onClick={onClose} disabled={save.isPending}>Cancel</Button>
-          <Button variant="primary" type="submit" form={formId} disabled={save.isPending}>Save</Button>
+          <Button variant="primary" type="submit" form={formId} busy={save.isPending}>Save</Button>
         </>
       }
     >

@@ -12,7 +12,7 @@ export function Board({ project }: { project: Project }) {
   if (board.isError && !board.data) {
     return <ErrorState title="Could not load the board" error={board.error} onRetry={() => board.refetch()} />;
   }
-  if (!board.data) return <LoadingState label="Loading the board" rows={8} />;
+  if (!board.data) return <LoadingState as="board" label="Loading the board" rows={8} />;
   if (board.data.tasks.length === 0) {
     return (
       <EmptyState

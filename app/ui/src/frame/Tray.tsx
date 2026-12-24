@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import { Button } from "@/components/Button";
 import { ErrorState, LoadingState } from "@/components/Feedback";
 import { Icon } from "@/components/Icon";
+import { Leaves } from "@/components/Moves";
 import { StatusDot } from "@/components/Status";
 import { readStoredList, writeStored } from "@/lib/storage";
 import { useNow } from "@/lib/useNow";
@@ -49,6 +50,7 @@ export function Tray({ workspaceId }: { workspaceId: string | null }) {
       </D.Trigger>
       <D.Portal container={document.querySelector<HTMLElement>(".app")}>
         <D.Content data-tray className="dlg fixed top-11 right-4 z-40 flex max-h-[calc(100vh-60px)] w-100 max-w-[calc(100vw-32px)] flex-col px-4 py-2 outline-none">
+          <Leaves />
           <div className="flex min-h-8 shrink-0 items-center gap-2">
             <D.Title className="font-bold">Notifications</D.Title>
             <Button variant="quiet" className="ml-auto" aria-disabled={fresh === 0} onClick={() => fresh > 0 && markRead(notices.map((n) => n.id))}>
@@ -57,7 +59,7 @@ export function Tray({ workspaceId }: { workspaceId: string | null }) {
           </div>
           <D.Description className="sr-only">What waits for you and what was finished, in all workspaces.</D.Description>
           {failed && <ErrorState title="Could not read everything" error={failed.error} onRetry={() => void failed.refetch()} />}
-          {isReading && notices.length === 0 && <LoadingState label="Loading what happened" rows={2} />}
+          {isReading && notices.length === 0 && <LoadingState as="list" label="Loading what happened" rows={2} />}
           {!failed && !isReading && notices.length === 0 && <p className="py-3 text-fg2">Questions, plans and finished tasks show up here.</p>}
           <ul className="scroll min-h-0 flex-1">
             {notices.map((n) => (

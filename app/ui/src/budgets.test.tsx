@@ -227,7 +227,7 @@ describe("rest", () => {
 
   it("R1 the top bar does not show an empty gauge when the budget cannot be read", async () => {
     mocks.budgetToday.mockRejectedValue({ code: "storage", message: "locked" });
-    show(<TopBar workspaceId="w1" />);
+    show(<TopBar workspaceId="w1" isFinding={false} />);
     await waitFor(() => expect(mocks.budgetToday).toHaveBeenCalled());
     await act(async () => {});
     expect(screen.queryByRole("meter", { name: "Daily budget used" })).toBeNull();
@@ -235,7 +235,7 @@ describe("rest", () => {
 
   it("R2 a meter is not above its own maximum", async () => {
     mocks.budgetToday.mockResolvedValue({ used: 250_000, limit: limitOf("daily", 250, "stop"), rules: aBudget().rules });
-    show(<TopBar workspaceId="w1" />);
+    show(<TopBar workspaceId="w1" isFinding={false} />);
     await screen.findByText("250%");
     const meter = screen.getByRole("meter");
     expect(Number(meter.getAttribute("aria-valuenow"))).toBeLessThanOrEqual(Number(meter.getAttribute("aria-valuemax")));

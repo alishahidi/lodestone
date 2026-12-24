@@ -63,7 +63,7 @@ export function Export({ workspaceId, name: workspace, items }: { workspaceId: s
   const findings = check.data?.findings ?? [];
   const blocked = findings.length > 0 && !placeholders;
   const exists = isAppError(run.error) && run.error.code === "pack_exists";
-  const canExport = chosen.length > 0 && name.trim() !== "" && check.isSuccess && !blocked && !run.isPending;
+  const canExport = chosen.length > 0 && name.trim() !== "" && check.isSuccess && !blocked;
 
   const flip = (kind: Kind, on: boolean) => {
     run.reset();
@@ -73,7 +73,7 @@ export function Export({ workspaceId, name: workspace, items }: { workspaceId: s
   };
   const write = (folder: string, replace: boolean) => run.mutate({ kinds: chosen, name, folder, placeholders, replace });
   const choose = async () => {
-    if (!canExport) return;
+    if (!canExport || run.isPending) return;
     try {
       const folder = await openFolder({ directory: true, multiple: false, title: "Choose where the pack goes" });
       if (typeof folder === "string") write(folder, false);
@@ -140,8 +140,8 @@ export function Export({ workspaceId, name: workspace, items }: { workspaceId: s
             </p>
           )}
           <div>
-            <Button ref={exportButton} variant="primary" aria-disabled={!canExport} onClick={() => void choose()}>
-              {run.isPending ? "Exporting" : check.isPending && chosen.length > 0 ? "Checking for secrets" : "Choose a folder and export"}
+            <Button ref={exportButton} variant="primary" busy={run.isPending} aria-disabled={!canExport} onClick={() => void choose()}>
+              {check.isPending && chosen.length > 0 ? "Checking for secrets" : "Choose a folder and export"}
             </Button>
           </div>
           <p className="text-fg2">

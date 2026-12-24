@@ -88,7 +88,7 @@ export function ReportsScreen() {
     <div className="flex min-w-0 flex-col gap-6">
       <WeekHeader isPage week={week} title={title} now={now} since={workspace?.created_at ?? 0} markdown={hasSome ? workspaceMarkdown(report, workspace?.name ?? "Workspace", title, now) : null} />
       {query.isError && !report && <ErrorState title="Could not load the report" error={query.error} onRetry={() => void query.refetch()} />}
-      {query.isPending && <LoadingState label="Loading the report" rows={6} />}
+      {query.isPending && <LoadingState as="chart" label="Loading the report" rows={6} />}
       {query.isError && report && <OldData title="Could not read the report again" query={query} />}
       {report && <Content report={report} week={week} workspaceId={ws} now={now} />}
     </div>

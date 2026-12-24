@@ -1,15 +1,22 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { GitNow, Project } from "@/bindings";
-import { DecideButton, LinkButton } from "@/components/Button";
+import { Button, DecideButton, LinkButton } from "@/components/Button";
+import { Dialog } from "@/components/Dialog";
+import { Skeleton } from "@/components/Feedback";
 import { Icon } from "@/components/Icon";
+import { More, type MenuItem } from "@/components/Menu";
 import { OutLink } from "@/components/OutLink";
 import { SureButton } from "@/components/SureButton";
 import { cn } from "@/lib/cn";
 import { errorMessage } from "@/lib/errors";
 import { plural } from "@/lib/format";
-import { useGet, useGitNow, useMergeBranch, useMergeDraft, usePush, useTarget } from "@/queries/git";
+import { useLate } from "@/lib/useLate";
+import { useGet, useGitNow, useMergeBranch, useMergeDraft, usePush } from "@/queries/git";
 import { PullDialog } from "../branches/PullDialog";
 import { useTrustFirst } from "../plan/useTrustFirst";
+import { MESSAGE_ID } from "./Code";
+import { MERGE_ID } from "./MergeToDecide";
+import { TargetSelect } from "./TargetSelect";
 
 /** Something that waits is told in the colour of what waits. The words say it too. */
 function Told({ waits, children }: { waits?: boolean; children: string }) {
@@ -24,132 +31,189 @@ function Standing({ now }: { now: GitNow }) {
       {!now.remote ? <Told>no remote</Told> : now.unpushed > 0 ? <Told waits>{`${plural(now.unpushed, "commit")} not pushed`}</Told> : <Told>everything pushed</Told>}
       {now.incoming > 0 && <Told waits>{`${plural(now.incoming, "commit")} on ${now.remote} not here`}</Told>}
       {now.target && now.behind ? <Told>{`${now.behind} behind ${now.target.value}`}</Told> : null}
+      {now.pr_url && (
+        <span className="text-fg2">
+          pull request {now.pr_state}: <OutLink href={now.pr_url}>open it</OutLink>
+        </span>
+      )}
     </>
   );
 }
 
-function Target({ project, now }: { project: Project; now: GitNow }) {
-  const choose = useTarget(project.id);
-  const { branch, target } = now;
-  if (!branch) return null;
+const finishText = { pull_request: "by pull request", merge: "by merge", keep: "" };
+
+/** Where the branch goes when it is finished. */
+function Goes({ project, now }: { project: Project; now: GitNow }) {
+  if (!now.branch) return null;
   if (now.is_shared) return <span className="text-fg2">shared by the team</span>;
-  const all = [...new Set([...(target ? [target.value] : []), ...now.targets])];
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-2 text-fg2">
-      goes into
-      <select
-        className="sel w-auto! max-w-60"
-        aria-label={`Target of ${branch}`}
-        title={target ? `From: ${target.why}` : undefined}
-        value={target?.value ?? ""}
-        disabled={choose.isPending}
-        onChange={(e) => choose.mutate({ name: branch, target: e.target.value })}
-      >
-        {!target && <option value="">choose a branch</option>}
-        {all.map((t) => (
-          <option key={t}>{t}</option>
-        ))}
-      </select>
-      {target && <span className="text-xs" title={`From: ${now.finish.why}`}>{now.finish.value === "pull_request" ? "by pull request" : now.finish.value === "merge" ? "by merge" : ""}</span>}
-      {choose.isError && <span role="alert" className="text-failed wrap-anywhere">{errorMessage(choose.error)}</span>}
+      <span className="whitespace-nowrap">goes into</span>
+      <TargetSelect project={project} now={now} />
+      {now.target && (
+        <span className="text-xs whitespace-nowrap" title={`From: ${now.finish.why}`}>
+          {finishText[now.finish.value]}
+        </span>
+      )}
     </span>
   );
 }
 
-/** The one step that fits next. */
-function Next({ project, now, isCode }: { project: Project; now: GitNow; isCode: boolean }) {
+/** Something that git can do now. */
+interface Step {
+  word: string;
+  /** What it does, for the menu. */
+  note: string;
+  /** What the second click says, for what others would see at once. */
+  sure?: string;
+  isBusy: boolean;
+  run: () => void;
+}
+
+/** What git can do with this branch: the step that fits next, and the others. */
+function useSteps(project: Project, now: GitNow, isCode: boolean, onPull: () => void) {
   const push = usePush(project.id);
   const merge = useMergeBranch(project.id);
-  const { withTrust, dialog } = useTrustFirst(project);
   const get = useGet(project.id);
-  const isMerging = Boolean(useMergeDraft(project.id).data);
-  const [isAsking, setAsking] = useState(false);
-  const { branch, target } = now;
-  const error = push.error ?? merge.error ?? get.error;
-  const pushIt = (name: string) => withTrust(() => push.mutate(name));
-  // Some files are never committed. So what fits for the commits stands beside the look at the changes.
-  const isLook = now.next === "look";
-  const hasStep = ["push", "pull_request", "merge", "push_target"].includes(now.beside);
-  const kind = isLook ? now.beside : now.next;
-  const variant = isLook && !isCode ? "default" : "primary";
-  const look = () => {
-    if (!isLook) return null;
-    if (!isCode) return <LinkButton variant="primary" to={`/p/${project.id}/code`}>Look at the code</LinkButton>;
-    return hasStep ? null : <span className="text-fg2">Look at it, then commit below</span>;
-  };
-  const step = () => {
-    if (isLook && !hasStep) return null;
-    if (now.next === "end_it") return <span className="text-human">Git is in the middle of {now.middle}. End it in your editor or terminal.</span>;
-    if (!branch) return <span className="text-human">No branch is checked out in your folder</span>;
-    // They have to be here before anything can be pushed.
-    if (kind === "push" && now.incoming > 0) return null;
-    if (kind === "push" && now.is_shared) return <SureButton variant={variant} sure={`Push ${branch} now`} busy={push.isPending} onConfirm={() => pushIt(branch)}>{push.isPending ? "Pushing" : `Push ${branch}`}</SureButton>;
-    if (kind === "push") return <DecideButton variant={variant} busy={push.isPending} onDecide={() => pushIt(branch)}>{push.isPending ? "Pushing" : "Push"}</DecideButton>;
-    if (kind === "choose_target") return <span className="text-fg2">Choose where this branch goes</span>;
-    if (!target) return <span className="text-fg2">Nothing to do in git</span>;
-    if (kind === "pull_request") return <DecideButton variant={variant} onDecide={() => withTrust(() => setAsking(true))}>{`Create pull request into ${target.value}`}</DecideButton>;
-    if (kind === "merge") return <SureButton variant={variant} sure="Merge it now" busy={merge.isPending} onConfirm={() => merge.mutate({ name: branch, into: target.value })}>{merge.isPending ? "Merging" : `Merge into ${target.value}`}</SureButton>;
-    if (kind === "push_target") return <SureButton variant={variant} sure={`Push ${target.value} now`} busy={push.isPending} onConfirm={() => pushIt(target.value)}>{push.isPending ? "Pushing" : `Push ${target.value}`}</SureButton>;
-    return <span className="text-fg2">Nothing to do in git</span>;
-  };
-  /** The other way, for the times when the user works differently than usual. */
-  const other = () => {
-    if (!branch || !target) return null;
-    if (kind === "merge" && now.remote && now.unpushed > 0 && now.incoming === 0)
-      return <DecideButton variant="quiet" busy={push.isPending} onDecide={() => pushIt(branch)}>Only push</DecideButton>;
-    if (kind === "pull_request")
-      return <SureButton variant="quiet" sure={`Merge into ${target.value} now`} busy={merge.isPending} onConfirm={() => merge.mutate({ name: branch, into: target.value })}>Merge without one</SureButton>;
-    return null;
-  };
-  /** What others did: on the remote, and in the branch that this one goes into. */
-  const news = () => {
-    if (!branch || now.middle) return null;
-    const from = (name: string | null) => withTrust(() => get.mutate(name));
-    const word = now.incoming > 0 ? `Get ${plural(now.incoming, "commit")}` : "Pull";
-    return (
-      <>
-        {now.remote && (now.incoming > 0 || isCode) && (
-          <DecideButton variant={now.incoming > 0 ? "default" : "quiet"} title={`Brings what is new on ${now.remote} into ${branch}`} busy={get.isPending} onDecide={() => from(null)}>{get.isPending ? "Getting" : word}</DecideButton>
-        )}
-        {isCode && target && target.value !== branch && (
-          <DecideButton variant="quiet" title={`Brings what is new in ${target.value} into ${branch}`} busy={get.isPending} onDecide={() => from(target.value)}>{`Bring in ${target.value}`}</DecideButton>
-        )}
-      </>
-    );
-  };
-  if (isMerging) {
-    return isCode ? <span className="ml-auto text-human">Decide the merge below</span> : <LinkButton className="ml-auto" variant="primary" to={`/p/${project.id}/code`}>A merge waits for you</LinkButton>;
+  const { withTrust, dialog } = useTrustFirst(project);
+  const { branch, target, remote } = now;
+  const steps: Step[] = [];
+  let next: Step | undefined;
+  if (branch && !now.middle) {
+    const into = target?.value;
+    // Some files are never committed. So what fits for the commits counts beside the look at the changes.
+    const kind = now.next === "look" ? now.beside : now.next;
+    const pushes = (name: string, isShared: boolean): Step => ({
+      word: isShared ? `Push ${name}` : "Push",
+      note: `Sends its commits to ${remote ?? "the remote"}`,
+      sure: isShared ? `Push ${name} now` : undefined,
+      isBusy: push.isPending,
+      run: () => withTrust(() => push.mutate(name)),
+    });
+    const merges = (word: string, sure: string): Step => ({
+      word,
+      note: `Into ${into}, on this computer. You can undo it.`,
+      sure,
+      isBusy: merge.isPending,
+      run: () => into && merge.mutate({ name: branch, into }),
+    });
+    const gets = (word: string, note: string, from: string | null): Step => ({ word, note, isBusy: get.isPending, run: () => withTrust(() => get.mutate(from)) });
+    const pull = remote ? gets(now.incoming > 0 ? `Get ${plural(now.incoming, "commit")}` : "Pull", `Brings what is new on ${remote} into ${branch}`, null) : undefined;
+
+    if (kind === "push") {
+      // What others pushed has to be here before anything can be pushed.
+      next = now.incoming > 0 ? pull : pushes(branch, now.is_shared);
+    } else if (kind === "pull_request" && into) {
+      next = { word: `Create pull request into ${into}`, note: "You see its words first", isBusy: false, run: () => withTrust(onPull) };
+      steps.push(merges("Merge without a pull request", `Merge into ${into} now`));
+    } else if (kind === "merge" && into) {
+      next = merges(`Merge into ${into}`, "Merge it now");
+      if (remote && now.unpushed > 0 && now.incoming === 0) steps.push({ ...pushes(branch, false), word: "Only push" });
+    } else if (kind === "push_target" && into) next = pushes(into, true);
+    if (pull && next !== pull && (now.incoming > 0 || isCode)) steps.push(pull);
+    if (isCode && into && into !== branch) steps.push(gets(`Bring in ${into}`, `Brings what is new in ${into} into ${branch}`, into));
   }
+  return { next, others: steps, isBusy: push.isPending || merge.isPending || get.isPending, error: push.error ?? merge.error ?? get.error, dialog };
+}
+
+function StepButton({ step }: { step: Step }) {
+  if (step.sure) return <SureButton variant="primary" sure={step.sure} busy={step.isBusy} onConfirm={step.run}>{step.word}</SureButton>;
+  return <DecideButton variant="primary" busy={step.isBusy} onDecide={step.run}>{step.word}</DecideButton>;
+}
+
+/** Asks before a step from the menu that others would see at once: a menu has no second click. */
+function AskFirst({ step, onClose }: { step: Step; onClose: () => void }) {
+  return (
+    <Dialog
+      open
+      careful
+      onOpenChange={(open) => !open && onClose()}
+      title={`${step.word}?`}
+      description={`${step.note.replace(/\.$/, "")}.`}
+      footer={
+        <>
+          <Button variant="quiet" onClick={onClose}>Cancel</Button>
+          <Button variant="primary" onClick={() => (onClose(), step.run())}>{step.sure}</Button>
+        </>
+      }
+    />
+  );
+}
+
+const goTo = (id: string) => () => {
+  const el = document.getElementById(id);
+  el?.scrollIntoView({ block: "center" });
+  el?.focus({ preventScroll: true });
+};
+
+/** One main button, and a menu with the others. */
+function Next({ project, now, isCode }: { project: Project; now: GitNow; isCode: boolean }) {
+  const isMerging = Boolean(useMergeDraft(project.id).data);
+  const [isPulling, setPulling] = useState(false);
+  const [asked, setAsked] = useState<Step | null>(null);
+  const { next, others, isBusy, error, dialog } = useSteps(project, now, isCode, () => setPulling(true));
+  const code = `/p/${project.id}/code`;
+  const isLook = now.next === "look";
+  // On the tab with the code, the look at it is there already.
+  const inMenu = isMerging ? [] : isLook && next && !isCode ? [next, ...others] : others;
+  const items = inMenu.map((step): MenuItem => ({ label: step.word, note: step.note, onSelect: () => (step.sure ? setAsked(step) : step.run()) }));
+  const main = (): ReactNode => {
+    // What only leads somewhere is no main button: the open tab has its own.
+    if (isMerging) return isCode ? <Button onClick={goTo(MERGE_ID)}>Go to the merge</Button> : <LinkButton variant="primary" to={code}>A merge waits for you</LinkButton>;
+    if (now.next === "end_it") return <span className="text-human">Git is in the middle of {now.middle}. End it in your editor or terminal.</span>;
+    if (isLook && !isCode) return <LinkButton to={code}>Look at the code</LinkButton>;
+    if (!now.branch) return <span className="text-human">No branch is checked out in your folder</span>;
+    if (next) return <StepButton key={next.word} step={next} />;
+    if (isLook) return <Button onClick={goTo(MESSAGE_ID)}>Write the commit message</Button>;
+    // The list of branches beside it says what is missing.
+    return now.next === "choose_target" ? null : <span className="text-fg2">Nothing to do in git</span>;
+  };
   return (
     <>
-      <span className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
-        {news()}
-        {other()}
-        {step()}
-        {look()}
+      <span className="row-span-2 flex min-w-0 items-center justify-end gap-2 max-[760px]:row-span-1 max-[760px]:justify-start">
+        {main()}
+        <More of="git" items={items} busy={isBusy} />
       </span>
-      {error && <p role="alert" className="min-w-0 basis-full text-failed wrap-anywhere">{errorMessage(error)}</p>}
+      {error && <p role="alert" className="col-span-full min-w-0 text-failed wrap-anywhere">{errorMessage(error)}</p>}
       {dialog}
-      {isAsking && branch && target && <PullDialog projectId={project.id} name={branch} base={target.value} targets={now.targets} onClose={() => setAsking(false)} />}
+      {asked && <AskFirst step={asked} onClose={() => setAsked(null)} />}
+      {isPulling && now.branch && now.target && <PullDialog projectId={project.id} name={now.branch} base={now.target.value} targets={now.targets} onClose={() => setPulling(false)} />}
     </>
   );
 }
 
-/** Where the user is in git, on every tab of a project: branch, target, what waits, and the next step. */
+const frame = "grid min-h-[70px] min-w-0 grid-cols-[minmax(0,1fr)_auto] content-center items-center gap-x-4 gap-y-1 rounded-md border border-line2 bg-raise px-3 py-2 max-[760px]:grid-cols-1";
+
+/** The place of the line while git is read, so that the tabs below it stay where they are. */
+export function GitBarShape() {
+  const isLate = useLate();
+  return (
+    <div className={cn(frame, "transition-opacity", !isLate && "opacity-0")} aria-hidden>
+      <span className="flex h-8 items-center gap-2"><Skeleton width="16px" height={16} /><Skeleton width="104px" height={16} /><Skeleton width="150px" height={30} /></span>
+      <span className="row-span-2 flex gap-2 max-[760px]:hidden"><Skeleton width="136px" height={32} /><Skeleton width="32px" height={32} /></span>
+      <span className="pl-6"><Skeleton width="280px" /></span>
+    </div>
+  );
+}
+
+/** Where the user is in git, on every tab of a project: branch, target, what waits, and the next step. Always two lines. */
 export function GitBar({ project, isCode }: { project: Project; isCode: boolean }) {
   const git = useGitNow(project.id);
   const now = git.data;
-  if (!now) return git.isError ? <p className="text-fg2 wrap-anywhere">Lodestone cannot see git here. {errorMessage(git.error)}</p> : <div className="h-12.5" />;
+  if (!now) return git.isError ? <p className="rounded-md border border-line p-3 text-fg2 wrap-anywhere">Lodestone cannot see git here. {errorMessage(git.error)}</p> : <GitBarShape />;
   return (
-    <section aria-label="Git" className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 rounded-md border border-line2 bg-raise px-3 py-2">
-      <span className="flex min-w-0 items-center gap-2 text-base font-bold">
-        <Icon name="git" />
-        <span dir="ltr" className="min-w-0 wrap-anywhere">{now.branch ?? "no branch"}</span>
+    <section aria-label="Git" className={frame}>
+      <span className="flex min-h-8 min-w-0 items-center gap-2 max-[760px]:flex-wrap">
+        <span className="flex min-w-0 items-center gap-2 text-base font-bold">
+          <Icon name="git" />
+          <span dir="ltr" className="min-w-0 truncate">{now.branch ?? "no branch"}</span>
+        </span>
+        <Goes project={project} now={now} />
       </span>
-      <Target project={project} now={now} />
-      <Standing now={now} />
-      {now.pr_url && <span className="text-fg2">pull request {now.pr_state}: <OutLink href={now.pr_url}>open it</OutLink></span>}
       <Next project={project} now={now} isCode={isCode} />
+      <span className="flex min-w-0 flex-wrap items-center gap-x-4 pl-6 text-xs">
+        <Standing now={now} />
+      </span>
     </section>
   );
 }

@@ -51,7 +51,11 @@ for (const [name, route] of Object.entries(screens)) {
   test(`${name}: while it is read, and when that fails`, async ({ page }) => {
     await show(page, "slow", route);
     await isWhole(page);
-    if (!readsNothing.has(name)) await expect.soft(page.locator("#main").getByRole("status").first()).toBeAttached();
+    if (!readsNothing.has(name)) {
+      await expect.soft(page.locator("#main").getByRole("status").first()).toBeAttached();
+      // It is drawn too: grey, in the form of what comes.
+      await expect.soft(page.locator("#main .skel").first()).toBeVisible();
+    }
     await show(page, "fail", route);
     await isWhole(page);
     if (readsNothing.has(name)) return;
@@ -125,4 +129,27 @@ test("the first start, with nothing at all", async ({ page }) => {
     await show(page, "empty", route);
     await isWhole(page);
   }
+});
+
+test("a list to choose from stays in the window, also at its edge and in a dialog", async ({ page }) => {
+  const isInside = async () => {
+    const list = page.locator(".pop:not([data-picture])");
+    await expect(list).toBeVisible();
+    const { x, y, width, height } = (await list.boundingBox())!;
+    const view = page.viewportSize()!;
+    expect([x >= 0, y >= 0, x + width <= view.width, y + height <= view.height]).toEqual([true, true, true, true]);
+    await page.keyboard.press("Escape");
+    await expect(list).toHaveCount(0);
+  };
+  await show(page, "many", "/p/pr0004/settings", { width: 640, height: 410 });
+  const last = page.locator("#main").getByRole("combobox").last();
+  await last.evaluate((el) => el.scrollIntoView({ block: "end" }));
+  await last.click();
+  await isInside();
+  await show(page, "long", "/w/ws0001/links", { width: 640, height: 410 });
+  await page.getByRole("button", { name: "Add link" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("On which project").click();
+  await isInside();
+  await expect(dialog).toBeVisible();
 });

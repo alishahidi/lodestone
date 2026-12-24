@@ -3,7 +3,8 @@ import { useNavigate, useParams, useSearchParams } from "react-router";
 import type { Project } from "@/bindings";
 import { Button, LinkButton } from "@/components/Button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/Feedback";
-import { Input, Select } from "@/components/Field";
+import { Input } from "@/components/Field";
+import { Select } from "@/components/Select";
 import { PageHeader } from "@/components/PageHeader";
 import { errorMessage } from "@/lib/errors";
 import { plural } from "@/lib/format";
@@ -43,14 +44,7 @@ function FilterBar({ filter, projects, onChange }: { filter: TaskFilter; project
         value={filter.text}
         onChange={(e) => onChange({ ...filter, text: e.target.value })}
       />
-      <Select className="w-38" aria-label="Project" value={filter.project} onChange={(e) => onChange({ ...filter, project: e.target.value })}>
-        <option value="all">All projects</option>
-        {projects.map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.name}
-          </option>
-        ))}
-      </Select>
+      <Select className="w-38" aria-label="Project" value={filter.project} options={[{ value: "all", label: "All projects" }, ...projects.map((p) => ({ value: p.id, label: p.name }))]} onChange={(project) => onChange({ ...filter, project })} />
     </>
   );
 }
@@ -61,7 +55,7 @@ function UnreadProjects({ unread }: { unread: Unread[] }) {
       <span className="min-w-0 text-failed [overflow-wrap:anywhere]">
         The tasks of {project.name} {isOld ? "can be old" : "are missing"} here. {error != null && errorMessage(error)}
       </span>
-      <Button aria-disabled={isBusy} onClick={() => !isBusy && retry()}>Try again</Button>
+      <Button busy={isBusy} onClick={() => retry()}>Try again</Button>
     </div>
   ));
 }
@@ -86,7 +80,10 @@ function WorkspaceBoard({ workspaceId, boards, unread }: { workspaceId: string; 
       {countTasks(shown) > 0 ? (
         <Columns boards={shown} pathOf={(t) => taskOnWorkspaceBoard(workspaceId, t)} filtered={filter.text.trim() !== ""} someProjects={only !== "all"} />
       ) : (
-        <p className="text-fg2">{countTasks(boards) > 0 ? "No task matches that filter." : "No tasks in the other projects."}</p>
+        <EmptyState
+          text={countTasks(boards) > 0 ? "No task matches that filter." : "No tasks in the other projects."}
+          action={countTasks(boards) > 0 && <Button onClick={() => setFilter({ text: "", project: "all" })}>Clear the filter</Button>}
+        />
       )}
       {open && <TaskDrawer key={open.id} task={open} all={all} onClose={() => navigate(`/w/${workspaceId}/board`, { replace: true })} />}
     </div>
@@ -105,7 +102,7 @@ export function BoardScreen() {
   }
   // Only before the first answer. A project that could not be read is "pending" again whenever it is tried again.
   const isFirst = reads.some((r) => r.isPending && r.errorUpdateCount === 0);
-  if (!projects.data || isFirst || (reads.length > 0 && reads.every((r) => r.isPending))) return <LoadingState label="Loading the board" rows={8} />;
+  if (!projects.data || isFirst || (reads.length > 0 && reads.every((r) => r.isPending))) return <LoadingState page as="board" label="Loading the board" rows={8} />;
 
   const boards = list.flatMap((project, i) => (reads[i]?.data ? [{ project, board: reads[i].data }] : []));
   const unread = list.flatMap((project, i) => {

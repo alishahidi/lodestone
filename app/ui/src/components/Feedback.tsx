@@ -5,29 +5,14 @@ import { CopyButton } from "./CopyButton";
 import { Icon } from "./Icon";
 import { StatusLabel } from "./Status";
 
+export { LoadingState, Skeleton } from "./Loading";
+
 /** What a screen or section shows when it has nothing yet: one sentence and the next step. */
 export function EmptyState({ text, action }: { text: string; action?: ReactNode }) {
   return (
     <div className="empty">
       <p className="text-base">{text}</p>
       {action}
-    </div>
-  );
-}
-
-/** A grey placeholder line while data loads. */
-export function Skeleton({ width = "100%", height = 12 }: { width?: string; height?: number }) {
-  return <span className="skel" aria-hidden style={{ width, height }} />;
-}
-
-/** Placeholder rows, announced to screen readers as `label`. */
-export function LoadingState({ label = "Loading", rows = 3 }: { label?: string; rows?: number }) {
-  return (
-    <div role="status" className="flex flex-col gap-4 py-2">
-      <span className="sr-only">{label}</span>
-      {Array.from({ length: rows }, (_, i) => (
-        <Skeleton key={i} width={i === rows - 1 ? "60%" : "100%"} />
-      ))}
     </div>
   );
 }

@@ -88,8 +88,8 @@ export function Progress({ projectId, step }: { projectId: string; step: Plannin
         </StatusLabel>
         <Elapsed run={run} />
       </div>
-      <Button className="ml-auto" disabled={stopping} onClick={() => cancel.mutate()}>
-        {stopping ? "Stopping" : "Cancel"}
+      <Button className="ml-auto" busy={stopping} onClick={() => cancel.mutate()}>
+        Cancel
       </Button>
     </>
   );
@@ -111,7 +111,7 @@ function UnknownRun({ projectId }: { projectId: string }) {
   const cancel = useCancelPlanning(projectId);
   if (cancel.isSuccess) return <p>It was stopped. Try again.</p>;
   return (
-    <Button className="self-start" disabled={cancel.isPending} onClick={() => cancel.mutate()}>
+    <Button className="self-start" busy={cancel.isPending} onClick={() => cancel.mutate()}>
       Stop that run
     </Button>
   );

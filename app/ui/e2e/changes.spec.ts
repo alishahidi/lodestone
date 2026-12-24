@@ -9,7 +9,7 @@ const describeIt = async (page: Page, size?: { width: number; height: number }) 
   await page.getByRole("checkbox", { name: /^infra/ }).check();
 };
 const plan = async (page: Page) => {
-  await page.getByRole("button", { name: "Plan the change set" }).click();
+  await page.getByRole("button", { name: "Plan the workspace task" }).click();
   await expect(page.getByText("about 240k tokens")).toBeVisible();
 };
 /** The projects of the mock are not trusted yet, so each one is asked about. */
@@ -47,7 +47,7 @@ test("the keyboard alone describes, plans and approves, and the focus is never l
   await box(page).focus();
   await page.keyboard.type(request);
   await page.keyboard.press("Tab");
-  await expect(page.getByRole("button", { name: "Plan the change set" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Plan the workspace task" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByText("Claude Code looks into 3 projects")).toBeVisible();
   await expect.poll(() => focused(page)).not.toContain("BODY");

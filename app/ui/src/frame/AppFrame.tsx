@@ -17,13 +17,13 @@ function Offline() {
 
 /** The frame around every screen: sidebar, top bar and the scrolling view. */
 export function AppFrame() {
-  const { workspaceId } = useCurrentWorkspace();
+  const { workspaceId, isFinding } = useCurrentWorkspace();
   return (
     <div className="app">
       <Shortcuts workspaceId={workspaceId} />
-      <Sidebar workspaceId={workspaceId} />
+      <Sidebar workspaceId={workspaceId} isFinding={isFinding} />
       <div className="main">
-        <TopBar workspaceId={workspaceId} />
+        <TopBar workspaceId={workspaceId} isFinding={isFinding} />
         <Offline />
         <main id="main" tabIndex={-1} className="view outline-none flex min-w-0 flex-col gap-6">
           <Outlet />

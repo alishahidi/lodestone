@@ -42,7 +42,7 @@ export function Tabs({
         {action && <div className="ml-auto py-1">{action}</div>}
       </div>
       {items.map((i) => (
-        <T.Content key={i.value} value={i.value} className={action === undefined ? "pt-6" : "pt-4"}>
+        <T.Content key={i.value} value={i.value} className={action === undefined ? "appear pt-6" : "appear pt-4"}>
           {i.content}
         </T.Content>
       ))}

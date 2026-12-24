@@ -34,9 +34,8 @@ function ContractNote({ workspaceId, link }: { workspaceId: string; link: Projec
           <Button
             variant="quiet"
             className="ml-auto"
-            aria-disabled={save.isPending}
+            busy={save.isPending}
             onClick={() => {
-              if (save.isPending) return;
               write(link.id, undefined);
               document.getElementById("main")?.focus();
             }}
@@ -45,9 +44,8 @@ function ContractNote({ workspaceId, link }: { workspaceId: string; link: Projec
           </Button>
           <Button
             variant="primary"
-            aria-disabled={save.isPending}
+            busy={save.isPending}
             onClick={(e) => {
-              if (save.isPending) return;
               // The button goes when the note is saved.
               e.currentTarget.closest("div")?.parentElement?.querySelector("textarea")?.focus();
               save.mutate({ note: typed });

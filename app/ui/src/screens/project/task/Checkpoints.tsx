@@ -63,7 +63,7 @@ export function CheckpointsPanel({ task, onDone }: { task: Task; onDone: () => v
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col border-t border-line">
       {kept.isError && !kept.data && <div className="px-3"><Failed error={kept.error} onRetry={() => kept.refetch()} /></div>}
-      {kept.isPending && <div className="px-3"><LoadingState label="Loading the checkpoints" /></div>}
+      {kept.isPending && <div className="px-3"><LoadingState as="list" label="Loading the checkpoints" /></div>}
       {kept.data && chosen && (
         <>
           <Choice task={task} kept={kept.data} chosen={chosen} onChoose={choose} />
@@ -90,7 +90,7 @@ function GoBackDialog({ task, checkpoint, onClose }: { task: Task; checkpoint: C
       title={`Go back in ${task.key}`}
       description={`To the checkpoint "${labelOf(checkpoint)}".`}
       footer={
-        <Button variant="quiet" aria-disabled={busy} onClick={() => busy || onClose()}>
+        <Button variant="quiet" busy={busy} onClick={() => onClose()}>
           Keep it as it is
         </Button>
       }

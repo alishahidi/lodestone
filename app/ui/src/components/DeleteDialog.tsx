@@ -44,7 +44,7 @@ export function DeleteDialog({
           <Button variant="quiet" onClick={onClose} disabled={busy}>
             Keep it
           </Button>
-          <Button variant="danger" type="submit" form={formId} disabled={!matches || busy}>
+          <Button variant="danger" type="submit" form={formId} busy={busy} disabled={!matches}>
             {`Delete ${kind}`}
           </Button>
         </>

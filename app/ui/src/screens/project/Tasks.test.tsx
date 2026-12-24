@@ -195,7 +195,7 @@ describe("The tasks of an approved plan", () => {
     mocks.projectStop.mockImplementation(changesTo(paused));
     await userEvent.click(await button("Stop now"));
     expect(mocks.projectStop).toHaveBeenCalledWith("p1");
-    expect(await button("Stopping")).toBeDisabled();
+    expect(await button("Stop now")).toHaveAttribute("aria-disabled", "true");
     becomes(paused, task(1, { status: "ready" }), task(2));
     await waitFor(() => expect(screen.queryByText(/finishes first/)).not.toBeInTheDocument());
 

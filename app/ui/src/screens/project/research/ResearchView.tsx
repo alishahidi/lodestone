@@ -62,7 +62,7 @@ export function ResearchSection({ projectId }: { projectId: string }) {
   return (
     <Section title="Research" note={research.data?.length || undefined}>
       <OldData title="Could not load it again" query={research} />
-      {research.isPending && <LoadingState label="Loading the research" rows={2} />}
+      {research.isPending && <LoadingState as="list" label="Loading the research" rows={2} />}
       {research.data?.length === 0 && (
         <SectionEmpty>What tasks with the tag research find out is kept here, and later tasks read it.</SectionEmpty>
       )}

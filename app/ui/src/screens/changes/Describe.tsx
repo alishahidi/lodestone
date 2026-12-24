@@ -103,11 +103,13 @@ export function Describe({ workspaceId, projects: all, links, change, onPlan, ch
           <span className="min-w-0 flex-1 text-fg2">
             {isPlanned && isChanged ? "What you changed is not planned. A new plan takes the place of this one." : "Claude Code reads the chosen projects. It changes nothing."}
           </span>
-          {children}
-          <Button variant="primary" disabled={Boolean(why)} why={why} aria-disabled={describe.isPending} onClick={start}>
-            {isPlanned ? "Plan it again" : "Plan the change set"}
-          </Button>
-          <SendKey />
+          <span className="ml-auto flex items-center gap-2">
+            <SendKey />
+            {children}
+            <Button variant="primary" disabled={Boolean(why)} why={why} aria-disabled={describe.isPending} onClick={start}>
+              {isPlanned ? "Plan it again" : "Plan the workspace task"}
+            </Button>
+          </span>
         </div>
         {describe.error && (
           <p role="alert" className="text-failed">

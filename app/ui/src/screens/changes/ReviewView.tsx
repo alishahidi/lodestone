@@ -91,17 +91,17 @@ function Part({ change, part, item, name, checking, isRead }: {
         shown && (
           <div ref={actions} tabIndex={-1} role="group" aria-label={`Decide about ${name}`} className="flex items-center gap-2">
             {verdict === "rolled_back" ? (
-              <DecideButton variant="quiet" busy={isBusy || checking} aria-label={`Undo rollback of ${name}`} onDecide={() => (forget(), bringBack.mutate(project_id))}>
+              <DecideButton variant="quiet" busy={isBusy} off={checking} aria-label={`Undo rollback of ${name}`} onDecide={() => (forget(), bringBack.mutate(project_id))}>
                 Undo rollback
               </DecideButton>
             ) : (
-              <DecideButton variant="quietDanger" busy={isBusy || checking} aria-label={`Roll back ${name}`} onDecide={() => (forget(), rollBack.mutate(work))}>
+              <DecideButton variant="quietDanger" busy={isBusy} off={checking} aria-label={`Roll back ${name}`} onDecide={() => (forget(), rollBack.mutate(work))}>
                 <Icon name="undo" />
                 Roll back
               </DecideButton>
             )}
             {verdict === "waiting" && (
-              <DecideButton busy={isBusy || !isRead} aria-label={`Approve ${name}`} onDecide={() => (forget(), approve.mutate([work]))}>
+              <DecideButton busy={isBusy} off={!isRead} aria-label={`Approve ${name}`} onDecide={() => (forget(), approve.mutate([work]))}>
                 <Icon name="check" />
                 Approve
               </DecideButton>
@@ -188,7 +188,7 @@ export function ReviewView({ change, projects }: Around) {
   const work = useChangeWork(change.id);
   if (!work.data) {
     if (work.isError) return <ErrorState title="Could not load the work" error={work.error} onRetry={() => void work.refetch()} />;
-    return <LoadingState label="Loading the work" rows={8} />;
+    return <LoadingState as="list" label="Loading the work" rows={8} />;
   }
   return <Review change={change} projects={projects} work={work.data} above={<OldData title="Could not load the work again" query={work} />} />;
 }
@@ -223,7 +223,7 @@ function Review({ change, projects, work, above }: Around & { work: ChangeWork; 
           <Together changeId={change.id} work={work} projects={projects} />
         </div>
         {waiting.length > 0 && (
-          <DecideButton variant="primary" className="ml-auto" busy={approve.isPending || unread.length > 0} onDecide={() => approve.mutate(seen)}>
+          <DecideButton variant="primary" className="ml-auto" busy={approve.isPending} off={unread.length > 0} onDecide={() => approve.mutate(seen)}>
             {waiting.length === decidable.length ? "Approve all" : `Approve the remaining ${waiting.length}`}
           </DecideButton>
         )}

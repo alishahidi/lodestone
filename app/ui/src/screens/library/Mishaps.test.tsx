@@ -12,6 +12,7 @@ import { ImportSetup } from "@/screens/ImportSetup";
 import { ProjectScreen } from "@/screens/project/ProjectScreen";
 import { useLibraryDrafts } from "@/stores/library";
 import { LibraryScreen } from "./LibraryScreen";
+import { choose } from "@/test/pick";
 
 const wrap = (route: string, more?: React.ReactNode) =>
   render(
@@ -138,8 +139,8 @@ it("another way to reach a server and back keeps what was typed", async () => {
   wrap("/w/ws0001/library?kind=mcp_server");
   await userEvent.click(await button(/^postgres-local/));
   const reach = await screen.findByLabelText("Reached by");
-  await userEvent.selectOptions(reach, "http");
-  await userEvent.selectOptions(reach, "stdio");
+  await choose(reach, "an address (http)");
+  await choose(reach, "a program on this computer (stdio)");
   expect(screen.getByLabelText("Program")).toHaveValue("npx");
 });
 
@@ -167,7 +168,7 @@ it("what was not chosen stays so when another library is chosen", async () => {
   await userEvent.click(await button("Choose folder"));
   await userEvent.click(await screen.findByRole("checkbox", { name: "Take Format" }));
   expect(screen.getByRole("checkbox", { name: "Take Format" })).not.toBeChecked();
-  await userEvent.selectOptions(screen.getByLabelText("Into the library of"), "A new workspace");
+  await choose(screen.getByLabelText("Into the library of"), "A new workspace");
   await waitFor(() => expect(screen.getByRole("checkbox", { name: "Take Tests" })).toBeChecked());
   expect(screen.getByRole("checkbox", { name: "Take Format" })).not.toBeChecked();
 });
@@ -178,8 +179,8 @@ it("choosing another library while items are taken does not hide that they were 
   wrap("/import", <ImportSetup workspaces={await commands.workspaceList()} onBack={vi.fn()} onDone={onDone} />);
   await userEvent.click(await button("Choose folder"));
   await userEvent.click(await button("Add 4 items"));
-  const into = screen.getByLabelText<HTMLSelectElement>("Into the library of");
-  if (!into.disabled) await userEvent.selectOptions(into, "A new workspace");
+  const into = screen.getByLabelText<HTMLButtonElement>("Into the library of");
+  if (!into.disabled) await choose(into, "A new workspace");
   await pause(1500);
   expect((await commands.libraryItems("ws0001")).some((i) => i.name === "Error messages")).toBe(true);
   expect(onDone).toHaveBeenCalled();
@@ -190,8 +191,8 @@ it("reading a source beside another library is not called taking", async () => {
   await userEvent.click(await button("Choose folder"));
   await button("Add 4 items");
   slow("libraryLookAt", 800);
-  await userEvent.selectOptions(screen.getByLabelText("Into the library of"), "A new workspace");
-  expect(screen.queryByRole("button", { name: "Taking" })).not.toBeInTheDocument();
+  await choose(screen.getByLabelText("Into the library of"), "A new workspace");
+  expect(screen.queryByText(/taking/i)).not.toBeInTheDocument();
 });
 
 it("a source that takes long can be left", async () => {
@@ -204,12 +205,12 @@ it("a source that takes long can be left", async () => {
 
 it("instructions of another project are not shown under a project's name", async () => {
   wrap("/w/ws0001/library/effective?path=a.md");
-  const select = await screen.findByLabelText<HTMLSelectElement>("Project");
+  const select = await screen.findByLabelText<HTMLButtonElement>("Project");
   await screen.findByText(/tokens/);
-  await userEvent.selectOptions(select, "billing-api");
+  await choose(select, "billing-api");
   await screen.findByText(/Local database runs on port 5433/);
   vi.spyOn(commands, "libraryEffective").mockReturnValue(new Promise(() => undefined));
-  await userEvent.selectOptions(select, "infra");
+  await choose(select, "infra");
   expect(screen.queryByText(/Local database runs on port 5433/)).not.toBeInTheDocument();
 });
 
@@ -342,8 +343,8 @@ it("only the last library that is chosen counts, when answers come late and in t
     return real(...a);
   });
   const into = screen.getByLabelText("Into the library of");
-  await userEvent.selectOptions(into, "A new workspace");
-  await userEvent.selectOptions(screen.getByLabelText("Into the library of"), "Acme Platform");
+  await choose(into, "A new workspace");
+  await choose(screen.getByLabelText("Into the library of"), "Acme Platform");
   await pause(1200);
   expect(screen.getByRole("checkbox", { name: "Take Tests" })).not.toBeChecked();
 });
@@ -354,7 +355,7 @@ it("a failed look beside another library does not leave the old review to be tak
   await userEvent.click(await button("Choose folder"));
   await button("Add 4 items");
   vi.spyOn(commands, "libraryLookAt").mockRejectedValue(down);
-  await userEvent.selectOptions(screen.getByLabelText("Into the library of"), "A new workspace");
+  await choose(screen.getByLabelText("Into the library of"), "A new workspace");
   await say();
   expect(screen.getByRole("button", { name: /^Add/ })).toHaveAttribute("aria-disabled", "true");
 });
@@ -400,9 +401,9 @@ it("names the projects that have their own version of an item", async () => {
 
 it("keeps the address of a server that is reached in another way", async () => {
   wrap("/w/ws0001/library?kind=mcp_server&new=1");
-  await userEvent.selectOptions(await screen.findByLabelText("Reached by"), "http");
+  await choose(await screen.findByLabelText("Reached by"), "an address (http)");
   await userEvent.type(screen.getByLabelText("Address"), "https://mcp.example.com");
-  await userEvent.selectOptions(screen.getByLabelText("Reached by"), "sse");
+  await choose(screen.getByLabelText("Reached by"), "an address, older kind (sse)");
   expect(screen.getByLabelText("Address")).toHaveValue("https://mcp.example.com");
 });
 
@@ -440,6 +441,6 @@ it("begins with the library of the workspace that was open last", async () => {
   localStorage.setItem("lodestone.lastWorkspace", other.id);
   wrap("/import", <ImportSetup workspaces={await commands.workspaceList()} onBack={vi.fn()} onDone={vi.fn()} />);
   await userEvent.click(await button("Choose folder"));
-  expect(await screen.findByLabelText("Into the library of")).toHaveValue(other.id);
+  expect(await screen.findByLabelText("Into the library of")).toHaveTextContent("Beta");
   localStorage.clear();
 });

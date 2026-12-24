@@ -6,6 +6,7 @@ import { qk } from "@/queries/keys";
 import { usePlanning } from "@/stores/planning";
 import { useProject } from "@/queries/hooks";
 import { aProject, aRun, aTask } from "@/test/data";
+import { take } from "@/test/pick";
 import { renderWithProviders } from "@/test/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render } from "@testing-library/react";
@@ -85,7 +86,7 @@ describe("What the review of phase 15 found", () => {
     renderWithProviders(<TaskDrawer task={t} all={[t]} onClose={vi.fn()} />);
     await userEvent.click(await screen.findByRole("tab", { name: "Result" }));
     await screen.findByText("Two services.");
-    expect(screen.queryByRole("button", { name: "Mark as done" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "More for BIL-1" })).toBeNull();
     expect(screen.queryByText(/Mark the task as done/)).toBeNull();
   });
   const inClient = (client: QueryClient, ui: React.ReactElement) => render(<QueryClientProvider client={client}><MemoryRouter>{ui}</MemoryRouter></QueryClientProvider>);
@@ -177,7 +178,7 @@ describe("What the review of phase 15 found", () => {
     const t = task({ status: "ready", attempts: 0 });
     mocks.taskDetail!.mockResolvedValue({ ...detail(t, null), runs: [] });
     renderWithProviders(<TaskDrawer task={t} all={[t]} onClose={vi.fn()} />);
-    await userEvent.click(await screen.findByRole("button", { name: "Mark as done" }));
+    await take("More for BIL-1", /^Mark as done/);
     const d = await screen.findByRole("dialog", { name: "Mark BIL-1 as done?" });
     expect(within(d).queryByText(/although the review did not accept it/)).toBeNull();
   });

@@ -73,7 +73,7 @@ export function TrustDialog({
           </Button>
           <Button
             variant="primary"
-            disabled={trust.isPending}
+            busy={trust.isPending}
             onClick={() => trust.mutateAsync().then(onTrusted, () => {})}
           >
             {more ? "Trust" : "Trust and run"}

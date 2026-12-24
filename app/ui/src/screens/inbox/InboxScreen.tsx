@@ -168,7 +168,7 @@ export function InboxScreen() {
           ) : inbox.isError ? (
             <ErrorState title="Could not load the Inbox" error={inbox.error} onRetry={() => void inbox.refetch()} />
           ) : (
-            <LoadingState label="Loading the Inbox" rows={5} />
+            <LoadingState as="list" label="Loading the Inbox" rows={5} />
           )}
           <Section title="Tidy up">
             <div className="flex min-w-0 flex-col items-start gap-3 py-3">

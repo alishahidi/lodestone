@@ -9,15 +9,15 @@ export function AlignButton({ workspaceId, className }: { workspaceId: string; c
   const isAligning = useIsAligning(workspaceId);
   const navigate = useNavigate();
   const claudeMissing = useHealth().data?.claude.found === false;
-  const canStart = !isAligning && !claudeMissing;
-  const start = () =>
+    const start = () =>
     align.mutate(undefined, { onSuccess: ({ dropped }) => void navigate(`/w/${workspaceId}/inbox/${dropped.id}`) });
   return (
     <Button
       className={className}
-      aria-disabled={!canStart}
+      busy={isAligning}
+      aria-disabled={claudeMissing}
       title={claudeMissing ? "Claude Code is not found" : undefined}
-      onClick={() => canStart && start()}
+      onClick={() => claudeMissing || start()}
     >
       Align everything
     </Button>

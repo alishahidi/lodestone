@@ -43,6 +43,7 @@ export const icons = {
   up: L.ArrowUp,
   down: L.ArrowDown,
   right: L.ArrowRight,
+  sort: L.ArrowUpDown,
   git: L.GitBranch,
   commit: L.GitCommitHorizontal,
   undo: L.Undo2,

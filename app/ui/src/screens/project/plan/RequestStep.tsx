@@ -35,7 +35,6 @@ function SizeChoice({ draft, disabled }: { draft: PlanDraft; disabled: boolean }
   return (
     <Section
       title={`Lodestone sizes this as ${draft.answer.size}`}
-      action={<span className="text-fg3">You can change it</span>}
     >
       <div role="radiogroup" aria-label="Size">
         {sizes.map(({ size, label, what }) => (
@@ -184,7 +183,7 @@ export function RequestStep({ project, draft: last }: { project: Project; draft:
   return (
     <div className="cols grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-10">
       <div className="flex min-w-0 flex-col gap-4">
-        <RequestBox projectId={project.id} text={text} onChange={(t) => setText(project.id, t)} readOnly={running} inputRef={box}>
+        <RequestBox project={project} text={text} onChange={(t) => setText(project.id, t)} readOnly={running} inputRef={box}>
           {sizing && <Progress projectId={project.id} step="size" />}
           {!running && (changed || !draft) && (
             <Ways

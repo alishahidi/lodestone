@@ -63,7 +63,7 @@ export function Together({ changeId, work: { items, together, outcome, checking 
                 </StatusLabel>
               )}
             </span>
-            <Button variant="quiet" aria-disabled={isChecking} onClick={() => !isChecking && check.mutate()}>
+            <Button variant="quiet" busy={isChecking} onClick={() => check.mutate()}>
               {together ? "Check again" : "Check together"}
             </Button>
           </>

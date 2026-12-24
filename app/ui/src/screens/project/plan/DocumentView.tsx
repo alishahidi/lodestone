@@ -4,7 +4,8 @@ import type { PlanDocument, PlanDocumentVersion } from "@/bindings";
 import { Button } from "@/components/Button";
 import { DiffView } from "@/components/DiffView";
 import { ErrorState, LoadingState } from "@/components/Feedback";
-import { Select, Textarea } from "@/components/Field";
+import { Textarea } from "@/components/Field";
+import { Select } from "@/components/Select";
 import { Markdown } from "@/components/Markdown";
 import { diffLines } from "@/lib/diff";
 import { errorMessage, isAppError } from "@/lib/errors";
@@ -103,10 +104,10 @@ function Editor(props: Props) {
       )}
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <span className="min-w-0 flex-1 text-fg2">{edit ? "Not saved yet" : `Version ${document.version}`}</span>
-        <Button variant="quiet" disabled={!edit || save.isPending} onClick={discard}>
+        <Button variant="quiet" busy={save.isPending} disabled={!edit} onClick={discard}>
           Discard
         </Button>
-        <Button variant="primary" disabled={!edit || save.isPending} onClick={write}>
+        <Button variant="primary" busy={save.isPending} disabled={!edit} onClick={write}>
           {changedElsewhere ? "Save mine" : "Save"}
         </Button>
       </div>
@@ -142,15 +143,9 @@ function Versions({ projectId, document, researchId, versions }: Props & { versi
         </span>
         <span className="text-fg3">{deleted ? "after" : "compared with"}</span>
         <span className="w-60">
-          <Select aria-label="Older version" value={chosen.version} onChange={(e) => pick(Number(e.target.value))}>
-            {older.map((v) => (
-              <option key={v.version} value={v.version}>
-                Version {v.version}, {formatRelative(v.created_at)}
-              </option>
-            ))}
-          </Select>
+          <Select className="w-auto!" aria-label="Older version" value={String(chosen.version)} options={older.map((v) => ({ value: String(v.version), label: `Version ${v.version}, ${formatRelative(v.created_at)}` }))} onChange={(version) => pick(Number(version))} />
         </span>
-        <Button variant="quiet" disabled={restore.isPending} onClick={bringBack}>
+        <Button variant="quiet" busy={restore.isPending} onClick={bringBack}>
           Restore version {chosen.version}
         </Button>
       </div>

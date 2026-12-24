@@ -49,8 +49,11 @@ describe("What needs the user", () => {
     expect(row).toHaveTextContent("BIL-5 Round the rate in billing-api");
     // Nothing of the reason is cut off by its look either.
     expect(row.querySelector("[class*=line-clamp], [class*=truncate]")).toBeNull();
-    for (const name of ["Say something and try again", "Skip", "Mark as done"]) expect(within(row).getByRole("button", { name })).toBeInTheDocument();
-    expect(within(row).getByRole("link", { name: "Open BIL-5" })).toHaveAttribute("href", "/p/p1/board?task=t5");
+    expect(within(row).getByRole("button", { name: "Say something and try again" })).toBeInTheDocument();
+    await userEvent.click(await ready("More for BIL-5"));
+    for (const name of [/^Skip/, /^Mark as done/, /^Open/]) expect(screen.getByRole("menuitem", { name })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    expect(within(row).getByRole("link", { name: "BIL-5" })).toHaveAttribute("href", "/p/p1/board?task=t5");
   });
 
   it("shows two, and all of them when asked", async () => {
@@ -76,14 +79,17 @@ describe("What needs the user", () => {
     commands.taskSkip.mockResolvedValue(aTask(5, { status: "skipped" }));
     show({ needs_you: [item(5), item(6)] });
     const row = screen.getByRole("region", { name: "BIL-5 needs you" });
-    await waitFor(() => expect(within(row).getByRole("button", { name: "Skip" })).toHaveAttribute("aria-disabled", "false"), { timeout: 2000 });
-    await userEvent.click(within(row).getByRole("button", { name: "Skip" }));
+    // A click that was meant for what was there before opens nothing.
+    await userEvent.click(within(row).getByRole("button", { name: "More for BIL-5" }));
+    expect(screen.queryByRole("menu")).toBeNull();
+    await userEvent.click(await ready("More for BIL-5"));
+    await userEvent.click(screen.getByRole("menuitem", { name: /^Skip/ }));
     await userEvent.click(within(screen.getByRole("dialog", { name: "Skip BIL-5?" })).getByRole("button", { name: "Skip" }));
     expect(commands.taskSkip).toHaveBeenCalledExactlyOnceWith("t5");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     becomes({ needs_you: [item(6)] });
     await waitFor(() => expect(screen.getByRole("region", { name: "Needs you" })).toHaveFocus());
-    act(() => screen.getByRole("link", { name: "Open BIL-6" }).focus());
+    act(() => screen.getByRole("link", { name: "BIL-6" }).focus());
     becomes({});
     expect(screen.getByRole("main")).toHaveFocus();
   });

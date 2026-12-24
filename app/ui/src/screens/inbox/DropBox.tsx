@@ -26,7 +26,7 @@ function Chosen({ paths, busy, onRemove }: { paths: string[]; busy: boolean; onR
             <span dir="auto" className="block truncate">{folderName(path)}</span>
             <span dir="auto" className="block truncate text-xs text-fg3">{shortPath(path, home)}</span>
           </span>
-          <Button variant="quiet" iconOnly aria-label={`Leave out ${folderName(path)}`} title="Leave it out" disabled={busy} onClick={() => onRemove(path)}>
+          <Button variant="quiet" iconOnly aria-label={`Leave out ${folderName(path)}`} title="Leave it out" busy={busy} onClick={() => onRemove(path)}>
             <Icon name="x" />
           </Button>
         </li>
@@ -72,7 +72,7 @@ export function DropBox({ workspaceId, onRead, onSetup }: {
       toast.error(errorMessage(e));
     }
   };
-  const canRead = !isAdding && !claudeMissing && (text.trim() !== "" || paths.length > 0);
+  const canRead = !claudeMissing && (text.trim() !== "" || paths.length > 0);
   const start = () =>
     add.mutate(
       { text, paths },
@@ -112,7 +112,7 @@ export function DropBox({ workspaceId, onRead, onSetup }: {
             value={text}
             readOnly={isAdding}
             onChange={(words) => change({ text: words })}
-            onSend={() => canRead && start()}
+            onSend={() => canRead && !isAdding && start()}
             placeholder="Meeting notes, a chat, a list of complaints"
           />
         )}
@@ -126,16 +126,18 @@ export function DropBox({ workspaceId, onRead, onSetup }: {
           <Icon name="folder" />
           Import a folder
         </Button>
-        <Button
-          variant="primary"
-          className="ml-auto"
-          aria-disabled={!canRead}
-          title={claudeMissing ? "Claude Code is not found" : undefined}
-          onClick={() => canRead && start()}
-        >
-          {isAdding ? "Adding" : "Read and propose"}
-        </Button>
-        <SendKey />
+        <span className="ml-auto flex items-center gap-2">
+          <SendKey />
+          <Button
+            variant="primary"
+            busy={isAdding}
+            aria-disabled={!canRead}
+            title={claudeMissing ? "Claude Code is not found" : undefined}
+            onClick={() => canRead && start()}
+          >
+            {isAdding ? "Adding" : "Read and propose"}
+          </Button>
+        </span>
       </div>
       <p className="text-xs text-fg3">
         Claude Code reads it and can use no tools while it does. Secrets that can be recognised are taken out first. Nothing changes before you accept it.

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { GitLook, GitNow, MergeDraft } from "@/bindings";
 import { aProject } from "@/test/data";
+import { choose, take } from "@/test/pick";
 import { renderWithProviders } from "@/test/render";
 import { Code } from "./Code";
 import { GitBar } from "./GitBar";
@@ -45,16 +46,16 @@ describe("The line that says where the user is in git", () => {
   it("names the branch, the target and what waits, with one next step", async () => {
     bar(now({ changed: 3, unpushed: 1, behind: 14, next: "look" }));
     expect(await screen.findByText("feat/user-change-name")).toBeVisible();
-    expect(screen.getByRole("combobox", { name: "Target of feat/user-change-name" })).toHaveValue("staging");
+    expect(screen.getByRole("combobox", { name: "Target of feat/user-change-name" })).toHaveTextContent("staging");
     for (const text of ["3 files not committed", "1 commit not pushed", "14 behind staging"]) expect(screen.getByText(text)).toBeVisible();
     expect(screen.getByRole("link", { name: "Look at the code" })).toHaveAttribute("href", "/p/p1/code");
-    await userEvent.selectOptions(screen.getByRole("combobox"), "release/2.4");
+    await choose(screen.getByRole("combobox"), "release/2.4");
     expect(commands.gitTarget).toHaveBeenCalledWith("p1", "feat/user-change-name", "release/2.4");
   });
 
   it("asks for a target that nobody knows, and does not name one", async () => {
     bar(now({ target: null, ahead: null, next: "choose_target" }));
-    expect(await screen.findByRole("combobox")).toHaveDisplayValue("choose a branch");
+    expect(await screen.findByRole("combobox")).toHaveTextContent("Choose a branch");
     expect(screen.queryByRole("button")).toBeNull();
   });
 
@@ -69,19 +70,19 @@ describe("The line that says where the user is in git", () => {
   it("offers the push of what is committed while other files stay uncommitted", async () => {
     bar(now({ changed: 1, unpushed: 1, next: "look", beside: "push" }));
     expect(await screen.findByRole("link", { name: "Look at the code" })).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "Push" }));
+    await take("More for git", /^Push/);
     expect(commands.gitPush).toHaveBeenCalledWith("p1", "feat/user-change-name");
   });
 
   it("has the other way too: a merge without a pull request, and a push without a merge", async () => {
     bar(now({ ahead: 1, next: "pull_request" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Merge without one" }));
+    await take("More for git", /^Merge without a pull request/);
     expect(commands.branchMerge).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole("button", { name: "Merge into staging now" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Merge into staging now" }));
     expect(commands.branchMerge).toHaveBeenCalledWith("p1", "feat/user-change-name", "staging");
     cleanup();
     bar(now({ ahead: 1, unpushed: 1, finish: { value: "merge", why: "seen" }, next: "merge" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Only push" }));
+    await take("More for git", /^Only push/);
     expect(commands.gitPush).toHaveBeenCalledWith("p1", "feat/user-change-name");
   });
 
@@ -90,7 +91,7 @@ describe("The line that says where the user is in git", () => {
     commands.branchPull.mockResolvedValue({ url: "https://github.com/acme/web/pull/1", problem: null });
     bar(now({ ahead: 1, next: "pull_request" }));
     await userEvent.click(await screen.findByRole("button", { name: "Create pull request into staging" }));
-    await userEvent.selectOptions(await screen.findByLabelText("Goes into"), "main");
+    await choose(await screen.findByLabelText("Goes into"), "main");
     await waitFor(() => expect(screen.getByLabelText("Title")).toHaveValue("Change a name"));
     await userEvent.click(screen.getByRole("button", { name: "Push and create" }));
     expect(commands.branchPull).toHaveBeenCalledWith("p1", "feat/user-change-name", "main", "Change a name", "");
@@ -142,7 +143,7 @@ describe("A merge that does not fit", () => {
     expect(commands.gitUndoMerge).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Go back to before the merge" }));
     expect(commands.gitUndoMerge).toHaveBeenCalledWith("p1", "m1");
-    await userEvent.click(screen.getByRole("button", { name: "Get 2 commits" }));
+    await take("More for git", /^Get 2 commits/);
     expect(commands.gitGet).toHaveBeenCalledWith("p1", null);
   });
 });

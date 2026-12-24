@@ -27,7 +27,7 @@ export function Plan({ project }: { project: Project }) {
     return () => setOpen(null);
   }, [project.id, setOpen]);
   if (draft.data === undefined) {
-    if (!draft.isError) return <LoadingState label="Loading the plan" rows={5} />;
+    if (!draft.isError) return <LoadingState as="form" label="Loading the plan" rows={5} />;
     return <ErrorState title="Could not load the plan" error={draft.error} onRetry={() => draft.refetch()} />;
   }
   const view = currentView(draft.data, chosen);

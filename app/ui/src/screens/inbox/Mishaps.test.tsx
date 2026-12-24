@@ -178,7 +178,7 @@ it("a project that could not be written is told to somebody who left the screen"
   const apply = held("inboxApply");
   vi.spyOn(commands, "libraryApply").mockRejectedValue({ code: "io", message: "The disk is full.", details: null });
   await click("Write these files");
-  await button("Writing");
+  expect(await button("Write these files")).toHaveAttribute("aria-disabled", "true");
   go(`/w/${WS}/inbox`);
   await screen.findByLabelText("Or paste text");
   apply.free();
@@ -194,7 +194,7 @@ it("a change that was refused is told to somebody who left the screen", async ()
     throw { code: "invalid", message: "Something changed since you looked at this.", details: null };
   });
   await click("Write these files");
-  await button("Writing");
+  expect(await button("Write these files")).toHaveAttribute("aria-disabled", "true");
   go(`/w/${WS}/inbox`);
   await screen.findByLabelText("Or paste text");
   await wait(700);

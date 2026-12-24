@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { contrast, cut, open, spoil, showTheme, slowDown } from "./page";
+import { contrast, cut, open, spoil, showTheme, slowDown, choose } from "./page";
 
 const route = "/p/pr0004/settings";
 
@@ -14,7 +14,8 @@ test("the keyboard alone changes a limit and a command, and both are still there
   const test = page.getByLabel("Test", { exact: true });
   await test.focus();
   await page.keyboard.press("m");
-  await expect(test).toHaveValue("own");
+  await page.keyboard.press("Enter");
+  await expect(test).toContainText("My own command");
   await page.keyboard.press("Tab");
   await expect(page.getByLabel("Test: my own command")).toBeFocused();
   await page.keyboard.press("ControlOrMeta+A");
@@ -31,7 +32,7 @@ for (const theme of ["dark", "light"] as const) {
   test(`every setting fits a small window and can be read, ${theme}`, async ({ page }) => {
     await open(page, route, { width: 1024, height: 700 });
     await showTheme(page, theme);
-    await page.getByLabel("Build", { exact: true }).selectOption("own");
+    await choose(page, page.getByLabel("Build", { exact: true }), "My own command");
     await page.getByRole("button", { name: "Full autonomy" }).click();
     await expect(page.getByText("This removes your safety stop")).toBeVisible();
     await page.waitForTimeout(400);
@@ -54,12 +55,16 @@ test("a setting that is changed again while it is saved ends as the user left it
   await turns.fill("60");
   await turns.press("Enter");
   const planning = page.getByLabel("Planning", { exact: true });
-  await expect(planning).toHaveValue("opus");
+  await expect(planning).toContainText("opus");
   await planning.focus();
-  await page.keyboard.press("ArrowDown");
+  // Its list opens at what is chosen.
+  const next = async () => {
+    for (const key of ["Enter", "ArrowDown", "Enter"]) await page.keyboard.press(key);
+  };
+  await next();
   await page.waitForTimeout(80);
-  await expect(planning).toHaveValue("sonnet");
-  await page.keyboard.press("ArrowDown");
+  await expect(planning).toContainText("sonnet");
+  await next();
   const web = page.getByRole("button", { name: "Look on the web" });
   await expect(web).toHaveAttribute("aria-pressed", "true");
   await web.click();
@@ -67,11 +72,11 @@ test("a setting that is changed again while it is saved ends as the user left it
   await web.click();
   await page.waitForTimeout(2300);
   await expect(turns).toHaveValue("60");
-  await expect(planning).toHaveValue("haiku");
+  await expect(planning).toContainText("haiku");
   await expect(web).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("tab", { name: "Board" }).click();
   await page.getByRole("tab", { name: "Settings" }).click();
-  await expect(planning).toHaveValue("haiku");
+  await expect(planning).toContainText("haiku");
   await expect(turns).toHaveValue("60");
 });
 

@@ -5,8 +5,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { BranchIdea, BranchRow } from "@/bindings";
 import { useBranches } from "@/stores/branches";
 import { aProject } from "@/test/data";
+import { choose } from "@/test/pick";
 import { renderWithProviders } from "@/test/render";
-import { BranchPicker } from "../BranchPicker";
+import { BranchPicker, NewBranchFields } from "../BranchPicker";
 import { Branches } from "./Branches";
 
 const { commands } = vi.hoisted(() => ({
@@ -81,8 +82,8 @@ describe("The branches of a project", () => {
     await userEvent.click(await screen.findByRole("button", { name: "New branch" }));
     const dialog = within(await screen.findByRole("dialog"));
     await userEvent.type(dialog.getByLabelText("Name"), "feat/later");
-    await userEvent.selectOptions(await dialog.findByLabelText("Start from"), "develop");
-    await userEvent.selectOptions(dialog.getByLabelText("When it is finished"), "keep");
+    await choose(await dialog.findByLabelText("Start from"), "develop");
+    await choose(dialog.getByLabelText("When it is finished"), "Keep the branch as it is");
     await userEvent.click(dialog.getByRole("button", { name: "Create branch" }));
     expect(commands.branchCreate).toHaveBeenCalledWith("p1", "feat/later", "develop", "keep");
   });
@@ -96,6 +97,7 @@ describe("The branch of a request", () => {
       <>
         <input aria-label="Request" value={text} onChange={(e) => setText(e.target.value)} />
         <BranchPicker project={project} request={text} />
+        <NewBranchFields project={project} request={text} />
       </>
     );
   }
@@ -105,10 +107,9 @@ describe("The branch of a request", () => {
     // The branch in the folder, without a click.
     expect(await screen.findByText("feat/mine")).toBeInTheDocument();
     expect(chosen()).toBeUndefined();
-    await userEvent.click(screen.getByRole("button", { name: "Change the branch" }));
-    await userEvent.selectOptions(screen.getByLabelText("Work on"), "A new branch");
+    await choose(screen.getByLabelText("Work on"), "A new branch");
     expect(chosen()?.name).toBe("feat/add-rates");
-    await userEvent.selectOptions(screen.getByLabelText("Start from"), "develop");
+    await choose(screen.getByLabelText("Start from"), "develop");
     await userEvent.type(screen.getByLabelText("Request"), " again");
     await waitFor(() => expect(chosen()).toEqual({ name: "feat/add-rates-again", base: "develop", finish: "merge", is_new: true }));
     const name = screen.getByLabelText("Name of the branch");
@@ -120,15 +121,16 @@ describe("The branch of a request", () => {
   });
 
   it("can go on in a branch that is there", async () => {
-    renderWithProviders(<BranchPicker project={project} request="Add rates" />);
-    await userEvent.click(await screen.findByRole("button", { name: "Change the branch" }));
-    const on = screen.getByLabelText("Work on");
-    expect(within(on).getAllByRole("option").map((o) => o.textContent)).toEqual(["feat/mine, as now", "A new branch", "develop", "feat/words, with 2 tasks"]);
-    await userEvent.selectOptions(on, "feat/words");
+    renderWithProviders(<><BranchPicker project={project} request="Add rates" /><NewBranchFields project={project} request="Add rates" /></>);
+    const on = await screen.findByLabelText("Work on");
+    await userEvent.click(on);
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["A new branch", "feat/mineyou are here", "develop", "feat/words2 tasks"]);
+    await userEvent.keyboard("{Escape}");
+    await choose(on, "feat/words");
     expect(chosen()).toMatchObject({ name: "feat/words", is_new: false });
     expect(screen.queryByLabelText("Name of the branch")).toBeNull();
-    expect(screen.getByText(/Switches your folder to/)).toBeInTheDocument();
-    await userEvent.selectOptions(on, "feat/mine, as now");
+    expect(screen.getByText("Your folder switches to it")).toBeInTheDocument();
+    await choose(on, "feat/mine");
     expect(chosen()).toBeUndefined();
   });
 });

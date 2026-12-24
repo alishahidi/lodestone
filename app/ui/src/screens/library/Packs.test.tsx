@@ -62,10 +62,10 @@ it("shows each item of a folder before anything is taken", async () => {
   expect(await named("Error messages")).toBeUndefined();
   await userEvent.click(screen.getByRole("checkbox", { name: "Take Format" }));
   await userEvent.click(await button("Add 3 items"));
-  expect(await screen.findByText(/^1 rule, 1 instructions, 1 MCP server from old-setup/)).toBeInTheDocument();
+  expect(await screen.findByText(/^1 rule, 1 file of instructions, 1 MCP server from old-setup/)).toBeInTheDocument();
   expect(await named("Error messages")).toBeDefined();
   expect(await named("Format")).toBeUndefined();
-  expect(await screen.findByText("1 rule, 1 instructions, 1 MCP server, from a local folder")).toBeInTheDocument();
+  expect(await screen.findByText("1 rule, 1 file of instructions, 1 MCP server, from a local folder")).toBeInTheDocument();
 });
 
 it("does not choose a program from another computer", async () => {
@@ -147,10 +147,10 @@ it("exports a pack only without what is private", async () => {
   expect(wrote).not.toHaveBeenCalled();
   expect(screen.getByRole("checkbox", { name: "2 documents" })).not.toBeChecked();
   // Without these two kinds nothing private is left.
-  await userEvent.click(screen.getByRole("checkbox", { name: "1 requests" }));
+  await userEvent.click(screen.getByRole("checkbox", { name: "1 file of requests" }));
   await userEvent.click(screen.getByRole("checkbox", { name: "2 MCP servers" }));
   await waitFor(() => expect(screen.queryByText(/Export blocked/)).not.toBeInTheDocument());
-  await userEvent.click(screen.getByRole("checkbox", { name: "1 requests" }));
+  await userEvent.click(screen.getByRole("checkbox", { name: "1 file of requests" }));
   await userEvent.click(await button("Replace it with placeholders"));
   expect(screen.getByText(/1 private value will be a placeholder/)).toBeInTheDocument();
 

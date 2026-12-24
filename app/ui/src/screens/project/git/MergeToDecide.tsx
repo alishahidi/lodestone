@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import type { Conflict, ConflictPlace, Decision, Explained, MergeDraft, Pick, Project } from "@/bindings";
 import { Button } from "@/components/Button";
 import { Field, Textarea } from "@/components/Field";
+import { Working } from "@/components/Working";
 import { Section } from "@/components/Section";
 import { StatusLabel } from "@/components/Status";
 import { SureButton } from "@/components/SureButton";
@@ -13,6 +14,9 @@ import { CheckRow } from "../task/Verifier";
 
 /** So many lines around a place are shown, to see where it is. */
 const AROUND = 3;
+
+/** By this the line with the branch finds the merge that waits. */
+export const MERGE_ID = "merge-to-decide";
 
 interface OpenPlace {
   file: Conflict;
@@ -145,6 +149,8 @@ export function MergeToDecide({ project, draft }: { project: Project; draft: Mer
   // What could not be kept is not what would be merged.
   const isUnsaved = decide.isPending || decide.isError;
   const isBusy = finish.isPending || drop.isPending;
+  const cannot = left > 0 || isUnsaved;
+  const why = left > 0 ? "First decide each place" : undefined;
   const error = decide.error ?? explain.error ?? attempt.error ?? finish.error ?? drop.error;
   const onDecide = (p: OpenPlace, pick: Pick) => {
     // What was tried was another merge.
@@ -153,15 +159,17 @@ export function MergeToDecide({ project, draft }: { project: Project; draft: Mer
   };
   const from = draft.remote ? `${draft.remote}/${draft.from}` : draft.from;
   return (
+    <div id={MERGE_ID} tabIndex={-1}>
     <Section title="A merge waits for you" note={left > 0 ? `${left} of ${places.length} to decide` : "all decided"}>
       <div className="flex min-w-0 flex-col gap-3 py-3">
         <p className="wrap-anywhere">
           <b dir="ltr">{from}</b> goes into <b dir="ltr">{draft.into}</b>. Both changed the same lines in {plural(draft.files.length, "file")}. Say for each place what should stand there. Nothing is merged yet, and your files are as they were.
         </p>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <Button aria-disabled={explain.isPending} title="It reads only these places, and uses a few tokens." onClick={() => explain.isPending || explain.mutate()}>
-            {explain.isPending ? "Claude Code reads" : draft.explained.length > 0 ? "Explain it again" : "Let Claude Code explain it"}
+          <Button busy={explain.isPending} title="It reads only these places, and uses a few tokens." onClick={() => explain.mutate()}>
+            {draft.explained.length > 0 ? "Explain it again" : "Let Claude Code explain it"}
           </Button>
+          <Working of={explain}>reads these places</Working>
         </div>
       </div>
       {places.map((p) => (
@@ -180,11 +188,11 @@ export function MergeToDecide({ project, draft }: { project: Project; draft: Mer
           ))}
         {error && <p role="alert" className="text-failed wrap-anywhere">{errorMessage(error)}</p>}
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <SureButton variant="primary" sure="Merge it now" busy={left > 0 || isBusy || isUnsaved} onConfirm={() => finish.mutate(undefined)}>
-            {finish.isPending ? "Merging" : "Finish the merge"}
+          <SureButton variant="primary" sure="Merge it now" busy={isBusy} off={cannot} title={why} onConfirm={() => finish.mutate(undefined)}>
+            Finish the merge
           </SureButton>
-          <Button aria-disabled={left > 0 || isBusy || isUnsaved || attempt.isPending} title="Runs your build and tests on the merged files, in a folder of its own" onClick={() => left > 0 || isBusy || isUnsaved || attempt.isPending || withTrust(() => attempt.mutate())}>
-            {attempt.isPending ? "Trying it" : "Try it with my checks"}
+          <Button busy={attempt.isPending} aria-disabled={cannot || isBusy} title={why ?? "Runs your build and tests on the merged files, in a folder of its own"} onClick={() => cannot || isBusy || withTrust(() => attempt.mutate())}>
+            Try it with my checks
           </Button>
           <SureButton sure="Forget this merge" busy={isBusy} onConfirm={() => drop.mutate(undefined)}>
             Do not merge
@@ -194,5 +202,6 @@ export function MergeToDecide({ project, draft }: { project: Project; draft: Mer
       </div>
       {dialog}
     </Section>
+    </div>
   );
 }

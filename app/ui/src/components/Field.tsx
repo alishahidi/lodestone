@@ -3,7 +3,6 @@ import {
   useId,
   type InputHTMLAttributes,
   type ReactNode,
-  type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from "react";
 import { cn } from "@/lib/cn";
@@ -65,11 +64,6 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<H
     return <textarea ref={ref} dir="auto" className={cn("ta", className)} {...rest} />;
   },
 );
-
-/** A native select. */
-export function Select({ className, ...rest }: SelectHTMLAttributes<HTMLSelectElement>) {
-  return <select className={cn("sel", className)} {...rest} />;
-}
 
 /** An on/off switch that says "On" or "Off" next to it. */
 export function Switch({

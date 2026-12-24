@@ -55,8 +55,8 @@ function StopNow({ projectId }: { projectId: string }) {
   const stop = useStopProject(projectId);
   const stopping = stop.isPending || stop.isSuccess;
   return (
-    <Button disabled={stopping} onClick={() => stop.mutate(undefined)}>
-      {stopping ? "Stopping" : "Stop now"}
+    <Button busy={stopping} onClick={() => stop.mutate(undefined)}>
+      Stop now
     </Button>
   );
 }
@@ -73,7 +73,7 @@ function Controls({ project, tasks }: { project: Project; tasks: Task[] }) {
       {project.status !== "running" && (
         <Button
           variant="primary"
-          disabled={start.isPending || claudeMissing}
+          busy={start.isPending} disabled={claudeMissing}
           title={claudeMissing ? "Claude Code is not found" : undefined}
           onClick={() => withTrust(() => start.mutate(undefined))}
         >
@@ -121,7 +121,7 @@ export function ApprovedStep({ project, draft }: { project: Project; draft: Plan
       ) : plan.isError ? (
         <ErrorState title="Could not load the tasks" error={plan.error} onRetry={() => plan.refetch()} />
       ) : (
-        <LoadingState label="Loading the tasks" rows={6} />
+        <LoadingState as="list" label="Loading the tasks" rows={6} />
       )}
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         {draft.size === "large" && <Button onClick={show("documents")}>Read the documents</Button>}

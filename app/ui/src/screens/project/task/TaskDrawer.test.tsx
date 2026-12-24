@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { LogPage, Packet, Run, Task, TaskDetail } from "@/bindings";
 import { aCheckpoint, aMessage, anAsk, aProject, aRun as run, aTask } from "@/test/data";
+import { entry, take } from "@/test/pick";
 import { renderWithProviders } from "@/test/render";
 import { useDrafts } from "@/stores/drafts";
 import { TaskDrawer } from "./TaskDrawer";
@@ -188,9 +189,14 @@ describe("Task drawer", () => {
     mocks.taskDetail.mockResolvedValue({ ...detail(paused, run("r1", { exit_status: "paused" })), messages: [aMessage("Use cents.")] });
     show(paused);
     expect(await button("Resume BIL-1")).toBeEnabled();
-    expect(await button("Skip")).toBeEnabled();
-    expect(await button("Mark as done")).toBeEnabled();
-    expect(await button("Say something and try again")).toBeDisabled();
+    expect(await entry("More for BIL-1", /^Skip/)).not.toHaveAttribute("aria-disabled");
+    expect(screen.getByRole("menuitem", { name: /^Mark as done/ })).not.toHaveAttribute("aria-disabled");
+    const again = screen.getByRole("menuitem", { name: /^Say something and try again/ });
+    expect(again).toHaveAttribute("aria-disabled", "true");
+    expect(again).toHaveTextContent("Send it a message, then resume it.");
+    await userEvent.click(again);
+    expect(screen.queryByRole("dialog", { name: "Try BIL-1 again" })).toBeNull();
+    await userEvent.keyboard("{Escape}");
     expect(await screen.findByText("M, attempt 1 of 2")).toBeInTheDocument();
     expect(await screen.findByRole("list", { name: "Messages that wait" })).toHaveTextContent("Waits until it goes on: Use cents.");
     await tab("History");
@@ -388,14 +394,14 @@ describe("Task drawer", () => {
 
   it("asks before it skips or accepts, and says why that did not work", async () => {
     show(task());
-    await userEvent.click(await button("Skip"));
+    await take("More for BIL-1", /^Skip/);
     const skip = await screen.findByRole("dialog", { name: "Skip BIL-1?" });
     await userEvent.click(within(skip).getByRole("button", { name: "Cancel" }));
     expect(mocks.taskSkip).not.toHaveBeenCalled();
 
     mocks.taskDiff.mockResolvedValue({ patch: "diff --git a/a.ts b/a.ts\n@@ -1 +1 @@\n-1\n+2\n", cut: false });
     mocks.taskAccept.mockRejectedValue({ code: "invalid", message: "Another task changed the same lines.", details: null });
-    await userEvent.click(await button("Mark as done"));
+    await take("More for BIL-1", /^Mark as done/);
     const done = await screen.findByRole("dialog", { name: "Mark BIL-1 as done?" });
     expect(await within(done).findByText(/The file it changed comes into your folder, not committed/)).toBeInTheDocument();
     await userEvent.click(within(done).getByRole("button", { name: "Mark as done" }));
@@ -404,11 +410,12 @@ describe("Task drawer", () => {
 
   it("decides nothing while it is worked on, and offers nothing when it is over", async () => {
     const { unmount } = show(task({ status: "in_progress" }));
-    for (const name of [/try again/, "Skip", "Mark as done"]) expect(await button(name)).toBeDisabled();
+    await userEvent.click(await button("More for BIL-1"));
+    for (const name of [/try again/, /^Skip/, /^Mark as done/]) expect(screen.getByRole("menuitem", { name })).toHaveAttribute("aria-disabled", "true");
     unmount();
     show(task({ status: "done", status_reason: null, commit_sha: "e41f0a93bc52" }));
     expect(await screen.findByText("came into your folder")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "More for BIL-1" })).toBeNull();
   });
 
   it("takes finished work out of the folder, and puts it back", async () => {

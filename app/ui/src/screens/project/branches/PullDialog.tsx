@@ -2,8 +2,11 @@ import { useState } from "react";
 import { Button } from "@/components/Button";
 import { Dialog } from "@/components/Dialog";
 import { ErrorState, LoadingState } from "@/components/Feedback";
-import { Field, Input, Select, Textarea } from "@/components/Field";
+import { Field, Input, Textarea } from "@/components/Field";
+import { Select } from "@/components/Select";
+import { Working } from "@/components/Working";
 import { OutLink } from "@/components/OutLink";
+import { branchOptions } from "@/lib/branches";
 import { errorMessage } from "@/lib/errors";
 import { usePull, usePullDraft, usePullWords } from "@/queries/branches";
 
@@ -25,7 +28,7 @@ export function PullDialog({ projectId, name, base: first, targets = [], onClose
   const title = typed.title ?? draft.data?.title ?? "";
   const text = typed.text ?? draft.data?.text ?? "";
   const remote = draft.data?.remote;
-  const cannot = !title.trim() || !remote || pull.isPending;
+  const cannot = !title.trim() || !remote ;
   const done = pull.data;
   return (
     <Dialog
@@ -44,8 +47,8 @@ export function PullDialog({ projectId, name, base: first, targets = [], onClose
         ) : (
           <>
             <Button onClick={onClose}>Cancel</Button>
-            <Button variant="primary" aria-disabled={cannot} onClick={() => cannot || pull.mutate({ name, into: base, title: title.trim(), text })}>
-              {pull.isPending ? "Pushing" : "Push and create"}
+            <Button variant="primary" busy={pull.isPending} aria-disabled={cannot} onClick={() => cannot || pull.mutate({ name, into: base, title: title.trim(), text })}>
+              Push and create
             </Button>
           </>
         )
@@ -57,7 +60,7 @@ export function PullDialog({ projectId, name, base: first, targets = [], onClose
           {done.problem && <p className="text-failed wrap-anywhere">{done.problem}</p>}
         </div>
       ) : draft.isPending ? (
-        <LoadingState label="Reading the commits" rows={3} />
+        <LoadingState as="form" label="Reading the commits" rows={3} />
       ) : draft.isError ? (
         <ErrorState title="Could not read the commits" error={draft.error} onRetry={() => void draft.refetch()} />
       ) : (
@@ -67,20 +70,17 @@ export function PullDialog({ projectId, name, base: first, targets = [], onClose
           {targets.length > 0 && (
             <Field label="Goes into">
               {({ id }) => (
-                <Select id={id} value={base} onChange={(e) => setBase(e.target.value)}>
-                  {[...new Set([first, ...targets])].map((t) => (
-                    <option key={t}>{t}</option>
-                  ))}
-                </Select>
+                <Select id={id} value={base} find="Find a branch" options={branchOptions([first, ...targets])} onChange={setBase} />
               )}
             </Field>
           )}
           <Field label="Title">{({ id }) => <Input id={id} value={title} maxLength={200} onChange={(e) => setTyped({ ...typed, title: e.target.value })} />}</Field>
           <Field label="Text">{({ id }) => <Textarea id={id} rows={6} value={text} onChange={(e) => setTyped({ ...typed, text: e.target.value })} />}</Field>
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <Button aria-disabled={ask.isPending} title="It follows your rules in Settings, and uses a few tokens." onClick={() => !ask.isPending && ask.mutate({ name, into: base }, { onSuccess: setTyped })}>
-              {ask.isPending ? "Claude Code writes" : "Let Claude Code write it"}
+            <Button busy={ask.isPending} title="It follows your rules in Settings, and uses a few tokens." onClick={() => ask.mutate({ name, into: base }, { onSuccess: setTyped })}>
+              Let Claude Code write it
             </Button>
+            <Working of={ask}>reads the commits</Working>
             {ask.isError && <span role="alert" className="text-failed wrap-anywhere">{errorMessage(ask.error)}</span>}
           </div>
           {pull.isError && <p role="alert" className="text-failed wrap-anywhere">{errorMessage(pull.error)}</p>}

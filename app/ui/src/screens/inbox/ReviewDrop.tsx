@@ -117,7 +117,7 @@ function Header({ open, home, deleteIt, onAccepted, onShow }: Props & {
       <span role="status" className="text-fg2">{left > 0 ? `${left} left to review` : "All reviewed"}</span>
       <span className="ml-auto flex flex-wrap items-center gap-2">
         {deleteIt}
-        <Button aria-disabled={left === 0 || acceptAll.isPending} onClick={run}>
+        <Button busy={acceptAll.isPending} aria-disabled={left === 0} onClick={run}>
           Accept all
         </Button>
         <Button
@@ -209,6 +209,6 @@ export function ReviewDrop(props: Props) {
   const failed = [items, projects].find((q) => q.isError && !q.data);
   // A proposal names projects and items by their ids, so without them nobody could judge it.
   if (failed) return <ErrorState title="Could not load the library" error={failed.error} onRetry={() => void failed.refetch()} />;
-  if (!items.data || !projects.data) return <LoadingState label="Loading the proposals" rows={8} />;
+  if (!items.data || !projects.data) return <LoadingState as="split" label="Loading the proposals" rows={8} />;
   return <Content {...props} items={items.data} projects={projects.data} />;
 }

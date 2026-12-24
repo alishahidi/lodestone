@@ -42,16 +42,26 @@ export function SettingSwitch({ project, label, text, checked, change }: { proje
   );
 }
 
+/** Says that something was saved, for the eye and for a screen reader. */
+export const Saved = () => <span className="appear text-done">Saved.</span>;
+
 /** The end of a form: its button, and how saving went. */
-export function SaveLine({ cannot, isSaved, error }: { cannot: boolean; isSaved: boolean; error: unknown }) {
+export function SaveLine({ cannot, why, busy, isSaved, error }: {
+  cannot: boolean;
+  /** What is in the way, when it is not that nothing is changed. */
+  why?: string | null;
+  busy: boolean;
+  isSaved: boolean;
+  error: unknown;
+}) {
   return (
     <div className="flex flex-wrap items-center gap-3">
       {/* Not `disabled`: that would lose the focus. */}
-      <Button type="submit" aria-disabled={cannot}>
+      <Button type="submit" busy={busy} aria-disabled={cannot}>
         Save
       </Button>
       <span role="status" className="text-xs text-fg2">
-        {isSaved && "Saved."}
+        {isSaved ? <Saved /> : cannot && !busy && !error && (why ?? "Nothing is changed.")}
       </span>
       {Boolean(error) && (
         <span role="alert" className="text-xs text-failed wrap-anywhere">

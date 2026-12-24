@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { cn } from "@/lib/cn";
+import { Icon } from "./Icon";
 
 /** One column of a {@link DataTable}. */
 export interface Column<T> {
@@ -77,8 +78,9 @@ export function DataTable<T>({
               aria-sort={by?.key === c.key ? (by.dir === 1 ? "ascending" : "descending") : undefined}
             >
               {c.sort ? (
-                <button type="button" className="cursor-pointer" onClick={() => toggle(c.key)}>
-                  {c.header}
+                <button type="button" className="sorts" title={`Sort by ${c.header.toLowerCase()}`} onClick={() => toggle(c.key)}>
+                  <span className="truncate">{c.header}</span>
+                  <Icon name={by?.key === c.key ? (by.dir === 1 ? "up" : "down") : "sort"} />
                 </button>
               ) : (
                 <span dir="auto" className="block truncate" title={c.header}>

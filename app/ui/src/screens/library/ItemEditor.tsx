@@ -4,7 +4,8 @@ import type { LibraryItem, ProjectSummary } from "@/bindings";
 import { Button } from "@/components/Button";
 import { DiffView } from "@/components/DiffView";
 import { DeleteDialog } from "@/components/DeleteDialog";
-import { Field, Select, Switch } from "@/components/Field";
+import { Field, Switch } from "@/components/Field";
+import { Select, worded } from "@/components/Select";
 import { Icon } from "@/components/Icon";
 import { errorMessage } from "@/lib/errors";
 import { plural } from "@/lib/format";
@@ -41,10 +42,7 @@ export function UsedBy({ value, projects, onChange }: {
     <div className="flex min-w-0 flex-col">
       <Field label="Used by">
         {({ id }) => (
-          <Select id={id} value={value ? "some" : "all"} onChange={(e) => onChange(e.target.value === "all" ? null : [])}>
-            <option value="all">Every project</option>
-            <option value="some">Only some projects</option>
-          </Select>
+          <Select id={id} value={value ? "some" : "all"} options={worded({ all: "Every project", some: "Only some projects" })} onChange={(used) => onChange(used === "all" ? null : [])} />
         )}
       </Field>
       {value && (
@@ -235,10 +233,11 @@ export function ItemEditor({ item, kind, shelf, projects, ownVersions, isCreated
             variant="primary"
             type="submit"
             // Not `disabled`: that would lose the focus.
-            aria-disabled={!draft || save.isPending || isBehind}
+            busy={save.isPending}
+            aria-disabled={!draft || isBehind}
             title={draft ? undefined : "Nothing is changed"}
           >
-            {save.isPending ? "Saving" : "Save"}
+            Save
           </Button>
         </span>
       </div>

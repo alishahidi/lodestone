@@ -7,11 +7,12 @@ import { Button } from "@/components/Button";
 import { DataTable, type Column } from "@/components/DataTable";
 import { DeleteDialog } from "@/components/DeleteDialog";
 import { Dialog } from "@/components/Dialog";
-import { EmptyState, ErrorState, LoadingState } from "@/components/Feedback";
+import { EmptyState, ErrorState, LoadingState, Skeleton } from "@/components/Feedback";
 import { Field, Input } from "@/components/Field";
 import { Icon } from "@/components/Icon";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusLabel } from "@/components/Status";
+import { useLate } from "@/lib/useLate";
 import { errorMessage } from "@/lib/errors";
 import { MAX_NAME_LENGTH } from "@/lib/names";
 import { formatMillions, formatRelative, plural } from "@/lib/format";
@@ -58,7 +59,7 @@ function NameDialog({ workspace, onClose }: { workspace?: Workspace; onClose: ()
           <Button variant="quiet" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form={formId} disabled={busy || !name.trim()}>
+          <Button variant="primary" type="submit" form={formId} busy={busy} disabled={!name.trim()} why={!name.trim() && "Write a name first"}>
             {workspace ? "Rename" : "Create workspace"}
           </Button>
         </>
@@ -150,7 +151,7 @@ function columns(open: (dialog: Open) => void): Column<Row>[] {
       className: "pl-8",
       cell: ({ projects, error }) => {
         if (!projects && error) return <StatusLabel status="failed">unknown</StatusLabel>;
-        if (!projects) return <span className="text-fg3">loading</span>;
+        if (!projects) return <Awaited />;
         const { running } = totals(projects);
         return running ? (
           <StatusLabel status="running">{running} running</StatusLabel>
@@ -206,6 +207,12 @@ function columns(open: (dialog: Open) => void): Column<Row>[] {
   ];
 }
 
+/** In the place of numbers that are not read yet. */
+function Awaited() {
+  const isLate = useLate();
+  return <span role="status">{isLate && <><Skeleton width="48px" /><span className="sr-only">loading</span></>}</span>;
+}
+
 /** Every workspace: create, rename, delete. */
 export function WorkspacesScreen() {
   const workspaces = useWorkspaces();
@@ -219,7 +226,7 @@ export function WorkspacesScreen() {
       <ErrorState title="Could not load workspaces" error={workspaces.error} onRetry={() => workspaces.refetch()} />
     );
   }
-  if (!workspaces.data) return <LoadingState label="Loading workspaces" rows={5} />;
+  if (!workspaces.data) return <LoadingState page as="table" label="Loading workspaces" rows={5} />;
 
   const rows: Row[] = workspaces.data.map((workspace, i) => ({
     workspace,

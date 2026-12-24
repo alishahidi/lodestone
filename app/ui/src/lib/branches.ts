@@ -1,5 +1,7 @@
 import type { BranchRow, Finish } from "@/bindings";
+import type { Option } from "@/components/Select";
 import type { Status } from "@/components/Status";
+import { plural } from "@/lib/format";
 import { isOver } from "@/lib/tasks";
 
 /** What can happen when the work on a branch is over, in words. */
@@ -9,7 +11,11 @@ export const finishWords: Record<Finish, string> = {
   keep: "Keep the branch as it is",
 };
 
-export const finishes = Object.keys(finishWords) as Finish[];
+/** Branches to choose from, each once. A word says which one is checked out, which the team shares, and where tasks are. */
+export function branchOptions(names: string[], { here, shared = [], tasks = {} }: { here?: string | null; shared?: string[]; tasks?: Record<string, number> } = {}): Option[] {
+  const note = (name: string) => (name === here ? "you are here" : tasks[name] ? plural(tasks[name], "task") : shared.includes(name) ? "shared" : undefined);
+  return [...new Set(names)].map((name) => ({ value: name, label: name, note: note(name) }));
+}
 
 /** How a branch is, as a word with its sign. */
 export function branchState(row: BranchRow): { status: Status; word: string } {

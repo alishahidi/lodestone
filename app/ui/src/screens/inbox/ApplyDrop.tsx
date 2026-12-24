@@ -218,10 +218,10 @@ function Content({ open, items, names, workspaceId, back, notice }: {
   const one = projects.find((p) => p.library.project_id === shown) ?? chosen[0] ?? projects.find((p) => hasChanges(p.library));
   // Without the projects nobody has seen what is written into them.
   const isChanged = stamp !== seen && !apply.isPending;
-  const isReady = !apply.isPending && !found.isPending && !isChanged;
+  const isReady = !found.isPending && !isChanged;
   const run = (e: MouseEvent) => {
     // The second half of a double click on the screen before is no answer to this one.
-    if (!isReady || e.detail > 1) return;
+    if (!isReady || apply.isPending || e.detail > 1) return;
     setTaken({ count: accepted.length, hasItems: accepted.some((l) => l.changes.length > 0) });
     apply.mutate({ stamp, projects: chosen.map((p) => p.library) });
   };
@@ -231,8 +231,8 @@ function Content({ open, items, names, workspaceId, back, notice }: {
         <LinkButton variant="quiet" to={back}>
           Back
         </LinkButton>
-        <Button variant="primary" aria-disabled={!isReady} onClick={run}>
-          {apply.isPending ? "Writing" : chosen.length > 0 ? "Write these files" : "Take over, write no files"}
+        <Button variant="primary" busy={apply.isPending} aria-disabled={!isReady} onClick={run}>
+          {chosen.length > 0 ? "Write these files" : "Take over, write no files"}
         </Button>
       </PageHeader>
       <p className="text-fg2">Existing files are merged and backed up first. What you or somebody else wrote by hand stays.</p>
@@ -253,7 +253,7 @@ function Content({ open, items, names, workspaceId, back, notice }: {
         ) : found.isError ? (
           <ErrorState title="Could not look at the projects" error={found.error} onRetry={() => void found.refetch()} />
         ) : (
-          <LoadingState label="Looking at the projects" rows={6} />
+          <LoadingState as="split" label="Looking at the projects" rows={6} />
         )}
       </div>
       {one && <Files key={one.library.project_id} dropId={dropped.id} project={one.library} isChosen={chosenIds.includes(one.library.project_id)} />}
@@ -274,7 +274,7 @@ export function ApplyDrop() {
   }, []);
   const failed = [open, items, projects].find((q) => q.isError && !q.data);
   if (failed) return <ErrorState title="Could not load it" error={failed.error} onRetry={() => void failed.refetch()} />;
-  if (!open.data || !items.data || !projects.data) return <LoadingState label="Loading the proposals" rows={8} />;
+  if (!open.data || !items.data || !projects.data) return <LoadingState as="split" label="Loading the proposals" rows={8} />;
   const names: Names = Object.fromEntries(projects.data.map(({ project }) => [project.id, project.name]));
   const old = [open, items, projects].find((q) => q.isError);
   const notice = old && <OldData title="Could not load it again" query={old} />;

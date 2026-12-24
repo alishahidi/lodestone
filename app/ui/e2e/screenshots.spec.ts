@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { trustAll } from "./page";
+import { trustAll, choose, size, take } from "./page";
 
 // Design review helper, not part of CI: `SHOTS=1 pnpm exec playwright test screenshots`.
 // Writes one PNG per screen, theme and window size to $SHOTS_DIR (default: test-results/shots).
@@ -197,7 +197,7 @@ for (const { suffix, theme, width, height } of looks) {
     await request.fill("Rename the field amount to amountMinor across billing-api, the web app and shared-lib. Values become minor units.");
     await shot(page, "ChangeSet");
     await page.getByRole("checkbox", { name: /^docs-site/ }).check();
-    await page.getByRole("button", { name: "Plan the change set" }).click();
+    await page.getByRole("button", { name: "Plan the workspace task" }).click();
     await expect(page.getByText("Claude Code looks into 4 projects")).toBeVisible();
     await shot(page, "ChangeSet-planning");
     await expect(page.getByText("about 240k tokens")).toBeVisible();
@@ -294,8 +294,8 @@ for (const { suffix, theme, width, height } of looks) {
     await page.getByRole("dialog").getByRole("button", { name: /Say something and try again/ }).click();
     await shot(page, "Drawer-retry");
     await page.keyboard.press("Escape");
-    await page.getByRole("dialog").getByRole("button", { name: /Mark as done/ }).click();
-    await expect(page.getByText(/there is no commit/)).toBeVisible();
+    await take(page, "More for BIL-44", /^Mark as done/);
+    await expect(page.getByText(/into your folder/).last()).toBeVisible();
     await shot(page, "Drawer-done");
   });
 
@@ -375,13 +375,13 @@ for (const { suffix, theme, width, height } of looks) {
     await open(page, "/w/ws0001/live", "circles");
     await page.getByRole("button", { name: "Show all 4" }).click();
     const stopped = page.getByRole("region", { name: "WEB-19 needs you" });
-    await expect(stopped.getByRole("button", { name: "Roll back 2 steps" })).toHaveAttribute("aria-disabled", "false");
+    await expect(stopped.getByRole("button", { name: "Roll back 2 steps" })).not.toHaveAttribute("aria-disabled", "true");
     await expect(page.getByRole("log").first()).toContainText("The 409 answer has its own part now.", { timeout: 15_000 });
     await shot(page, "Live-circles");
     await stopped.getByRole("button", { name: "Say something and try again" }).click();
     await shot(page, "Live-circles-retry");
     await page.keyboard.press("Escape");
-    await page.getByRole("link", { name: "Open WEB-19" }).click();
+    await stopped.getByRole("link", { name: "WEB-19" }).click();
     await expect(page.getByRole("dialog").getByRole("button", { name: "Roll back 2 steps" })).toBeVisible();
     await shot(page, "Drawer-circles");
     // Nothing runs, and it still says so.
@@ -391,6 +391,7 @@ for (const { suffix, theme, width, height } of looks) {
       await Promise.all(["task-32", "task-SHA10", "task-WEB23"].map((taskId) => tauri.invoke("task_cancel", { taskId, reason: "" })));
     });
     await page.getByRole("link", { name: /^Live/ }).click();
+    await page.getByRole("button", { name: "Close all that ended" }).click();
     await expect(page.getByRole("link", { name: "Open projects" })).toBeVisible({ timeout: 10_000 });
     await shot(page, "Live-circles-empty");
   });
@@ -422,7 +423,7 @@ for (const { suffix, theme, width, height } of looks) {
     await expect(box).toBeVisible();
     await shot(page, "Plan-empty");
     await box.fill(request);
-    await page.getByRole("button", { name: "Size this request" }).click();
+    await size(page);
     await expect(page.getByRole("button", { name: "Cancel" })).toBeVisible();
     await shot(page, "Plan-sizing");
     await expect(page.getByRole("radio", { name: /Large/ })).toBeChecked();
@@ -434,7 +435,7 @@ for (const { suffix, theme, width, height } of looks) {
 
     await open(page, "/p/pr0004/plan", "retry");
     await box.fill(request);
-    await page.getByRole("button", { name: "Size this request" }).click();
+    await size(page);
     await expect(page.getByRole("status").filter({ hasText: "Asking once more" })).toBeAttached();
     await shot(page, "Plan-asked-again");
     for (const [mock, name] of [
@@ -444,14 +445,14 @@ for (const { suffix, theme, width, height } of looks) {
       await open(page, "/p/pr0004/plan", mock);
       await box.fill(request);
       await page.clock.install();
-      await page.getByRole("button", { name: "Size this request" }).click();
+      await size(page);
       await page.clock.fastForward("01:20");
       await expect(page.getByText(/^1 min 2\d s, /)).toBeVisible();
       await shot(page, name);
     }
     await open(page, "/p/pr0004/plan", "error");
     await box.fill(request);
-    await page.getByRole("button", { name: "Size this request" }).click();
+    await size(page);
     await expect(page.getByRole("alert")).toBeVisible();
     await shot(page, "Plan-error");
   });
@@ -460,7 +461,7 @@ for (const { suffix, theme, width, height } of looks) {
   const sized = async (page: Page, mock = "") => {
     await open(page, "/p/pr0004/plan", mock);
     await page.getByRole("textbox", { name: /What do you want to build/ }).fill(request);
-    await page.getByRole("button", { name: "Size this request" }).click();
+    await size(page);
   };
 
   test(`question screens${suffix}`, async ({ page }) => {
@@ -589,8 +590,8 @@ for (const { suffix, theme, width, height } of looks) {
     await shot(page, "Overview-question");
     await page.evaluate(() => (window.location.hash = "/p/pr0004/code"));
     const git = page.getByRole("region", { name: "Git" });
-    await git.getByRole("combobox").selectOption("main");
-    await git.getByRole("button", { name: "Bring in main" }).click();
+    await choose(page, git.getByRole("combobox"), "main");
+    await take(page, "More for git", /^Bring in main/);
     await page.getByRole("dialog").getByRole("button", { name: "Trust and run" }).click();
     await page.getByRole("button", { name: "Let Claude Code explain it" }).click();
     await expect(page.getByText("Both can be done one after the other.")).toBeVisible();
@@ -659,7 +660,7 @@ for (const { suffix, theme, width, height } of looks) {
     await shot(page, "Drawer-result");
     await page.keyboard.press("Escape");
     await page.evaluate(() => (window.location.hash = "/p/pr0004/board?task=task-30"));
-    await page.getByRole("tab", { name: "Verifier" }).click();
+    await page.getByRole("dialog", { name: "Sort invoices by due date" }).getByRole("tab", { name: "Verifier" }).click();
     await expect(page.getByText("Design review")).toBeVisible();
     await shot(page, "DrawerVerifier-design");
     await page.keyboard.press("Escape");
@@ -683,7 +684,7 @@ for (const { suffix, theme, width, height } of looks) {
     await page.getByRole("tab", { name: "Settings" }).click();
     await expect(page.getByLabel("Build", { exact: true })).toBeVisible();
     await shot(page, "ProjectSettings-full");
-    await page.getByLabel("Lint", { exact: true }).selectOption("own");
+    await choose(page, page.getByLabel("Lint", { exact: true }), "My own command");
     await page.getByRole("button", { name: "Full autonomy" }).click();
     await page.locator("#main").evaluate((el) => el.scrollTo(0, el.scrollHeight));
     await shot(page, "ProjectSettings-end");

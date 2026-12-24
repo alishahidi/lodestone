@@ -33,7 +33,7 @@ function Question({ asked, first, onStay }: { asked: number; first: AtWork; onSt
       description={<span role="status">{text}</span>}
       footer={
         <>
-          <Button aria-disabled={busy} onClick={() => !busy && onStay()}>
+          <Button busy={busy} onClick={onStay}>
             Stay open
           </Button>
           <DecideButton variant="danger" busy={busy} onDecide={() => answer.mutate(atWork.count === 0 ? "close" : "stop")}>

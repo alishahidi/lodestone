@@ -143,7 +143,6 @@ function Content({ ws }: { ws: string }) {
   const [picked, setPicked] = useState<Picked>({ project: null, link: null });
   const counts = useMemo(() => countLinks(projects.data ?? [], links.data ?? []), [projects.data, links.data]);
   const project = shownProject(projects.data ?? [], counts, picked);
-  const look = () => !isDetecting && detect.mutate();
 
   const hasTwo = (projects.data?.length ?? 0) > 1;
   const isEmpty = links.data?.length === 0 && found.data?.length === 0;
@@ -151,9 +150,9 @@ function Content({ ws }: { ws: string }) {
   const again = () => [projects, links, found].forEach((q) => q.isError && void q.refetch());
   const isLoaded = projects.data && links.data && found.data;
   const detectButton = (
-    <Button variant={isEmpty ? "primary" : "default"} aria-disabled={isDetecting} onClick={look}>
+    <Button variant={isEmpty ? "primary" : "default"} busy={isDetecting} onClick={() => detect.mutate()}>
       <Icon name="refresh" />
-      {isDetecting ? "Looking" : isEmpty ? "Detect links" : "Detect again"}
+      {isEmpty ? "Detect links" : "Detect again"}
     </Button>
   );
   return (
@@ -172,7 +171,7 @@ function Content({ ws }: { ws: string }) {
       {isLoaded && <Outcome detect={detect} />}
       {isLoaded && failed && <OldData title="Could not load the links again" query={{ isError: true, error: failed.error, refetch: again }} />}
       {!isLoaded ? (
-        failed ? <ErrorState title="Could not load links" error={failed.error} onRetry={again} /> : <LoadingState label="Loading the links" rows={6} />
+        failed ? <ErrorState title="Could not load links" error={failed.error} onRetry={again} /> : <LoadingState as="map" label="Loading the links" rows={6} />
       ) : !hasTwo || !project ? (
         <EmptyState
           text="A link needs two projects. Add another one to this workspace first."

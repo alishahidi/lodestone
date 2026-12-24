@@ -2,7 +2,8 @@ import { useId, type ReactNode } from "react";
 import type { PlannedTask, TaskSize } from "@/bindings";
 import { Button } from "@/components/Button";
 import { Dialog } from "@/components/Dialog";
-import { Field, Input, Select } from "@/components/Field";
+import { Field, Input } from "@/components/Field";
+import { Select } from "@/components/Select";
 import { SendKey, WriteBox } from "@/components/WriteBox";
 import { onto, useTaskEdits } from "@/stores/taskEdits";
 
@@ -58,13 +59,13 @@ export function TaskEditor({ editKey, title, start, others, error, busy, onSave,
       title={title}
       footer={
         <>
+          <SendKey />
           <Button variant="quiet" disabled={busy} onClick={() => (write(editKey, undefined), onClose())}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={busy} onClick={save}>
+          <Button variant="primary" busy={busy} onClick={save}>
             Save the task
           </Button>
-          <SendKey />
         </>
       }
     >
@@ -78,13 +79,7 @@ export function TaskEditor({ editKey, title, start, others, error, busy, onSave,
       <div className="grid grid-cols-3 gap-2">
         <Field label="Size">
           {({ id }) => (
-            <Select id={id} value={task.size} disabled={busy} onChange={(e) => change({ size: e.target.value as TaskSize })}>
-              {sizes.map((size) => (
-                <option key={size} value={size}>
-                  {size.toUpperCase()}
-                </option>
-              ))}
-            </Select>
+            <Select id={id} value={task.size} disabled={busy} options={sizes.map((size) => ({ value: size, label: size.toUpperCase() }))} onChange={(size) => change({ size })} />
           )}
         </Field>
         <Field label="Tokens, about">

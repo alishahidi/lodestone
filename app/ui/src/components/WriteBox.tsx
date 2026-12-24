@@ -47,7 +47,7 @@ export function WriteBox({ value, onChange, onSend, enterSends = false, limit, e
     own.style.height = "auto";
     // The border is not part of what scrolls.
     if (own.scrollHeight > 0) own.style.height = `${own.scrollHeight + 2}px`;
-  }, [value]);
+  }, [value, rows]);
 
   const keys = (e: KeyboardEvent) => {
     if (e.key !== "Enter" || e.nativeEvent.isComposing) return;

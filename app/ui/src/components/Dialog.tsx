@@ -2,6 +2,7 @@ import * as D from "@radix-ui/react-dialog";
 import { useRef, type ReactNode } from "react";
 import { Button } from "./Button";
 import { Icon } from "./Icon";
+import { Leaves } from "./Moves";
 
 interface Props {
   open: boolean;
@@ -17,7 +18,8 @@ interface Props {
   careful?: boolean;
 }
 
-const scrim = "fixed inset-0 z-40 bg-[color-mix(in_srgb,var(--sunk)_68%,transparent)]";
+/** What covers the screen behind a dialog. */
+export const scrim = "scrimmed fixed inset-0 z-40 bg-[color-mix(in_srgb,var(--sunk)_68%,transparent)]";
 
 /** Overlays live inside the frame so they inherit its theme and font. */
 function container(): HTMLElement | null {
@@ -38,7 +40,8 @@ export function useKeyboard(careful = false) {
     ref: content,
     // For a moment after another dialog opens over this one, both hear the key.
     onEscapeKeyDown: (e: Event) => {
-      if (topDialog() !== content.current) e.preventDefault();
+      // An open list closes first, and hears the key itself.
+      if (topDialog() !== content.current || content.current?.querySelector(".pop:not([data-picture])")) e.preventDefault();
     },
     onOpenAutoFocus: (e: Event) => {
       const now = document.activeElement;
@@ -70,12 +73,14 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
         <D.Overlay className={scrim} />
         <D.Content
           {...keyboard}
-          className="dlg scroll fixed top-(--top) left-1/2 z-50 flex max-h-[calc(100vh-var(--top)-16px)] w-[480px] max-w-[90vw] -translate-x-1/2 flex-col gap-4 p-6 wrap-anywhere [--top:min(160px,20vh)]"
+          className="dlg scroll fixed top-(--top) inset-x-0 z-50 mx-auto flex max-h-[calc(100vh-var(--top)-16px)] w-[480px] max-w-[90vw] flex-col gap-4 p-6 wrap-anywhere [--top:min(160px,20vh)]"
         >
+          <Leaves of={keyboard.ref} />
           <D.Title className="text-base font-bold">{title}</D.Title>
           <D.Description className={description ? "text-fg2" : "sr-only"}>{description ?? title}</D.Description>
           {children}
-          {footer && <div className="flex justify-end gap-2">{footer}</div>}
+          {/* Why a button is off stands at the start, so that the main button is always the last. */}
+          {footer && <div className="flex flex-wrap items-center justify-end gap-2 *:data-why:order-first *:data-why:mr-auto *:data-why:basis-40 *:data-why:grow">{footer}</div>}
         </D.Content>
       </D.Portal>
     </D.Root>
@@ -95,6 +100,7 @@ export function Drawer({ open, onOpenChange, title, description, children, foote
       <D.Portal container={container()}>
         <D.Overlay className={scrim} />
         <D.Content {...keyboard} className="drawer fixed! z-50!">
+          <Leaves of={keyboard.ref} />
           <div className="flex min-w-0 items-center gap-2 px-6 pt-4">
             {above ?? <D.Title className="min-w-0 text-xl font-bold [overflow-wrap:anywhere]"><bdi>{title}</bdi></D.Title>}
             <D.Close asChild>
@@ -107,7 +113,7 @@ export function Drawer({ open, onOpenChange, title, description, children, foote
             <D.Title className="px-6 pt-2 text-xl font-bold [overflow-wrap:anywhere]">{title}</D.Title>
           )}
           <D.Description className="sr-only">{description ?? title}</D.Description>
-          <div className="scroll flex-1 px-6 py-4">{children}</div>
+          <div className="scroll mt-3 flex-1 border-t border-line px-6 py-4">{children}</div>
           {footer && <div className="flex flex-wrap gap-2 border-t border-line px-6 py-2">{footer}</div>}
         </D.Content>
       </D.Portal>

@@ -2,7 +2,9 @@ import type { ReactNode } from "react";
 import { Link } from "react-router";
 import type { Task, WorkItem, WorkNow } from "@/bindings";
 import { LinkButton } from "@/components/Button";
+import { LoadingState } from "@/components/Feedback";
 import { MarkdownLine } from "@/components/Markdown";
+import { MovingList } from "@/components/MovingList";
 import { Section, SectionEmpty } from "@/components/Section";
 import { StatusDot, StatusLabel, type Status } from "@/components/Status";
 import { formatAge, formatTokens } from "@/lib/format";
@@ -27,7 +29,7 @@ export function RunningRow({ item: { task, project, run } }: { item: WorkItem })
   const progress = task.status === "paused" ? undefined : latest;
   const step = useStepText(task);
   return (
-    <li>
+    <li data-move={task.id}>
       <Link className="li rowbtn gap-4" to={taskPath(task)}>
         <b dir="auto" className="w-20 shrink-0 truncate">{task.key}</b>
         <span className="min-w-0 flex-1">
@@ -47,9 +49,9 @@ export function RunningRow({ item: { task, project, run } }: { item: WorkItem })
   );
 }
 
-function Need({ status, title, note, action }: { status: Status; title: ReactNode; note: string; action: ReactNode }) {
+function Need({ id, status, title, note, action }: { id: string; status: Status; title: ReactNode; note: string; action: ReactNode }) {
   return (
-    <li className="li">
+    <li data-move={id} className="li">
       <StatusDot status={status} />
       <span className="min-w-0 flex-1">
         <span dir="auto" className="block truncate">{title}</span>
@@ -62,19 +64,27 @@ function Need({ status, title, note, action }: { status: Status; title: ReactNod
   );
 }
 
+/** In the place of rows that are not read yet. "Running now" says why when they cannot be read. */
+function Awaited({ isFailed, label }: { isFailed: boolean; label: string }) {
+  return isFailed ? <SectionEmpty>It could not be read.</SectionEmpty> : <LoadingState as="list" label={label} rows={2} />;
+}
+
 /** Commands that wait to be allowed, plans that wait for approval, and tasks that go on only when the user decides. `work` is missing until it is read. */
-export function NeedsYou({ work }: { work: WorkNow | undefined }) {
+export function NeedsYou({ work, isFailed }: { work: WorkNow | undefined; isFailed: boolean }) {
   const items = work?.needs_you;
   const plans = work?.plans ?? [];
   const asks = work?.asks ?? [];
   const count = work ? waitingIn(work).length : 0;
+  const ids = [...asks.map((a) => a.id), ...plans.map((p) => p.id), ...(items ?? []).map((i) => i.task.id)];
   return (
     <Section title="Needs you" note={count || undefined}>
       {items && count === 0 && <SectionEmpty>Approvals and tasks that got stuck will wait for you here.</SectionEmpty>}
-      <ul>
+      {!work && <Awaited isFailed={isFailed} label="Loading what needs you" />}
+      <MovingList ids={ids}>
         {asks.map((a) => (
           <Need
             key={a.id}
+            id={a.id}
             status="needs_human"
             title={a.tool === "Bash" ? `${a.task_key} asks to run a command` : `${a.task_key} asks to use ${a.tool}`}
             note={`${a.project}: ${a.what}`}
@@ -88,6 +98,7 @@ export function NeedsYou({ work }: { work: WorkNow | undefined }) {
         {plans.map((p) => (
           <Need
             key={p.id}
+            id={p.id}
             status="awaiting_approval"
             title="Approve the plan"
             note={p.name}
@@ -101,6 +112,7 @@ export function NeedsYou({ work }: { work: WorkNow | undefined }) {
         {items?.map(({ task, project }) => (
           <Need
             key={task.id}
+            id={task.id}
             status={task.status}
             title={
               <>
@@ -118,19 +130,20 @@ export function NeedsYou({ work }: { work: WorkNow | undefined }) {
             }
           />
         ))}
-      </ul>
+      </MovingList>
     </Section>
   );
 }
 
 /** The work that came into the folders of all projects last. */
-export function RecentWork({ items }: { items: WorkItem[] | undefined }) {
+export function RecentWork({ items, isFailed }: { items: WorkItem[] | undefined; isFailed: boolean }) {
   return (
     <Section title="Finished lately">
       {items?.length === 0 && <SectionEmpty>The work of finished tasks will be listed here.</SectionEmpty>}
-      <ul>
+      {!items && <Awaited isFailed={isFailed} label="Loading what finished lately" />}
+      <MovingList ids={(items ?? []).map((i) => i.task.id)}>
         {items?.map(({ task, project }) => (
-          <li key={task.id}>
+          <li key={task.id} data-move={task.id}>
             <Link className="li rowbtn" to={taskPath(task)} title={`${task.key} in ${project}`}>
               <span className="shrink-0 text-accent">{task.key}</span>
               <span className="min-w-0 flex-1 truncate">
@@ -140,7 +153,7 @@ export function RecentWork({ items }: { items: WorkItem[] | undefined }) {
             </Link>
           </li>
         ))}
-      </ul>
+      </MovingList>
     </Section>
   );
 }
