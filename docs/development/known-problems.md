@@ -21,6 +21,7 @@ Surprises that cost time once. Add one when it happens; remove it when it is gon
 - Hooks (checked with 2.1.355): one that fails, or takes too long, lets the call through, unless it ends with code 2 or has
   `onFailure: "block"`. `disableAllHooks` in a project's settings also turns off hooks given with `--settings`, unless
   those say `false`.
+- `--bare` (checked with 2.1.358): hooks given with `--settings` are not asked, and there is no `Write` tool. Anthropic's documents say it becomes the default of `-p` one day.
 - `--permission-prompts none` keeps `--permission-prompt-tool` from being asked.
 - Messages on stdin (checked with 2.1.356): after an `interrupt`, those that wait start a new round, although stdin is closed. Two
   that are read together are repeated with their texts joined: only the `uuid` says which is which.
@@ -54,6 +55,7 @@ Surprises that cost time once. Add one when it happens; remove it when it is gon
 - `claude --tools ""` gives a session without tools, and `--json-schema` still works.
 - `pnpm exec` in a folder whose `node_modules` is a link to another checkout installs into that checkout, and its links then
   point to the wrong folder. `pnpm install --offline --frozen-lockfile` repairs it. In a worktree, call the tools with `node`.
+- Vite starts only one dev server for a folder: close the real window (`pnpm tauri dev`) before the browser tests.
 - Run the UI tests before the compilers, not at the same time: their short waits fail on a busy computer.
 - tauri-specta `=2.0.0-rc.30` needs specta `=2.0.0-rc.29` (exact pins) and rustc 1.95.
   - Commands need only `#[tauri::command]`.

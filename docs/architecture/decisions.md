@@ -1182,3 +1182,11 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **It uses no tokens and no sign-in, and is kept off the network:** an empty config folder, an invented key, no proxy.
 - **Without the proof nothing starts,** also when nobody knows, for example because the program did not answer. The project pauses and says why. "Start" tries again. This follows D44: without an answer nothing goes ahead.
 - **What it does not show:** a project whose own settings break the hooks in another way than `disableAllHooks`, and the tools that are not tried (`Edit`, `Grep` and others share one hook with those that are).
+
+## D100. What comes before the release (the owner, 24 December 2026)
+- **Seven phases, 18 to 24, come before the release, which is phase 25 now.** The owner chose them from a review of the whole product. Graph, Reports, the search for links, the Inbox and packs stay as they are and get nothing new.
+- **Lodestone may merge a plan into the user's branch,** but only after a click, without a conflict and in a clean folder. Until phase 22 it never does. A session still never can.
+- **Lodestone may push a plan's branch and open a pull request,** only after a click, never forced and never the main branch.
+- **It may copy files such as `.env` into a task's folder,** only those that the user names for the project.
+- **"Always allow in this project" comes back** (D46 left it out): the exact rule is shown, and can be removed.
+- **Live has to keep a task that ended.** The owner tried it: a quick task was gone before it could be read, and a project that needed them did not say so there.
