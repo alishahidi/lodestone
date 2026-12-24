@@ -2,7 +2,7 @@
 
 What changed for people who use Lodestone. The versions follow [Semantic Versioning](https://semver.org).
 
-## [0.1.0-alpha.1] - not published yet
+## [0.1.0-alpha.1] - 2026-12-25
 
 The first public version. **It is an alpha: things can break, and can change from one version to the next.** Commit your work or back it up before you try it.
 
