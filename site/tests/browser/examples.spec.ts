@@ -150,7 +150,7 @@ test("the menu closes after a choice and with Escape", async ({ visit }) => {
 test("a command is copied", async ({ context, visit }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const page = await visit("preview");
-  const command = page.locator("[data-command]").nth(1);
+  const command = page.locator("[data-command]").first();
   await command.locator("[data-copy]").click();
   await expect(command.locator("[data-copy]")).toHaveText("Copied");
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await command.locator("code").innerText());
