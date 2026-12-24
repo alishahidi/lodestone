@@ -54,6 +54,7 @@ cargo run -p lodestone-orchestrator --example repo_map -- /path/to/project "src/
 cargo run -p lodestone-planner --example planning_run -- size "Add a dark theme" /path/to/project   # real claude, spends tokens
 cargo test -p lodestone-runner --test fixtures_test -- --ignored real_claude_hello   # real claude, spends tokens
 cargo test -p lodestone-orchestrator --test design_test -- --ignored   # pictures with the real Playwright, needs the Chromium of the UI tests, spends nothing
+cargo test -p lodestone-orchestrator --test proof_test -- --ignored --nocapture   # whether the real Claude Code asks the guard, spends nothing
 cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude_researches   # research with the web, then a screen that is reviewed from pictures, spends tokens
 cargo test -p lodestone-orchestrator --test design_test -- --ignored --nocapture real_claude   # the design review of a bad screen, spends tokens
 cargo test -p lodestone-app --test commands_test -- --ignored --nocapture real_claude_does   # does one small task in a temporary repository, spends tokens

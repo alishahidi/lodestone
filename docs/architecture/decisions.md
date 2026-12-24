@@ -1173,3 +1173,12 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **A guard that is too strict stops work, so its false alarms are tested like its holes.** Each change of its rules is tried with commands of real sessions. The words that `echo` prints, the pattern of `grep` and the names of Maven modules are no files and
   no goals.
 - **In a program after `python3 - <<END` only the names of files are looked at.** What it starts, such as `subprocess.run(["git", "push"])`, is not seen.
+
+## D99. Claude Code is seen asking the guard before a session starts
+- **Each version of Claude Code is tried out once, before its first session.** It updates itself (from 2.1.355 to 2.1.358 since the guard was built), and one that no longer asks the hooks it is given would work without a guard. Nobody would
+  see it. Lodestone looks at the version before every session (13 ms) and tries it out when it is a new one (about 0.3 s). What was seen is kept until Lodestone closes.
+- **It is the real program with the real guard, but its model is a small server on this computer** (`proof.rs`, `proof/stand_in.rs`). That tells it to write a file, run `git push` and read a file in `~/.ssh`, in an empty project that turns hooks
+  off. The words of the guard have to come back. None of the three does harm when the guard is not asked.
+- **It uses no tokens and no sign-in, and is kept off the network:** an empty config folder, an invented key, no proxy.
+- **Without the proof nothing starts,** also when nobody knows, for example because the program did not answer. The project pauses and says why. "Start" tries again. This follows D44: without an answer nothing goes ahead.
+- **What it does not show:** a project whose own settings break the hooks in another way than `disableAllHooks`, and the tools that are not tried (`Edit`, `Grep` and others share one hook with those that are).

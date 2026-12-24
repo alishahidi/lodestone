@@ -603,7 +603,22 @@ async fn claude_answering(t: &TestApp, answers: &[&str]) {
 
 #[cfg(unix)]
 async fn use_claude(t: &TestApp, body: &str) {
-    let claude = t.program("claude", body);
+    use_claude_that("asks", t, body).await;
+}
+
+/// The same, with a word on what it does before a session, when Lodestone looks whether it "asks" the guard or
+/// "ignores" it.
+#[cfg(unix)]
+async fn use_claude_that(how: &str, t: &TestApp, body: &str) {
+    let small = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../crates/lodestone-orchestrator/tests/fixtures/small_claude.py"
+    );
+    let tried_out = format!(
+        "if [ \"$1\" = --version ]; then echo '2.1.1 (Claude Code)'; exit; fi\n\
+         case \"$ANTHROPIC_BASE_URL\" in http://127.0.0.1:*) exec python3 '{small}' {how} \"$@\" ;; esac"
+    );
+    let claude = t.program("claude", &format!("{tried_out}\n{body}"));
     health::settings_set_claude_path(t.state(), Some(claude))
         .await
         .expect("the test can be set up");
@@ -1491,6 +1506,24 @@ async fn a_task_goes_back_to_a_checkpoint() {
     let kinds: Vec<_> = all.unwrap().iter().map(|c| c.kind).collect();
     use CheckpointKind::{Before, Edit, Start};
     assert_eq!(kinds, [Start, Edit, Before]);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_project_pauses_when_claude_code_does_not_ask_the_guard() {
+    let t = TestApp::new().await;
+    let (p, made) = a_task(&t).await;
+    use_claude_that("ignores", &t, "echo started > \"$0.session\"").await;
+    task::project_trust(t.state(), p.id.clone()).await.unwrap();
+    task::start_work(&t.state(), &p.id, |_| {}).await.unwrap();
+    assert!(t.state().work.wait(&p.id, Duration::from_secs(30)).await);
+    let project = t.state().store.get_project(&p.id).await.unwrap();
+    assert_eq!(project.status, ProjectStatus::Paused);
+    let reason = project.status_reason.unwrap();
+    assert!(reason.contains("Claude Code 2.1.1 did not ask"), "{reason}");
+    let task = t.state().store.get_task(&made.id).await.unwrap();
+    assert_eq!((task.status, task.attempts), (TaskStatus::Ready, 0));
+    assert!(!t.dir.path().join("claude.session").exists());
 }
 
 #[cfg(unix)]

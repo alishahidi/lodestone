@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use lodestone_orchestrator::proof::Proof;
 use lodestone_orchestrator::schedule::Scheduler;
 use lodestone_runner::discovery::find_claude;
 use lodestone_store::Store;
@@ -23,6 +24,8 @@ pub struct AppState {
     pub runs: ActiveRuns,
     /// The work on the tasks of every project.
     pub work: Scheduler,
+    /// Which Claude Code was seen asking the guard.
+    pub proof: Proof,
     /// Sources for the library that the user looks at.
     pub looks: Looks,
 }
@@ -35,6 +38,7 @@ impl AppState {
             store,
             data_dir,
             runs: ActiveRuns::default(),
+            proof: Proof::default(),
             looks: Looks::default(),
         }
     }

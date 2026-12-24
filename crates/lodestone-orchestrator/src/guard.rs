@@ -107,6 +107,11 @@ impl Programs {
         })
     }
 
+    /// The settings that make Claude Code ask the guard with these rules.
+    pub(crate) fn settings(&self, rules: &Path) -> String {
+        settings(&self.hook, rules)
+    }
+
     /// Puts the session under the guard and gives it Lodestone's tools and those of the library.
     /// `log` is the log of its run, which its files stand beside.
     pub(crate) fn watch(
@@ -149,7 +154,7 @@ impl Programs {
         }
         let config = config(&self.server, given.db, &task.id, path, given.servers);
         std::fs::write(tools, config)?;
-        spec.settings = Some(settings(&self.hook, path));
+        spec.settings = Some(self.settings(path));
         if rules.unsure == Unsure::Ask {
             spec.permission_tool = Some(PERMISSION_TOOL.to_owned());
         }
@@ -160,7 +165,7 @@ impl Programs {
 }
 
 /// The folder as programs name it, without links. Windows writes such a path in a way of its own.
-fn real(folder: &Path) -> PathBuf {
+pub(crate) fn real(folder: &Path) -> PathBuf {
     if cfg!(windows) {
         return folder.to_owned();
     }

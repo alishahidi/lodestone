@@ -38,6 +38,7 @@ use crate::decide::open_folder;
 use crate::drift::Watch;
 use crate::goback::{already_begun, cannot_go_on_there, files_back, opening, Opening, Resume};
 use crate::guard::{Given, Programs};
+use crate::proof::{Proof, Unguarded};
 use crate::schedule::Scheduler;
 use crate::steer::{PAUSED_WITH_ALL, RESUMED};
 use crate::stop::Stop;
@@ -67,6 +68,9 @@ pub enum TaskError {
     /// The guard of a session could not be set up, and none runs without it.
     #[error("The guard of a session cannot be set up: {0}")]
     Guard(#[from] std::io::Error),
+    /// Claude Code does not ask the guard, or nobody knows.
+    #[error(transparent)]
+    Unguarded(#[from] Unguarded),
     /// The folder of a session that can reach the web could not be freed of what may hold secrets.
     #[error("Files that may hold secrets could not be kept from the session: {0}")]
     Secrets(std::io::Error),
@@ -127,6 +131,8 @@ pub struct TaskLoop<R, V> {
     asking: Arc<Asking>,
     /// What each session is watched with.
     programs: Option<Programs>,
+    /// The Claude Code that has to be seen asking the guard, and what was seen so far.
+    proof: Option<(PathBuf, Proof)>,
 }
 
 /// How the reason begins of a task whose work is there and waits only for its review. While a task
@@ -204,6 +210,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             repository: Arc::default(),
             asking: Arc::default(),
             programs: None,
+            proof: None,
         }
     }
 
@@ -211,6 +218,20 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
     pub fn guarded(mut self, programs: Programs) -> Self {
         self.programs = Some(programs);
         self
+    }
+
+    /// The same, but no session starts before this Claude Code was seen asking the guard.
+    pub fn proved(mut self, claude: PathBuf, proof: Proof) -> Self {
+        self.proof = Some((claude, proof));
+        self
+    }
+
+    /// Fails unless Claude Code asks the guard. It can be another version than a moment ago.
+    async fn require_guard(&self) -> Result<(), Unguarded> {
+        match (&self.programs, &self.proof) {
+            (Some(programs), Some((claude, proof))) => proof.require(claude, programs).await,
+            _ => Ok(()),
+        }
     }
 
     /// The same with another time limit for each of the project's commands.
@@ -255,6 +276,8 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         if project.trusted_at.is_none() {
             return Err(TaskError::NotTrusted);
         }
+        // Before its folder is made and the project is checked, which can take minutes.
+        self.require_guard().await?;
         let is_research = task.is_research();
         let kept = match is_research {
             true => None,
@@ -820,6 +843,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         opening: &Opening,
         on_event: &mut (impl FnMut(TaskEvent) + Send),
     ) -> Result<(Run, RunOutcome), TaskError> {
+        self.require_guard().await?;
         let (told, resume) = (opening.told.clone(), opening.resume.as_ref());
         let mut messages = self.store().list_messages(&job.task.id).await?;
         messages.retain(|m| !resume.is_some_and(|r| r.knows(m)));

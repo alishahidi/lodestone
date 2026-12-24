@@ -186,10 +186,11 @@ pub(super) async fn task_loop(state: &AppState) -> AppResult<TaskLoop<ClaudeRunn
         .claude_path()
         .await
         .ok_or_else(AppError::claude_missing)?;
-    let runner = ClaudeRunner::new(claude);
+    let runner = ClaudeRunner::new(&claude);
     let planner = Planner::new(runner, state.store.clone(), state.data_dir());
     let programs = Programs::find().map_err(|why| AppError::new("incomplete", why))?;
-    Ok(TaskLoop::new(planner, Git).guarded(programs))
+    let tasks = TaskLoop::new(planner, Git).guarded(programs);
+    Ok(tasks.proved(claude, state.proof.clone()))
 }
 
 /// Starts no other task of the project. Those that run finish.

@@ -10,6 +10,7 @@ mod drift;
 mod goback;
 pub mod guard;
 mod pictures;
+pub mod proof;
 pub mod recover;
 mod review;
 pub mod run;
