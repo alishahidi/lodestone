@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use lodestone_app_lib::active_runs::Job;
 use lodestone_app_lib::closing::{self, AtWork, CloseAnswer, Closing, Window};
+use lodestone_app_lib::commands::ended::WhatNext;
 use lodestone_app_lib::commands::{
     approval, budget, changes, documents, health, inbox, library, links, messages, notification,
     plan, project, report, research, settings, source, task, workspace,
@@ -1416,6 +1417,12 @@ esac"#,
     assert_eq!(now.commits[0].project, p.name);
     let shown = now.commits[0].run.as_ref().unwrap();
     assert_eq!(shown.kind, RunKind::Execute, "the work, not its review");
+    let reviews = now.commits[0].reviews.iter().map(|r| r.kind);
+    assert_eq!(reviews.collect::<Vec<_>>(), [RunKind::Verify]);
+    assert_eq!(now.ended.len(), 1);
+    assert_eq!(now.ended[0].item, now.commits[0]);
+    assert_eq!(now.ended[0].next, Some(WhatNext::PlanFinished));
+    assert!(now.ended[0].ended_at > shown.started_at);
 
     let mut activities = Vec::new();
     while let Some(event) = heard.recv().await {
@@ -4083,4 +4090,113 @@ async fn the_desktop_asks_once_when_the_window_hangs() {
     assert_eq!(window.asked.lock().unwrap().len(), 1);
     assert_eq!(window.asked_outside.lock().unwrap().len(), 1);
     assert!(window.is_closed(), "the user said yes there");
+}
+
+/// Moves a task through these statuses.
+async fn go_through(t: &TestApp, id: &str, steps: &[TaskStatus]) {
+    for to in steps {
+        let set = t.state().store.set_task_status(id, *to, None).await;
+        set.expect("the test can be set up");
+    }
+}
+
+#[tokio::test]
+async fn what_ended_says_what_comes_next() {
+    use TaskStatus::{Done, InProgress, NeedsHuman, Ready, Verifying};
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let p = t.add(&ws, "billing-api", &t.folder("billing-api")).await;
+    let p = p.unwrap();
+    let store = t.state().store.clone();
+    let mut ids = Vec::new();
+    for title in ["first", "second", "third"] {
+        let new = NewTask {
+            project_id: p.id.clone(),
+            title: title.into(),
+            depends_on: ids.last().cloned().into_iter().collect(),
+            order: ids.len() as i64,
+            ..NewTask::default()
+        };
+        ids.push(store.create_task(&new).await.unwrap().id);
+    }
+    let next = || async {
+        let now = task::work_now(t.state(), ws.clone()).await.unwrap();
+        let of = now.ended.into_iter().map(|e| (e.item.task.key, e.next));
+        of.collect::<Vec<_>>()
+    };
+    assert!(next().await.is_empty());
+    go_through(&t, &ids[0], &[Ready, InProgress, Verifying, Done]).await;
+    // Nobody works on the project, so nothing starts by itself.
+    assert_eq!(next().await, [("BIL-1".to_owned(), None)]);
+    let runs = store.set_project_status(&p.id, ProjectStatus::Running, None);
+    runs.await.unwrap();
+    let then = |id: &str, key: &str, runs| {
+        Some(WhatNext::Task {
+            id: id.into(),
+            key: key.into(),
+            runs,
+        })
+    };
+    assert_eq!(next().await[0].1, then(&ids[1], "BIL-2", false));
+    go_through(&t, &ids[1], &[Ready, InProgress]).await;
+    assert_eq!(next().await[0].1, then(&ids[1], "BIL-2", true));
+    go_through(&t, &ids[1], &[NeedsHuman]).await;
+    let found = next().await;
+    assert_eq!(found[0], ("BIL-2".to_owned(), Some(WhatNext::NeedsYou)));
+    assert_eq!(found[1], ("BIL-1".to_owned(), None));
+}
+
+#[tokio::test]
+async fn a_task_is_shown_with_its_work_and_the_reviews_of_that() {
+    use TaskStatus::{InProgress, NeedsHuman, Ready, Verifying};
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let p = t.add(&ws, "billing-api", &t.folder("billing-api")).await;
+    let p = p.unwrap();
+    let store = t.state().store.clone();
+    let new = NewTask {
+        project_id: p.id.clone(),
+        title: "Rate".into(),
+        ..NewTask::default()
+    };
+    let made = store.create_task(&new).await.unwrap();
+    let run = async |kind| {
+        // Two runs that began in the same moment have no order.
+        tokio::time::sleep(Duration::from_millis(3)).await;
+        let new = NewRun {
+            project_id: p.id.clone(),
+            task_id: Some(made.id.clone()),
+            kind,
+            model: "sonnet".into(),
+            log_path: None,
+            packet: None,
+        };
+        store.create_run(&new).await.unwrap();
+    };
+    let shown = async || {
+        let now = task::work_now(t.state(), ws.clone()).await.unwrap();
+        let ended = now.ended.into_iter().map(|e| e.item);
+        let item = now.running.into_iter().chain(ended).next().unwrap();
+        let reviews: Vec<_> = item.reviews.iter().map(|r| r.kind).collect();
+        (item.run.map(|r| r.kind), reviews)
+    };
+    use RunKind::{Execute, Review, Summarize, Verify, Watch};
+    go_through(&t, &made.id, &[Ready, InProgress]).await;
+    assert_eq!(shown().await, (None, vec![]));
+    run(Summarize).await;
+    assert_eq!(shown().await, (Some(Summarize), vec![]));
+    run(Execute).await;
+    run(Watch).await;
+    assert_eq!(shown().await, (Some(Execute), vec![]));
+    go_through(&t, &made.id, &[Verifying]).await;
+    run(Verify).await;
+    run(Review).await;
+    assert_eq!(shown().await, (Some(Execute), vec![Verify, Review]));
+    run(Execute).await;
+    assert_eq!(shown().await, (Some(Execute), vec![]));
+    run(Verify).await;
+    run(Summarize).await;
+    assert_eq!(shown().await, (Some(Summarize), vec![]));
+    go_through(&t, &made.id, &[NeedsHuman]).await;
+    assert_eq!(shown().await, (Some(Execute), vec![Verify]));
 }

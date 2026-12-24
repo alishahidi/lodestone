@@ -9,13 +9,16 @@ import { errorMessage } from "@/lib/errors";
 import { filesOf } from "@/lib/patch";
 import { isActive, isResearch, needsPerson } from "@/lib/tasks";
 import { useDecideTask, useRetryTask, useTaskDiff } from "@/queries/hooks";
+import { useDrafts } from "@/stores/drafts";
 
 /** Most characters the backend takes. */
 const MAX_FEEDBACK = 4000;
 
 /** Says what should be different, and tries the task again. */
 export function Retry({ task, onClose }: { task: Task; onClose: () => void }) {
-  const [words, setWords] = useState("");
+  // A message that was half written when the session ended is meant for the next one.
+  const [words, setWords] = useState(() => useDrafts.getState().drafts[task.id]?.message ?? "");
+  const writeDraft = useDrafts((s) => s.write);
   const retry = useRetryTask(task.project_id);
   return (
     <Dialog
@@ -36,7 +39,7 @@ export function Retry({ task, onClose }: { task: Task; onClose: () => void }) {
           <Button
             variant="primary"
             disabled={retry.isPending}
-            onClick={() => retry.mutate({ taskId: task.id, feedback: words }, { onSuccess: onClose })}
+            onClick={() => retry.mutate({ taskId: task.id, feedback: words }, { onSuccess: () => (writeDraft(task.id, { message: undefined }), onClose()) })}
           >
             Try again
           </Button>

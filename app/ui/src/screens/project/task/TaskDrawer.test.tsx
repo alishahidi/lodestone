@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { LogPage, Packet, Run, Task, TaskDetail } from "@/bindings";
 import { aCheckpoint, aMessage, anAsk, aProject, aRun as run, aTask } from "@/test/data";
 import { renderWithProviders } from "@/test/render";
+import { useDrafts } from "@/stores/drafts";
 import { TaskDrawer } from "./TaskDrawer";
 
 const mocks = vi.hoisted(() => ({
@@ -111,7 +112,7 @@ describe("Task drawer", () => {
   it("offers the way back below the reason when the session went in circles", async () => {
     const circles = { run_id: "r1", error: "No rate", count: 3, checkpoint_id: "c1", steps: 2 };
     mocks.projectGet.mockResolvedValue(aProject("p1", "w1", "billing-api"));
-    mocks.workNow.mockResolvedValue({ running: [], needs_you: [{ task: other("t7", "BIL-7", {}), circles: null }, { task: task(), circles }] });
+    mocks.workNow.mockResolvedValue({ running: [], commits: [], ended: [], needs_you: [{ task: other("t7", "BIL-7", {}), circles: null }, { task: task(), circles }] });
     mocks.taskGoBack.mockResolvedValue(task({ status: "paused" }));
     show(task());
     await userEvent.click(await button("Roll back 2 steps"));
@@ -352,6 +353,18 @@ describe("Task drawer", () => {
     await waitFor(() => expect(client!.isFetching()).toBe(0));
     expect(mocks.runPacket.mock.calls.length).toBeGreaterThan(1);
     expect(screen.getByText(/was not kept/)).toBeInTheDocument();
+  });
+
+  it("begins the retry with a message that was half written when the session ended", async () => {
+    useDrafts.getState().write("t1", { message: "Round half up" });
+    mocks.taskRetry.mockResolvedValue(task({ status: "ready" }));
+    mocks.projectGoOn.mockResolvedValue(aProject("p1", "w1", "billing-api", "running"));
+    show(task());
+    await userEvent.click(await button(/Retry with feedback/));
+    expect(screen.getByRole("textbox", { name: "What should be different?" })).toHaveValue("Round half up");
+    await userEvent.click(await button("Try again"));
+    await waitFor(() => expect(mocks.taskRetry).toHaveBeenCalledWith("t1", "Round half up"));
+    await waitFor(() => expect(useDrafts.getState().drafts.t1?.message).toBeUndefined());
   });
 
   it("tries it again with what the user says", async () => {

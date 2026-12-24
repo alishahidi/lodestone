@@ -1,12 +1,16 @@
 import { useState } from "react";
 import { useParams } from "react-router";
-import type { WorkItem } from "@/bindings";
-import { LinkButton } from "@/components/Button";
+import type { WorkNow } from "@/bindings";
+import { Button, LinkButton } from "@/components/Button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/Feedback";
 import { PageHeader } from "@/components/PageHeader";
 import { Segmented, type Segment } from "@/components/Segmented";
 import { plural } from "@/lib/format";
+import { endedPanes, endOf, placePanes } from "@/lib/live";
+import { isOver } from "@/lib/tasks";
 import { useHeldPanes, useWorkNow } from "@/queries/hooks";
+import { useDrafts } from "@/stores/drafts";
+import { useEndedStore } from "@/stores/ended";
 import { CirclesBand } from "./CirclesBand";
 import { Pane } from "./Pane";
 import { Panes, type Layout } from "./Panes";
@@ -16,22 +20,40 @@ const layouts: Segment<Layout>[] = [
   { value: "list", label: "List" },
 ];
 
-/** Every task that runs in the workspace or is paused, side by side, with what its session asks the user. */
-export function LiveScreen() {
-  const { ws: workspaceId = "" } = useParams();
-  const work = useWorkNow(workspaceId);
+/** Which tasks have a pane now, and in which order. Panes keep their places while Live is open. */
+function usePanes(work: WorkNow, workspaceId: string) {
   const goingBack = useHeldPanes(workspaceId);
+  const closedEnds = useEndedStore((s) => s.closed);
+  const [seen] = useState(() => new Set(useEndedStore.getState().seen));
+  const [shown, setShown] = useState<ReadonlySet<string>>(() => new Set());
+  const [places, setPlaces] = useState<string[]>([]);
+
+  const going = [...work.running, ...work.paused];
+  const active = [...going, ...goingBack.filter((h) => !going.some((i) => i.task.id === h.task.id))];
+  // Between two tasks nothing runs for a moment.
+  const isQuiet = active.length === 0 && !work.ended.some((e) => e.next?.kind === "task");
+  const ended = endedPanes({ ended: work.ended, closed: new Set(closedEnds), seen, shown, active: new Set(active.map((i) => i.task.id)), isQuiet });
+  const order = placePanes(places, active, ended.map((e) => e.item));
+  // What the next look at the work needs to know. React renders again at once, before anything is on the screen.
+  if (order.length !== places.length) setPlaces(order);
+  if (ended.some((e) => !shown.has(endOf(e)))) setShown(new Set([...shown, ...ended.map(endOf)]));
+
+  const panes = order.flatMap((id) => {
+    const over = ended.find((e) => e.item.task.id === id);
+    const item = over?.item ?? active.find((i) => i.task.id === id);
+    return item ? [{ item, over }] : [];
+  });
+  return { panes, ended, isQuiet };
+}
+
+function LiveContent({ work, workspaceId }: { work: WorkNow; workspaceId: string }) {
+  const { panes, ended, isQuiet } = usePanes(work, workspaceId);
   const [layout, setLayout] = useState<Layout>("side");
-  if (work.isError && !work.data) {
-    return <ErrorState title="Could not load what runs" error={work.error} onRetry={() => work.refetch()} />;
-  }
-  if (!work.data) return <LoadingState label="Loading what runs" rows={8} />;
-  const { running, paused, asks, needs_you } = work.data;
-  const active = [...running, ...paused];
-  const held = goingBack.filter((h) => !active.some((i) => i.task.id === h.task.id));
-  // Always in the same places: a pane must not go away from the mouse when its task pauses.
-  const place = (a: WorkItem, b: WorkItem) => a.project.localeCompare(b.project) || a.task.order - b.task.order;
-  const shown = [...active, ...held].sort(place);
+  const close = (some: typeof ended) => {
+    useEndedStore.getState().close(some.map(endOf));
+    useDrafts.getState().forget(some.map((e) => e.item.task).filter(isOver).map((t) => t.id));
+  };
+  const { running, paused, asks, needs_you } = work;
   const projects = new Set(running.map((i) => i.task.project_id)).size;
   const runs = running.length > 0 ? `${plural(running.length, "task")} in ${plural(projects, "project")}` : "Nothing runs";
   const waits = paused.length > 0 && `${plural(paused.length, "task")} ${paused.length === 1 ? "is" : "are"} paused`;
@@ -39,10 +61,16 @@ export function LiveScreen() {
   return (
     <div className="flex h-full min-h-0 flex-col gap-4">
       <PageHeader title="Live" note={[runs, waits].filter(Boolean).join(", ")}>
-        {shown.length > 0 && <Segmented options={layouts} value={layout} onChange={setLayout} label="Layout" />}
+        {ended.length > 1 && (
+          <Button variant="quiet" onClick={() => close(ended)}>
+            Close all that ended
+          </Button>
+        )}
+        {panes.length > 0 && <Segmented options={layouts} value={layout} onChange={setLayout} label="Layout" />}
       </PageHeader>
       <CirclesBand items={needs_you} />
-      {shown.length === 0 ? (
+      {isQuiet && panes.length > 0 && <h2 className="-mb-2 font-bold">Last tasks</h2>}
+      {panes.length === 0 ? (
         <EmptyState
           text="Tasks show up here while Claude Code works on them. Start an approved plan to see one."
           action={
@@ -53,11 +81,29 @@ export function LiveScreen() {
         />
       ) : (
         <Panes layout={layout}>
-          {shown.map((item) => (
-            <Pane key={item.task.id} item={item} asks={asks.filter((a) => a.task_id === item.task.id)} />
+          {panes.map(({ item, over }) => (
+            <Pane
+              key={item.task.id}
+              item={item}
+              asks={asks.filter((a) => a.task_id === item.task.id)}
+              ended={over}
+              onClose={over && (() => close([over]))}
+            />
           ))}
         </Panes>
       )}
     </div>
   );
+}
+
+/** Every task that runs in the workspace, is paused, or ended and was not looked at yet, with what its session asks. */
+export function LiveScreen() {
+  const { ws: workspaceId = "" } = useParams();
+  const work = useWorkNow(workspaceId);
+  if (work.isError && !work.data) {
+    return <ErrorState title="Could not load what runs" error={work.error} onRetry={() => work.refetch()} />;
+  }
+  if (!work.data) return <LoadingState label="Loading what runs" rows={8} />;
+  // Another workspace is another Live: what was seen there before is asked anew.
+  return <LiveContent key={workspaceId} work={work.data} workspaceId={workspaceId} />;
 }

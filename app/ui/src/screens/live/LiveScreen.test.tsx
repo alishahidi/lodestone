@@ -18,9 +18,9 @@ const item = (n: number, project: string, change: Partial<Task> = {}) => ({
   task: aTask(n, { status: "in_progress", project_id: project, ...change }),
   project,
   run: aRun(`r${n}`, going),
-  unread: [], pausing: false, cancelling: false,
+  reviews: [], unread: [], pausing: false, cancelling: false,
 });
-const now = (...running: unknown[]) => mocks.workNow.mockResolvedValue({ running, paused: [], plans: [], needs_you: [], commits: [], asks: [] });
+const now = (...running: unknown[]) => mocks.workNow.mockResolvedValue({ running, paused: [], plans: [], needs_you: [], commits: [], ended: [], asks: [] });
 const show = () => renderWithProviders(<LiveScreen />, { route: "/w/w1/live", path: "/w/:ws/live" });
 
 describe("Live", () => {
@@ -208,7 +208,7 @@ describe("Live", () => {
   it("sends a message to one task, and shows it until the session has read it", async () => {
     now(item(1, "billing-api"), item(2, "web-app"));
     mocks.taskMessage.mockImplementation(async (_: string, text: string) => {
-      now({ ...item(1, "billing-api"), unread: [aMessage(text)] }, item(2, "web-app"));
+      now({ ...item(1, "billing-api"), reviews: [], unread: [aMessage(text)] }, item(2, "web-app"));
       return aMessage(text);
     });
     show();
@@ -262,7 +262,7 @@ describe("Live", () => {
 
   it("keeps a pane for a paused task, and goes on with it and its project", async () => {
     const paused = { ...item(1, "billing-api", { status: "paused" }), run: aRun("r1", { exit_status: "paused" }) };
-    mocks.workNow.mockResolvedValue({ running: [], paused: [paused], plans: [], needs_you: [], commits: [], asks: [] });
+    mocks.workNow.mockResolvedValue({ running: [], paused: [paused], plans: [], needs_you: [], commits: [], ended: [], asks: [] });
     mocks.taskResume.mockResolvedValue(aTask(1, { status: "ready" }));
     mocks.projectGoOn.mockResolvedValue(aProject("billing-api", "w1", "billing-api", "running"));
     show();
@@ -290,7 +290,7 @@ describe("Live", () => {
 
   it("leaves a pane in its place when its task pauses", async () => {
     const [first, second] = [item(1, "billing-api", { status: "paused" }), item(2, "web-app")];
-    mocks.workNow.mockResolvedValue({ running: [second], paused: [first], plans: [], needs_you: [], commits: [], asks: [] });
+    mocks.workNow.mockResolvedValue({ running: [second], paused: [first], plans: [], needs_you: [], commits: [], ended: [], asks: [] });
     show();
     const panes = await screen.findAllByRole("article");
     expect(panes.map((p) => p.getAttribute("aria-label"))).toEqual(["BIL-1 live", "BIL-2 live"]);
@@ -309,7 +309,7 @@ describe("Live", () => {
     circles: { run_id: `r${n}`, error: "Cannot find name DateRange", count: 3, checkpoint_id: "c4", steps: 2, ...change },
   });
   const inCircles = (needs_you: unknown[], ...running: unknown[]) =>
-    mocks.workNow.mockResolvedValue({ running, paused: [], plans: [], needs_you, commits: [], asks: [] });
+    mocks.workNow.mockResolvedValue({ running, paused: [], plans: [], needs_you, commits: [], ended: [], asks: [] });
 
   it("says that a session went in circles, also when nothing runs, and rolls its files back", async () => {
     inCircles([stopped(19)]);
@@ -374,7 +374,7 @@ describe("Live", () => {
     return screen.getByRole("button", { name });
   };
   const asking = (...asks: Permission[]) =>
-    mocks.workNow.mockResolvedValue({ running: [item(1, "billing-api"), item(2, "web-app")], paused: [], plans: [], needs_you: [], commits: [], asks });
+    mocks.workNow.mockResolvedValue({ running: [item(1, "billing-api"), item(2, "web-app")], paused: [], plans: [], needs_you: [], commits: [], ended: [], asks });
 
   it("shows what a session asks in its own pane, one at a time, and answers it once", async () => {
     asking(anAsk(), anAsk({ id: "a2", what: "docker compose down" }));
@@ -459,7 +459,7 @@ describe("Review of phase 10", () => {
     ...item(19, "web-app", { status: "needs_human", attempts: 1 }),
     circles: { run_id: "r19", error: "Cannot find name DateRange", count: 3, checkpoint_id: "c4", steps: 2, ...change },
   });
-  const work = (change: object) => mocks.workNow.mockResolvedValue({ running: [], paused: [], plans: [], needs_you: [], commits: [], asks: [], ...change });
+  const work = (change: object) => mocks.workNow.mockResolvedValue({ running: [], paused: [], plans: [], needs_you: [], commits: [], ended: [], asks: [], ...change });
   const settled = async (name: string) => {
     await waitFor(() => expect(screen.getByRole("button", { name })).toHaveAttribute("aria-disabled", "false"), { timeout: 2000 });
     return screen.getByRole("button", { name });

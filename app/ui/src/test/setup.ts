@@ -10,6 +10,23 @@ globalThis.ResizeObserver ??= class {
   disconnect() {}
 };
 
+// Without a layout, everything that is there counts as on the screen.
+globalThis.IntersectionObserver ??= class {
+  root = null;
+  rootMargin = "";
+  scrollMargin = "";
+  thresholds = [];
+  constructor(private readonly tell: IntersectionObserverCallback) {}
+  observe() {
+    this.tell([{ isIntersecting: true } as IntersectionObserverEntry], this);
+  }
+  unobserve() {}
+  disconnect() {}
+  takeRecords() {
+    return [];
+  }
+};
+
 afterEach(() => {
   cleanup();
   useDrafts.setState({ drafts: {} });

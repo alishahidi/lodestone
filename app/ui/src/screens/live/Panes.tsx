@@ -8,8 +8,8 @@ export function Panes({ layout, children }: { layout: Layout; children: ReactNod
   return (
     <div
       className={cn(
-        "scroll grid min-h-80 flex-1 gap-4",
-        layout === "side" ? "auto-cols-[minmax(280px,1fr)] grid-flow-col grid-rows-[minmax(320px,1fr)]" : "auto-rows-[440px]",
+        "scroll grid min-h-90 flex-1 gap-4",
+        layout === "side" ? "auto-cols-[minmax(280px,1fr)] grid-flow-col grid-rows-[minmax(360px,1fr)]" : "auto-rows-[440px]",
       )}
     >
       {children}

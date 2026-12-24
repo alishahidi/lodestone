@@ -53,7 +53,7 @@ it("Home does not say nothing runs while a task runs (project was paused, its ta
   const p = aProject("p1", "w1", "billing-api", "paused");
   c.workspaceGet!.mockResolvedValue(aWorkspace("w1", "Acme"));
   c.projectList!.mockResolvedValue([aSummary(p)]);
-  c.workNow!.mockResolvedValue({ running: [{ task: aTask(1, { status: "in_progress" }), project: "billing-api", run: null, unread: [], pausing: false }], paused: [], plans: [], needs_you: [], commits: [], asks: [] });
+  c.workNow!.mockResolvedValue({ running: [{ task: aTask(1, { status: "in_progress" }), project: "billing-api", run: null, reviews: [], unread: [], pausing: false }], paused: [], plans: [], needs_you: [], commits: [], ended: [], asks: [] });
   show(<HomeScreen />, "/w/w1", "/w/:ws");
   await screen.findByText("BIL-1");
   expect(screen.queryByText("Nothing running")).toBeNull();
@@ -114,7 +114,7 @@ it("the review shows in an open drawer when it starts", async () => {
 it("Live does not show the log of the last try while a new one is prepared", async () => {
   const task = aTask(1, { status: "in_progress" });
   useTaskRuns.getState().setProgress("t1", { attempt: 1, step: "preparing", activity: null });
-  c.workNow!.mockResolvedValue({ running: [{ task, project: "b", run: aRun("old", { kind: "verify", model: "haiku" }), unread: [], pausing: false }], paused: [], plans: [], needs_you: [], commits: [], asks: [] });
+  c.workNow!.mockResolvedValue({ running: [{ task, project: "b", run: aRun("old", { kind: "verify", model: "haiku" }), reviews: [], unread: [], pausing: false }], paused: [], plans: [], needs_you: [], commits: [], ended: [], asks: [] });
   c.runLog!.mockResolvedValue(page("The change does not meet criterion 2."));
   show(<LiveScreen />, "/w/w1/live", "/w/:ws/live");
   await screen.findByText(/preparing/);
@@ -123,7 +123,7 @@ it("Live does not show the log of the last try while a new one is prepared", asy
 });
 
 it("Live does not say that nothing was said while the log loads", async () => {
-  c.workNow!.mockResolvedValue({ running: [{ task: aTask(1, { status: "in_progress" }), project: "b", run: aRun("r1", { exit_status: "running" }), unread: [], pausing: false }], paused: [], plans: [], needs_you: [], commits: [], asks: [] });
+  c.workNow!.mockResolvedValue({ running: [{ task: aTask(1, { status: "in_progress" }), project: "b", run: aRun("r1", { exit_status: "running" }), reviews: [], unread: [], pausing: false }], paused: [], plans: [], needs_you: [], commits: [], ended: [], asks: [] });
   c.runLog!.mockReturnValue(new Promise(() => {}));
   show(<LiveScreen />, "/w/w1/live", "/w/:ws/live");
   await screen.findByText("BIL-1");
@@ -131,7 +131,7 @@ it("Live does not say that nothing was said while the log loads", async () => {
 });
 
 it("Live keeps its panes when one of the 3-second reads fails", async () => {
-  c.workNow!.mockResolvedValue({ running: [{ task: aTask(1, { status: "in_progress" }), project: "b", run: aRun("r1", { exit_status: "running" }), unread: [], pausing: false }], paused: [], plans: [], needs_you: [], commits: [], asks: [] });
+  c.workNow!.mockResolvedValue({ running: [{ task: aTask(1, { status: "in_progress" }), project: "b", run: aRun("r1", { exit_status: "running" }), reviews: [], unread: [], pausing: false }], paused: [], plans: [], needs_you: [], commits: [], ended: [], asks: [] });
   show(<LiveScreen />, "/w/w1/live", "/w/:ws/live");
   await screen.findByText("BIL-1");
   c.workNow!.mockRejectedValueOnce(boom);
@@ -195,7 +195,7 @@ it("rows go back when the dragged one leaves the list", async () => {
 
 it("reads again what runs, the drawer and the board when the work changes", async () => {
   const task = aTask(1, { status: "ready" });
-  c.workNow!.mockResolvedValue({ running: [], paused: [], plans: [], needs_you: [], commits: [], asks: [] });
+  c.workNow!.mockResolvedValue({ running: [], paused: [], plans: [], needs_you: [], commits: [], ended: [], asks: [] });
   c.taskBoard!.mockResolvedValue({ over_estimate: [], milestones: [], tasks: [task] });
   c.taskDetail!.mockResolvedValue(detail(task));
   const Follow = () => (useFollowWork(), <><LiveScreen /><Board project={aProject("p1", "w1", "b")} /></>);
@@ -205,7 +205,7 @@ it("reads again what runs, the drawer and the board when the work changes", asyn
   const working = aTask(1, { status: "in_progress" });
   c.taskBoard!.mockResolvedValue({ over_estimate: [], milestones: [], tasks: [working] });
   c.taskDetail!.mockResolvedValue(detail(working, aRun("r1", { exit_status: "running", ended_at: null })));
-  c.workNow!.mockResolvedValue({ running: [{ task: working, project: "b", run: null, unread: [], pausing: false }], paused: [], plans: [], needs_you: [], commits: [], asks: [] });
+  c.workNow!.mockResolvedValue({ running: [{ task: working, project: "b", run: null, reviews: [], unread: [], pausing: false }], paused: [], plans: [], needs_you: [], commits: [], ended: [], asks: [] });
   await act(async () => h.listeners.work!({ payload: { project_id: "p1" } }));
   await screen.findByText("1 task in 1 project");
   await screen.findByText(/^Work, started/);
@@ -214,7 +214,7 @@ it("reads again what runs, the drawer and the board when the work changes", asyn
 it("reads the tokens, the log and the change of a running task again by itself, and keeps the older lines", async () => {
   const task = aTask(1, { status: "in_progress" });
   const run = aRun("r1", { exit_status: "running", ended_at: null });
-  c.workNow!.mockResolvedValue({ running: [{ task, project: "b", run, unread: [], pausing: false }], paused: [], plans: [], needs_you: [], commits: [], asks: [] });
+  c.workNow!.mockResolvedValue({ running: [{ task, project: "b", run, reviews: [], unread: [], pausing: false }], paused: [], plans: [], needs_you: [], commits: [], ended: [], asks: [] });
   c.taskDetail!.mockResolvedValue(detail(task, run));
   c.runLog!.mockImplementation(async (_id: string, from: number | null) => page(from === null ? "I begin." : "I go on."));
   show(<><LiveScreen /><TaskDrawer task={task} all={[task]} onClose={() => {}} /></>, "/w/w1/live", "/w/:ws/live");

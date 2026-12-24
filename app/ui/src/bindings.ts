@@ -882,6 +882,16 @@ export type Effort = {
 	cost_usd: number | null,
 };
 
+/**  A task whose work ended, in whatever way. */
+export type EndedTask = {
+	/**  The task as it is now. */
+	item: WorkItem,
+	/**  When its work ended. A later decision of the user does not change this. */
+	ended_at: number,
+	/**  What comes next in its project. `None` when nothing goes on by itself. */
+	next?: WhatNext | null,
+};
+
 /**  An append-only activity record. */
 export type Event = {
 	/**  Entity id. */
@@ -2915,6 +2925,21 @@ export type WaitingPlan = {
 	since: number,
 };
 
+/**  What comes after a task. */
+export type WhatNext = 
+/**  Another task of the project. */
+{ kind: "task"; 
+/**  Its id. */
+id: string; 
+/**  Its key. */
+key: string; 
+/**  Whether it is worked on already. If not, it starts next. */
+runs: boolean } | 
+/**  Nothing is left to do in its plan. */
+{ kind: "plan_finished" } | 
+/**  It goes on only when the user decides. */
+{ kind: "needs_you" };
+
 /**
  *  The status of a project or of one of its tasks may be another one. What it is now is in the
  *  database.
@@ -2930,8 +2955,10 @@ export type WorkItem = {
 	task: Task,
 	/**  The name of its project. */
 	project: string,
-	/**  Its newest run, or the one that did the work when the task is over. One that only looks at a session does not count. */
+	/**  The newest run that worked on it, or one that prepares that. One that only looks at a session does not count. */
 	run?: Run | null,
+	/**  The reviews of what `run` did, the oldest first. */
+	reviews: Run[],
 	/**  Whether it used far more than planned. */
 	over_estimate: boolean,
 	/**  What the user said to it and no session has read yet, the oldest first. */
@@ -2956,6 +2983,8 @@ export type WorkNow = {
 	needs_you: WorkItem[],
 	/**  The latest tasks that became a commit, the newest first. */
 	commits: WorkItem[],
+	/**  The tasks whose work ended last, in whatever way, the newest first. */
+	ended: EndedTask[],
 	/**  What sessions want to do and wait to be allowed, the oldest first. */
 	asks: Permission[],
 };

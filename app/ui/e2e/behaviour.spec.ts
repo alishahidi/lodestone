@@ -596,7 +596,7 @@ test("everything pauses, and only that goes on", async ({ page }) => {
   await expect(page.getByRole("button", { name: /^Resume/ })).toHaveCount(0);
 });
 
-test("a cancelled task goes from Live to what needs the user, with the reason", async ({ page }) => {
+test("a cancelled task stays on Live with the reason, and needs the user", async ({ page }) => {
   await open(page, "/w/ws0001/live");
   await page.getByRole("button", { name: "Cancel BIL-32" }).click();
   const dialog = page.getByRole("dialog", { name: "Cancel BIL-32?" });
@@ -606,7 +606,11 @@ test("a cancelled task goes from Live to what needs the user, with the reason", 
   const cancelling = page.getByRole("button", { name: "Cancelling BIL-32" });
   await expect(cancelling).toBeFocused();
   await expect(page.getByRole("textbox", { name: "Message to BIL-32" })).toHaveAttribute("readonly");
-  await expect(page.getByRole("article", { name: "BIL-32 live" })).toHaveCount(0);
+  // Its pane says how it ended, and nobody can pause or cancel it any more.
+  const pane = page.getByRole("article", { name: "BIL-32 live" });
+  await expect(pane).toContainText("You cancelled it: It changes the wrong filter.");
+  await expect(cancelling).toHaveCount(0);
+  await expect(pane).toBeFocused();
   await page.getByRole("link", { name: "Home" }).click();
   await expect(page.getByText(/You cancelled it: It changes the wrong filter\./)).toBeVisible();
 });

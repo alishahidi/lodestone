@@ -25,7 +25,7 @@ describe("HomeScreen", () => {
     mocks.projectList.mockResolvedValue([billing, web]);
     mocks.budgetWorkspace.mockResolvedValue(aBudget());
     mocks.changeList.mockResolvedValue([]);
-    mocks.workNow.mockResolvedValue({ running: [], paused: [], plans: [], needs_you: [], commits: [], asks: [] });
+    mocks.workNow.mockResolvedValue({ running: [], paused: [], plans: [], needs_you: [], commits: [], ended: [], asks: [] });
   });
 
   it("shows what runs, what needs the user, and the latest commits", async () => {
@@ -35,6 +35,7 @@ describe("HomeScreen", () => {
       plans: [{ id: web.project.id, name: web.project.name, since: 1 }],
       needs_you: [item(2, { status: "needs_human", status_reason: "Tests: 1 failed" })],
       commits: [item(3, { status: "done", commit_sha: "e41f0a93bc52" })],
+      ended: [],
       asks: [anAsk()],
     });
     show();
@@ -56,7 +57,7 @@ describe("HomeScreen", () => {
   it("counts no time and says no step for a task that is paused", async () => {
     useTaskRuns.setState({ runs: { t1: { attempt: 1, step: "working", startedAt: Date.now() - 125_000, activity: { kind: "reading", file: "Rate.java" } } } });
     const paused = { task: aTask(1, { status: "paused" }), project: "billing-api", run: aRun("r1", { exit_status: "paused" }) };
-    mocks.workNow.mockResolvedValue({ running: [], paused: [paused], plans: [], needs_you: [], commits: [], asks: [] });
+    mocks.workNow.mockResolvedValue({ running: [], paused: [paused], plans: [], needs_you: [], commits: [], ended: [], asks: [] });
     show();
     const row = await screen.findByRole("link", { name: /^BIL-1/ });
     expect(row).toHaveTextContent("paused");
@@ -131,11 +132,11 @@ describe("HomeScreen", () => {
 
 describe("homeSummary", () => {
   it("counts projects that run or wait", () => {
-    const work = { running: [], paused: [], plans: [{ id: web.project.id, name: web.project.name, since: 1 }], needs_you: [], commits: [], asks: [] };
+    const work = { running: [], paused: [], plans: [{ id: web.project.id, name: web.project.name, since: 1 }], needs_you: [], commits: [], ended: [], asks: [] };
     expect(homeSummary([billing, web], work)).toBe("1 project running, 1 awaiting approval");
     expect(homeSummary([billing], { ...work, asks: [anAsk()] })).toBe("1 project running, 1 question for you, 1 awaiting approval");
     expect(homeSummary([], undefined)).toBe("Nothing running");
-    const finishing = { ...work, plans: [], running: [{ task: aTask(1), project: "web-app", run: null, over_estimate: false, unread: [], pausing: false, cancelling: false }] };
+    const finishing = { ...work, plans: [], running: [{ task: aTask(1), project: "web-app", run: null, over_estimate: false, reviews: [], unread: [], pausing: false, cancelling: false }] };
     expect(homeSummary([web], finishing)).toBe("1 task running");
   });
 });

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT t.id AS \"id!: String\", e.created_at AS \"at!: i64\"\n               FROM events e INDEXED BY idx_events_created\n               CROSS JOIN tasks t ON t.id = e.task_id\n               CROSS JOIN projects p ON p.id = t.project_id\n               WHERE p.workspace_id = ?1 AND e.kind = 'task.status_changed'\n                 AND t.status IN ('done', 'skipped', 'failed', 'blocked', 'needs_human')\n                 AND json_extract(e.payload, '$.to') IN ('done', 'skipped', 'failed', 'blocked', 'needs_human')\n                 AND json_extract(e.payload, '$.from') NOT IN ('done', 'skipped', 'failed', 'blocked', 'needs_human')\n                 AND NOT EXISTS (\n                     SELECT 1 FROM events l WHERE l.task_id = t.id AND l.kind = e.kind\n                       AND (l.created_at, l.rowid) > (e.created_at, e.rowid)\n                       AND json_extract(l.payload, '$.to') NOT IN ('done', 'skipped', 'failed', 'blocked', 'needs_human'))\n                 AND (t.status = 'blocked' OR EXISTS (\n                     SELECT 1 FROM events w WHERE w.task_id = t.id AND w.kind = e.kind\n                       AND json_extract(w.payload, '$.to') = 'in_progress'))\n               ORDER BY e.created_at DESC, e.rowid DESC LIMIT ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: String",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "at!: i64",
+        "ordinal": 1,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "da94e0b1f8e9027548844e29a62e0ab20dde47825a64c4ba6076fa22460b90e4"
+}

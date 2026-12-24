@@ -285,6 +285,50 @@ impl Store {
         Ok(tasks)
     }
 
+    /// The tasks of a workspace whose work ended last, with the time, the newest first and at most `most`. It ended when the
+    /// task was over or needed a person; what the person decided after that does not count. A task that was only skipped,
+    /// or marked as done, was never worked on.
+    pub async fn list_tasks_ended(
+        &self,
+        workspace_id: &str,
+        most: i64,
+    ) -> StoreResult<Vec<(Task, i64)>> {
+        // The index by time gives the newest first, so this ends after a few. A blocked task was taken up, but its work
+        // could not begin.
+        let rows = sqlx::query!(
+            r#"SELECT t.id AS "id!: String", e.created_at AS "at!: i64"
+               FROM events e INDEXED BY idx_events_created
+               CROSS JOIN tasks t ON t.id = e.task_id
+               CROSS JOIN projects p ON p.id = t.project_id
+               WHERE p.workspace_id = ?1 AND e.kind = 'task.status_changed'
+                 AND t.status IN ('done', 'skipped', 'failed', 'blocked', 'needs_human')
+                 AND json_extract(e.payload, '$.to') IN ('done', 'skipped', 'failed', 'blocked', 'needs_human')
+                 AND json_extract(e.payload, '$.from') NOT IN ('done', 'skipped', 'failed', 'blocked', 'needs_human')
+                 AND NOT EXISTS (
+                     SELECT 1 FROM events l WHERE l.task_id = t.id AND l.kind = e.kind
+                       AND (l.created_at, l.rowid) > (e.created_at, e.rowid)
+                       AND json_extract(l.payload, '$.to') NOT IN ('done', 'skipped', 'failed', 'blocked', 'needs_human'))
+                 AND (t.status = 'blocked' OR EXISTS (
+                     SELECT 1 FROM events w WHERE w.task_id = t.id AND w.kind = e.kind
+                       AND json_extract(w.payload, '$.to') = 'in_progress'))
+               ORDER BY e.created_at DESC, e.rowid DESC LIMIT ?2"#,
+            workspace_id,
+            most
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        let mut tasks = Vec::with_capacity(rows.len());
+        for row in rows {
+            match self.get_task(&row.id).await {
+                Ok(task) => tasks.push((task, row.at)),
+                // It was deleted in this moment.
+                Err(StoreError::NotFound { .. }) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(tasks)
+    }
+
     /// All tasks of a project, ordered by milestone order, then task order.
     pub async fn list_tasks(&self, project_id: &str) -> StoreResult<Vec<Task>> {
         let rows = sqlx::query_as!(
@@ -733,6 +777,68 @@ mod tests {
         assert_eq!(ids(now), ["new", "old", "runs", "stands"]);
         let none = store.list_tasks_now("elsewhere", 9).await.unwrap();
         assert!(none.is_empty());
+    }
+
+    #[tokio::test]
+    async fn what_ended_last_is_listed_by_the_time_its_work_ended() {
+        let (store, _dir) = temp_store().await;
+        let p = seed_project(&store).await;
+        let worked = |end: &'static str| vec!["ready", "in_progress", end];
+        let all = [
+            ("done", vec!["ready", "in_progress", "verifying", "done"]),
+            ("stuck", worked("needs_human")),
+            ("failed", worked("failed")),
+            (
+                "decided",
+                vec!["ready", "in_progress", "needs_human", "done"],
+            ),
+            ("again", vec!["ready", "in_progress", "failed", "ready"]),
+            ("blocked", vec!["ready", "blocked"]),
+            ("stopped", vec!["ready", "in_progress", "ready", "skipped"]),
+            ("never", vec!["ready", "skipped"]),
+            ("by_hand", vec!["ready", "done"]),
+            ("runs", vec!["ready", "in_progress"]),
+        ];
+        let mut at = 0;
+        for (id, steps) in &all {
+            store.create_task(&new_task(&p.id, id, &[])).await.unwrap();
+            for to in steps {
+                store
+                    .set_task_status(id, to.parse().unwrap(), None)
+                    .await
+                    .unwrap();
+                at += 1;
+                let set = sqlx::query(
+                    "UPDATE events SET created_at = ? WHERE task_id = ? AND created_at > 1000",
+                );
+                set.bind(at).bind(id).execute(&store.pool).await.unwrap();
+            }
+        }
+        // What is changed later is no new end.
+        store.set_task_result("done", None, None).await.unwrap();
+        let ended = |list: Vec<(Task, i64)>| {
+            let of = |(t, at): (Task, i64)| (t.id, at);
+            list.into_iter().map(of).collect::<Vec<_>>()
+        };
+        let found = store.list_tasks_ended(&p.workspace_id, 20).await.unwrap();
+        let want = [
+            ("stopped", 24),
+            ("blocked", 20),
+            // When it needed somebody, and not when the user decided.
+            ("decided", 13),
+            ("failed", 10),
+            ("stuck", 7),
+            ("done", 4),
+        ];
+        assert_eq!(ended(found), want.map(|(id, at)| (id.to_owned(), at)));
+        let two = store.list_tasks_ended(&p.workspace_id, 2).await.unwrap();
+        assert_eq!(two.len(), 2);
+        assert!(store.list_tasks_ended("else", 9).await.unwrap().is_empty());
+        // Changes of one moment keep their order, which their ids do not know.
+        let same = sqlx::query("UPDATE events SET created_at = 7, id = 1000 - rowid");
+        same.execute(&store.pool).await.unwrap();
+        let found = store.list_tasks_ended(&p.workspace_id, 20).await.unwrap();
+        assert_eq!(ended(found), want.map(|(id, _)| (id.to_owned(), 7)));
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

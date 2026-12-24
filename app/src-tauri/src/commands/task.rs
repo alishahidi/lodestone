@@ -27,6 +27,7 @@ use serde::Serialize;
 use tauri::{AppHandle, State};
 use tauri_specta::Event;
 
+use crate::commands::ended::{ended_lately, EndedTask};
 use crate::error::{AppError, AppResult};
 use crate::events::{TaskProgressEvent, WorkChangedEvent};
 use crate::state::AppState;
@@ -497,8 +498,10 @@ pub struct WorkItem {
     pub task: Task,
     /// The name of its project.
     pub project: String,
-    /// Its newest run, or the one that did the work when the task is over. One that only looks at a session does not count.
+    /// The newest run that worked on it, or one that prepares that. One that only looks at a session does not count.
     pub run: Option<Run>,
+    /// The reviews of what `run` did, the oldest first.
+    pub reviews: Vec<Run>,
     /// Whether it used far more than planned.
     pub over_estimate: bool,
     /// What the user said to it and no session has read yet, the oldest first.
@@ -535,6 +538,8 @@ pub struct WorkNow {
     pub needs_you: Vec<WorkItem>,
     /// The latest tasks that became a commit, the newest first.
     pub commits: Vec<WorkItem>,
+    /// The tasks whose work ended last, in whatever way, the newest first.
+    pub ended: Vec<EndedTask>,
     /// What sessions want to do and wait to be allowed, the oldest first.
     pub asks: Vec<Permission>,
 }
@@ -588,6 +593,7 @@ pub async fn work_now(state: State<'_, AppState>, workspace_id: String) -> AppRe
         paused: with_runs(&state, paused).await?,
         needs_you: with_runs(&state, needs_you).await?,
         commits: with_runs(&state, commits).await?,
+        ended: ended_lately(&state, &workspace_id, &projects).await?,
     })
 }
 
@@ -602,11 +608,17 @@ pub(super) async fn with_runs(
         let mut runs = store.list_task_runs(&task.id).await?;
         // A look at a session goes on beside it, and is not what the user wants to see.
         runs.retain(|r| r.kind != RunKind::Watch);
-        // Of a task that is over, that is the work and not its review.
-        let is_work = |r: &Run| r.kind.is_work();
-        let work = runs.iter().position(is_work);
-        let shown = work.filter(|_| task.status.is_terminal()).unwrap_or(0);
-        let run = runs.into_iter().nth(shown);
+        // Its log is read together with the one of the work, from the start of the work until the task ends.
+        let is_review = |r: &Run| matches!(r.kind, RunKind::Verify | RunKind::Review);
+        let work = runs.iter().position(|r| r.kind.is_work()).unwrap_or(0);
+        // What prepares the next try is newer than the work. Nothing is prepared any more when the task ended.
+        let goes_on = task.status.is_active() || task.status == TaskStatus::Paused;
+        let newest = runs.iter().position(|r| goes_on && !is_review(r));
+        let shown = newest.unwrap_or(work);
+        let newer = runs.drain(..shown.min(runs.len()));
+        let mut reviews: Vec<Run> = newer.filter(is_review).collect();
+        reviews.reverse();
+        let run = runs.into_iter().next();
         if !used.contains_key(&task.project_id) {
             let by_task = store.tokens_by_task(&task.project_id).await?;
             used.insert(task.project_id.clone(), by_task.into_iter().collect());
@@ -623,6 +635,7 @@ pub(super) async fn with_runs(
             task,
             project,
             run,
+            reviews,
         });
     }
     Ok(items)

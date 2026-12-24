@@ -12,18 +12,18 @@ import { useDrafts } from "@/stores/drafts";
 /** Most characters the backend takes. */
 const MAX_MESSAGE = 4000;
 
-/** Says something to the session of a task, also while it is paused, and shows what it has not read yet. */
-export function Say({ task, unread, cancelling, className }: { task: Task; unread: TaskMessage[]; cancelling: boolean; className?: string }) {
+/** Says something to the session of a task, also while it is paused, and shows what it has not read yet. `over` says why nobody reads any more. */
+export function Say({ task, unread, cancelling, over, className }: { task: Task; unread: TaskMessage[]; cancelling: boolean; over?: string; className?: string }) {
   const words = useDrafts((s) => s.drafts[task.id]?.message ?? "");
   const write = useDrafts((s) => s.write);
   const note = useId();
   const box = useRef<HTMLInputElement>(null);
   const say = useSayToTask(task.id);
-  const nobody = cancelling
+  const nobody = over ?? (cancelling
     ? "Its session ends now, so nobody reads messages."
     : task.status === "verifying"
       ? "The work is checked now, so nobody reads messages."
-      : null;
+      : null);
   const until = task.status === "paused" ? "Waits until it goes on: " : isResearch(task) ? "Read when it has a result, and it looks again: " : "Waits for the end of its step: ";
   const cannot = nobody !== null || say.isPending;
 

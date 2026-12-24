@@ -21,6 +21,7 @@
  * - `?mock=clear`     nothing is unclear, so a request has no questions
  * - `?mock=slow`      nothing that a screen reads ever comes back
  * - `?mock=fail`      everything that a screen reads fails
+ * - `?mock=quick`     one project with a plan of three tasks: the first ends at once, and the next follows
  * - `?mock=long`      names, folders and titles are very long
  * - `?mock=silent`    the desktop shows no notifications
  */
@@ -41,6 +42,7 @@ import type {
   CreateProjectInput,
   CriticalPath,
   DebugRunResult,
+  EndedTask,
   Event,
   GoBack,
   HealthReport,
@@ -79,6 +81,7 @@ import type {
   TaskTimes,
   Theme,
   Usage,
+  WhatNext,
   WorkItem,
   WorkNow,
   WorkReport,
@@ -185,6 +188,10 @@ interface Db {
   circles: Map<string, Circles>;
   /** What the sessions write, and how many lines of it are there from the start. */
   log: { lines: MockLine[]; begins: number };
+  /** The key of the task that ends at once. */
+  quick: string | null;
+  /** When the work on each task ended. 0 for those that were over from the start: the user saw them long ago. */
+  endedAt: Map<string, number>;
   /** Whether a task has many checkpoints. */
   crowded: boolean;
   /** Whether requests leave questions open. */
@@ -316,6 +323,8 @@ function seed(mode: string | null): Db {
     stuck: stuckAt[mode ?? ""],
     kept: new Map(),
     circles: new Map(),
+  quick: mode === "quick" ? "BIL-1" : null,
+    endedAt: new Map(),
     log: mode === "circles" ? { lines: [...mockLog, ...twoSubagents], begins: mockLog.length + 5 } : { lines: mockLog, begins: 8 },
     crowded: mode === "many",
     unclear: mode !== "clear",
@@ -371,6 +380,8 @@ function seed(mode: string | null): Db {
   if (shared) db.earlier.set(shared.id, oneTaskBoard(shared, 10, "Publish money helpers as an ES module", "in_progress"));
 
   if (mode === "circles" && web && shared) goInCircles(db, web, shared);
+  if (mode === "quick" && billing) onlyOnePlan(db, billing);
+  for (const { tasks } of db.earlier.values()) tasks.filter(hasEnded).forEach((task) => db.endedAt.set(task.id, 0));
 
   // The same kinds and payloads as the store writes.
   const main = rows[0]?.project.id ?? "";
@@ -494,6 +505,22 @@ function oneTaskBoard(project: Project, number: number, title: string, status: T
   if (!task) return { milestones, tasks: [], over_estimate: [] };
   const own = { id: `task-${project.key_prefix}${number}`, key: `${project.key_prefix}-${number}`, attempts: 0, depends_on: [] };
   return { milestones, over_estimate: [], tasks: [{ ...task, ...own, title, status, description: `${title}.` }] };
+}
+
+/** Leaves one project with an approved plan of three tasks that nobody has started. */
+function onlyOnePlan(db: Db, project: Project): void {
+  const { milestones, tasks } = earlierBoard(project);
+  const milestone = milestones[0];
+  db.earlier.clear();
+  for (const row of db.projects) Object.assign(row.project, { status: "paused" });
+  if (!milestone) return;
+  const own = tasks.slice(0, 3).map((task, i): Task => {
+    const key = `${project.key_prefix}-${i + 1}`;
+    return { ...task, id: `task-quick${i + 1}`, key, order: i, status: "todo", attempts: 0, commit_sha: null, updated_at: now(), depends_on: i ? [`task-quick${i}`] : [] };
+  });
+  Object.assign(project, { trusted_at: now() });
+  Object.assign(findProject(db, project.id), { tasks_done: 0, tasks_total: own.length });
+  db.approved.set(project.id, [{ milestone: { ...milestone, status: "todo" }, tasks: own }]);
 }
 
 /** Two tasks that were stopped because the same error came again and again. In the second nothing was changed since. */
@@ -914,13 +941,16 @@ function approvePlan(db: Db, projectId: string, version: number): PlanDraft {
 
 const isOver = ({ status }: Task) => status === "done" || status === "skipped";
 
+/** Nobody works on it any more, and nothing starts it again by itself. */
+const hasEnded = (task: Task) => isOver(task) || ["failed", "blocked", "needs_human"].includes(task.status);
+
 /** Works on a task with the same steps, statuses and events as the backend, only faster. False when it was stopped. */
 async function runTask(db: Db, task: Task, stopped: Promise<"stopped">): Promise<boolean> {
   const project_id = task.project_id;
   const step = async (attempt: number, name: TaskStep, activity: Activity | null, stays = false) => {
     task.status = name === "checking" ? "verifying" : "in_progress";
     await events.taskProgress.emit({ project_id, task_id: task.id, attempt, step: name, activity });
-    const end = await Promise.race([stopped, new Promise((resolve) => !stays && setTimeout(resolve, 700))]);
+    const end = await Promise.race([stopped, new Promise((resolve) => !stays && setTimeout(resolve, db.quick === task.key ? 0 : 700))]);
     return end !== "stopped";
   };
   let goesOn = await step(1, "preparing", null);
@@ -1475,7 +1505,7 @@ function cancelTask(db: Db, taskId: string, reason: string): null {
   const status_reason = reason.trim() ? `You cancelled it: ${reason.trim()}` : "You cancelled it.";
   const end = () => {
     db.cancelling.delete(task.id);
-    Object.assign(task, { status: "needs_human", status_reason, updated_at: now() });
+    Object.assign(task, { status: "needs_human", status_reason, attempts: Math.max(1, task.attempts), updated_at: now() });
     db.working.get(task.project_id)?.();
     void events.workChanged.emit({ project_id: task.project_id });
   };
@@ -1510,17 +1540,49 @@ function answerPermission(db: Db, id: string, allow: boolean): null {
   return null;
 }
 
+/** The newest run that worked on a task, and the reviews after it. */
+function workOf(task: Task): Pick<WorkItem, "run" | "reviews"> {
+  const runs = runsOf(task);
+  const at = runs.findLastIndex((r) => r.kind !== "verify");
+  return { run: runs[at] ?? null, reviews: runs.slice(at + 1) };
+}
+
 /** How the work on one task goes. */
 const itemOf = (db: Db, task: Task): WorkItem => ({
+  ...workOf(task),
   task,
   project: findProject(db, task.project_id).project.name,
-  run: runsOf(task).at(-1) ?? null,
   circles: task.status === "needs_human" ? (db.circles.get(task.id) ?? null) : null,
   over_estimate: isOverEstimate(task),
   unread: messagesOf(db, task).filter((m) => !m.heard_at),
   pausing: db.pausing.has(task.id),
   cancelling: db.cancelling.has(task.id),
 });
+
+/** What comes after a task that ended. */
+function whatNext(db: Db, task: Task): WhatNext | null {
+  if (!isOver(task)) return { kind: "needs_you" };
+  const { project } = findProject(db, task.project_id);
+  const { milestones, tasks } = boardOf(db, project.id);
+  const planOf = (t: Task) => milestones.find((m) => m.id === t.milestone_id)?.branch;
+  if (tasks.filter((t) => planOf(t) === planOf(task)).every(isOver)) return { kind: "plan_finished" };
+  const runs = tasks.find((t) => t.status === "in_progress" || t.status === "verifying");
+  const next = runs ?? (project.status === "running" ? tasks.find((t) => t.status === "ready") : undefined);
+  return next ? { kind: "task", id: next.id, key: next.key, runs: next === runs } : null;
+}
+
+/** The tasks whose work ended last. One that was only skipped was never worked on. */
+function endedLately(db: Db, items: WorkItem[]): EndedTask[] {
+  for (const { task } of items) {
+    if (!hasEnded(task)) db.endedAt.delete(task.id);
+    else if (!db.endedAt.has(task.id)) db.endedAt.set(task.id, now());
+  }
+  return items
+    .filter(({ task }) => db.endedAt.get(task.id) && (task.attempts > 0 || task.status === "blocked"))
+    .map((item) => ({ item, ended_at: db.endedAt.get(item.task.id) ?? 0, next: whatNext(db, item.task) }))
+    .sort((a, b) => b.ended_at - a.ended_at)
+    .slice(0, 12);
+}
 
 /** What runs, waits and was finished in a workspace. */
 function workNow(db: Db, workspaceId: string): WorkNow {
@@ -1539,6 +1601,7 @@ function workNow(db: Db, workspaceId: string): WorkNow {
     paused: having("paused"),
     needs_you: having("needs_human", "failed", "blocked").sort((a, b) => a.task.updated_at - b.task.updated_at),
     commits: having("done").filter(({ task }) => task.commit_sha).sort((a, b) => b.task.updated_at - a.task.updated_at).slice(0, 5),
+    ended: endedLately(db, items),
   };
 }
 

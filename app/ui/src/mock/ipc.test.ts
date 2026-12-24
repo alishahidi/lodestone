@@ -101,6 +101,21 @@ describe("mock IPC", () => {
     expect(steps).toEqual(["preparing", "preparing", "working", "checking"]);
   }, 15_000);
 
+  it("lists what ended while the app was open, when it ended and what comes next", async () => {
+    window.history.replaceState(null, "", "?mock=quick");
+    installMockIpc();
+    window.history.replaceState(null, "", "/");
+    const id = (await commands.projectList("ws0001"))[0]?.project.id ?? "";
+    expect((await commands.workNow("ws0001")).ended).toEqual([]);
+    await commands.projectStart(id);
+    await vi.waitFor(async () => {
+      const [first] = (await commands.workNow("ws0001")).ended;
+      expect(first?.item.task).toMatchObject({ key: "BIL-1", status: "done" });
+      expect(first?.next).toMatchObject({ kind: "task", key: "BIL-2", runs: true });
+    });
+    await commands.projectStop(id);
+  });
+
   it("stops sizing when asked", async () => {
     const id = (await commands.projectList("ws0001"))[0]?.project.id ?? "";
     const sizing = commands.planSizeRequest(id, "Dark theme").catch((e: unknown) => e);

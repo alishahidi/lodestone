@@ -6,6 +6,7 @@ pub mod changes;
 pub mod closing;
 pub mod debug;
 pub mod documents;
+pub mod ended;
 pub mod health;
 pub mod inbox;
 pub mod library;

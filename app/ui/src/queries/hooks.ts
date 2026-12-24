@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { commands, type Board, type BudgetRules, type BudgetScope, type CreateProjectInput, type LogPage, type DocumentKind, type GoBack, type JobSize, type PlanDraft, type Project, type ProjectSettings, type ProjectSummary, type Task, type Theme, type WorkItem, type WorkNow } from "@/bindings";
 import { errorMessage, isAppError } from "@/lib/errors";
+import { readable } from "@/lib/runLog";
 import { isActive } from "@/lib/tasks";
 import { useIsHere } from "@/lib/useIsHere";
 import { editKey, listenForProgress, usePlanning } from "@/stores/planning";
@@ -707,7 +708,9 @@ const workNowOptions = (workspaceId: string) =>
     queryKey: qk.workNow(workspaceId),
     queryFn: async () => {
       const work = await commands.workNow(workspaceId);
-      useDrafts.getState().forget(work.commits?.map((i) => i.task.id) ?? []);
+      // Live still shows what was half written when a task ended.
+      const shown = new Set(work.ended.map((e) => e.item.task.id));
+      useDrafts.getState().forget(work.commits.map((i) => i.task.id).filter((id) => !shown.has(id)));
       return work;
     },
     enabled: workspaceId !== "",
@@ -909,11 +912,10 @@ interface LogSoFar extends LogPage {
   dropped: number;
 }
 
-/** The log of a run. While it runs, only what is new is read each time. */
-export function useRunLog(taskId: string, runId: string, live: boolean) {
-  const qc = useQueryClient();
+/** While a run goes on, only what is new is read each time. */
+function runLogOptions(qc: QueryClient, taskId: string, runId: string, live: boolean) {
   const queryKey = qk.runLog(taskId, runId);
-  return useQuery({
+  return queryOptions({
     queryKey,
     queryFn: async (): Promise<LogSoFar> => {
       const before = qc.getQueryData<LogSoFar>(queryKey);
@@ -929,6 +931,20 @@ export function useRunLog(taskId: string, runId: string, live: boolean) {
     },
     refetchInterval: live ? 1000 : false,
   });
+}
+
+/** The log of a run. */
+export function useRunLog(taskId: string, runId: string, live: boolean) {
+  return useQuery(runLogOptions(useQueryClient(), taskId, runId, live));
+}
+
+/** Here, so that the lines are made again only when the log is another one. */
+const linesOf = (log: LogSoFar) => readable(log.lines, log.dropped);
+
+/** What several runs of a task wrote, as lines for people, in the order of `runIds`. It is not read again and again. */
+export function useRunLogs(taskId: string, runIds: string[]) {
+  const qc = useQueryClient();
+  return useQueries({ queries: runIds.map((id) => ({ ...runLogOptions(qc, taskId, id, false), select: linesOf })) });
 }
 
 /** Why the last start, pause or stop of a project did not work, whichever screen asked for it. */

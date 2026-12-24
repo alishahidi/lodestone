@@ -45,7 +45,7 @@ describe("What the review of phase 15 found", () => {
     mocks.runLog!.mockResolvedValue({ lines: [], next: 0, cut: false, more: false });
     mocks.projectGet!.mockResolvedValue(project());
     mocks.taskCheckpoints!.mockResolvedValue([]);
-    mocks.workNow!.mockResolvedValue({ running: [], paused: [], plans: [], needs_you: [], commits: [], asks: [] });
+    mocks.workNow!.mockResolvedValue({ running: [], paused: [], plans: [], needs_you: [], commits: [], ended: [], asks: [] });
   });
 
   it("two quick changes of the settings both count", async () => {
@@ -162,7 +162,7 @@ describe("What the review of phase 15 found", () => {
   });
   it("on Live there are no checkpoints and no check of the project for research", async () => {
     const t = task({ status: "in_progress" });
-    renderWithProviders(<Pane asks={[]} item={{ task: t, project: "billing-api", run: null, over_estimate: false, unread: [], pausing: false, cancelling: false } as never} />);
+    renderWithProviders(<Pane asks={[]} item={{ task: t, project: "billing-api", run: null, over_estimate: false, reviews: [], unread: [], pausing: false, cancelling: false } as never} />);
     expect(screen.queryByText(/checked as it is/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Checkpoints of BIL-1" })).toBeNull();
   });
