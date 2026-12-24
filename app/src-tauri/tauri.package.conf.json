@@ -6,8 +6,8 @@
     "category": "DeveloperTool",
     "copyright": "Copyright 2026 Ali Shahidi",
     "license": "Apache-2.0",
-    "shortDescription": "Runs your own Claude Code as a supervised team",
-    "longDescription": "Lodestone plans the work, runs tasks of Claude Code in git worktrees, checks what they made, and lets you watch and steer them. It works on this computer, without an account or telemetry.",
+    "shortDescription": "Runs AI coding agents as a supervised team",
+    "longDescription": "Lodestone plans the work, runs AI coding agents on the tasks in git worktrees, checks what they made, and lets you watch and steer them. It works on this computer, without an account or telemetry. Today it needs Claude Code, signed in.",
     "linux": {
       "appimage": {
         "files": {

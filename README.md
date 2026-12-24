@@ -5,9 +5,11 @@
   <img src="docs/design/logo/lodestone-opening-dark.gif" alt="The Lodestone magnet opens into the word lodestone" width="480">
 </picture>
 
-A desktop app that runs your own Claude Code as a calm, supervised team. You say what you want. Lodestone plans it, runs the
+A desktop app that runs AI coding agents as a calm, supervised team. You say what you want. Lodestone plans it, runs the
 tasks in git worktrees, checks each result, and lets you watch and steer. The work comes into your folder, and nothing is
 committed or pushed before you click. No account, no server, no telemetry.
+
+Today it works with your own Claude Code on Linux. Other AIs, Windows and macOS are [planned](docs/product/roadmap.md).
 
 > [!WARNING]
 > **This is an alpha.** Things can break, and can change from one version to the next. Commit your work or back it up before you
