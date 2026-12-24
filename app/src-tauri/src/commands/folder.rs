@@ -113,7 +113,14 @@ pub async fn git_now(state: State<'_, AppState>, project_id: String) -> AppResul
         }
         if let Some(there) = there {
             now.ahead = Some(Git.count(root, "HEAD", &[&there]).await?);
-            now.behind = Some(Git.count(root, &there, &["HEAD"]).await?);
+            // "Bring in" takes the target where it is newest, so what is new counts there too.
+            let mut behind = 0;
+            for on in [remote, None] {
+                if let Some(newest) = Git.as_shared(root, on, name).await? {
+                    behind = behind.max(Git.count(root, &newest, &["HEAD"]).await?);
+                }
+            }
+            now.behind = Some(behind);
             if let (Some(remote), true) = (remote, there.starts_with("refs/heads/")) {
                 now.target_unpushed = beside_remote(root, remote, Some(name), &there).await?.0;
             }

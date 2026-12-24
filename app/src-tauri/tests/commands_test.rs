@@ -4568,6 +4568,56 @@ async fn the_users_branch_goes_step_by_step_to_the_target_of_its_project() {
 }
 
 #[tokio::test]
+async fn what_is_new_in_the_target_counts_where_it_is_newest() {
+    use lodestone_domain::Finish;
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let (p, root) = a_finished_plan(&t, &ws, "billing-api").await;
+    let shared = t.folder("shared");
+    git(&shared, &["init", "--quiet", "--bare"]);
+    let address = shared.display().to_string();
+    git(&root, &["remote", "add", "origin", &address]);
+    let empty = |words: &str| {
+        git(&root, &["commit", "--quiet", "--allow-empty", "-m", words]);
+    };
+    // Its merges come without a pull request, so a merge goes to the branch of this computer.
+    git(&root, &["switch", "--quiet", "-c", "staging"]);
+    for name in ["fix/one", "fix/two", "fix/three"] {
+        git(&root, &["switch", "--quiet", "-c", name]);
+        empty(name);
+        git(&root, &["switch", "--quiet", "staging"]);
+        let words = format!("Merge branch '{name}'");
+        git(&root, &["merge", "--quiet", "--no-ff", "-m", &words, name]);
+    }
+    git(&root, &["switch", "--quiet", "-c", "feat/total"]);
+    empty("Mine");
+    let target = folder::git_target(
+        t.state(),
+        p.id.clone(),
+        "feat/total".into(),
+        "staging".into(),
+    );
+    target.await.expect("it can be kept");
+    // A colleague pushed, and the branch on this computer is as old as before.
+    git(&root, &["switch", "--quiet", "staging"]);
+    empty("Theirs");
+    git(&root, &["push", "--quiet", "origin", "staging"]);
+    git(&root, &["reset", "--quiet", "--keep", "HEAD~1"]);
+    git(&root, &["switch", "--quiet", "feat/total"]);
+    let now = || async { folder::git_now(t.state(), p.id.clone()).await.unwrap() };
+    let stale = now().await;
+    assert_eq!(stale.finish.value, Finish::Merge);
+    assert_eq!((stale.ahead, stale.behind), (Some(1), Some(1)));
+
+    // And the other way round: two commits here, and only one of them on the remote.
+    git(&root, &["switch", "--quiet", "staging"]);
+    git(&root, &["merge", "--quiet", "--ff-only", "origin/staging"]);
+    empty("Not pushed yet");
+    git(&root, &["switch", "--quiet", "feat/total"]);
+    assert_eq!(now().await.behind, Some(2));
+}
+
+#[tokio::test]
 async fn any_branch_comes_into_any_other_one_as_new_as_it_is() {
     let t = TestApp::new().await;
     let ws = t.workspace("Acme").await;
