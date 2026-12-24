@@ -321,7 +321,7 @@ async fn steps(root: &Path, from: &str, to: &str) -> Result<Vec<Step>, GitError>
     let output = git(root, &args).await?;
     let parts: Vec<&[u8]> = output.raw_parts().collect();
     let mut steps = Vec::new();
-    for pair in parts.chunks_exact(2) {
+    for pair in parts.as_chunks::<2>().0 {
         // `:old-mode new-mode old-id new-id status`
         let about = String::from_utf8_lossy(pair[0]).into_owned();
         let fields: Vec<&str> = about.trim_start_matches(':').split(' ').collect();

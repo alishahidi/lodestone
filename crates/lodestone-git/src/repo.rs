@@ -594,7 +594,8 @@ fn next_text(rest: &mut &[u8]) -> Option<String> {
 pub(crate) fn changes(output: &Output) -> Vec<Change> {
     // Each change is `:old-mode new-mode old-id new-id status`, then its path.
     let parts = output.parts();
-    let read = parts.chunks_exact(2).map(|p| change(&p[0], &p[1]));
+    let (pairs, _) = parts.as_chunks::<2>();
+    let read = pairs.iter().map(|[raw, path]| change(raw, path));
     read.collect()
 }
 

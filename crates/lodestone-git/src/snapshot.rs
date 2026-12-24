@@ -168,7 +168,7 @@ struct Known {
 async fn only_in(tree: &Worktree, to: &str, from: &str) -> Result<BTreeSet<Known>, GitError> {
     let output = compared(tree, from, to).await?;
     let parts: Vec<&[u8]> = output.raw_parts().collect();
-    let new = parts.chunks_exact(2).filter_map(|part| {
+    let new = parts.as_chunks::<2>().0.iter().filter_map(|part| {
         // `:old-mode new-mode old-id new-id status`
         let facts = String::from_utf8_lossy(part[0]);
         let facts: Vec<&str> = facts.split(' ').collect();
