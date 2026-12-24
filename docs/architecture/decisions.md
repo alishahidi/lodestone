@@ -1,6 +1,7 @@
 # Decisions
 
-Defaults and deviations from the spec, newest last.
+Why Lodestone is built as it is, oldest first. A later decision can change an earlier one, and says so. Missing numbers
+were only about the order of the work. "The spec" is the first plan of the product.
 
 ## D1. Claude Code CLI flags (checked against `claude` 2.1.353)
 - `--max-turns` is not in `claude --help` but is accepted (a headless test with `--max-turns 2` exited 0). We use it and treat it as a hidden flag that may change.
@@ -79,21 +80,12 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
 ## D16. Playwright with project-local browsers
 `@playwright/test` is a dev dependency of `app/ui`. Browsers are installed inside `node_modules` (`PLAYWRIGHT_BROWSERS_PATH=0 pnpm exec playwright install chromium`; the config sets the variable too), so nothing goes into the user's home. `playwright.config.ts` starts `dev:mock` itself. `e2e/screenshots.spec.ts` is a design-review helper, skipped unless `SHOTS=1`. It writes every screen at 1280×820 in both themes to `test-results/shots/`. The spec's smoke test (phase 12) goes in the same folder.
 
-## D17. Project structure and the version-1 design
-- Planning follows one layout: product (vision, later, open decisions), architecture (overview, decisions), route
-  (roadmap, status, tasks), development (rules, getting started, known problems) and design. `AGENTS.md` is the guide
-  for AI tools. The maintainer's private session notes live outside the repository, so the
-  open-source repository holds no personal or machine-specific notes.
-- The version-1 design came from Claude Design (22 December 2026) and replaces the "mission control" look of D14.
-  The design uses warm graphite with about 10:1 text contrast, glyph-plus-word statuses, and tables and hairlines
-  instead of cards. D14's rules on AA contrast, status words and reduced motion still hold.
-  - The prototype in `docs/design/prototype` is a reference only. Its screens are rebuilt as typed components on
-    real data.
-  - Each screen is built in the phase that builds its feature, so no screen shows a feature that does not work.
-- The roadmap grows from 13 to 18 phases. It adds live steering, the library, the inbox, links and project messages,
-  workspace change sets, and a separate open-source release phase.
+## D17. The design of version 1
+- It replaces the "mission control" look of D14: warm graphite with about 10:1 text contrast, statuses with a glyph and a
+  word, and tables and hairlines instead of cards. D14's rules on AA contrast, status words and reduced motion still hold.
+- No screen shows a feature that does not work.
 
-## D18. The design system in the app (phase 4b-1)
+## D18. The design system in the app
 - `app/ui/src/styles/` holds `tokens.css` (every colour, both themes, type scale, radii) and `components.css`
   (status glyphs, tables, logs, diff, tape, frame). Both come from the design almost unchanged.
 - Dark `--fg3` and `--skipped` moved from `#99968d` to `#9c9990`: the old value was 4.40:1 on `--sel`. `tokens.test.ts`
@@ -107,7 +99,7 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
   only means the app opens on the first workspace.
 - React, React DOM and the router build into their own chunk, so each file stays under Vite's 500 kB warning.
 
-## D19. The screens (phase 4b-2)
+## D19. The screens
 - Screens use only existing commands. Workspace totals are added up in the UI from each workspace's project list; a
   summary command can replace that if someone has many workspaces.
 - `describeActivity` follows the kinds in the store's `event_kinds`. The mock writes the same kinds and payloads.
@@ -117,7 +109,7 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
 - Copied diagnostics have the home folder replaced by `~`, so a pasted bug report does not name the user.
 - The mock returns copies, as real IPC does. A shared object hid a theme change from the query cache.
 
-## D20. After the review of phases 1–4
+## D20. What a review of the first screens changed
 - **A run leaves nothing behind.** When Claude Code exits, is cancelled, or stays 10 s after its result, its whole
   process group is killed. A dev server that a task starts therefore ends with the task.
 - **Quitting ends every run.** `ActiveRuns` in the app state holds the canceller of each run. A run id is used once at
@@ -133,7 +125,7 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
 - The design system keeps its parts that later phases use (`Drawer`, `DiffView`, `Switch`, `Tape` and their styles),
   although no screen uses them yet. Other unused code was removed.
 
-## D21. Task keys (decided by the owner, 22 December 2026)
+## D21. Task keys
 - A task key is the project's prefix and the task's number: `BIL-32`.
 - The prefix is made from the project's name (`billing-api` → `BIL`), is unique in its workspace, and can be edited.
 - Numbers count up per project and are never reused, not even after a task is deleted (`projects.next_task_number`).
@@ -144,7 +136,7 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
 - Projects from before this get their prefix when the database is opened, right after the migration: the rule is in
   Rust (`lodestone_domain::keys`), not in SQL.
 
-## D22. The plan format (phase 5-2)
+## D22. The plan format
 - **One source.** The JSON Schemas are made from the Rust types in `lodestone_domain::plan` with `schemars`, behind the
   domain feature `schema`. The doc comments on the types are the descriptions the model reads. `schemars` stays on 0.8:
   Tauri already brings it in, so nothing new is downloaded.
@@ -158,9 +150,9 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
   means a forgotten task.
 - The size answer has an estimate for each size, as the design shows, and a bigger size never costs less.
 - A scope that covers the whole project (`**`) is refused: it would switch off the scope check. Paths are relative, use
-  `/` and never go up. Whether a glob is well formed is checked in phase 6, with the matcher that uses it.
+  `/` and never go up. Whether a glob is well formed is checked before a task starts, with the matcher that uses it.
 
-## D23. Planning runs (phase 5-3)
+## D23. Planning runs
 - `lodestone_planner::run::Planner` sizes a request, asks questions or writes the roadmap. Each is a plan-mode run, so
   it cannot change files. The planner uses the runner and the store, so it now sits above them.
 - **Asked again once, in a new run.** Only a wrong answer is asked again. The second prompt holds the first one, the
@@ -174,7 +166,7 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
 - A value is put into a prompt as it is: braces in a request are never read as a placeholder.
 - Turn limits are fixed: 20 to size, 40 for questions, 60 for a roadmap.
 
-## D24. The request being planned (phase 5-4)
+## D24. The request being planned
 - **One request per project, kept in `plan_drafts`.** Sizing costs tokens, so the answer survives a restart. Sizing
   another request replaces it; a sizing that fails or is cancelled leaves the last one as it was.
 - The answer and the size to plan for are kept apart. The user's choice never changes what Claude Code said.
@@ -186,7 +178,7 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
 - The prompts tell the model that a session has used about 20,000 tokens before it reads a file, and that a reason has
   at most 12 words. This is not checked: a longer reason is still a right answer.
 
-## D25. Questions before planning (phase 5-5)
+## D25. Questions before planning
 - **Questions and answers are kept with the request,** as one JSON value in `plan_drafts`. Sizing another request, or
   sizing again, forgets them. Another size keeps them, because the request is the same.
 - `NULL` means not asked yet; an empty list means nothing is unclear.
@@ -194,7 +186,7 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
   and gets the default only when the plan is written, so the screen can say what the user really chose.
 - Asking is a run of its own, started by the user, and not a part of sizing: a small or medium request needs none.
 
-## D26. The plan's documents and roadmap (phase 5-6)
+## D26. The plan's documents and roadmap
 - **The files count, the database remembers.** `RULES.md`, `PRD.md`, `ARCHITECTURE.md` and `roadmap.json` are in
   `.lodestone/docs/` of the project. Before Lodestone reads or writes one, a text it does not know becomes a version in
   the history. So nothing a person wrote is lost, in whatever program they wrote it.
@@ -210,7 +202,7 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
 - **Our own small Markdown reader** (`lib/markdown.ts`) shows headings, lists, code and tables. HTML stays text, links do
   not open and images do not load, so a document can do nothing in the app's window.
 
-## D27. Approving a plan (phase 5-7)
+## D27. Approving a plan
 - **All or nothing.** One transaction creates the milestones, the tasks and their dependencies, marks the documents as
   approved and notes the time in `plan_drafts.approved_at`. Two clicks give one plan.
 - **What the user saw is what is approved.** The button sends the version of `roadmap.json` that was shown. The file is
@@ -219,16 +211,16 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
   documents can still be edited. The next request replaces it here, and its tasks go behind the ones that exist.
 - The milestones of the approved plan are those with its `approved_at` as their `created_at`: one plan, one time.
 - **Every size is approved.** A small or medium request goes from its size to its tasks, without questions and
-  documents. "Runs now" for a small one comes with the orchestrator (phase 6).
+  documents.
 - A roadmap counts only for the size it was written for (`roadmap_size`). Going back to that size brings it back, so
   passing by another size costs nothing.
-- Tasks start as `todo`, and the project keeps its status: nothing runs before phase 6. The scheduler decides both.
+- Tasks start as `todo`, and the project keeps its status. The scheduler decides both.
 
-## D28. What the review of phase 5 changed (phase 5-8)
+## D28. What a review of planning changed
 - **Planning loads none of a project's Claude Code settings** (`--setting-sources ""`). Hooks and `apiKeyHelper` in
   `.claude/settings.json` start programs, also in plan mode, so sizing a request in a stranger's repository ran its
   commands. `CLAUDE.md` is still read, as a file. The price: a project's own `deny` rules do not count while planning.
-  From phase 6 a project needs the user's trust before anything of it runs.
+  A project needs the user's trust before anything of it runs.
 - **Files in `.lodestone` are read with care** (`lodestone_planner::files`): no links, no devices, at most 1 MB. This
   now holds for a project's prompts too. A user's own prompts may be links.
 - **One reader or writer of documents at a time,** so that a file and its version in the database change together.
@@ -238,12 +230,12 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
   document, where the user's text stays (D26): an old roadmap must never be approved as the new plan.
 - **A large plan needs its three documents,** for the roadmap and for approval. The `PRD.md` of an earlier request is
   not given to a small or medium one.
-- **Titles and scopes are checked for what phase 6 does with them:** a title is one line of at most 100 characters; a
+- **Titles and scopes are checked for what the work on a task does with them:** a title is one line of at most 100 characters; a
   path names something, is well formed, and never touches `.git` or `.lodestone`.
 - **What is typed is kept on this computer** (`lodestone.planning` in the window's storage), so that closing the app
   loses nothing.
 
-## D29. Read-only runs, and what one is doing (phase 6-0)
+## D29. Read-only runs, and what one is doing
 - **Planning no longer uses plan mode.** It allows some shell commands and writes a file to `~/.claude/plans`. A new
   `RunSpec` now has only the tools `Read`, `Glob` and `Grep`, and refuses everything else (`dontAsk`). So a run that only
   reads cannot start a program at all. The price: it cannot look at the git history.
@@ -252,7 +244,7 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
 - The time is counted in the window, from the click. A screen reader hears that the connection was lost, but not each
   second or each new try.
 
-## D30. Git: a branch per plan, a worktree per task (phase 6-1)
+## D30. Git: a branch per plan, a worktree per task
 *The rule about names, and that nothing is pushed, was replaced by D113.*
 - **`lodestone-git` runs the `git` program** behind the trait `Vcs`. A `PlanBranch` can only be a name that starts with
   `lodestone/`, so the code has no way to write to another branch. Nothing in the crate pushes.
@@ -272,7 +264,7 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
   `.git` and `.lodestone` are never in scope. The plan's checks now use the same reader, so a broken glob is refused
   before approval.
 
-## D31. The verifier (phase 6-2)
+## D31. The verifier
 - **Lodestone checks, not the session that did the work.** The order: scope, install, build, tests, lint, and last the
   review of the acceptance criteria. All problems of the commands and the scope are told at once. The review costs
   tokens, so it runs only when nothing else failed.
@@ -289,7 +281,7 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
 - A lock file may change with its cause: `Cargo.lock` with a `Cargo.toml` of the task.
 - `node_modules` and `__pycache__` are never committed, also when the project forgot to ignore them.
 
-## D32. The task loop (phase 6-3)
+## D32. The task loop
 - **One plan, one branch.** Its name is made at approval from the request and the end of an id
   (`lodestone/many-currencies-7k2q`) and is kept with the milestones. Tasks without a plan use `lodestone/tasks`.
 - **What is no fault of the task does not count as an attempt:** not signed in, no connection, a missing tool, a problem
@@ -308,9 +300,9 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
 - **The session's limits are a guard against accidents, not a wall.** Its editing tools reach only the task's folder,
   and `git push`, `commit` and changes of branches are refused. A push to another computer also fails from a script. But
   with `Bash` it can do what the user can. That is why trust is asked.
-- The verifier's report is kept with the run (`runs.report`), one for each attempt, for the task drawer (6-8).
+- The verifier's report is kept with the run (`runs.report`), one for each attempt, for the task drawer.
 
-## D33. The scheduler (phase 6-4)
+## D33. The scheduler
 - **What the user wants is the project's status in the database,** `running` or `paused`. The scheduler reads it before
   each start. Every command and every look happens under one lock, so "Resume" can never fall between the last look and
   the end of the work.
@@ -325,7 +317,7 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
 - Worktrees are made, merged and removed one at a time for each project: git locks its own files.
 - A small request runs without approval, but never without trust.
 
-## D34. Recovery (phase 6-5)
+## D34. Recovery
 - **A small shell watches each run.** It waits at a pipe that only Lodestone holds. However Lodestone ends, the system
   closes the pipe, and the shell ends the run's process group. No `unsafe`, no daemon, and nothing to clean up at the next
   start, when a process id could belong to something else already. A program that leaves its group on purpose is not
@@ -338,21 +330,21 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
   files are kept under `refs/lodestone/left/`.
 - **One Lodestone for each data folder,** by a lock on a file: a second one would take the first one's work for left over.
 
-## D35. Criteria that can be checked (phase 6-6)
+## D35. Criteria that can be checked
 - **A plan may only ask for what the verifier can see:** the changed files, and the project's usual build, tests and lint.
   The first real plan also asked for another build option and a build of the documentation. The reviewer rightly refused
   what nobody had shown, and a second attempt could not help.
 - **The reviewer stays strict.** Running commands that a criterion names was not chosen: they are text of a model, and the
   project's own commands are what the user has seen and trusts.
 
-## D36. The board (phase 6-7)
-- **The list that can be sorted is our own** (`SortableList`, about 150 lines), not the library of the prototype: one
+## D36. The board
+- **The list that can be sorted is our own** (`SortableList`, about 150 lines), not a library: one
   vertical list needs little, and there is one dependency less. Alt and an arrow key move a row, without a mode that
   must be entered and left.
 - **Tasks that change places share the places they have together.** So a task that started meanwhile, and is not on the
   list any more, keeps its own.
 
-## D37. What a person looks at and decides (phase 6-8)
+## D37. What a person looks at and decides
 - **The diff of a task that runs** is made with a copy of the index. So looking never changes what the verifier sees, and
   never meets git's lock.
 - **The log is read from its file**, from the place the last page ended. No event for each line: a log that nobody looks at
@@ -364,12 +356,12 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
 - **Decisions and tasks share one lock for the repository.** Before, each start of a project had its own.
 - **A decision starts nothing in a paused project.** It only takes away "BIL-49 needs you" when that is not true any more.
 
-## D38. What runs, for a whole workspace (phase 6-9)
+## D38. What runs, for a whole workspace
 - **One command, `work_now`, answers for Home, Live, the sidebar and the top bar.** It is read again when work changes, and
   every 3 seconds while something runs, for the tokens.
 - **A run's usage is written while it goes on,** the newest totals only.
 
-## D39. What the review of phase 6 changed (phase 6-10)
+## D39. What a review of the work on tasks changed
 - **A task's folder is named by the task's id**, not its key: the key changes with the prefix (D21). Each worktree
   remembers its base in a ref of its own (`refs/worktree/lodestone-base`), so a deleted plan branch loses no work.
 - **What was collected is what is committed.** The collected files are kept as a tree (`refs/worktree/lodestone-collected`).
@@ -391,7 +383,7 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
   is a draft again when its next plan is approved.
 - **A read that fails does not take away what is on the screen.** An error shows only when there is nothing to show.
 
-## D40. The repo map (phases 7-1 and 7-2)
+## D40. The repo map
 - **The files come from the commit a task starts from** (`git ls-tree`, `git cat-file`), not from the folder. So
   `.gitignore` counts without reading it, unsaved work is not in it, and no link can lead out of the project.
 - **Tree-sitter reads what a file declares:** names and signatures of Rust, TypeScript, JavaScript, Python, Java and Go.
@@ -403,7 +395,7 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
   such as `server.key.bak`), also when the plan names them. In doubt a file is left out: that costs little.
 - **The closest files come first:** those the plan names, those in scope, those in the same folders, then the rest with
   their names only. Every close file is named before the first one is shown in detail.
-- **What a file is for, in one line** (phase 7-2): its own opening comment, or the title of a Markdown file. Only when 5 or
+- **What a file is for, in one line:** its own opening comment, or the title of a Markdown file. Only when 5 or
   more files on the map have none, a cheap model is asked once, **with what each file declares and never with what is in
   it**. It has no tools. So files of other languages, and data files, have only their name on the map. The lines are kept
   by git's name for the content, so a content that was seen is not asked about again, also after a move or on another
@@ -413,7 +405,7 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
 - A project's work never waits for these lines: when nobody can answer, the map goes without them.
 - Tokens are estimated: one for four characters. The exact number needs the network.
 
-## D41. The context packet (phase 7-3)
+## D41. The context packet
 - **A fixed order:** rules (up to 1,500 tokens), architecture (up to 800), the task, what the tasks it depends on did (up
   to 1,500 together), the map (up to 2,000), and after a refused attempt what was wrong (up to 4,000). What is the same for
   every task of a project comes first, so Claude Code can take it from its cache.
@@ -427,7 +419,7 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
 - **Secrets that a program prints** are hidden before its output is kept or sent: passwords in addresses, private keys, keys
   of well-known services, and `..._PASSWORD=...`. A password in an ordinary sentence cannot be told from other words.
 
-## D42. What budgets count (phase 8-1)
+## D42. What budgets count
 - **Four limits, in tokens:** a day (everything on this computer, because all workspaces share one Claude account), a
   workspace and a project for a calendar month, and each task of a project. None is set at the start. The one that is used
   the most decides. A limit in dollars was in the first schema and is gone: nothing showed or used it, and with a
@@ -443,7 +435,7 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
   must not grow by deleting.
 - The small test run on the Debug screen is not counted: it belongs to no project.
 
-## D43. What happens at a limit (phase 8-2)
+## D43. What happens at a limit
 - **One gate for every run:** `run_recorded`, which each run of Claude Code for a project goes through. It asks before the
   start, and again each time the run's usage grows. So several runs at once count together.
 - **From 70 % a new run gets the next cheaper model** (`fable`, `opus`, `sonnet`, `haiku`), also when a task names its own.
@@ -468,12 +460,12 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
 - **The check before approval counts the project's open tasks too** (their estimate, less what they used). What other
   projects plan is not counted: nobody knows when they go on.
 
-## D44. The guard of a session (phase 9-1)
+## D44. The guard of a session
 - **Claude Code asks `lodestone-hook` before each change, before each command, and before it ends.** The rules are pure
   code in `lodestone-guard`. Checked with 2.1.355: a refusal holds in every mode, also in `bypassPermissions`.
 - **Nothing is written into the project.** The hooks are given to one session with `--settings`. The roadmap wanted them
   merged into `.claude/settings.json`: in a worktree that would be a change of the task, and in the user's folder it would
-  watch the user's own sessions too. Merging that file belongs to the library (phase 11).
+  watch the user's own sessions too. Merging that file belongs to the library.
 - **The hook reads one small file, not the database:** the session's folder, paths and blocked commands. It is written
   before the session and removed after it. An answer takes a few milliseconds.
 - **Without an answer nothing goes ahead.** Claude Code lets a call through when a hook fails, unless the hook ends with
@@ -485,7 +477,7 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
 - **Before a session ends** it is told once which files it changed outside its paths. That is cheaper than a new attempt.
 - It stays a guard against accidents, not a wall (D32): a script of the project can do anything.
 
-## D45. Lodestone's tools for a session (phase 9-2)
+## D45. Lodestone's tools for a session
 - **An MCP server on stdio, one for each session.** It opens the app's database, finds the session's run by its task, and ends
   with the session. It never changes the schema.
 - **The protocol is our own code, not `rmcp`.** The roadmap named that library. A server with a few tools needs four messages,
@@ -499,7 +491,7 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
 - **Decisions and notes reach later sessions only when they ask** (`get_context`). A list that grows would push more
   important things out of the packet. Secrets in them are hidden, as in logs.
 
-## D46. A session asks the user (phase 9-3)
+## D46. A session asks the user
 - **What only the user can judge waits for "Allow once" or "Deny".** The guard answers "ask", and Claude Code then calls our
   `permission` tool (`--permission-prompt-tool`). The tool writes the question into the database and waits for the answer.
   Tried with 2.1.355: that works in every mode, and the session's other tools answer meanwhile.
@@ -512,7 +504,7 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
   what the guard is there to prevent. A question ends with its run, so nothing has to be cleaned up.
 - With `full_autonomy` nothing is asked. The computer's temporary folder is free to write to, so that is not asked either.
 
-## D47. A session that leaves its task (phase 9-4)
+## D47. A session that leaves its task
 - **After every 15 tools (`drift_check_every`, 0 turns it off) Lodestone looks at the last steps.** When one of them changed
   a file of the task, that is work, and nothing is asked. So most sessions never pay for a check.
 - **Otherwise a small model says whether the steps are about the task.** It has no tools and sees only the task and the steps,
@@ -523,7 +515,7 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
 - **Reading and testing are not drift.** When the model is not sure, it says that all is well: stopping good work costs more
   than a few wasted steps, and there is a limit of turns too.
 
-## D48. What the review of phase 9 changed
+## D48. What a review of the guard changed
 - **Where a command works counts, not only what it writes.** In the user's own folder only programs that read may run, also
   through `git -C`, `--prefix`, `cd`, `pushd` or `find -exec`. A `cd` inside brackets ends with them.
 - **What git shares may be read:** `git branch --show-current`, `git remote -v`, `git config --get` and the like. Changing
@@ -538,7 +530,7 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
 - **A session is stopped for leaving its task only after it has read the message,** and a reported blocker counts however the
   session ended.
 
-## D49. How a running session is steered (phase 10-1)
+## D49. How a running session is steered
 Tried with the real Claude Code 2.1.356, in temporary folders:
 - **A message to a running session goes in on stdin** (`--input-format stream-json`). The session reads it right after the tool
   that runs now. `--replay-user-messages` says when: it repeats the message with its `uuid`. One that comes in the last moment
@@ -549,14 +541,14 @@ Tried with the real Claude Code 2.1.356, in temporary folders:
 - **`--resume` goes on with a session** after an interrupt, after it was killed, and from another folder. It knows everything it did.
   The cost it reports includes the parts before, so those are taken off. It works only when the session is kept on disk, so
   sessions that work on a task are. Claude Code keeps them in its own folder, and removes them after 30 days.
-- With `--fork-session` the same session goes on as a copy. That is for "fork from here" (chat 10).
+- With `--fork-session` the same session goes on as a copy. That is for "fork from here".
 
-The owner decided on 22 December 2026:
+Decided for the user:
 - **"Pause" lets the step that runs finish,** then the session stops and uses nothing. "Resume" goes on with the same session, also
   after Lodestone was closed.
 - **"Pause all" pauses every task that runs after its step, and starts no new one.** "Resume all" goes on with what it paused.
 
-## D50. Messages to a session (phase 10-2)
+## D50. Messages to a session
 - **A message is kept first, then sent.** So none is lost when a session ends in that moment: the same session goes on once more
   and reads it before its work is checked.
 - **Every new attempt is told all of them again,** because it knows nothing of the one before. The reviewer and the check
@@ -566,7 +558,7 @@ The owner decided on 22 December 2026:
 - Each message has its own random name for Claude Code. It joins the texts of messages that it reads together, so only the name
   says which ones it has read.
 
-## D51. A paused task (phase 10-3)
+## D51. A paused task
 - **"Paused" is a status of its own.** The task keeps its folder and its session, also when Lodestone is closed. It does not count as
   an attempt and it frees its place, but no other task may change its files meanwhile.
 - **A pause waits for the step that runs.** While the project is prepared or the work is checked, that ends first, and then no new
@@ -578,7 +570,7 @@ The owner decided on 22 December 2026:
 - A task over its own budget stays paused, and says why. It can go on when the limit is raised.
 - A paused task can be skipped, or marked as done with what it did so far.
 
-## D52. "Pause all" and cancel (phase 10-4)
+## D52. "Pause all" and cancel
 - **"Pause all" is for all workspaces,** because one daily budget counts for all. Projects that run are paused, and each task
   after its step. Work that is being checked is finished.
 - **"Resume all" goes on only with what it paused.** Projects and tasks remember why they were paused, also when Lodestone is
@@ -588,7 +580,7 @@ The owner decided on 22 December 2026:
   Its folder stays. A reason is not required, but it is asked for: the next try reads it.
 - A task that is finished in the moment it is cancelled stays done: its commit is on the branch already.
 
-## D53. Checkpoints (phase 10-6)
+## D53. Checkpoints
 - **A checkpoint is a commit on no branch,** made with a copy of the index, as the diff of a running task is (D37). Its parent is the
   commit the task began from. Its name is under `refs/worktree/`, so it lives as long as the task's folder and goes with it.
 - **The names have a log (`--create-reflog`).** Without it, `git gc` in the user's own folder throws away what only another worktree
@@ -598,10 +590,10 @@ The owner decided on 22 December 2026:
 - **Only while no such tool runs.** The next one can begin 11 ms after a result (measured), and then the files would be half of the
   one and half of the other. So steps that follow each other at once share a checkpoint, and it names all their files. The last change of a
   session is always kept, also when it was cancelled in the middle of a tool.
-- **Each knows the line of the session it belongs to,** so a session can go on from exactly there (10-7).
+- **Each knows the line of the session it belongs to,** so a session can go on from exactly there.
 - What git ignores, installed packages and repositories inside the project are not in a checkpoint.
 
-## D54. Going back to a checkpoint (phase 10-7)
+## D54. Going back to a checkpoint
 Tried first with the real Claude Code 2.1.356, in temporary projects.
 - **A session does not notice that its files changed.** After `--resume` it edits from memory, and a `Write` brings undone work back. When
   it is told which files are older than it remembers, it reads them again and goes on well (3 of 3 tries). So Lodestone names them.
@@ -617,7 +609,7 @@ Tried first with the real Claude Code 2.1.356, in temporary projects.
 - Files that are ignored in one state and not in the other are kept and come back on the way forward.
 - A task that failed or needs a person can go back too. One that is done cannot: "Revert" does that.
 
-## D55. Circles and subagents (phase 10-8)
+## D55. Circles and subagents
 - **What counts as the same error:** the same tool and the same telling line. It stops a session at 3 times for the same command or file,
   and at 6 for different ones, so that a command that is only worded differently does not hide a circle. An error without words counts
   only for the same command. Fewer failed tests than before is progress, and not the same.
@@ -633,7 +625,7 @@ Tried first with the real Claude Code 2.1.356, in temporary projects.
 - **Subagents stay off by default:** `Agent` is not in a project's allowed tools.
 - The error of a run is stored without secrets: it can repeat what a program printed.
 
-## D56. What the review of phase 10 changed (phase 10-9)
+## D56. What a review of steering a session changed
 - **How a task goes on is in the database** (`task_resumes`, beside `task_returns`) until the next session uses its first tool. Before,
   a restart while the project was prepared, or a pause while the work was checked, threw the work away.
 - **The check begins in one write, only when every message was read.** Otherwise the same session goes on once more. When it leaves the
@@ -647,7 +639,7 @@ Tried first with the real Claude Code 2.1.356, in temporary projects.
 - **A cancelled task says "Cancelling" until its session has ended.** Half-written messages and prompts are kept while the app is open.
 - "Pause all" also works for a task that goes on in a project that was paused.
 
-## D57. How Claude Code reads its files (phase 11-1)
+## D57. How Claude Code reads its files
 Checked in its documentation, and with 2.1.356 in temporary projects. A small local server stood in for the model, so that everything a session
 is given could be read. Eight times two rules disagreed for the real model.
 - **Rules (`.claude/rules/**/*.md`) are read in the order the disk lists them,** after `CLAUDE.md`. No name and no number changes that. `paths` is the
@@ -669,7 +661,7 @@ is given could be read. Eight times two rules disagreed for the real model.
 - **`.mcp.json`:** servers are used without a question with `-p`. Lodestone's own sessions do not read it (`--strict-mcp-config`).
 - **A task works in a copy of the last commit,** so files that Lodestone writes into a project reach its tasks only when they are committed.
 
-## D58. The library in the store (phase 11-2)
+## D58. The library in the store
 - **An item is one row with a body by its kind,** kept as JSON. Its name and body have versions; who uses it and whether it is on do not. Saving
   over a newer version is refused.
 - **An override points at the item it replaces,** and keeps its name, also when that one is renamed. So both are always one file. When the original
@@ -682,9 +674,8 @@ is given could be read. Eight times two rules disagreed for the real model.
 - **The sources are ordered first, then the priority counts among rules of one sort.** The design says both "workspace rules win over scoped rules" and
   "the higher priority wins", and only one can come first. Only rules have a priority.
 - **Requests are texts in the `.http` format,** which has its own variables. So an environment needs no field of its own.
-- The tables `skills` and `project_skills` from phase 2 are still unused. Step 11-6 decides whether they stay.
 
-## D59. From items to files (phase 11-3)
+## D59. From items to files
 - **`lodestone-library` makes the files in memory only:** the same items always give the same files. It says for each whether Lodestone owns the whole file,
   a part of it (`CLAUDE.md`, `AGENTS.md`), or values in it (`.claude/settings.json`, `.mcp.json`). The crate was the empty `lodestone-skills`.
 - **Lodestone writes two rules of its own.** `lodestone-order.md` has the order of the sources and the priorities. `lodestone-lookup.md` names the documents,
@@ -694,10 +685,10 @@ is given could be read. Eight times two rules disagreed for the real model.
 - **A rule for `**/*` is written without paths,** so that it is there from the start, not only after the first file. `app/[id]/**` is written in two
   ways, because Claude Code reads `[id]` as a set of letters.
 - **Templates and requests go to `.claude/templates` and `.claude/requests`,** which Claude Code does not read by itself. A document goes where the user says.
-- **An item with a secret does not become a file,** because these files are committed. `${NAME}` is fine. The same check belongs before saving (11-5).
+- **An item with a secret does not become a file,** because these files are committed. `${NAME}` is fine. The same check runs before saving.
 - **An item with the name of something built in, such as `/verify`, replaces it** in Claude Code. That is the user's choice.
 
-## D60. The library in a project's folder (phase 11-4)
+## D60. The library in a project's folder
 - **Three texts decide about each file:** what Lodestone wrote there last, what stands there now, and what the library says. Only what Lodestone
   wrote, and nobody changed since, is changed or taken away. Anything else stays until the user says "replace" for that file.
 - **The database keeps only Lodestone's own part of a file** (`library_files`). The user's files can hold secrets, so the copies made before writing
@@ -719,7 +710,7 @@ is given could be read. Eight times two rules disagreed for the real model.
   (measured with 2.1.356).
 - `lodestone-files` is a crate of its own now: the planner had the careful reading, and the library needs it too.
 
-## D61. The Library screen (phase 11-5)
+## D61. The Library screen
 - **Which rules reach a file is worked out as Claude Code does it** (`rule_covers`), not with the scope of a task. 27 patterns against 29 paths were
   measured with 2.1.356 and are a fixture of the test.
 - **"Effective instructions" says what a session gets once the library is applied:** the rules that match, `CLAUDE.md` and `AGENTS.md` with the project's own lines, and
@@ -732,7 +723,7 @@ is given could be read. Eight times two rules disagreed for the real model.
 - **Switching an item off in a project makes a version for that project** that is off. The item of the workspace stays as it is.
 - **Reverting a file asks once more in the same button,** and keeps a copy.
 
-## D62. Skills with files and tags (phase 11-6)
+## D62. Skills with files and tags
 - **A skill is one item with all of its files:** `SKILL.md`, and texts beside it, such as scripts. A version keeps all of them. Pictures and other files that
   are no text cannot be in it. The tables `skills` and `project_skills` are gone.
 - **A skill without tags is written into the projects,** like every other item. **One with tags is not: a task with one of its tags gets it by itself,**
@@ -743,7 +734,7 @@ is given could be read. Eight times two rules disagreed for the real model.
 - **The plan is told which tags skills wait for,** so that tasks get them. Tags are compared in small letters.
 - **A hook can bring its scripts along.** They go to `.claude/hooks`, and hooks can share one that says the same.
 
-## D63. Where items come from (phase 11-7)
+## D63. Where items come from
 - **One way for everything:** a source is read into memory, the user sees each item beside the library, and only then something is taken. An update is
   the same look again. A source is a folder, a git address, or Lodestone itself, which brings five skills. Nothing is there until the user takes it.
 - **Three texts tell whose change is new,** as in D60: what the source said when the item was taken, what it says now, and what the library says. An item
@@ -764,7 +755,7 @@ is given could be read. Eight times two rules disagreed for the real model.
 - **A project that already says the same in `CLAUDE.md`** gets Lodestone's comments around these lines instead of the text twice. This is so for a project whose
   own file was taken into the library.
 
-## D64. Packs (phase 11-8)
+## D64. Packs
 - **A pack is a folder, not one file.** The design showed a file with an ending of its own. A folder can be read, compared and kept in git, and importing
   from a git address works without another step. `pack.json` has everything about the items, and each text is a file beside it (`rules/`, `skills/`, …).
 - **Nothing is lost on the way:** priorities, tags, scripts and which of them are programs come back as they were. A pack of a newer form is refused.
@@ -776,14 +767,14 @@ is given could be read. Eight times two rules disagreed for the real model.
 - **Only a pack is written over,** after a second yes, and with a copy of each file that changes. Other files in that folder stay.
 - **Documents are not chosen beforehand.** Items that are off, and those of one project, do not go into a pack.
 
-## D65. Importing a setup at the first start (phase 11-9)
+## D65. Importing a setup at the first start
 - **It is the same review as in "Sources & packs".** Setup only asks one thing more: which library gets the items. Without a workspace, it asks for the name
   of the first one.
 - **A new workspace comes with its items or not at all.** When the items cannot be taken, the workspace is deleted again, so a failed import leaves nothing behind.
 - **Only folders,** by choosing or by dropping one on the window. Git addresses and Lodestone's own skills are in the Library.
 - **The step can always be left out,** and Setup can be opened again later for another folder.
 
-## D66. What the review of phase 11 changed (phase 11-10)
+## D66. What a review of the library changed
 Two fresh reviewers tried to break the library and its screens. What they proved is fixed, and most of it has a test that failed before.
 - **A secret is also found by its name:** a value that looks random, behind a name such as `password`, `token` or `Authorization`, in fields, headers, arguments and
   addresses. The values of `.env` files are read with comments, quotes and links.
@@ -796,7 +787,7 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **A read or a list that fails keeps what was there on the screen,** and says that it is old.
 - **Left as it is, on purpose:** of two headers with one name, only the last is kept.
 
-## D67. What goes into the Inbox (phase 12-1)
+## D67. What goes into the Inbox
 - **A drop is text, files, or a folder, kept as parts in the database:** a text, or the bytes of a picture or a PDF. The first bytes of a file say what it
   is, not its name. Anything else is refused by name. The parts are deleted when every proposal is decided, so that no picture stays in the backups for long. When nothing was found they stay (D72).
 - **Secrets are hidden before anything is kept,** with the same check as everywhere, and the user is told in which file. Nobody can look into a picture or a
@@ -810,7 +801,7 @@ Two fresh reviewers tried to break the library and its screens. What they proved
   proposals can change one rule, and a change says by itself whether it still fits.
 - `lodestone-inbox` is a crate of its own above the library.
 
-## D68. How a drop becomes proposals (phase 12-2)
+## D68. How a drop becomes proposals
 - **The session has no tools at all.** The library, the projects and the texts are in the prompt, pictures and PDFs go in beside it. A stranger's text then
   has nothing to use, and reading a picture is cheaper than with the `Read` tool. Tried with the real Claude Code: an order to the assistant inside the
   notes was ignored.
@@ -823,7 +814,7 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **The model is `sonnet`.** Half a page of notes or a picture costs about $0.03, a chat of 1,500 lines about $0.19.
 - MCP servers and requests to an API are never proposed: they start programs or need secrets, so the user adds them in the Library.
 
-## D69. Accepting proposals (phase 12-3)
+## D69. Accepting proposals
 - **Everything accepted goes in as one transaction, or nothing does.** One proposal that does not fit stops all of them, and the message names it.
 - **Only what the user saw is applied.** The review of a drop has a stamp over the accepted proposals and what they would make of the library. When it is
   another one at the click, nothing is changed. The review and the applying use the same function.
@@ -831,13 +822,13 @@ Two fresh reviewers tried to break the library and its screens. What they proved
   words, show it before the click and not after.
 - **A task from the Inbox is a draft, in a table of its own,** and not a task on the board, as the design shows it. Nobody has looked at the code, so it has no
   files it may change, and the scheduler must not start it. The planner makes a task of it.
-- **Links between projects are rows with a note** in `project_links`. Two projects can have several, one for each thing that was agreed on. Phase 13 builds on them.
+- **Links between projects are rows with a note** in `project_links`. Two projects can have several, one for each thing that was agreed on. The Links screen builds on them.
 - A decision is kept with each project it names, as decided by the user.
 - The user can change the title, what is added and what is edited. The quoted words and their place stay, because they say where it came from.
 - The material is deleted when no proposal waits any more, also when all were rejected. A decision can still be taken back: the proposals stay.
 - Accepting writes only to Lodestone's library. Writing into the projects is the step after it, as everywhere (D61).
 
-## D70. The Inbox on the screen (phase 12-4)
+## D70. The Inbox on the screen
 - **Nothing is read before the user says so.** What is dropped or chosen is listed first, because reading sends it to Claude Code and costs money. What is typed there lives
   only in memory: it can hold a secret, and only the backend takes those out.
 - **One drop is read once at a time.** A reading is reserved like every other run, and a second one is told that Claude Code is busy. It goes on when the user leaves the
@@ -851,7 +842,7 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **A task draft goes into the request box** with "Plan it", and disappears when a plan that has its title as a line is approved. A person decides when, and what is typed
   already stays.
 
-## D71. "Align everything" (phase 12-5)
+## D71. "Align everything"
 - **It is a drop of a kind of its own.** The library takes the place of the notes, and everything after that is the same: the review, "Accept all", the stamp and the
   applying. The button opens the newest one that waits, and begins a new one only when none does.
 - **The button starts the reading at once,** without a question. It writes nothing, and the review comes before every change.
@@ -864,7 +855,7 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **What did not fit into the reading is named and never touched.** That begins at 200 kB of text.
 - A removed hook or server is kept out of "Accept all" like a new one: what it guards would be open.
 
-## D72. What the review of the Inbox changed (phase 12-6)
+## D72. What a review of the Inbox changed
 - **Only a rule, or a skill without files, can be removed as a double.** Of a hook, a command or a document nobody can tell from the words whether another one does the same. A rule can
   be covered by another rule, by `CLAUDE.md` or by a skill, but not by `AGENTS.md`, which not every session reads.
 - **The item that stays is written down with what it said.** It must still say each of those lines when the proposal is accepted, and no later proposal may take them out. It does not
@@ -882,14 +873,14 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **When something changed since the user looked, applying needs another look at the proposals.** A second click is not enough.
 - **Two task drafts with one title** are told apart by their words. Only the one that was planned goes.
 
-## D73. A link has a title, a contract note and its tasks (phase 13-1)
+## D73. A link has a title, a contract note and its tasks
 - **What a link is about and what was agreed on are two texts.** The title is one line, such as `@acme/money`. The contract note can be empty and has at most 4,000 characters, because
   it goes into the context of tasks later. Links from before got the first line of their note as the title, and nothing was thrown away.
 - **The user says which tasks touch a link.** To guess it from words would show wrong tasks for a title such as "config". Only tasks of the two projects can be chosen.
 - **The same link is there once:** the same two projects, the same direction, kind and title. The Inbox still adds what was accepted, so that one double does not stop a whole drop.
 - **A contract note holds no secret.** One that can be told by its form is refused, as in the library.
 
-## D74. How links are found (phase 13-2)
+## D74. How links are found
 - **Only files are read, and only when the user asks.** No program starts, not even git, no link on the disk is followed, and nothing goes over the network. The crate is
   `lodestone-links`.
 - **What counts:** a package that one project gives and another one uses (npm, Cargo, Python, Go, Maven, Gradle); paths, the address or the file of an OpenAPI spec; an event that one
@@ -903,14 +894,14 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **YAML is read by a small reader of our own,** because only the keys of four levels are needed and a real YAML document can grow without end. It does not read keys within `{ }`.
 - Names from files can be a stranger's: they become one plain line of limited length.
 
-## D75. The map of the links is drawn by Lodestone (phase 13-3)
+## D75. The map of the links is drawn by Lodestone
 - **No graph library.** The design names React Flow. Nobody moves the projects by hand, so a few hundred lines that say where things go are enough (`lib/linkMap.ts`), and they can be tested
   without a screen: no line runs on another one or through a project, also in 60 invented maps.
 - **Who gives something stands left of who uses it.** One line stands for all links of two projects. Its arrow goes to who uses it, and for a call to the API that is called.
 - **The lines are for the eyes only.** Every project is a button, and the part beside the map says the same in words, for the keyboard and for screen readers.
 - **A contract note is saved when the user says so.** Until then the text stays, also when another project is opened, but not when the app closes: it can hold a secret.
 
-## D76. Messages between projects (phase 13-4, decided by the owner on 23 December 2026)
+## D76. Messages between projects
 - **The next task that starts is told a message, and never one that runs.** Only the user can send it to a running task. This was open decision 3.
 - **The user does not have to say yes first.** A message is in the Inbox at once and goes to the next task by itself. The user can dismiss it before that. So work that runs
   overnight does not miss a change.
@@ -924,7 +915,7 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - It has at most 1,000 characters, no hidden characters, and secrets in it are hidden. A session that needs more says it shorter.
 - The words of a message are a table of their own (`project_messages`), not only an event, because they have a state.
 
-## D77. Messages and contracts in the context and on the screen (phase 13-5)
+## D77. Messages and contracts in the context and on the screen
 - **`task.md` has two new places:** `links`, what was agreed on with linked projects, and `messages`, what they told. A project's own version without them is refused with the reason, as
   in D41, because otherwise nobody would notice that messages are lost.
 - **A contract note binds, a message informs.** The user wrote or accepted the note, so the task keeps to it. A session of another project wrote the message, so the prompt says that it
@@ -936,17 +927,17 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **Later tasks can look messages up** with `get_context`, when they need them. A task sees there only what was read, or what it was told itself (D78).
 - **"Send to BIL-32 now" uses the way of the user's own messages** (D50). So the task cannot end before its session has read it.
 - **In the Inbox a message stands beside what was dropped,** and opens as a dialog: there is nothing to review. The number in the sidebar counts it until it is read or dismissed.
-- **The review is told the same contract notes and messages as the session** (13-6). Without them it refused right work, because the code around it still had the old name.
+- **The review is told the same contract notes and messages as the session.** Without them it refused right work, because the code around it still had the old name.
   `review.md` says that they explain names and forms, but add no criterion and never show that one is met.
 
-## D78. What the review of phase 13 changed (phase 13-7)
+## D78. What a review of links and messages changed
 - **A message has times, and is not deleted.** `project_message_times` says from when until when a task says it. Going back ends it, and brings back older words that were true
   then. Going forward again brings it back. The session is told what linked projects are told now, because it cannot know.
 - **A task can take its message back:** `tell_project` with an empty text. The next attempt of a refused task reads what the last one told, so that it can correct it.
 - **What some task was told stays visible,** also when it was taken back or replaced: the Inbox says "taken back" and who was told. Without that, nobody would see that a task
   works with old words.
 - **"Told" means that a session has read it.** What the user sends to a running task is "not read there yet" until then.
-- **A running session finds no waiting messages with `get_context`.** That was a way around the owner's rule in D76.
+- **A running session finds no waiting messages with `get_context`.** That was a way around the rule in D76.
 - **Words of other projects are quoted line by line** with `> ` in every prompt, so that they cannot look like the end of their place or like an order of Lodestone.
 - **The review is told all messages that the task was told,** without a limit. Half of them would make it refuse right work.
 - **A note is changed by what was changed,** not by saving the whole link again: an older view cannot overwrite a newer note.
@@ -956,7 +947,7 @@ Two fresh reviewers tried to break the library and its screens. What they proved
   parent counts as used.
 - **API paths are looked up and not compared one by one.** A large API took 42 seconds.
 
-## D79. Change sets: one request for several projects (phase 14-1)
+## D79. Change sets: one request for several projects
 - **One part for each project, and one task for each part.** The request, the plan and what the projects agree on (the contract) belong to the workspace. A task belongs to its project, with
   a milestone of its own, so the board, the verifier, budgets and steering work as for every other task.
 - **The order comes from the links and not from Claude Code.** A project waits for those that give it something, whatever the kind of the link. A project between two others that does not
@@ -971,7 +962,7 @@ Two fresh reviewers tried to break the library and its screens. What they proved
   together.
 - The branch has the same name in every project (its form: D113). The design shows `change/`.
 
-## D80. How a change set is planned (phase 14-2)
+## D80. How a change set is planned
 - **One session looks into all chosen projects.** Only one that sees both sides can write down what they agree on. It starts in an empty folder and reaches the projects with `--add-dir`, so no
   project is more at home than the others. It only reads, and loads no settings of any project, like all planning (D29).
 - **The user chooses which projects may change, and Claude Code says which of them do.** For each of the others it gives the reason. A project that was not chosen is only named with its links,
@@ -984,17 +975,17 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **A failure is kept with the change set,** and a plan from before stays. What the user stopped is no failure. A project whose folder is gone is named before anything runs.
 - The prompt is `changes.md`. A user can have their own, but a project cannot.
 
-## D81. The screens of a change set (phase 14-3)
+## D81. The screens of a change set
 - **A user sees "workspace task", the code says change set.** The design uses both words.
 - **Lodestone suggests projects from the words of the request, without Claude Code.** It chooses those that are named. When only one is named, those linked to it are chosen too. What the user
   ticks by hand always counts more. Each chosen project costs tokens, so more is not better.
 - **Nothing can be changed, approved or planned twice while a change set is planned.** Deleting it, one of its projects or the workspace stops the planning first.
 - **The plan is checked against the limits of all its projects together,** and against those of each project alone. A warning says which project it is about, and does not stop the approval.
-- **Approving starts nothing yet.** The screen says so, and that the user starts each project. "Live" and "Review" are not shown before they work (14-4 to 14-6).
+- **Approving starts nothing yet.** The screen says so, and that the user starts each project.
 - **What is written stays while the app runs,** but is not kept on disk before it is planned, like in the Inbox (D70).
 - **The drawer of a task names the tasks of other projects** that it waits for, and those that wait for it.
 
-## D82. Running a change set (phase 14-4)
+## D82. Running a change set
 - **Lodestone's own scheduler of each project does the work.** Starting a change set starts every project that has a part, so pauses, budgets, questions and retries are the ones that are there.
 - **Only its own tasks start.** A project that was not at work yet keeps which tasks were asked for (`chosen_tasks`) and starts no others. "Start" in the project itself takes all of them.
 - **A project that waits for another one stays at work** and says for what, such as "Waits for LIB-11 in shared-lib.". It is woken when that task is done, skipped, accepted or deleted. This holds
@@ -1003,11 +994,11 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **A project that cannot start does not hold up the others.** The first reason is shown.
 - **After a decision about one task the project goes on as it was started** (`project_go_on`), so a retry does not start tasks that nobody asked for.
 
-## D83. What the first release supports (owner, 23 December 2026)
-- **Only Claude Code and only Linux.** Other AIs, Windows and macOS are planned [later](../product/later.md). Public texts keep "now" and "planned" apart.
+## D83. What the first release supports
+- **Only Claude Code and only Linux.** Other AIs, Windows and macOS are [planned](../product/roadmap.md). Public texts keep "now" and "planned" apart.
 - The runner interface stays open for other AIs, and code stays portable where that costs nothing.
 
-## D84. Checking the projects of a change set together (phase 14-5)
+## D84. Checking the projects of a change set together
 - **Each project is verified by its own task first,** as always. When the last task is over, all of them are checked together, once for the same commits. "Check again" does it once more.
 - **The changed projects stand side by side** below `together/` in Lodestone's own folder, placed to each other as on the user's disk, so `../shared-lib` is the changed one. Each command also finds
   the folders in `LODESTONE_PROJECT_<NAME>`. A project whose task was skipped is there as the user has it (`HEAD`), and the report counts only until they commit there again (D87). The folders are removed afterwards.
@@ -1017,7 +1008,7 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **A report belongs to the commits it was made for.** When one of them changes, it is not shown any more.
 - The question about trust names the contract tests too.
 
-## D85. The review of a change set (phase 14-6)
+## D85. The review of a change set
 - **Approving is a decision and no merge.** Lodestone merges only after a click of its own (D113). When everything is decided, the screen gives the command `git merge <branch>` to copy.
 - **A decision belongs to the commit that was on the screen.** Another commit is refused, and "Approve all" approves everything or nothing. Nobody can decide before all tasks are over, or roll
   back while the projects are checked together.
@@ -1028,13 +1019,13 @@ Two fresh reviewers tried to break the library and its screens. What they proved
   only the review can do this.
 - What is left is checked together again. While some projects have the change and others do not, the screen says so, and calls it a "Contract mismatch" only when a test failed.
 
-## D86. The Board of the workspace (phase 14-7)
+## D86. The Board of the workspace
 - **It has no command of its own.** It reads the board of each project, which is kept for the project's own screen too. So work on one project reads only that project again, and an order that is
   changed here is right there as well.
 - **One project that cannot be read does not hide the others.** The board names it, with "Try again".
 - **There is no order between projects.** Each project works through its own list. What makes projects wait for each other are links in a workspace task (D79).
 
-## D87. What the review of phase 14 changed (phase 14-8)
+## D87. What a review of change sets changed
 - **Every text that goes from one project into the task of another is masked,** also the title, the description and the criteria. Signs that nobody sees are taken out first, because one in the middle
   of a key hid it.
 - **The folders of a check together hold nothing of value,** so they are removed without keeping anything, also what is protected against writing. This happens before each check and at every start
@@ -1051,7 +1042,7 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **"May not fit together" also counts a project whose task was skipped or deleted.**
 - **A finished task shows the session that did the work,** and not its review, which came later.
 
-## D88. Research runs (phase 15-1)
+## D88. Research runs
 - **A task tagged `research` goes its own way.** Its session has only tools to read, and `WebSearch` and `WebFetch`. Nothing of the project is built or tested, no file changes, and there is no commit.
   It reads the plan's branch in a folder of its own, so it sees what earlier tasks did.
 - **The web can be turned off** for each project (`research_web`, on at first). The switch says that searches leave the computer. A session that can reach the web cannot read files with usual names
@@ -1066,7 +1057,7 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **Research needs no scope and is in nobody's way.** In a workspace task the tag is refused: every part there has to change its project.
 - The session takes no messages while it runs. What the user says is read when the question ends, and it is asked again.
 
-## D89. The design review (phase 15-2)
+## D89. The design review
 - **A task with the tag `ui` is reviewed twice.** The second review comes after everything else passed, because it runs on the strong model of the project's settings for reviews. It only reads.
 - **It sorts what it finds.** `must` is for what keeps somebody from using the screen, or breaks a written rule of the project. That fails the check, and the task gets it with its next attempt, like a
   failed test. `could` is shown to the user and holds nothing up, because taste must not cost attempts.
@@ -1076,7 +1067,7 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - It can be turned off for each project (`design_review`, on at first). The report says so then.
 - When another task reached the plan's branch in between, the work is verified again, and with it the design.
 
-## D90. Pictures for the design review (phase 15-3)
+## D90. Pictures for the design review
 - **Off until the user turns it on** (`design_screenshots`) and gives the command of the dev server. Nothing is started in a project that is not trusted. The question about trust names the command.
 - **The dev server runs in the task's folder,** so the pictures show the change. It starts only for them, after all other checks passed, and ends right after: also with "Stop", and when Lodestone is
   killed. What it writes is no part of the work.
@@ -1087,7 +1078,7 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **No pictures is no failure.** The review is made from the code then, and the report says why there were none.
 - The pictures go to Claude Code and are deleted. They are not kept.
 
-## D91. What the review of phase 15 changed (phase 15-4)
+## D91. What a review of research and design review changed
 - **A dev server's address counts only when the server itself listens there,** and nobody else on that port (`/proc`, on Linux). Vite says "Port 5173 is in use" first, and Django says its address before it
   finds the port taken. Both led to pictures of the user's own server, with other code. A server whose port belongs to another program, such as Docker, gives no pictures.
 - **Files that may hold secrets are not in the folder of a research session at all,** nor links that lead out of it. A list of forbidden names would always miss one, and a page could ask for them.
@@ -1099,15 +1090,15 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **What a person changed in a document stays** when a result is published again. A deleted document is not offered to sessions.
 - **Settings are changed one after the other, each on top of the last.** Two quick clicks undid each other, also for "Look on the web".
 
-## D92. The Roadmap of a project (phase 16-1)
-- **It shows when work really happened, never a forecast** (owner, 23 December 2026). A plan has no dates. The bar of a milestone goes from the first run of its tasks to the last one, with the pauses in between.
+## D92. The Roadmap of a project
+- **It shows when work really happened, never a forecast.** A plan has no dates. The bar of a milestone goes from the first run of its tasks to the last one, with the pauses in between.
   Everything else says "Not started".
 - **Reviews and summaries count too,** because they are runs of the task. Sizing and planning do not: they belong to no task.
 - **A run that a crash ended was over when it was last heard of,** and not when Lodestone started again. That can be days later, and the bar would show work that never was.
 - **The axis fits the work,** from minutes to years, by the user's clock. The present is on it unless the work was over so long ago that it would be pressed together.
 - Tasks open over the Roadmap, in the same drawer as on the board.
 
-## D93. The Graph of a project (phase 16-2)
+## D93. The Graph of a project
 - **The critical path is the chain of unfinished tasks that still needs the most tokens,** by their estimates less what they used. Of two that need the same, the one with more tasks counts. Finished tasks are not on
   it: they decide nothing any more.
 - **It follows the scheduler's own rule** (D33): a task also waits for the earlier milestones of its plan. Such a step is a dashed line, because no dependency says it. The rule is in the domain (`critical.rs`).
@@ -1116,7 +1107,7 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **Finished tasks that nobody waits for are hidden** until the user asks for them, because they grow and say nothing about what is left.
 - Every box says its lines in words for a screen reader.
 
-## D94. All settings of a project (phase 16-3)
+## D94. All settings of a project
 - **Every setting on the screen works, and nothing is there that does not.** The design also has a permission mode and a line with the allowed tools. They are left out: a wrong word there makes every session fail, or
   lets it write anywhere, because a tool that is named is allowed outside the folder too (D44). What people need of them has a switch of its own: subagents and full autonomy.
 - **A command that checks the work is found, the user's own, or none.** The screen shows what Lodestone finds now (`project_found_commands`), because a project that never chose follows its files.
@@ -1128,7 +1119,7 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - Choices and numbers are saved at once, texts with "Save". A change inside a list is made on top of the newest settings, so two quick ones both count.
 - The model of the Inbox belongs to the workspace, so it is not here.
 
-## D95. Reports (phase 16-4)
+## D95. Reports
 - **A report is for one week,** from Monday by the user's calendar. The address names it, so "back" keeps it, and a project opens at the same week.
 - **It holds what was measured, and no guess.** The design says how many hours were saved and what is "worth changing". Lodestone knows neither, so both are left out.
 - **Everything that was used is in it once.** A run counts for the moment it started, as on the Budget screen, so both show the same sums. What a task used in another week is in the report of that week. What belongs to
@@ -1138,17 +1129,16 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **Export is "Copy as Markdown".** Lodestone writes no file. Signs that would break the table are escaped.
 - The rules are in the domain (`report.rs`). The Markdown is made in the UI from what the screen shows.
 
-## D96. The command palette, the notification tray and many projects (phase 16-5)
+## D96. The command palette, the notification tray and many projects
 - **The palette is our own,** a dialog with a text field and a list. A library for it would be one more dependency for about 150 lines.
 - **It finds actions, pages, projects, tasks, other workspaces and library items.** Every typed word must be in the name or in the kind ("task", "rule"). What starts with the text comes first.
 - **Tasks are read only when somebody types two letters or more,** and at most 50 results are drawn. The line at the bottom says how many there are.
 - **It does not open over another dialog,** which could hold something that is not saved.
 - **The tray adds no new source of news.** It lists what the Live screen knows, of all workspaces: questions, plans that wait, tasks that need the user, and finished tasks. Today's budget is added when a limit is near.
 - **What was read is remembered on this computer, not in the database.** A new state of the same task counts as new again.
-- **There are no desktop notifications:** they need a plugin, so they wait for the owner.
 - **The filter of Projects is in the address,** so it is still there after a look at a project. Home shows the 20 last active projects and leads to the full list.
 
-## D97. After the review of phase 16 (phase 16-6)
+## D97. What a review of the last screens changed
 - **What an earlier milestone needs moves to that milestone.** So a task waits only for its dependencies and for what stands before it, and no plan can wait for itself in a circle. The scheduler and the critical path
   use the same `Places` (`readiness.rs`). A test plays 1,000 invented plans to their end.
 - **A blocked command is compared with every command of a line, alone and with the ones that it hands its output to,** without quotes. Before, a rule with a pipe counted only at the start.
@@ -1157,7 +1147,7 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **A table keeps at least 96 px for each column and scrolls sideways in its own frame,** because a cut number is a wrong number.
 - **In a window under 800 px, or with that much zoom, the sidebar is a strip of icons** until the user opens it. That is not remembered.
 
-## D98. Hardening (phase 17)
+## D98. Hardening
 - **A text that is cut shows all of itself under the pointer,** everywhere and without a word in the component (`lib/cutText.ts`). A title that a component gives itself wins.
 - **Every screen stands in the list of `e2e/states.spec.ts`,** which opens it in every state. The mock makes the states: nothing answers, everything fails, or all names are very long.
 - **Fields and switches have an edge with a contrast of 3** (`--edge`, mixed from two colours of the design), because nothing else shows where they are.
@@ -1184,22 +1174,7 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **Without the proof nothing starts,** also when nobody knows, for example because the program did not answer. The project pauses and says why. "Start" tries again. This follows D44: without an answer nothing goes ahead.
 - **What it does not show:** a project whose own settings break the hooks in another way than `disableAllHooks`, and the tools that are not tried (`Edit`, `Grep` and others share one hook with those that are).
 
-## D100. What comes before the release (the owner, 24 December 2026)
-- **Seven phases, 18 to 24, come before the release, which is phase 25 now.** The owner chose them from a review of the whole product. Graph, Reports, the search for links, the Inbox and packs stay as they are and get nothing new.
-- **Lodestone may merge a plan into the user's branch,** but only after a click, without a conflict and in a clean folder. Until phase 22 it never does. A session still never can.
-- **Lodestone may push a plan's branch and open a pull request,** only after a click, never forced and never the main branch.
-- **It may copy files such as `.env` into a task's folder,** only those that the user names for the project.
-- **"Always allow in this project" comes back** (D46 left it out): the exact rule is shown, and can be removed.
-- **Live has to keep a task that ended.** The owner tried it: a quick task was gone before it could be read, and a project that needed them did not say so there.
-
-## D101. Fewer features before the release, and a way that fits the size of the work (the owner, 24 December 2026)
-- **The owner chose 14 of the 37 features of D100:** steps 18-2 to 18-5, 19-6, 19-7, 20-1, 20-3, 20-4, 20-5, 21-2, 23-1, 23-2 and 23-3. The others stand under "Later" in [tasks](../route/tasks.md).
-- **The steps are not fixed.** A change of a few lines goes to one session at once: without sizing, questions, plan or a second review. The user chooses the way for each request, and Lodestone only suggests one.
-- **What protects the user stays in every way:** the guard, the budget, the trust, and a branch of its own.
-- **Merging, pull requests and "Always allow" (D100) wait too.** Until then the user merges a plan's branch by hand.
-- **Claude Code's own sandbox is left out,** because other AIs are planned and Lodestone has to work the same with each. For the same reason a session is kept without anything that only Claude Code knows.
-
-## D102. Seeing what happens (phase 18)
+## D102. Seeing what happens
 - **A task that ended stays on Live** until the user closes it, or opens Live anew after they saw it.
 - **What needs the user** stands on Live, on the project's page and in the sidebar with its number. A finished plan stands there until its commits are in the history of the branch that is checked out. After a squash merge git cannot see that.
 - **Notifications** tell three things and hold only a task key: a task needs you, a plan is finished, work stopped. What is told is kept in the database, so nothing comes twice. What is seen while the window has the focus counts as told. The database is asked every 2 seconds, because the
@@ -1207,23 +1182,23 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **`gio` and `gtk` are direct dependencies on Linux.** Wayland lets a window come to the front only with the token that comes with the click, and Tauri has nothing for that. Other systems say that they show no notifications yet.
 - **Closing asks first when something runs.** When the window does not show the question within 3 seconds, the desktop asks. Stop signals do not ask.
 
-## D103. The way fits the size of the work (step 19-7)
+## D103. The way fits the size of the work
 - **Each request has a way:** quick, normal or plan. The words of the request suggest one, on this computer and without tokens. The user's choice counts.
 - **A quick or normal request is a task of its own,** with a branch of its own (`lodestone/<title>-<id>`) that starts from the branch the user has checked out. It starts nothing else: a paused plan in the same project stays paused.
 - **Quick** skips the map, the project's checks and the review. It still has the guard, the budget and the look at which files changed. What a session calls too large needs the user, and nothing of it is used.
 
-## D104. Attached files are copies in the database (step 20-3)
+## D104. Attached files are copies in the database
 - A file is read when it is attached, with the limits and the hidden secrets of the Inbox. A later change of the file does not count, and nothing is written into the repository. Tasks of a plan get those of its request.
 
-## D105. A plan changed by hand is checked as strictly as one from Claude Code, except for its size (step 20-5)
+## D105. A plan changed by hand is checked as strictly as one from Claude Code, except for its size
 - Paths, criteria, estimates and circles are checked. How many tasks a plan may have is a rule for Claude Code only. A task that somebody has worked on cannot be deleted, only skipped.
 
-## D106. The limits of the Claude plan (step 21-2)
+## D106. The limits of the Claude plan
 - Only a clear message counts: `rejected` with the time when it ends, at most eight days ahead, as the reason why a session failed. Everything else pauses as before.
 - **The session is paused, not failed,** and goes on in its folder. Work that only waits for its review keeps waiting for that.
 - Lodestone goes on by itself only when the switch is on, a minute after the end, and only when the user did not pause or start the project meanwhile. It asks the budget first, like any start. What waits stands in the database, so closing the app loses nothing.
 
-## D107. Sessions, and work by hand (phase 23)
+## D107. Sessions, and work by hand
 - **A session is not a run.** A run is what Lodestone paid for. A session is a tool that works in a folder, and it has a holder: Lodestone, the user, or nobody. An index in the database allows one holder for a task, because the terminal is another process than the window.
 - **"With you" (`with_you`) can be left only by giving the task back.** The state machine knows no other way out, so no part of Lodestone can start, skip, finish or delete it by mistake.
 - **`lodestone open BIL-32`** takes the task in one write, makes a checkpoint, writes the guard's files into a folder that Lodestone does not clear, and starts Claude Code in the terminal. A lock file and the folder of the running process say whether it is still open.
@@ -1232,7 +1207,7 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **Hand work is never begun afresh.** After a crash, a stop or a failed check the task goes on in its folder, also when it had to wait for another task meanwhile. Whatever changes or removes the folder of a task takes the task's lock first.
 - **Own programs are started without a shell.** The command from the settings is split into words, and nothing else in it has a meaning.
 
-## D108. The folder of a task (19-1, 19-2, 19-5)
+## D108. The folder of a task
 - **The user names what is copied; Lodestone never guesses it into a folder.** Only files that git ignores can be copied, so no commit can have them. The guard keeps sessions from reading them, and their values are taken out of what a log or a report keeps. The same counts for the reviewer and for planning.
 - **A copy that somebody changed in the folder stays,** also when the task goes on or the file leaves the settings. It stays known, so it is still hidden and never committed.
 - **Open:** a program that Claude Code itself runs, such as the tests, can print a copied value to it. Only what Lodestone keeps is cleaned.
@@ -1240,27 +1215,27 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - `LODESTONE_PORT` is a free port for each task. The variables of a project may use it.
 - The check of a new project runs in a folder of its own and changes nothing. Each finding has a button that fixes it.
 
-## D109. `--bare`, trying again, and allowing always (21-1, 21-3, 21-4)
+## D109. `--bare`, trying again, and allowing always
 - **Every session asks for today's behaviour** with `CLAUDE_CODE_SIMPLE=0` and `CLAUDE_CODE_SAFE_MODE=0`. No documented way back exists, and with 2.1.358 the flag `--bare` wins over the variable. So the proof of D99 stays what protects: a Claude Code that does not ask the guard gets no session, and Setup says so.
 - **A new try can keep the work.** It begins with the files of the last one and is told its problems. When its session breaks off or Lodestone closes, the work is still there. It is not offered for research, nor when the same lines changed elsewhere.
 - **"Always allow" keeps one plain command, letter for letter,** only in the task's folder. Nothing with a chain, a pipe, a variable or a redirect, and nothing that the guard forbids. The guard judges first, and the kept rules come after it.
 
-## D110. Text in both directions (20-2)
+## D110. Text in both directions
 - The browser finds the direction of each text by itself (`dir="auto"`, `unicode-bidi: plaintext`). Code, paths, keys and branches are always left to right. Vazirmatn comes with the app, so no font is loaded from the web.
 
-## D111. Fewer tabs and one way back (24-1, 24-2)
+## D111. Fewer tabs and one way back
 - A project has five tabs. Roadmap stands under Plan, Graph under Board, Budget and Reports under Usage, Library under Settings. Every old address works.
 - "Go back to here" is the one way back that is always seen; a new attempt and an edited prompt stand under "More".
 - The size of the text is the zoom of the window, so everything grows together.
 - Only `http` and `https` links open, in the user's browser, and only after a click.
 
-## D112. Sessions that the user starts (23-4)
+## D112. Sessions that the user starts
 - `lodestone claude` starts Claude Code in the user's terminal and tells the window through a socket file that only the user can open. No port, and nothing is kept.
 - Lodestone does not stop or steer such a session. It says "no guard" or "guard" in words. `--guard` needs a git project, says so when Lodestone does not know it, and forbids commits and pushes as in a task. It refuses what would switch the guard off or work elsewhere, such as `--safe-mode`, `--bare` or `--cloud`.
 - The tokens are read from Claude Code's own record of the session, only the numbers, and stand apart from the budget.
 
-## D113. Branches: each project its own way (in the owner's trial)
-The design is in [branches](../superpowers/specs/2026-12-24-branches-design.md). It replaces a part of D30, D79 and D85.
+## D113. Branches: each project its own way
+It replaces a part of D30, D79 and D85.
 - **A branch can have any plain name.** A project has a pattern (`{type}/{name}` at first), a branch to start from, what happens at the end (merge, pull request, keep) and rules in the user's own words. A request shows its branch, and the user can change it or go on in one that is there.
 - **What protects changed from the name to a list:** no task ever writes to `main`, `master`, `develop`, `development` or `trunk`, nor to a branch that somebody has checked out.
 - **Merge, push, pull request and delete are commands of the window alone,** each after a click. A session has no way to them, and the guard stays as it was. While a task works on the branch they are refused.
@@ -1271,7 +1246,7 @@ The design is in [branches](../superpowers/specs/2026-12-24-branches-design.md).
 - A workspace task has the same branch in every project: by their pattern when they share one, else by the usual one.
 
 ## D114. Work lands in the user's own folder, and git is always visible
-The design is in [git and kinds of work](../superpowers/specs/2026-12-24-git-and-kinds-of-work-design.md). The owner chose it from three mocks. It replaces D113 step by step. Built so far, step 1:
+Before, finished work stood on a branch of Lodestone, and nobody saw where it was. This replaces a part of D113.
 - **A bar on every tab of a project** says the branch, its target, what is not committed and not pushed, and one next step (`git_now.rs` in the domain).
 - **Facts have a source.** The target is what the user chose, else where earlier branches went, else what the remote calls its main branch. Else it is asked for: a name such as `main` is never enough.
 - **Looking uses a copy of the index.** A commit takes only the chosen files (`git commit --only`) and is refused when they are not as they were shown. What the user staged stays staged.
@@ -1290,7 +1265,7 @@ Step 2, landing:
 - **A milestone knows its place** (`in_folder`) and its plan (`plan`), so several requests on one branch do not wait for each other. (Changed by D115: every request lands in the folder.)
 
 ## D115. One way for all work, and Lodestone says what it understood
-Steps 3 to 5 of [git and kinds of work](../superpowers/specs/2026-12-24-git-and-kinds-of-work-design.md). It replaces what was left of D113.
+This replaces what was left of D113.
 
 Understanding a request:
 - **Nothing starts before the user saw the steps.** A small call without tools (`understand.md`) says what is asked for. The user corrects it with a sentence, answers its one question, or starts it. Who knows the way can still choose it at once, without that call.
@@ -1314,8 +1289,16 @@ One way:
 - **Facts about a project are shown with their source,** and what the user says counts more. Rules that Claude Code finds in files need a quote that is really there, and the user takes each one.
 - **A branch is merged as new as it is.** What only this computer has counts, and what only the remote has too. When both have commits of their own, or the branch that gets them is behind the remote, nothing is merged and Lodestone says what to do first. Leaving out commits without a word would lose work.
 
-## D117. The library reaches a session without files in the project (in the owner's trial)
-The owner keeps the rules for two repositories in the folder above them, and asked why Lodestone writes them into each one. This changes D57, D59, D60 and D62.
+## D116. The website is a project of its own in this repository, and is compared with the app
+- **Built with Astro.** It makes plain HTML, so the texts are there without scripts, for people and for search engines. The few scripts are our own TypeScript. A UI framework would add weight and give nothing here.
+- **In this repository, in `site/`,** so one commit can change the app and what the page says about it. It has its own packages and lock file: the app's install does not change.
+- **The build writes only what is true.** It asks GitHub for the newest published release. Without one the page says "in development". An error ends the build, so a page with a release is never replaced by one without.
+- **Colours and the logo's movement are read from the app.** Borrowed words, numbers and signs are listed with their source file, and a test looks each one up. It runs with every change, also when only the app changed. Reading the words from the app at build time was the other way: it would tie the page to how the app's code is written.
+- **Whether a sentence is still true, no test can say.** That is a [rule](../development/rules.md) for whoever changes the app.
+- **It publishes only from `main`, and only when the variable `SITE_LIVE` is `true`.** The release starts the build by itself, because GitHub starts nothing for a release that a workflow made. A daily run is the safety net.
+
+## D117. The library reaches a session without files in the project
+Some people keep the rules for several repositories in the folder above them, and do not want them written into each one. This changes D57, D59, D60 and D62.
 - **Lodestone gives the library to each session itself.** Nothing is written into a project, nothing has to be committed, and a change counts from the next session on.
   - `CLAUDE.md`, `AGENTS.md`, rules without paths and the order: `--append-system-prompt-file`.
   - A rule for certain paths: the hook of the guard says it after the first tool that uses such a file, once for each agent, and again after the session was compacted.
@@ -1329,7 +1312,7 @@ The owner keeps the rules for two repositories in the folder above them, and ask
 - **Plans and research are told the rules too,** but not those for certain paths. Reviews are not: they look at the acceptance criteria.
 - **Not yet:** `lodestone claude`, a session of the user's own, gets nothing of the library.
 
-## D118. The plan of a workspace task is changed by talking about it, or by hand (in the owner's trial)
+## D118. The plan of a workspace task is changed by talking about it, or by hand
 Before, only the request could be changed, and the whole plan was made anew.
 - **"Change this plan":** what the user writes goes to Claude Code with the request and the plan as it stands (`revise.md` around `changes.md`). It gives the whole plan again, changes only what was asked, and says what it did. A question gets an
   answer and changes nothing. Measured with the real Claude Code: the other words stayed the same.
@@ -1337,8 +1320,8 @@ Before, only the request could be changed, and the whole plan was made anew.
 - **What was said stays with the plan** (`change_set_talk`). "Plan it again" makes a new plan and forgets it. When a change fails, the old plan stays, and the words stay in their field.
 - **"Edit" at each task** opens the editor that approved tasks have. The checks are those for a planned task. A plan that changed since it was read is not overwritten.
 
-## D119. One branch for a workspace task, and finished work can move (in the owner's trial)
-The owner started a workspace task on `staging`, and saw only afterwards that they wanted a branch. This adds to D113 and D114.
+## D119. One branch for a workspace task, and finished work can move
+It is easy to start a workspace task on a shared branch, and to see only afterwards that it needed one of its own. This adds to D113 and D114.
 - **"Work on" beside "Approve"** chooses one branch for all projects of the plan. Where it is there, the work goes on in it. Where it is not, it is made from the branch that the project starts from. All projects or none: when one refuses, the others go back.
 - **"Move to another branch"** takes what is not committed along: in the git menu, beside the commit on a shared branch, and in Review for all projects of a workspace task. It is a `git switch`, so git refuses when something would be lost. It uses no tokens and commits nothing.
 - **Work that is not committed belongs to the branch that is checked out,** because the files are there. So the plan follows, also when the user switches in a terminal, and "Roll back" still works. What counts as proof is a file in the folder that is just as the task left it.

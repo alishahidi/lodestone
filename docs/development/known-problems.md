@@ -88,7 +88,7 @@ Surprises that cost time once. Add one when it happens; remove it when it is gon
   something else keeps the computer busy, `pnpm exec vitest run --maxWorkers=3` in `app/ui` is slower and steady.
 - `ulid` 3 uses `Ulid::generate()`.
 - TypeScript is pinned to `~6.0` because typescript-eslint 8 supports `<6.1`.
-- Do not run `pnpm tauri dev` behind a SOCKS wrapper : it breaks the localhost dev server.
+- Do not run `pnpm tauri dev` behind a SOCKS wrapper: it breaks the localhost dev server.
 - In a worktree on another disk, such as `/tmp`, `pnpm install --offline` looks in an empty store. Give it the usual one:
   `--store-dir ~/.local/share/pnpm/store`.
 - `/tmp` can have a quota that a Rust `target` folder fills ("Disk quota exceeded"). Set `CARGO_TARGET_DIR` to another disk there. After it

@@ -1,0 +1,29 @@
+# Changelog
+
+What changed for people who use Lodestone. The versions follow [Semantic Versioning](https://semver.org).
+
+## [0.1.0-alpha.1] - not published yet
+
+The first public version. **It is an alpha: things can break, and can change from one version to the next.** Commit your work or back it up before you try it.
+
+### What it does
+
+- Plans a request in plain words: one task, a few tasks, or documents and a roadmap for something large. Nothing starts before you agree.
+- Runs tasks with your own Claude Code, each in its own git worktree, up to three at a time. It checks the result with the commands of your project and a review, and brings it into your folder, not committed.
+- Shows every run live. You can write to it, pause it, answer its questions, and go back to a checkpoint.
+- Asks or refuses when a session wants to do something risky, such as a push or a change outside its project.
+- Commits, pushes, merges and opens pull requests when you click, and never by itself.
+- Plans and checks one change in several projects.
+- Keeps one library of rules, agents, skills, hooks and commands, and gives it to each session.
+- Counts tokens and cost, and stops at the limits that you set.
+
+### Needs
+
+- Linux on x86_64, with glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36, or later.
+- git, and [Claude Code](https://docs.anthropic.com/en/docs/claude-code), signed in. Lodestone uses your own plan or key.
+
+### Known limits
+
+See the [list](https://github.com/alishahidi/lodestone/blob/main/docs/product/known-limits.md). The most important ones: Windows, macOS and other AIs do not work yet, and the guard is no wall against a program of your own project.
+
+[0.1.0-alpha.1]: https://github.com/alishahidi/lodestone/releases/tag/v0.1.0-alpha.1 

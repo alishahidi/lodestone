@@ -42,6 +42,14 @@ Work on tasks needs `lodestone-hook` and `lodestone-mcp-server` next to the prog
 
 The browser tests need Chromium, installed once inside `node_modules` (see below).
 
+After a change of the app that the website shows, or of the website itself, also (see [its README](../../site/README.md)):
+
+```bash
+cd site && pnpm install && pnpm browser:install      # once
+cd site && pnpm format:check && pnpm lint && pnpm check && pnpm test && pnpm test:browser
+cd site && pnpm preview                              # the page at http://localhost:4321; preview:release shows it after a release
+```
+
 ## Other commands
 
 ```bash
@@ -99,4 +107,5 @@ XDG_DATA_HOME=$T/data pnpm tauri dev
 | `app/ui` | The React UI; `src/mock` is the browser backend, `e2e` the Playwright tests |
 | `migrations/` | SQLite migrations |
 | `prompts/`, `skills-builtin/` | Prompt templates ([how to use your own](../../prompts/README.md)) and built-in skills |
-| `docs/` | Product, architecture, route, development and design |
+| `docs/` | Product, architecture, development and design |
+| `site/` | The website, a project of its own: see [its README](../../site/README.md) |

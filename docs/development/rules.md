@@ -12,6 +12,8 @@ For everyone who changes Lodestone, people and AI tools alike.
   - Deleting in Lodestone removes only Lodestone's records.
 - No secrets in git, logs, the database, packs or context packets. No personal data in examples or tests: use
   invented names (Acme, `billing-api`).
+- Who changes a word, a number or a feature of the app that the website shows changes `site/` in the same commit. `pnpm test`
+  in `site/` finds the words and numbers that the site lists, but not a sentence that is no longer true.
 - Simple code over clever code. No unused code, and no code for features that are not in the roadmap yet.
 
 ## Clean code
@@ -37,14 +39,14 @@ For everyone who changes Lodestone, people and AI tools alike.
 - Server data lives in TanStack Query. Zustand holds only short-lived UI state.
 - Use the design system before adding a component. No new colours: every colour is a token from
   `styles/tokens.css`.
-- A screen follows its design screenshot. A difference is a bug, unless it is recorded in the design README.
+- A screen follows the [design](../design/README.md).
 - Every screen handles its empty, loading, error and offline states. Status is always a word, never colour alone.
   Everything works with the keyboard.
 - Every new command gets a handler in the browser mock (`src/mock/ipc.ts`) in the same change.
 
 ## Commits
 
-- One finished step per commit. The first line says what changed, in plain words, under about 80 characters.
-  Phase commits start with `phase N:`.
+- One finished step per commit, with a message as [Conventional Commits](https://www.conventionalcommits.org) describe:
+  `fix(guard): refuse a push in a subshell`. The first line has at most 72 characters.
 - Every commit passes every check (see [getting started](getting-started.md)).
 - Commit messages describe the change only. They do not name the tools used to make it.

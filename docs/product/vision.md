@@ -1,6 +1,6 @@
 # Vision
 
-Lodestone is an open-source desktop app (Tauri; Linux first, Windows and macOS [later](later.md)) that turns your own Claude Code into a
+Lodestone is an open-source desktop app (Tauri; Linux first, Windows and macOS [planned](roadmap.md)) that turns your own Claude Code into a
 calm, supervised engineering team. It runs on your computer, with your Claude Code sign-in. Nothing leaves the machine
 except what Claude Code itself sends.
 
@@ -19,16 +19,16 @@ repositories without watching a terminal all day, and without losing control of 
    - Large: up to 5 clarifying questions, then `RULES.md`, `PRD.md`, `ARCHITECTURE.md` and a roadmap of
      milestones and tasks, all editable, which the user approves.
 3. **Let it work, supervised.**
-   - Tasks run one to three at a time, each in its own git worktree on a branch that the project names
-     its own way, never on the main branch.
-   - Each task is checked by a verifier (build, test, lint, scope check, acceptance review), then committed.
+   - Tasks run one to three at a time, each in its own git worktree.
+   - Each task is checked by a verifier (build, test, lint, scope check, acceptance review). Then its work comes into the
+     user's own folder, not committed. The user commits, pushes and merges, each with a click.
    - A failed check is retried with the verifier's output. After the last attempt the task goes to "needs human".
 4. **Watch and steer live runs.**
    - See every run as it happens: messages, tool calls, file edits, command output, todos, and tokens and cost.
    - Add a message to a running task, pause, cancel, or approve or deny a command.
    - Roll back to any checkpoint, or retry from it.
 5. **Change several projects at once.** A workspace task is planned as a change set: one task per project, in
-   dependency order, each on its own branch. Each project is verified, then all of them together where possible.
+   dependency order. Each project is verified, then all of them together where possible.
    The whole change set is reviewed on one screen, approved together, and can be rolled back per project.
 6. **Let projects talk to each other.**
    - Links record how projects depend on each other: a library, an API, events, shared config. Each link has a
@@ -57,7 +57,8 @@ repositories without watching a terminal all day, and without losing control of 
 - **Local first and private.** No account, no server, no telemetry. Secrets never go into the database, logs,
   packs or context.
 - **Never destroy the user's work.**
-  - Lodestone never commits to the main branch and never force-pushes.
+  - Lodestone commits, pushes and merges only after a click, and never force-pushes.
+  - Work that would write over a changed file waits, and says why.
   - Deleting in Lodestone removes only its own records.
   - Files it writes into a project (`.claude/` and instruction files) are merged and backed up, never blindly
     overwritten.
@@ -68,6 +69,6 @@ repositories without watching a terminal all day, and without losing control of 
 - **Calm.** The design is for long sessions: soft contrast, one accent, status always as a word.
 - **Works for any stack and any team.** Nothing is tied to one language, company or person.
 
-## Out of scope for version 1
+## What is not there yet
 
-See [later](later.md).
+See the [known limits](known-limits.md) and the [roadmap](roadmap.md).

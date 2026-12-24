@@ -24,7 +24,7 @@ app/src-tauri           thin shell: commands + events
 ```
 
 Binaries: `bins/lodestone-hook` (Claude Code hook handler) and `bins/lodestone-mcp-server` (stdio MCP server), started by Claude Code
-for each session that works on a task, and `bins/lodestone`, with which the user opens a task in a terminal. They are looked up next to the app, and become Tauri sidecars in phase 24.
+for each session that works on a task, and `bins/lodestone`, with which the user opens a task in a terminal. They are looked up next to the app, and the packages put them there.
 
 ## The way of the library
 
@@ -36,4 +36,3 @@ for each session that works on a task, and `bins/lodestone`, with which the user
 4. **Into a session:** MCP servers, and skills whose tags the task has, go to the session directly and not through the project's folder (`session.rs`, D62).
 5. **Out:** `source/export.rs` writes a pack, after `source/scan.rs` has looked for what is private (D64).
 
-The rest of this document fills in as phases land.

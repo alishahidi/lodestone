@@ -1,0 +1,38 @@
+name: Something went wrong
+description: Lodestone did something wrong, or did not do what you expected.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Issues are public. Please leave out secrets, private code and names.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what came instead?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of Lodestone
+      placeholder: 0.1.0-alpha.1
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Your system
+      placeholder: Ubuntu 24.04, x86_64, GNOME, Wayland, AppImage
+    validations:
+      required: true
+  - type: input
+    id: claude
+    attributes:
+      label: Version of Claude Code
+  - type: textarea
+    id: log
+    attributes:
+      label: Lines of the log
+      description: Only when they help. The log is in the data folder, under logs. Read it before you paste it.
+      render: text
