@@ -15,6 +15,7 @@ import { useGet, useGitNow, useMergeBranch, useMergeDraft, usePush } from "@/que
 import { PullDialog } from "../branches/PullDialog";
 import { useTrustFirst } from "../plan/useTrustFirst";
 import { MESSAGE_ID } from "./Code";
+import { MergeDialog } from "./MergeDialog";
 import { MERGE_ID } from "./MergeToDecide";
 import { TargetSelect } from "./TargetSelect";
 
@@ -79,6 +80,7 @@ function useSteps(project: Project, now: GitNow, isCode: boolean, onPull: () => 
   const { branch, target, remote } = now;
   const steps: Step[] = [];
   let next: Step | undefined;
+  let bring: Step | undefined;
   if (branch && !now.middle) {
     const into = target?.value;
     // Some files are never committed. So what fits for the commits counts beside the look at the changes.
@@ -111,9 +113,14 @@ function useSteps(project: Project, now: GitNow, isCode: boolean, onPull: () => 
       if (remote && now.unpushed > 0 && now.incoming === 0) steps.push({ ...pushes(branch, false), word: "Only push" });
     } else if (kind === "push_target" && into) next = pushes(into, true);
     if (pull && next !== pull && (now.incoming > 0 || isCode)) steps.push(pull);
-    if (isCode && into && into !== branch) steps.push(gets(`Bring in ${into}`, `Brings what is new in ${into} into ${branch}`, into));
+    if (into && into !== branch) {
+      const step = gets(`Bring in ${into}`, `Brings what is new in ${into} into ${branch}`, into);
+      // Seen at once when there is something to bring.
+      if (now.behind) bring = step;
+      else steps.push(step);
+    }
   }
-  return { next, others: steps, isBusy: push.isPending || merge.isPending || get.isPending, error: push.error ?? merge.error ?? get.error, dialog };
+  return { next, bring, others: steps, isBusy: push.isPending || merge.isPending || get.isPending, error: push.error ?? merge.error ?? get.error, dialog };
 }
 
 function StepButton({ step }: { step: Step }) {
@@ -151,12 +158,14 @@ function Next({ project, now, isCode }: { project: Project; now: GitNow; isCode:
   const isMerging = Boolean(useMergeDraft(project.id).data);
   const [isPulling, setPulling] = useState(false);
   const [asked, setAsked] = useState<Step | null>(null);
-  const { next, others, isBusy, error, dialog } = useSteps(project, now, isCode, () => setPulling(true));
+  const [isAny, setAny] = useState(false);
+  const { next, bring, others, isBusy, error, dialog } = useSteps(project, now, isCode, () => setPulling(true));
   const code = `/p/${project.id}/code`;
   const isLook = now.next === "look";
   // On the tab with the code, the look at it is there already.
   const inMenu = isMerging ? [] : isLook && next && !isCode ? [next, ...others] : others;
   const items = inMenu.map((step): MenuItem => ({ label: step.word, note: step.note, onSelect: () => (step.sure ? setAsked(step) : step.run()) }));
+  if (!isMerging && !now.middle) items.push({ label: "Merge branches…", note: "Any branch into any other one", onSelect: () => setAny(true) });
   const main = (): ReactNode => {
     // What only leads somewhere is no main button: the open tab has its own.
     if (isMerging) return isCode ? <Button onClick={goTo(MERGE_ID)}>Go to the merge</Button> : <LinkButton variant="primary" to={code}>A merge waits for you</LinkButton>;
@@ -170,19 +179,25 @@ function Next({ project, now, isCode }: { project: Project; now: GitNow; isCode:
   };
   return (
     <>
-      <span className="row-span-2 flex min-w-0 items-center justify-end gap-2 max-[760px]:row-span-1 max-[760px]:justify-start">
+      <span className="row-span-2 flex min-w-0 flex-wrap items-center justify-end gap-2 max-[1000px]:row-span-1 max-[1000px]:justify-start">
+        {bring && !isMerging && (
+          <DecideButton className="max-w-50" title={bring.note} busy={bring.isBusy} onDecide={bring.run}>
+            <span dir="ltr" className="min-w-0 truncate">{bring.word}</span>
+          </DecideButton>
+        )}
         {main()}
         <More of="git" items={items} busy={isBusy} />
       </span>
       {error && <p role="alert" className="col-span-full min-w-0 text-failed wrap-anywhere">{errorMessage(error)}</p>}
       {dialog}
+      {isAny && <MergeDialog project={project} onClose={() => setAny(false)} />}
       {asked && <AskFirst step={asked} onClose={() => setAsked(null)} />}
       {isPulling && now.branch && now.target && <PullDialog projectId={project.id} name={now.branch} base={now.target.value} targets={now.targets} onClose={() => setPulling(false)} />}
     </>
   );
 }
 
-const frame = "grid min-h-[70px] min-w-0 grid-cols-[minmax(0,1fr)_auto] content-center items-center gap-x-4 gap-y-1 rounded-md border border-line2 bg-raise px-3 py-2 max-[760px]:grid-cols-1";
+const frame = "grid min-h-[70px] min-w-0 grid-cols-[minmax(0,1fr)_auto] content-center items-center gap-x-4 gap-y-1 rounded-md border border-line2 bg-raise px-3 py-2 max-[1000px]:grid-cols-1";
 
 /** The place of the line while git is read, so that the tabs below it stay where they are. */
 export function GitBarShape() {
@@ -190,7 +205,7 @@ export function GitBarShape() {
   return (
     <div className={cn(frame, "transition-opacity", !isLate && "opacity-0")} aria-hidden>
       <span className="flex h-8 items-center gap-2"><Skeleton width="16px" height={16} /><Skeleton width="104px" height={16} /><Skeleton width="150px" height={30} /></span>
-      <span className="row-span-2 flex gap-2 max-[760px]:hidden"><Skeleton width="136px" height={32} /><Skeleton width="32px" height={32} /></span>
+      <span className="row-span-2 flex gap-2 max-[1000px]:hidden"><Skeleton width="136px" height={32} /><Skeleton width="32px" height={32} /></span>
       <span className="pl-6"><Skeleton width="280px" /></span>
     </div>
   );
@@ -203,7 +218,7 @@ export function GitBar({ project, isCode }: { project: Project; isCode: boolean 
   if (!now) return git.isError ? <p className="rounded-md border border-line p-3 text-fg2 wrap-anywhere">Lodestone cannot see git here. {errorMessage(git.error)}</p> : <GitBarShape />;
   return (
     <section aria-label="Git" className={frame}>
-      <span className="flex min-h-8 min-w-0 items-center gap-2 max-[760px]:flex-wrap">
+      <span className="flex min-h-8 min-w-0 items-center gap-2 max-[1000px]:flex-wrap">
         <span className="flex min-w-0 items-center gap-2 text-base font-bold">
           <Icon name="git" />
           <span dir="ltr" className="min-w-0 truncate">{now.branch ?? "no branch"}</span>

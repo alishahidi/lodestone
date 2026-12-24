@@ -42,22 +42,29 @@ pub async fn branch_merge(
     begin(&state, &project, &branch, None, &base).await
 }
 
-/// Brings the newest commits of a branch into the one that is checked out: `from` as the remote has it now, or the branch of
-/// this computer when the remote does not know it. Without `from` it is the same branch of the remote.
+/// Brings the newest commits of any branch into any other one. Without `into` that is the one that is checked out. `from` is
+/// taken where it is newest: as the remote has it now, or as it is on this computer. Without `from` it is the same branch of
+/// the remote.
 #[tauri::command]
 pub async fn git_get(
     state: State<'_, AppState>,
     project_id: String,
     from: Option<String>,
+    into: Option<String>,
 ) -> AppResult<Option<MergeDraft>> {
     let project = state.store.get_project(&project_id).await?;
     require_trust(&project)?;
     let root = Path::new(&project.root_path);
-    let Some(here) = Git.folder(root).await?.branch else {
+    let here = Git.folder(root).await?.branch;
+    let is_elsewhere = into.is_some() && into != here;
+    let Some(into) = into.or(here) else {
         return Err(invalid("No branch is checked out in your folder."));
     };
-    let from = named(from.as_deref().unwrap_or(&here))?;
-    let into = named(&here)?;
+    let from = named(from.as_deref().unwrap_or(&into))?;
+    let into = named(&into)?;
+    if is_elsewhere && from == into {
+        return Err(invalid("A branch cannot be merged into itself."));
+    }
     let remote = Git.remote(root).await?.map(|(name, _)| name);
     if let Some(remote) = &remote {
         Git.fetch(root, remote).await?;
@@ -66,11 +73,53 @@ pub async fn git_get(
         Some(remote) => Git.remote_branches(root, remote).await?,
         None => Vec::new(),
     };
-    let remote = remote.filter(|_| there.iter().any(|b| b == from.name()));
-    if remote.is_none() && from == into {
-        return Err(invalid(format!("The remote has no branch {here} yet.")));
+    let on = |name: &str| {
+        remote
+            .as_deref()
+            .filter(|_| there.iter().any(|b| b == name))
+    };
+    if is_elsewhere {
+        if let Some(remote) = on(into.name()) {
+            Git.have_branch(root, remote, &into).await?;
+            let (_, newer) = apart(root, remote, into.name()).await?;
+            if newer > 0 {
+                return Err(invalid(format!(
+                    "{remote} has newer commits of {0}. Switch to {0} and get them first. Nothing was merged.",
+                    into.name()
+                )));
+            }
+        }
     }
-    begin(&state, &project, &from, remote.as_deref(), &into).await
+    let mut source = on(from.name());
+    if from == into {
+        if source.is_none() {
+            let name = into.name();
+            return Err(invalid(format!("The remote has no branch {name} yet.")));
+        }
+    } else if let Some(remote) = source {
+        // What was not pushed yet would be left out without a word.
+        match apart(root, remote, from.name()).await? {
+            (0, _) => {}
+            (_, 0) => source = None,
+            _ => {
+                return Err(invalid(format!(
+                    "{0} has other commits on this computer than on {remote}. Switch to {0} and get its newest commits first. Nothing was merged.",
+                    from.name()
+                )))
+            }
+        }
+    }
+    begin(&state, &project, &from, source, &into).await
+}
+
+/// How many commits of a branch only this computer has, and how many only the remote has. It is on the remote.
+async fn apart(root: &Path, remote: &str, name: &str) -> Result<(u32, u32), GitError> {
+    let Some(here) = Git.as_shared(root, None, name).await? else {
+        return Ok((0, 0));
+    };
+    let there = format!("refs/remotes/{remote}/{name}");
+    let own = Git.count(root, &here, &[&there]).await?;
+    Ok((own, Git.count(root, &there, &[&here]).await?))
 }
 
 async fn begin(

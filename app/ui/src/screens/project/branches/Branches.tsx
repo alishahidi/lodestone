@@ -17,6 +17,7 @@ import { errorMessage } from "@/lib/errors";
 import { formatRelative, plural } from "@/lib/format";
 import { isOver, taskPath } from "@/lib/tasks";
 import { useBranchIdea, useBranchList, useCheckPull, useCreateBranch, useDeleteBranch } from "@/queries/branches";
+import { MergeDialog } from "../git/MergeDialog";
 import { FinishBranch } from "./FinishBranch";
 
 function Standing({ row }: { row: BranchRow }) {
@@ -163,6 +164,7 @@ function NewBranch({ project, onClose }: { project: Project; onClose: () => void
 export function Branches({ project }: { project: Project }) {
   const list = useBranchList(project.id);
   const [isNew, setNew] = useState(false);
+  const [isMerge, setMerge] = useState(false);
   if (list.isError && !list.data) return <ErrorState title="Could not read the branches" error={list.error} onRetry={() => void list.refetch()} />;
   if (!list.data) return <LoadingState as="list" label="Reading the branches" rows={5} />;
   const isWork = (r: BranchRow) => r.is_ours || r.tasks.length > 0;
@@ -172,6 +174,7 @@ export function Branches({ project }: { project: Project }) {
     <div className="flex min-w-0 flex-col gap-6">
       <div className="flex min-w-0 flex-wrap items-center gap-4">
         <p className="min-w-0 flex-1 basis-60 text-fg2">Work comes into your folder, on the branch that is checked out or that you choose. Lodestone commits, merges, pushes and deletes only when you click.</p>
+        <Button onClick={() => setMerge(true)}>Merge branches</Button>
         <Button onClick={() => setNew(true)}>
           <Icon name="plus" />
           New branch
@@ -197,6 +200,7 @@ export function Branches({ project }: { project: Project }) {
           </ul>
         </Section>
       )}
+      {isMerge && <MergeDialog project={project} onClose={() => setMerge(false)} />}
       {isNew && <NewBranch project={project} onClose={() => setNew(false)} />}
     </div>
   );

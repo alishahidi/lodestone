@@ -591,7 +591,7 @@ for (const { suffix, theme, width, height } of looks) {
     await page.evaluate(() => (window.location.hash = "/p/pr0004/code"));
     const git = page.getByRole("region", { name: "Git" });
     await choose(page, git.getByRole("combobox"), "main");
-    await take(page, "More for git", /^Bring in main/);
+    await git.getByRole("button", { name: "Bring in main" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Trust and run" }).click();
     await page.getByRole("button", { name: "Let Claude Code explain it" }).click();
     await expect(page.getByText("Both can be done one after the other.")).toBeVisible();

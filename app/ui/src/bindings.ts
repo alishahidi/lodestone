@@ -109,10 +109,11 @@ export const commands = {
 	 */
 	branchMerge: (projectId: string, name: string, into: string, options?: InvokeOptions) => __TAURI_INVOKE<MergeDraft | null>("branch_merge", { projectId, name, into }, options),
 	/**
-	 * Brings the newest commits of a branch into the one that is checked out: `from` as the remote has it now, or the branch of
-	 * this computer when the remote does not know it. Without `from` it is the same branch of the remote.
+	 * Brings the newest commits of any branch into any other one. Without `into` that is the one that is checked out. `from` is
+	 * taken where it is newest: as the remote has it now, or as it is on this computer. Without `from` it is the same branch of
+	 * the remote.
 	 */
-	gitGet: (projectId: string, from: string | null, options?: InvokeOptions) => __TAURI_INVOKE<MergeDraft | null>("git_get", { projectId, from }, options),
+	gitGet: (projectId: string, from: string | null, into: string | null, options?: InvokeOptions) => __TAURI_INVOKE<MergeDraft | null>("git_get", { projectId, from, into }, options),
 	/** The merge of a project that waits for the user's decisions. */
 	mergeDraft: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<MergeDraft | null>("merge_draft", { projectId }, options),
 	/** Keeps what the user decided so far. Nothing is merged. */

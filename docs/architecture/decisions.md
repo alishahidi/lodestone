@@ -1312,3 +1312,4 @@ One way:
 - **A change in several projects** lands in each project's own folder. "Roll back" takes it out there, and "Undo rollback" puts it back.
 - **Work that waited for its branch comes by itself** when the user is back on it, but only exactly as it was checked. When something else changed the same files, it needs the user.
 - **Facts about a project are shown with their source,** and what the user says counts more. Rules that Claude Code finds in files need a quote that is really there, and the user takes each one.
+- **A branch is merged as new as it is.** What only this computer has counts, and what only the remote has too. When both have commits of their own, or the branch that gets them is behind the remote, nothing is merged and Lodestone says what to do first. Leaving out commits without a word would lose work.

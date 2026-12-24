@@ -68,7 +68,11 @@ export const useMergeBranch = (projectId: string) =>
   useMerging(projectId, (v: { name: string; into: string }) => commands.branchMerge(projectId, v.name, v.into));
 
 /** Brings the newest commits of the remote, or of another branch, into the branch that is checked out. */
-export const useGet = (projectId: string) => useMerging(projectId, (from: string | null) => commands.gitGet(projectId, from));
+export const useGet = (projectId: string) => useMerging(projectId, (from: string | null) => commands.gitGet(projectId, from, null));
+
+/** Merges any branch into any other one, each as new as it is. */
+export const useMergeAny = (projectId: string) =>
+  useMerging(projectId, (v: { from: string; into: string }) => commands.gitGet(projectId, v.from, v.into));
 
 export const useUndoMerge = (projectId: string) => useGitChange(projectId, (commit: string) => commands.gitUndoMerge(projectId, commit));
 

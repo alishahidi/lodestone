@@ -57,7 +57,38 @@ describe("The line that says where the user is in git", () => {
   it("asks for a target that nobody knows, and does not name one", async () => {
     bar(now({ target: null, ahead: null, next: "choose_target" }));
     expect(await screen.findByRole("combobox")).toHaveTextContent("Choose a branch");
-    expect(screen.queryByRole("button")).toBeNull();
+    // Only the menu: no step is offered into a branch that nobody chose.
+    expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["More for git"]);
+  });
+
+  it("brings in what is new in the target with one click, whatever its name is, and only when something is new", async () => {
+    commands.gitGet.mockResolvedValue(null);
+    bar(now({ target: { value: "team/next", why: "you chose it" }, behind: 2 }));
+    await userEvent.click(await screen.findByRole("button", { name: "Bring in team/next" }));
+    expect(commands.gitGet).toHaveBeenCalledWith("p1", "team/next", null);
+    cleanup();
+    bar(now());
+    await screen.findByText("feat/user-change-name");
+    expect(screen.queryByRole("button", { name: /^Bring in/ })).toBeNull();
+  });
+
+  it("merges any branch into any other one, and begins with the one in the folder", async () => {
+    bar(now());
+    await screen.findByText("feat/user-change-name");
+    await take("More for git", /^Merge branches/);
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByLabelText("Bring it into")).toHaveTextContent("feat/user-change-name");
+    await userEvent.click(dialog.getByRole("button", { name: "Merge" }));
+    expect(commands.gitGet).not.toHaveBeenCalled();
+    await choose(dialog.getByLabelText("Take everything from"), "staging");
+    await choose(dialog.getByLabelText("Bring it into"), "release/2.4");
+    commands.gitGet.mockRejectedValueOnce({ code: "invalid", message: "origin has newer commits of release/2.4." });
+    await userEvent.click(dialog.getByRole("button", { name: "Merge" }));
+    expect(commands.gitGet).toHaveBeenCalledWith("p1", "staging", "release/2.4");
+    expect(await dialog.findByRole("alert")).toHaveTextContent("origin has newer commits of release/2.4.");
+    commands.gitGet.mockResolvedValue(null);
+    await userEvent.click(dialog.getByRole("button", { name: "Merge" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("asks twice before it pushes a branch that the team shares", async () => {
@@ -165,7 +196,7 @@ describe("A merge that does not fit", () => {
     await userEvent.click(screen.getByRole("button", { name: "Go back to before the merge" }));
     expect(commands.gitUndoMerge).toHaveBeenCalledWith("p1", "m1");
     await take("More for git", /^Get 2 commits/);
-    expect(commands.gitGet).toHaveBeenCalledWith("p1", null);
+    expect(commands.gitGet).toHaveBeenCalledWith("p1", null, null);
   });
 });
 

@@ -4568,6 +4568,79 @@ async fn the_users_branch_goes_step_by_step_to_the_target_of_its_project() {
 }
 
 #[tokio::test]
+async fn any_branch_comes_into_any_other_one_as_new_as_it_is() {
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let (p, root) = a_finished_plan(&t, &ws, "billing-api").await;
+    let shared = t.folder("shared");
+    git(&shared, &["init", "--quiet", "--bare"]);
+    let address = shared.display().to_string();
+    git(&root, &["remote", "add", "origin", &address]);
+    let empty = |words: &str| {
+        git(&root, &["commit", "--quiet", "--allow-empty", "-m", words]);
+        git(&root, &["rev-parse", "HEAD"])
+    };
+    let tip = |name: &str| git(&root, &["rev-parse", name]);
+    let has = |name: &str, commit: &str| {
+        git(&root, &["branch", "--contains", commit, "--list", name]).contains(name)
+    };
+    git(&root, &["branch", "team/next"]);
+    git(&root, &["branch", "live"]);
+    git(&root, &["push", "--quiet", "origin", "team/next", "live"]);
+    // Not pushed yet: only this computer has it.
+    git(&root, &["switch", "--quiet", "team/next"]);
+    let mine = empty("Mine");
+    git(&root, &["switch", "--quiet", "main"]);
+    std::fs::write(root.join("open.txt"), "mine\n").unwrap();
+    let get = |from: &str, into: Option<&str>| {
+        let (from, into) = (Some(from.to_owned()), into.map(str::to_owned));
+        merges::git_get(t.state(), p.id.clone(), from, into)
+    };
+    // Its own hooks may run, so the project has to be trusted.
+    assert!(get("team/next", Some("live")).await.is_err());
+    t.state().store.trust_project(&p.id).await.unwrap();
+
+    let main = tip("main");
+    assert_eq!(get("team/next", Some("live")).await.unwrap(), None);
+    assert!(has("live", &mine));
+    // The folder stays as it is.
+    assert_eq!(git(&root, &["branch", "--show-current"]), "main");
+    assert_eq!(
+        (tip("main"), in_folder(&root, "open.txt")),
+        (main, "mine".to_owned())
+    );
+    assert!(get("live", Some("live")).await.is_err());
+
+    // Only the remote has the newest commit, and then both have one of their own.
+    git(&root, &["switch", "--quiet", "team/next"]);
+    let theirs = empty("Theirs");
+    git(&root, &["push", "--quiet", "origin", "team/next"]);
+    git(&root, &["reset", "--quiet", "--keep", "HEAD~1"]);
+    git(&root, &["switch", "--quiet", "main"]);
+    let into_stale = get("live", Some("team/next")).await.unwrap_err();
+    assert!(
+        into_stale.message.contains("newer commits of team/next"),
+        "{into_stale:?}"
+    );
+    assert_eq!(get("team/next", None).await.unwrap(), None);
+    assert!(has("main", &theirs));
+    git(&root, &["switch", "--quiet", "team/next"]);
+    empty("Another one of mine");
+    git(&root, &["switch", "--quiet", "main"]);
+    let before = tip("main");
+    let apart = get("team/next", None).await.unwrap_err();
+    assert!(
+        apart.message.contains("other commits on this computer"),
+        "{apart:?}"
+    );
+    assert_eq!(tip("main"), before);
+    // A branch that only the remote has is made here first.
+    git(&root, &["branch", "--quiet", "-D", "live"]);
+    assert_eq!(get("main", Some("live")).await.unwrap(), None);
+    assert!(has("live", &theirs));
+}
+
+#[tokio::test]
 async fn a_merge_that_does_not_fit_is_decided_place_by_place_and_can_be_undone() {
     use lodestone_domain::conflicts::{Decision, Pick};
     let t = TestApp::new().await;

@@ -122,6 +122,8 @@ export function handleGit(all: MockGit, known: Known[], project: Project, cmd: s
       f.target = String(a.target);
       return null;
     case "git_get":
+      // Only a merge into the branch in the folder is one that does not fit.
+      if (a.into && a.into !== branch) return null;
       if (a.from) return (f.merge = clash(String(a.from)));
       f.incoming = 0;
       return null;
