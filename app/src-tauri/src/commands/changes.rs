@@ -326,6 +326,10 @@ pub async fn change_work(state: State<'_, AppState>, change_id: String) -> AppRe
     let mut tasks = Vec::new();
     for linked in change.parts.iter().filter_map(|p| p.task.as_ref()) {
         let project = store.get_project(&linked.project_id).await?;
+        // The user can have switched in a terminal since. A folder that cannot be read hides no work.
+        if let Err(e) = state.work.follow_folder(&project.id, None).await {
+            tracing::debug!(error = %e, "the work did not follow the folder");
+        }
         tasks.push((project.name, store.get_task(&linked.id).await?));
     }
     let mut asks = store.open_permissions().await?;

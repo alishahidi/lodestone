@@ -3452,6 +3452,14 @@ esac"#,
     let last = work().await.items.pop().unwrap().task;
     let of = t.state().store.branch_for_task(&last).await;
     assert_eq!(of.unwrap(), "by-hand");
+    // The review says so by itself, also when the project was not opened since.
+    for p in &both {
+        git(
+            Path::new(&p.root_path),
+            &["switch", "--quiet", "-c", "by-hand-again"],
+        );
+    }
+    assert_eq!(work().await.branch.as_deref(), Some("by-hand-again"));
     git(web, &["switch", "--quiet", "main"]);
     let back = ReviewedWork {
         project_id: both[1].id.clone(),

@@ -207,6 +207,8 @@ export function useChangeWork(changeId: string) {
   return useQuery({
     queryKey: qk.changeWork(changeId),
     queryFn: () => commands.changeWork(changeId),
+    // They may have switched the branch in a terminal.
+    refetchOnWindowFocus: true,
     refetchInterval: ({ state }) => (state.data?.checking || state.data?.items.some(({ task }) => isActive(task)) ? AGAIN_MS : false),
   });
 }
