@@ -32,7 +32,7 @@ export function PauseTask({ task, pausing, ends }: { task: Task; pausing: boolea
         <span className="@max-[300px]:hidden">{word}</span>
       </Button>
       {why && (
-        <span id={note} className="sr-only">
+        <span id={note} className="min-w-0 text-xs text-fg2 @max-[300px]:sr-only">
           {why}
         </span>
       )}

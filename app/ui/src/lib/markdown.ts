@@ -15,7 +15,7 @@ export type Block =
 
 /** A piece of a line. */
 export interface Span {
-  kind: "text" | "code" | "bold" | "italic";
+  kind: "text" | "code" | "bold" | "italic" | "link";
   text: string;
 }
 
@@ -114,6 +114,22 @@ export function parseInline(text: string): Span[] {
     else if (label !== undefined) spans.push({ kind: "text", text: label === address ? label : `${label} (${address})` });
     else spans.push({ kind: "italic", text: star ?? underscore ?? "" });
     at = match.index + whole.length;
+  }
+  if (at < text.length) spans.push({ kind: "text", text: text.slice(at) });
+  return spans;
+}
+
+/** An address in a text, without the mark that ends the sentence. */
+const address = /https?:\/\/[^\s<>"'`]*[^\s<>"'`.,;:!?)\]}]/g;
+
+/** Cuts a text where addresses of web pages are. The whole address is the link, so nobody clicks on another one than they read. */
+export function parseLinks(text: string): Span[] {
+  const spans: Span[] = [];
+  let at = 0;
+  for (const match of text.matchAll(address)) {
+    if (match.index > at) spans.push({ kind: "text", text: text.slice(at, match.index) });
+    spans.push({ kind: "link", text: match[0] });
+    at = match.index + match[0].length;
   }
   if (at < text.length) spans.push({ kind: "text", text: text.slice(at) });
   return spans;

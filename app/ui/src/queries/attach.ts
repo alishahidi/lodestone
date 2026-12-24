@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { commands, type AttachedTo } from "@/bindings";
 import { placeKey } from "@/stores/attach";
 import { qk } from "./keys";
@@ -40,12 +40,22 @@ export function useDetach(to: AttachedTo) {
   });
 }
 
-/** The files of a project that fit what stands after an `@`. */
-export function useFilesLike(projectId: string, words: string | null) {
-  return useQuery({
-    queryKey: qk.filesLike(projectId, words ?? ""),
-    queryFn: () => commands.projectFilesLike(projectId, words ?? ""),
-    enabled: words !== null,
-    placeholderData: (before) => before,
+/** Most files that are offered after an `@`. */
+const MAX_OFFERED = 12;
+
+/** The files of these projects that fit what stands after an `@`, the best of each project first. */
+export function useFilesLike(projectIds: string[], words: string | null) {
+  return useQueries({
+    queries: projectIds.map((id) => ({
+      queryKey: qk.filesLike(id, words ?? ""),
+      queryFn: () => commands.projectFilesLike(id, words ?? ""),
+      enabled: words !== null,
+      placeholderData: (before: string[] | undefined) => before,
+    })),
+    combine: (all) => {
+      const most = Math.max(1, Math.floor(MAX_OFFERED / Math.max(1, all.length)));
+      // One project alone shows all that was found.
+      return all.flatMap((one, i) => (one.data ?? []).slice(0, all.length > 1 ? most : undefined).map((path) => ({ project: projectIds[i] ?? "", path })));
+    },
   });
 }

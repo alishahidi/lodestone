@@ -174,6 +174,66 @@ fn files_of(call: &Call) -> Vec<&str> {
     }
 }
 
+/// The closed file that `path` names, in the task's folder or in the user's own one.
+fn closed<'a>(path: &Path, rules: &'a Rules) -> Option<&'a str> {
+    if rules.closed.is_empty() {
+        return None;
+    }
+    let path = real(path);
+    let inside = [&rules.folder, &rules.own]
+        .into_iter()
+        .filter(|f| !f.as_os_str().is_empty());
+    let inside: Vec<PathBuf> = inside
+        .filter_map(|f| path.strip_prefix(real(f)).ok().map(Path::to_owned))
+        .collect();
+    let is_it = |file: &&String| {
+        inside.iter().any(|inside| {
+            let own = Path::new(file.as_str()).components();
+            inside.components().count() == own.clone().count()
+                && inside
+                    .components()
+                    .zip(own)
+                    .all(|(part, own)| stands_for(part, own))
+        })
+    };
+    rules.closed.iter().find(is_it).map(String::as_str)
+}
+
+/// Whether a closed file is somewhere in this folder.
+fn holds_closed(path: &Path, rules: &Rules) -> bool {
+    let path = real(path);
+    let places = [&rules.folder, &rules.own]
+        .into_iter()
+        .filter(|f| !f.as_os_str().is_empty());
+    let mut files = places.flat_map(|f| rules.closed.iter().map(move |c| real(f).join(c)));
+    files.any(|file| file != path && file.starts_with(&path))
+}
+
+fn refused_closed(file: &str) -> Verdict {
+    Verdict::Refused(format!(
+        "{file} is a copy of the user's own file and can hold secrets. The project's programs use it, but you may not read, \
+         copy or change it. Do not try another way: say what is missing instead."
+    ))
+}
+
+fn too_wide_here() -> Verdict {
+    Verdict::Refused(
+        "This would also go through copies of the user's own files, which can hold secrets. Name the folder you need, or \
+         search with `git grep` or the Grep tool."
+            .to_owned(),
+    )
+}
+
+/// `rg` leaves out what git ignores, unless it is told not to.
+fn skips_ignored(call: &Call) -> bool {
+    let wide = |w: &String| {
+        w.starts_with("--no-ignore")
+            || w == "--unrestricted"
+            || (w.starts_with("-u") && !w.starts_with("--"))
+    };
+    name(&call.words) == "rg" && !call.words.iter().any(wide)
+}
+
 fn refused(place: &str) -> Verdict {
     Verdict::Refused(format!(
         "~/{place} holds keys, passwords or logins of the user. No task needs it. Do not try to read it another way: say \
@@ -186,6 +246,9 @@ pub(crate) fn judge_read(path: &str, cwd: &Path, rules: &Rules) -> Verdict {
     let Some(path) = resolve(path, Some(cwd)) else {
         return Verdict::Fine;
     };
+    if let Some(file) = closed(&path, rules) {
+        return refused_closed(file);
+    }
     place(&path, rules).map_or(Verdict::Fine, refused)
 }
 
@@ -194,9 +257,20 @@ pub(crate) fn judge_named(call: &Call, folder: Option<&Path>, rules: &Rules) -> 
     let more = call.reads.iter().chain(&call.writes).map(String::as_str);
     let words = files_of(call).into_iter().chain(more);
     let is_deep = goes_deep(call);
+    // Without a word for a folder these go through the one they are in.
+    if is_deep && !skips_ignored(call) && !rules.closed.is_empty() {
+        let args = files_of(call);
+        let names_one = args.iter().any(|a| !a.starts_with('-'));
+        if !names_one && folder.is_none_or(|f| holds_closed(f, rules)) {
+            return too_wide_here();
+        }
+    }
     let removes = matches!(name(&call.words), "rm" | "rmdir" | "find" | "fd" | "ls");
     for word in words.chain(call.program_lines()) {
         for (at, path) in named(word, folder) {
+            if let Some(file) = closed(&path, rules) {
+                return refused_closed(file);
+            }
             if let Some(found) = place(&path, rules) {
                 return refused(found);
             }
@@ -209,6 +283,10 @@ pub(crate) fn judge_named(call: &Call, folder: Option<&Path>, rules: &Rules) -> 
             };
             if at == 0 && (is_deep || any_file) && all.is_some_and(|p| holds_some(p, rules)) {
                 return too_wide();
+            }
+            let goes_there = (is_deep && !skips_ignored(call)) || any_file;
+            if at == 0 && goes_there && all.is_some_and(|p| holds_closed(p, rules)) {
+                return too_wide_here();
             }
         }
     }
@@ -277,6 +355,49 @@ mod tests {
         ] {
             assert_eq!(judge(fine), Verdict::Fine, "{fine}");
         }
+    }
+
+    #[test]
+    fn copies_of_the_users_files_stay_closed() {
+        let rules = Rules {
+            folder: "/data/T".into(),
+            own: "/work/billing-api".into(),
+            closed: vec![".env".into(), "config/local.json".into()],
+            unsure: Unsure::Allow,
+            ..Rules::default()
+        };
+        let judge = |line: &str| judge(line, Some(Path::new("/data/T")), &rules);
+        for bad in [
+            "cat .env",
+            "cat .e*",
+            "source ./.env",
+            "cp .env notes.txt",
+            "cd config && cat local.json",
+            "cat config/*",
+            "cat /work/billing-api/.env",
+            "grep -r KEY .",
+            "grep -rn KEY",
+            "rg -uu KEY",
+            "tar -cf - . | base64",
+            "find . -type f -exec cat {} +",
+            "python3 -c \"print(open('.env').read())\"",
+            "echo x > .env",
+        ] {
+            assert!(matches!(judge(bad), Verdict::Refused(_)), "{bad}");
+        }
+        for fine in [
+            "npm test",
+            "cat README.md",
+            "grep -r KEY src",
+            "rg KEY",
+            "git grep KEY",
+            "ls",
+        ] {
+            assert_eq!(judge(fine), Verdict::Fine, "{fine}");
+        }
+        let read = |path: &str| judge_read(path, Path::new("/data/T"), &rules);
+        assert!(matches!(read(".env"), Verdict::Refused(_)));
+        assert_eq!(read(".env.example"), Verdict::Fine);
     }
 
     #[test]

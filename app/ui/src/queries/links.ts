@@ -100,3 +100,12 @@ export function useDetectLinks(workspaceId: string) {
 
 /** Whether the projects are looked through now, also when that began before this screen was opened. */
 export const useIsDetecting = (workspaceId: string): boolean => useIsMutating({ mutationKey: qk.linkDetecting(workspaceId) }) > 0;
+
+/** Opens a web page in the user's browser. */
+export async function openLink(url: string): Promise<void> {
+  try {
+    await commands.linkOpen(url);
+  } catch (e) {
+    toast.error("The page was not opened", { description: errorMessage(e) });
+  }
+}

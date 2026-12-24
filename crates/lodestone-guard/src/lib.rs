@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-pub use bash::{judge, Verdict, GIT_FORBIDDEN};
+pub use bash::{judge, rule_for, Verdict, GIT_FORBIDDEN};
 pub use hook::answer;
 
 /// Name of the program that Claude Code calls.
@@ -47,6 +47,12 @@ pub struct Rules {
     pub scope: Vec<String>,
     /// Commands that the user blocked for the project.
     pub denylist: Vec<String>,
+    /// Commands that the user always allows, letter for letter. What is forbidden stays so.
+    #[serde(default)]
+    pub allowed: Vec<String>,
+    /// Files in the folder that no tool may read or change: copies of the user's own, such as `.env`.
+    #[serde(default)]
+    pub closed: Vec<String>,
     /// What happens with commands that are neither fine nor forbidden.
     pub unsure: Unsure,
     /// Where a message to the session is left while it works.
@@ -65,7 +71,10 @@ impl Rules {
         if let Some(folder) = path.parent() {
             std::fs::create_dir_all(folder)?;
         }
-        std::fs::write(path, serde_json::to_vec(self)?)
+        // The hook must never read half of it.
+        let draft = path.with_extension("draft");
+        std::fs::write(&draft, serde_json::to_vec(self)?)?;
+        std::fs::rename(draft, path)
     }
 }
 

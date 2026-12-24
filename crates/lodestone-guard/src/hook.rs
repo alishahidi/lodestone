@@ -62,6 +62,9 @@ fn before_tool(input: &Input, rules: &Rules) -> Result<Verdict, String> {
     }
     let path = text("file_path").or_else(|| text("notebook_path"));
     let path = path.ok_or("The path of the file is missing.")?;
+    if let refused @ Verdict::Refused(_) = judge_read(path, &input.cwd, rules) {
+        return Ok(refused);
+    }
     let refused = refuse_change(Path::new(path), &input.cwd, rules);
     Ok(refused.map_or_else(Verdict::Refused, |()| Verdict::Fine))
 }

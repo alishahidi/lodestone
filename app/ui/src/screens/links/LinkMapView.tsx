@@ -47,9 +47,9 @@ export function LinkMapView({ projects, edges, counts, selected, onSelect }: {
                 >
                   <span className="flex min-w-0 items-center gap-2">
                     <StatusDot status={status} />
-                    <b className="truncate">{name}</b>
+                    <b dir="auto" className="truncate">{name}</b>
                   </span>
-                  <span className="truncate text-xs text-fg2">{about}</span>
+                  <span dir="auto" className="truncate text-xs text-fg2">{about}</span>
                 </button>
               </li>
             );

@@ -1,7 +1,8 @@
-import { useId, type ReactNode } from "react";
+import { useId, useRef, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import type { ChangeSet, ProjectLink, ProjectSummary } from "@/bindings";
 import { AttachButton, Attachments, useAttachments } from "@/components/Attachments";
+import { useAtFiles } from "@/components/AtFiles";
 import { Button } from "@/components/Button";
 import { SendKey, WriteBox } from "@/components/WriteBox";
 import { Section, SectionEmpty } from "@/components/Section";
@@ -50,6 +51,17 @@ export function Describe({ workspaceId, projects: all, links, change, onPlan, ch
   const isPlanned = change?.state === "planned";
   const why = claudeMissing ? "Claude Code is not found" : !draft.request.trim() ? "Write what should change first" : chosen.length === 0 ? "Choose a project first" : undefined;
 
+  const around = useRef<HTMLDivElement>(null);
+  // Without a choice yet, every project can be meant.
+  const looked = projects.map((p) => p.project).filter((p) => chosen.length === 0 || chosen.includes(p.id));
+  const { write: writeRequest, list } = useAtFiles({
+    projects: looked,
+    text: draft.request,
+    onChange: (request) => write(key, { ...draft, request }),
+    around,
+    label: "Files of the projects",
+  });
+
   const start = () => {
     if (describe.isPending) return;
     describe.mutate(
@@ -67,7 +79,7 @@ export function Describe({ workspaceId, projects: all, links, change, onPlan, ch
   return (
     <div className="cols grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] pt-2">
       <div className="flex min-w-0 flex-col gap-4">
-        <div className="flex flex-col gap-2">
+        <div ref={around} className="flex flex-col gap-2">
           <div className="flex min-w-0 items-center gap-2">
             <label htmlFor={id} className="min-w-0 flex-1 text-xs text-fg2">
               What should change across your projects?
@@ -79,11 +91,12 @@ export function Describe({ workspaceId, projects: all, links, change, onPlan, ch
             rows={6}
             className="text-base"
             value={draft.request}
-            onChange={(request) => write(key, { ...draft, request })}
+            onChange={writeRequest}
             onSend={() => !why && start()}
             onPaste={paste}
             placeholder="Rename the field amount to amountMinor in billing-api, web-app and shared-lib. Values become minor units."
           />
+          {!describe.isPending && list}
           <Attachments to={to} busy={describe.isPending} add={add} />
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -91,7 +104,7 @@ export function Describe({ workspaceId, projects: all, links, change, onPlan, ch
             {isPlanned && isChanged ? "What you changed is not planned. A new plan takes the place of this one." : "Claude Code reads the chosen projects. It changes nothing."}
           </span>
           {children}
-          <Button variant="primary" disabled={Boolean(why)} title={why} aria-disabled={describe.isPending} onClick={start}>
+          <Button variant="primary" disabled={Boolean(why)} why={why} aria-disabled={describe.isPending} onClick={start}>
             {isPlanned ? "Plan it again" : "Plan the change set"}
           </Button>
           <SendKey />

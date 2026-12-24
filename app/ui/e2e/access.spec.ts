@@ -67,6 +67,22 @@ const opened: Record<string, [string, (page: Page) => Promise<void>]> = {
   palette: ["/w/ws0001", (page) => page.keyboard.press("Control+k")],
   tray: ["/w/ws0001", (page) => page.getByRole("button", { name: /^Notifications/ }).click()],
   workspaces: ["/w/ws0001", (page) => page.getByRole("button", { name: /Switch workspace$/ }).click()],
+  shortcuts: ["/w/ws0001", (page) => page.keyboard.press("Control+/")],
+  "every way back": ["/w/ws0001/live", async (page) => {
+    await page.getByRole("button", { name: "Checkpoints of BIL-32" }).click();
+    await page.getByText("More", { exact: true }).click();
+    await expect(page.getByRole("button", { name: "Fork a new attempt from here" })).toBeVisible();
+  }],
+  "a decision about a task": ["/p/pr0004/board?task=task-44", (page) => page.getByRole("dialog").getByRole("button", { name: /try again/i }).first().click()],
+  "sessions of the user": ["/w/ws0001", async (page) => {
+    await page.goto("/?mock=own#/w/ws0001/live");
+    await expect(page.getByRole("region", { name: "Your own sessions" })).toContainText("no guard");
+  }],
+  "always allow": ["/w/ws0001", async (page) => {
+    await page.goto("/?mock=ask#/w/ws0001/live");
+    await page.getByRole("button", { name: /^Always allow/ }).first().click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+  }],
 };
 for (const [name, [route, act]] of Object.entries(opened)) {
   test(`${name}: opened, for a screen reader and the eye`, async ({ page }) => {

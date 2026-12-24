@@ -12,6 +12,8 @@ use lodestone_git::Change;
 use lodestone_runner::{run_shell, Attachment, Server};
 use serde::Deserialize;
 
+use crate::commands::clean;
+
 /// How long the dev server may take until it says its address.
 const START: Duration = Duration::from_secs(180);
 /// How long the pictures may take.
@@ -98,7 +100,7 @@ pub(crate) async fn take(
         Ok(server) => server,
         Err(e) => return Pictures::none(&format!("{command} could not be started: {e}")),
     };
-    let pictures = match address(&mut server, command).await {
+    let pictures = match address(&mut server, command, folder).await {
         Ok(base) => {
             let patience = PATIENCE.min(limit / 10);
             of_pages(project, folder, changes, &env, &base, patience).await
@@ -110,14 +112,14 @@ pub(crate) async fn take(
 }
 
 /// Waits until the server says where it is.
-async fn address(server: &mut Server, command: &str) -> Result<String, String> {
+async fn address(server: &mut Server, command: &str, folder: &Path) -> Result<String, String> {
     let waits = async {
         loop {
             // Asked first: what it printed before it ended is read then.
             let ended = server.has_ended();
             let output = server.output();
             if ended {
-                let said = mask(&output);
+                let said = clean(folder, &output);
                 let from = said
                     .char_indices()
                     .rev()

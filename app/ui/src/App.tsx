@@ -4,6 +4,7 @@ import { Navigate, Route, Routes, useNavigate } from "react-router";
 import { LoadingState } from "@/components/Feedback";
 import { AppFrame } from "@/frame/AppFrame";
 import { readLastWorkspace } from "@/lib/lastWorkspace";
+import { keepTextScale } from "@/lib/textScale";
 import { followTheme } from "@/lib/theme";
 import { useAppSettings, useFollowWork, useWorkspaces } from "@/queries/hooks";
 import { useOpenPlaces } from "@/queries/notifications";
@@ -63,6 +64,7 @@ export function App() {
   }, [theme]);
 
   useEffect(followCutText, []);
+  useEffect(() => void keepTextScale(), []);
 
   return (
     <Routes>

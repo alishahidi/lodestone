@@ -113,3 +113,7 @@ Surprises that cost time once. Add one when it happens; remove it when it is gon
 - Two rows written in the same millisecond have ids in any order. Sort by the time and then by `rowid`, not by `id`.
 - The tests of the keyboard press Tab after a box and expect what sends its words. A new button beside a box belongs above it, as "Attach" does.
 - A program that is started in another folder must get whole paths: a relative `--data` once gave "Git could not be started: No such file".
+- `git add` fails when a path that git ignores is left out by name (`:(exclude,literal).env`). Leave out only what git does not ignore.
+- A dialog hides the screen behind it from a screen reader, but not a part with `aria-live`. An empty one that is always there leaves the screen half open.
+- `--safe-mode` and `--bare` of Claude Code switch hooks off and win over `CLAUDE_CODE_SAFE_MODE=0` and `CLAUDE_CODE_SIMPLE=0`.
+- A box for writing cannot keep a piece of code apart, so `rate()` in a Persian line shows its brackets on the other side there. Everywhere else code has its own direction.

@@ -23,7 +23,7 @@ function Lines({ task, run }: { task: Task; run: Run }) {
         {log.data.cut && ". The beginning is left out, because it is long"}
       </p>
       {lines.length > 0
-        ? <LogStream lines={lines} label={`Log of ${task.key}`} style={{ maxHeight: "50vh" }} />
+        ? <LogStream tools lines={lines} label={`Log of ${task.key}`} style={{ maxHeight: "50vh" }} />
         : quiet(live ? "Claude Code has not said anything yet." : "This run wrote nothing.")}
     </div>
   );

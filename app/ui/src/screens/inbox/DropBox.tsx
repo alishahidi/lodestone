@@ -23,8 +23,8 @@ function Chosen({ paths, busy, onRemove }: { paths: string[]; busy: boolean; onR
         <li key={path} className="li">
           <Icon name="file" />
           <span className="min-w-0 flex-1" title={path}>
-            <span className="block truncate">{folderName(path)}</span>
-            <span className="block truncate text-xs text-fg3">{shortPath(path, home)}</span>
+            <span dir="auto" className="block truncate">{folderName(path)}</span>
+            <span dir="auto" className="block truncate text-xs text-fg3">{shortPath(path, home)}</span>
           </span>
           <Button variant="quiet" iconOnly aria-label={`Leave out ${folderName(path)}`} title="Leave it out" disabled={busy} onClick={() => onRemove(path)}>
             <Icon name="x" />

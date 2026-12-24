@@ -66,6 +66,8 @@ async fn set_up() -> Setup {
         .expect("the test can be set up")
         .id;
     let rules = Rules {
+        allowed: Vec::new(),
+        closed: Vec::new(),
         folder: dir.path().to_owned(),
         own: "/work/billing-api".into(),
         scope: vec!["src/**".into()],

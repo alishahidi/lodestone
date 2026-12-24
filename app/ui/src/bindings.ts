@@ -10,6 +10,15 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 export const commands = {
 	/** Checks Claude Code (installed, version, signed in) and git. */
 	healthCheck: (options?: InvokeOptions) => __TAURI_INVOKE<HealthReport>("health_check", undefined, options),
+	/**
+	 * Says why no session can start with this Claude Code, if so: each is tried out once, without tokens. `None` when it
+	 * asks the guard, or when there is none.
+	 */
+	guardCheck: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("guard_check", undefined, options),
+	/** Opens a web page in the user's browser, after they clicked on its address. */
+	linkOpen: (url: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("link_open", { url }, options),
+	/** The sessions that the user started themselves and that run now, in all folders. */
+	ownSessions: (options?: InvokeOptions) => __TAURI_INVOKE<OwnSession[]>("own_sessions", undefined, options),
 	/** Sets (or clears, with `null` or empty) the `claude` path override. */
 	settingsSetClaudePath: (path: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("settings_set_claude_path", { path }, options),
 	/**
@@ -101,6 +110,12 @@ export const commands = {
 	projectTrustInfo: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<TrustInfo>("project_trust_info", { projectId }, options),
 	/** Keeps that the user trusts the project, so that its commands may run. */
 	projectTrust: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<Project>("project_trust", { projectId }, options),
+	/** Tries the project's commands in a folder of its own and says what tasks would miss. It ends when that is done. */
+	projectLook: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectLook>("project_look", { projectId }, options),
+	/** What the last look at a project found, and whether one goes on. */
+	projectLastLook: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<LastLook>("project_last_look", { projectId }, options),
+	/** Ends the look that goes on. */
+	projectStopLook: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("project_stop_look", { projectId }, options),
 	/**
 	 * Works on the project's tasks until none is left, or goes on with it. How it goes is sent as
 	 * `task:progress` and `work:changed`.
@@ -119,10 +134,11 @@ export const commands = {
 	 */
 	projectStop: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<Project>("project_stop", { projectId }, options),
 	/**
-	 * Makes a task ready again that needed a person. What they say about it goes into the next prompt.
+	 * Makes a task ready again that needed a person. What they say about it goes into the next prompt. With `keep`, the next
+	 * try goes on with the files of the last one.
 	 * Its project has to run for it to start.
 	 */
-	taskRetry: (taskId: string, feedback: string, options?: InvokeOptions) => __TAURI_INVOKE<Task>("task_retry", { taskId, feedback }, options),
+	taskRetry: (taskId: string, feedback: string, keep: boolean, options?: InvokeOptions) => __TAURI_INVOKE<Task>("task_retry", { taskId, feedback, keep }, options),
 	/** Says something to the session that works on a task. It reads it after the step that runs now. */
 	taskMessage: (taskId: string, text: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskMessage>("task_message", { taskId, text }, options),
 	/** Pauses a task: its session finishes the step that runs now, then stops. It can go on later. */
@@ -168,6 +184,13 @@ export const commands = {
 	runPacket: (runId: string, options?: InvokeOptions) => __TAURI_INVOKE<Packet | null>("run_packet", { runId }, options),
 	/** Allows what a session waits for, this once, or says no. Its session goes on either way. */
 	permissionAnswer: (permissionId: string, allow: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("permission_answer", { permissionId, allow }, options),
+	/**
+	 * The rule that "Always allow" would keep for a question: the whole command, letter for letter. `None` when there is none,
+	 * for example for a chain of commands.
+	 */
+	permissionRule: (permissionId: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("permission_rule", { permissionId }, options),
+	/** Keeps that rule for the project, and allows what was asked. The session that asks follows it too. */
+	permissionAlways: (permissionId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("permission_always", { permissionId }, options),
 	/** What runs, waits for the user and was finished in the projects of a workspace. */
 	workNow: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<WorkNow>("work_now", { workspaceId }, options),
 	/** The project's board as it is now. */
@@ -1085,6 +1108,8 @@ export type FolderOf =
 
 /**  What Lodestone finds by itself to check the work in a project, without what the user chose. Runs nothing. */
 export type FoundCommands = {
+	/**  What installs what it needs. */
+	setup: string[],
 	/**  What builds it. A project with two build tools has two. */
 	build: string[],
 	/**  What tests it. */
@@ -1397,6 +1422,14 @@ export type JobSize =
 /**  Full planning pipeline; approval required. */
 "large";
 
+/**  The last look at a project. */
+export type LastLook = {
+	/**  What it found. `None` when nobody looked yet. */
+	look?: ProjectLook | null,
+	/**  It is looked at now. */
+	is_looking: boolean,
+};
+
 /**  How close to a limit the use is. Later ones are stricter. */
 export type Level = 
 /**  Nothing changes. */
@@ -1645,6 +1678,33 @@ export type LogPage = {
 	more: boolean,
 };
 
+/**  Something that is in the way of tasks, or may be. */
+export type LookFinding = {
+	/**  What it is, in a sentence or two. */
+	text: string,
+	/**  The end of what a command said. */
+	output?: string | null,
+	/**  No task can pass before this is right. Otherwise it is only a hint. */
+	stops: boolean,
+	/**  What helps. */
+	fix: LookFix,
+};
+
+/**  What can be done about something that was found. */
+export type LookFix = 
+/**  Copy this file into the folder of every task. */
+{ kind: "copy_file"; 
+/**  Its path in the project. */
+file: string } | 
+/**  Do not copy this file any more. */
+{ kind: "drop_file"; 
+/**  Its path in the project. */
+file: string } | 
+/**  Say in the settings which commands to run. */
+{ kind: "commands" } | 
+/**  Only the user can do it, outside of Lodestone. */
+{ kind: "by_hand" };
+
 /**  How a session reaches an MCP server. Secrets stand in it only as `${NAME}`. */
 export type McpServer = 
 /**  A program on this computer. */
@@ -1773,6 +1833,32 @@ export type Overlap = {
 	why: string,
 	/**  How to bring the two together. */
 	merge: string,
+};
+
+/**  A session that the user started, as it reports itself. It says nothing of what is spoken there. */
+export type OwnSession = {
+	/**  Names it as long as it runs. */
+	id: string,
+	/**  The folder it works in. */
+	folder: string,
+	/**  Whether Lodestone's guard is asked there. */
+	guarded: boolean,
+	/**  When it began, in milliseconds. */
+	started_at: number,
+	/**  What it used so far. `None` when that cannot be known. */
+	tokens?: OwnTokens | null,
+};
+
+/**  The tokens of a session, as Claude Code writes them down. */
+export type OwnTokens = {
+	/**  What was read anew. */
+	input: number,
+	/**  What was written. */
+	output: number,
+	/**  What was put into the cache. */
+	cache_write: number,
+	/**  What was read from the cache. */
+	cache_read: number,
 };
 
 /**  Whether the library can go out as a pack. */
@@ -2125,6 +2211,16 @@ export type ProjectLink = {
 	created_at: number,
 };
 
+/**  What came of looking at a project. */
+export type ProjectLook = {
+	/**  What was found. Empty when all is well. */
+	findings: LookFinding[],
+	/**  The commands that ran, and how each ended. */
+	checks: Check[],
+	/**  When. */
+	looked_at: number,
+};
+
 /**  Something that a task of one project tells a linked project. */
 export type ProjectMessage = {
 	/**  Entity id. */
@@ -2177,8 +2273,14 @@ export type ProjectSettings = {
 	allowed_tools?: string[],
 	/**  Verifier commands. */
 	verify?: VerifyCommands,
+	/**  Files that git ignores, such as `.env`, which each folder of a task gets a copy of. */
+	copied_files?: string[],
+	/**  More names and values for the environment of the project's programs. `$LODESTONE_PORT` in a value is the task's port. */
+	variables?: { [key in string]: string },
 	/**  Extra bash patterns the hook refuses (on top of the built-in denylist). */
 	bash_denylist?: string[],
+	/**  Commands that the user always allows in this project, letter for letter. */
+	always_allowed?: string[],
 	/**  Weight applied to cache-read tokens when counting usage (0.0–1.0). */
 	cache_read_weight?: number | null,
 	/**  Run the design review for `ui` tasks. */
@@ -3025,6 +3127,8 @@ export type ToolHealth = {
 export type TrustInfo = {
 	/**  Its commands that install, build, test and lint, as they are now. */
 	commands: string[],
+	/**  The user's own files that each folder of a task gets a copy of. */
+	copied_files: string[],
 	/**  It has settings for Claude Code, which can start programs. */
 	claude_settings: boolean,
 	/**  The command of its dev server, when it is started for pictures of the screens. */
@@ -3062,6 +3166,11 @@ export type Value = null | boolean | number | string | Value[] | { [key in strin
  *  there is nothing to run.
  */
 export type VerifyCommands = {
+	/**
+	 *  What makes a new folder ready, before everything else, e.g. `pnpm install && make types`. It takes the place of the
+	 *  install that Lodestone finds.
+	 */
+	setup?: string | null,
 	/**  Build command, e.g. `cargo build`. */
 	build?: string | null,
 	/**  Test command, e.g. `pnpm test`. */
@@ -3137,6 +3246,8 @@ export type WorkNow = {
 	running: WorkItem[],
 	/**  The tasks that the user paused. */
 	paused: WorkItem[],
+	/**  Tasks on which the user goes on by hand. */
+	with_you: WorkItem[],
 	/**  Projects whose plan waits for approval. */
 	plans: WaitingPlan[],
 	/**  Tasks that go on only when a person decides, the one that waits longest first. */

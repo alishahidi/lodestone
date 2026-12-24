@@ -228,6 +228,8 @@ mod tests {
         };
         store.create_run(&new).await.unwrap();
         let rules = Rules {
+            allowed: Vec::new(),
+            closed: Vec::new(),
             folder: dir.path().to_owned(),
             own: "/work/billing-api".into(),
             scope: Vec::new(),

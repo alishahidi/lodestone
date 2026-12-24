@@ -99,10 +99,10 @@ export function FileRow({ file, replaced, open, onOpen }: { file: LibraryFileSta
     <li>
       <button type="button" className={cn("rowbtn block p-2", open && "on")} aria-current={open || undefined} title={file.path} onClick={onOpen}>
         {/* The end of a path says more than its beginning. */}
-        <span className="block truncate [direction:rtl] text-left">
+        <span dir="auto" className="block truncate [direction:rtl] text-left">
           <bdi>{file.path}</bdi>
         </span>
-        <span className="block truncate text-xs text-fg3">{fileWords(file, replaced)}</span>
+        <span dir="auto" className="block truncate text-xs text-fg3">{fileWords(file, replaced)}</span>
       </button>
     </li>
   );
@@ -117,7 +117,7 @@ function OpenFile({ project, file, replaced, onReplace }: {
   return (
     <section className="flex min-w-0 flex-col gap-2" aria-label={file.path}>
       <div className="hd">
-        <h2 className="min-w-0 truncate" title={file.path}>
+        <h2 dir="auto" className="min-w-0 truncate" title={file.path}>
           {file.path}
         </h2>
       </div>

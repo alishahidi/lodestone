@@ -31,12 +31,12 @@ export function RunningRow({ item: { task, project, run } }: { item: WorkItem })
   return (
     <li>
       <Link className="li rowbtn gap-4" to={taskPath(task)}>
-        <b className="w-20 shrink-0 truncate">{task.key}</b>
+        <b dir="auto" className="w-20 shrink-0 truncate">{task.key}</b>
         <span className="min-w-0 flex-1">
-          <span className="block truncate">
+          <span dir="auto" className="block truncate">
             <MarkdownLine text={task.title} />
           </span>
-          <span className="block truncate text-xs text-fg3">
+          <span dir="auto" className="block truncate text-xs text-fg3">
             {project}, {step}
             {progress && ", "}
             <Elapsed run={progress} className="" />
@@ -54,8 +54,8 @@ function Need({ status, title, note, action }: { status: Status; title: ReactNod
     <li className="li">
       <StatusDot status={status} />
       <span className="min-w-0 flex-1">
-        <span className="block truncate">{title}</span>
-        <span className="block truncate text-xs text-fg3" title={note}>
+        <span dir="auto" className="block truncate">{title}</span>
+        <span dir="auto" className="block truncate text-xs text-fg3" title={note}>
           {note}
         </span>
       </span>
@@ -111,7 +111,10 @@ export function NeedsYou({ work }: { work: WorkNow | undefined }) {
             status={task.status}
             title={
               <>
-                {task.key} <MarkdownLine text={task.title} />
+                {task.key}{" "}
+                <bdi>
+                  <MarkdownLine text={task.title} />
+                </bdi>
               </>
             }
             note={`${project}, waiting ${formatAge(task.updated_at)}${task.status_reason ? `. ${task.status_reason}` : ""}`}

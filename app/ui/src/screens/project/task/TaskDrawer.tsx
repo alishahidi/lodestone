@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Task, TaskDetail, TaskStatus } from "@/bindings";
 import { Drawer } from "@/components/Dialog";
+import { CopyButton } from "@/components/CopyButton";
 import { ErrorState, LoadingState } from "@/components/Feedback";
-import { MarkdownLine } from "@/components/Markdown";
+import { Linked, MarkdownLine } from "@/components/Markdown";
 import { StatusDot, StatusLabel } from "@/components/Status";
 import { OpenIn } from "@/components/OpenIn";
 import { Tabs } from "@/components/Tabs";
@@ -84,8 +85,22 @@ function Facts({ task, all, detail }: { task: Task; all: Task[]; detail: TaskDet
       </Fact>
       {!research && (
         <>
-          <Fact name="Branch">{detail?.branch ?? ""}</Fact>
-          <Fact name="Commit">{task.commit_sha?.slice(0, 7) ?? noCommit[task.status] ?? "after verification"}</Fact>
+          <Fact name="Branch">
+            {detail?.branch && (
+              <>
+                {detail.branch} <CopyButton iconOnly text={detail.branch} what="the branch" />
+              </>
+            )}
+          </Fact>
+          <Fact name="Commit">
+            {task.commit_sha?.slice(0, 7) ?? noCommit[task.status] ?? "after verification"}
+            {task.commit_sha && (
+              <>
+                {" "}
+                <CopyButton iconOnly text={task.commit_sha} what="the commit" />
+              </>
+            )}
+          </Fact>
         </>
       )}
     </dl>
@@ -97,7 +112,7 @@ function Attempt({ task, detail }: { task: Task; detail: TaskDetail | undefined 
   const run = useTaskRuns((s) => s.runs[task.id]);
   const now = isActive(task) ? (run?.attempt ?? task.attempts + 1) : task.attempts + (task.status === "paused" ? 1 : 0);
   const parts = [task.size.toUpperCase(), now > 0 && `attempt ${now}${detail ? ` of ${detail.max_attempts}` : ""}`];
-  return <span className="truncate text-xs text-fg2">{parts.filter(Boolean).join(", ")}</span>;
+  return <span dir="auto" className="truncate text-xs text-fg2">{parts.filter(Boolean).join(", ")}</span>;
 }
 
 /** The way back for a task whose session went in circles. The reason above it says what happened, and the footer tries it again. */
@@ -189,6 +204,7 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
       above={
         <>
           <b className="shrink-0">{task.key}</b>
+          <CopyButton iconOnly text={task.key} what="the key" />
           <StatusLabel status={task.status} />
           <Attempt task={task} detail={detail.data} />
         </>
@@ -208,13 +224,13 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
         <Asks asks={detail.data?.asks ?? []} announce />
         {task.status_reason && (
           <p className={needsPerson(task) ? "whitespace-pre-wrap text-human [overflow-wrap:anywhere]" : "whitespace-pre-wrap text-fg2 [overflow-wrap:anywhere]"}>
-            {task.status_reason}
+            <Linked text={task.status_reason} />
           </p>
         )}
         {task.status === "needs_human" && <CirclesOffer task={task} />}
         {task.description && (
           <p className="whitespace-pre-wrap text-fg2 [overflow-wrap:anywhere]">
-            <MarkdownLine text={task.description} />
+            <MarkdownLine links text={task.description} />
           </p>
         )}
         <div className="grid gap-6 min-[900px]:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">

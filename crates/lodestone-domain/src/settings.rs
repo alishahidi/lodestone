@@ -58,6 +58,9 @@ impl BudgetRules {
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(default)]
 pub struct VerifyCommands {
+    /// What makes a new folder ready, before everything else, e.g. `pnpm install && make types`. It takes the place of the
+    /// install that Lodestone finds.
+    pub setup: Option<String>,
     /// Build command, e.g. `cargo build`.
     pub build: Option<String>,
     /// Test command, e.g. `pnpm test`.
@@ -71,7 +74,13 @@ pub struct VerifyCommands {
 
 impl VerifyCommands {
     fn validate(&self) -> Result<(), String> {
-        let all = [&self.build, &self.test, &self.lint, &self.contract];
+        let all = [
+            &self.setup,
+            &self.build,
+            &self.test,
+            &self.lint,
+            &self.contract,
+        ];
         all.into_iter()
             .flatten()
             .try_for_each(|line| one_line(line))
@@ -92,6 +101,12 @@ fn one_line(command: &str) -> Result<(), String> {
 
 /// Most characters of a command.
 const MAX_COMMAND: usize = 1000;
+/// Most files that are copied into the folder of a task, and most variables.
+const MAX_COPIED: usize = 50;
+/// Variables that a project cannot set.
+const OWN_NAMES: [&str; 6] = ["PATH", "HOME", "SHELL", "NODE_OPTIONS", "BASH_ENV", "ENV"];
+/// Starts of such names.
+const OWN_STARTS: [&str; 6] = ["LODESTONE_", "GIT_", "CLAUDE", "ANTHROPIC_", "LD_", "DYLD_"];
 /// Most attempts that a task can have. Each costs a whole session.
 pub const MAX_ATTEMPTS: u32 = 10;
 /// Most turns that a session can have.
@@ -134,8 +149,14 @@ pub struct ProjectSettings {
     pub allowed_tools: Vec<String>,
     /// Verifier commands.
     pub verify: VerifyCommands,
+    /// Files that git ignores, such as `.env`, which each folder of a task gets a copy of.
+    pub copied_files: Vec<String>,
+    /// More names and values for the environment of the project's programs. `$LODESTONE_PORT` in a value is the task's port.
+    pub variables: BTreeMap<String, String>,
     /// Extra bash patterns the hook refuses (on top of the built-in denylist).
     pub bash_denylist: Vec<String>,
+    /// Commands that the user always allows in this project, letter for letter.
+    pub always_allowed: Vec<String>,
     /// Weight applied to cache-read tokens when counting usage (0.0–1.0).
     pub cache_read_weight: f64,
     /// Run the design review for `ui` tasks.
@@ -212,7 +233,10 @@ impl Default for ProjectSettings {
             .map(|s| (*s).to_owned())
             .collect(),
             verify: VerifyCommands::default(),
+            copied_files: Vec::new(),
+            variables: BTreeMap::new(),
             bash_denylist: Vec::new(),
+            always_allowed: Vec::new(),
             cache_read_weight: 0.1,
             design_review: true,
             design_screenshots: false,
@@ -241,7 +265,16 @@ impl ProjectSettings {
             return Err(format!("A session has at most {MAX_TURNS} turns."));
         }
         self.verify.validate()?;
+        self.validate_folder()?;
         self.dev_server.as_deref().map_or(Ok(()), one_line)?;
+        if self.always_allowed.len() > MAX_BLOCKED {
+            return Err(format!(
+                "At most {MAX_BLOCKED} commands can always be allowed. Remove one in the settings."
+            ));
+        }
+        self.always_allowed
+            .iter()
+            .try_for_each(|rule| one_line(rule))?;
         if self.bash_denylist.len() > MAX_BLOCKED {
             return Err(format!("At most {MAX_BLOCKED} commands can be blocked."));
         }
@@ -276,6 +309,53 @@ impl ProjectSettings {
                 .any(|t| t.starts_with('-') || t.is_empty())
         {
             return Err("Tools and setting sources need a name.".into());
+        }
+        Ok(())
+    }
+
+    /// Checks the files and the variables that a task's folder gets.
+    fn validate_folder(&self) -> Result<(), String> {
+        if self.copied_files.len() > MAX_COPIED || self.variables.len() > MAX_COPIED {
+            return Err(format!(
+                "At most {MAX_COPIED} files and {MAX_COPIED} variables."
+            ));
+        }
+        let is_bad = |part: &str| matches!(part, "" | "." | ".." | ".git");
+        let bad = |f: &&String| {
+            f.contains(['\\', '*', '?', ':', ',', '(', ')', '[', '{'])
+                || f.contains(char::is_control)
+                || f.split('/').any(is_bad)
+        };
+        if let Some(bad) = self.copied_files.iter().find(bad) {
+            return Err(format!(
+                "\"{bad}\" cannot be copied. Name one file inside the project, such as .env or config/local.json."
+            ));
+        }
+        let is_name = |n: &str| {
+            !n.starts_with(|c: char| c.is_ascii_digit())
+                && !n.is_empty()
+                && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        };
+        for (name, value) in &self.variables {
+            let upper = name.to_ascii_uppercase();
+            if !is_name(name) {
+                return Err(format!(
+                    "\"{name}\" is no name for a variable. Use letters, digits and _."
+                ));
+            }
+            // They could turn off the guard, or lead Claude Code and git somewhere else.
+            if OWN_NAMES.contains(&upper.as_str())
+                || OWN_STARTS.iter().any(|s| upper.starts_with(s))
+            {
+                return Err(format!(
+                    "{name} is not yours to set here: Lodestone, git or Claude Code use it."
+                ));
+            }
+            if value.contains(char::is_control) || value.chars().count() > MAX_COMMAND {
+                return Err(format!(
+                    "The value of {name} must be one line with at most {MAX_COMMAND} characters."
+                ));
+            }
         }
         Ok(())
     }

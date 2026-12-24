@@ -1,19 +1,25 @@
 import { useState } from "react";
-import { useParams } from "react-router";
-import type { WorkNow } from "@/bindings";
+import { Link, useParams } from "react-router";
+import type { WorkItem, WorkNow } from "@/bindings";
 import { Button, LinkButton } from "@/components/Button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/Feedback";
+import { MarkdownLine } from "@/components/Markdown";
 import { PageHeader } from "@/components/PageHeader";
 import { Segmented, type Segment } from "@/components/Segmented";
-import { plural } from "@/lib/format";
+import { Section } from "@/components/Section";
+import { StatusDot, StatusLabel } from "@/components/Status";
+import { formatClock, formatTokens, plural } from "@/lib/format";
 import { endedPanes, endOf, placePanes } from "@/lib/live";
-import { isOver } from "@/lib/tasks";
+import { isOver, taskPath } from "@/lib/tasks";
+import { shortPath } from "@/lib/path";
 import { waitingIn } from "@/lib/waiting";
-import { useHeldPanes, useWorkNow } from "@/queries/hooks";
+import { useOwnSessions } from "@/queries/byHand";
+import { useHeldPanes, useHomeDir, useWorkNow } from "@/queries/hooks";
 import { useDrafts } from "@/stores/drafts";
 import { useEndedStore } from "@/stores/ended";
 import { useLater } from "@/stores/later";
 import { NeedsBand } from "../needs/NeedsBand";
+import { ByHand } from "../project/task/ByHand";
 import { Pane } from "./Pane";
 import { Panes, type Layout } from "./Panes";
 
@@ -74,6 +80,8 @@ function LiveContent({ work, workspaceId }: { work: WorkNow; workspaceId: string
         {panes.length > 0 && <Segmented options={layouts} value={layout} onChange={setLayout} label="Layout" />}
       </PageHeader>
       <NeedsBand waiting={waiting} isNamed />
+      <WithYou items={work.with_you} />
+      <OwnSessions />
       {isQuiet && panes.length > 0 && <h2 className="-mb-2 font-bold">Last tasks</h2>}
       {panes.length === 0 ? (
         <EmptyState
@@ -98,6 +106,58 @@ function LiveContent({ work, workspaceId }: { work: WorkNow; workspaceId: string
         </Panes>
       )}
     </div>
+  );
+}
+
+/** The tasks on which the user goes on by hand. Lodestone does nothing there until they give them back. */
+function WithYou({ items }: { items: WorkItem[] }) {
+  if (items.length === 0) return null;
+  return (
+    <section aria-label="With you" className="flex min-w-0 shrink-0 flex-col gap-2">
+      {items.map(({ task, project }) => (
+        <div key={task.id} className="band">
+          <StatusLabel status={task.status} />
+          <span className="min-w-40 flex-1 [overflow-wrap:anywhere]">
+            <Link className="lk font-bold" to={taskPath(task)}>
+              {task.key}
+            </Link>{" "}
+            <bdi>
+              <MarkdownLine text={task.title} />
+            </bdi>
+            <span className="text-fg2"> in {project}</span>
+          </span>
+          <ByHand task={task} />
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/** What the user started with `lodestone claude`, in any folder. Lodestone only looks. */
+function OwnSessions() {
+  const own = useOwnSessions().data ?? [];
+  const home = useHomeDir();
+  if (own.length === 0) return null;
+  return (
+    <Section title="Your own sessions" note="Their tokens are not in the budget">
+      <ul>
+        {own.map(({ id, folder, guarded, started_at, tokens }) => (
+          <li key={id} className="li flex-wrap">
+            <StatusDot status="with_you" />
+            <span className="path min-w-40 flex-1 truncate" title={folder}>
+              {shortPath(folder, home)}
+            </span>
+            <span className={guarded ? "text-fg2" : "text-human"}>{guarded ? "guard" : "no guard"}</span>
+            <span className="text-fg2">since {formatClock(started_at).slice(0, 5)}</span>
+            <span className="text-right">
+              {tokens
+                ? `${formatTokens(tokens.input + tokens.output + tokens.cache_write)} tokens, and ${formatTokens(tokens.cache_read)} from the cache`
+                : "tokens not known"}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </Section>
   );
 }
 

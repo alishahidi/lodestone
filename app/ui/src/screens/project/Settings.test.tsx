@@ -8,7 +8,7 @@ import { aProject } from "@/test/data";
 import { renderWithProviders } from "@/test/render";
 import { Settings } from "./Settings";
 
-const mocks = vi.hoisted(() => ({ projectGet: vi.fn(), projectUpdateSettings: vi.fn(), projectFoundCommands: vi.fn() }));
+const mocks = vi.hoisted(() => ({ projectGet: vi.fn(), projectUpdateSettings: vi.fn(), projectFoundCommands: vi.fn(), projectLastLook: vi.fn() }));
 vi.mock("@/bindings", () => ({ commands: mocks, events: {} }));
 
 let stored: ProjectSettings;
@@ -31,7 +31,8 @@ describe("Project settings", () => {
       stored = settings;
       return project();
     });
-    mocks.projectFoundCommands.mockResolvedValue({ build: ["cargo build", "npm run build"], test: ["cargo test"], lint: [], contract: [] });
+    mocks.projectLastLook.mockResolvedValue(null);
+    mocks.projectFoundCommands.mockResolvedValue({ build: ["cargo build", "npm run build"], test: ["cargo test"], lint: [], contract: [], setup: [] });
   });
 
   it("chooses the model of each kind of work, and keeps one with a full name", async () => {
@@ -94,7 +95,7 @@ describe("Project settings", () => {
     await userEvent.selectOptions(checks.getByLabelText("Test"), "none");
     await userEvent.click(save);
     expect(await checks.findByText("Saved.")).toBeVisible();
-    expect(stored).toEqual({ verify: { build: "make", test: "", lint: null, contract: null } });
+    expect(stored).toEqual({ verify: { setup: null, build: "make", test: "", lint: null, contract: null } });
   });
 
   it("keeps commands that were typed and not saved when the user leaves", async () => {

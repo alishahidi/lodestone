@@ -116,8 +116,8 @@ export function CheckpointsInHistory({ task }: { task: Task }) {
             <span className="w-30 shrink-0 text-fg3">{formatExact(c.created_at)}</span>
             <Label checkpoint={c} />
             {canGoBack(task) && (
-              <Button variant="quiet" aria-label={`Roll back to here: ${labelOf(c)}, ${formatExact(c.created_at)}`} onClick={() => setTo(c)}>
-                Roll back to here
+              <Button variant="quiet" aria-label={`Go back to here: ${labelOf(c)}, ${formatExact(c.created_at)}`} onClick={() => setTo(c)}>
+                Go back to here
               </Button>
             )}
           </li>

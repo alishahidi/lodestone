@@ -11,7 +11,7 @@ use std::process::Command;
 use lodestone_domain::{
     CheckpointKind, Run, RunKind, SessionHolder, Task, TaskStatus, ToolSession,
 };
-use lodestone_git::{Vcs, Worktree};
+use lodestone_git::{take_copies, Vcs, Worktree};
 use lodestone_library::{session_servers, SessionSkills};
 use lodestone_planner::run::{numbered, task_text};
 use lodestone_runner::ClaudeRunner;
@@ -19,7 +19,7 @@ use lodestone_store::{
     now_ms, NewCheckpoint, NewSession, Store, StoreError, TaskResume, BY_HAND as BY_HAND_MODEL,
 };
 
-use crate::commands::environment;
+use crate::commands::{copy_files, environment};
 use crate::decide::open_folder;
 use crate::goback::{already_begun, last_session};
 use crate::guard::{Given, Programs, Watched};
@@ -266,7 +266,12 @@ pub async fn open(
          does that when the task is given back.\n\n{text}"
     ));
     spec.resume = goes_on;
-    spec.env = environment(&tree.path, &vcs.push_addresses(root).await?);
+    copy_files(&project, &tree.path).await?;
+    spec.env = environment(
+        &project.settings,
+        &tree.path,
+        &vcs.push_addresses(root).await?,
+    );
     let library = store.list_library(&project.workspace_id).await?;
     let given = Given {
         db: &store.file().await?,
@@ -289,7 +294,7 @@ pub async fn open(
 }
 
 /// A name for a new session, in the form that Claude Code wants.
-fn new_session_id() -> String {
+pub fn new_session_id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
 
@@ -376,7 +381,11 @@ impl Scheduler {
             keep_files(&self.store, vcs, tree, &task, session, kind).await?;
         }
         let moved = match &tree {
-            Some(tree) => move_ignored(vcs, data_dir, tree, &task).await?,
+            Some(tree) => {
+                let root = Path::new(&project.root_path);
+                take_copies(root, &tree.path).map_err(|e| TaskError::NotReady(e.to_string()))?;
+                move_ignored(vcs, data_dir, tree, &task).await?
+            }
             None => None,
         };
         let why = match (&tree, moved) {

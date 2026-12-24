@@ -13,7 +13,7 @@ use crate::by_hand::{keep_hand_work, lock};
 use crate::goback::put_back;
 use crate::guard::{remove_skills, SKILLS_FOLDER, WATCH_FILES};
 use crate::review::finish_moves;
-use crate::run::{is_not_reviewed, waits_for_review, worktree_of, worktrees_of};
+use crate::run::{is_not_reviewed, waits_for_review, worktree_of, worktrees_of, WITH_WORK};
 use crate::schedule::CLOSED;
 use crate::together::{discard, TOGETHER};
 
@@ -166,7 +166,12 @@ async fn recover_task(
         }
     }
     let reason = "Lodestone was closed while it worked on this task.";
-    let own = keep_hand_work(store, &task.id, reason).await?;
+    let mut own = keep_hand_work(store, &task.id, reason).await?;
+    let resumed = store.get_resume(&task.id).await?;
+    if own.is_none() && resumed.is_some_and(|r| r.session_id.is_none()) {
+        // It went on with the work of its last try, which is still there.
+        own = Some(format!("{WITH_WORK} {reason}"));
+    }
     if own.is_none() {
         store.set_task_result(&task.id, None, None).await?;
     }

@@ -114,8 +114,8 @@ function Installed({ sources, items, busy, onLook }: {
         {sources.map((source) => (
           <li key={source.id} className="li flex-wrap">
             <div className="min-w-0 flex-1 basis-40">
-              <p className="truncate">{source.name}</p>
-              <p className="truncate text-xs text-fg3" title={source.address || undefined}>
+              <p dir="auto" className="truncate">{source.name}</p>
+              <p dir="auto" className="truncate text-xs text-fg3" title={source.address || undefined}>
                 {[countsOf(items.filter((i) => i.source_id === source.id).map((i) => i.body.kind)) || "no items any more", from[source.kind]].join(", ")}
               </p>
             </div>
@@ -130,7 +130,7 @@ function Installed({ sources, items, busy, onLook }: {
         {!own && (
           <li className="li flex-wrap">
             <div className="min-w-0 flex-1 basis-40">
-              <p className="truncate">Skills of Lodestone</p>
+              <p dir="auto" className="truncate">Skills of Lodestone</p>
               <p className="text-xs text-fg3">For APIs, screens, databases, errors and releases. Not in your library yet.</p>
             </div>
             <Button aria-label="Look at the skills of Lodestone" aria-disabled={busy} onClick={() => !busy && onLook({ kind: "built_in", address: "" })}>

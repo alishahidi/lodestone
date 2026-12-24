@@ -75,7 +75,7 @@ describe("Plan tab", () => {
     vi.resetAllMocks();
     mocks.attachList.mockResolvedValue([]);
     mocks.projectFilesLike.mockResolvedValue([]);
-    mocks.workNow.mockResolvedValue({ running: [], paused: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] });
+    mocks.workNow.mockResolvedValue({ running: [], paused: [], with_you: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] });
     usePlanning.setState({ texts: {}, runs: {}, views: {} });
     mocks.healthCheck.mockResolvedValue(healthy);
     mocks.projectGet.mockResolvedValue(billing);

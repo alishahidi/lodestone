@@ -1,5 +1,5 @@
-import { useRef, type RefObject } from "react";
-import { Link, useNavigate } from "react-router";
+import { useEffect, useRef, type RefObject } from "react";
+import { Link, useLocation, useNavigate } from "react-router";
 import type { Project, ProjectSummary, TaskDraft } from "@/bindings";
 import { Button } from "@/components/Button";
 import { ErrorState, LoadingState, OldData } from "@/components/Feedback";
@@ -13,6 +13,7 @@ import { useDeleteTaskDraft, useTaskDrafts } from "@/queries/inbox";
 import { taskPath } from "@/lib/tasks";
 import { usePlanning } from "@/stores/planning";
 import { describeActivity } from "./activity";
+import { ReadyCheck } from "./ReadyCheck";
 import { RequestBox } from "./RequestBox";
 import { Ways } from "./Ways";
 import { ResearchSection } from "./research/ResearchView";
@@ -125,7 +126,7 @@ function Activity({ projectId }: { projectId: string }) {
             </time>
             <StatusDot status={line.status} />
             <b className="min-w-16 shrink-0">{line.subject}</b>
-            <span className="truncate" title={line.text}>
+            <span dir="auto" className="truncate" title={line.text}>
               {line.text}
             </span>
           </li>
@@ -175,7 +176,7 @@ function Running({ project }: { project: Project }) {
         <li key={task.id}>
           <Link className="li rowbtn" to={taskPath(task)}>
             <span className="min-w-0 flex-1 truncate">
-              <b>{task.key}</b> <MarkdownLine text={task.title} />
+              <b>{task.key}</b> <bdi><MarkdownLine text={task.title} /></bdi>
             </span>
             <StatusLabel status={task.status} />
           </Link>
@@ -188,10 +189,17 @@ function Running({ project }: { project: Project }) {
 /** A project's first tab: ask for work, see what happened, and the headline numbers. */
 export function Overview({ project }: { project: Project }) {
   const box = useRef<HTMLTextAreaElement>(null);
+  const { state, key } = useLocation();
+  // The shortcut for a new request leads here.
+  const writes = Boolean((state as { write?: boolean } | null)?.write);
+  useEffect(() => {
+    if (writes) box.current?.focus();
+  }, [writes, key]);
   return (
     <div className="cols grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] gap-10">
       <div className="flex min-w-0 flex-col gap-6">
         <Composer project={project} box={box} />
+        <ReadyCheck project={project} canSkip />
         <FromInbox projectId={project.id} box={box} />
         <Section title="Activity">
           <Activity projectId={project.id} />

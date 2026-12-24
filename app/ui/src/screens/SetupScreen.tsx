@@ -9,7 +9,7 @@ import { StatusLabel, type Status } from "@/components/Status";
 import { cn } from "@/lib/cn";
 import { errorMessage } from "@/lib/errors";
 import { toolChecks, type ToolChecks } from "@/lib/health";
-import { useHealth, useSetClaudePath, useWorkspaces } from "@/queries/hooks";
+import { useGuardCheck, useHealth, useSetClaudePath, useWorkspaces } from "@/queries/hooks";
 import { FirstProject } from "./FirstProject";
 import { ImportSetup } from "./ImportSetup";
 
@@ -51,7 +51,15 @@ function signInText({ claude_auth: auth }: HealthReport, signedIn: boolean | nul
   return auth?.subscription_type ? `Signed in to Claude, ${auth.subscription_type} plan` : "Signed in to Claude";
 }
 
-/** The three requirements, each with its state in words. */
+/** Whether sessions can be kept inside their task. Said only once Claude Code itself works. */
+function GuardLine() {
+  const guard = useGuardCheck();
+  if (guard.isPending) return <CheckLine status="todo">Trying out whether Claude Code asks Lodestone's guard</CheckLine>;
+  const problem = guard.isError ? errorMessage(guard.error) : guard.data;
+  return <CheckLine status={problem ? "failed" : "done"}>{problem ?? "Claude Code asks Lodestone's guard before it acts"}</CheckLine>;
+}
+
+/** The requirements, each with its state in words. */
 function Checks({ report, checks }: { report: HealthReport; checks: ToolChecks }) {
   return (
     <ul className="sec" aria-label="Requirements">
@@ -62,6 +70,7 @@ function Checks({ report, checks }: { report: HealthReport; checks: ToolChecks }
       <CheckLine status={checks.git ? "done" : "failed"}>
         {report.git.problem ?? `git ${report.git.version ?? ""}`}
       </CheckLine>
+      {checks.claude && <GuardLine />}
     </ul>
   );
 }
@@ -157,7 +166,7 @@ function CheckTools({ report, onReady }: { report: HealthReport; onReady: () => 
       <div className="flex min-w-0 flex-col gap-2">
         <h1 className="text-2xl font-bold">Check your tools</h1>
         <p className="text-fg2">
-          Lodestone drives the Claude Code you already use. It needs three things on this machine.
+          Lodestone drives the Claude Code you already use. It needs four things on this machine.
         </p>
       </div>
       <Checks report={report} checks={checks} />

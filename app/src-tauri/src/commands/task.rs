@@ -1,7 +1,7 @@
 //! Commands for working on tasks, and for the trust in a project that this needs.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use lodestone_budget::is_over_estimate;
@@ -16,7 +16,7 @@ use lodestone_orchestrator::circles::{circles_of, Circles};
 use lodestone_orchestrator::commands::COMMAND_LIMIT;
 use lodestone_orchestrator::decide::patch_of;
 use lodestone_orchestrator::detect;
-use lodestone_orchestrator::guard::Programs;
+use lodestone_orchestrator::guard::{rule_for, rules_beside, Programs, Rules};
 use lodestone_orchestrator::recover::remove_worktrees;
 use lodestone_orchestrator::run::TaskLoop;
 use lodestone_orchestrator::schedule::WorkEvent;
@@ -84,6 +84,8 @@ pub(super) fn check_what_is_left(state: &AppState, change_ids: Vec<String>) {
 pub struct TrustInfo {
     /// Its commands that install, build, test and lint, as they are now.
     pub commands: Vec<String>,
+    /// The user's own files that each folder of a task gets a copy of.
+    pub copied_files: Vec<String>,
     /// It has settings for Claude Code, which can start programs.
     pub claude_settings: bool,
     /// The command of its dev server, when it is started for pictures of the screens.
@@ -109,6 +111,7 @@ pub async fn project_trust_info(
     let shows = settings.design_review && settings.design_screenshots;
     let dev_server = settings.dev_server.clone().filter(|_| shows);
     Ok(TrustInfo {
+        copied_files: settings.copied_files.clone(),
         dev_server,
         commands: commands.into_iter().map(|c| c.line).collect(),
         claude_settings: has(".claude/settings.json") || has(".claude/settings.local.json"),
@@ -212,14 +215,21 @@ pub async fn project_stop(state: State<'_, AppState>, project_id: String) -> App
     Ok(state.work.stop(&project_id).await?)
 }
 
-/// Makes a task ready again that needed a person. What they say about it goes into the next prompt.
+/// Makes a task ready again that needed a person. What they say about it goes into the next prompt. With `keep`, the next
+/// try goes on with the files of the last one.
 /// Its project has to run for it to start.
 #[tauri::command]
 pub async fn task_retry(
     state: State<'_, AppState>,
     task_id: String,
     feedback: String,
+    keep: bool,
 ) -> AppResult<Task> {
+    if keep {
+        let data = state.data_dir();
+        let retried = state.work.retry_with_work(&Git, data, &task_id, &feedback);
+        return Ok(retried.await?);
+    }
     Ok(state.work.retry(&task_id, &feedback).await?)
 }
 
@@ -496,6 +506,62 @@ pub async fn permission_answer(
         .await?)
 }
 
+/// The question that waits, and the rules of the session that asks it.
+async fn asked(state: &AppState, permission_id: &str) -> AppResult<(Permission, PathBuf, Rules)> {
+    let gone = || AppError::new("not_found", "Nobody waits for this answer any more.");
+    let open = state.store.open_permissions().await?;
+    let ask = open
+        .into_iter()
+        .find(|a| a.id == permission_id)
+        .ok_or_else(gone)?;
+    let log = state
+        .store
+        .get_run(&ask.run_id)
+        .await?
+        .log_path
+        .ok_or_else(gone)?;
+    let path = rules_beside(Path::new(&log));
+    let rules = Rules::load(&path).map_err(|e| gone().with_details(e.to_string()))?;
+    Ok((ask, path, rules))
+}
+
+/// The rule that "Always allow" would keep for a question: the whole command, letter for letter. `None` when there is none,
+/// for example for a chain of commands.
+#[tauri::command]
+pub async fn permission_rule(
+    state: State<'_, AppState>,
+    permission_id: String,
+) -> AppResult<Option<String>> {
+    let (ask, _, rules) = asked(&state, &permission_id).await?;
+    Ok(rule_for(&ask.tool, &ask.what, &rules))
+}
+
+/// Keeps that rule for the project, and allows what was asked. The session that asks follows it too.
+#[tauri::command]
+pub async fn permission_always(state: State<'_, AppState>, permission_id: String) -> AppResult<()> {
+    let (ask, path, mut rules) = asked(&state, &permission_id).await?;
+    let Some(rule) = rule_for(&ask.tool, &ask.what, &rules) else {
+        let why = "There is no rule for this. You can allow it once.";
+        return Err(AppError::new("invalid", why));
+    };
+    let mut settings = state.store.get_project(&ask.project_id).await?.settings;
+    if !settings.always_allowed.contains(&rule) {
+        settings.always_allowed.push(rule.clone());
+        state
+            .store
+            .update_project_settings(&ask.project_id, &settings)
+            .await?;
+    }
+    rules.allowed.push(rule);
+    if let Err(e) = rules.save(&path) {
+        tracing::warn!(error = %e, "the session that asks does not know the new rule");
+    }
+    Ok(state
+        .store
+        .answer_permission(&permission_id, Answer::Allowed)
+        .await?)
+}
+
 /// A task with what one needs to know about it outside its project.
 #[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct WorkItem {
@@ -537,6 +603,8 @@ pub struct WorkNow {
     pub running: Vec<WorkItem>,
     /// The tasks that the user paused.
     pub paused: Vec<WorkItem>,
+    /// Tasks on which the user goes on by hand.
+    pub with_you: Vec<WorkItem>,
     /// Projects whose plan waits for approval.
     pub plans: Vec<WaitingPlan>,
     /// Tasks that go on only when a person decides, the one that waits longest first.
@@ -557,7 +625,7 @@ const RECENT: i64 = 5;
 /// What runs, waits for the user and was finished in the projects of a workspace.
 #[tauri::command]
 pub async fn work_now(state: State<'_, AppState>, workspace_id: String) -> AppResult<WorkNow> {
-    use TaskStatus::{Blocked, Done, Failed, InProgress, NeedsHuman, Paused, Verifying};
+    use TaskStatus::{Blocked, Done, Failed, InProgress, NeedsHuman, Paused, Verifying, WithYou};
     let store = &state.store;
     store.get_workspace(&workspace_id).await?;
     let mut projects = store.list_projects(&workspace_id).await?;
@@ -571,6 +639,7 @@ pub async fn work_now(state: State<'_, AppState>, workspace_id: String) -> AppRe
     };
     let plans = projects.iter().filter_map(waiting).collect();
     let (mut running, mut paused) = (Vec::new(), Vec::new());
+    let mut with_you = Vec::new();
     let (mut needs_you, mut commits) = (Vec::new(), Vec::new());
     let names: HashMap<&str, &str> = projects
         .iter()
@@ -580,6 +649,7 @@ pub async fn work_now(state: State<'_, AppState>, workspace_id: String) -> AppRe
         let list = match task.status {
             InProgress | Verifying => &mut running,
             Paused => &mut paused,
+            WithYou => &mut with_you,
             NeedsHuman | Failed | Blocked => &mut needs_you,
             Done if task.commit_sha.is_some() => &mut commits,
             _ => continue,
@@ -598,6 +668,7 @@ pub async fn work_now(state: State<'_, AppState>, workspace_id: String) -> AppRe
         plans,
         running: with_runs(&state, running).await?,
         paused: with_runs(&state, paused).await?,
+        with_you: with_runs(&state, with_you).await?,
         needs_you: with_runs(&state, needs_you).await?,
         commits: with_runs(&state, commits).await?,
         ended: ended_lately(&state, &workspace_id, &projects).await?,

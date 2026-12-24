@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useNavigate } from "react-router";
 import { toast } from "sonner";
 import type { Task } from "@/bindings";
 import { Button } from "@/components/Button";
@@ -9,8 +10,9 @@ import { SendKey, WriteBox } from "@/components/WriteBox";
 import { errorMessage } from "@/lib/errors";
 import { filesOf } from "@/lib/patch";
 import { isActive, isResearch, needsPerson } from "@/lib/tasks";
-import { useDecideTask, useRetryTask, useTask, useTaskDiff } from "@/queries/hooks";
+import { useDecideTask, usePlanningRun, useRetryTask, useTask, useTaskDiff } from "@/queries/hooks";
 import { useDrafts } from "@/stores/drafts";
+import { usePlanning } from "@/stores/planning";
 
 /** Most characters the backend takes. */
 const MAX_FEEDBACK = 4000;
@@ -20,8 +22,14 @@ export function Retry({ task, onClose }: { task: Task; onClose: () => void }) {
   // A message that was half written when the session ended is meant for the next one.
   const words = useDrafts((s) => s.drafts[task.id]?.retry ?? s.drafts[task.id]?.message ?? "");
   const writeDraft = useDrafts((s) => s.write);
+  const diff = useTaskDiff(task.id, false);
+  const hasWork = !isResearch(task) && Boolean(diff.data?.patch);
+  // It would not fit to the other change a second time either.
+  const cannotKeep = task.status_reason?.startsWith("Another task changed the same lines") ?? false;
+  const [chosen, setChosen] = useState<"keep" | "afresh" | null>(null);
+  const keep = hasWork && !cannotKeep && chosen !== "afresh";
   const send = () =>
-    retry.mutate({ taskId: task.id, feedback: words }, { onSuccess: () => (writeDraft(task.id, { message: undefined, retry: undefined }), onClose()) });
+    retry.mutate({ taskId: task.id, feedback: words, keep }, { onSuccess: () => (writeDraft(task.id, { message: undefined, retry: undefined }), onClose()) });
   const retry = useRetryTask(task.project_id);
   return (
     <Dialog
@@ -32,7 +40,9 @@ export function Retry({ task, onClose }: { task: Task; onClose: () => void }) {
       description={
         isResearch(task)
           ? "With words from you, it looks again and corrects its last result. Without them, a result that only waits for its review is reviewed. The project goes on too."
-          : "It starts from the newest state of the plan's branch. What this try changed is not used. The project goes on too."
+          : hasWork && !cannotKeep
+            ? "Choose what happens with what the last try changed. The project goes on too."
+            : "It starts from the newest state of the plan's branch. What this try changed is not used. The project goes on too."
       }
       footer={
         <>
@@ -50,6 +60,25 @@ export function Retry({ task, onClose }: { task: Task; onClose: () => void }) {
         </>
       }
     >
+      {hasWork && !cannotKeep && (
+        <fieldset className="mb-4 flex min-w-0 flex-col gap-2">
+          <legend className="sr-only">What happens with the work of the last try</legend>
+          <label className="flex items-baseline gap-2">
+            <input type="radio" name="work" checked={keep} onChange={() => setChosen("keep")} />
+            <span>
+              Keep the work
+              <span className="block text-xs text-fg2">A new session goes on with these files, and is told what was wrong with them.</span>
+            </span>
+          </label>
+          <label className="flex items-baseline gap-2">
+            <input type="radio" name="work" checked={!keep} onChange={() => setChosen("afresh")} />
+            <span>
+              Start again
+              <span className="block text-xs text-fg2">It starts from the newest state of the plan's branch. What this try changed is not used.</span>
+            </span>
+          </label>
+        </fieldset>
+      )}
       <Field
         label="What should be different?"
         hint="Claude Code reads this with the task. You can leave it empty."
@@ -137,6 +166,29 @@ function Confirm({ task, as, onClose }: { task: Task; as: "skipped" | "done"; on
   );
 }
 
+/** A session said that the request needs a plan. */
+const isTooLarge = (task: Task) => task.status === "needs_human" && /too large:/i.test(task.status_reason ?? "");
+
+/** Puts the request of a task into the box of its project, to plan it there. The task itself stays until the user skips it. */
+function PlanIt({ task, wait }: { task: Task; wait: boolean }) {
+  const navigate = useNavigate();
+  const running = usePlanningRun(task.project_id)?.status === "pending";
+  const plan = () => {
+    const { texts, setText } = usePlanning.getState();
+    const text = texts[task.project_id] ?? "";
+    const request = task.description.trim() || task.title;
+    // What is typed there already stays, and nothing is asked for twice.
+    if (!text.includes(request)) setText(task.project_id, [text.trimEnd(), request].filter(Boolean).join("\n\n"));
+    toast.success("The request is in the box", { description: `Press Continue to plan it. ${task.key} stays until you skip it.` });
+    void navigate(`/p/${task.project_id}`);
+  };
+  return (
+    <Button variant="primary" aria-disabled={wait || running} why={running && "Another request is being planned now"} onClick={() => wait || running || plan()}>
+      Plan it
+    </Button>
+  );
+}
+
 /** What the user can decide about a task that is not over. While `wait`, the buttons do nothing yet. */
 export function Decide({ task, wait = false }: { task: Task; wait?: boolean }) {
   const [open, setOpen] = useState<"retry" | "skipped" | "done" | null>(null);
@@ -146,9 +198,10 @@ export function Decide({ task, wait = false }: { task: Task; wait?: boolean }) {
   const why = active ? "Lodestone works on it. Pause or cancel it first." : undefined;
   return (
     <>
+      {isTooLarge(task) && <PlanIt task={task} wait={wait} />}
       <Button
         disabled={!needsPerson(task)}
-        title={why ?? (needsPerson(task) ? undefined : task.status === "paused" ? "It is paused. Send it a message, then resume it." : "It was not tried yet")}
+        why={why ?? (needsPerson(task) ? undefined : task.status === "paused" ? "It is paused. Send it a message, then resume it." : "It was not tried yet")}
         {...ask("retry")}
       >
         <Icon name="retry" />

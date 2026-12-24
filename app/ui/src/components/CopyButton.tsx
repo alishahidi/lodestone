@@ -10,12 +10,17 @@ export function CopyButton({
   label = "Copy",
   what,
   variant,
+  iconOnly = false,
+  tabIndex,
 }: {
   text: string;
   label?: string;
   /** What is copied, for screen readers when several buttons say "Copy". */
   what?: string;
   variant?: ButtonVariant;
+  /** Only the sign, for beside a short text. */
+  iconOnly?: boolean;
+  tabIndex?: number;
 }) {
   const [state, setState] = useState<keyof typeof words>("idle");
   useEffect(() => {
@@ -35,11 +40,21 @@ export function CopyButton({
 
   return (
     <>
-      <Button variant={variant} onClick={copy} aria-label={what ? `${label} ${what}` : undefined}>
+      <Button
+        variant={iconOnly ? "quiet" : variant}
+        iconOnly={iconOnly}
+        className={iconOnly ? "h-6! w-6! align-middle" : undefined}
+        tabIndex={tabIndex}
+        onClick={copy}
+        title={iconOnly ? `${label} ${what ?? ""}`.trim() : undefined}
+        aria-label={what ? `${label} ${what}` : undefined}
+      >
         <Icon name={state === "copied" ? "check" : "copy"} />
-        {words[state] ?? label}
+        {!iconOnly && (words[state] ?? label)}
       </Button>
-      <span role="status" className="sr-only">
+      {/* A small one stands beside many texts. It speaks only after a click: a dialog leaves what can speak open to a
+          screen reader, with the screen around it. */}
+      <span role={iconOnly ? undefined : "status"} aria-live={iconOnly && state === "idle" ? undefined : "polite"} className="sr-only">
         {words[state]}
       </span>
     </>

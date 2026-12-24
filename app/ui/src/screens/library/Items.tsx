@@ -42,7 +42,7 @@ function Row({ item, shelf, projects, open, onOpen }: {
     <li ref={row}>
       <button type="button" className={cn("rowbtn block px-3 py-2", open && "on")} aria-current={open || undefined} onClick={onOpen}>
         <span className={cn("block truncate", !item.enabled && "text-fg3")} title={item.name}>{item.name}</span>
-        <span className="block truncate text-xs text-fg3" title={about}>
+        <span dir="auto" className="block truncate text-xs text-fg3" title={about}>
           {about}
         </span>
       </button>
@@ -107,8 +107,8 @@ function Content({ all, shelf, projects }: { all: LibraryItem[]; shelf: Shelf; p
           {hasNew && (
             <li>
               <button type="button" className={cn("rowbtn block px-3 py-2", isNew && "on")} aria-current={isNew || undefined} onClick={openNew}>
-                <span className="block truncate">{`New ${one}`}</span>
-                <span className="block truncate text-xs text-fg3">not saved</span>
+                <span dir="auto" className="block truncate">{`New ${one}`}</span>
+                <span dir="auto" className="block truncate text-xs text-fg3">not saved</span>
               </button>
             </li>
           )}

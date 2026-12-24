@@ -696,7 +696,7 @@ test("the keyboard alone goes back to a checkpoint on Live, and the task goes on
   await expect(newest).not.toBeChecked();
   await expect(pane.getByRole("radio", { checked: true })).toBeFocused();
   await page.keyboard.press("Tab");
-  const back = pane.getByRole("button", { name: "Roll back files to here" });
+  const back = pane.getByRole("button", { name: "Go back to here" });
   await expect(back).toBeFocused();
   await expect(back).toBeInViewport({ ratio: 1 });
   await page.keyboard.press("Enter");
@@ -713,6 +713,7 @@ test("a fork takes the pane away for a moment, and not the keyboard", async ({ p
   await open(page, "/w/ws0001/live", { width: 1024, height: 700 });
   const pane = page.getByRole("article", { name: "BIL-32 live" });
   await pane.getByRole("button", { name: "Checkpoints of BIL-32" }).press("Enter");
+  await pane.getByText("More", { exact: true }).press("Enter");
   const fork = pane.getByRole("button", { name: "Fork a new attempt from here" });
   await fork.press("Enter");
   await expect(page.getByText("A new attempt of BIL-32 starts")).toBeVisible();
@@ -727,7 +728,8 @@ for (const [width, height] of [[1024, 700], [1280, 820], [640, 410]] as const)
     await page.goto("/?mock=many#/w/ws0001/live");
     const pane = page.getByRole("article", { name: "BIL-32 live" });
     await pane.getByRole("button", { name: "Checkpoints of BIL-32" }).click();
-    for (const name of ["Roll back files to here", "Fork a new attempt from here", "Retry with this prompt"]) {
+    await pane.getByText("More", { exact: true }).click();
+    for (const name of ["Go back to here", "Fork a new attempt from here", "Retry with this prompt"]) {
       const button = pane.getByRole("button", { name });
       await button.scrollIntoViewIfNeeded();
       await expect(button).toBeInViewport({ ratio: 1 });
@@ -739,7 +741,7 @@ for (const [width, height] of [[1024, 700], [1280, 820], [640, 410]] as const)
 test("the drawer goes back to a checkpoint, and keeps the focus", async ({ page }) => {
   await open(page, "/p/pr0004/board?task=task-32", { width: 1024, height: 700 });
   await page.getByRole("tab", { name: "History" }).click();
-  const first = page.getByRole("button", { name: /^Roll back to here: Start of attempt 2/ });
+  const first = page.getByRole("button", { name: /^Go back to here: Start of attempt 2/ });
   await first.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Go back in BIL-32" });
   await expect(dialog).toBeFocused();
@@ -750,6 +752,7 @@ test("the drawer goes back to a checkpoint, and keeps the focus", async ({ page 
   }).toPass();
   await expect(first).toBeFocused();
   await first.press("Enter");
+  await dialog.getByText("More", { exact: true }).press("Enter");
   const box = dialog.getByRole("textbox");
   await box.fill("Only the filter.");
   await dialog.getByRole("button", { name: "Retry with this prompt" }).press("Enter");
@@ -757,7 +760,7 @@ test("the drawer goes back to a checkpoint, and keeps the focus", async ({ page 
   const drawer = page.getByRole("dialog");
   await expect(drawer.getByText("Only the filter.")).toBeVisible();
   // Its row loses the button when the task is ready, and the drawer takes the keyboard right after.
-  await expect(drawer.getByRole("button", { name: /^Roll back to here/ })).toHaveCount(0);
+  await expect(drawer.getByRole("button", { name: /^Go back to here/ })).toHaveCount(0);
   await expect.poll(() => drawer.evaluate((el) => el.contains(document.activeElement))).toBe(true);
 });
 

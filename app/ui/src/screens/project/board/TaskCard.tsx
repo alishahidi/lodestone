@@ -54,11 +54,11 @@ export function TaskCard({ task, to, overEstimate, describedBy }: Props) {
     <Link className="task" to={to} aria-describedby={describedBy} aria-keyshortcuts={describedBy && "Alt+ArrowUp Alt+ArrowDown"}>
       <span className="flex min-w-0 items-center gap-2">
         <b className="shrink-0">{task.key}</b>
-        <span className="ml-auto truncate text-xs text-fg3">{kind(task)}</span>
+        <span dir="auto" className="ml-auto truncate text-xs text-fg3">{kind(task)}</span>
       </span>
-      <span className="clamp [overflow-wrap:anywhere]"><MarkdownLine text={task.title} /></span>
+      <span dir="auto" className="clamp [overflow-wrap:anywhere]"><MarkdownLine text={task.title} /></span>
       {scope && (
-        <span className="block truncate text-xs text-fg3" title={scope}>
+        <span dir="auto" className="block truncate text-xs text-fg3" title={scope}>
           {scope}
         </span>
       )}

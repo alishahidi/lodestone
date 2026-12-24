@@ -19,7 +19,7 @@ const item = (n: number, project: string, change: Partial<Task> = {}) => ({
   run: aRun(`r${n}`, going),
   reviews: [], unread: [], pausing: false, cancelling: false,
 });
-const now = (...running: unknown[]) => mocks.workNow.mockResolvedValue({ running, paused: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] });
+const now = (...running: unknown[]) => mocks.workNow.mockResolvedValue({ running, paused: [], with_you: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] });
 const show = () => renderWithProviders(<LiveScreen />, { route: "/w/w1/live", path: "/w/:ws/live" });
 
 describe("Live", () => {
@@ -77,7 +77,7 @@ describe("Live", () => {
     const pane = await opened();
     await userEvent.click(await within(pane).findByRole("radio", { name: /^Start of attempt 2/ }));
     expect(pane).toHaveTextContent("The files of 3 Feb, 09:05:00, when attempt 2 began. What is there now is kept as a checkpoint too.");
-    const button = within(pane).getByRole("button", { name: "Roll back files to here" });
+    const button = within(pane).getByRole("button", { name: "Go back to here" });
     expect(button).toHaveAccessibleDescription(/Pauses it.*still knows everything.*Its session ends at once, not after its step/);
     await userEvent.click(button);
     expect(mocks.taskGoBack).toHaveBeenCalledExactlyOnceWith("t1", "c1", "files", null);
@@ -128,7 +128,7 @@ describe("Live", () => {
     expect(await within(pane).findByRole("textbox", { name: /edited prompt/ })).toHaveValue("Task 1");
     let end = () => {};
     mocks.taskGoBack.mockReturnValue(new Promise<Task>((resolve) => (end = () => resolve(aTask(1)))));
-    const files = within(pane).getByRole("button", { name: "Roll back files to here" });
+    const files = within(pane).getByRole("button", { name: "Go back to here" });
     // The second comes before the screen knows of the first.
     files.click();
     within(pane).getByRole("button", { name: "Fork a new attempt from here" }).click();
@@ -260,7 +260,7 @@ describe("Live", () => {
 
   it("keeps a pane for a paused task, and goes on with it and its project", async () => {
     const paused = { ...item(1, "billing-api", { status: "paused" }), run: aRun("r1", { exit_status: "paused" }) };
-    mocks.workNow.mockResolvedValue({ running: [], paused: [paused], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] });
+    mocks.workNow.mockResolvedValue({ running: [], paused: [paused], with_you: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] });
     mocks.taskResume.mockResolvedValue(aTask(1, { status: "ready" }));
     mocks.projectGoOn.mockResolvedValue(aProject("billing-api", "w1", "billing-api", "running"));
     show();
@@ -288,7 +288,7 @@ describe("Live", () => {
 
   it("leaves a pane in its place when its task pauses", async () => {
     const [first, second] = [item(1, "billing-api", { status: "paused" }), item(2, "web-app")];
-    mocks.workNow.mockResolvedValue({ running: [second], paused: [first], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] });
+    mocks.workNow.mockResolvedValue({ running: [second], paused: [first], with_you: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] });
     show();
     const panes = await screen.findAllByRole("article");
     expect(panes.map((p) => p.getAttribute("aria-label"))).toEqual(["BIL-1 live", "BIL-2 live"]);
@@ -307,7 +307,7 @@ describe("Live", () => {
     circles: { run_id: `r${n}`, error: "Cannot find name DateRange", count: 3, checkpoint_id: "c4", steps: 2, ...change },
   });
   const inCircles = (needs_you: unknown[], ...running: unknown[]) =>
-    mocks.workNow.mockResolvedValue({ running, paused: [], plans: [], needs_you, commits: [], ended: [], finished: [], asks: [] });
+    mocks.workNow.mockResolvedValue({ running, paused: [], with_you: [], plans: [], needs_you, commits: [], ended: [], finished: [], asks: [] });
 
   it("says that a session went in circles, also when nothing runs, and rolls its files back", async () => {
     inCircles([stopped(19)]);
@@ -332,7 +332,7 @@ describe("Live", () => {
     const dialog = screen.getByRole("dialog", { name: "Try BIL-19 again" });
     await userEvent.type(within(dialog).getByRole("textbox"), "Import it.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
-    expect(mocks.taskRetry).toHaveBeenCalledExactlyOnceWith("t19", "Import it.");
+    expect(mocks.taskRetry).toHaveBeenCalledExactlyOnceWith("t19", "Import it.", false);
     expect(screen.getByRole("article", { name: "BIL-1 live" })).toBeInTheDocument();
   });
 
@@ -361,7 +361,7 @@ describe("Live", () => {
     return screen.getByRole("button", { name });
   };
   const asking = (...asks: Permission[]) =>
-    mocks.workNow.mockResolvedValue({ running: [item(1, "billing-api"), item(2, "web-app")], paused: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks });
+    mocks.workNow.mockResolvedValue({ running: [item(1, "billing-api"), item(2, "web-app")], paused: [], with_you: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks });
 
   it("shows what a session asks in its own pane, one at a time, and answers it once", async () => {
     asking(anAsk(), anAsk({ id: "a2", what: "docker compose down" }));
@@ -445,7 +445,7 @@ describe("Review of phase 10", () => {
     ...item(19, "web-app", { status: "needs_human", attempts: 1 }),
     circles: { run_id: "r19", error: "Cannot find name DateRange", count: 3, checkpoint_id: "c4", steps: 2, ...change },
   });
-  const work = (change: object) => mocks.workNow.mockResolvedValue({ running: [], paused: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [], ...change });
+  const work = (change: object) => mocks.workNow.mockResolvedValue({ running: [], paused: [], with_you: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [], ...change });
   const settled = async (name: string) => {
     await waitFor(() => expect(screen.getByRole("button", { name })).toHaveAttribute("aria-disabled", "false"), { timeout: 2000 });
     return screen.getByRole("button", { name });
@@ -484,7 +484,7 @@ describe("Review of phase 10", () => {
     mocks.taskGoBack.mockReturnValue(new Promise((_, no) => (fail = () => no({ code: "git", message: "The files are locked.", details: null }))));
     show();
     await userEvent.click(await screen.findByRole("button", { name: "Checkpoints of BIL-1" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Roll back files to here" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Go back to here" }));
     // The backend has ended the session, so the task is no longer among those that run.
     work({ running: [item(2, "web-app")], needs_you: [item(1, "billing-api", { status: "needs_human" })] });
     expect(await screen.findByText("1 task in 1 project", {}, { timeout: 5000 })).toBeInTheDocument();
@@ -579,7 +579,7 @@ describe("Review of phase 10", () => {
     mocks.taskGoBack.mockRejectedValue({ code: "git", message: "The files are locked.", details: null });
     show();
     await userEvent.click(await screen.findByRole("button", { name: "Checkpoints of BIL-1" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Roll back files to here" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Go back to here" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("The files are locked.");
     await userEvent.click(screen.getByRole("radio", { name: /^Start of attempt/ }));
     expect(screen.queryByRole("alert")).toBeNull();
@@ -590,7 +590,7 @@ describe("Review of phase 10", () => {
     work({ running: [item(1, "billing-api", { status: "verifying" })] });
     show();
     await userEvent.click(await screen.findByRole("button", { name: "Checkpoints of BIL-1" }));
-    expect(await screen.findByRole("button", { name: "Roll back files to here" })).toHaveAccessibleDescription(/The check of its work ends at once\.$/);
+    expect(await screen.findByRole("button", { name: "Go back to here" })).toHaveAccessibleDescription(/The check of its work ends at once\.$/);
   });
 
   it("counts no time in the pane of a paused task", async () => {

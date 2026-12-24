@@ -5,6 +5,7 @@
 //! on "Resume" can never fall between the last look and the end of the work.
 
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,11 +17,16 @@ use lodestone_domain::{
 use lodestone_git::Vcs;
 use lodestone_planner::run::{PlanningError, PlanningEvent};
 use lodestone_runner::{Activity, AgentRunner};
-use lodestone_store::{Store, StoreError};
+use lodestone_store::{Store, StoreError, TaskResume};
 use tokio::sync::{Mutex, Notify};
 use tokio::task::JoinSet;
 
-use crate::run::{is_not_reviewed, waits_for_review, TaskError, TaskEvent, TaskLoop, TaskStep};
+use crate::by_hand::hold;
+use crate::decide::open_folder;
+use crate::run::{
+    is_not_reviewed, waits_for_review, TaskError, TaskEvent, TaskLoop, TaskStep, SAME_LINES,
+    WITH_WORK,
+};
 use crate::steer::{goes_on_with_all, why_cancelled};
 use crate::stop::Stop;
 
@@ -373,6 +379,17 @@ impl Scheduler {
     /// is to go on in its folder, where it was paused or went back to: they come to that session.
     pub async fn retry(&self, task_id: &str, feedback: &str) -> Result<Task, TaskError> {
         let desk = self.desk.lock().await;
+        self.make_ready(&desk, task_id, feedback, false).await
+    }
+
+    /// `with_work` lets it go on in its folder. That is noted before the task is ready.
+    async fn make_ready(
+        &self,
+        desk: &Desk,
+        task_id: &str,
+        feedback: &str,
+        with_work: bool,
+    ) -> Result<Task, TaskError> {
         let task = self.store.get_task(task_id).await?;
         use TaskStatus::*;
         if desk.works_on(&task) {
@@ -414,11 +431,63 @@ impl Scheduler {
             .status_reason
             .clone()
             .filter(|_| waits_for_review(&task));
-        let said = feedback.map(|words| format!("You said: {words}")).or(waits);
+        let mut said = feedback.map(|words| format!("You said: {words}")).or(waits);
+        if with_work {
+            let task_id = task_id.to_owned();
+            let session_id = None;
+            let resume = TaskResume {
+                task_id,
+                session_id,
+            };
+            self.store.note_resume(&resume).await?;
+            said = Some(format!("{WITH_WORK} {}", said.unwrap_or_default()));
+        }
         Ok(self
             .store
-            .set_task_status(task_id, Ready, said.as_deref())
+            .set_task_status(task_id, Ready, said.as_deref().map(str::trim))
             .await?)
+    }
+
+    /// The same, but the next try goes on with the files of the last one: a new session is told what was wrong there.
+    pub async fn retry_with_work(
+        &self,
+        vcs: &impl Vcs,
+        data_dir: &Path,
+        task_id: &str,
+        feedback: &str,
+    ) -> Result<Task, TaskError> {
+        // Held to the end: a task that is ready without its work would start again from nothing.
+        let desk = self.desk.lock().await;
+        let task = self.store.get_task(task_id).await?;
+        let refuse = |why: String| Err(TaskError::NotReady(why));
+        let _hold = hold(data_dir, &task)?;
+        if !matches!(task.status, TaskStatus::NeedsHuman | TaskStatus::Failed) || task.is_research()
+        {
+            return refuse(format!(
+                "{} has no work of a last try to go on with.",
+                task.key
+            ));
+        }
+        let reason = task.status_reason.as_deref().unwrap_or_default();
+        if reason.starts_with(SAME_LINES) {
+            return refuse(format!(
+                "Another task changed the same lines, so the work of {} would not fit again. Start again from the newest \
+                 state.",
+                task.key
+            ));
+        }
+        let project = self.store.get_project(&task.project_id).await?;
+        if open_folder(vcs, data_dir, &project, &task).await?.is_none() {
+            return refuse(format!(
+                "The folder of {} is not there any more. Start again.",
+                task.key
+            ));
+        }
+        // Only its review is missing, and nothing new was said.
+        if waits_for_review(&task) && feedback.trim().is_empty() {
+            return self.make_ready(&desk, task_id, feedback, false).await;
+        }
+        self.make_ready(&desk, task_id, feedback, true).await
     }
 
     /// Waits until nothing works on the project, at most `limit`. False when something still does.

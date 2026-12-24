@@ -451,6 +451,28 @@ pub(crate) async fn add(path: &Path, env: &[(&str, &OsStr)]) -> Result<Vec<PathB
         left_out.push(p);
         left_out
     }));
+    let copies = crate::copies::copied(path);
+    if !copies.is_empty() {
+        // A session can have added them itself, or have changed what git ignores.
+        let mut out = [
+            "rm",
+            "--cached",
+            "--quiet",
+            "--force",
+            "--ignore-unmatch",
+            "--",
+        ]
+        .map(OsString::from)
+        .to_vec();
+        let all = copies.iter();
+        out.extend(all.map(|c| OsString::from(format!(":(literal){c}"))));
+        git_with(path, &out, env).await?;
+        // Git refuses to leave out by name what it ignores anyway.
+        let asked = ["check-ignore", "--no-index", "-z", "--stdin"];
+        let ignored = try_git(path, &asked, &copies.join("\0")).await?.parts();
+        let open = copies.iter().filter(|c| !ignored.contains(c));
+        args.extend(open.map(|c| OsString::from(format!(":(exclude,literal){c}"))));
+    }
     git_with(path, &args, env).await?;
     Ok(inner)
 }

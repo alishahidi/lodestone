@@ -3,10 +3,12 @@ import { Field, Input, Textarea } from "@/components/Field";
 import { Section } from "@/components/Section";
 import { useProjectSettings } from "@/queries/hooks";
 import { usePlanning } from "@/stores/planning";
+import { ReadyCheck } from "./ReadyCheck";
 import { CheckCommands } from "./settings/CheckCommands";
 import { Limits, Models } from "./settings/Limits";
 import { Autonomy, Permissions } from "./settings/Permissions";
 import { ProjectItself } from "./settings/ProjectItself";
+import { TaskFolder } from "./settings/TaskFolder";
 import { SaveLine, SettingSwitch } from "./settings/parts";
 
 type SwitchName = "research_web" | "design_review" | "design_screenshots";
@@ -124,7 +126,9 @@ export function Settings({ project }: { project: Project }) {
           <LookAndFeel project={project} />
         </div>
         <div className="flex min-w-0 flex-col gap-6">
+          <ReadyCheck project={project} />
           <CheckCommands project={project} />
+          <TaskFolder project={project} />
           <Permissions project={project} />
           <Autonomy project={project} />
           <ProjectItself project={project} />

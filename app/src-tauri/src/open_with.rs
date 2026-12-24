@@ -153,6 +153,32 @@ pub fn open(
     let (program, args) = command_for(what, commands, folder, inside)?;
     let mut command = Command::new(&program);
     command.args(args).current_dir(folder);
+    start(command)
+}
+
+/// The address of a web page, and nothing else: another program or a file must never open from a text that Claude wrote.
+fn is_page(url: &str) -> bool {
+    let rest = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"));
+    let is_plain = |c: char| !c.is_whitespace() && !c.is_control();
+    url.len() <= 2_000 && rest.is_some_and(|r| !r.is_empty() && r.chars().all(is_plain))
+}
+
+/// Opens a web page in the user's browser.
+pub fn open_page(url: &str) -> Result<(), String> {
+    if !is_page(url) {
+        return Err("Only the address of a web page can be opened.".to_owned());
+    }
+    let program = find("xdg-open").ok_or("No program that opens web pages is found (xdg-open).")?;
+    let mut command = Command::new(program);
+    command.arg(url);
+    start(command)
+}
+
+/// Starts a program that goes on when Lodestone closes.
+fn start(mut command: Command) -> Result<(), String> {
+    let name = command.get_program().to_string_lossy().into_owned();
     command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -160,7 +186,7 @@ pub fn open(
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
     let started = command.spawn();
-    let mut child = started.map_err(|e| format!("{} did not start: {e}", program.display()))?;
+    let mut child = started.map_err(|e| format!("{name} did not start: {e}"))?;
     // Somebody has to take note of its end.
     std::thread::spawn(move || child.wait());
     Ok(())
@@ -169,6 +195,21 @@ pub fn open(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_address_of_a_web_page_is_opened() {
+        assert!(is_page("https://example.com/a?b=c#d") && is_page("http://localhost:5173"));
+        for bad in [
+            "file:///etc/passwd",
+            "https://",
+            "javascript:alert(1)",
+            "-x",
+            "https://a b",
+            "HTTPS",
+        ] {
+            assert!(!is_page(bad), "{bad}");
+        }
+    }
 
     #[test]
     fn the_command_of_the_user_gets_the_folder() {

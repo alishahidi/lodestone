@@ -69,9 +69,9 @@ function Expensive({ tasks, projectId }: { tasks: TaskUse[]; projectId: string }
         {tasks.map((task) => (
           <li key={task.id}>
             <Link className="li rowbtn" to={taskPath({ id: task.id, project_id: projectId })}>
-              <b className="w-16 shrink-0 truncate">{task.key}</b>
+              <b dir="auto" className="w-16 shrink-0 truncate">{task.key}</b>
               <span className="min-w-0 flex-1">
-                <span className="block truncate">
+                <span dir="auto" className="block truncate">
                   <MarkdownLine text={task.title} />
                 </span>
                 {task.over_estimate && <span className="block text-xs text-blocked">far over its estimate</span>}

@@ -1,6 +1,10 @@
 /** Query keys, in one place so invalidation stays consistent. */
 export const qk = {
   health: ["health"] as const,
+  /** Below it: another Claude Code is tried out again. */
+  guard: ["health", "guard"] as const,
+  permissionRule: (id: string) => ["permission-rule", id] as const,
+  ownSessions: ["own-sessions"] as const,
   homeDir: ["home-dir"] as const,
   appSettings: ["app-settings"] as const,
   notifications: ["notifications"] as const,
@@ -14,6 +18,7 @@ export const qk = {
   allAttached: ["attached"] as const,
   attached: (place: string) => ["attached", place] as const,
   filesLike: (projectId: string, words: string) => ["files-like", projectId, words] as const,
+  look: (projectId: string) => ["look", projectId] as const,
   plan: (projectId: string) => ["plan", projectId] as const,
   planning: (projectId: string) => ["planning", projectId] as const,
   planningStep: (projectId: string, step: string) => ["planning", projectId, step] as const,

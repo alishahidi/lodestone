@@ -253,6 +253,8 @@ pub fn judge(command: &str, cwd: Option<&Path>, rules: &Rules) -> Verdict {
     if command.unread {
         unsure = Some("It is too long or too tangled to say what it does.".to_owned());
     }
+    let is_plain = !whole.contains(['$', '`', ';', '|', '&', '<', '>', '(', '\n']);
+    let is_single = is_plain && !command.unread && command.calls.len() == 1;
     let calls = command.calls;
     // Whatever stands before it, and whichever quotes are around its words.
     if !rules.denylist.is_empty() {
@@ -319,7 +321,38 @@ pub fn judge(command: &str, cwd: Option<&Path>, rules: &Rules) -> Verdict {
             }
         }
     }
+    // Only in the folder where the user saw it: elsewhere it can do something else.
+    let is_here = cwd.is_some_and(|c| real(c) == rules.folder);
+    if is_single && is_here && rules.allowed.iter().any(|r| r == whole) {
+        return Verdict::Fine;
+    }
     unsure.map_or(Verdict::Fine, Verdict::Unsure)
+}
+
+/// Longest command that can be allowed for always.
+const MAX_RULE: usize = 1000;
+
+/// The rule with which the user can always allow what a tool asked for: the command as it is. `None` for a chain of
+/// commands, for one whose words are only known when it runs, and for all that the guard forbids.
+pub fn rule_for(tool: &str, command: &str, rules: &Rules) -> Option<String> {
+    let rule = command.trim();
+    // What was hidden or made visible for the user is not what runs.
+    let is_odd =
+        rule.contains("[hidden]") || rule.contains("\\u{") || rule.contains(char::is_control);
+    if tool != "Bash" || rule.is_empty() || is_odd || rule.chars().count() > MAX_RULE {
+        return None;
+    }
+    let with = Rules {
+        allowed: vec![rule.to_owned()],
+        ..rules.clone()
+    };
+    let asks = |rules: &Rules| judge(rule, Some(&rules.folder), rules);
+    let without = Rules {
+        allowed: Vec::new(),
+        ..rules.clone()
+    };
+    let helps = matches!(asks(&without), Verdict::Unsure(_)) && asks(&with) == Verdict::Fine;
+    helps.then(|| rule.to_owned())
 }
 
 /// Most parts of one pipe that are compared with the user's list.
@@ -1363,6 +1396,52 @@ pub(crate) fn tidy(path: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn always_allowed_is_one_command_and_never_what_is_forbidden() {
+        let mut rules = Rules {
+            folder: "/data/T".into(),
+            own: "/work/billing-api".into(),
+            denylist: vec!["docker rm*".into()],
+            unsure: crate::Unsure::Ask,
+            ..Rules::default()
+        };
+        assert_eq!(
+            rule_for("Bash", " docker ps ", &rules).as_deref(),
+            Some("docker ps")
+        );
+        for never in [
+            "docker ps && docker stop x",
+            "docker ps | sh",
+            "docker stop $X",
+            "docker stop $(cat x)",
+            "docker login -p [hidden]",
+            "docker rm x",
+            "git push",
+            "npm test",
+        ] {
+            assert_eq!(rule_for("Bash", never, &rules), None, "{never}");
+        }
+        assert_eq!(rule_for("WebFetch", "docker ps", &rules), None);
+        rules.allowed = ["docker ps", "git push", "docker rm x"]
+            .map(Into::into)
+            .into();
+        let judge = |line: &str, at: &str| judge(line, Some(Path::new(at)), &rules);
+        assert_eq!(judge("docker ps", "/data/T"), Verdict::Fine);
+        for asked in ["docker ps -a", "docker ps && docker stop x"] {
+            assert!(
+                matches!(judge(asked, "/data/T"), Verdict::Unsure(_)),
+                "{asked}"
+            );
+        }
+        assert!(matches!(judge("docker ps", "/tmp"), Verdict::Unsure(_)));
+        for never in ["git push", "docker rm x"] {
+            assert!(
+                matches!(judge(never, "/data/T"), Verdict::Refused(_)),
+                "{never}"
+            );
+        }
+    }
 
     fn rules() -> Rules {
         Rules {

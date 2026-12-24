@@ -136,7 +136,7 @@ describe("The written plan", () => {
     vi.resetAllMocks();
     mocks.attachList.mockResolvedValue([]);
     mocks.projectFilesLike.mockResolvedValue([]);
-    mocks.workNow.mockResolvedValue({ running: [], paused: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] });
+    mocks.workNow.mockResolvedValue({ running: [], paused: [], with_you: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] });
     usePlanning.setState({ texts: {}, runs: {}, views: {}, edits: {} });
     const project = aProject("p1", "w1", "billing-api", "draft");
     mocks.healthCheck.mockResolvedValue(healthy);
@@ -491,7 +491,7 @@ describe("The written plan", () => {
     mocks.planApproved.mockResolvedValue(milestones);
     show();
     await screen.findByText("BIL-49");
-    mocks.projectFoundCommands.mockResolvedValue({ build: [], test: [], lint: [], contract: [] });
+    mocks.projectFoundCommands.mockResolvedValue({ build: [], test: [], lint: [], contract: [], setup: [] });
     await userEvent.click(screen.getByRole("tab", { name: "Settings" }));
     await userEvent.click(await screen.findByRole("button", { name: "Edit project" }));
     const prefix = await screen.findByLabelText("Task prefix");

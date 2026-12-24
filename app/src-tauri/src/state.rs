@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use lodestone_orchestrator::own::OwnSessions;
 use lodestone_orchestrator::proof::Proof;
 use lodestone_orchestrator::schedule::Scheduler;
 use lodestone_runner::discovery::find_claude;
@@ -31,6 +32,8 @@ pub struct AppState {
     pub looks: Looks,
     /// Which finished plans the user has merged.
     pub merges: Merges,
+    /// The sessions that the user started with `lodestone claude`.
+    pub own: OwnSessions,
 }
 
 impl AppState {
@@ -44,6 +47,7 @@ impl AppState {
             proof: Proof::default(),
             looks: Looks::default(),
             merges: Merges::default(),
+            own: OwnSessions::default(),
         }
     }
 

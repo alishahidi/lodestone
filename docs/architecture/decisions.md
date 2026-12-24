@@ -1230,3 +1230,30 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **Files that git ignores are moved, not deleted,** when a task is given back: the checks run without them, and no commit has them. They go to `by-hand` in the data folder, and the task says where.
 - **Hand work is never begun afresh.** After a crash, a stop or a failed check the task goes on in its folder, also when it had to wait for another task meanwhile. Whatever changes or removes the folder of a task takes the task's lock first.
 - **Own programs are started without a shell.** The command from the settings is split into words, and nothing else in it has a meaning.
+
+## D108. The folder of a task (19-1, 19-2, 19-5)
+- **The user names what is copied; Lodestone never guesses it into a folder.** Only files that git ignores can be copied, so no commit can have them. The guard keeps sessions from reading them, and their values are taken out of what a log or a report keeps. The same counts for the reviewer and for planning.
+- **A copy that somebody changed in the folder stays,** also when the task goes on or the file leaves the settings. It stays known, so it is still hidden and never committed.
+- **Open:** a program that Claude Code itself runs, such as the tests, can print a copied value to it. Only what Lodestone keeps is cleaned.
+- **The setup command runs only in a trusted project,** in the task's folder, before a session starts. When it fails, the task says so with its output, and no tokens are spent.
+- `LODESTONE_PORT` is a free port for each task. The variables of a project may use it.
+- The check of a new project runs in a folder of its own and changes nothing. Each finding has a button that fixes it.
+
+## D109. `--bare`, trying again, and allowing always (21-1, 21-3, 21-4)
+- **Every session asks for today's behaviour** with `CLAUDE_CODE_SIMPLE=0` and `CLAUDE_CODE_SAFE_MODE=0`. No documented way back exists, and with 2.1.358 the flag `--bare` wins over the variable. So the proof of D99 stays what protects: a Claude Code that does not ask the guard gets no session, and Setup says so.
+- **A new try can keep the work.** It begins with the files of the last one and is told its problems. When its session breaks off or Lodestone closes, the work is still there. It is not offered for research, nor when the same lines changed elsewhere.
+- **"Always allow" keeps one plain command, letter for letter,** only in the task's folder. Nothing with a chain, a pipe, a variable or a redirect, and nothing that the guard forbids. The guard judges first, and the kept rules come after it.
+
+## D110. Text in both directions (20-2)
+- The browser finds the direction of each text by itself (`dir="auto"`, `unicode-bidi: plaintext`). Code, paths, keys and branches are always left to right. Vazirmatn comes with the app, so no font is loaded from the web.
+
+## D111. Fewer tabs and one way back (24-1, 24-2)
+- A project has five tabs. Roadmap stands under Plan, Graph under Board, Budget and Reports under Usage, Library under Settings. Every old address works.
+- "Go back to here" is the one way back that is always seen; a new attempt and an edited prompt stand under "More".
+- The size of the text is the zoom of the window, so everything grows together.
+- Only `http` and `https` links open, in the user's browser, and only after a click.
+
+## D112. Sessions that the user starts (23-4)
+- `lodestone claude` starts Claude Code in the user's terminal and tells the window through a socket file that only the user can open. No port, and nothing is kept.
+- Lodestone does not stop or steer such a session. It says "no guard" or "guard" in words. `--guard` needs a git project, says so when Lodestone does not know it, and forbids commits and pushes as in a task. It refuses what would switch the guard off or work elsewhere, such as `--safe-mode`, `--bare` or `--cloud`.
+- The tokens are read from Claude Code's own record of the session, only the numbers, and stand apart from the budget.

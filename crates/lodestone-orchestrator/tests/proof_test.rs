@@ -59,6 +59,13 @@ async fn a_claude_code_that_asks_is_tried_once_for_each_version() {
 }
 
 #[tokio::test]
+async fn every_session_asks_for_the_behaviour_with_hooks() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = claude(dir.path(), "3.0.0", &small("bare"));
+    Proof::default().require(&path, &programs()).await.unwrap();
+}
+
+#[tokio::test]
 async fn a_claude_code_that_does_not_ask_is_found_out() {
     let dir = tempfile::tempdir().unwrap();
     let path = claude(dir.path(), "2.1.1", &small("asks"));

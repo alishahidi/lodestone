@@ -1,13 +1,7 @@
-import { useId, useRef, useState, type ReactNode, type Ref } from "react";
+import { useId, useRef, type ReactNode, type Ref } from "react";
 import { AttachButton, Attachments, useAttachments } from "@/components/Attachments";
-import { Button } from "@/components/Button";
+import { useAtFiles } from "@/components/AtFiles";
 import { WriteBox } from "@/components/WriteBox";
-import { useFilesLike } from "@/queries/attach";
-
-/** The word after an `@` in which the user writes now, or null. */
-export function wordAfterAt(text: string, caret: number): string | null {
-  return /(?:^|[\s("'])@([^\s@]*)$/.exec(text.slice(0, caret))?.[1] ?? null;
-}
 
 /** Where the user says what to build, with its files, and a row of notes and buttons below. */
 export function RequestBox({
@@ -30,21 +24,7 @@ export function RequestBox({
   const all = useRef<HTMLDivElement>(null);
   const to = { kind: "project", id: projectId } as const;
   const { add, paste, isOver } = useAttachments(to, readOnly);
-  const [at, setAt] = useState<{ word: string; caret: number } | null>(null);
-  const found = useFilesLike(projectId, at?.word ?? null).data ?? [];
-
-  const write = (words: string) => {
-    const caret = all.current?.querySelector("textarea")?.selectionStart ?? words.length;
-    const word = wordAfterAt(words, caret);
-    setAt(word === null ? null : { word, caret });
-    onChange(words);
-  };
-  const take = (path: string) => {
-    if (!at) return;
-    onChange(`${text.slice(0, at.caret - at.word.length)}${path} ${text.slice(at.caret).trimStart()}`);
-    setAt(null);
-    all.current?.querySelector("textarea")?.focus();
-  };
+  const { write, list } = useAtFiles({ projects: [{ id: projectId, name: "" }], text, onChange, around: all, label: "Files of the project" });
   return (
     <section className="flex min-w-0 flex-col gap-2" aria-labelledby={id}>
       <div className="flex min-w-0 items-center gap-2">
@@ -64,17 +44,7 @@ export function RequestBox({
           aria-labelledby={id}
           placeholder="Send customers a reminder three days before an invoice is due"
         >
-          {at && found.length > 0 && !readOnly && (
-            <ul aria-label="Files of the project" className="flex min-w-0 flex-wrap gap-1">
-              {found.map((path) => (
-                <li key={path} className="min-w-0">
-                  <Button className="max-w-full" onClick={() => take(path)}>
-                    <span className="truncate">{path}</span>
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          )}
+          {!readOnly && list}
           <Attachments to={to} busy={readOnly} add={add} />
           <div className="flex min-w-0 flex-wrap items-center gap-2 empty:hidden">{children}</div>
         </WriteBox>

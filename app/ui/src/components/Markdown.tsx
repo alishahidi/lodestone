@@ -1,14 +1,28 @@
 import { useMemo } from "react";
 import { cn } from "@/lib/cn";
-import { parseInline, parseMarkdown, type Block } from "@/lib/markdown";
+import { parseInline, parseLinks, parseMarkdown, type Block } from "@/lib/markdown";
+import { openLink } from "@/queries/links";
 
-/** One line with its code, bold and italic parts. */
-export function MarkdownLine({ text }: { text: string }) {
+/** A text in which the addresses of web pages can be clicked. Nothing opens by itself. */
+export function Linked({ text }: { text: string }) {
+  return parseLinks(text).map((span, i) =>
+    span.kind === "link" ? (
+      <button key={i} type="button" dir="ltr" className="lk inline text-left [overflow-wrap:anywhere]" title="Opens in your browser" onClick={() => void openLink(span.text)}>
+        {span.text}
+      </button>
+    ) : (
+      span.text
+    ),
+  );
+}
+
+/** One line with its code, bold and italic parts. With `links`, addresses can be clicked; not inside a link or a button. */
+export function MarkdownLine({ text, links = false }: { text: string; links?: boolean }) {
   return parseInline(text).map((span, i) => {
-    if (span.kind === "code") return <code key={i} className="rounded-sm bg-sunk px-1">{span.text}</code>;
-    if (span.kind === "bold") return <b key={i}><MarkdownLine text={span.text} /></b>;
+    if (span.kind === "code") return <code key={i} dir="ltr" className="rounded-sm bg-sunk px-1">{span.text}</code>;
+    if (span.kind === "bold") return <b key={i}><MarkdownLine text={span.text} links={links} /></b>;
     if (span.kind === "italic") return <i key={i}>{span.text}</i>;
-    return <span key={i}>{span.text}</span>;
+    return <span key={i}>{links ? <Linked text={span.text} /> : span.text}</span>;
   });
 }
 
@@ -30,11 +44,11 @@ function Part({ block }: { block: Block }) {
     case "paragraph":
       return (
         <p>
-          <MarkdownLine text={block.text} />
+          <MarkdownLine links text={block.text} />
         </p>
       );
     case "code":
-      return <pre className="code">{block.text}</pre>;
+      return <pre dir="ltr" className="code">{block.text}</pre>;
     case "list":
       return (
         <ul className="flex flex-col gap-2">
@@ -44,7 +58,7 @@ function Part({ block }: { block: Block }) {
                 {item.marker === null ? "-" : `${item.marker}.`}
               </span>
               <span className="min-w-0">
-                <MarkdownLine text={item.text} />
+                <MarkdownLine links text={item.text} />
               </span>
             </li>
           ))}
@@ -58,7 +72,7 @@ function Part({ block }: { block: Block }) {
               <tr>
                 {block.head.map((cell, i) => (
                   <th key={i} scope="col">
-                    <MarkdownLine text={cell} />
+                    <MarkdownLine links text={cell} />
                   </th>
                 ))}
               </tr>
@@ -68,7 +82,7 @@ function Part({ block }: { block: Block }) {
                 <tr key={i}>
                   {row.map((cell, k) => (
                     <td key={k}>
-                      <MarkdownLine text={cell} />
+                      <MarkdownLine links text={cell} />
                     </td>
                   ))}
                 </tr>
@@ -80,7 +94,7 @@ function Part({ block }: { block: Block }) {
   }
 }
 
-/** A Markdown document, to read. It never runs HTML, follows links or loads images. */
+/** A Markdown document, to read. It never runs HTML or loads images, and a link opens only after a click. */
 export function Markdown({ text }: { text: string }) {
   const blocks = useMemo(() => parseMarkdown(text), [text]);
   return (

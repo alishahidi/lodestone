@@ -7,7 +7,7 @@ const KEY = "lodestone.laterPlans";
 const MOST = 200;
 
 interface LaterStore {
-  /** The finished plans for which the user said "Not now", see `finishedId`. */
+  /** What the user said "Not now" to: finished plans, see `finishedId`, and looks at projects, see `lookId`. */
   plans: string[];
   sayLater: (plan: string) => void;
 }

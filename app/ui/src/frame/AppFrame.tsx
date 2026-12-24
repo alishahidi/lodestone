@@ -2,6 +2,7 @@ import { Outlet, useMatch } from "react-router";
 import { LinkButton } from "@/components/Button";
 import { OfflineBand } from "@/components/Feedback";
 import { useHealth } from "@/queries/hooks";
+import { Shortcuts } from "./ShortcutList";
 import { Sidebar } from "./Sidebar";
 import { TopBar } from "./TopBar";
 import { useCurrentWorkspace } from "./useCurrentWorkspace";
@@ -19,6 +20,7 @@ export function AppFrame() {
   const { workspaceId } = useCurrentWorkspace();
   return (
     <div className="app">
+      <Shortcuts workspaceId={workspaceId} />
       <Sidebar workspaceId={workspaceId} />
       <div className="main">
         <TopBar workspaceId={workspaceId} />

@@ -57,9 +57,9 @@ function TaskMap({ all, shown, edges, path, to }: { all: Task[]; shown: Task[]; 
                 >
                   <span className="flex min-w-0 items-center gap-2">
                     <StatusDot status={task.status} />
-                    <b className="truncate">{task.key}</b>
+                    <b dir="auto" className="truncate">{task.key}</b>
                   </span>
-                  <span className="truncate text-xs text-fg2">{title}</span>
+                  <span dir="auto" className="truncate text-xs text-fg2">{title}</span>
                 </Link>
               </li>
             );

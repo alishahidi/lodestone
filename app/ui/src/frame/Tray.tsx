@@ -76,7 +76,7 @@ export function Tray({ workspaceId }: { workspaceId: string | null }) {
                       {isNew(n.id) && <span className="sr-only">New: </span>}
                       {n.text}
                     </span>
-                    <span className="block truncate text-xs text-fg2" title={n.note}>
+                    <span dir="auto" className="block truncate text-xs text-fg2" title={n.note}>
                       {noteOf(n, now)}
                     </span>
                   </span>

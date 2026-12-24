@@ -10,7 +10,7 @@ use lodestone_domain::{ChangeSet, Id, Project};
 use lodestone_git::{remove_folder, Vcs, Worktree};
 use lodestone_store::{now_ms, StoreError};
 
-use crate::commands::{environment, run_commands, Env};
+use crate::commands::{copy_files, environment, run_commands, Env};
 use crate::detect::{commands, contract, CheckCommand};
 use crate::run::TaskError;
 use crate::schedule::{Desk, Scheduler};
@@ -241,7 +241,8 @@ impl Scheduler {
             let tree = tree.map_err(|e| TaskError::Checks(format!("{}: {e}", project.name)))?;
             let remotes = vcs.push_addresses(root).await?;
             drop(changing);
-            let mut env = environment(&tree.path, &remotes);
+            copy_files(project, &tree.path).await?;
+            let mut env = environment(&project.settings, &tree.path, &remotes);
             env.extend(beside.iter().cloned());
             let own = &project.settings.verify;
             let mut builds = commands(&tree.path, own, root);

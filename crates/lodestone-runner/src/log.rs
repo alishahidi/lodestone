@@ -12,10 +12,10 @@ use crate::stream::{content_text, parse_line, StreamEvent};
 /// Bytes after which a page ends. Without a place to start, a log is read from this far before its
 /// end: a long one is not worth the wait.
 const PAGE: u64 = 512 * 1024;
-/// Most characters of what a tool was given or gave back.
-const MAX_TEXT: usize = 300;
+/// Most characters of what a tool was given or gave back. The window shows the start until somebody wants all of it.
+const MAX_TEXT: usize = 20_000;
 /// Most characters of what Claude Code said at once.
-const MAX_SAID: usize = 4_000;
+const MAX_SAID: usize = 20_000;
 
 /// What a line of the log is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -454,7 +454,7 @@ mod tests {
 
     #[test]
     fn long_texts_are_cut_between_characters() {
-        let line = &lines_of(&said(&"é".repeat(9_000)))[0];
+        let line = &lines_of(&said(&"é".repeat(MAX_SAID + 9)))[0];
         assert_eq!(line.text.chars().count(), MAX_SAID + 1);
         assert!(line.text.ends_with('…'));
     }

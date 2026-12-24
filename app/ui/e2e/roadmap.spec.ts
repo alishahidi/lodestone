@@ -16,14 +16,15 @@ test("the roadmap opens a task over it, and gives the keyboard back", async ({ p
 
 test("a new plan stands on the roadmap as not started, without a date", async ({ page }) => {
   await open(page, "/p/pr0004");
-  await expect(page.getByRole("tab", { name: "Roadmap" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Plan" })).toBeVisible();
   const projectId = "pr0004";
   await invoke(page, "plan_size_request", { projectId, request: "Bill in several currencies" });
   await invoke(page, "plan_set_size", { projectId, size: "medium" });
   await invoke(page, "plan_write_roadmap", { projectId });
   const plan = (await invoke(page, "plan_documents", { projectId })) as { roadmap_version: number };
   await invoke(page, "plan_approve", { projectId, roadmapVersion: plan.roadmap_version });
-  await page.getByRole("tab", { name: "Roadmap" }).click();
+  await page.getByRole("tab", { name: "Plan" }).first().click();
+  await page.getByRole("group", { name: "Views of Plan" }).getByRole("button", { name: "Roadmap" }).click();
   const rows = page.getByRole("region", { name: "Timeline" }).getByRole("listitem");
   await expect(rows).toHaveCount(5);
   await expect(rows.first()).toContainText("done");

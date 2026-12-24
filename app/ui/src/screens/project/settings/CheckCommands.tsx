@@ -10,6 +10,7 @@ type Kind = keyof FoundCommands;
 type Choice = "found" | "own" | "none";
 
 const kinds: { kind: Kind; label: string; hint?: string }[] = [
+  { kind: "setup", label: "Install and set up", hint: "It runs first, in each new folder of a task. When it fails, no session starts and no tokens are used." },
   { kind: "build", label: "Build" },
   { kind: "test", label: "Test" },
   { kind: "lint", label: "Lint" },
@@ -31,7 +32,7 @@ function formOf(verify: VerifyCommands = {}): Record<string, string> {
 
 function toSettings(form: Record<string, string>): VerifyCommands {
   const line = (kind: Kind) => ({ found: null, none: "", own: form[`${kind}_line`]!.trim() })[form[kind] as Choice];
-  return { build: line("build"), test: line("test"), lint: line("lint"), contract: line("contract") };
+  return { setup: line("setup"), build: line("build"), test: line("test"), lint: line("lint"), contract: line("contract") };
 }
 
 function Command({ label, hint, found, choice, line, onChoice, onLine }: {

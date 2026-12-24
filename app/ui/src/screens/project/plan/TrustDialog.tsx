@@ -12,12 +12,12 @@ function WhatRuns({ projectId }: { projectId: string }) {
     if (!info.isError) return <LoadingState label="Looking at the project" rows={2} />;
     return <ErrorState title="Could not look at the project" error={info.error} onRetry={() => info.refetch()} />;
   }
-  const { commands, claude_settings, dev_server, prompts } = info.data;
+  const { commands, copied_files, claude_settings, dev_server, prompts } = info.data;
   return (
     <div className="flex min-w-0 flex-col gap-2">
       {commands.length > 0 ? (
         <>
-          <p>These commands check every task:</p>
+          <p>These commands set up and check every task:</p>
           <ul className="flex flex-col gap-1">
             {commands.map((line) => (
               <li key={line}>
@@ -32,6 +32,11 @@ function WhatRuns({ projectId }: { projectId: string }) {
       {dev_server && (
         <p>
           For pictures of the screens it is started with <code>{dev_server}</code>
+        </p>
+      )}
+      {copied_files.length > 0 && (
+        <p>
+          Each task gets a copy of these files of yours: {copied_files.map((f, i) => <span key={f}>{i > 0 && ", "}<code>{f}</code></span>)}. Claude Code may not open them.
         </p>
       )}
       {claude_settings && <p>The project has its own Claude Code settings. They can start programs too.</p>}

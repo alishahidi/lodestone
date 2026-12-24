@@ -38,7 +38,7 @@ const columnsFor = (projectId: string): Column<Row>[] => [
     width: "33%",
     cell: (r) => (
       <span className="flex min-w-0 gap-1" title={r.title}>
-        <span className="truncate">{r.title}</span>
+        <span dir="auto" className="truncate">{r.title}</span>
         {!r.isDone && <span className="shrink-0 text-fg2">(not done)</span>}
       </span>
     ),

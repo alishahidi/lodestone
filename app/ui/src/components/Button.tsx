@@ -1,4 +1,4 @@
-import { forwardRef, type ButtonHTMLAttributes } from "react";
+import { forwardRef, useId, type ButtonHTMLAttributes } from "react";
 import { Link, type LinkProps } from "react-router";
 import { cn } from "@/lib/cn";
 
@@ -25,22 +25,39 @@ export interface ButtonLook {
   pressed?: boolean;
 }
 
+interface Why {
+  /** Why it cannot be pressed now. It stands beside the button as text, where a mouse is not needed to read it. */
+  why?: string | false;
+}
+
 /** Classes for a button look; links use them too. */
 export function buttonClass({ variant = "default", iconOnly, pressed }: ButtonLook, className?: string): string {
   return cn(base, variants[variant], iconOnly && "w-8 px-0", pressed && "border-fg3 bg-sel", className);
 }
 
 /** A button. Defaults to `type="button"` so it never submits a form by accident. */
-export const Button = forwardRef<HTMLButtonElement, ButtonLook & ButtonHTMLAttributes<HTMLButtonElement>>(
-  function Button({ variant, iconOnly, pressed, className, type = "button", ...rest }, ref) {
-    return (
+export const Button = forwardRef<HTMLButtonElement, ButtonLook & Why & ButtonHTMLAttributes<HTMLButtonElement>>(
+  function Button({ variant, iconOnly, pressed, why, className, type = "button", ...rest }, ref) {
+    const id = useId();
+    const button = (
       <button
         ref={ref}
         type={type}
         aria-pressed={pressed}
         className={buttonClass({ variant, iconOnly, pressed }, className)}
         {...rest}
+        {...(why && { title: undefined, "aria-describedby": id })}
       />
+    );
+    return (
+      <>
+        {button}
+        {why && (
+          <span id={id} className="min-w-0 self-center text-xs text-fg2">
+            {why}
+          </span>
+        )}
+      </>
     );
   },
 );

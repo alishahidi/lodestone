@@ -11,7 +11,7 @@ vi.mock("@/bindings", () => ({ commands: mocks, events: {} }));
 
 const { rules } = aBudget();
 const item = (n: number, change: Parameters<typeof aTask>[1]) => ({ task: aTask(n, change), project: "billing-api", run: null, over_estimate: false, reviews: [], unread: [], pausing: false, cancelling: false, circles: null });
-const nothing: WorkNow = { running: [], paused: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] };
+const nothing: WorkNow = { running: [], paused: [], with_you: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] };
 const ask = { id: "a1", run_id: "r1", task_id: "t9", task_key: "MOB-3", project_id: "p2", project: "mobile", workspace_id: "w2", tool: "Bash", what: "docker ps", why: "", asked_at: Date.now() - 240_000, until: 0 };
 const works: Record<string, WorkNow> = {
   w1: {

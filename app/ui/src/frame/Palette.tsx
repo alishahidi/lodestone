@@ -11,6 +11,7 @@ import { isOver, taskPath } from "@/lib/tasks";
 import { useAllWork, useAppSettings, useBoards, useChangeAllWork, useProjects, useSetTheme, useWorkspaces } from "@/queries/hooks";
 import { useLibraryItems } from "@/queries/library";
 import { toast } from "sonner";
+import { showShortcuts } from "./shortcuts";
 import { sections } from "./sections";
 
 interface Entry extends Findable {
@@ -56,6 +57,7 @@ function useEntries(workspaceId: string | null, projectId: string | null, typed:
     ...(theme ? [act(`Use the ${next} theme`, "sun", () => setTheme.mutate(next, say))] : []),
     ...(workspaceId ? sections.map((s) => go(s.label, "page", s.icon, s.path(workspaceId))) : []),
     ...(open ? projectTabs.map((tab) => go(`${open.name}: ${upper(tab)}`, "page", "file", `/p/${open.id}/${tab}`)) : []),
+    act("Show the shortcuts", "search", showShortcuts),
     go("Settings", "page", "settings", "/settings"),
     go("Setup", "page", "wrench", "/setup"),
     go("Debug", "page", "wrench", "/debug"),

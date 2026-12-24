@@ -26,7 +26,7 @@ const item = (n: number, change: Partial<Task> = {}): WorkItem => ({
   over_estimate: false, reviews: [], unread: [], pausing: false, cancelling: false, circles: null,
 });
 const ended = (n: number, change: Partial<Task> = done, next: EndedTask["next"] = null): EndedTask => ({ item: item(n, change), ended_at: 1000 + n, next });
-const nothing: WorkNow = { running: [], paused: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] };
+const nothing: WorkNow = { running: [], paused: [], with_you: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] };
 const work = (change: Partial<WorkNow>) => h.commands.workNow.mockResolvedValue({ ...nothing, ...change });
 /** The same as {@link work}, and the window hears that something changed. */
 const becomes = async (change: Partial<WorkNow>) => {

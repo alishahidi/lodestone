@@ -126,8 +126,8 @@
   --color-series-3: var(--c3);
 }
 @theme {
-  --font-sans: "Fantasque Sans Mono", ui-monospace, Menlo, Consolas, monospace;
-  --font-mono: "Fantasque Sans Mono", ui-monospace, Menlo, Consolas, monospace;
+  --font-sans: "Fantasque Sans Mono", "Vazirmatn Variable", ui-monospace, Menlo, Consolas, monospace;
+  --font-mono: "Fantasque Sans Mono", "Vazirmatn Variable", ui-monospace, Menlo, Consolas, monospace;
   --text-xs: 12px;
   --text-xs--line-height: 16px;
   --text-sm: 14px;

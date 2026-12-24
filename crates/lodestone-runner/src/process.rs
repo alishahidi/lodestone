@@ -52,7 +52,8 @@ impl ClaudeRunner {
         let mut cmd = std::process::Command::new(&self.program);
         cmd.args(spec.to_terminal_args(session))
             .current_dir(&spec.cwd)
-            .envs(spec.env.iter().map(|(k, v)| (k, v)));
+            .envs(spec.env.iter().map(|(k, v)| (k, v)))
+            .envs(AS_TODAY);
         if let Some(path) = path_with_program_dir(&self.program) {
             cmd.env("PATH", path);
         }
@@ -74,6 +75,7 @@ impl ClaudeRunner {
         for (k, v) in &spec.env {
             cmd.env(k, v);
         }
+        cmd.envs(AS_TODAY);
         // A session that waits for its subagents ends when all work is done. In the background they
         // still change files when it has said its last word, and a pause cannot wait for them.
         cmd.env("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", "1");
@@ -81,6 +83,11 @@ impl ClaudeRunner {
         cmd
     }
 }
+
+/// Asks for Claude Code with its hooks. With the first one set to 1, which `--bare` does, it asks no guard (seen with
+/// 2.1.358), and the person can have set it for something else. `--bare` is to become the default of `-p` one day.
+pub const AS_TODAY: [(&str, &str); 2] =
+    [("CLAUDE_CODE_SIMPLE", "0"), ("CLAUDE_CODE_SAFE_MODE", "0")];
 
 /// `PATH` with the program's own folder added at the end. A `claude` installed with npm is a
 /// script that needs `node`, which sits next to it but not on a desktop app's `PATH`.
@@ -160,6 +167,7 @@ impl AgentRunner for ClaudeRunner {
         let (canceller, cancel_rx) = Canceller::new();
         let opts = DriveOptions {
             log_path: spec.log_path.clone(),
+            hidden: spec.hidden.clone(),
             loop_threshold: spec.loop_threshold,
             cost_before: spec.cost_before,
             grace: self.grace,

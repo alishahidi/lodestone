@@ -149,7 +149,7 @@ function ProjectList({ workspaceId }: { workspaceId: string }) {
         {projects.data.map(({ project: p }) => (
           <NavItem key={p.id} to={`/p/${p.id}`} title={[p.name, p.status.replace("_", " "), needOf(p.id) > 0 && needsWords(needOf(p.id))].filter(Boolean).join(", ")}>
             <StatusDot status={p.status} />
-            <span className="block min-w-0 truncate">{p.name}</span>
+            <span dir="auto" className="block min-w-0 truncate">{p.name}</span>
             <NeedsCount count={needOf(p.id)} isLast />
           </NavItem>
         ))}
@@ -176,7 +176,7 @@ function HealthLine() {
       <span aria-hidden className="flex">
         <StatusDot status={line.status} />
       </span>
-      <span className="block min-w-0 truncate">{line.text}</span>
+      <span dir="auto" className="block min-w-0 truncate">{line.text}</span>
     </NavLink>
   );
 }

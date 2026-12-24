@@ -45,7 +45,7 @@ describe("What the review of phase 15 found", () => {
     mocks.runLog!.mockResolvedValue({ lines: [], next: 0, cut: false, more: false });
     mocks.projectGet!.mockResolvedValue(project());
     mocks.taskCheckpoints!.mockResolvedValue([]);
-    mocks.workNow!.mockResolvedValue({ running: [], paused: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] });
+    mocks.workNow!.mockResolvedValue({ running: [], paused: [], with_you: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] });
   });
 
   it("two quick changes of the settings both count", async () => {

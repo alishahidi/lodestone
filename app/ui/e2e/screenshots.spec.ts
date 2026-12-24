@@ -362,11 +362,11 @@ for (const { suffix, theme, width, height } of looks) {
     await page.getByRole("dialog").getByRole("tab", { name: "History" }).click();
     await page.getByRole("heading", { name: /^Checkpoints/ }).scrollIntoViewIfNeeded();
     await shot(page, "DrawerHistory-checkpoints");
-    await page.getByRole("button", { name: /^Roll back to here: Start of attempt 2/ }).click();
+    await page.getByRole("button", { name: /^Go back to here: Start of attempt 2/ }).click();
     await shot(page, "Drawer-go-back");
     await open(page, "/w/ws0001/live");
     await page.getByRole("button", { name: "Checkpoints of BIL-32" }).click();
-    await page.getByRole("button", { name: "Roll back files to here" }).click();
+    await page.getByRole("button", { name: "Go back to here" }).click();
     await expect(page.getByText("Its files are back at a checkpoint.")).toBeVisible();
     await shot(page, "Live-went-back");
   });
@@ -646,7 +646,8 @@ for (const { suffix, theme, width, height } of looks) {
     await open(page, "/p/pr0004/roadmap");
     await expect(page.getByRole("region", { name: "Timeline" })).toBeVisible();
     await shot(page, "Roadmap");
-    await page.getByRole("tab", { name: "Graph" }).click();
+    await page.getByRole("tab", { name: "Board" }).click();
+    await page.getByRole("group", { name: "Views of Board" }).getByRole("button", { name: "Graph" }).click();
     await expect(page.getByRole("region", { name: "Task dependencies" })).toBeVisible();
     await shot(page, "Graph");
     await page.getByRole("tab", { name: "Settings" }).click();
@@ -656,7 +657,8 @@ for (const { suffix, theme, width, height } of looks) {
     await page.getByRole("button", { name: "Full autonomy" }).click();
     await page.locator("#main").evaluate((el) => el.scrollTo(0, el.scrollHeight));
     await shot(page, "ProjectSettings-end");
-    await page.getByRole("tab", { name: "Reports" }).click();
+    await page.getByRole("tab", { name: "Usage" }).click();
+    await page.getByRole("group", { name: "Views of Usage" }).getByRole("button", { name: "Reports" }).click();
     await expect(page.getByRole("table", { name: "What was done" })).toBeVisible();
     await shot(page, "ProjectReports");
     await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Reports" }).click();

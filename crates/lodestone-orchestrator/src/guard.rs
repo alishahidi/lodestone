@@ -3,10 +3,12 @@
 use std::path::{Path, PathBuf};
 
 use lodestone_domain::{Project, Task};
-use lodestone_guard::{settings, Rules, Unsure, HOOK_PROGRAM};
+use lodestone_git::{copied, values_of_copies};
+pub use lodestone_guard::{rule_for, Rules};
+use lodestone_guard::{settings, Unsure, HOOK_PROGRAM};
 use lodestone_library::SessionSkills;
 use lodestone_mcp::{config, PERMISSION_TOOL, SERVER, SERVER_PROGRAM};
-use lodestone_runner::RunSpec;
+use lodestone_runner::{Hidden, RunSpec};
 use serde_json::{Map, Value};
 
 /// The programs of Lodestone that Claude Code starts during a session.
@@ -18,6 +20,11 @@ pub struct Programs {
 
 /// How the files end that a session is watched with. They stand beside its log.
 pub(crate) const WATCH_FILES: [&str; 3] = ["rules.json", "mcp.json", "advice.txt"];
+
+/// Where the rules of a session are, beside its log.
+pub fn rules_beside(log: &Path) -> PathBuf {
+    log.with_extension(WATCH_FILES[0])
+}
 
 /// How the folder with the skills of a task ends. It stands beside the logs, and is always the same for one
 /// task: a session that goes on looks for the files of a skill where they were.
@@ -100,6 +107,17 @@ fn find_part(folder: &Path, name: &str) -> Result<PathBuf, String> {
     ))
 }
 
+/// The copied files that no session may read: those of the settings, and older ones that are still in the folder.
+fn closed_in(project: &Project, folder: &Path) -> Vec<String> {
+    let mut closed = project.settings.copied_files.clone();
+    let left = copied(folder);
+    closed.extend(
+        left.into_iter()
+            .filter(|f| !project.settings.copied_files.contains(f)),
+    );
+    closed
+}
+
 impl Programs {
     /// The program that opens a task in a terminal.
     pub fn terminal() -> Result<PathBuf, String> {
@@ -125,6 +143,30 @@ impl Programs {
         settings(&self.hook, rules)
     }
 
+    /// Puts a session that the user starts in their own folder under the guard: the settings for it, and the file with its
+    /// rules, which the caller removes at the end. What nobody can judge is asked in the terminal.
+    pub fn guard_own(
+        &self,
+        folder: &Path,
+        project: Option<&Project>,
+        data_dir: &Path,
+        session: &str,
+    ) -> std::io::Result<(String, PathBuf)> {
+        let settings = project.map(|p| p.settings.clone()).unwrap_or_default();
+        let rules = Rules {
+            folder: real(folder),
+            scope: vec!["**".into()],
+            denylist: settings.bash_denylist,
+            allowed: settings.always_allowed,
+            closed: settings.copied_files,
+            unsure: Unsure::Ask,
+            ..Rules::default()
+        };
+        let path = data_dir.join("own").join(format!("{session}.rules.json"));
+        rules.save(&path)?;
+        Ok((self.settings(&path), path))
+    }
+
     /// Puts the session under the guard and gives it Lodestone's tools and those of the library.
     /// `log` is the log of its run, which its files stand beside.
     pub(crate) fn watch(
@@ -146,6 +188,8 @@ impl Programs {
             own: real(Path::new(&project.root_path)),
             scope: task.scope_paths.clone(),
             denylist: project.settings.bash_denylist.clone(),
+            allowed: project.settings.always_allowed.clone(),
+            closed: closed_in(project, &spec.cwd),
             unsure: if project.settings.full_autonomy {
                 Unsure::Allow
             } else {
@@ -153,6 +197,11 @@ impl Programs {
             },
         };
         rules.save(path)?;
+        // Claude Code itself keeps these from its tools that search.
+        let closed = rules.closed.iter();
+        spec.disallowed_tools
+            .extend(closed.map(|file| format!("Read(**/{file})")));
+        spec.hidden = Hidden(values_of_copies(&spec.cwd));
         // What an earlier session left can be of an older library.
         remove_skills(&watched.skills);
         if !given.skills.is_empty() {

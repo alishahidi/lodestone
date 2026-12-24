@@ -1,14 +1,19 @@
 //! Runs the project's commands and says what came of each.
 
+use std::collections::VecDeque;
+use std::net::TcpListener;
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use lodestone_context::secrets::mask;
 use lodestone_domain::verify::{Check, CheckKind, CheckStatus};
-use lodestone_git::PushAddress;
-use lodestone_runner::{run_shell, ShellOutcome};
+use lodestone_domain::{Project, ProjectSettings};
+use lodestone_git::{put_copies, values_of_copies, PushAddress};
+use lodestone_runner::{run_shell, Hidden, ShellOutcome};
 
 use crate::detect::CheckCommand;
+use crate::run::TaskError;
 
 /// How long one command may take.
 pub const COMMAND_LIMIT: Duration = Duration::from_secs(15 * 60);
@@ -32,7 +37,9 @@ const ENV: [(&str, &str); 3] = [
 
 /// What the commands, and Claude Code when it runs them, find in their environment in this folder.
 /// `remotes` are the addresses of the person's repository, which nothing may push to.
-pub fn environment(folder: &Path, remotes: &[PushAddress]) -> Env {
+///
+/// Each call gives the folder a port of its own, `LODESTONE_PORT`, and the variables of the project.
+pub fn environment(settings: &ProjectSettings, folder: &Path, remotes: &[PushAddress]) -> Env {
     let mut env: Env = ENV.map(|(k, v)| (k.into(), v.into())).to_vec();
     let is_python = ["pyproject.toml", "setup.py", "setup.cfg"];
     if is_python.iter().any(|f| folder.join(f).is_file()) {
@@ -60,7 +67,50 @@ pub fn environment(folder: &Path, remotes: &[PushAddress]) -> Env {
         env.push((format!("GIT_CONFIG_KEY_{n}"), format!("{NOWHERE}.{key}")));
         env.push((format!("GIT_CONFIG_VALUE_{n}"), url.into()));
     }
+    let port = free_port().map(|p| p.to_string()).unwrap_or_default();
+    let own = settings.variables.iter();
+    env.extend(own.map(|(name, value)| (name.clone(), with_port(value, &port))));
+    env.push((PORT.into(), port));
     env
+}
+
+/// The variable with the port of a task.
+const PORT: &str = "LODESTONE_PORT";
+
+fn with_port(value: &str, port: &str) -> String {
+    value
+        .replace("${LODESTONE_PORT}", port)
+        .replace("$LODESTONE_PORT", port)
+}
+
+/// A port that nobody listens on now, and that no other task was given lately.
+fn free_port() -> Option<u16> {
+    static GIVEN: Mutex<VecDeque<u16>> = Mutex::new(VecDeque::new());
+    let mut given = GIVEN.lock().unwrap_or_else(PoisonError::into_inner);
+    for _ in 0..50 {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).ok()?;
+        let port = listener.local_addr().ok()?.port();
+        if !given.contains(&port) {
+            given.push_back(port);
+            if given.len() > 200 {
+                given.pop_front();
+            }
+            return Some(port);
+        }
+    }
+    None
+}
+
+/// Copies the files that the user named into the folder of a task.
+pub(crate) async fn copy_files(project: &Project, folder: &Path) -> Result<(), TaskError> {
+    let files = &project.settings.copied_files;
+    let copied = put_copies(Path::new(&project.root_path), folder, files).await;
+    copied.map_err(|e| TaskError::Checks(e.to_string()))
+}
+
+/// What a program printed in this folder, without secrets that can be told and without the values of copied files.
+pub(crate) fn clean(folder: &Path, output: &str) -> String {
+    mask(&Hidden(values_of_copies(folder)).take_out(output))
 }
 
 /// Codes of the shell for a program that is not there or is not a program.
@@ -84,7 +134,7 @@ pub async fn run_commands(
             continue;
         }
         let check = match run_shell(folder, &command.line, &env, limit).await {
-            Ok(outcome) => judge(command, outcome),
+            Ok(outcome) => judge(folder, command, outcome),
             Err(e) => {
                 let why = format!("{} could not be started: {e}.", command.line);
                 Check::new(command.kind, CheckStatus::Unavailable, why)
@@ -101,7 +151,7 @@ pub async fn run_commands(
     checks
 }
 
-fn judge(command: &CheckCommand, outcome: ShellOutcome) -> Check {
+fn judge(folder: &Path, command: &CheckCommand, outcome: ShellOutcome) -> Check {
     let line = &command.line;
     let took = format!("{:.1} s", outcome.took.as_secs_f64());
     let (status, detail) = match outcome.code {
@@ -124,7 +174,7 @@ fn judge(command: &CheckCommand, outcome: ShellOutcome) -> Check {
         String::new()
     } else {
         // It is kept, and goes into the next prompt.
-        mask(&outcome.output)
+        clean(folder, &outcome.output)
     };
     Check::new(command.kind, status, detail).with_output(output)
 }

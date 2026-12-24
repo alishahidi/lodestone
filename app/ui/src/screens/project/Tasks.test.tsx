@@ -111,7 +111,7 @@ const progress = (step: TaskProgressEvent["step"], attempt = 1, activity: TaskPr
 describe("The tasks of an approved plan", () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    mocks.workNow.mockResolvedValue({ running: [], paused: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] });
+    mocks.workNow.mockResolvedValue({ running: [], paused: [], with_you: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] });
     useTaskRuns.setState({ runs: {} });
     mocks.healthCheck.mockResolvedValue(healthy);
     mocks.projectGet.mockResolvedValue(project);
@@ -119,7 +119,7 @@ describe("The tasks of an approved plan", () => {
     mocks.activityList.mockResolvedValue([]);
     mocks.planGet.mockResolvedValue(draft);
     mocks.planApproved.mockResolvedValue(plan(task(1), task(2)));
-    mocks.projectTrustInfo.mockResolvedValue({ commands: ["make test"], claude_settings: true, dev_server: "npm run dev", prompts: [] });
+    mocks.projectTrustInfo.mockResolvedValue({ commands: ["make test"], claude_settings: true, dev_server: "npm run dev", prompts: [], copied_files: [] });
   });
 
   /** A command after which the project is like this. */
@@ -215,7 +215,7 @@ describe("The tasks of an approved plan", () => {
     expect(await screen.findByText("BIL-1 needs you.")).toBeInTheDocument();
     expect(await screen.findByText("Tests: 1 failed")).toBeInTheDocument();
     await userEvent.click(await button("Try again BIL-1"));
-    expect(mocks.taskRetry).toHaveBeenCalledWith("t1", "");
+    expect(mocks.taskRetry).toHaveBeenCalledWith("t1", "", false);
     await waitFor(() => expect(mocks.projectGoOn).toHaveBeenCalledWith("p1", "t1"));
   });
 });

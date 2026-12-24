@@ -15,6 +15,7 @@ pub mod health;
 pub mod inbox;
 pub mod library;
 pub mod links;
+pub mod look;
 pub mod messages;
 pub mod notification;
 pub mod plan;

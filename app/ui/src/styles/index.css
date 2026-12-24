@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "@fontsource-variable/vazirmatn";
 @import "./tokens.css";
 @import "./components.css";
 
@@ -15,6 +16,20 @@ body {
   font-family: var(--font-sans);
   font-size: var(--text-sm);
   -webkit-font-smoothing: antialiased;
+}
+
+/* Each paragraph takes the direction of its own words, for example from right to left in Persian. What is cut with "…" has
+   `dir="auto"` instead, so that its end is cut and not its beginning. Code, commands and paths always go from left to right. */
+:where(p, h1, h2, h3, h4, li, dt, dd, label, legend, summary, .bidi, [data-title], [data-description]) {
+  unicode-bidi: plaintext;
+}
+:where(code, pre, kbd, .path, .code, .diff) {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+/* A document is read line by line, also when it is shown as code. */
+:where(.diff.wraps > div) {
+  unicode-bidi: plaintext;
 }
 
 ::selection {

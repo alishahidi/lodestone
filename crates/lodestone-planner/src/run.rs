@@ -17,6 +17,7 @@ use lodestone_domain::{
     AttachedTo, JobSize, Project, ProjectSettings, RunExitStatus, RunKind, Task, Timestamp,
     Workspace,
 };
+use lodestone_git::{copied, values_in_files};
 use lodestone_runner::{AgentRunner, Attachment, RunOutcome, RunSpec, RunnerError};
 use lodestone_store::{new_id, NewRun, NewWorkspaceRun, Store, StoreError};
 
@@ -92,6 +93,8 @@ struct Job {
     web: bool,
     /// What its prompt is made of, when the user can look at that.
     pieces: Vec<Piece>,
+    /// Files of the user that it must not read, with the folder they are in.
+    closed: Vec<(PathBuf, Vec<String>)>,
 }
 
 impl Job {
@@ -107,6 +110,7 @@ impl Job {
             task_id: None,
             folder: folder.into(),
             others: vec![],
+            closed: vec![],
             kind,
             max_turns,
             schema,
@@ -628,8 +632,15 @@ impl<R: AgentRunner> Planner<R> {
         check: impl Fn(ChangeSetAnswer) -> Result<T, Rejected> + Send + Sync,
         on_event: impl FnMut(PlanningEvent) + Send,
     ) -> Result<T, PlanningError> {
+        let mut closed = Vec::new();
+        for folder in &folders {
+            if let Some(project) = self.store.project_in(folder).await? {
+                closed.push((folder.clone(), project.settings.copied_files));
+            }
+        }
         let job = Job {
             others: folders,
+            closed,
             attachments,
             // None of the projects is more at home than the others, so every path has to be a whole one.
             ..Job::new(
@@ -805,6 +816,25 @@ impl<R: AgentRunner> Planner<R> {
             spec.allowed_tools = WEB_TOOLS.map(Into::into).into();
             spec.disallowed_tools = SECRET_FILES.map(Into::into).into();
         }
+        // The folder of a task has copies of the user's files, and the user's own folder has the files themselves.
+        let mut closed = job.closed.clone();
+        if let Asker::Project(project) = asker {
+            closed.push((job.folder.clone(), project.settings.copied_files.clone()));
+            closed.push((job.folder.clone(), copied(&job.folder)));
+        }
+        for (folder, files) in &closed {
+            // Two slashes begin a path from the root.
+            let whole = files
+                .iter()
+                .map(|f| format!("Read(/{})", folder.join(f).display()));
+            let here = files.iter().map(|f| format!("Read(**/{f})"));
+            spec.disallowed_tools.extend(whole.chain(here));
+            spec.hidden.0.extend(values_in_files(folder, files));
+        }
+        // The longest first: one can be a part of another.
+        let hidden = &mut spec.hidden.0;
+        hidden.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+        hidden.dedup();
         let usual = || match asker {
             Asker::Project(project) => project.settings.model_for(job.kind),
             Asker::Workspace(workspace) => defaults_of(workspace).model_for(job.kind),

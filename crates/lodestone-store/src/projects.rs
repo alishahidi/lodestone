@@ -172,6 +172,20 @@ impl Store {
         row.try_into()
     }
 
+    /// The project in this folder, when there is one.
+    pub async fn project_in(&self, folder: &std::path::Path) -> StoreResult<Option<Project>> {
+        let path = folder.to_string_lossy();
+        let path = path.as_ref();
+        let id = sqlx::query_scalar!(
+            r#"SELECT id AS "id!: String" FROM projects WHERE root_path = ?"#,
+            path
+        );
+        match id.fetch_optional(&self.pool).await? {
+            Some(id) => self.get_project(&id).await.map(Some),
+            None => Ok(None),
+        }
+    }
+
     /// Projects in a workspace, most recently updated first.
     pub async fn list_projects(&self, workspace_id: &str) -> StoreResult<Vec<Project>> {
         let rows = sqlx::query_as!(

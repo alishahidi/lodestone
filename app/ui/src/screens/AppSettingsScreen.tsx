@@ -10,6 +10,8 @@ import { Section } from "@/components/Section";
 import { Segmented, type Segment } from "@/components/Segmented";
 import { errorMessage } from "@/lib/errors";
 import { shortPath } from "@/lib/path";
+import { readTextScale, setTextScale, type TextScale } from "@/lib/textScale";
+import { showShortcuts } from "@/frame/shortcuts";
 import { useAppSettings, useHealth, useHomeDir, useSetClaudePath, useSetGoOnAfterLimit, useSetTheme } from "@/queries/hooks";
 import { useSetOpenWith } from "@/queries/byHand";
 import { useNotificationSettings, useSetNotifications, useTryNotification } from "@/queries/notifications";
@@ -21,12 +23,17 @@ const themes: Segment<Theme>[] = [
 ];
 
 /** One setting: its name and a hint on the left, the control on the right. */
-function SettingRow({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
+function SettingRow({ label, hint, error, children }: { label: string; hint?: ReactNode; /** Why the last change was not kept. */ error?: unknown; children: ReactNode }) {
   return (
     <div className="li min-h-14 gap-6">
       <div className="min-w-0 flex-1">
         {label}
         {hint && <div className="text-xs text-fg3">{hint}</div>}
+        {Boolean(error) && (
+          <p role="alert" className="text-xs text-failed">
+            {errorMessage(error)}
+          </p>
+        )}
       </div>
       <div className="flex w-80 shrink-0 items-center justify-end gap-2">{children}</div>
     </div>
@@ -72,6 +79,37 @@ function ClaudePath({ saved }: { saved: string }) {
   );
 }
 
+const sizes: Segment<TextScale>[] = [
+  { value: "0.9", label: "Small" },
+  { value: "1", label: "Normal" },
+  { value: "1.15", label: "Large" },
+  { value: "1.3", label: "Larger" },
+];
+
+/** How large everything is, on this computer. */
+function TextSize() {
+  const [size, setSize] = useState(readTextScale);
+  const [error, setError] = useState<unknown>(null);
+  return (
+    <Section title="Reading and keys">
+      <SettingRow label="Size of text" error={error}>
+        <Segmented
+          label="Size of text"
+          options={sizes}
+          value={size}
+          onChange={(next) => {
+            setSize(next);
+            void setTextScale(next).then(() => setError(null), setError);
+          }}
+        />
+      </SettingRow>
+      <SettingRow label="Shortcuts" hint="Ctrl+/ shows them on every screen">
+        <Button onClick={showShortcuts}>Show all</Button>
+      </SettingRow>
+    </Section>
+  );
+}
+
 /** Whether Lodestone may tell the user something while they do something else. */
 function Notifications() {
   const settings = useNotificationSettings();
@@ -89,7 +127,7 @@ function Notifications() {
   }
 
   return (
-    <SettingRow label="Desktop notifications" hint={<span role="status">{hint()}</span>}>
+    <SettingRow error={set.error} label="Desktop notifications" hint={<span role="status">{hint()}</span>}>
       {now && (
         <>
           <Button disabled={!now.possible} onClick={() => attempt.isPending || attempt.mutate()}>
@@ -98,7 +136,7 @@ function Notifications() {
           <Switch
             label="Desktop notifications"
             checked={now.on}
-            onChange={(on) => set.mutate(on, { onError: (e) => toast.error(errorMessage(e)) })}
+            onChange={(on) => set.mutate(on)}
           />
         </>
       )}
@@ -146,25 +184,26 @@ function SettingsContent({ settings }: { settings: AppSettings }) {
   return (
     <div className="flex max-w-[800px] min-w-0 flex-col gap-6">
       <Section title="Appearance">
-        <SettingRow label="Theme">
+        <SettingRow label="Theme" error={setTheme.error}>
           <Segmented
             options={themes}
             value={settings.theme}
-            onChange={(t) => setTheme.mutate(t, { onError: (e) => toast.error(errorMessage(e)) })}
+            onChange={(t) => setTheme.mutate(t)}
             label="Theme"
           />
         </SettingRow>
       </Section>
+      <TextSize />
       <Section title="Notifications">
         <Notifications />
       </Section>
       <Section title="Claude Code">
         <ClaudePath key={settings.claude_path ?? ""} saved={settings.claude_path ?? ""} />
-        <SettingRow label="Go on after a limit" hint="When the limit of your Claude plan is reached, wait until it ends and go on by itself. Lodestone's own budgets still count.">
+        <SettingRow error={setGoOn.error} label="Go on after a limit" hint="When the limit of your Claude plan is reached, wait until it ends and go on by itself. Lodestone's own budgets still count.">
           <Switch
             label="Go on after a limit of the Claude plan"
             checked={settings.go_on_after_limit}
-            onChange={(on) => setGoOn.mutate(on, { onError: (e) => toast.error(errorMessage(e)) })}
+            onChange={(on) => setGoOn.mutate(on)}
           />
         </SettingRow>
       </Section>

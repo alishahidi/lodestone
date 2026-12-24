@@ -42,7 +42,7 @@ function Legend({ series }: { series: Series[] }) {
       {series.map((s, i) => (
         <li key={i} className="flex min-w-0 items-center gap-2">
           <i className="size-2.5 shrink-0 rounded-[2px]" style={{ background: colour(s) }} />
-          <span className="max-w-40 truncate">{s.name}</span>
+          <span dir="auto" className="max-w-40 truncate">{s.name}</span>
         </li>
       ))}
     </ul>

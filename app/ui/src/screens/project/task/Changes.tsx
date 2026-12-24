@@ -14,7 +14,7 @@ function FileChange({ file }: { file: FilePatch }) {
   return (
     <section aria-label={file.path}>
       <div className="hd">
-        <h3 className="min-w-0 truncate" title={file.path}>
+        <h3 dir="auto" className="min-w-0 truncate" title={file.path}>
           {file.path}
         </h3>
         <span className="shrink-0 text-fg2">

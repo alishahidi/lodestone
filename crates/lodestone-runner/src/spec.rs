@@ -34,6 +34,32 @@ impl std::fmt::Debug for Attachment {
     }
 }
 
+/// Texts that must not get into a log. Not even their number is told when this is printed.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct Hidden(pub Vec<String>);
+
+impl std::fmt::Debug for Hidden {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Hidden")
+    }
+}
+
+impl Hidden {
+    /// The text without them, also where they are written as in JSON.
+    pub fn take_out(&self, text: &str) -> String {
+        let mut text = text.to_owned();
+        for value in self.0.iter().filter(|v| !v.is_empty()) {
+            let json = serde_json::Value::from(value.as_str()).to_string();
+            text = text.replace(json.trim_matches('"'), HIDDEN);
+            text = text.replace(value.as_str(), HIDDEN);
+        }
+        text
+    }
+}
+
+/// What stands where something was hidden.
+const HIDDEN: &str = "[hidden]";
+
 /// Everything needed to start one headless Claude Code session.
 ///
 /// The prompt is written to the process's stdin (not argv), so long context
@@ -93,6 +119,8 @@ pub struct RunSpec {
     pub cost_before: f64,
     /// Extra environment variables for the process.
     pub env: Vec<(String, String)>,
+    /// What is taken out of everything the session writes, before anybody reads it.
+    pub hidden: Hidden,
     /// File that receives the raw stream (one JSON object per line).
     pub log_path: Option<PathBuf>,
     /// Identical tool errors that end the run; `None` disables the check.
@@ -129,6 +157,7 @@ impl RunSpec {
             fork: false,
             cost_before: 0.0,
             env: Vec::new(),
+            hidden: Hidden::default(),
             log_path: None,
             loop_threshold: Some(DEFAULT_LOOP_THRESHOLD),
         }

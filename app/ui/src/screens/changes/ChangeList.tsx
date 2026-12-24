@@ -16,10 +16,10 @@ function Row({ entry, projects }: { entry: ChangeEntry; projects: ProjectSummary
     <li>
       <Link className="li rowbtn gap-4" to={`/w/${change.workspace_id}/changes/${change.id}`}>
         <span className="min-w-0 flex-1">
-          <span className="block truncate" title={titleOf(change)}>
+          <span dir="auto" className="block truncate" title={titleOf(change)}>
             <MarkdownLine text={titleOf(change)} />
           </span>
-          <span className="block truncate text-xs text-fg3" title={names}>
+          <span dir="auto" className="block truncate text-xs text-fg3" title={names}>
             {names}
           </span>
         </span>

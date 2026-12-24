@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { errorDetails, errorMessage } from "@/lib/errors";
 import { Button } from "./Button";
+import { CopyButton } from "./CopyButton";
 import { Icon } from "./Icon";
 import { StatusLabel } from "./Status";
 
@@ -44,12 +45,15 @@ export function ErrorState({ title, error, onRetry }: { title: string; error: un
           <pre className="code">{details}</pre>
         </details>
       )}
-      {onRetry && (
-        <Button variant="primary" onClick={onRetry}>
-          <Icon name="retry" />
-          Try again
-        </Button>
-      )}
+      <div className="flex flex-wrap gap-2">
+        {onRetry && (
+          <Button variant="primary" onClick={onRetry}>
+            <Icon name="retry" />
+            Try again
+          </Button>
+        )}
+        <CopyButton variant="quiet" text={[title, errorMessage(error), details].filter(Boolean).join("\n")} what="the error" />
+      </div>
     </div>
   );
 }

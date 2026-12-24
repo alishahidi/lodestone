@@ -289,7 +289,8 @@ impl Store {
             r#"SELECT t.id AS "id!: String" FROM projects p JOIN tasks t ON t.project_id = p.id
                LEFT JOIN milestones m ON m.id = t.milestone_id
                WHERE p.workspace_id = ?1 AND (
-                   t.status IN ('in_progress', 'verifying', 'paused', 'needs_human', 'failed', 'blocked')
+                   t.status IN ('in_progress', 'verifying', 'paused', 'with_you', 'needs_human', 'failed',
+                       'blocked')
                    OR t.id IN (
                        SELECT d.id FROM projects o JOIN tasks d ON d.project_id = o.id
                        WHERE o.workspace_id = ?1 AND d.status = 'done' AND d.commit_sha IS NOT NULL

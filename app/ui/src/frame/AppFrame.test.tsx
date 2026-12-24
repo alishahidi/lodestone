@@ -61,7 +61,7 @@ describe("AppFrame", () => {
     mocks.workAll.mockResolvedValue({ running: 0, paused: 0 });
     mocks.inboxList.mockResolvedValue([{ dropped: { state: "to_review" }, reading: false }, { dropped: { state: "done" }, reading: false }]);
     mocks.messageList.mockResolvedValue([]);
-    mocks.workNow.mockResolvedValue({ running: [{}, {}], paused: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] });
+    mocks.workNow.mockResolvedValue({ running: [{}, {}], paused: [], with_you: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] });
   });
 
   it("shows the workspace, its built sections and its projects with status words", async () => {
@@ -85,7 +85,7 @@ describe("AppFrame", () => {
   it("counts what needs the user, of the workspace and of each project", async () => {
     const plan = { project_id: "p1", project: "billing-api", branch: "lodestone/rates", since: 5, is_seen: true };
     const task = aTask(9, { status: "needs_human" });
-    mocks.workNow.mockResolvedValue({ running: [], paused: [], plans: [], needs_you: [{ task }], commits: [], ended: [], finished: [plan], asks: [anAsk()] });
+    mocks.workNow.mockResolvedValue({ running: [], paused: [], with_you: [], plans: [], needs_you: [{ task }], commits: [], ended: [], finished: [plan], asks: [anAsk()] });
     renderAt("/w/w1");
     const live = await screen.findByRole("link", { name: /^Live\s*3 things need you$/ });
     expect(live).toHaveAttribute("title", "Live, 3 things need you");
@@ -138,7 +138,7 @@ describe("AppFrame", () => {
 
   it("goes on with nothing while Claude Code is missing", async () => {
     mocks.workAll.mockResolvedValue({ running: 0, paused: 2 });
-    mocks.workNow.mockResolvedValue({ running: [], paused: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] });
+    mocks.workNow.mockResolvedValue({ running: [], paused: [], with_you: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] });
     mocks.healthCheck.mockResolvedValue({ ...healthy, ready: false, claude: { ...healthy.claude, found: false } });
     renderAt("/w/w1");
     const resume = await screen.findByRole("button", { name: "Resume all" });
@@ -153,7 +153,7 @@ describe("AppFrame", () => {
     ["Resume all", "Not everything goes on", { running: 0, paused: 2 }, mocks.workResumeAll],
   ])("says why %s did not work", async (name, words, all, command) => {
     mocks.workAll.mockResolvedValue(all);
-    mocks.workNow.mockResolvedValue({ running: [], paused: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] });
+    mocks.workNow.mockResolvedValue({ running: [], paused: [], with_you: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] });
     command.mockRejectedValue({ code: "storage", message: "The database is locked.", details: null });
     renderAt("/w/w1");
     const button = await screen.findByRole("button", { name });

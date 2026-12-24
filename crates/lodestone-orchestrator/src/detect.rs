@@ -27,18 +27,10 @@ impl CheckCommand {
 /// The commands for the project in `folder`, in the order to run them. `own` are the ones the user
 /// chose, which win. `root` is the person's own folder, where a Python environment can be.
 pub fn commands(folder: &Path, own: &VerifyCommands, root: &Path) -> Vec<CheckCommand> {
-    let found = [
-        cargo(folder),
-        node(folder),
-        maven(folder),
-        gradle(folder),
-        python(folder, root),
-        go(folder),
-    ]
-    .concat();
+    let found = find(folder, root);
     let mut commands = Vec::new();
     for (kind, chosen) in [
-        (CheckKind::Install, None),
+        (CheckKind::Install, own.setup.as_ref()),
         (CheckKind::Build, own.build.as_ref()),
         (CheckKind::Test, own.test.as_ref()),
         (CheckKind::Lint, own.lint.as_ref()),
@@ -50,6 +42,98 @@ pub fn commands(folder: &Path, own: &VerifyCommands, root: &Path) -> Vec<CheckCo
         }
     }
     commands
+}
+
+/// Finds the commands of one kind of project in a folder. The second folder is the person's own.
+type Finder = fn(&Path, &Path) -> Vec<CheckCommand>;
+
+const FINDERS: [Finder; 9] = [
+    |folder, _| cargo(folder),
+    |folder, _| node(folder),
+    |folder, _| maven(folder),
+    |folder, _| gradle(folder),
+    python,
+    |folder, _| go(folder),
+    |folder, _| dotnet(folder),
+    |folder, _| php(folder),
+    |folder, _| ruby(folder),
+];
+
+/// The commands of the folder itself. A kind of project that is not there is looked for in the folders below.
+fn find(folder: &Path, root: &Path) -> Vec<CheckCommand> {
+    let below = packages(folder);
+    let mut found = Vec::new();
+    for finder in FINDERS {
+        let own = finder(folder, root);
+        if !own.is_empty() {
+            found.extend(own);
+            continue;
+        }
+        for name in &below {
+            let inside = finder(&folder.join(name), &root.join(name));
+            found.extend(inside.into_iter().map(|c| CheckCommand {
+                line: format!("cd {} && {}", quoted(name), c.line),
+                ..c
+            }));
+        }
+    }
+    found
+}
+
+/// Folders whose own folders are packages.
+const GROUPS: [&str; 6] = [
+    "packages", "apps", "services", "libs", "modules", "projects",
+];
+/// Folders that hold no package of the project, but what others made, or examples.
+const NO_PACKAGE: [&str; 14] = [
+    "node_modules",
+    "target",
+    "vendor",
+    "dist",
+    "build",
+    "out",
+    "bin",
+    "obj",
+    "docs",
+    "examples",
+    "fixtures",
+    "test",
+    "tests",
+    "venv",
+];
+/// Most packages that are looked into.
+const MAX_PACKAGES: usize = 12;
+
+/// The folders in which a package can be, by name and in order: those below, and those in `packages` and the like.
+fn packages(folder: &Path) -> Vec<String> {
+    let is_one = |name: &String| {
+        let is_plain = !name.contains(|c: char| c.is_control() || matches!(c, '\'' | '"'));
+        is_plain && !name.starts_with('.') && !NO_PACKAGE.contains(&name.as_str())
+    };
+    let below = |folder: &Path| {
+        let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+        // A link can lead out of the project.
+        let folders = entries.filter(|e| e.file_type().is_ok_and(|t| t.is_dir()));
+        let mut names: Vec<_> = folders
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.retain(is_one);
+        names.sort();
+        names
+    };
+    let mut all = Vec::new();
+    for name in below(folder) {
+        if GROUPS.contains(&name.as_str()) {
+            all.extend(
+                below(&folder.join(&name))
+                    .into_iter()
+                    .map(|own| format!("{name}/{own}")),
+            );
+        }
+        all.push(name);
+    }
+    all.truncate(MAX_PACKAGES);
+    all
 }
 
 /// Names of scripts that run contract tests.
@@ -74,8 +158,8 @@ fn find_contract(folder: &Path, root: &Path) -> Option<String> {
     if let Some(package) = read_json(folder, "package.json") {
         let mut names = CONTRACT_SCRIPTS.into_iter();
         let is_there = |name: &&str| has_script(&package, name);
-        if let (Some(program), Some(name)) = (node_program(folder, &package), names.find(is_there))
-        {
+        if let Some(name) = names.find(is_there) {
+            let program = node_program(folder, &package);
             return Some(format!("{program} run {name}"));
         }
     }
@@ -113,18 +197,19 @@ fn cargo(folder: &Path) -> Vec<CheckCommand> {
     ]
 }
 
-/// Projects of npm and pnpm. Only scripts that the project has are run.
+/// Projects of npm, pnpm, Yarn and Bun. Only scripts that the project has are run.
 fn node(folder: &Path) -> Vec<CheckCommand> {
     let Some(package) = read_json(folder, "package.json") else {
         return Vec::new();
     };
-    let Some(program) = node_program(folder, &package) else {
-        return Vec::new();
-    };
-    let install = match (program == "pnpm", has(folder, "package-lock.json")) {
-        (true, _) => "pnpm install --frozen-lockfile --prefer-offline",
-        (false, true) => "npm ci --prefer-offline --no-audit --no-fund",
-        (false, false) => "npm install --no-package-lock --prefer-offline --no-audit --no-fund",
+    let program = node_program(folder, &package);
+    let install = match program {
+        "pnpm" => "pnpm install --frozen-lockfile --prefer-offline",
+        "yarn" if is_new_yarn(folder, &package) => "yarn install --immutable",
+        "yarn" => "yarn install --frozen-lockfile --prefer-offline --non-interactive",
+        "bun" => "bun install --frozen-lockfile",
+        _ if has(folder, "package-lock.json") => "npm ci --prefer-offline --no-audit --no-fund",
+        _ => "npm install --no-package-lock --prefer-offline --no-audit --no-fund",
     };
     let mut commands = Vec::new();
     let some = |key: &str| package[key].as_object().is_some_and(|o| !o.is_empty());
@@ -143,14 +228,32 @@ fn node(folder: &Path) -> Vec<CheckCommand> {
     commands
 }
 
-/// `pnpm` or `npm`. `None` for a project of another one.
-fn node_program(folder: &Path, package: &Value) -> Option<&'static str> {
+/// The program that installs the packages and runs the scripts.
+fn node_program(folder: &Path, package: &Value) -> &'static str {
     let manager = package["packageManager"].as_str().unwrap_or_default();
-    if has(folder, "pnpm-lock.yaml") || manager.starts_with("pnpm@") {
-        return Some("pnpm");
-    }
-    let others = ["yarn.lock", "bun.lock", "bun.lockb"];
-    (!others.iter().any(|file| has(folder, file))).then_some("npm")
+    let known = [
+        ("pnpm", &["pnpm-lock.yaml"][..]),
+        ("yarn", &["yarn.lock"]),
+        ("bun", &["bun.lock", "bun.lockb"]),
+    ];
+    let named = known
+        .iter()
+        .find(|(name, _)| manager.starts_with(&format!("{name}@")));
+    let by_file = || {
+        known
+            .iter()
+            .find(|(_, files)| files.iter().any(|f| has(folder, f)))
+    };
+    named.or_else(by_file).map_or("npm", |(name, _)| name)
+}
+
+/// Yarn from version 2 on has other options.
+fn is_new_yarn(folder: &Path, package: &Value) -> bool {
+    let manager = package["packageManager"].as_str().unwrap_or_default();
+    has(folder, ".yarnrc.yml")
+        || manager
+            .strip_prefix("yarn@")
+            .is_some_and(|v| !v.starts_with("1."))
 }
 
 fn has_script(package: &Value, name: &str) -> bool {
@@ -239,6 +342,74 @@ fn go(folder: &Path) -> Vec<CheckCommand> {
         CheckCommand::new(CheckKind::Test, "go test ./..."),
         CheckCommand::new(CheckKind::Lint, "go vet ./..."),
     ]
+}
+
+fn dotnet(folder: &Path) -> Vec<CheckCommand> {
+    let mut names = names(folder);
+    names.sort();
+    let ends = |endings: &[&str]| {
+        names
+            .iter()
+            .find(|n| endings.iter().any(|e| n.ends_with(e)))
+    };
+    let Some(file) = ends(&[".sln", ".slnx"]).or_else(|| ends(&[".csproj", ".fsproj", ".vbproj"]))
+    else {
+        return Vec::new();
+    };
+    let file = quoted(file);
+    vec![
+        CheckCommand::new(CheckKind::Build, format!("dotnet build {file} --nologo")),
+        CheckCommand::new(CheckKind::Test, format!("dotnet test {file} --nologo")),
+    ]
+}
+
+fn php(folder: &Path) -> Vec<CheckCommand> {
+    let Some(package) = read_json(folder, "composer.json") else {
+        return Vec::new();
+    };
+    let has_script = |name: &str| !package["scripts"][name].is_null();
+    let any = |files: &[&str]| files.iter().any(|f| has(folder, f));
+    let install = "composer install --no-interaction --no-progress";
+    let mut commands = vec![CheckCommand::new(CheckKind::Install, install)];
+    if has_script("test") {
+        commands.push(CheckCommand::new(
+            CheckKind::Test,
+            "composer run-script test",
+        ));
+    } else if any(&["phpunit.xml", "phpunit.xml.dist"]) {
+        commands.push(CheckCommand::new(CheckKind::Test, "php vendor/bin/phpunit"));
+    }
+    if has_script("lint") {
+        commands.push(CheckCommand::new(
+            CheckKind::Lint,
+            "composer run-script lint",
+        ));
+    } else if any(&["phpstan.neon", "phpstan.neon.dist"]) {
+        let line = "php vendor/bin/phpstan analyse --no-progress";
+        commands.push(CheckCommand::new(CheckKind::Lint, line));
+    }
+    commands
+}
+
+fn ruby(folder: &Path) -> Vec<CheckCommand> {
+    if !has(folder, "Gemfile") {
+        return Vec::new();
+    }
+    let mut commands = vec![CheckCommand::new(CheckKind::Install, "bundle install")];
+    let test = if has(folder, ".rspec") || folder.join("spec").is_dir() {
+        Some("bundle exec rspec")
+    } else if !folder.join("test").is_dir() {
+        None
+    } else if has(folder, "bin/rails") {
+        Some("bundle exec rails test")
+    } else {
+        has(folder, "Rakefile").then_some("bundle exec rake test")
+    };
+    commands.extend(test.map(|line| CheckCommand::new(CheckKind::Test, line)));
+    if has(folder, ".rubocop.yml") {
+        commands.push(CheckCommand::new(CheckKind::Lint, "bundle exec rubocop"));
+    }
+    commands
 }
 
 /// The project's own copy of a build tool, or else the installed one.
@@ -341,7 +512,10 @@ mod tests {
             detected(&[("package.json", package), ("pnpm-lock.yaml", "")]),
             ["pnpm run test", "pnpm run lint"]
         );
-        assert!(detected(&[("package.json", package), ("yarn.lock", "")]).is_empty());
+        assert_eq!(
+            detected(&[("package.json", package), ("yarn.lock", "")]),
+            ["yarn run test", "yarn run lint"]
+        );
         assert!(detected(&[("package.json", "{ broken")]).is_empty());
     }
 
@@ -381,6 +555,45 @@ mod tests {
     }
 
     #[test]
+    fn more_kinds_of_projects_and_packages_in_folders_are_found() {
+        let node = r#"{"scripts": {"test": "vitest run"}, "dependencies": {"vite": "7"}}"#;
+        assert_eq!(
+            detected(&[("package.json", node), ("bun.lock", "")]),
+            ["bun install --frozen-lockfile", "bun run test"]
+        );
+        let new = [
+            ("package.json", node),
+            ("yarn.lock", ""),
+            (".yarnrc.yml", ""),
+        ];
+        assert_eq!(detected(&new)[0], "yarn install --immutable");
+        assert_eq!(
+            detected(&[("Billing.sln", ""), ("Billing.csproj", "")])[1],
+            format!("dotnet test {} --nologo", quoted("Billing.sln"))
+        );
+        assert_eq!(
+            detected(&[("composer.json", "{}"), ("phpunit.xml", "")])[1],
+            "php vendor/bin/phpunit"
+        );
+        assert_eq!(
+            detected(&[("Gemfile", ""), ("spec/", ""), (".rubocop.yml", "")]),
+            ["bundle install", "bundle exec rspec", "bundle exec rubocop"]
+        );
+        // The project's own package counts, and others only when it has none of that kind.
+        let below = detected(&[
+            ("go.mod", ""),
+            ("tools/go.mod", ""),
+            ("web/package.json", node),
+            ("packages/ui/package.json", node),
+            ("examples/shop/package.json", node),
+        ]);
+        let of = |name: &str, line: &str| format!("cd {} && {line}", quoted(name));
+        assert_eq!(below.len(), 7, "{below:?}");
+        assert!(below.contains(&of("web", "npm run test")));
+        assert!(below.contains(&of("packages/ui", "npm run test")));
+    }
+
+    #[test]
     fn a_project_of_two_kinds_has_the_commands_of_both() {
         let package = r#"{"scripts": {"test": "vitest run"}}"#;
         let lines = detected(&[("Cargo.toml", ""), ("package.json", package)]);
@@ -393,6 +606,7 @@ mod tests {
     #[test]
     fn what_the_user_chose_wins() {
         let own = VerifyCommands {
+            setup: None,
             build: Some(String::new()),
             test: Some(" make test ".into()),
             lint: None,

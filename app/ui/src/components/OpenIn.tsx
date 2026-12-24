@@ -1,4 +1,3 @@
-import { toast } from "sonner";
 import type { FolderOf, OpenWith } from "@/bindings";
 import { Button } from "@/components/Button";
 import { Icon } from "@/components/Icon";
@@ -16,6 +15,7 @@ const programs: { with: OpenWith; label: string }[] = [
 export function OpenIn({ of, name }: { of: FolderOf; name: string }) {
   const open = useOpenFolder();
   return (
+    <>
     <Menu
       label={`Open the folder of ${name}`}
       trigger={
@@ -26,8 +26,14 @@ export function OpenIn({ of, name }: { of: FolderOf; name: string }) {
       }
       items={programs.map((p) => ({
         label: p.label,
-        onSelect: () => open.mutate({ of, with: p.with }, { onError: (e) => toast.error(errorMessage(e)) }),
+        onSelect: () => open.mutate({ of, with: p.with }),
       }))}
     />
+    {open.isError && (
+      <span role="alert" className="min-w-0 text-xs text-failed [overflow-wrap:anywhere]">
+        {errorMessage(open.error)}
+      </span>
+    )}
+    </>
   );
 }

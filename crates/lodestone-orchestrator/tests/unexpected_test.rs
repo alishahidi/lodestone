@@ -83,6 +83,7 @@ fn own(spec: &RunSpec) -> &'static str {
 #[tokio::test]
 async fn an_old_lint_failure_is_never_held_against_a_task() {
     let s = trusted(Some(VerifyCommands {
+        setup: None,
         build: None,
         test: Some("true".into()),
         lint: Some("echo old complaint; exit 1".into()),
@@ -103,6 +104,7 @@ async fn an_old_lint_failure_is_never_held_against_a_task() {
 async fn what_passed_the_checks_is_what_is_committed() {
     // The check needs a/build/rates.txt, which the project's .gitignore hides.
     let s = trusted(Some(VerifyCommands {
+        setup: None,
         build: None,
         test: Some("test ! -d a || test -e a/build/rates.txt".into()),
         lint: None,
@@ -309,6 +311,7 @@ async fn a_push_from_a_session_fails_for_every_remote() {
 async fn a_check_cannot_put_files_into_the_checked_commit() {
     // Like a lint script that formats and stages (lint-staged).
     let s = trusted(Some(VerifyCommands {
+        setup: None,
         build: None,
         test: None,
         lint: Some("if test -d a; then echo changed > invoice.txt; git add -A; fi".into()),
@@ -328,6 +331,7 @@ async fn a_check_cannot_put_files_into_the_checked_commit() {
 #[tokio::test]
 async fn a_command_the_task_broke_is_its_fault() {
     let s = trusted(Some(VerifyCommands {
+        setup: None,
         build: None,
         test: Some("sh a/run.sh".into()),
         lint: None,

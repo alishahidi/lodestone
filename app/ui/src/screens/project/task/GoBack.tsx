@@ -55,9 +55,12 @@ export function GoBack({ task, checkpoint, onDone }: { task: Task; checkpoint: C
         </p>
       )}
       <div className="flex min-w-0 flex-col gap-1">
-        <Button {...action("files")}>Roll back files to here</Button>
+        <Button {...action("files")}>Go back to here</Button>
         <Note id={`${id}-files`}>Pauses it. Its session still knows everything.</Note>
       </div>
+      <details className="min-w-0">
+        <summary className="lk w-fit py-0.5">More</summary>
+        <div className="flex min-w-0 flex-col gap-2 pt-2">
       <div className="flex min-w-0 flex-col gap-1">
         <Button {...action("fork")}>Fork a new attempt from here</Button>
         <Note id={`${id}-fork`}>
@@ -74,6 +77,8 @@ export function GoBack({ task, checkpoint, onDone }: { task: Task; checkpoint: C
         <Note id={`${id}-retry`}>Starts a new session, with this as the task.</Note>
         <SendKey />
       </div>
+        </div>
+      </details>
       {failedAt === checkpoint.id && !busy && (
         <p role="alert" className="text-xs text-failed [overflow-wrap:anywhere]">
           {errorMessage(error)}

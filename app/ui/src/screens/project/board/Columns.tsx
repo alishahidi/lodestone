@@ -38,7 +38,7 @@ const rails: { status: TaskStatus; title: string; empty: string }[] = [
 ];
 
 /** Pixels: a column at its narrowest, a closed rail, and the space between them. */
-const [WIDE, NARROW, GAP] = [160, 40, 12];
+const [WIDE, NARROW, GAP] = [130, 40, 12];
 
 /** How many finished tasks show before the user asks for all. */
 const SHOWN_DONE = 5;
@@ -110,7 +110,7 @@ function TodoCards({ boards, filtered, ...rules }: { boards: ProjectBoard[]; fil
     return (
       <div key={`${project.id} ${milestone?.id}`} className="flex min-w-0 flex-col gap-2">
         {groups.length > 1 && (
-          <h3 className="truncate pt-1 text-xs text-fg3" title={names || undefined}>
+          <h3 dir="auto" className="truncate pt-1 text-xs text-fg3" title={names || undefined}>
             {names || "Other tasks"}
           </h3>
         )}

@@ -94,7 +94,7 @@ export function Pane({ item: { task, project, run: newest, reviews, over_estimat
           <Link className="lk shrink-0 py-0.5 font-bold" to={taskPath(task)}>
             {task.key}
           </Link>
-          <span className="truncate text-fg2">{project}</span>
+          <span dir="auto" className="truncate text-fg2">{project}</span>
           <StatusLabel status={task.status} className="ml-auto shrink-0" />
           {onClose && (
             <Button
@@ -113,7 +113,7 @@ export function Pane({ item: { task, project, run: newest, reviews, over_estimat
             </Button>
           )}
         </div>
-        <span className="truncate" title={task.title}>
+        <span dir="auto" className="truncate" title={task.title}>
           <MarkdownLine text={task.title} />
         </span>
         <div className="flex min-w-0 gap-2 text-xs text-fg2">
@@ -125,12 +125,12 @@ export function Pane({ item: { task, project, run: newest, reviews, over_estimat
               {now.usage.cost_usd ? <span>{formatUsd(now.usage.cost_usd)}</span> : null}
             </>
           )}
-          <span className="ml-auto truncate">{!rest && step}</span>
+          <span dir="auto" className="ml-auto truncate">{!rest && step}</span>
         </div>
         {over_estimate && <span className="text-xs text-blocked">Far over its estimate</span>}
         <Elapsed run={progress} className="truncate text-xs text-fg3" />
         {task.status === "paused" && task.status_reason && (
-          <span className="truncate text-xs text-fg3" title={task.status_reason}>
+          <span dir="auto" className="truncate text-xs text-fg3" title={task.status_reason}>
             {task.status_reason}
           </span>
         )}

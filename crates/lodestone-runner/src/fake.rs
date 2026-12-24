@@ -152,6 +152,7 @@ impl AgentRunner for FakeRunner {
         let (canceller, cancel_rx) = Canceller::new();
         let opts = DriveOptions {
             log_path: spec.log_path.clone(),
+            hidden: spec.hidden.clone(),
             loop_threshold: spec.loop_threshold,
             cost_before: spec.cost_before,
             grace: Duration::from_millis(50),

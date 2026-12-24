@@ -38,9 +38,19 @@ pub struct Before {
 }
 
 impl Before {
-    /// Nothing was looked at, because the user wants no checks.
-    pub fn unlooked(env: Env) -> Self {
+    /// Nothing was looked at, because the user wants no checks. Only their own setup command runs.
+    pub async fn set_up_only(project: &Project, folder: &Path, env: Env, limit: Duration) -> Self {
+        let line = project.settings.verify.setup.as_deref().unwrap_or_default();
+        let setup = CheckCommand {
+            kind: CheckKind::Install,
+            line: line.trim().to_owned(),
+        };
+        let checks = match setup.line.is_empty() {
+            true => Vec::new(),
+            false => run_commands(folder, &[setup], &env, limit).await,
+        };
         Self {
+            checks,
             env,
             ..Self::default()
         }

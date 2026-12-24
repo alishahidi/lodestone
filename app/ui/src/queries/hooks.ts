@@ -17,6 +17,11 @@ export function useHealth() {
   return useQuery({ queryKey: qk.health, queryFn: () => commands.healthCheck(), staleTime: 60_000 });
 }
 
+/** Why no session can start with this Claude Code, if so. It is tried out, which takes a second. */
+export function useGuardCheck() {
+  return useQuery({ queryKey: qk.guard, queryFn: () => commands.guardCheck(), staleTime: 60_000 });
+}
+
 /** The user's home folder, to shorten paths. Paths stay whole if it cannot be read. */
 export function useHomeDir(): string | null {
   return useQuery({ queryKey: qk.homeDir, queryFn: () => homeDir(), staleTime: Infinity }).data ?? null;
@@ -695,8 +700,8 @@ export function useStopProject(projectId: string) {
 
 /** Tries a task again that needed a person, and goes on with its project. */
 export function useRetryTask(projectId: string) {
-  return useWork(projectId, async ({ taskId, feedback = "" }: { taskId: string; feedback?: string }) => {
-    await commands.taskRetry(taskId, feedback);
+  return useWork(projectId, async ({ taskId, feedback = "", keep = false }: { taskId: string; feedback?: string; keep?: boolean }) => {
+    await commands.taskRetry(taskId, feedback, keep);
     return commands.projectGoOn(projectId, taskId);
   });
 }
@@ -705,15 +710,23 @@ export function useRetryTask(projectId: string) {
 export function useAnswerPermission() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, allow }: { id: string; allow: boolean }) => commands.permissionAnswer(id, allow),
+    mutationFn: ({ id, allow, always }: { id: string; allow: boolean; always?: boolean }) =>
+      always ? commands.permissionAlways(id) : commands.permissionAnswer(id, allow),
     // Not beside the question: one that ended meanwhile takes its place on the screen with it.
     onError: (error) => toast.error("The answer did not reach the session", { description: errorMessage(error) }),
     // Also after an error: it may not wait any more.
     onSettled: () => {
       qc.invalidateQueries({ queryKey: qk.allWorkNow });
       qc.invalidateQueries({ queryKey: qk.tasks });
+      // "Always allow" is a setting of the project.
+      qc.invalidateQueries({ queryKey: ["project"] });
     },
   });
+}
+
+/** The rule that "Always allow" would keep for a question. `null` when there is none. */
+export function usePermissionRule(id: string) {
+  return useQuery({ queryKey: qk.permissionRule(id), queryFn: () => commands.permissionRule(id), staleTime: Infinity, retry: false });
 }
 
 /** Lets the session of a task finish its step, then stops it. */

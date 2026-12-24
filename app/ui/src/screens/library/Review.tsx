@@ -45,8 +45,8 @@ function OpenItem({ item }: { item: ReviewItem }) {
   return (
     <section className="flex min-w-0 flex-col gap-2" aria-label={item.name}>
       <div className="hd">
-        <h2 className="min-w-0 truncate" title={item.name}>{item.name}</h2>
-        <span className="min-w-0 truncate text-xs text-fg3" title={item.place}>
+        <h2 dir="auto" className="min-w-0 truncate" title={item.name}>{item.name}</h2>
+        <span dir="auto" className="min-w-0 truncate text-xs text-fg3" title={item.place}>
           {item.place}
         </span>
       </div>
@@ -130,7 +130,7 @@ export function Review({ review, busy, error, isOld = false, left = [], onLeave,
     <div className="flex min-w-0 flex-col gap-4">
       <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
         <div className="min-w-0 flex-1">
-          <h2 ref={heading} tabIndex={-1} className="truncate text-base font-bold">
+          <h2 dir="auto" ref={heading} tabIndex={-1} className="truncate text-base font-bold">
             {name}
           </h2>
           <p className="wrap-anywhere text-fg2">
@@ -191,8 +191,8 @@ export function Review({ review, busy, error, isOld = false, left = [], onLeave,
                         aria-current={item === shown || undefined}
                         onClick={() => setOpen(at)}
                       >
-                        <span className="block truncate" title={item.name}>{item.name}</span>
-                        <span className="block truncate text-xs text-fg3">
+                        <span dir="auto" className="block truncate" title={item.name}>{item.name}</span>
+                        <span dir="auto" className="block truncate text-xs text-fg3">
                           {[words[item.state], ...(runsProgram(item) ? ["runs a program"] : [])].join(", ")}
                         </span>
                       </button>

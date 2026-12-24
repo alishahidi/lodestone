@@ -33,8 +33,8 @@ function Row({ entry, to }: { entry: InboxEntry; to: string }) {
     <Link to={to} className="flex min-h-14 min-w-0 flex-1 items-center gap-2">
       <StatusDot status={status}>{word}</StatusDot>
       <span className="min-w-0 flex-1">
-        <span className="block truncate" title={entry.dropped.name}>{entry.dropped.name}</span>
-        <span className="block truncate text-xs text-fg3" title={about}>{about}</span>
+        <span dir="auto" className="block truncate" title={entry.dropped.name}>{entry.dropped.name}</span>
+        <span dir="auto" className="block truncate text-xs text-fg3" title={about}>{about}</span>
       </span>
     </Link>
   );
@@ -58,7 +58,7 @@ function MessageRow({ message, names, onOpen }: { message: ProjectMessage; names
           <span className="min-w-0 flex-1 truncate" title={title}>{title}</span>
           <span aria-hidden className="shrink-0 text-xs text-fg3">{word}</span>
         </span>
-        <span className="block truncate text-xs text-fg3" title={about}>{about}</span>
+        <span dir="auto" className="block truncate text-xs text-fg3" title={about}>{about}</span>
       </span>
     </button>
   );

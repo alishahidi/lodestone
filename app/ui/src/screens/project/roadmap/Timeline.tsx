@@ -41,7 +41,7 @@ export function Timeline({ parts, now }: { parts: Part[]; now: number }) {
             <li key={part.id} className="flex h-10 min-w-0 items-center gap-2 border-t border-line">
               <span className="flex w-42 shrink-0 items-center gap-2">
                 <StatusDot status={part.status} />
-                <span className="truncate" title={part.title}>{part.title}</span>
+                <span dir="auto" className="truncate" title={part.title}>{part.title}</span>
               </span>
               <span className="relative h-4 min-w-0 flex-1" title={spanWords(part.span, now)}>
                 <span className={part.span ? "sr-only" : "text-xs leading-4 text-fg3"}>{spanWords(part.span, now)}</span>

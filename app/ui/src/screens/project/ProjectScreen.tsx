@@ -1,10 +1,11 @@
 import { Navigate, useNavigate, useParams } from "react-router";
-import { toast } from "sonner";
 import type { Project } from "@/bindings";
 import { Button } from "@/components/Button";
+import { CopyButton } from "@/components/CopyButton";
 import { ErrorState, LoadingState, OldData } from "@/components/Feedback";
 import { Icon } from "@/components/Icon";
 import { OpenIn } from "@/components/OpenIn";
+import { Segmented } from "@/components/Segmented";
 import { StatusLabel } from "@/components/Status";
 import { Tabs } from "@/components/Tabs";
 import { errorMessage } from "@/lib/errors";
@@ -23,12 +24,16 @@ import { Plan } from "./Plan";
 import { Roadmap } from "./roadmap/Roadmap";
 import { Settings } from "./Settings";
 
-/** Tabs of the project screen, in order. */
-const tabs = ["overview", "plan", "roadmap", "board", "graph", "budget", "library", "reports", "settings"];
+/** Tabs of the project screen, in order. Each has one view or two, and each view has its own address. */
+const tabs: { name: string; label: string; views: string[] }[] = [
+  { name: "overview", label: "Overview", views: ["overview"] },
+  { name: "plan", label: "Plan", views: ["plan", "roadmap"] },
+  { name: "board", label: "Board", views: ["board", "graph"] },
+  { name: "usage", label: "Usage", views: ["budget", "reports"] },
+  { name: "settings", label: "Settings", views: ["settings", "library"] },
+];
 
-function tabLabel(tab: string): string {
-  return tab.charAt(0).toUpperCase() + tab.slice(1);
-}
+const upper = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 
 /** One button, so that it keeps the focus when it changes. */
 function PauseOrResume({ project: { id, status } }: { project: Project }) {
@@ -38,16 +43,22 @@ function PauseOrResume({ project: { id, status } }: { project: Project }) {
   const paused = status === "paused";
   const missing = paused && claudeMissing;
   const change = paused ? start : pause;
-  const say = { onError: (e: unknown) => void toast.error(errorMessage(e)) };
   return (
-    <Button
-      disabled={missing || (!paused && status !== "running")}
-      title={missing ? "Claude Code is not found" : paused || status === "running" ? undefined : "Nothing is running"}
-      onClick={() => !change.isPending && change.mutate(undefined, say)}
-    >
-      <Icon name={paused ? "play" : "pause"} />
-      {paused ? "Resume project" : "Pause project"}
-    </Button>
+    <>
+      <Button
+        disabled={missing || (!paused && status !== "running")}
+        why={missing ? "Claude Code is not found" : !paused && status !== "running" && "Nothing is running"}
+        onClick={() => !change.isPending && change.mutate(undefined)}
+      >
+        <Icon name={paused ? "play" : "pause"} />
+        {paused ? "Resume project" : "Pause project"}
+      </Button>
+      {change.isError && (
+        <span role="alert" className="min-w-0 text-failed [overflow-wrap:anywhere]">
+          {errorMessage(change.error)}
+        </span>
+      )}
+    </>
   );
 }
 
@@ -55,13 +66,14 @@ function Header({ project: p }: { project: Project }) {
   const home = useHomeDir();
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
-      <h1 className="truncate text-xl font-bold">{p.name}</h1>
+      <h1 dir="auto" className="truncate text-xl font-bold">{p.name}</h1>
       <StatusLabel status={p.status} />
       {p.stack_hint && <span className="text-fg2">{p.stack_hint}</span>}
       <span className="path truncate" title={p.root_path}>
         {shortPath(p.root_path, home)}
       </span>
-      <span className="ml-auto flex items-center gap-2">
+      <CopyButton iconOnly text={p.root_path} what="the path" />
+      <span className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
         <OpenIn of={{ kind: "project", id: p.id }} name={p.name} />
         <PauseOrResume project={p} />
       </span>
@@ -108,7 +120,8 @@ export function ProjectScreen() {
     );
   }
   if (!project.data) return <LoadingState label="Loading project" rows={8} />;
-  if (!tabs.includes(tab)) return <Navigate to={`/p/${id}`} replace />;
+  const open = tabs.find((t) => t.views.includes(tab));
+  if (!open) return <Navigate to={`/p/${id}`} replace />;
 
   const p = project.data;
   return (
@@ -117,12 +130,24 @@ export function ProjectScreen() {
       <Needs project={p} tab={tab} />
       <Tabs
         label={p.name}
-        value={tab}
-        onValueChange={(t) => navigate(`/p/${p.id}/${t}`)}
-        items={tabs.map((t) => ({
-          value: t,
-          label: tabLabel(t),
-          content: <TabContent tab={t} project={p} />,
+        value={open.name}
+        onValueChange={(name) => navigate(`/p/${p.id}/${tabs.find((t) => t.name === name)?.views[0] ?? "overview"}`)}
+        items={tabs.map(({ name, label, views }) => ({
+          value: name,
+          label,
+          content: (
+            <div className="flex min-w-0 flex-col gap-4">
+              {views.length > 1 && (
+                <Segmented
+                  label={`Views of ${label}`}
+                  options={views.map((v) => ({ value: v, label: upper(v) }))}
+                  value={tab}
+                  onChange={(v) => navigate(`/p/${p.id}/${v}`)}
+                />
+              )}
+              <TabContent tab={tab} project={p} />
+            </div>
+          ),
         }))}
       />
     </div>

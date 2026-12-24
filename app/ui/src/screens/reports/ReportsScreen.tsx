@@ -32,7 +32,7 @@ const columnsFor = (week: Week): Column<Row>[] => [
     header: "Finished",
     width: "32%",
     cell: (r) => (
-      <span className="block truncate" title={r.all.done.map((t) => t.title.replaceAll("`", "")).join("\n")}>
+      <span dir="auto" className="block truncate" title={r.all.done.map((t) => t.title.replaceAll("`", "")).join("\n")}>
         {finished(r.all.done)}
       </span>
     ),

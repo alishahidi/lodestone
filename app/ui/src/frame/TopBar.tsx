@@ -6,6 +6,7 @@ import { Gauge } from "@/components/Meters";
 import { StatusLabel } from "@/components/Status";
 import { formatPercent, formatTokens, formatUsed, plural } from "@/lib/format";
 import { useAllWork, useBudgetToday, useChangeAllWork, useHealth, useProject, useWorkNow, useWorkspaces } from "@/queries/hooks";
+import { hasDialog } from "./hasDialog";
 import { Palette } from "./Palette";
 import { Tray } from "./Tray";
 
@@ -77,7 +78,7 @@ function Breadcrumb({ crumbs }: { crumbs: Crumb[] }) {
               </span>
             )}
             {last || !c.to ? (
-              <b className="truncate" aria-current={last ? "page" : undefined}>
+              <b dir="auto" className="truncate" aria-current={last ? "page" : undefined}>
                 {c.label}
               </b>
             ) : (
@@ -169,9 +170,6 @@ function PauseAll({ workspaceId }: { workspaceId: string | null }) {
     </Button>
   );
 }
-
-/** Whether a dialog or a menu is open that the palette would cover. The tray only closes. */
-const hasDialog = () => document.querySelector('[role="dialog"][data-state="open"]:not([data-tray]), [role="menu"]') !== null;
 
 const isMac = /Mac/.test(navigator.userAgent);
 

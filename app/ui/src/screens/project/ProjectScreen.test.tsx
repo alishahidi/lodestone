@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   projectDelete: vi.fn(),
   projectUpdate: vi.fn(),
   healthCheck: vi.fn(),
-  projectFoundCommands: vi.fn(),
+  projectFoundCommands: vi.fn(), projectLastLook: vi.fn(),
   workNow: vi.fn(),
   attachList: vi.fn(),
   projectFilesLike: vi.fn(),
@@ -20,7 +20,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/bindings", () => ({ commands: mocks, tauriEvents: { dragEnter: { listen: () => Promise.resolve(() => undefined) }, dragLeave: { listen: () => Promise.resolve(() => undefined) }, dragDrop: { listen: () => Promise.resolve(() => undefined) } }, events: {} }));
 
 const billing = aProject("p1", "w1", "billing-api", "running");
-const nothing = { running: [], paused: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] };
+const nothing = { running: [], paused: [], with_you: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] };
 const show = (route: string) => renderWithProviders(<ProjectScreen />, { route, path: "/p/:id/:tab?" });
 
 describe("ProjectScreen", () => {
@@ -32,7 +32,8 @@ describe("ProjectScreen", () => {
     mocks.projectList.mockResolvedValue([aSummary(billing, { tasks_done: 31, tasks_total: 48, weighted_tokens: 4_820_000 })]);
     mocks.activityList.mockResolvedValue([]);
     mocks.healthCheck.mockResolvedValue(healthy);
-    mocks.projectFoundCommands.mockResolvedValue({ build: [], test: [], lint: [], contract: [] });
+    mocks.projectLastLook.mockResolvedValue(null);
+    mocks.projectFoundCommands.mockResolvedValue({ build: [], test: [], lint: [], contract: [], setup: [] });
     mocks.workNow.mockResolvedValue(nothing);
   });
 

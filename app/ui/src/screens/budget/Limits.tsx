@@ -38,7 +38,7 @@ export function LimitList({ limits, rules }: { limits: NamedLimit[]; rules: Budg
           return (
           <li key={`${row.scope}:${row.scope_id ?? ""}`} className="li min-h-12 gap-4! max-[760px]:flex-wrap max-[760px]:gap-y-2!">
             <span className="w-44 shrink-0 max-[1100px]:w-36 max-[760px]:w-20 max-[760px]:min-w-0 max-[760px]:flex-1">
-              <span className="block truncate" title={label}>
+              <span dir="auto" className="block truncate" title={label}>
                 {label}
               </span>
               {note && <span className="block text-xs text-fg2">{note}</span>}

@@ -69,7 +69,7 @@ export function Drift({ projects, applyPath, busy, onCheck }: {
 }) {
   const changed = (p: ProjectLibraryState) => p.files.filter((f) => f.changes);
   const columns: Column<ProjectLibraryState>[] = [
-    { key: "project", header: "Project", width: "16%", cell: (p) => <b className="block truncate" title={p.name}>{p.name}</b> },
+    { key: "project", header: "Project", width: "16%", cell: (p) => <b dir="auto" className="block truncate" title={p.name}>{p.name}</b> },
     {
       key: "state",
       header: "State",

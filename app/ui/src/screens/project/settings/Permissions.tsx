@@ -41,6 +41,40 @@ function Blocked({ project }: { project: Project }) {
   );
 }
 
+/** The commands for which the user said "Always allow". */
+function Allowed({ project }: { project: Project }) {
+  const change = useProjectSettings(project);
+  const rules = project.settings.always_allowed ?? [];
+  const title = useRef<HTMLParagraphElement>(null);
+  return (
+    <div className="flex min-w-0 flex-col gap-2 py-3">
+      <p ref={title} tabIndex={-1}>Commands that are always allowed</p>
+      <p className="text-xs text-fg2">Sessions run exactly these without asking. You add one with "Always allow" when a session asks. The next session follows what you change here.</p>
+      {rules.length === 0 ? (
+        <p className="text-fg2">None yet.</p>
+      ) : (
+        <ul>
+          {rules.map((rule) => (
+            <li key={rule} className="li">
+              <code className="min-w-0 flex-1 wrap-anywhere">{rule}</code>
+              <Button
+                aria-label={`Remove ${rule}`}
+                onClick={() => {
+                  change.mutate(({ always_allowed = [] }) => ({ always_allowed: always_allowed.filter((r) => r !== rule) }));
+                  title.current?.focus();
+                }}
+              >
+                Remove
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {change.isError && <p role="alert" className="text-xs text-failed">{notChanged(change.error)}</p>}
+    </div>
+  );
+}
+
 /** What a session may do. */
 export function Permissions({ project }: { project: Project }) {
   const has = (project.settings.allowed_tools ?? usualTools).some((t) => starters.includes(t));
@@ -53,6 +87,7 @@ export function Permissions({ project }: { project: Project }) {
         checked={has}
         change={(on) => ({ allowed_tools = usualTools }) => ({ allowed_tools: [...allowed_tools.filter((t) => !starters.includes(t)), ...(on ? ["Agent"] : [])] })}
       />
+      <Allowed project={project} />
       <Blocked project={project} />
     </Section>
   );

@@ -223,7 +223,7 @@ it("plans nothing without Claude Code", async () => {
   installMockIpc();
   show();
   await userEvent.type(await box(), request);
-  await waitFor(async () => expect(await button("Plan the change set")).toHaveAttribute("title", "Claude Code is not found"));
+  await waitFor(async () => expect(await button("Plan the change set")).toHaveAccessibleDescription("Claude Code is not found"));
   expect(await button("Plan the change set")).toBeDisabled();
 });
 

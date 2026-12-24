@@ -208,6 +208,8 @@ pub(crate) trait Terminator: Send {
 /// Options for the driver.
 pub(crate) struct DriveOptions {
     pub log_path: Option<PathBuf>,
+    /// What nobody may read of what it writes.
+    pub hidden: crate::spec::Hidden,
     pub loop_threshold: Option<u32>,
     /// What the session had cost before.
     pub cost_before: f64,
@@ -319,6 +321,10 @@ pub(crate) async fn drive<R, T>(
                     stdout_open = false;
                 } else {
                     // Tools can print any bytes; one bad byte must not cost the whole run.
+                    if !opts.hidden.0.is_empty() {
+                        let clean = opts.hidden.take_out(&String::from_utf8_lossy(&line));
+                        line = clean.into_bytes();
+                    }
                     let text = String::from_utf8_lossy(&line);
                     let quiet = canceller.reason().is_some();
                     let waited = st.waits_for_subagents();
@@ -407,7 +413,7 @@ pub(crate) async fn drive<R, T>(
     if let Some(f) = log.as_mut() {
         let _ = f.flush().await;
     }
-    let stderr_tail = term.stderr_tail().await;
+    let stderr_tail = opts.hidden.take_out(&term.stderr_tail().await);
     let outcome = build_outcome(st, canceller.reason(), exited.flatten(), stderr_tail);
     let _ = tx.send(RunnerEvent::Finished { outcome }).await;
 }

@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { commands, type FolderOf, type OpenCommands, type OpenWith, type Task } from "@/bindings";
 import { refreshWork } from "./hooks";
 import { qk } from "./keys";
@@ -33,4 +33,9 @@ export function useGiveBack(task: Task) {
     },
     onSettled: () => refreshWork(qc, task.project_id),
   });
+}
+
+/** The sessions that the user started with `lodestone claude`. Each says every few seconds how it goes. */
+export function useOwnSessions() {
+  return useQuery({ queryKey: qk.ownSessions, queryFn: () => commands.ownSessions(), refetchInterval: 3000 });
 }

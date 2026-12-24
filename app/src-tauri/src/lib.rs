@@ -44,6 +44,9 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
         .commands(collect_commands![
             commands::health::health_check,
+            commands::health::guard_check,
+            commands::by_hand::link_open,
+            commands::by_hand::own_sessions,
             commands::health::settings_set_claude_path,
             commands::debug::debug_hello_run,
             commands::workspace::workspace_list,
@@ -82,6 +85,9 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::approval::request_do,
             commands::task::project_trust_info,
             commands::task::project_trust,
+            commands::look::project_look,
+            commands::look::project_last_look,
+            commands::look::project_stop_look,
             commands::task::project_start,
             commands::task::project_go_on,
             commands::task::project_pause,
@@ -103,6 +109,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::task::run_log,
             commands::task::run_packet,
             commands::task::permission_answer,
+            commands::task::permission_rule,
+            commands::task::permission_always,
             commands::task::work_now,
             commands::task::task_board,
             commands::task::task_times,
@@ -324,6 +332,7 @@ fn set_up(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             notifications::follow(app.handle().clone(), notifier);
             limits::follow(app.handle().clone());
             commands::by_hand::follow(app.handle().clone());
+            commands::by_hand::listen_for_own(app.handle());
             for window in &app.config().app.windows {
                 tauri::WebviewWindowBuilder::from_config(app.handle(), window)?.build()?;
             }

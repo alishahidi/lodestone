@@ -56,13 +56,13 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
   { className, ...rest },
   ref,
 ) {
-  return <input ref={ref} className={cn("inp", rest["aria-invalid"] === true && "err", className)} {...rest} />;
+  return <input ref={ref} dir="auto" className={cn("inp", rest["aria-invalid"] === true && "err", className)} {...rest} />;
 });
 
 /** A multi-line text box. */
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement>>(
   function Textarea({ className, ...rest }, ref) {
-    return <textarea ref={ref} className={cn("ta", className)} {...rest} />;
+    return <textarea ref={ref} dir="auto" className={cn("ta", className)} {...rest} />;
   },
 );
 

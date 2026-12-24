@@ -59,8 +59,8 @@ function OwnLinks({ project, projects, links, chosen, onChoose }: {
               onClick={() => onChoose(l)}
             >
               <span className="min-w-0 flex-1">
-                <span className="block truncate" title={`${other} ${words}`}><b>{other}</b> {words}</span>
-                <span className="block truncate text-xs text-fg3" title={l.title}>{l.title}</span>
+                <span dir="auto" className="block truncate" title={`${other} ${words}`}><b>{other}</b> {words}</span>
+                <span dir="auto" className="block truncate text-xs text-fg3" title={l.title}>{l.title}</span>
               </span>
             </button>
           </li>

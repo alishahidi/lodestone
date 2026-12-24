@@ -22,6 +22,7 @@ export function ByHand({ task }: { task: Task }) {
     <>
       <Button
         aria-disabled={Boolean(why) || open.isPending}
+        why={why}
         title={why ?? "Opens a terminal in the task's folder, with its session and its guard. Lodestone does nothing there meanwhile."}
         onClick={() => why || open.isPending || open.mutate()}
       >

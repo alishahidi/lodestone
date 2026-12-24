@@ -52,7 +52,9 @@ function NeedsTask({ item, isNamed }: { item: WorkItem; isNamed: boolean }) {
           <Link className="lk font-bold" to={taskPath(task)}>
             {task.key}
           </Link>{" "}
-          <MarkdownLine text={task.title} />
+          <bdi>
+            <MarkdownLine text={task.title} />
+          </bdi>
           {isNamed && <span className="text-fg2"> in {project}</span>}
         </>
       }

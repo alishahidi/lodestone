@@ -2161,6 +2161,7 @@ dependencies = [
  "lodestone-context",
  "lodestone-domain",
  "lodestone-files",
+ "lodestone-git",
  "lodestone-runner",
  "lodestone-store",
  "schemars",

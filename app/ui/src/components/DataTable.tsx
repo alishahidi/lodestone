@@ -81,7 +81,7 @@ export function DataTable<T>({
                   {c.header}
                 </button>
               ) : (
-                <span className="block truncate" title={c.header}>
+                <span dir="auto" className="block truncate" title={c.header}>
                   {c.header}
                 </span>
               )}
@@ -95,11 +95,11 @@ export function DataTable<T>({
             {columns.map((c, i) => {
               const cls = columnClass(c);
               return i === 0 ? (
-                <th key={c.key} scope="row" className={cls}>
+                <th key={c.key} dir="auto" scope="row" className={cls}>
                   {c.cell(r)}
                 </th>
               ) : (
-                <td key={c.key} className={cls}>
+                <td key={c.key} dir="auto" className={cls}>
                   {c.cell(r)}
                 </td>
               );

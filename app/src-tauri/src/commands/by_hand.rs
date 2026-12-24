@@ -8,13 +8,14 @@ use lodestone_domain::Task;
 use lodestone_git::Git;
 use lodestone_orchestrator::by_hand::folder_of;
 use lodestone_orchestrator::guard::Programs;
+use lodestone_orchestrator::own::{listen, OwnSession};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 use tauri_specta::Event;
 
 use crate::error::{AppError, AppResult};
 use crate::events::WorkChangedEvent;
-use crate::open_with::{open, OpenCommands, OpenWith};
+use crate::open_with::{open, open_page, OpenCommands, OpenWith};
 use crate::state::AppState;
 
 /// App-settings key for the user's commands.
@@ -69,6 +70,12 @@ pub async fn folder_open(
     open(with, &commands, &folder, &[]).map_err(|why| AppError::new("not_opened", why))
 }
 
+/// Opens a web page in the user's browser, after they clicked on its address.
+#[tauri::command]
+pub async fn link_open(url: String) -> AppResult<()> {
+    open_page(&url).map_err(|why| AppError::new("not_opened", why))
+}
+
 /// Opens a terminal in which the user goes on with a task by hand: `lodestone open` with its id. The task is with them
 /// as soon as that program has taken it.
 #[tauri::command]
@@ -111,6 +118,23 @@ pub(super) async fn refuse_while_with_you(state: &AppState, project_id: &str) ->
     let why =
         format!("{key} is with you, and its folder would be deleted too. Give it back first.");
     Err(AppError::new("with_you", why))
+}
+
+/// The sessions that the user started themselves and that run now, in all folders.
+#[tauri::command]
+pub async fn own_sessions(state: State<'_, AppState>) -> AppResult<Vec<OwnSession>> {
+    Ok(state.own.now())
+}
+
+/// Listens for sessions that the user starts with `lodestone claude`.
+pub fn listen_for_own(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let (data, own) = (state.data_dir().to_owned(), state.own.clone());
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = listen(&data, own).await {
+            tracing::warn!(error = %e, "sessions of the user are not seen");
+        }
+    });
 }
 
 /// Tells the window when a terminal took a task. That is another program, so only the database says it.

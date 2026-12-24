@@ -28,10 +28,10 @@ function Joining({ title, accepted, names, items }: { title: string; accepted: P
           return (
             <li key={id} className="li">
               <span className="min-w-0 flex-1">
-                <span className="block truncate" title={draft.title}>{draft.title}</span>
-                <span className="block truncate text-xs text-fg3" title={where}>{where}</span>
+                <span dir="auto" className="block truncate" title={draft.title}>{draft.title}</span>
+                <span dir="auto" className="block truncate text-xs text-fg3" title={where}>{where}</span>
               </span>
-              <span className="max-w-[45%] truncate text-xs text-fg2" title={files}>{files}</span>
+              <span dir="auto" className="max-w-[45%] truncate text-xs text-fg2" title={files}>{files}</span>
             </li>
           );
         })}
@@ -79,8 +79,8 @@ function Projects({ projects, chosen, shown, onChoose, onShow }: {
                 aria-current={id === shown || undefined}
                 onClick={() => onShow(id)}
               >
-                <span className="block truncate" title={name}>{name}</span>
-                <span className="block truncate text-xs text-fg3" title={about}>{about}</span>
+                <span dir="auto" className="block truncate" title={name}>{name}</span>
+                <span dir="auto" className="block truncate text-xs text-fg3" title={about}>{about}</span>
               </button>
             </li>
           );

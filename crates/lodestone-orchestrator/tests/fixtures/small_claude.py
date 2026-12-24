@@ -1,7 +1,7 @@
 """The part of Claude Code that Lodestone tries out before a session: it asks the model what to do, asks the
 hooks of `--settings` whether it may, and tells the model how that went.
 
-`asks` does so. `ignores` never asks a hook, as a new version of Claude Code might."""
+`asks` does so. `bare` does so only when it is asked for today's behaviour, as `--bare` might one day. `ignores` never asks a hook, as a new version of Claude Code might."""
 
 import json
 import os
@@ -46,7 +46,8 @@ def refusal(call):
 
 results = []
 for call in model([prompt]):
-    why = refusal(call) if how == "asks" else None
+    is_asked = how == "asks" or how == "bare" and os.environ.get("CLAUDE_CODE_SIMPLE") == "0"
+    why = refusal(call) if is_asked else None
     text = f"PreToolUse:{call['name']} hook error: {why}" if why else "Done."
     results.append({"type": "tool_result", "tool_use_id": call["id"], "content": text})
 model([prompt, {"role": "user", "content": results}])

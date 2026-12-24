@@ -43,7 +43,7 @@ function BudgetLine({ label, row, rules }: { label: string; row: LimitRow; rules
   return (
     <div className="flex flex-col gap-3 pt-3 pb-4">
       <div className="flex min-w-0 items-center gap-2">
-        <span className="truncate">{label}</span>
+        <span dir="auto" className="truncate">{label}</span>
         <LimitNumbers row={row} className="ml-auto shrink-0" />
       </div>
       {row.limit && <Gauge value={row.limit.percent} marks={rules} label={`${label}, budget used`} />}
@@ -99,10 +99,10 @@ function ProjectTiles({ projects }: { projects: ProjectSummary[] }) {
         <li key={p.id} className="min-w-0">
           <Link to={`/p/${p.id}`} className="rowbtn flex min-w-0 flex-col gap-2 py-3">
             <span className="flex min-w-0 items-center gap-2">
-              <b className="truncate">{p.name}</b>
+              <b dir="auto" className="truncate">{p.name}</b>
               <StatusLabel status={p.status} className="ml-auto" />
             </span>
-            <span className="block min-h-4 truncate text-xs text-fg3">{p.stack_hint}</span>
+            <span dir="auto" className="block min-h-4 truncate text-xs text-fg3">{p.stack_hint}</span>
             <span className="flex min-w-0 items-center gap-2" style={quietBar}>
               <ProgressBar value={percent(tasks_done, tasks_total)} label={`${p.name}, tasks done`} className="flex-1" />
               <span>

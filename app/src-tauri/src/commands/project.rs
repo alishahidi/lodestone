@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use lodestone_domain::verify::CheckKind;
 use lodestone_domain::{Event, Project, ProjectSettings, Usage, VerifyCommands};
+use lodestone_library::holds_secret;
 use lodestone_orchestrator::detect;
 use lodestone_store::NewProject;
 use serde::{Deserialize, Serialize};
@@ -11,7 +12,7 @@ use tauri::State;
 
 use crate::commands::changes::end_change_plans;
 use crate::commands::plan::end_planning;
-use crate::commands::task::{check_what_is_left, end_checks, end_work};
+use crate::commands::task::{check_what_is_left, end_checks, end_work, STOP_LIMIT};
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 
@@ -200,12 +201,23 @@ pub async fn project_update_settings(
     id: String,
     settings: ProjectSettings,
 ) -> AppResult<Project> {
+    for (name, value) in &settings.variables {
+        if holds_secret(&format!("{name}={value}")) {
+            let why = format!(
+                "The value of {name} looks like a password or a key, and settings are no place for one. Put it into a \
+                 file such as .env, and let Lodestone copy that file."
+            );
+            return Err(AppError::new("invalid", why));
+        }
+    }
     Ok(state.store.update_project_settings(&id, &settings).await?)
 }
 
 /// What Lodestone finds by itself to check the work in a project, without what the user chose. Runs nothing.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, specta::Type)]
 pub struct FoundCommands {
+    /// What installs what it needs.
+    pub setup: Vec<String>,
     /// What builds it. A project with two build tools has two.
     pub build: Vec<String>,
     /// What tests it.
@@ -236,6 +248,7 @@ pub async fn project_found_commands(
             CheckKind::Test => found.test.push(command.line),
             CheckKind::Lint => found.lint.push(command.line),
             CheckKind::Contract => found.contract.push(command.line),
+            CheckKind::Install => found.setup.push(command.line),
             _ => {}
         }
     }
@@ -245,6 +258,7 @@ pub async fn project_found_commands(
 /// Deletes a project's records and ends the work on it. Its folder on disk is untouched.
 #[tauri::command]
 pub async fn project_delete(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    state.work.stop_look(&id, STOP_LIMIT).await;
     end_work(&state, &id).await?;
     end_planning(&state, &id).await?;
     let workspace = state.store.get_project(&id).await?.workspace_id;

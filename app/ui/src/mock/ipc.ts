@@ -23,6 +23,7 @@
  * - `?mock=fail`      everything that a screen reads fails
  * - `?mock=quick`     one project with a plan of three tasks: the first ends at once, and the next follows
  * - `?mock=long`      names, folders and titles are very long
+ * - `?mock=own`       the user runs two sessions of their own
  * - `?mock=silent`    the desktop shows no notifications
  */
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
@@ -96,6 +97,7 @@ import type {
   TodayUse,
   UsageChart,
   WorkspaceBudget,
+  ProjectLook,
 } from "@/bindings";
 import { MAX_NAME_LENGTH, MAX_PREFIX_LENGTH } from "@/lib/names";
 import { folderName } from "@/lib/path";
@@ -155,6 +157,8 @@ interface Db {
   running: Set<string>;
   /** The sized request of each project. */
   plans: Map<string, PlanDraft>;
+  /** What the last look at each project found. */
+  looks: Map<string, ProjectLook>;
   /** The tasks of each project's approved plan. */
   approved: Map<string, ApprovedMilestone[]>;
   /** The tasks a project has from the start, from plans before the approved one. */
@@ -310,6 +314,7 @@ function seed(mode: string | null): Db {
     foundHealth,
     running: new Set(),
     plans: new Map(),
+    looks: new Map(),
     approved: new Map(),
     earlier: new Map(),
     documents: new Map(),
@@ -1150,14 +1155,15 @@ function findTask(db: Db, taskId: unknown): Task {
   return task;
 }
 
-function retryTask(db: Db, taskId: string, feedback: string): Task {
+function retryTask(db: Db, taskId: string, feedback: string, keep = false): Task {
   const task = findTask(db, taskId);
   if (!["needs_human", "failed", "blocked", "ready"].includes(task.status)) {
     throw err("invalid", `${task.key} cannot be tried again: it is ${task.status}.`);
   }
   const words = feedback.trim() || null;
   notTooLong("feedback", words ?? "");
-  const status_reason = words && `You said: ${words}`;
+  const said = words && `You said: ${words}`;
+  const status_reason = keep ? ["It goes on with the work of the last try.", said].filter(Boolean).join(" ") : said;
   return Object.assign(task, { status: "ready", status_reason, feedback: words, attempts: 0, updated_at: now() });
 }
 
@@ -1611,6 +1617,10 @@ function resumeTask(db: Db, taskId: string): Task {
 }
 
 /** Only what still waits can be answered. */
+/** The question with this id, while it waits. */
+const askOf = (db: Db, id: unknown) =>
+  db.projects.flatMap(({ project }) => boardOf(db, project.id).tasks.flatMap((t) => asksOf(db, t))).find((p) => p.id === id);
+
 function answerPermission(db: Db, id: string, allow: boolean): null {
   const what = db.asking.find((w) => `ask-${w}` === id);
   if (!what) throw err("invalid", "This question does not wait for an answer any more.");
@@ -1693,6 +1703,7 @@ function workNow(db: Db, workspaceId: string): WorkNow {
     asks: items.flatMap(({ task }) => asksOf(db, task)),
     running: having("in_progress", "verifying"),
     paused: having("paused"),
+    with_you: having("with_you"),
     needs_you: having("needs_human", "failed", "blocked").sort((a, b) => a.task.updated_at - b.task.updated_at),
     commits: having("done").filter(({ task }) => task.commit_sha).sort((a, b) => b.task.updated_at - a.task.updated_at).slice(0, 5),
     ended: endedLately(db, items),
@@ -1870,6 +1881,29 @@ function setRules(db: Db, rules: Required<BudgetRules>): null {
 
 function handle(db: Db, cmd: string, a: Args): unknown {
   switch (cmd) {
+    case "link_open":
+    case "plugin:webview|set_webview_zoom":
+      return null;
+    case "own_sessions":
+      return new URLSearchParams(window.location.search).get("mock") === "own"
+        ? [
+            { id: "own-1", folder: "/home/sam/work/billing-api", guarded: false, started_at: now() - 720_000, tokens: { input: 1200, output: 5400, cache_write: 21_000, cache_read: 184_000 } },
+            { id: "own-2", folder: "/home/sam/work/web-app", guarded: true, started_at: now() - 60_000, tokens: null },
+          ]
+        : [];
+    case "guard_check":
+      return db.health.claude.problem ? "Lodestone could not find out whether Claude Code asks its guard, so no session starts." : null;
+    case "permission_rule": {
+      const ask = askOf(db, a.permissionId);
+      return ask?.tool === "Bash" && !/[|&;$\n]/.test(ask.what) ? ask.what : null;
+    }
+    case "permission_always": {
+      const ask = askOf(db, a.permissionId);
+      if (!ask) throw err("not_found", "Nobody waits for this answer any more.");
+      const { settings } = findProject(db, ask.project_id).project;
+      settings.always_allowed = [...(settings.always_allowed ?? []), ask.what];
+      return handle(db, "permission_answer", { permissionId: ask.id, allow: true });
+    }
     case "health_check":
       return db.health;
     case "settings_set_claude_path": {
@@ -2125,12 +2159,33 @@ function handle(db: Db, cmd: string, a: Args): unknown {
       return {
         dev_server: devServerOf(findProject(db, a.projectId).project.settings),
         commands: ["sh ./gradlew --no-daemon classes testClasses", "sh ./gradlew --no-daemon test"],
+        copied_files: findProject(db, a.projectId).project.settings.copied_files ?? [],
         claude_settings: true,
         prompts: [],
       };
     case "project_found_commands":
       findProject(db, a.projectId);
-      return { build: ["sh ./gradlew --no-daemon classes testClasses"], test: ["sh ./gradlew --no-daemon test"], lint: [], contract: [] };
+      return { setup: [], build: ["sh ./gradlew --no-daemon classes testClasses"], test: ["sh ./gradlew --no-daemon test"], lint: [], contract: [] };
+    case "project_last_look":
+      return { look: db.looks.get(String(a.projectId)) ?? null, is_looking: false };
+    case "project_stop_look":
+      return null;
+    case "project_look": {
+      const { project } = findProject(db, a.projectId);
+      const { copied_files = [] } = project.settings;
+      const look: ProjectLook = {
+        findings: copied_files.includes(".env")
+          ? []
+          : [
+              { text: "./gradlew test ended with code 1 after 21.4 s. Its tests fail as it is, so no task can pass.", output: "InvoiceTest > reads the rate FAILED\n  DATABASE_URL is not set", stops: true, fix: { kind: "commands" } },
+              { text: ".env is in your folder, but git ignores it, so a task does not have it. Copy it when your programs need it.", stops: false, fix: { kind: "copy_file", file: ".env" } },
+            ],
+        checks: [{ kind: "build", status: "passed", detail: "./gradlew classes, 21.0 s" }],
+        looked_at: now(),
+      };
+      db.looks.set(project.id, look);
+      return look;
+    }
     case "project_trust": {
       const { project } = findProject(db, a.projectId);
       project.trusted_at ??= now();
@@ -2161,7 +2216,7 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "task_reorder":
       return reorderTasks(db, String(a.projectId), a.taskIds as string[]);
     case "task_retry":
-      return retryTask(db, String(a.taskId), String(a.feedback ?? ""));
+      return retryTask(db, String(a.taskId), String(a.feedback ?? ""), a.keep === true);
     case "task_message":
       return sayTo(db, String(a.taskId), String(a.text).trim());
     case "task_pause":

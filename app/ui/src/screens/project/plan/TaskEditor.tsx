@@ -106,7 +106,7 @@ export function TaskEditor({ editKey, title, start, others, error, busy, onSave,
                   disabled={busy}
                   onChange={(e) => change({ depends_on: e.target.checked ? [...task.depends_on, id] : task.depends_on.filter((d) => d !== id) })}
                 />
-                <span className="min-w-0 truncate">{label}</span>
+                <span dir="auto" className="min-w-0 truncate">{label}</span>
               </label>
             ))}
           </div>

@@ -4,12 +4,14 @@
 //! branches that start with `lodestone/`, works only in its own worktrees, and never pushes.
 
 mod command;
+mod copies;
 mod copy;
 mod discard;
 mod repo;
 mod snapshot;
 
 pub use command::GitError;
+pub use copies::{copied, put_copies, take_copies, values_in_files, values_of_copies, CopyError};
 pub use copy::{check_address, copy};
 pub use discard::remove_folder;
 pub use repo::Git;

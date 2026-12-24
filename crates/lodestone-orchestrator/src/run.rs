@@ -32,7 +32,7 @@ use tokio::sync::{mpsc, watch, Mutex};
 
 use crate::by_hand::{keep_hand_work, CLAUDE_CODE};
 use crate::checkpoints::Keeper;
-use crate::commands::{environment, COMMAND_LIMIT};
+use crate::commands::{copy_files, environment, COMMAND_LIMIT};
 use crate::context::{
     dependencies, documents, links, messages, research, said_before, told, Asking, Mapper,
 };
@@ -142,6 +142,11 @@ pub struct TaskLoop<R, V> {
 /// is ready with it, the next try goes on with the review.
 pub(crate) const NOT_REVIEWED: &str = "The work is there, but it was not reviewed";
 
+/// How the reason begins of a task whose next try goes on with the files of the last one.
+pub(crate) const WITH_WORK: &str = "It goes on with the work of the last try.";
+/// How the reason begins of a task whose work does not fit to that of another one.
+pub(crate) const SAME_LINES: &str = "Another task changed the same lines";
+
 /// True for a reason that says so. It has to outlive a time in which the task waits for another one.
 pub(crate) fn is_not_reviewed(reason: Option<&str>) -> bool {
     reason.is_some_and(|r| r.starts_with(NOT_REVIEWED))
@@ -170,6 +175,8 @@ struct Kept {
 enum From {
     /// With a new session.
     Nothing,
+    /// With a new session in the files of the last try, which is told what was wrong with them.
+    Files,
     /// With this session of Claude Code, which was paused.
     Session(String),
     /// Where its files went back to.
@@ -195,6 +202,8 @@ struct Job<'a> {
     messages: Vec<Id>,
     retry: LoadedTemplate,
     stop: &'a Stop,
+    /// It goes on with the files of the last try, and does so again when it is broken off.
+    keeps_work: bool,
 }
 
 /// How an attempt ended.
@@ -296,6 +305,13 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             true => self.store().research_note(task_id).await?,
             false => None,
         };
+        let keeps = matches!(
+            &kept,
+            Some(Kept {
+                from: From::Files,
+                ..
+            })
+        );
         let has_result = note.is_some_and(|n| n.waits);
         let task = self.start(task).await?;
         let attempts = task.attempts;
@@ -353,7 +369,12 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
                     // No session began there yet, so one still can.
                 } else if self.store().get_resume(task_id).await?.is_some() {
                     // It did not go on yet, so it still can.
-                    reason = format!("{RESUMED}. {reason}");
+                    let how = if keeps {
+                        WITH_WORK.trim_end_matches('.')
+                    } else {
+                        RESUMED
+                    };
+                    reason = format!("{how}. {reason}");
                 } else if let Some(own) = keep_hand_work(self.store(), task_id, &reason).await? {
                     reason = own;
                 } else {
@@ -396,9 +417,17 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         }
         drop(changing);
         let (mut job, _) = prepared?;
+        job.keeps_work = matches!(kept.from, From::Files);
         let remotes = self.vcs.push_addresses(root).await?;
-        job.before.env = environment(&kept.tree.path, &remotes);
-        self.attempts(job, kept.tree, kept.from, on_event).await
+        copy_files(project, &kept.tree.path).await?;
+        job.before.env = environment(&project.settings, &kept.tree.path, &remotes);
+        let keeps_work = job.keeps_work;
+        let id = job.task.id.clone();
+        let ended = self.attempts(job, kept.tree, kept.from, on_event).await;
+        if keeps_work && ended.is_ok() {
+            self.store().forget_going_on(&id).await?;
+        }
+        ended
     }
 
     /// The work of an earlier try that goes on: only its review is missing, it was paused, or its files
@@ -425,7 +454,15 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             return Ok(None);
         };
         if let Some(resumed) = resumed {
-            let from = resumed.session_id.map_or(From::Nothing, From::Session);
+            let keeps = task
+                .status_reason
+                .as_deref()
+                .is_some_and(|r| r.contains(WITH_WORK));
+            let from = match resumed.session_id {
+                Some(session) => From::Session(session),
+                None if keeps => From::Files,
+                None => From::Nothing,
+            };
             return Ok(Some(Kept { tree, from }));
         }
         let runs = self.store().list_task_runs(&task.id).await?;
@@ -451,9 +488,13 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         }))
     }
 
-    /// What was wrong with the attempt before, when the work was interrupted between two.
-    async fn earlier_problems(&self, task: &Task) -> Result<Option<String>, StoreError> {
-        if task.attempts == 0 {
+    /// What was wrong with the attempt before, when the work was interrupted between two, or `goes_on` with it.
+    async fn earlier_problems(
+        &self,
+        task: &Task,
+        goes_on: bool,
+    ) -> Result<Option<String>, StoreError> {
+        if task.attempts == 0 && !goes_on {
             return Ok(None);
         }
         let runs = self.store().list_task_runs(&task.id).await?;
@@ -555,17 +596,19 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         let tree = self.vcs.add_worktree(root, &folder, &tip).await?;
         let remotes = self.vcs.push_addresses(root).await?;
         drop(changing);
+        copy_files(project, &tree.path).await?;
 
         let all = self.store().list_tasks(&project.id).await?;
         // It was checked before it got there, unless a person accepted it as it was.
         let checked = |t: &Task| t.commit_sha.as_ref() == Some(&tip) && t.status_reason.is_none();
         let known = all.iter().any(checked);
-        let env = environment(&tree.path, &remotes);
+        let env = environment(&project.settings, &tree.path, &remotes);
         let before = if task.way.has_checks() {
             let look = Before::look(project, &tree.path, known, env, self.limit);
             stop.or(look).await?
         } else {
-            Before::unlooked(env)
+            let look = Before::set_up_only(project, &tree.path, env, self.limit);
+            stop.or(look).await?
         };
         if let Some(check) = before.problem() {
             let output = check.output.as_deref().unwrap_or_default();
@@ -630,6 +673,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
                 messages,
                 retry,
                 stop,
+                keeps_work: false,
             };
             return Ok((job, tree));
         };
@@ -667,6 +711,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             messages,
             retry,
             stop,
+            keeps_work: false,
         };
         Ok((job, tree))
     }
@@ -681,11 +726,13 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         let id = job.task.id.clone();
         let root = Path::new(&job.project.root_path);
         let max = i64::from(job.project.settings.max_attempts);
-        let mut told = match self.earlier_problems(&job.task).await? {
+        let goes_on = matches!(from, From::Files);
+        let mut told = match self.earlier_problems(&job.task, goes_on).await? {
             Some(problems) => {
                 let said = said_before(self.store(), &id).await?;
-                again(&job, &tree, &problems, job.task.attempts, &said)
+                again(&job, &tree, &problems, job.task.attempts.max(1), &said)
             }
+            None if goes_on => packet(already_begun(&job.prompt, &tree.base), &job.pieces),
             None => packet(job.prompt.clone(), &job.pieces),
         };
         loop {
@@ -755,7 +802,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
                 let opening = run.session_id.map_or(Opening::new(told), Opening::going_on);
                 self.work(job, tree, opening, &mut *on_event).await
             }
-            From::Nothing => {
+            From::Nothing | From::Files => {
                 self.work(job, tree, Opening::new(told), &mut *on_event)
                     .await
             }
@@ -1024,6 +1071,8 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             while let Some(noted) = reads.recv().await {
                 let kept = match &noted {
                     Noted::Heard(message) => self.store().message_heard(message).await,
+                    // The work of the last try is not lost when this session breaks off.
+                    Noted::Begun if job.keeps_work => Ok(()),
                     Noted::Begun => self.store().forget_going_on(&job.task.id).await,
                 };
                 if matches!(noted, Noted::Begun) && has_messages {
@@ -1058,7 +1107,9 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         let (run, outcome) = worked.map_err(|e| with_reason(e, left))?;
         let done = RunExitStatus::Success;
         let run = self.store().finish_run(&run.id, done, None).await?;
-        self.store().forget_going_on(&job.task.id).await?;
+        if !job.keeps_work {
+            self.store().forget_going_on(&job.task.id).await?;
+        }
         Ok((run, outcome))
     }
 
@@ -1173,7 +1224,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
                 Merged::Moved(moved) => *tree = moved,
                 Merged::Conflict(files) => {
                     let files = files.join(", ");
-                    let reason = format!("Another task changed the same lines of {files}.");
+                    let reason = format!("{SAME_LINES} of {files}.");
                     return Ok(Attempt::Waiting { reason, summary });
                 }
             }

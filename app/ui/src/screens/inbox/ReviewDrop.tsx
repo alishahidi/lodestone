@@ -37,7 +37,7 @@ function Row({ look, open, onOpen }: { look: ProposalLook; open: boolean; onOpen
       >
         <StatusDot status={status}>{word}</StatusDot>
         <span className="min-w-0 flex-1">
-          <span className="block truncate" title={title}>{title}</span>
+          <span dir="auto" className="block truncate" title={title}>{title}</span>
           <span aria-hidden className="block truncate text-xs text-fg3" title={about}>{about}</span>
           <span className="sr-only">{kindOf(look.proposal.draft)}</span>
         </span>
@@ -100,7 +100,7 @@ function Header({ open, home, deleteIt, onAccepted, onShow }: Props & {
   if (dropped.state === "done") {
     return (
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <h1 className="min-w-0 truncate text-xl font-bold" title={dropped.name}>{dropped.name}</h1>
+        <h1 dir="auto" className="min-w-0 truncate text-xl font-bold" title={dropped.name}>{dropped.name}</h1>
         <span className="text-fg2">Everything is decided</span>
         <span className="ml-auto flex flex-wrap items-center gap-2">
           {deleteIt}
@@ -111,7 +111,7 @@ function Header({ open, home, deleteIt, onAccepted, onShow }: Props & {
   }
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2">
-      <h1 className="min-w-0 truncate text-xl font-bold" title={dropped.name}>
+      <h1 dir="auto" className="min-w-0 truncate text-xl font-bold" title={dropped.name}>
         {`${plural(all.length, "proposal")} ${isLibrary ? "for your library" : `from ${dropped.name}`}`}
       </h1>
       <span role="status" className="text-fg2">{left > 0 ? `${left} left to review` : "All reviewed"}</span>

@@ -89,8 +89,8 @@ export function Precedence({ workspaceId }: { workspaceId: string }) {
                 <Icon name="grip" className="text-fg3" />
                 <b className="w-6">{at + 1}</b>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate">{name}</span>
-                  <span className="block truncate text-xs text-fg3">{about}</span>
+                  <span dir="auto" className="block truncate">{name}</span>
+                  <span dir="auto" className="block truncate text-xs text-fg3">{about}</span>
                 </span>
                 {step(-1, "up", "up")}
                 {step(1, "down", "down")}

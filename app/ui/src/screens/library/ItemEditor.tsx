@@ -202,7 +202,7 @@ export function ItemEditor({ item, kind, shelf, projects, ownVersions, isCreated
   return (
     <form className="flex min-w-0 flex-col gap-4" aria-label={item ? item.name : `New ${what}`} onSubmit={submit}>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <h2 className="min-w-0 truncate text-base font-bold" title={item?.name}>{item ? item.name : `New ${what}`}</h2>
+        <h2 dir="auto" className="min-w-0 truncate text-base font-bold" title={item?.name}>{item ? item.name : `New ${what}`}</h2>
         {project && item && <span className={item.overrides_id ? "text-accent" : "text-fg3"}>{originOf(item)}</span>}
         <span className="ml-auto flex items-center gap-2">
           {item && <Switch checked={item.enabled} onChange={switchTo} label={`Use ${item.name}`} />}

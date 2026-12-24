@@ -48,7 +48,6 @@ describe("AppSettingsScreen", () => {
   });
 
   describe("desktop notifications", () => {
-    const { toast } = sonner;
     beforeEach(() => {
       let on = true;
       mocks.notificationSettings.mockImplementation(async () => ({ on, possible: true }));
@@ -69,7 +68,7 @@ describe("AppSettingsScreen", () => {
       mocks.notificationSet.mockRejectedValue({ code: "storage", message: "database is locked", details: null });
       renderWithProviders(<AppSettingsScreen />);
       await userEvent.click(await row());
-      await waitFor(() => expect(toast.error).toHaveBeenCalledWith("database is locked"));
+      expect(await screen.findByRole("alert")).toHaveTextContent("database is locked");
       expect(await row()).toHaveAttribute("aria-pressed", "true");
     });
 

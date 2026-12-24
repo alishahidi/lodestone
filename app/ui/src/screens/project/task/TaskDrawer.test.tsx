@@ -71,7 +71,7 @@ describe("Task drawer", () => {
     await tab("History");
     const kept = (await screen.findByRole("heading", { name: "Checkpoints in this attempt" })).parentElement!;
     expect(within(kept).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-      "3 Feb, 09:05:00Start of attempt 1Roll back to here", "3 Feb, 09:05:00Rate.java and 1 moreRoll back to here",
+      "3 Feb, 09:05:00Start of attempt 1Go back to here", "3 Feb, 09:05:00Rate.java and 1 moreGo back to here",
     ]);
     unmount();
     // Of more than one attempt, "this" would be wrong.
@@ -93,7 +93,7 @@ describe("Task drawer", () => {
     mocks.projectGoOn.mockResolvedValue({ id: "p1" });
     show(task({ status }));
     await tab("History");
-    (await button(/^Roll back to here: Money\.java/)).focus();
+    (await button(/^Go back to here: Money\.java/)).focus();
     // Held down, or pressed twice: only the dialog opens.
     await userEvent.keyboard("{Enter}{Enter}");
     const dialog = await screen.findByRole("dialog", { name: "Go back in BIL-1" });
@@ -126,7 +126,7 @@ describe("Task drawer", () => {
     show(task({ status: "ready" }));
     await tab("History");
     expect(await screen.findByText("Rate.java")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Roll back/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^(Roll|Go) back/ })).toBeNull();
   });
 
   it("names the tasks of other projects that it waits for, and those that wait for it", async () => {
@@ -363,7 +363,7 @@ describe("Task drawer", () => {
     await userEvent.click(await button(/Say something and try again/));
     expect(screen.getByRole("textbox", { name: "What should be different?" })).toHaveValue("Round half up");
     await userEvent.click(await button("Try again"));
-    await waitFor(() => expect(mocks.taskRetry).toHaveBeenCalledWith("t1", "Round half up"));
+    await waitFor(() => expect(mocks.taskRetry).toHaveBeenCalledWith("t1", "Round half up", false));
     await waitFor(() => expect(useDrafts.getState().drafts.t1?.message).toBeUndefined());
   });
 
@@ -379,7 +379,7 @@ describe("Task drawer", () => {
     mocks.taskRetry.mockResolvedValue(task({ status: "ready" }));
     mocks.projectGoOn.mockResolvedValue({ id: "p1" });
     await userEvent.click(await button("Try again"));
-    expect(mocks.taskRetry).toHaveBeenLastCalledWith("t1", "Round half up.");
+    expect(mocks.taskRetry).toHaveBeenLastCalledWith("t1", "Round half up.", false);
     await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
     expect(mocks.projectGoOn).toHaveBeenCalledWith("p1", "t1");
   });
@@ -472,7 +472,7 @@ describe("Task drawer", () => {
     show(task());
     await tab("History");
     const open = async () => {
-      await userEvent.click(await button(/^Roll back to here/));
+      await userEvent.click(await button(/^Go back to here/));
       return within(await screen.findByRole("dialog", { name: "Go back in BIL-1" }));
     };
     const first = await open();

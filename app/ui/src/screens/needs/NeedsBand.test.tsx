@@ -18,7 +18,7 @@ const item = (n: number, change: Parameters<typeof aTask>[1] = {}) => ({
   project: "billing-api", run: null, reviews: [], over_estimate: false, unread: [], pausing: false, cancelling: false, circles: null,
 });
 const plan: FinishedPlan = { project_id: "p1", project: "billing-api", branch: "lodestone/rates", since: 5, is_seen: true };
-const nothing: WorkNow = { running: [], paused: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] };
+const nothing: WorkNow = { running: [], paused: [], with_you: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] };
 /** Another look at the work. */
 const useWork = create<{ work: Partial<WorkNow> }>()(() => ({ work: {} }));
 const becomes = (work: Partial<WorkNow>) => act(() => useWork.setState({ work }));

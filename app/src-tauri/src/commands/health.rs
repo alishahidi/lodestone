@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use lodestone_orchestrator::guard::Programs;
 use lodestone_runner::discovery::{
     claude_auth_status, find_git, is_program, program_version, AuthStatus,
 };
@@ -142,6 +143,21 @@ pub async fn health_check(state: State<'_, AppState>) -> AppResult<HealthReport>
         ready,
         os: std::env::consts::OS.to_owned(),
     })
+}
+
+/// Says why no session can start with this Claude Code, if so: each is tried out once, without tokens. `None` when it
+/// asks the guard, or when there is none.
+#[tauri::command]
+pub async fn guard_check(state: State<'_, AppState>) -> AppResult<Option<String>> {
+    let Some(claude) = state.claude_path().await else {
+        return Ok(None);
+    };
+    let programs = match Programs::find() {
+        Ok(programs) => programs,
+        Err(why) => return Ok(Some(why)),
+    };
+    let seen = state.proof.require(&claude, &programs).await;
+    Ok(seen.err().map(|e| e.to_string()))
 }
 
 /// Sets (or clears, with `null` or empty) the `claude` path override.

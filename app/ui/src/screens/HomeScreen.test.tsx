@@ -26,7 +26,7 @@ describe("HomeScreen", () => {
     mocks.projectList.mockResolvedValue([billing, web]);
     mocks.budgetWorkspace.mockResolvedValue(aBudget());
     mocks.changeList.mockResolvedValue([]);
-    mocks.workNow.mockResolvedValue({ running: [], paused: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] });
+    mocks.workNow.mockResolvedValue({ running: [], paused: [], with_you: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] });
   });
 
   it("shows what runs, what needs the user, and the latest commits", async () => {
@@ -57,7 +57,7 @@ describe("HomeScreen", () => {
 
   it("keeps a finished plan in the list after Not now, but does not count it", async () => {
     const plan = { project_id: "p1", project: "billing-api", branch: "lodestone/rates", since: 5, is_seen: true };
-    mocks.workNow.mockResolvedValue({ running: [], paused: [], plans: [], needs_you: [], commits: [], ended: [], finished: [plan], asks: [] });
+    mocks.workNow.mockResolvedValue({ running: [], paused: [], with_you: [], plans: [], needs_you: [], commits: [], ended: [], finished: [plan], asks: [] });
     show();
     const needs = await screen.findByRole("region", { name: /^Needs you/ });
     expect(await within(needs).findByRole("link", { name: "Look at the finished plan of billing-api" })).toHaveAttribute("href", "/p/p1/plan");
@@ -71,7 +71,7 @@ describe("HomeScreen", () => {
   it("counts no time and says no step for a task that is paused", async () => {
     useTaskRuns.setState({ runs: { t1: { attempt: 1, step: "working", startedAt: Date.now() - 125_000, activity: { kind: "reading", file: "Rate.java" } } } });
     const paused = { task: aTask(1, { status: "paused" }), project: "billing-api", run: aRun("r1", { exit_status: "paused" }) };
-    mocks.workNow.mockResolvedValue({ running: [], paused: [paused], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] });
+    mocks.workNow.mockResolvedValue({ running: [], paused: [paused], with_you: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] });
     show();
     const row = await screen.findByRole("link", { name: /^BIL-1/ });
     expect(row).toHaveTextContent("paused");
@@ -146,7 +146,7 @@ describe("HomeScreen", () => {
 
 describe("homeSummary", () => {
   it("counts projects that run or wait", () => {
-    const work = { running: [], paused: [], plans: [{ id: web.project.id, name: web.project.name, since: 1 }], needs_you: [], commits: [], ended: [], finished: [], asks: [] };
+    const work = { running: [], paused: [], with_you: [], plans: [{ id: web.project.id, name: web.project.name, since: 1 }], needs_you: [], commits: [], ended: [], finished: [], asks: [] };
     expect(homeSummary([billing, web], work)).toBe("1 project running, 1 awaiting approval");
     expect(homeSummary([billing], { ...work, asks: [anAsk()] })).toBe("1 project running, 1 question for you, 1 awaiting approval");
     expect(homeSummary([], undefined)).toBe("Nothing running");
