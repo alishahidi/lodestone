@@ -16,7 +16,8 @@ test.beforeEach(({ page }) => {
 async function show(page: Page, mode: string, route: string, size = { width: 1280, height: 820 }) {
   await page.setViewportSize(size);
   await page.goto(`/?mock=${mode}#${route}`);
-  await page.locator("#main").waitFor();
+  // The code of a screen is loaded when it is opened, and on a slow computer that takes longer than the wait below.
+  await expect(page.locator("#main")).toHaveText(/\S/, { useInnerText: true });
   // Long enough for what comes after the first answer.
   await page.waitForTimeout(mode === "slow" ? 300 : 550);
 }
