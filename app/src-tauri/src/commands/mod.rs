@@ -3,6 +3,7 @@
 pub mod approval;
 pub mod budget;
 pub mod changes;
+pub mod closing;
 pub mod debug;
 pub mod documents;
 pub mod health;

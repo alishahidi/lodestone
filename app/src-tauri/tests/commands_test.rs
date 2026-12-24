@@ -7,6 +7,8 @@ mod common;
 use std::path::Path;
 use std::time::Duration;
 
+use lodestone_app_lib::active_runs::Job;
+use lodestone_app_lib::closing::{self, AtWork, CloseAnswer, Closing, Window};
 use lodestone_app_lib::commands::{
     approval, budget, changes, documents, health, inbox, library, links, messages, notification,
     plan, project, report, research, settings, source, task, workspace,
@@ -3919,4 +3921,166 @@ async fn notifications_are_on_until_the_user_says_no_and_can_be_tried() {
     let refused = refused.unwrap_err();
     assert_eq!(refused.code, "desktop");
     assert_eq!(refused.details.as_deref(), Some("Nobody is there."));
+}
+
+/// A window that keeps what happens to it, and answers beside the window with yes.
+#[derive(Default)]
+struct StandInWindow {
+    asked: std::sync::Mutex<Vec<AtWork>>,
+    asked_outside: std::sync::Mutex<Vec<AtWork>>,
+    closed: std::sync::atomic::AtomicBool,
+    /// Says that it shows the question, as a window does that works.
+    shows: Option<std::sync::Arc<Closing>>,
+}
+
+impl StandInWindow {
+    fn is_closed(&self) -> bool {
+        self.closed.load(std::sync::atomic::Ordering::Relaxed)
+    }
+}
+
+impl Window for StandInWindow {
+    fn ask(&self, at_work: AtWork) {
+        self.asked.lock().expect("nobody panicked").push(at_work);
+        self.shows.iter().for_each(|closing| closing.is_shown());
+    }
+    async fn ask_outside(&self, at_work: AtWork) -> bool {
+        self.asked_outside
+            .lock()
+            .expect("nobody panicked")
+            .push(at_work);
+        true
+    }
+    fn close(&self) {
+        self.closed
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+fn a_window() -> (std::sync::Arc<Closing>, StandInWindow) {
+    let closing = std::sync::Arc::new(Closing::default());
+    let window = StandInWindow {
+        shows: Some(closing.clone()),
+        ..Default::default()
+    };
+    (closing, window)
+}
+
+#[tokio::test]
+async fn the_window_closes_at_once_when_nothing_runs() {
+    let t = TestApp::new().await;
+    let (closing, window) = a_window();
+    // Something short that keeps others away is no work.
+    let _short = t.state().runs.reserve("plan-1").unwrap();
+    closing::close_or_ask(&t.state(), &closing, &window).await;
+    assert!(window.is_closed());
+    assert!(window.asked.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn everything_that_runs_is_counted_and_asked_about_before_the_window_closes() {
+    let t = TestApp::new().await;
+    let state = t.state();
+    let jobs = [
+        ("plan-1", Job::Planning),
+        ("plan-2", Job::Sizing),
+        ("change-1", Job::PlanningTogether),
+        ("read-1", Job::Reading),
+        ("read-2", Job::Reading),
+    ];
+    let tickets = jobs.map(|(id, job)| state.runs.reserve_for(id, job).unwrap());
+    let what = "A plan, a plan for several projects, the size of a request and 2 things from the Inbox are being \
+        worked on.";
+    let expected = AtWork {
+        count: 5,
+        what: what.into(),
+    };
+    let (closing, window) = a_window();
+    // A second click changes nothing: the question is there, and the window says so again.
+    for _ in 0..2 {
+        closing::close_or_ask(&state, &closing, &window).await;
+    }
+    assert_eq!(*window.asked.lock().unwrap(), [expected.clone(), expected]);
+    assert!(!window.is_closed() && window.asked_outside.lock().unwrap().is_empty());
+
+    // Some of it still runs when the user thinks that all is over.
+    let [plan, others @ ..] = tickets;
+    drop(others);
+    closing::answer(&state, &closing, &window, CloseAnswer::Close).await;
+    assert!(!window.is_closed());
+    let last = window.asked.lock().unwrap().last().cloned().unwrap();
+    assert_eq!(
+        (last.count, last.what.as_str()),
+        (1, "A plan is being worked on.")
+    );
+    drop(plan);
+    closing::answer(&state, &closing, &window, CloseAnswer::Close).await;
+    assert!(window.is_closed());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_task_is_stopped_before_the_window_closes() {
+    let t = TestApp::new().await;
+    let (p, made) = a_task(&t).await;
+    use_claude(&t, "echo $$ > \"$0.pid\"; exec sleep 60").await;
+    let mut settings = p.settings.clone();
+    settings.verify.test = Some(String::new());
+    let kept = project::project_update_settings(t.state(), p.id.clone(), settings);
+    kept.await.unwrap();
+    task::project_trust(t.state(), p.id.clone()).await.unwrap();
+    let state = t.state();
+    task::start_work(&state, &p.id, |_| {}).await.unwrap();
+    let pid = t.dir.path().join("claude.pid");
+    for _ in 0..500 {
+        if std::fs::read_to_string(&pid).is_ok_and(|t| t.ends_with('\n')) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let pid = std::fs::read_to_string(&pid).expect("Claude Code started");
+    let at_work = closing::at_work(&state).await;
+    assert_eq!(at_work.what, "A task is being worked on.");
+    assert_eq!(at_work.count, 1);
+
+    let (closing, window) = a_window();
+    let stopping = closing::answer(&state, &closing, &window, CloseAnswer::Stop);
+    let impatient = async {
+        tokio::task::yield_now().await;
+        closing::close_or_ask(&state, &closing, &window).await;
+    };
+    tokio::join!(stopping, impatient);
+    assert!(window.is_closed());
+    assert!(window.asked.lock().unwrap().is_empty(), "it stops already");
+    let alive = std::process::Command::new("kill")
+        .args(["-0", pid.trim()])
+        .stderr(std::process::Stdio::null())
+        .status();
+    assert!(!alive.unwrap().success(), "Claude Code has ended");
+    let task = state.store.get_task(&made.id).await.unwrap();
+    assert_eq!(task.status, TaskStatus::Ready);
+    let project = state.store.get_project(&p.id).await.unwrap();
+    assert_eq!(project.status, ProjectStatus::Paused);
+}
+
+#[tokio::test]
+async fn the_desktop_asks_once_when_the_window_hangs() {
+    let t = TestApp::new().await;
+    let state = t.state();
+    let ticket = state.runs.reserve_for("plan-1", Job::Planning).unwrap();
+    let closing = Closing::default();
+    let window = StandInWindow::default();
+    let ends = async {
+        let limit = closing::SHOW_LIMIT + Duration::from_secs(1);
+        tokio::time::sleep(limit).await;
+        drop(ticket);
+    };
+    let clicks = async {
+        let click = || closing::close_or_ask(&state, &closing, &window);
+        tokio::join!(click(), click());
+    };
+    tokio::join!(clicks, ends);
+    assert_eq!(window.asked.lock().unwrap().len(), 1);
+    assert_eq!(window.asked_outside.lock().unwrap().len(), 1);
+    assert!(window.is_closed(), "the user said yes there");
 }

@@ -4,6 +4,7 @@ use lodestone_runner::{AgentRunner, ClaudeRunner, RunOutcome, RunSpec};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 
+use crate::active_runs::Job;
 use crate::error::{AppError, AppResult};
 use crate::events::spawn_output_forwarder;
 use crate::state::AppState;
@@ -40,7 +41,7 @@ pub async fn debug_hello_run(
     }
     let ticket = state
         .runs
-        .reserve(&run_id)
+        .reserve_for(&run_id, Job::Trial)
         .ok_or_else(|| AppError::new("invalid", "That run is already in progress."))?;
     let claude = state
         .claude_path()

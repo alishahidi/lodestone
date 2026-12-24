@@ -18,7 +18,7 @@ use tauri_specta::Event;
 use super::budget::PlanCheck;
 use super::plan::{follow, Progress};
 use super::task::{announce, check_together_after, task_loop, with_runs, WorkItem, STOP_LIMIT};
-use crate::active_runs::RunTicket;
+use crate::active_runs::{Job, RunTicket};
 use crate::error::{AppError, AppResult};
 use crate::events::ChangeProgressEvent;
 use crate::state::AppState;
@@ -31,7 +31,11 @@ fn planning_id(change_id: &str) -> String {
 /// Keeps everybody else away from a change set, until the ticket is dropped.
 fn reserve(state: &AppState, change_id: &str) -> AppResult<RunTicket> {
     let ticket = state.runs.reserve(&planning_id(change_id));
-    ticket.ok_or_else(|| AppError::new("busy", "Claude Code is planning this now."))
+    ticket.ok_or_else(being_planned)
+}
+
+fn being_planned() -> AppError {
+    AppError::new("busy", "Claude Code is planning this now.")
 }
 
 /// A change set, and whether Claude Code plans it now.
@@ -125,7 +129,9 @@ pub async fn plan_change(
     change_id: &str,
     on_progress: impl FnMut(Progress) + Send,
 ) -> AppResult<ChangeSet> {
-    let ticket = reserve(state, change_id)?;
+    let job = Job::PlanningTogether;
+    let ticket = state.runs.reserve_for(&planning_id(change_id), job);
+    let ticket = ticket.ok_or_else(being_planned)?;
     let claude = state.claude_path().await;
     let runner = ClaudeRunner::new(claude.ok_or_else(AppError::claude_missing)?);
     let planner = Planner::new(runner, state.store.clone(), state.data_dir());

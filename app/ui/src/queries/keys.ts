@@ -4,6 +4,7 @@ export const qk = {
   homeDir: ["home-dir"] as const,
   appSettings: ["app-settings"] as const,
   notifications: ["notifications"] as const,
+  closeWork: (asked: number) => ["close-work", asked] as const,
   workspaces: ["workspaces"] as const,
   workspace: (id: string) => ["workspace", id] as const,
   allProjects: ["projects"] as const,

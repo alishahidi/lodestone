@@ -1,0 +1,107 @@
+import { act, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { AtWork } from "@/bindings";
+import { renderWithProviders } from "@/test/render";
+import { CloseQuestion } from "./CloseQuestion";
+
+const h = vi.hoisted(() => ({
+  commands: { closeShown: vi.fn(), closeWork: vi.fn(), closeAnswer: vi.fn() },
+  hear: null as null | ((e: { payload: { at_work: unknown } }) => void),
+}));
+vi.mock("@/bindings", () => ({
+  commands: h.commands,
+  events: {
+    closeAsked: {
+      listen: (f: typeof h.hear) => {
+        h.hear = f;
+        return Promise.resolve(() => (h.hear = null));
+      },
+    },
+  },
+}));
+
+const three: AtWork = { count: 3, what: "2 tasks and a plan are being worked on." };
+const ask = (at_work: AtWork) => act(async () => h.hear?.({ payload: { at_work } }));
+const button = (name: string) => screen.getByRole("button", { name });
+
+describe("CloseQuestion", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    h.commands.closeShown.mockResolvedValue(null);
+    h.commands.closeWork.mockResolvedValue(three);
+    h.commands.closeAnswer.mockReturnValue(new Promise(() => {}));
+    renderWithProviders(<CloseQuestion />);
+  });
+
+  it("says what runs, and tells the backend that it is there", async () => {
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(h.commands.closeShown).not.toHaveBeenCalled();
+    await ask(three);
+    expect(screen.getByRole("dialog", { name: "Close Lodestone?" })).toHaveTextContent("2 tasks and a plan are being worked on. Stop them, or stay open?");
+    expect(button("Stay open")).toHaveFocus();
+    expect(h.commands.closeShown).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes away with Esc and with the button, and comes back at the next try", async () => {
+    await ask(three);
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await ask({ count: 1, what: "A task is being worked on." });
+    expect(screen.getByRole("dialog")).toHaveTextContent("A task is being worked on. Stop it, or stay open?");
+    await userEvent.click(button("Stay open"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(h.commands.closeAnswer).not.toHaveBeenCalled();
+  });
+
+  it("stays as it is when the user wants to close again, and says again that it is there", async () => {
+    await ask(three);
+    button("Stop and close").focus();
+    await ask(three);
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(button("Stop and close")).toHaveFocus();
+    expect(h.commands.closeShown).toHaveBeenCalledTimes(2);
+  });
+
+  it("says that it stops, and cannot be sent away then", async () => {
+    await ask(three);
+    await userEvent.click(button("Stop and close"));
+    expect(h.commands.closeAnswer).toHaveBeenCalledWith("stop");
+    expect(screen.getByRole("dialog", { name: "Closing Lodestone" })).toHaveTextContent("Everything is being stopped.");
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(button("Stop and close"));
+    await userEvent.click(button("Stay open"));
+    expect(screen.getByRole("dialog", { name: "Closing Lodestone" })).toBeInTheDocument();
+    expect(h.commands.closeAnswer).toHaveBeenCalledTimes(1);
+  });
+
+  it("can be answered again when the answer did not arrive", async () => {
+    h.commands.closeAnswer.mockRejectedValueOnce({ code: "storage", message: "database is locked", details: null });
+    await ask(three);
+    await userEvent.click(button("Stop and close"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("database is locked");
+    await userEvent.click(button("Stop and close"));
+    expect(h.commands.closeAnswer).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not go away when everything has ended, and closes then without stopping anything", async () => {
+    await ask(three);
+    h.commands.closeWork.mockResolvedValue({ count: 0, what: "" });
+    expect(await screen.findByRole("dialog", { name: "Everything is finished" }, { timeout: 3000 })).toBeInTheDocument();
+    expect(button("Stay open")).toHaveFocus();
+    await userEvent.click(button("Close"));
+    expect(h.commands.closeAnswer).toHaveBeenCalledWith("close");
+  });
+
+  it("asks again when something began meanwhile", async () => {
+    h.commands.closeWork.mockResolvedValue({ count: 0, what: "" });
+    await ask({ count: 0, what: "" });
+    await userEvent.click(button("Close"));
+    const plan = { count: 1, what: "A plan is being worked on." };
+    h.commands.closeWork.mockResolvedValue(plan);
+    await ask(plan);
+    await waitFor(() => expect(screen.getByRole("dialog")).toHaveTextContent("A plan is being worked on."));
+    await userEvent.click(button("Stop and close"));
+    expect(h.commands.closeAnswer).toHaveBeenLastCalledWith("stop");
+  });
+});

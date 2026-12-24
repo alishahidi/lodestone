@@ -408,6 +408,13 @@ impl Scheduler {
             .await
     }
 
+    /// The tasks that are worked on or checked now, and how many checks of several projects together go on.
+    pub async fn under_way(&self) -> (Vec<Id>, usize) {
+        let desk = self.desk.lock().await;
+        let tasks = desk.projects.values().flat_map(|s| s.tasks.keys());
+        (tasks.cloned().collect(), desk.checking.len())
+    }
+
     /// Stops the work on every project, starts nothing any more, and waits at most `limit`. False
     /// when something still went on then.
     pub async fn shut_down(&self, limit: Duration) -> bool {

@@ -351,11 +351,18 @@ export const commands = {
 	notificationSet: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("notification_set", { on }, options),
 	/** Shows one now, so that the user sees how they look. */
 	notificationTry: (options?: InvokeOptions) => __TAURI_INVOKE<null>("notification_try", undefined, options),
+	/** The user can read the question that `close:asked` asked for. Without this, the desktop asks them. */
+	closeShown: (options?: InvokeOptions) => __TAURI_INVOKE<null>("close_shown", undefined, options),
+	/** What would be stopped now. */
+	closeWork: (options?: InvokeOptions) => __TAURI_INVOKE<AtWork>("close_work", undefined, options),
+	/** What the user answered. The window closes when everything has ended. */
+	closeAnswer: (answer: CloseAnswer, options?: InvokeOptions) => __TAURI_INVOKE<null>("close_answer", { answer }, options),
 };
 
 /** Events */
 export const events = {
 	changeProgress: makeEvent<ChangeProgressEvent, ChangeProgressEvent>("change:progress"),
+	closeAsked: makeEvent<CloseAskedEvent, CloseAskedEvent>("close:asked"),
 	inboxProgress: makeEvent<InboxProgressEvent, InboxProgressEvent>("inbox:progress"),
 	openPlace: makeEvent<OpenPlaceEvent, OpenPlaceEvent>("open:place"),
 	planProgress: makeEvent<PlanProgressEvent, PlanProgressEvent>("plan:progress"),
@@ -517,6 +524,14 @@ export type AskedQuestion = {
 	asked: Question,
 	/**  One of the options, once the user chose it. */
 	answer?: string | null,
+};
+
+/**  What would be stopped now. */
+export type AtWork = {
+	/**  How many things run. */
+	count: number,
+	/**  What they are, as a sentence. Empty when nothing runs. */
+	what: string,
 };
 
 /**  Sign-in status reported by `claude auth status`. */
@@ -751,6 +766,22 @@ export type Circles = {
 	checkpoint_id?: string | null,
 	/**  How many checkpoints going back there undoes. */
 	steps: number,
+};
+
+/**  What the user answers. "Stay open" needs nobody but the window. */
+export type CloseAnswer = 
+/**  Stop everything, then close. */
+"stop" | 
+/**  Close when nothing runs. Otherwise the question comes again. */
+"close";
+
+/**
+ *  The user wants to close the window while something runs. The window asks them whether that may be stopped, and calls
+ *  `close_shown` when they can read the question.
+ */
+export type CloseAskedEvent = {
+	/**  What runs. */
+	at_work: AtWork,
 };
 
 /**  How sure a proposal is. */

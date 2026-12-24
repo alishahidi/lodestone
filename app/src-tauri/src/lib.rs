@@ -2,6 +2,7 @@
 //! and forwards events to the UI.
 
 pub mod active_runs;
+pub mod closing;
 pub mod commands;
 pub mod error;
 pub mod events;
@@ -13,18 +14,17 @@ pub mod state;
 use std::fs::{File, TryLockError};
 use std::path::Path;
 use std::sync::Mutex;
-use std::time::Duration;
 
 use lodestone_git::Git;
 use lodestone_orchestrator::recover::recover;
-use lodestone_runner::CANCEL_GRACE;
 use lodestone_store::{backup_daily, Store, DB_FILE_NAME};
-use tauri::{AppHandle, Manager, RunEvent};
+use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use tauri_specta::{collect_commands, collect_events, Builder};
 
 use tracing_appender::non_blocking::WorkerGuard;
 
+use crate::closing::Closing;
 use crate::notifications::Notifier;
 use crate::state::AppState;
 
@@ -176,6 +176,9 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::notification::notification_settings,
             commands::notification::notification_set,
             commands::notification::notification_try,
+            commands::closing::close_shown,
+            commands::closing::close_work,
+            commands::closing::close_answer,
         ])
         // Types the UI needs before any command returns them.
         .typ::<lodestone_domain::TaskStatus>()
@@ -188,7 +191,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             events::ChangeProgressEvent,
             events::TaskProgressEvent,
             events::WorkChangedEvent,
-            events::OpenPlaceEvent
+            events::OpenPlaceEvent,
+            events::CloseAskedEvent
         ])
         // Every i64 we send (token counts, millisecond timestamps) is far below 2^53.
         .dangerously_cast_bigints_to_number()
@@ -295,6 +299,7 @@ fn set_up(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             let desktop = notifications::desktop_of(app.handle());
             let notifier = Notifier::new(store.clone(), desktop.clone());
             app.manage(desktop);
+            app.manage(Closing::default());
             app.manage(AppState::new(store, data_dir));
             notifications::follow(app.handle().clone(), notifier);
             for window in &app.config().app.windows {
@@ -317,12 +322,7 @@ struct LogGuard(Mutex<Option<WorkerGuard>>);
 /// Ends every Claude Code run, then writes the last log lines.
 fn clean_up(app: &AppHandle) {
     if let Some(state) = app.try_state::<AppState>() {
-        // A little longer than a run needs to be stopped the hard way.
-        let limit = CANCEL_GRACE + Duration::from_secs(3);
-        let all = async { tokio::join!(state.runs.shut_down(limit), state.work.shut_down(limit)) };
-        if tauri::async_runtime::block_on(all) != (true, true) {
-            tracing::error!("some Claude Code runs did not end");
-        }
+        tauri::async_runtime::block_on(closing::stop_all(&state));
     }
     tracing::info!("Lodestone closed");
     if let Some(log) = app.try_state::<LogGuard>() {
@@ -364,6 +364,11 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(builder.invoke_handler())
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                closing::requested(window.app_handle(), api);
+            }
+        })
         .setup(move |app| {
             builder.mount_events(app)?;
             #[cfg(unix)]

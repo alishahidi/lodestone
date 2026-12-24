@@ -6,7 +6,7 @@ use lodestone_runner::{Activity, ClaudeRunner};
 use tauri::{AppHandle, State};
 use tauri_specta::Event;
 
-use crate::active_runs::RunTicket;
+use crate::active_runs::{Job, RunTicket};
 use crate::error::{AppError, AppResult};
 use crate::events::PlanProgressEvent;
 use crate::state::AppState;
@@ -97,9 +97,10 @@ pub(super) struct Planning {
 }
 
 impl Planning {
-    pub(super) async fn start(state: &AppState, project_id: &str) -> AppResult<Self> {
+    pub(super) async fn start(state: &AppState, project_id: &str, job: Job) -> AppResult<Self> {
         let project = state.store.get_project(project_id).await?;
-        let ticket = reserve_planning(state, project_id)?;
+        let ticket = state.runs.reserve_for(&planning_id(project_id), job);
+        let ticket = ticket.ok_or_else(being_planned)?;
         let claude = state
             .claude_path()
             .await
@@ -169,7 +170,7 @@ pub async fn size_request(
             "Write what you want to build or change first.",
         ));
     }
-    let planning = Planning::start(state, project_id).await?;
+    let planning = Planning::start(state, project_id, Job::Sizing).await?;
     let answer = planning
         .planner
         .size(&planning.project, request, planning.on_event(on_progress))
@@ -197,7 +198,7 @@ pub async fn ask_questions(
     project_id: &str,
     on_progress: impl FnMut(Progress) + Send,
 ) -> AppResult<PlanDraft> {
-    let planning = Planning::start(state, project_id).await?;
+    let planning = Planning::start(state, project_id, Job::Planning).await?;
     let draft = require_open_draft(state, project_id).await?;
     let on_event = planning.on_event(on_progress);
     let answer = planning

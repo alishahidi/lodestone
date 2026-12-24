@@ -31,6 +31,7 @@ import type {
   Activity,
   AllWork,
   AppSettings,
+  AtWork,
   ApprovedMilestone,
   Board,
   BudgetRules,
@@ -1692,6 +1693,14 @@ function setLimit(db: Db, scope: BudgetScope, scopeId: string | null, tokens: nu
   return null;
 }
 
+/** What would be stopped when the window closes. */
+function atWork(db: Db): AtWork {
+  const tasks = db.projects.flatMap(({ project }) => boardOf(db, project.id).tasks);
+  const count = tasks.filter((t) => t.status === "in_progress" || t.status === "verifying").length;
+  const what = count === 1 ? "A task is being worked on." : `${count} tasks are being worked on.`;
+  return { count, what: count ? what : "" };
+}
+
 function setRules(db: Db, rules: Required<BudgetRules>): null {
   if (rules.warn_pct < 1 || rules.stop_pct > 100) throw err("invalid", "Use percentages from 1 to 100.");
   if (rules.warn_pct > rules.pause_pct || rules.pause_pct > rules.stop_pct) {
@@ -1733,6 +1742,14 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "settings_set_theme":
       db.settings.theme = a.theme as Theme;
       return null;
+    case "close_shown":
+      return null;
+    case "close_work":
+      return atWork(db);
+    case "close_answer":
+      if (a.answer === "close" && atWork(db).count > 0) return events.closeAsked.emit({ at_work: atWork(db) }).then(() => null);
+      // The window is gone when everything has ended.
+      return new Promise((resolve) => setTimeout(() => (window.location.replace("about:blank"), resolve(null)), 700));
     case "notification_settings":
       return db.notifications;
     case "notification_set":

@@ -10,6 +10,7 @@ use serde::Serialize;
 use tauri::{AppHandle, State};
 
 use super::plan::{announce, require_open_draft, Planning, Progress};
+use crate::active_runs::Job;
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 
@@ -113,7 +114,7 @@ pub async fn write_documents(
     project_id: &str,
     on_progress: impl FnMut(Progress) + Send,
 ) -> AppResult<WrittenPlan> {
-    let planning = Planning::start(state, project_id).await?;
+    let planning = Planning::start(state, project_id, Job::Planning).await?;
     let draft = require_open_draft(state, project_id).await?;
     let written = planning
         .planner
@@ -139,7 +140,7 @@ pub async fn write_roadmap(
     project_id: &str,
     on_progress: impl FnMut(Progress) + Send,
 ) -> AppResult<PlanDraft> {
-    let planning = Planning::start(state, project_id).await?;
+    let planning = Planning::start(state, project_id, Job::Planning).await?;
     let draft = require_open_draft(state, project_id).await?;
     let on_event = planning.on_event(on_progress);
     let planner = &planning.planner;

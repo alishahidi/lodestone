@@ -15,6 +15,7 @@ use tauri_specta::Event;
 use super::library::{state_of, texts_of, LibraryFileTexts, ProjectLibraryState};
 use super::plan::{follow, Progress};
 use super::task::STOP_LIMIT;
+use crate::active_runs::Job;
 use crate::error::{AppError, AppResult};
 use crate::events::InboxProgressEvent;
 use crate::state::AppState;
@@ -127,7 +128,7 @@ pub async fn read_drop(
     drop_id: &str,
     on_progress: impl FnMut(Progress) + Send,
 ) -> AppResult<InboxDrop> {
-    let ticket = state.runs.reserve(&reading_id(drop_id));
+    let ticket = state.runs.reserve_for(&reading_id(drop_id), Job::Reading);
     let ticket =
         ticket.ok_or_else(|| AppError::new("busy", "Claude Code is reading this already."))?;
     let claude = state.claude_path().await;

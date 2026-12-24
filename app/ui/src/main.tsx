@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { HashRouter } from "react-router";
 import { Toaster } from "sonner";
 import { App } from "./App";
+import { CloseQuestion } from "./frame/CloseQuestion";
 import { mayRetry } from "./lib/errors";
 import "./styles/index.css";
 
@@ -31,6 +32,7 @@ createRoot(root).render(
       <HashRouter>
         <App />
       </HashRouter>
+      <CloseQuestion />
       <Toaster position="bottom-right" toastOptions={{ unstyled: true, classNames: { toast: "toast" } }} />
     </QueryClientProvider>
   </StrictMode>,

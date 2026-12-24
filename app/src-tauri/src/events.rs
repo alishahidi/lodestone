@@ -10,6 +10,8 @@ use tauri::AppHandle;
 use tauri_specta::Event;
 use tokio::sync::mpsc;
 
+use crate::closing::AtWork;
+
 /// How often batched run output is flushed (≤ 10 updates per second).
 pub const OUTPUT_FLUSH_INTERVAL: Duration = Duration::from_millis(100);
 
@@ -100,6 +102,15 @@ pub struct WorkChangedEvent {
 pub struct OpenPlaceEvent {
     /// A path of the app, made of ids only.
     pub path: String,
+}
+
+/// The user wants to close the window while something runs. The window asks them whether that may be stopped, and calls
+/// `close_shown` when they can read the question.
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type, Event)]
+#[tauri_specta(event_name = "close:asked")]
+pub struct CloseAskedEvent {
+    /// What runs.
+    pub at_work: AtWork,
 }
 
 /// Forwards runner events to the UI in batches, at most one batch of output

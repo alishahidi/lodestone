@@ -18,8 +18,25 @@ struct Inner {
     closing: bool,
 }
 
+/// What Claude Code does in a run, for the question whether it may be stopped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Job {
+    /// Looks how large a request is.
+    Sizing,
+    /// Asks questions about a request, or writes its documents or its roadmap.
+    Planning,
+    /// Plans one request for several projects.
+    PlanningTogether,
+    /// Reads something from the Inbox.
+    Reading,
+    /// A run that only shows that Claude Code answers.
+    Trial,
+}
+
 #[derive(Debug, Default)]
 struct ActiveRun {
+    /// `None` for something short that only keeps the others away.
+    job: Option<Job>,
     /// `None` while the run is starting.
     canceller: Option<Canceller>,
     /// Asked to stop. Kept, because Claude Code can start a second time.
@@ -42,12 +59,30 @@ impl ActiveRuns {
 
     /// Reserves an id for a run that is about to start. `None` when that id is already running
     /// or the app is closing. The run counts as active until the ticket is dropped.
+    pub fn reserve_for(&self, id: &str, job: Job) -> Option<RunTicket> {
+        self.insert(id, Some(job))
+    }
+
+    /// The same for something that is done in a moment and must not meet a run with this id.
     pub fn reserve(&self, id: &str) -> Option<RunTicket> {
+        self.insert(id, None)
+    }
+
+    /// What Claude Code does now, one entry for each run.
+    pub fn jobs(&self) -> Vec<Job> {
+        self.lock().runs.values().filter_map(|r| r.job).collect()
+    }
+
+    fn insert(&self, id: &str, job: Option<Job>) -> Option<RunTicket> {
         let mut inner = self.lock();
         if inner.closing || inner.runs.contains_key(id) {
             return None;
         }
-        inner.runs.insert(id.to_owned(), ActiveRun::default());
+        let run = ActiveRun {
+            job,
+            ..Default::default()
+        };
+        inner.runs.insert(id.to_owned(), run);
         Some(RunTicket {
             runs: self.clone(),
             id: id.to_owned(),
