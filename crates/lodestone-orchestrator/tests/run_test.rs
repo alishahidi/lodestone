@@ -15,7 +15,7 @@ use lodestone_domain::{
 };
 use lodestone_git::Git;
 use lodestone_guard::{Rules, Unsure};
-use lodestone_orchestrator::guard::Programs;
+use lodestone_orchestrator::guard::{rules_beside, Programs};
 use lodestone_orchestrator::run::{TaskError, TaskEvent, TaskLoop, TaskStep};
 use lodestone_orchestrator::stop::Stop;
 use lodestone_planner::run::PlanningEvent;
@@ -268,7 +268,7 @@ async fn a_session_gets_the_servers_of_the_library_that_its_project_uses() {
 }
 
 #[tokio::test]
-async fn a_task_gets_the_skills_of_its_tags_only_while_it_works() {
+async fn a_task_gets_the_library_only_while_it_works_and_the_project_no_file() {
     let setup = trusted().await;
     let task = setup.task().await;
     let patch = TaskPatch {
@@ -295,6 +295,22 @@ async fn a_task_gets_the_skills_of_its_tags_only_while_it_works() {
             .create_library_item(&project.workspace_id, draft);
         made.await.unwrap();
     }
+    for (name, paths) in [("always", vec![]), ("invoices", vec!["*.txt".to_owned()])] {
+        let body = ItemBody::Rule {
+            paths,
+            priority: 50,
+            text: format!("Text of {name}."),
+        };
+        let draft = ItemDraft {
+            name: name.into(),
+            used_by: None,
+            body,
+        };
+        let made = setup
+            .store
+            .create_library_item(&project.workspace_id, draft);
+        made.await.unwrap();
+    }
     let seen = Arc::new(Mutex::new(Vec::new()));
     let session = |text: &'static str| {
         let keep = Arc::clone(&seen);
@@ -306,6 +322,13 @@ async fn a_task_gets_the_skills_of_its_tags_only_while_it_works() {
             assert!(folder.join("skills/migrations/SKILL.md").is_file());
             assert!(!folder.join("skills/screens").exists());
             assert!(spec.tools.contains(&"Skill".to_owned()));
+            let told = std::fs::read_to_string(spec.append_system_prompt_file.as_ref().unwrap());
+            let told = told.unwrap();
+            assert!(told.contains("Text of always.") && !told.contains("Text of invoices."));
+            let rules = Rules::load(&rules_beside(spec.log_path.as_ref().unwrap())).unwrap();
+            assert_eq!(rules.path_rules[0].text.trim(), "Text of invoices.");
+            assert!(rules.path_rules.len() == 1 && rules.told.is_some());
+            assert!(!spec.cwd.join(".claude").exists());
             keep.lock().unwrap().push(folder);
         })
     };

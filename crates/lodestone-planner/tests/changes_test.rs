@@ -127,6 +127,60 @@ fn answers(answer: &Value) -> FakeScript {
 }
 
 #[tokio::test]
+async fn a_plan_is_changed_by_what_the_user_says_about_it() {
+    let two = Two::new().await;
+    let id = &two.change.id;
+    let mut other = answer();
+    other["changes"][0]["task"]["title"] = json!("Read amountMinor in the table");
+    other["reply"] = json!("Only the table changes now. The key is AKIAIOSFODNN7EXAMPLE.");
+    let runner = FakeRunner::new([answers(&answer()), answers(&other)]);
+    let planner = two.setup.planner(&runner);
+
+    // There is nothing to change before there is a plan, and nothing is asked without words.
+    let early = planner
+        .revise_change_set(id, "Only the table", |_| {})
+        .await;
+    assert!(early.unwrap_err().to_string().contains("no plan yet"));
+    planner.plan_change_set(id, |_| {}).await.unwrap();
+    assert!(planner.revise_change_set(id, "  ", |_| {}).await.is_err());
+    assert_eq!(runner.specs().len(), 1);
+
+    let revised = planner
+        .revise_change_set(id, " Only the table ", |_| {})
+        .await;
+    let revised = revised.unwrap();
+    let web = revised.parts.iter().find(|p| p.project_id == two.web);
+    let title = &web.unwrap().plan.as_ref().unwrap().title;
+    assert_eq!(title, "Read amountMinor in the table");
+    let [said] = revised.talk.as_slice() else {
+        panic!("{:?}", revised.talk)
+    };
+    assert_eq!(said.wish, "Only the table");
+    assert!(said.answer.starts_with("Only the table changes now."));
+    assert!(!said.answer.contains("AKIA"), "{}", said.answer);
+
+    // It hears the request, its own plan and the wish.
+    let prompt = &runner.specs()[1].prompt;
+    for text in [
+        "Rename amount to amountMinor",
+        "\"title\": \"Read amountMinor\"",
+        "<wish>\nOnly the table\n</wish>",
+        "\"project\": \"billing-api\"",
+    ] {
+        assert!(prompt.contains(text), "{text}: {prompt}");
+    }
+
+    // A plan that cannot be used changes nothing.
+    let bad = FakeRunner::new([answers(&json!({})), answers(&json!({}))]);
+    let failed = two.setup.planner(&bad);
+    let failed = failed.revise_change_set(id, "More", |_| {}).await;
+    assert!(failed.is_err());
+    let now = two.setup.store.get_change_set(id).await.unwrap();
+    assert!(now.problem.is_some());
+    assert_eq!((now.parts, now.talk), (revised.parts, revised.talk));
+}
+
+#[tokio::test]
 async fn a_request_becomes_a_task_for_each_project_and_a_contract() {
     let two = Two::new().await;
     let setup = &two.setup;
@@ -411,4 +465,34 @@ async fn real_claude_plans_a_change_in_several_projects() {
         .await
         .unwrap();
     println!("{} tokens as budgets count them", runs.workspace);
+
+    // It changes what the user says, and copies the rest.
+    let wish = "Call it minorAmount and not amountMinor. Leave everything else as it is.";
+    let revised = planner.revise_change_set(&planned.id, wish, |_| {}).await;
+    let revised = revised.unwrap();
+    println!("\n# {}\n{}\n", revised.title, revised.contract);
+    println!("It said: {}", revised.talk[0].answer);
+    assert!(!revised.talk[0].answer.is_empty());
+    assert!(revised.contract.contains("minorAmount"));
+    let of = |c: &ChangeSet, id: &str| c.parts.iter().find(|p| p.project_id == id).cloned();
+    for id in [&lib, &billing, &web] {
+        let old = of(&planned, id).unwrap().plan.unwrap();
+        let new = of(&revised, id).unwrap().plan.unwrap();
+        assert_eq!((new.scope_paths, new.size), (old.scope_paths, old.size));
+        let old = old.description.replace("amountMinor", "minorAmount");
+        println!("the same words: {}", old == new.description);
+    }
+
+    // A question changes nothing.
+    let asked = "Does docs-site need a change too?";
+    let answered = planner
+        .revise_change_set(&planned.id, asked, |_| {})
+        .await
+        .unwrap();
+    println!("It said: {}", answered.talk[1].answer);
+    assert!(!answered.talk[1].answer.is_empty());
+    assert!(of(&answered, &docs).unwrap().plan.is_none());
+    for id in [&lib, &billing, &web] {
+        assert_eq!(of(&answered, id), of(&revised, id));
+    }
 }

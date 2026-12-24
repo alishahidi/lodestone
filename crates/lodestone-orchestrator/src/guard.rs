@@ -6,7 +6,7 @@ use lodestone_domain::{Project, Task};
 use lodestone_git::{copied, values_of_copies};
 pub use lodestone_guard::{rule_for, Rules};
 use lodestone_guard::{settings, Unsure, HOOK_PROGRAM};
-use lodestone_library::SessionSkills;
+use lodestone_library::SessionLibrary;
 use lodestone_mcp::{config, PERMISSION_TOOL, SERVER, SERVER_PROGRAM};
 use lodestone_runner::{Hidden, RunSpec};
 use serde_json::{Map, Value};
@@ -19,14 +19,14 @@ pub struct Programs {
 }
 
 /// How the files end that a session is watched with. They stand beside its log.
-pub(crate) const WATCH_FILES: [&str; 3] = ["rules.json", "mcp.json", "advice.txt"];
+pub(crate) const WATCH_FILES: [&str; 4] = ["rules.json", "mcp.json", "advice.txt", "told.txt"];
 
 /// Where the rules of a session are, beside its log.
 pub fn rules_beside(log: &Path) -> PathBuf {
     log.with_extension(WATCH_FILES[0])
 }
 
-/// How the folder with the skills of a task ends. It stands beside the logs, and is always the same for one
+/// How the folder with what the library gives to a task ends. It stands beside the logs, and is always the same for one
 /// task: a session that goes on looks for the files of a skill where they were.
 pub(crate) const SKILLS_FOLDER: &str = "library";
 
@@ -34,19 +34,19 @@ pub(crate) const SKILLS_FOLDER: &str = "library";
 const SKILL_TOOL: &str = "Skill";
 
 /// What a session is given besides its task.
-pub(crate) struct Given<'a> {
+pub(crate) struct Given {
     /// The database that Lodestone's tools use.
-    pub(crate) db: &'a Path,
+    pub(crate) db: PathBuf,
     /// The MCP servers of the user's library, by name.
     pub(crate) servers: Map<String, Value>,
-    /// The skills of the library for this task.
-    pub(crate) skills: SessionSkills,
+    /// The rules, skills and everything else of the library for this task.
+    pub(crate) library: SessionLibrary,
 }
 
 /// The files that one session is watched with. They go when it ends.
 #[derive(Debug)]
 pub(crate) struct Watched {
-    files: [PathBuf; 3],
+    files: [PathBuf; 4],
     skills: PathBuf,
 }
 
@@ -175,13 +175,13 @@ impl Programs {
         project: &Project,
         task: &Task,
         log: &Path,
-        given: Given<'_>,
+        given: Given,
     ) -> std::io::Result<Watched> {
         let watched = Watched {
             files: WATCH_FILES.map(|end| log.with_extension(end)),
             skills: log.with_file_name(format!("{}.{SKILLS_FOLDER}", task.id)),
         };
-        let [path, tools, advice] = &watched.files;
+        let [path, tools, advice, told] = &watched.files;
         let rules = Rules {
             advice: Some(advice.clone()),
             folder: real(&spec.cwd),
@@ -195,6 +195,8 @@ impl Programs {
             } else {
                 Unsure::Ask
             },
+            path_rules: given.library.path_rules().to_vec(),
+            told: Some(told.clone()),
         };
         rules.save(path)?;
         // Claude Code itself keeps these from its tools that search.
@@ -204,17 +206,17 @@ impl Programs {
         spec.hidden = Hidden(values_of_copies(&spec.cwd));
         // What an earlier session left can be of an older library.
         remove_skills(&watched.skills);
-        if !given.skills.is_empty() {
-            let written = given.skills.write(&watched.skills);
-            written.map_err(std::io::Error::other)?;
-            spec.plugin = Some(watched.skills.clone());
-        }
+        let written = given.library.write(&watched.skills);
+        let written = written.map_err(std::io::Error::other)?;
+        spec.append_system_prompt_file = written.instructions;
+        spec.plugin = written.plugin;
+        spec.more_folders.extend(written.documents);
         // Without a list the session has every tool.
         let has_tool = spec.tools.is_empty() || spec.tools.iter().any(|t| t == SKILL_TOOL);
-        if given.skills.need_tool() && !has_tool {
+        if given.library.need_tool() && !has_tool {
             spec.tools.push(SKILL_TOOL.to_owned());
         }
-        let config = config(&self.server, given.db, &task.id, path, given.servers);
+        let config = config(&self.server, &given.db, &task.id, path, given.servers);
         std::fs::write(tools, config)?;
         spec.settings = Some(self.settings(path));
         if rules.unsure == Unsure::Ask {

@@ -1313,3 +1313,26 @@ One way:
 - **Work that waited for its branch comes by itself** when the user is back on it, but only exactly as it was checked. When something else changed the same files, it needs the user.
 - **Facts about a project are shown with their source,** and what the user says counts more. Rules that Claude Code finds in files need a quote that is really there, and the user takes each one.
 - **A branch is merged as new as it is.** What only this computer has counts, and what only the remote has too. When both have commits of their own, or the branch that gets them is behind the remote, nothing is merged and Lodestone says what to do first. Leaving out commits without a word would lose work.
+
+## D117. The library reaches a session without files in the project (in the owner's trial)
+The owner keeps the rules for two repositories in the folder above them, and asked why Lodestone writes them into each one. This changes D57, D59, D60 and D62.
+- **Lodestone gives the library to each session itself.** Nothing is written into a project, nothing has to be committed, and a change counts from the next session on.
+  - `CLAUDE.md`, `AGENTS.md`, rules without paths and the order: `--append-system-prompt-file`.
+  - A rule for certain paths: the hook of the guard says it after the first tool that uses such a file, once for each agent, and again after the session was compacted.
+  - Skills, agents, commands and hooks: a plugin for one session (`--plugin-dir`). A hook finds its scripts there.
+  - Documents, templates and requests: a folder of Lodestone (`--add-dir`), with their places in the text.
+- **Measured with 2.1.358.** In a worktree, of the files above it only `CLAUDE.md` is read: not what it names with `@`, no rules and no skills. A folder of `--add-dir` brings skills, but no instructions and no rules. So neither
+  of them is enough.
+- **Writing the files into a project is a choice now,** for people who open Claude Code there without Lodestone. A project that has them is not told twice. What somebody changed by hand there wins, and an older file does not.
+- **Library > Projects says which project gets what,** with a tick for each item and project. "Used by" in an item is the same choice. A tick counts from the next session on.
+- **The paths of a rule can begin one folder above the project:** `api/src/**` is `src/**` in the project `api`. People who keep rules above several projects write them so.
+- **Plans and research are told the rules too,** but not those for certain paths. Reviews are not: they look at the acceptance criteria.
+- **Not yet:** `lodestone claude`, a session of the user's own, gets nothing of the library.
+
+## D118. The plan of a workspace task is changed by talking about it, or by hand (in the owner's trial)
+Before, only the request could be changed, and the whole plan was made anew.
+- **"Change this plan":** what the user writes goes to Claude Code with the request and the plan as it stands (`revise.md` around `changes.md`). It gives the whole plan again, changes only what was asked, and says what it did. A question gets an
+  answer and changes nothing. Measured with the real Claude Code: the other words stayed the same.
+- **It is a new session each time,** not one that goes on: the plan can have been changed by hand meanwhile, and what was said before is in the plan already.
+- **What was said stays with the plan** (`change_set_talk`). "Plan it again" makes a new plan and forgets it. When a change fails, the old plan stays, and the words stay in their field.
+- **"Edit" at each task** opens the editor that approved tasks have. The checks are those for a planned task. A plan that changed since it was read is not overwritten.

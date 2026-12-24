@@ -12,9 +12,12 @@ import { useApproveChange, useChangeCheck } from "@/queries/changes";
 import { LimitsLeft, LimitWarnings } from "../project/plan/PlanBudget";
 import { TaskWords } from "../project/plan/RoadmapView";
 import { useTrustAll } from "../project/plan/useTrustFirst";
+import { EditPart } from "./EditPart";
+import { TalkAboutPlan } from "./TalkAboutPlan";
 import { changing, isFinished, nameIn, placeOf, projectsOf } from "./words";
 
 interface PartProps {
+  change: ChangeSet;
   part: ChangePart;
   place: string;
   number: number;
@@ -23,7 +26,7 @@ interface PartProps {
 }
 
 /** What one project does, and when. */
-function Part({ part, place, number, name, isApproved }: PartProps) {
+function Part({ change, part, place, number, name, isApproved }: PartProps) {
   const { plan, task } = part;
   if (!plan) return null;
   return (
@@ -54,6 +57,7 @@ function Part({ part, place, number, name, isApproved }: PartProps) {
       <div className="flex w-32 shrink-0 flex-col items-end gap-1 text-right">
         {isApproved && (task ? <StatusLabel status={task.status} /> : <span className="text-fg3">deleted</span>)}
         <span className="text-xs text-fg2">{place}</span>
+        {!isApproved && <EditPart change={change} projectId={part.project_id} name={name} plan={plan} />}
       </div>
     </li>
   );
@@ -148,7 +152,7 @@ export function PlanView({ change, projects, onBack }: { change: ChangeSet; proj
           {parts.length === 0 && <p className="py-3 text-fg2">Claude Code looked into every project that you chose, and found nothing that has to change.</p>}
           <ol aria-label="What each project does">
             {parts.map((part, i) => (
-              <Part key={part.project_id} part={part} number={i + 1} name={name(part.project_id)} place={placeOf(part, parts, name)} isApproved={isApproved} />
+              <Part key={part.project_id} change={change} part={part} number={i + 1} name={name(part.project_id)} place={placeOf(part, parts, name)} isApproved={isApproved} />
             ))}
           </ol>
           {circle.length > 0 && (
@@ -177,6 +181,7 @@ export function PlanView({ change, projects, onBack }: { change: ChangeSet; proj
           </Section>
         )}
       </div>
+      <div className="flex min-w-0 flex-col gap-6">
       <Section title={isApproved ? "What comes next" : "Before you start"}>
         {isApproved ? (
           <div className="flex flex-col gap-3 pt-3 text-fg2">
@@ -192,6 +197,8 @@ export function PlanView({ change, projects, onBack }: { change: ChangeSet; proj
           </>
         )}
       </Section>
+      {!isApproved && <TalkAboutPlan change={change} />}
+      </div>
     </div>
   );
 }

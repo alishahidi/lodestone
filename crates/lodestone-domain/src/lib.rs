@@ -39,8 +39,8 @@ pub mod watch;
 pub use attached::{AttachedFile, AttachedTo};
 pub use branches::{BranchChoice, BranchSettings, Finish, GitWords, ProjectBranch, PullState};
 pub use changes::{
-    ChangePart, ChangePlan, ChangeSet, ChangeSetState, PartPlan, PlannedChange, ReviewedWork,
-    WorkVerdict,
+    ChangePart, ChangePlan, ChangeSet, ChangeSetState, ChangeTalk, PartPlan, PlannedChange,
+    ReviewedWork, WorkVerdict,
 };
 pub use critical::{critical_path, CriticalPath};
 pub use entities::*;

@@ -39,7 +39,7 @@ repositories without watching a terminal all day, and without losing control of 
    commands, MCP servers, context documents, templates and request collections. It is kept per workspace, with
    project overrides.
    - Set the order that decides which instruction wins.
-   - Apply the library to the projects with a preview, a merge and a backup.
+   - Every session gets it without a file in the project. Who wants the files there writes them with a preview, a merge and a backup.
    - See drift, and see the merged instructions for any file.
    - Share the library as a pack. A secret scanner checks every pack on export.
 8. **Drop in anything** (files, notes, chat exports, screenshots, a folder). Lodestone proposes what each becomes:

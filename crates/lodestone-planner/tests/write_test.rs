@@ -5,7 +5,9 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use lodestone_domain::plan::{Question, SizeAnswer};
-use lodestone_domain::{DocumentKind, ItemBody, JobSize, PlanDraft, Project, ProjectSettings};
+use lodestone_domain::{
+    DocumentKind, InstructionFile, ItemBody, JobSize, PlanDraft, Project, ProjectSettings,
+};
 use lodestone_planner::approve::approve;
 use lodestone_planner::documents::Documents;
 use lodestone_planner::run::Planner;
@@ -165,13 +167,32 @@ async fn the_plan_knows_the_tags_that_skills_wait_for() {
         let made = s.store.create_library_item(&s.project.workspace_id, draft);
         made.await.unwrap();
     }
-    let runner = FakeRunner::new([answers(&plan()), answers(&plan())]);
+    let body = ItemBody::Instructions {
+        file: InstructionFile::Agents,
+        text: "Never write new tests.".into(),
+    };
+    let rules = ItemDraft {
+        name: "agents".into(),
+        used_by: None,
+        body,
+    };
+    let made = s.store.create_library_item(&s.project.workspace_id, rules);
+    made.await.unwrap();
+    let knows = |script: FakeScript| {
+        script.on_start(|spec| {
+            let told = fs::read_to_string(spec.append_system_prompt_file.as_ref().unwrap());
+            assert!(told.unwrap().contains("Never write new tests."));
+        })
+    };
+    let runner = FakeRunner::new([knows(answers(&plan())), knows(answers(&plan()))]);
     // The example has too many tasks for a small request; only the prompt matters here.
     let refused = s
         .planner(&runner)
         .write_roadmap(&s.project, &draft, |_| {})
         .await;
     refused.unwrap_err();
+    let file = runner.specs()[0].append_system_prompt_file.clone();
+    assert!(!file.unwrap().exists(), "it goes with its run");
     let prompt = &runner.specs()[0].prompt;
     assert!(
         prompt.contains("- `db`: Help with migrations\n"),

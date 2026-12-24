@@ -95,6 +95,7 @@ async fn context_after(text: &str) -> (String, bool) {
         denylist: vec![],
         unsure: Unsure::Ask,
         advice: None,
+        ..Rules::default()
     };
     rules
         .save(&dir.path().join("rules.json"))

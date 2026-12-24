@@ -12,7 +12,6 @@ use lodestone_domain::{
     CheckpointKind, Run, RunKind, SessionHolder, Task, TaskStatus, ToolSession,
 };
 use lodestone_git::{take_copies, Vcs, Worktree};
-use lodestone_library::{session_servers, SessionSkills};
 use lodestone_planner::run::{numbered, task_text};
 use lodestone_runner::ClaudeRunner;
 use lodestone_store::{
@@ -22,8 +21,8 @@ use lodestone_store::{
 use crate::commands::{copy_files, environment};
 use crate::decide::open_folder;
 use crate::goback::{already_begun, last_session};
-use crate::guard::{Given, Programs, Watched};
-use crate::run::{branch_of, work_spec, worktree_of, TaskError, NOT_REVIEWED};
+use crate::guard::{Programs, Watched};
+use crate::run::{branch_of, given_to, work_spec, worktree_of, TaskError, NOT_REVIEWED};
 use crate::schedule::Scheduler;
 use crate::steer::RESUMED;
 
@@ -269,12 +268,7 @@ pub async fn open(
         &tree.path,
         &vcs.push_addresses(root).await?,
     );
-    let library = store.list_library(&project.workspace_id).await?;
-    let given = Given {
-        db: &store.file().await?,
-        servers: session_servers(&library, &project.id),
-        skills: SessionSkills::for_task(&library, &project.id, &task.tags),
-    };
+    let given = given_to(store, &project, &task, &tree.path).await?;
     let log = data_dir.join(FOLDER).join(format!("{}.jsonl", session.id));
     let watched = programs.watch(&mut spec, &project, &task, &log, given)?;
     store

@@ -122,7 +122,7 @@ export function Effective({ projects, itemPath }: { projects: ProjectSummary[]; 
       </div>
       <List projectId={project.id} path={path} itemPath={itemPath} />
       <p className="text-fg2">
-        This counts when the library is applied, the strongest first. Change the path to see rules for some paths come and go. Your own
+        What the next session gets for this file, the strongest first. Change the path to see rules for some paths come and go. Your own
         instructions in ~/.claude and what Claude Code adds itself are not listed.
       </p>
     </div>

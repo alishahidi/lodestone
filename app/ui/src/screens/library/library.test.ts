@@ -53,7 +53,7 @@ describe("states", () => {
     expect(word({})).toBe("nothing to apply");
     expect(word({ files: [file("same")] })).toBe("in sync");
     expect(word({ files: [file("same"), file("by_hand")] })).toBe("out of sync");
-    expect(word({ files: [file("new")], applied: false })).toBe("never applied");
+    expect(word({ files: [file("new")], applied: false })).toBe("no files there");
     expect(hasChanges(project({ files: [file("new", { changes: true })], error: "Gone." }))).toBe(false);
   });
 

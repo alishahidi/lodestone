@@ -50,7 +50,7 @@ pub(crate) fn changed_outside(rules: &Rules) -> Result<Vec<String>, String> {
     Ok(outside.into_iter().map(str::to_owned).collect())
 }
 
-fn with_slashes(path: &Path) -> String {
+pub(crate) fn with_slashes(path: &Path) -> String {
     let parts = path.components().map(|c| c.as_os_str().to_string_lossy());
     parts.collect::<Vec<_>>().join("/")
 }

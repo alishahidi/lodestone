@@ -5,12 +5,14 @@
 
 mod bash;
 mod files;
+mod given;
 mod hook;
 mod private;
 mod shell;
 
 use std::path::{Path, PathBuf};
 
+use lodestone_domain::library::PathRule;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -58,6 +60,12 @@ pub struct Rules {
     /// Where a message to the session is left while it works.
     #[serde(default)]
     pub advice: Option<PathBuf>,
+    /// Rules of the user's library for certain paths. The session is told each when it uses such a file.
+    #[serde(default)]
+    pub path_rules: Vec<PathRule>,
+    /// Where is written down which of them it was told.
+    #[serde(default)]
+    pub told: Option<PathBuf>,
 }
 
 impl Rules {
@@ -108,6 +116,8 @@ pub fn settings(program: &Path, rules: &Path) -> String {
             "PostToolUse": [{ "hooks": after }],
             "Stop": [{ "hooks": hook }],
             "SubagentStop": [{ "hooks": hook }],
+            // What it was told is gone from its memory then.
+            "SessionStart": [{ "matcher": "compact", "hooks": after }],
         },
     })
     .to_string()

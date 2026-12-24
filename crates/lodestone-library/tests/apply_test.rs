@@ -478,22 +478,73 @@ async fn what_a_session_is_told_about_a_file() {
         (all[0].text.as_str(), all[0].by_hand),
         ("Round down.", true)
     );
+    // A deleted file takes no rule away: a session gets it without one.
     fs::remove_file(setup.root.join(money)).unwrap();
     let all = library.instructions_for("a.py").await.unwrap();
-    assert_ne!(all[0].name, "Money and rounding");
+    assert_eq!(
+        (all[0].name.as_str(), all[0].by_hand),
+        ("Money and rounding", false)
+    );
 
     let outside = library.instructions_for("../other/a.py").await;
     assert!(matches!(outside, Err(LibraryError::Outside(_))));
 }
 
 #[tokio::test]
-async fn agents_md_that_nobody_reads_is_not_told() {
+async fn agents_md_of_the_library_is_told_also_beside_a_claude_md_of_the_project() {
     let setup = Setup::new(vec![agents("Run the tests.")]).await;
     let library = setup.library();
     assert_eq!(library.instructions_for("a.py").await.unwrap().len(), 2);
     setup.write("CLAUDE.md", "# Mine\n");
     let all = library.instructions_for("a.py").await.unwrap();
-    assert!(!told(&all).iter().any(|(_, name)| *name == "For every tool"));
+    assert!(told(&all).iter().any(|(_, name)| *name == "For every tool"));
+    // Also when the file is there: Claude Code would not read it.
+    setup.apply(Choice::default()).await;
+    let given = library.for_session(&[], &setup.root).await.unwrap();
+    assert!(given.told_alone().unwrap().contains("Run the tests."));
+}
+
+#[tokio::test]
+async fn a_session_is_not_given_twice_what_its_folder_has() {
+    let setup = Setup::new(library()).await;
+    let given = || async {
+        let own = setup.library();
+        own.for_session(&[], &setup.root).await.unwrap()
+    };
+    let before = given().await;
+    assert!(before.told_alone().is_some() && !before.path_rules().is_empty());
+    assert_eq!(setup.files().len(), 0, "nothing is written");
+
+    setup.apply(Choice::default()).await;
+    let there = given().await;
+    assert_eq!((there.told_alone(), there.path_rules().len()), (None, 0));
+    assert!(there.need_tool());
+    let kit = setup.root.join("../kit");
+    let written = there.write(&kit).unwrap();
+    assert_eq!((written.plugin, written.documents), (None, None));
+    // It still hears where to look things up, in the project itself.
+    let told = fs::read_to_string(written.instructions.unwrap()).unwrap();
+    assert!(!told.contains("documents/"), "{told}");
+}
+
+#[tokio::test]
+async fn what_somebody_wrote_in_the_project_wins_and_an_older_file_does_not() {
+    let setup = Setup::new(vec![rule("Tests", "One.")]).await;
+    let own = setup.library();
+    let told = || async {
+        own.for_session(&[], &setup.root)
+            .await
+            .unwrap()
+            .told_alone()
+    };
+    setup.apply(Choice::default()).await;
+    // Only the library went on.
+    setup.say("Tests", "Two.").await;
+    assert!(told().await.unwrap().contains("Two."));
+    setup.write(RULE, "By hand.\n");
+    assert!(!told().await.unwrap_or_default().contains("Two."));
+    fs::remove_file(setup.root.join(RULE)).unwrap();
+    assert!(told().await.unwrap().contains("Two."));
 }
 
 #[tokio::test]

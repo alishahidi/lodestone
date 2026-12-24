@@ -116,7 +116,7 @@ export function Drift({ projects, applyPath, busy, onCheck }: {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
-        <p className="min-w-0 flex-1 text-fg2">The files in your projects beside what the library says now.</p>
+        <p className="min-w-0 flex-1 text-fg2">Only for projects that have files of the library: how they stand beside what it says now.</p>
         <Button busy={busy} onClick={onCheck}>
           Check now
         </Button>

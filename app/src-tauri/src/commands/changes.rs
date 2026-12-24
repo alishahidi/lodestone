@@ -4,7 +4,7 @@ use chrono::Local;
 use lodestone_budget::check_plan;
 use lodestone_domain::changes::together::{Together, TogetherOutcome};
 use lodestone_domain::{
-    BudgetScope, ChangeSet, ChangeSetState, Id, Permission, ReviewedWork, RunKind,
+    BudgetScope, ChangeSet, ChangeSetState, Id, PartPlan, Permission, ReviewedWork, RunKind,
 };
 use lodestone_git::Git;
 use lodestone_orchestrator::commands::COMMAND_LIMIT;
@@ -111,8 +111,43 @@ pub async fn change_plan(
     state: State<'_, AppState>,
     change_id: String,
 ) -> AppResult<ChangeSet> {
-    let id = change_id.clone();
-    let on_progress = move |Progress { attempt, activity }| {
+    let on_progress = tell_progress(app, &change_id);
+    plan_change(&state, &change_id, on_progress).await
+}
+
+/// Lets Claude Code change the plan of a change set as the user says in `wish`. Everything else as in [`change_plan`].
+#[tauri::command]
+pub async fn change_revise(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    change_id: String,
+    wish: String,
+) -> AppResult<ChangeSet> {
+    let on_progress = tell_progress(app, &change_id);
+    revise_change(&state, &change_id, &wish, on_progress).await
+}
+
+/// Changes the part of one project in a plan by hand. `version` is the one that the user began with. The code is `busy`
+/// while it is planned.
+#[tauri::command]
+pub async fn change_edit_part(
+    state: State<'_, AppState>,
+    change_id: String,
+    version: i64,
+    project_id: String,
+    plan: PartPlan,
+) -> AppResult<ChangeSet> {
+    let _ticket = reserve(&state, &change_id)?;
+    let edited = state
+        .store
+        .edit_change_part(&change_id, version, &project_id, &plan);
+    Ok(edited.await?)
+}
+
+/// Sends how the planning goes as `change:progress`.
+fn tell_progress(app: AppHandle, change_id: &str) -> impl FnMut(Progress) + Send {
+    let id = change_id.to_owned();
+    move |Progress { attempt, activity }| {
         let event = ChangeProgressEvent {
             change_id: id.clone(),
             attempt,
@@ -121,8 +156,7 @@ pub async fn change_plan(
         if let Err(e) = event.emit(&app) {
             tracing::warn!(error = %e, "failed to emit change:progress");
         }
-    };
-    plan_change(&state, &change_id, on_progress).await
+    }
 }
 
 /// [`change_plan`] without the window. `on_progress` hears how it goes.
@@ -131,14 +165,35 @@ pub async fn plan_change(
     change_id: &str,
     on_progress: impl FnMut(Progress) + Send,
 ) -> AppResult<ChangeSet> {
+    let (ticket, planner) = planning(state, change_id).await?;
+    let planned = planner.plan_change_set(change_id, follow(&ticket, on_progress));
+    Ok(planned.await?)
+}
+
+/// [`change_revise`] without the window.
+pub async fn revise_change(
+    state: &AppState,
+    change_id: &str,
+    wish: &str,
+    on_progress: impl FnMut(Progress) + Send,
+) -> AppResult<ChangeSet> {
+    let (ticket, planner) = planning(state, change_id).await?;
+    let planned = planner.revise_change_set(change_id, wish, follow(&ticket, on_progress));
+    Ok(planned.await?)
+}
+
+/// Who plans a change set, and the ticket that keeps everybody else away meanwhile.
+async fn planning(
+    state: &AppState,
+    change_id: &str,
+) -> AppResult<(RunTicket, Planner<ClaudeRunner>)> {
     let job = Job::PlanningTogether;
     let ticket = state.runs.reserve_for(&planning_id(change_id), job);
     let ticket = ticket.ok_or_else(being_planned)?;
     let claude = state.claude_path().await;
     let runner = ClaudeRunner::new(claude.ok_or_else(AppError::claude_missing)?);
     let planner = Planner::new(runner, state.store.clone(), state.data_dir());
-    let planned = planner.plan_change_set(change_id, follow(&ticket, on_progress));
-    Ok(planned.await?)
+    Ok((ticket, planner))
 }
 
 /// Stops the planning of a change set. Does nothing when nobody plans it.

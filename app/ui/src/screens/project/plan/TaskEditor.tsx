@@ -7,7 +7,7 @@ import { Select } from "@/components/Select";
 import { SendKey, WriteBox } from "@/components/WriteBox";
 import { onto, useTaskEdits } from "@/stores/taskEdits";
 
-const sizes: TaskSize[] = ["s", "m", "l"];
+const sizes: TaskSize[] = ["xs", "s", "m", "l"];
 const lines = (text: string) => text.split("\n");
 /** Without the empty lines that are there while somebody types. */
 const said = (list: string[]) => list.map((l) => l.trim()).filter(Boolean);

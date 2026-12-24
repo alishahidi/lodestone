@@ -1,6 +1,6 @@
 import { useMutation, useMutationState, useQuery, useQueryClient, type Mutation, type MutationStatus, type QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { commands, type ChangeSet, type ReviewedWork } from "@/bindings";
+import { commands, type ChangeSet, type PlannedTask, type ReviewedWork } from "@/bindings";
 import { errorMessage, isAppError } from "@/lib/errors";
 import { isActive } from "@/lib/tasks";
 import { listenForChanges, useChangeStore } from "@/stores/changes";
@@ -58,28 +58,36 @@ export function useDescribeChange(workspaceId: string) {
       id ? commands.changeDescribe(id, request, projectIds) : commands.changeCreate(workspaceId, request, projectIds),
     onSuccess: (change) => {
       qc.setQueryData(qk.change(change.id), { change, planning: false });
-      plan.mutate(change.id);
+      plan.mutate({ changeId: change.id });
     },
   });
 }
 
-/** Lets Claude Code plan a change set. It goes on when the user leaves the screen. */
+/** Which change set is planned. With a `wish` the plan that is there is changed. */
+interface ToPlan {
+  changeId: string;
+  wish?: string;
+}
+
+/** Lets Claude Code plan a change set, or change its plan. It goes on when the user leaves the screen. */
 export function usePlanChange() {
   const qc = useQueryClient();
   return useMutation({
     mutationKey: qk.changePlanning,
     // Why it failed must still be there when the user comes back much later.
     gcTime: Infinity,
-    mutationFn: async (changeId: string) => {
+    mutationFn: async ({ changeId, wish }: ToPlan) => {
       await listenForChanges();
-      return commands.changePlan(changeId);
+      return wish === undefined ? commands.changePlan(changeId) : commands.changeRevise(changeId, wish);
     },
-    onMutate: (changeId) => useChangeStore.getState().startRun(changeId),
-    onSuccess: (change) => {
+    onMutate: ({ changeId }) => useChangeStore.getState().startRun(changeId),
+    onSuccess: (change, { wish }) => {
+      // What did not work stays in its field, to be sent again.
+      if (wish !== undefined) useChangeStore.getState().setWish(change.id, undefined);
       qc.setQueryData(qk.change(change.id), { change, planning: false });
       if (useChangeStore.getState().open !== change.id) toast.success(`${change.title}: the plan waits for you on Home.`);
     },
-    onError: (error, changeId) => {
+    onError: (error, { changeId }) => {
       if (isAppError(error) && error.code === "cancelled") return;
       if (useChangeStore.getState().open !== changeId) toast.error(`A workspace task could not be planned. ${errorMessage(error)}`);
     },
@@ -92,8 +100,19 @@ export function usePlanChange() {
 
 /** The last planning of a change set that this window began. Nothing before the first one. */
 export function useChangePlanning(changeId: string): Tried | undefined {
-  const filters = { mutationKey: qk.changePlanning, predicate: (m: Mutation) => m.state.variables === changeId };
+  const filters = { mutationKey: qk.changePlanning, predicate: (m: Mutation) => (m.state.variables as ToPlan | undefined)?.changeId === changeId };
   return useMutationState({ filters, select: tried }).at(-1);
+}
+
+/** Changes the part of one project by hand. */
+export function useEditPart({ id, version }: ChangeSet, projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ title, description, tags, size, scope_paths, context_files, acceptance_criteria, token_estimate }: PlannedTask) =>
+      commands.changeEditPart(id, version, projectId, { title, description, tags, size, scope_paths, context_files, acceptance_criteria, token_estimate }),
+    onSuccess: (change) => qc.setQueryData(qk.change(change.id), { change, planning: false }),
+    onSettled: () => qc.invalidateQueries({ queryKey: qk.changes }),
+  });
 }
 
 /** Stops the planning of a change set. */

@@ -228,6 +228,7 @@ Screens of phase 11:
   - Files that somebody changed have a box to replace them. Without it they stay, and the change that would be made is shown.
   - The project's own lines are counted ("2 lines of yours kept") and not marked one by one in the change.
   - Ours: files that must be committed before tasks see them, files that git ignores, and "Undo the last time".
+- **Library, Projects:** a tab that the design does not have. A table with a tick for each item and project, because some rules are not for every project (asked for in the trial).
 - **LibraryPacks:**
   - A pack is a folder instead of a `.lodepack` file (D64). So "Export" asks for a folder.
   - Kinds without items are left out. "2 documents" is off at first. "Private values" also counts values of `.env` files and the user's own folder.

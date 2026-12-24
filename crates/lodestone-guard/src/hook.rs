@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 
 use crate::bash::{judge, Verdict};
 use crate::files::{changed_outside, refuse_change};
+use crate::given::{files_in, rules_for};
 use crate::private::{judge_read, judge_search};
 use crate::{Rules, Unsure};
 
@@ -22,6 +23,9 @@ struct Input {
     /// It goes on only because it was sent back before.
     #[serde(default)]
     stop_hook_active: bool,
+    /// The agent that the session started for a part of its work.
+    #[serde(default)]
+    agent_id: Option<String>,
 }
 
 /// Answers one question of Claude Code. `None` means that nothing speaks against it. An error means
@@ -31,7 +35,13 @@ pub fn answer(input: &str, rules: &Rules) -> Result<Option<Value>, String> {
         .map_err(|e| format!("Lodestone does not understand this call: {e}"))?;
     match input.hook_event_name.as_str() {
         "PreToolUse" => Ok(decision(before_tool(&input, rules)?, rules.unsure)),
-        "PostToolUse" => Ok(after_tool(rules)),
+        "PostToolUse" => Ok(after_tool(&input, rules)),
+        "SessionStart" => {
+            if let Some(told) = &rules.told {
+                let _ = std::fs::remove_file(told);
+            }
+            Ok(None)
+        }
         "Stop" | "SubagentStop" if !input.stop_hook_active => before_end(rules),
         _ => Ok(None),
     }
@@ -69,15 +79,36 @@ fn before_tool(input: &Input, rules: &Rules) -> Result<Verdict, String> {
     Ok(refused.map_or_else(Verdict::Refused, |()| Verdict::Fine))
 }
 
-/// Hands the session the message that was left for it. Whoever removes it first has it.
-fn after_tool(rules: &Rules) -> Option<Value> {
-    let path = rules.advice.as_ref()?;
-    let text = std::fs::read_to_string(path).ok()?;
-    std::fs::remove_file(path).ok()?;
+/// Hands the session the message that was left for it, and the rules for the file that it used.
+fn after_tool(input: &Input, rules: &Rules) -> Option<Value> {
+    let text = |key: &str| input.tool_input.get(key).and_then(Value::as_str);
+    let files = match input.tool_name.as_str() {
+        "Bash" => files_in(text("command").unwrap_or_default(), &input.cwd),
+        "Read" | "Edit" | "MultiEdit" | "Write" | "NotebookEdit" => {
+            let named = text("file_path").or_else(|| text("notebook_path"));
+            named.into_iter().collect()
+        }
+        _ => vec![],
+    };
+    let agent = input.agent_id.as_deref().unwrap_or("-");
+    let given = rules_for(&files, &input.cwd, agent, rules);
+    let said: Vec<String> = advice(rules).into_iter().chain(given).collect();
+    if said.is_empty() {
+        return None;
+    }
+    let text = said.join("\n\n");
     Some(json!({ "hookSpecificOutput": {
         "hookEventName": "PostToolUse",
         "additionalContext": text,
     }}))
+}
+
+/// The message that was left for the session. Whoever removes it first has it.
+fn advice(rules: &Rules) -> Option<String> {
+    let path = rules.advice.as_ref()?;
+    let text = std::fs::read_to_string(path).ok()?;
+    std::fs::remove_file(path).ok()?;
+    Some(text)
 }
 
 fn decision(verdict: Verdict, unsure: Unsure) -> Option<Value> {

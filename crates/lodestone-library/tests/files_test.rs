@@ -5,7 +5,7 @@ mod common;
 use common::{file, item, library, rule, text_of};
 use lodestone_domain::library::default_order;
 use lodestone_domain::{InstructionFile, ItemBody, ItemFile, LibraryItem};
-use lodestone_library::{project_files, Content, ProjectFiles, SessionSkills};
+use lodestone_library::{project_files, Content, ProjectFiles, SessionLibrary};
 use serde_json::json;
 
 fn files_of(items: &[LibraryItem]) -> ProjectFiles {
@@ -248,10 +248,9 @@ fn a_task_gets_the_skills_with_its_tags() {
     items[4].used_by = Some(vec!["web".into()]);
     let given = |tags: &[&str]| {
         let tags: Vec<String> = tags.iter().map(|t| (*t).to_owned()).collect();
-        SessionSkills::for_task(&items, "api", &tags)
+        SessionLibrary::new(&items, &[], "api", &tags)
     };
-    // The one without tags is in the project's folder.
-    assert!(given(&["api"]).is_empty() && given(&["api"]).need_tool());
+    assert!(given(&["api"]).need_tool());
 
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().join("kit");
@@ -261,7 +260,10 @@ fn a_task_gets_the_skills_with_its_tags() {
         let names = all.map(|f| f.unwrap().file_name().into_string().unwrap());
         names.collect::<Vec<_>>()
     };
-    assert_eq!(names("skills"), ["migrations"]);
+    // The one without tags is for every session, and those of other tags are left out.
+    let mut skills = names("skills");
+    skills.sort();
+    assert_eq!(skills, ["migrations", "release-notes"]);
     let read = |path: &str| std::fs::read_to_string(folder.join(path)).unwrap();
     assert!(read("skills/migrations/SKILL.md").contains("name: \"migrations\""));
     assert_eq!(read("skills/migrations/refs/form.md"), "The form.\n");
@@ -278,9 +280,9 @@ fn a_task_gets_the_skills_with_its_tags() {
     own.enabled = false;
     let with_own = [items[1].clone(), own];
     let tags = ["db".to_owned()];
-    let none = SessionSkills::for_task(&with_own, "api", &tags);
+    let none = SessionLibrary::new(&with_own, &[], "api", &tags);
     assert!(none.is_empty() && !none.need_tool());
-    assert!(!SessionSkills::for_task(&with_own, "web", &tags).is_empty());
+    assert!(!SessionLibrary::new(&with_own, &[], "web", &tags).is_empty());
 }
 
 #[test]
@@ -303,4 +305,99 @@ fn hooks_share_a_script_when_both_say_the_same() {
     assert!(script.executable);
     assert_eq!(made.problems.len(), 1, "{:?}", made.problems);
     assert!(made.problems[0].contains("of \"c\" is left out"));
+}
+
+/// What the owner of the first real project had: instructions, a rule for certain paths, a skill, a hook with a script and
+/// a document.
+fn whole_setup() -> Vec<LibraryItem> {
+    let instructions = |file, text: &str| ItemBody::Instructions {
+        file,
+        text: text.into(),
+    };
+    let rule = |paths: &[&str], text: &str| ItemBody::Rule {
+        paths: paths.iter().map(|p| (*p).to_owned()).collect(),
+        priority: 50,
+        text: text.into(),
+    };
+    let hook = ItemBody::Hook {
+        event: "Stop".into(),
+        matcher: String::new(),
+        command: "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/check.py\" && .claude/hooks/check.py && ./own.sh".into(),
+        timeout_secs: None,
+        status_message: String::new(),
+        known_failures: String::new(),
+        files: vec![beside("check.py", "print()\n")],
+    };
+    let document = ItemBody::Context {
+        path: "docs/map.md".into(),
+        text: "The map.".into(),
+    };
+    vec![
+        item(
+            "agents",
+            instructions(InstructionFile::Agents, "The base branch is staging."),
+        ),
+        item(
+            "claude",
+            instructions(InstructionFile::Claude, "Compile one module."),
+        ),
+        item("always", rule(&[], "Write short names.")),
+        item("java", rule(&["api/**/*.java"], "Use records.")),
+        item(
+            "feature",
+            ItemBody::Skill {
+                description: "d".into(),
+                tags: vec![],
+                text: "Go.".into(),
+                files: vec![],
+            },
+        ),
+        item("check", hook),
+        item("map", document),
+    ]
+}
+
+#[test]
+fn a_session_gets_the_whole_library_and_the_project_no_file() {
+    let items = whole_setup();
+    let made = SessionLibrary::new(&items, &default_order(), "api", &[]);
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("kit");
+    let given = made.write(&folder).unwrap();
+    let told = std::fs::read_to_string(given.instructions.unwrap()).unwrap();
+    for part in [
+        "The base branch is staging.",
+        "Compile one module.",
+        "Write short names.",
+        "Which instruction wins",
+    ] {
+        assert!(told.contains(part), "{part}: {told}");
+    }
+    // A rule for certain paths comes with its files.
+    assert!(
+        !told.contains("Use records.") && !told.contains("@AGENTS.md"),
+        "{told}"
+    );
+    let [rule] = made.path_rules() else {
+        panic!("{:?}", made.path_rules());
+    };
+    assert!(rule.covers("api", "src/A.java") && !rule.covers("web", "src/A.java"));
+    // It can find the document where it is.
+    let documents = given.documents.unwrap();
+    let map = documents.join("docs/map.md");
+    assert!(
+        map.is_file() && told.contains(&map.display().to_string()),
+        "{told}"
+    );
+
+    assert_eq!(given.plugin.as_deref(), Some(folder.as_path()));
+    assert!(
+        folder.join("skills/feature/SKILL.md").is_file() && folder.join("hooks/check.py").is_file()
+    );
+    let hooks = std::fs::read_to_string(folder.join("hooks/hooks.json")).unwrap();
+    let hooks: serde_json::Value = serde_json::from_str(&hooks).unwrap();
+    assert_eq!(
+        hooks["hooks"]["Stop"][0]["hooks"][0]["command"],
+        "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/check.py\" && \"${CLAUDE_PLUGIN_ROOT}\"/hooks/check.py && ./own.sh"
+    );
 }

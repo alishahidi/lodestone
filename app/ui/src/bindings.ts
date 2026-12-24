@@ -440,6 +440,13 @@ export const commands = {
 	 * when it is being planned already.
 	 */
 	changePlan: (changeId: string, options?: InvokeOptions) => __TAURI_INVOKE<ChangeSet>("change_plan", { changeId }, options),
+	/** Lets Claude Code change the plan of a change set as the user says in `wish`. Everything else as in [`change_plan`]. */
+	changeRevise: (changeId: string, wish: string, options?: InvokeOptions) => __TAURI_INVOKE<ChangeSet>("change_revise", { changeId, wish }, options),
+	/**
+	 * Changes the part of one project in a plan by hand. `version` is the one that the user began with. The code is `busy`
+	 * while it is planned.
+	 */
+	changeEditPart: (changeId: string, version: number, projectId: string, plan: PartPlan, options?: InvokeOptions) => __TAURI_INVOKE<ChangeSet>("change_edit_part", { changeId, version, projectId, plan }, options),
 	/** Stops the planning of a change set. Does nothing when nobody plans it. */
 	changeCancel: (changeId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("change_cancel", { changeId }, options),
 	/** Deletes a change set that is not approved. */
@@ -951,6 +958,8 @@ export type ChangeSet = {
 	problem?: string | null,
 	/**  One for each project that the user chose, in the order they run once it is planned. */
 	parts: ChangePart[],
+	/**  What the user said about the plan, and what Claude Code answered, the oldest first. */
+	talk: ChangeTalk[],
 	/**  Grows with every change of it, so that nobody approves what they have not seen. */
 	version: number,
 	/**  When the user first started its tasks together. */
@@ -969,6 +978,16 @@ export type ChangeSetState =
 "planned" | 
 /**  Approved. Every part has its task, and nothing in it can be changed any more. */
 "approved";
+
+/**  Something that the user said about a plan, so that it was changed. */
+export type ChangeTalk = {
+	/**  What the user wrote. */
+	wish: string,
+	/**  What Claude Code said to it. It can be empty. */
+	answer: string,
+	/**  When the plan was changed. */
+	created_at: number,
+};
 
 /**  The work on the tasks of a change set. */
 export type ChangeWork = {

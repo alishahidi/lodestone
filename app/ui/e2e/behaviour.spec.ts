@@ -915,7 +915,7 @@ test("the keyboard alone changes a rule, applies it and takes it back", async ({
 
   await page.getByRole("tab", { name: "Items" }).focus();
   // The tabs move the focus a moment after the key. Nobody types faster than that, but this test does.
-  for (const tab of ["Precedence", "Apply"]) {
+  for (const tab of ["Projects", "Precedence", "Apply"]) {
     await page.keyboard.press("ArrowRight");
     await expect(page.getByRole("tab", { name: tab })).toBeFocused();
   }
@@ -993,9 +993,9 @@ test("a review of a pack fits into the smallest window", async ({ page }) => {
 
 test("the library fits into the smallest window and a very narrow one", async ({ page }) => {
   for (const size of [{ width: 960, height: 600 }, { width: 640, height: 410 }]) {
-    for (const route of ["library", "library?kind=hook", "library?kind=agent", "library/precedence", "library/apply", "library/drift", "library/effective?path=src/db/A.java", "library/packs"]) {
+    for (const route of ["library", "library?kind=hook", "library?kind=agent", "library/projects", "library/precedence", "library/apply", "library/drift", "library/effective?path=src/db/A.java", "library/packs"]) {
       await open(page, `/w/ws0001/${route}`, size);
-      await expect(page.getByRole("tabpanel").getByRole("button").or(page.getByRole("tabpanel").getByRole("textbox")).first()).toBeVisible();
+      await expect(page.getByRole("tabpanel").getByRole("button").or(page.getByRole("tabpanel").getByRole("textbox")).or(page.getByRole("tabpanel").getByRole("checkbox")).first()).toBeVisible();
       expect(await overflow(page, "#main"), `${route} at ${size.width}`).toBeLessThanOrEqual(0);
     }
   }

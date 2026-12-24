@@ -11,7 +11,7 @@ use common::project::{claude, rule, Setup};
 use lodestone_domain::{ItemBody, ItemFile, LibraryItem, McpServer, SourceKind};
 use lodestone_library::{
     beside_library, draft_pack, find_secret, look_at, take, write_pack, Choice, FoundState,
-    KnownHere, LibraryError, SessionSkills,
+    KnownHere, LibraryError, SessionLibrary,
 };
 use lodestone_store::ItemDraft;
 
@@ -592,7 +592,7 @@ fn tagged_skills_know_capitals_overrides_and_spaces() {
     let s = skill("Größe 🚀", &["#DB "]);
     let tags = vec!["Db".to_owned()];
     let d = tempfile::tempdir().unwrap();
-    let made = SessionSkills::for_task(std::slice::from_ref(&s), "p", &tags);
+    let made = SessionLibrary::new(std::slice::from_ref(&s), &[], "p", &tags);
     made.write(&d.path().join("with space")).unwrap();
     assert!(d
         .path()
@@ -603,8 +603,8 @@ fn tagged_skills_know_capitals_overrides_and_spaces() {
     own.project_id = Some("p".into());
     own.overrides_id = Some(s.id.clone());
     own.enabled = false;
-    assert!(SessionSkills::for_task(&[s.clone(), own.clone()], "p", &tags).is_empty());
-    assert!(!SessionSkills::for_task(&[s, own], "q", &tags).is_empty());
+    assert!(SessionLibrary::new(&[s.clone(), own.clone()], &[], "p", &tags).is_empty());
+    assert!(!SessionLibrary::new(&[s, own], &[], "q", &tags).is_empty());
 }
 
 #[cfg(unix)]

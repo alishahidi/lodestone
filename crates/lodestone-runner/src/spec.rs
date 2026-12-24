@@ -80,6 +80,8 @@ pub struct RunSpec {
     pub max_turns: Option<u32>,
     /// `--append-system-prompt`.
     pub append_system_prompt: Option<String>,
+    /// A file whose text is added to the system prompt, for what is too long for an argument.
+    pub append_system_prompt_file: Option<PathBuf>,
     /// `--tools`: the only built-in tools there are in the session. Empty means all of them.
     pub tools: Vec<String>,
     /// `--allowedTools`.
@@ -139,6 +141,7 @@ impl RunSpec {
             model: None,
             max_turns: None,
             append_system_prompt: None,
+            append_system_prompt_file: None,
             tools: READ_TOOLS.map(Into::into).into(),
             allowed_tools: Vec::new(),
             disallowed_tools: Vec::new(),
@@ -181,6 +184,11 @@ impl RunSpec {
         add("--model", self.model.clone().unwrap_or_default().into());
         let words = self.append_system_prompt.clone().unwrap_or_default();
         add("--append-system-prompt", words.into());
+        let more = self.append_system_prompt_file.clone().unwrap_or_default();
+        add("--append-system-prompt-file", more.into());
+        for folder in &self.more_folders {
+            add("--add-dir", folder.into());
+        }
         add("--allowedTools", self.allowed_tools.join(",").into());
         add("--disallowedTools", self.disallowed_tools.join(",").into());
         add(
@@ -235,6 +243,10 @@ impl RunSpec {
         if let Some(s) = &self.append_system_prompt {
             a.push("--append-system-prompt".into());
             a.push(s.into());
+        }
+        if let Some(file) = &self.append_system_prompt_file {
+            a.push("--append-system-prompt-file".into());
+            a.push(file.into());
         }
         if !self.tools.is_empty() {
             a.push("--tools".into());

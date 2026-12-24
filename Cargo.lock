@@ -2163,6 +2163,7 @@ dependencies = [
  "lodestone-domain",
  "lodestone-files",
  "lodestone-git",
+ "lodestone-library",
  "lodestone-runner",
  "lodestone-store",
  "schemars",

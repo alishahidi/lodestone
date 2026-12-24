@@ -349,7 +349,9 @@ export function add(lib: MockLibrary, next: Omit<LibraryItem, "id">): LibraryIte
 
 export function update(lib: MockLibrary, id: unknown, change: Partial<LibraryItem>): LibraryItem {
   const old = findItem(lib, id);
-  const next = { ...old, ...change, version: old.version + 1, updated_at: Date.now() };
+  const next = { ...old, ...change, updated_at: Date.now() };
+  // As in the database: which projects use it is not a new version.
+  if (next.name !== old.name || JSON.stringify(next.body) !== JSON.stringify(old.body)) next.version = old.version + 1;
   checkItem(lib, next);
   Object.assign(old, next);
   return old;

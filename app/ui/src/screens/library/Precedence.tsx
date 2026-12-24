@@ -36,7 +36,7 @@ function Example({ order }: { order: InstructionSource[] }) {
           </span>
         </p>
         <p className="text-fg3">
-          Lodestone writes this order into each project when you apply the library. Claude Code is told to follow it, but nothing
+          Lodestone gives this order to every session. Claude Code is told to follow it, but nothing
           forces it to.
         </p>
       </div>

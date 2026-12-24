@@ -53,7 +53,8 @@ fn remove_watch_files(folder: &Path) {
             remove_skills(&file);
             continue;
         }
-        if !WATCH_FILES.iter().any(|end| name.ends_with(end)) {
+        let is_told = name.ends_with(lodestone_planner::run::TOLD_FILE);
+        if !is_told && !WATCH_FILES.iter().any(|end| name.ends_with(end)) {
             continue;
         }
         if let Err(e) = std::fs::remove_file(&file) {

@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use lodestone_domain::library::rule_covers;
+use lodestone_domain::library::{covers_in, rule_covers};
 use lodestone_domain::{InstructionSource, ItemBody, LibraryItem};
 use serde::Serialize;
 
@@ -68,15 +68,18 @@ impl ProjectLibrary<'_> {
             self.look_now().await?
         };
         let mut found: Vec<(InstructionSource, Instruction)> = Vec::new();
+        let folder = root.file_name().unwrap_or_default().to_string_lossy();
         for file in &look.files {
-            found.extend(from_library(file, &state.items, path));
+            found.extend(from_library(file, &state.items, &folder, path));
         }
         for file in own_files(root, path) {
             let looked = look.files.iter().find(|f| f.path == file);
             found.extend(from_project(root, &file, looked, path));
         }
         if !agents_are_read(root, &look.files) {
-            found.retain(|(_, i)| i.path != AGENTS_FILE);
+            // The library's own text reaches a session all the same.
+            let is_own = |i: &Instruction| i.from == InstructionFrom::Project;
+            found.retain(|(_, i)| i.path != AGENTS_FILE || !is_own(i));
         }
         let place = |source: InstructionSource| state.order.iter().position(|s| *s == source);
         // Rules by their priority, and after them what has none.
@@ -93,13 +96,17 @@ impl ProjectLibrary<'_> {
 fn from_library(
     file: &FileLook,
     items: &[LibraryItem],
+    folder: &str,
     path: &str,
 ) -> Vec<(InstructionSource, Instruction)> {
     // Such a file is the project's own.
     if matches!(file.state, FileState::Yours | FileState::Refused) {
         return vec![];
     }
-    let Some(after) = file.after.as_deref() else {
+    // A session gets it also when somebody deleted the file: it does not need one.
+    let is_gone = file.before.is_none();
+    let after = file.after.as_deref();
+    let Some(after) = after.or(file.library.as_deref().filter(|_| is_gone)) else {
         return vec![];
     };
     let instruction = |from, name: &str, text: &str| Instruction {
@@ -109,7 +116,7 @@ fn from_library(
         path: file.path.clone(),
         priority: None,
         text: text.trim().to_owned(),
-        by_hand: file.state.is_kept(),
+        by_hand: file.state.is_kept() && !is_gone,
     };
     if [ORDER_FILE, LOOKUP_FILE].contains(&file.path.as_str()) {
         let own = instruction(InstructionFrom::Lodestone, &file.path, after);
@@ -122,7 +129,9 @@ fn from_library(
             let ItemBody::Rule { priority, .. } = item.body else {
                 return vec![];
             };
-            let Some((source, from, text)) = rule_text(after, path) else {
+            let Some((source, from, text)) =
+                rule_text(after, |paths| covers_in(paths, folder, path))
+            else {
                 return vec![];
             };
             let rule = Instruction {
@@ -134,7 +143,7 @@ fn from_library(
         }
         (Some(Content::Part(_)), items) => {
             let part = Parted::new(after).ok().and_then(|p| p.part);
-            let texts = match file.state.is_kept() {
+            let texts = match file.state.is_kept() && !is_gone {
                 true => vec![instruction(
                     InstructionFrom::Instructions,
                     &file.path,
@@ -160,13 +169,13 @@ fn from_library(
 }
 
 /// The text of a rule, when it is for this file. Claude Code skips one whose fields are broken.
-fn rule_text<'a>(
-    file: &'a str,
-    path: &str,
-) -> Option<(InstructionSource, InstructionFrom, &'a str)> {
+fn rule_text(
+    file: &str,
+    covers: impl Fn(&[String]) -> bool,
+) -> Option<(InstructionSource, InstructionFrom, &str)> {
     let (paths, text) = split_rule(file);
     let paths = paths?;
-    if !rule_covers(&paths, path) {
+    if !covers(&paths) {
         return None;
     }
     Some(match paths.is_empty() {
@@ -199,7 +208,8 @@ fn from_project(
     let disk = read_file(root, file).ok().flatten()?;
     let own = Parted::new(&disk).map_or(disk.clone(), |p| p.own());
     let (source, text) = match file.starts_with(RULES) {
-        true => rule_text(&own, path).map(|(source, _, text)| (source, text))?,
+        true => rule_text(&own, |paths| rule_covers(paths, path))
+            .map(|(source, _, text)| (source, text))?,
         false => (InstructionSource::WorkspaceRules, own.as_str()),
     };
     let text = text.trim();

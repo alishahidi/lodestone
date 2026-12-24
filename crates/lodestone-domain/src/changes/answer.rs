@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{ChangePlan, PartPlan, PlannedChange};
+use super::{ChangePlan, ChangeSet, PartPlan, PlannedChange};
 use crate::entities::Id;
 use crate::links::MAX_NOTE;
 use crate::plan::check::{check_task, check_title, PlanProblem};
@@ -28,6 +28,9 @@ pub struct ChangeSetAnswer {
     pub changes: Vec<ProjectChange>,
     /// The projects of the list that stay as they are, each once.
     pub unchanged: Vec<UnchangedProject>,
+    /// What to say to the user when they asked for another plan. Leave it out when they did not.
+    #[serde(default)]
+    pub reply: String,
 }
 
 /// The part of one project.
@@ -52,6 +55,42 @@ pub struct UnchangedProject {
     pub project: String,
     /// Why it can stay as it is, in one short sentence.
     pub why: String,
+}
+
+impl ChangeSetAnswer {
+    /// A plan as it would be answered, to show it to the model again.
+    pub fn of(change: &ChangeSet, names: &[(Id, String)]) -> Self {
+        let name = |id: &Id| {
+            let known = names.iter().find(|(own, _)| own == id);
+            known.map(|(_, name)| name.clone()).unwrap_or_default()
+        };
+        let mut answer = Self {
+            title: change.title.clone(),
+            contract: change.contract.clone(),
+            changes: vec![],
+            unchanged: vec![],
+            reply: String::new(),
+        };
+        for part in &change.parts {
+            let (project, why) = (name(&part.project_id), part.why.clone());
+            match part.plan.clone() {
+                Some(task) => answer.changes.push(ProjectChange { project, why, task }),
+                None => answer.unchanged.push(UnchangedProject { project, why }),
+            }
+        }
+        answer
+    }
+}
+
+/// Everything that is wrong with the part of a project, after the user changed it by hand.
+pub fn check_part(plan: &PartPlan, project: &str) -> Vec<ChangeProblem> {
+    let mut of_plan = Vec::new();
+    check_task(&mut of_plan, &plan.as_planned(project));
+    let mut problems: Vec<_> = of_plan.into_iter().map(ChangeProblem::from).collect();
+    if has_tag(&plan.tags, RESEARCH_TAG) {
+        problems.push(ChangeProblem::Research(project.to_owned()));
+    }
+    problems
 }
 
 /// Something wrong with a planned change set. The text is for the user and for the model that corrects it.
@@ -94,13 +133,10 @@ pub fn check_change_set(
     let mut problems: Vec<ChangeProblem> = Vec::new();
     let mut of_plan = Vec::new();
     check_title(&mut of_plan, "The change", &answer.title);
-    for change in &answer.changes {
-        check_task(&mut of_plan, &change.task.as_planned(change.project.trim()));
-        if has_tag(&change.task.tags, RESEARCH_TAG) {
-            problems.push(ChangeProblem::Research(change.project.trim().to_owned()));
-        }
-    }
     problems.extend(of_plan.into_iter().map(ChangeProblem::from));
+    for change in &answer.changes {
+        problems.extend(check_part(&change.task, change.project.trim()));
+    }
 
     let contract = visible(answer.contract.trim());
     match contract.chars().count() {
@@ -185,6 +221,7 @@ mod tests {
                 project: "docs".into(),
                 why: "It names no field.".into(),
             }],
+            reply: String::new(),
         }
     }
 

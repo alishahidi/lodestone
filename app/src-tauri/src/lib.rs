@@ -210,6 +210,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::changes::change_create,
             commands::changes::change_describe,
             commands::changes::change_plan,
+            commands::changes::change_revise,
+            commands::changes::change_edit_part,
             commands::changes::change_cancel,
             commands::changes::change_delete,
             commands::changes::change_approve,

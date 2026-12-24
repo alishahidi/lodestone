@@ -13,6 +13,9 @@ interface ChangeStore {
   /** By the id of the change set, or by {@link newKey} for one that does not exist yet. */
   drafts: Record<string, ChangeDraft | undefined>;
   write: (key: string, draft: ChangeDraft | undefined) => void;
+  /** What the user writes about a plan that is there, by change set. */
+  wishes: Record<string, string | undefined>;
+  setWish: (changeId: string, wish: string | undefined) => void;
   /** How the planning of each change set goes, or went. */
   runs: Record<string, RunProgress | undefined>;
   startRun: (changeId: string) => void;
@@ -29,6 +32,8 @@ export const newKey = (workspaceId: string) => `new-${workspaceId}`;
 export const useChangeStore = create<ChangeStore>()((set) => ({
   drafts: {},
   write: (key, draft) => set((s) => ({ drafts: { ...s.drafts, [key]: draft } })),
+  wishes: {},
+  setWish: (id, wish) => set((s) => ({ wishes: { ...s.wishes, [id]: wish } })),
   runs: {},
   startRun: (id) =>
     set((s) => ({ runs: { ...s.runs, [id]: { startedAt: Date.now(), attempt: 1, activity: { kind: "thinking" } } } })),

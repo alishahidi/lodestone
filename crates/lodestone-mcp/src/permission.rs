@@ -236,6 +236,7 @@ mod tests {
             denylist: Vec::new(),
             unsure: Unsure::Ask,
             advice: None,
+            ..Rules::default()
         };
         let mut tools = Tools::new(store.clone(), &task.id, rules);
         tools.wait = Duration::from_millis(30);

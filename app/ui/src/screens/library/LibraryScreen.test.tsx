@@ -53,7 +53,7 @@ it("starts to align the whole library, and opens it in the Inbox", async () => {
 });
 
 describe("Items", () => {
-  it("saves a change, and says that it still must be applied", async () => {
+  it("saves a change, and says that the next session gets it", async () => {
     show("/w/ws0001/library");
     const form = await screen.findByRole("form", { name: "Java style" });
     const save = within(form).getByRole("button", { name: "Save" });
@@ -64,7 +64,7 @@ describe("Items", () => {
     expect(paths).toHaveValue("src/**/*.{java,kt}, ");
     expect(within(list("Rules")).getByText("every project, not saved")).toBeInTheDocument();
     await userEvent.click(save);
-    expect(await screen.findByText(/Java style saved. Apply the library/)).toBeInTheDocument();
+    expect(await screen.findByText(/Java style saved. The next session gets it/)).toBeInTheDocument();
     const [saved] = await named("Java style");
     expect(saved).toMatchObject({ version: 2, body: { paths: ["src/**/*.{java,kt}"], priority: 40 } });
     expect(save).toHaveAttribute("aria-disabled", "true");
@@ -230,6 +230,41 @@ describe("the library of a project", () => {
     const own = (await named("Java style")).find((i) => i.project_id);
     expect(own).toMatchObject({ enabled: false, version: 2 });
     expect((await named("Java style")).find((i) => !i.project_id)?.enabled).toBe(true);
+  });
+});
+
+describe("Projects", () => {
+  it("takes an item away from one project, and gives it back to all", async () => {
+    show("/w/ws0001/library/projects");
+    const tick = await screen.findByRole("checkbox", { name: "web-app gets Java style" });
+    const other = screen.getByRole("checkbox", { name: "mobile gets Java style" });
+    expect(tick).toBeChecked();
+    // Two at once: the second one must not bring the first one back.
+    await userEvent.click(tick);
+    await userEvent.click(other);
+    const [web, mobile] = [(await stateOf("web-app")).project_id, (await stateOf("mobile")).project_id];
+    await waitFor(async () => {
+      const used = (await named("Java style"))[0]?.used_by;
+      expect(used?.length).toBeGreaterThan(0);
+      expect(used).not.toContain(web);
+      expect(used).not.toContain(mobile);
+    });
+    // The library was written into this one before, so its file has to go.
+    expect((await stateOf("web-app")).files.find((f) => f.path === ".claude/rules/java-style.md")?.state).toBe("removed");
+    await userEvent.click(tick);
+    await userEvent.click(other);
+    await waitFor(async () => expect((await named("Java style"))[0]?.used_by).toBeNull());
+    expect(tick).toBeChecked();
+  });
+
+  it("switches a project's own version, and leaves the library's as it is", async () => {
+    const [style] = await named("Java style");
+    const web = (await stateOf("web-app")).project_id;
+    await commands.libraryOverride(style!.id, web, style!.body, true);
+    show("/w/ws0001/library/projects");
+    await userEvent.click(await screen.findByRole("checkbox", { name: "web-app gets Java style" }));
+    await waitFor(async () => expect((await items()).find((i) => i.project_id === web && i.overrides_id === style!.id)?.enabled).toBe(false));
+    expect((await items()).find((i) => i.id === style!.id)).toMatchObject({ used_by: null, enabled: true });
   });
 });
 

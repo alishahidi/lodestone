@@ -1,0 +1,32 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT wish, answer, created_at FROM change_set_talk WHERE change_set_id = ? ORDER BY id",
+  "describe": {
+    "columns": [
+      {
+        "name": "wish",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "answer",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "created_at",
+        "ordinal": 2,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "647d0a6be4647cf03382d058dc52200e93c68141f808937c2219bc13a6c4c50d"
+}

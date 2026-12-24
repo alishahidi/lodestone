@@ -73,7 +73,7 @@ export function Result({ results, projects, onUndone }: {
   );
 }
 
-/** Files that no task sees, because a task works in a copy of the last commit. */
+/** Files that other people do not get yet. Sessions of Lodestone get the library without them. */
 export function ToCommit({ project: { uncommitted, ignored, name } }: { project: ProjectLibraryState }) {
   const toCommit = uncommitted.filter((f) => !ignored.includes(f));
   return (
@@ -81,12 +81,12 @@ export function ToCommit({ project: { uncommitted, ignored, name } }: { project:
       {toCommit.length > 0 && (
         <p className="wrap-anywhere text-fg2">
           <b>{`Commit ${plural(toCommit.length, "file")} in ${name}.`}</b>
-          {` Tasks work in a copy of the last commit, so they do not see ${toCommit.join(", ")} yet.`}
+          {` Other people get ${toCommit.join(", ")} only then.`}
         </p>
       )}
       {ignored.length > 0 && (
         <p className="wrap-anywhere text-fg2">
-          <b>Git ignores {ignored.join(", ")}.</b> No task sees {ignored.length === 1 ? "it" : "them"} until that changes in .gitignore.
+          <b>Git ignores {ignored.join(", ")}.</b> Nobody else gets {ignored.length === 1 ? "it" : "them"} until that changes in .gitignore.
         </p>
       )}
     </>
@@ -188,7 +188,8 @@ export function Apply({ projects }: { projects: ProjectLibraryState[] }) {
     <div className="flex min-w-0 flex-col gap-4">
       <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
         <p className="min-w-0 flex-1 text-fg2">
-          Look at the changes before they are written. What you or somebody else wrote stays, and a copy of each file is kept.
+          You do not need this for Lodestone: its sessions get the library by themselves, and your projects stay as they are. Write the files only for
+          people who open Claude Code there without Lodestone. What somebody wrote stays, and a copy of each file is kept.
         </p>
         <Button variant="primary" busy={apply.isPending} aria-disabled={chosen.length === 0} onClick={run}>
           {button}
@@ -237,6 +238,15 @@ export function Apply({ projects }: { projects: ProjectLibraryState[] }) {
           </ul>
         </Section>
         <Section title={`Files in ${shown.name}`}>
+          {/* Above the files: below a long list nobody finds it. */}
+          {shown.undo && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-xs text-fg3">
+              {`Applied ${formatRelative(shown.undo.at)}`}
+              <Button busy={undo.isPending} onClick={() => undo.run([shown])}>
+                Undo the last time
+              </Button>
+            </div>
+          )}
           {shown.error ? (
             <SectionEmpty>{shown.error}</SectionEmpty>
           ) : files.length === 0 ? (
@@ -247,14 +257,6 @@ export function Apply({ projects }: { projects: ProjectLibraryState[] }) {
                 <FileRow key={f.path} file={f} replaced={isReplaced(f)} open={f === file} onOpen={() => setPath(f.path)} />
               ))}
             </ul>
-          )}
-          {shown.undo && (
-            <p className="flex flex-wrap items-center gap-x-2 pt-2 text-xs text-fg3">
-              {`Applied ${formatRelative(shown.undo.at)}`}
-              <button type="button" className="lk" aria-disabled={undo.isPending} onClick={() => !undo.isPending && undo.run([shown])}>
-                Undo the last time
-              </button>
-            </p>
           )}
         </Section>
         <div className="flex min-w-0 flex-col gap-4">

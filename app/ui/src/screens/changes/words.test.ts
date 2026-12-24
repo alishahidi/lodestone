@@ -8,7 +8,7 @@ const plan: PartPlan = { title: "Rename it", description: "", tags: [], size: "s
 const task = (status: TaskStatus): LinkedTask => ({ id: "t", project_id: "p", key: "BIL-1", title: "x", status });
 const part = (project_id: string, waits_for: string[] = [], change: Partial<ChangePart> = {}): ChangePart => ({ project_id, why: "", plan, waits_for, in_circle: false, task: null, ...change });
 const set = (state: ChangeSet["state"], parts: ChangePart[], change: Partial<ChangeSet> = {}): ChangeSet => ({
-  id: "c", workspace_id: "w", request: "Rename amount\nin all", title: "", contract: "", state, problem: null, parts, version: 1, created_at: 0, updated_at: 0, ...change,
+  id: "c", workspace_id: "w", request: "Rename amount\nin all", title: "", contract: "", state, problem: null, parts, talk: [], version: 1, created_at: 0, updated_at: 0, ...change,
 });
 
 it("finds a project by its name, however it is written, and not inside another word", () => {

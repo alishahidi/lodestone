@@ -42,7 +42,7 @@ export function useSaveItem(workspaceId: string, projectId: string | null) {
       }
       await refresh(qc);
       if (!saved) return;
-      toast.success(`${saved.name} saved. Apply the library, so that your projects get it.`);
+      toast.success(`${saved.name} saved. The next session gets it.`);
       // Here and not in the editor, which may show another item by now. What was typed while it was saved stays a
       // draft, now of the new version.
       const { drafts, write } = useLibraryDrafts.getState();
@@ -65,6 +65,58 @@ export function useSwitchItem(projectId: string | null) {
     onError: (e) => void toast.error(errorMessage(e)),
     onSettled: () => refresh(qc),
   });
+}
+
+/** A tick for one item in one project. */
+export interface UseItem {
+  itemId: string;
+  projectId: string;
+  on: boolean;
+  /** Every project of the workspace. */
+  all: string[];
+}
+
+/** The items after a tick, and the one that is different then. A project's own version is switched, and stays. */
+export function afterTick(items: LibraryItem[], { itemId, projectId, on, all }: UseItem): { items: LibraryItem[]; changed?: LibraryItem } {
+  const own = items.find((i) => i.project_id === projectId && i.overrides_id === itemId);
+  const item = own ?? items.find((i) => i.id === itemId);
+  if (!item) return { items };
+  const others = (item.used_by ?? all).filter((id) => id !== projectId);
+  const used = on ? [...others, projectId] : others;
+  // Every one is not a list: a project that is added later gets it too.
+  const changed = own ? { ...own, enabled: on } : { ...item, used_by: all.every((id) => used.includes(id)) ? null : used };
+  return { items: items.map((i) => (i === item ? changed : i)), changed };
+}
+
+/** Gives an item to a project, or takes it away there. */
+export function useUseItem(workspaceId: string) {
+  const qc = useQueryClient();
+  const key = qk.libraryItems(workspaceId);
+  const scope = `library-use-${workspaceId}`;
+  const { mutate } = useMutation({
+    mutationKey: [scope],
+    // One after the other: each tick says the whole list of projects.
+    scope: { id: scope },
+    mutationFn: async (i: LibraryItem) => {
+      if (i.project_id) await commands.librarySetEnabled(i.id, i.enabled);
+      else await commands.libraryUpdate(i.id, i.version, i.name, i.used_by ?? null, i.body);
+    },
+    onError: (e) => void toast.error(errorMessage(e)),
+    // An answer in the middle of several ticks would take the last one back for a moment.
+    onSettled: () => (qc.isMutating({ mutationKey: [scope] }) === 1 ? refresh(qc) : undefined),
+  });
+  return (tick: UseItem) => {
+    const { items, changed } = afterTick(qc.getQueryData<LibraryItem[]>(key) ?? [], tick);
+    if (!changed) return;
+    void qc.cancelQueries({ queryKey: key });
+    qc.setQueryData(key, items);
+    // What is typed for the item and not saved must not bring the old projects back.
+    const { drafts, write } = useLibraryDrafts.getState();
+    const place = draftKey(workspaceId, changed);
+    const draft = drafts[place];
+    if (draft && !changed.project_id) write(place, { ...draft, usedBy: changed.used_by ?? null });
+    mutate(changed);
+  };
 }
 
 /** Deletes an item, or a project's own version of one. */

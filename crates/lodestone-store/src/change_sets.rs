@@ -2,10 +2,12 @@
 
 use std::collections::HashMap;
 
+use lodestone_domain::changes::answer::check_part;
 use lodestone_domain::changes::check_request;
 use lodestone_domain::changes::order::{order, Place};
 use lodestone_domain::{
-    ChangePart, ChangePlan, ChangeSet, ChangeSetState, LinkedTask, PartPlan, WorkVerdict,
+    ChangePart, ChangePlan, ChangeSet, ChangeSetState, ChangeTalk, LinkedTask, PartPlan,
+    WorkVerdict,
 };
 use sqlx::SqliteConnection;
 
@@ -71,8 +73,65 @@ impl Store {
         Ok(change)
     }
 
-    /// Keeps how a change set was planned, in the order that the links between its projects ask for.
+    /// Keeps how a change set was planned, in the order that the links between its projects ask for. What was said about
+    /// an older plan goes.
     pub async fn save_change_plan(&self, id: &str, plan: &ChangePlan) -> StoreResult<ChangeSet> {
+        self.save_plan(id, plan, None).await
+    }
+
+    /// The same for a plan that was changed because of what the user said, with the answer to that.
+    pub async fn save_revised_plan(
+        &self,
+        id: &str,
+        plan: &ChangePlan,
+        [wish, answer]: [&str; 2],
+    ) -> StoreResult<ChangeSet> {
+        self.save_plan(id, plan, Some([wish, answer])).await
+    }
+
+    /// Changes the part of one project by hand. `seen` is the version that the user began with.
+    pub async fn edit_change_part(
+        &self,
+        id: &str,
+        seen: i64,
+        project_id: &str,
+        plan: &PartPlan,
+    ) -> StoreResult<ChangeSet> {
+        let problems = check_part(plan, "of this project");
+        if !problems.is_empty() {
+            let all: Vec<_> = problems.iter().map(ToString::to_string).collect();
+            return Err(StoreError::Invalid(all.join("\n")));
+        }
+        let mut tx = self.begin_write().await?;
+        let change = require_open(&mut tx, id).await?;
+        if change.version != seen {
+            let why = "This plan has changed since you read it. Look at it again, then change it.";
+            return Err(StoreError::Invalid(why.into()));
+        }
+        let has = |p: &ChangePart| p.project_id == project_id && p.plan.is_some();
+        if !change.parts.iter().any(has) {
+            return Err(StoreError::not_found("part of the plan", project_id));
+        }
+        let task = to_json("change_set_parts.plan", plan)?;
+        sqlx::query!(
+            "UPDATE change_set_parts SET plan = ? WHERE change_set_id = ? AND project_id = ?",
+            task,
+            id,
+            project_id
+        )
+        .execute(&mut *tx)
+        .await?;
+        let change = touched(&mut tx, id).await?;
+        tx.commit().await?;
+        Ok(change)
+    }
+
+    async fn save_plan(
+        &self,
+        id: &str,
+        plan: &ChangePlan,
+        said: Option<[&str; 2]>,
+    ) -> StoreResult<ChangeSet> {
         let mut tx = self.begin_write().await?;
         let change = require_open(&mut tx, id).await?;
         let is_planned =
@@ -106,6 +165,24 @@ impl Store {
             )
             .execute(&mut *tx)
             .await?;
+        }
+        match said {
+            Some([wish, answer]) => {
+                sqlx::query!(
+                    "INSERT INTO change_set_talk (change_set_id, wish, answer, created_at) VALUES (?, ?, ?, ?)",
+                    id,
+                    wish,
+                    answer,
+                    now
+                )
+                .execute(&mut *tx)
+                .await?;
+            }
+            None => {
+                sqlx::query!("DELETE FROM change_set_talk WHERE change_set_id = ?", id)
+                    .execute(&mut *tx)
+                    .await?;
+            }
         }
         let planned = read_change_set(&mut tx, id).await?;
         let places = places_by_links(&mut tx, &planned).await?;
@@ -180,7 +257,15 @@ pub(crate) async fn read_change_set(tx: &mut SqliteConnection, id: &str) -> Stor
         (None, Some(_)) => ChangeSetState::Planned,
         (None, None) => ChangeSetState::Described,
     };
+    let talk = sqlx::query_as!(
+        ChangeTalk,
+        "SELECT wish, answer, created_at FROM change_set_talk WHERE change_set_id = ? ORDER BY id",
+        id
+    )
+    .fetch_all(&mut *tx)
+    .await?;
     Ok(ChangeSet {
+        talk,
         id: id.to_owned(),
         workspace_id: row.workspace_id,
         request: row.request,
@@ -514,9 +599,9 @@ pub(crate) mod testing {
 
 #[cfg(test)]
 mod tests {
-    use lodestone_domain::ChangeSetState;
+    use lodestone_domain::{ChangeSetState, PartPlan};
 
-    use super::testing::{waits, Three};
+    use super::testing::{part, waits, Three};
     use crate::links::testing::project;
     use crate::{StoreError, StoreResult};
 
@@ -663,6 +748,63 @@ mod tests {
             refused(store.describe_change_set(&change.id, "x", &[]).await).contains("at least one")
         );
         assert_eq!(store.get_change_set(&change.id).await.unwrap(), after);
+    }
+
+    #[tokio::test]
+    async fn what_was_said_about_a_plan_stays_until_it_is_made_anew() {
+        let t = Three::new().await;
+        let store = &t.s.store;
+        let change = t.planned().await;
+        assert_eq!(change.talk, []);
+        let mut plan = t.plan();
+        plan.title = "Shorter".into();
+        for said in [["Shorter, please", "It is shorter."], ["Why web?", ""]] {
+            let saved = store.save_revised_plan(&change.id, &plan, said).await;
+            assert_eq!(saved.unwrap().title, "Shorter");
+        }
+        let now = store.get_change_set(&change.id).await.unwrap();
+        let said: Vec<_> = now.talk.iter().map(|t| [&t.wish, &t.answer]).collect();
+        assert_eq!(
+            said,
+            [["Shorter, please", "It is shorter."], ["Why web?", ""]]
+        );
+        let anew = store.save_change_plan(&change.id, &plan).await.unwrap();
+        assert_eq!(anew.talk, []);
+    }
+
+    #[tokio::test]
+    async fn a_part_is_changed_by_hand_only_as_it_was_seen() {
+        let t = Three::new().await;
+        let (store, web) = (&t.s.store, &t.s.web);
+        let change = t.planned().await;
+        let edit = |seen: i64, project: String, plan: PartPlan| {
+            let id = change.id.clone();
+            async move { store.edit_change_part(&id, seen, &project, &plan).await }
+        };
+        let own = part("Only the table");
+        let edited = edit(change.version, web.clone(), own.clone())
+            .await
+            .unwrap();
+        let of = |id: &str| {
+            let found = edited.parts.iter().find(|p| p.project_id == id);
+            found.unwrap().plan.clone().unwrap()
+        };
+        assert_eq!(of(web), own);
+        assert_eq!(of(&t.lib), part("Rename the field"));
+        assert_eq!(waits(&edited), waits(&change));
+
+        // Somebody else was faster, it cannot work, or there is nothing to change.
+        assert!(refused(edit(change.version, web.clone(), own.clone()).await).contains("since"));
+        let mut bad = own.clone();
+        (bad.title, bad.scope_paths) = (String::new(), vec!["../other".into()]);
+        let why = refused(edit(edited.version, web.clone(), bad).await);
+        assert!(why.contains("title") && why.contains("../other"), "{why}");
+        assert!(edit(edited.version, "nobody".into(), own.clone())
+            .await
+            .is_err());
+        let done = store.approve_change_set(&change.id, edited.version).await;
+        done.unwrap();
+        assert!(refused(edit(edited.version + 1, web.clone(), own).await).contains("approved"));
     }
 
     #[tokio::test]

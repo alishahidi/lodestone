@@ -6,6 +6,7 @@ export const screens: Record<string, string> = {
   board: "/w/ws0001/board",
   inbox: "/w/ws0001/inbox",
   library: "/w/ws0001/library",
+  "library projects": "/w/ws0001/library/projects",
   "library drift": "/w/ws0001/library/drift",
   "library apply": "/w/ws0001/library/apply",
   "library precedence": "/w/ws0001/library/precedence",

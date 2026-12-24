@@ -30,7 +30,7 @@ export function syncOf(p: ProjectLibraryState): { status: Status; word: string }
   if (p.error) return { status: "failed", word: "cannot be read" };
   if (p.files.length === 0) return { status: "skipped", word: "nothing to apply" };
   if (p.files.every((f) => f.state === "same")) return { status: "done", word: "in sync" };
-  return p.applied ? { status: "blocked", word: "out of sync" } : { status: "todo", word: "never applied" };
+  return p.applied ? { status: "blocked", word: "out of sync" } : { status: "skipped", word: "no files there" };
 }
 
 /** What somebody did to a file, such as "2 lines added to CLAUDE.md". */

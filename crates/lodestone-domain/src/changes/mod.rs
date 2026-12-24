@@ -45,6 +45,8 @@ pub struct ChangeSet {
     pub problem: Option<String>,
     /// One for each project that the user chose, in the order they run once it is planned.
     pub parts: Vec<ChangePart>,
+    /// What the user said about the plan, and what Claude Code answered, the oldest first.
+    pub talk: Vec<ChangeTalk>,
     /// Grows with every change of it, so that nobody approves what they have not seen.
     pub version: i64,
     /// When the user first started its tasks together.
@@ -53,6 +55,18 @@ pub struct ChangeSet {
     pub created_at: Timestamp,
     /// Last update time.
     pub updated_at: Timestamp,
+}
+
+/// Something that the user said about a plan, so that it was changed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct ChangeTalk {
+    /// What the user wrote.
+    pub wish: String,
+    /// What Claude Code said to it. It can be empty.
+    pub answer: String,
+    /// When the plan was changed.
+    pub created_at: Timestamp,
 }
 
 /// What a change set means for one project.

@@ -57,7 +57,7 @@ const showIt = ({ id }: ChangeSet) => show(`/w/${WS}/changes/${id}`);
 
 beforeEach(() => {
   installMockIpc();
-  useChangeStore.setState({ drafts: {}, runs: {}, open: null });
+  useChangeStore.setState({ drafts: {}, wishes: {}, runs: {}, open: null });
 });
 afterEach(() => {
   cleanup();
@@ -368,4 +368,45 @@ it("says which task nobody verified", async () => {
   expect(await screen.findByText(/^You marked SHA-\d+, BIL-\d+, WEB-\d+ as done, so they were not verified$/)).toBeVisible();
   // Nothing was committed, so there is nothing to check together.
   expect(screen.queryByRole("button", { name: /^Check/ })).toBeNull();
+});
+
+it("changes the plan with what the user writes about it, and shows what was said", async () => {
+  const change = await planned();
+  showIt(change);
+  const wish = async () => screen.findByLabelText("What should be different? You can also ask something.", {}, { timeout: 4000 });
+  expect(await button("Send")).toBeDisabled();
+  await userEvent.type(await wish(), "Make the first task smaller");
+  await click("Send");
+  expect(await screen.findByText(/^You can go on with something else/)).toBeVisible();
+  const said = await screen.findByRole("list", { name: "What was said about this plan" }, { timeout: 4000 });
+  expect(said).toHaveTextContent(/Make the first task smaller.*The first task is smaller now/);
+  expect(screen.getByRole("list", { name: "What each project does" })).toHaveTextContent("InvoiceLine type, smaller");
+  expect(await wish()).toHaveValue("");
+  expect((await all())[0]?.state).toBe("planned");
+});
+
+it("keeps what was written about a plan when it did not work", async () => {
+  const change = await planned();
+  vi.spyOn(commands, "changeRevise").mockRejectedValue({ code: "run_failed", message: "No connection." });
+  showIt(change);
+  await userEvent.type(await screen.findByLabelText(/^What should be different/), "Smaller");
+  await click("Send");
+  expect(await screen.findByText("No connection.")).toBeVisible();
+  expect(await screen.findByLabelText(/^What should be different/)).toHaveValue("Smaller");
+  expect(screen.getByRole("list", { name: "What each project does" })).toHaveTextContent("Rename the field");
+});
+
+it("changes the task of one project by hand", async () => {
+  showIt(await planned());
+  await click("Edit the task for billing-api");
+  const title = await screen.findByLabelText("Title");
+  await userEvent.clear(title);
+  await click("Save the task");
+  expect(await screen.findByText(/the title is missing/)).toBeVisible();
+  await userEvent.type(title, "Return minor units");
+  await click("Save the task");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const list = screen.getByRole("list", { name: "What each project does" });
+  expect(list).toHaveTextContent("Return minor units");
+  expect(list).toHaveTextContent("Read amountMinor in the invoice table and forms");
 });

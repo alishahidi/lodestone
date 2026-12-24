@@ -15,7 +15,7 @@ use crate::secret::find_secret;
 
 pub(crate) const ORDER_FILE: &str = ".claude/rules/lodestone-order.md";
 pub(crate) const LOOKUP_FILE: &str = ".claude/rules/lodestone-lookup.md";
-const SETTINGS_FILE: &str = ".claude/settings.json";
+pub(crate) const SETTINGS_FILE: &str = ".claude/settings.json";
 pub(crate) const SERVERS_FILE: &str = ".mcp.json";
 
 pub(crate) const SKILLS: &str = ".claude/skills/";

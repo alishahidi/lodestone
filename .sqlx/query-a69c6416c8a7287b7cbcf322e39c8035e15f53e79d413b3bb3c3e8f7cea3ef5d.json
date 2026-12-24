@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO change_set_talk (change_set_id, wish, answer, created_at) VALUES (?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "a69c6416c8a7287b7cbcf322e39c8035e15f53e79d413b3bb3c3e8f7cea3ef5d"
+}

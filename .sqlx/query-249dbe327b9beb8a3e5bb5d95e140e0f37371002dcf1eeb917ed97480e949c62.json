@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE change_set_parts SET plan = ? WHERE change_set_id = ? AND project_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "249dbe327b9beb8a3e5bb5d95e140e0f37371002dcf1eeb917ed97480e949c62"
+}

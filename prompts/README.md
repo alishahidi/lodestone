@@ -18,6 +18,7 @@ What Lodestone asks Claude Code. A word in double braces is filled in by Lodesto
 | `inbox.md` | What to make of something that was dropped into the Inbox | `library`, `projects`, `material` |
 | `align.md` | How to bring the library in line ("Align everything") | `library`, `projects` |
 | `changes.md` | One change in several projects: which of them change, one task for each, and the contract | `request`, `projects`, `links` |
+| `revise.md` | The plan of `changes.md` again, after the user said what should be different | `prompt`, `plan`, `wish` |
 | `research.md` | What a task tagged `research` has to find out | `rules`, `architecture`, `task`, `criteria`, `files`, `dependencies`, `research`, `links`, `map`, `problems` |
 | `research_review.md` | Whether the result of that meets its acceptance criteria | `task`, `criteria`, `looked_at`, `result` |
 | `design_review.md` | Whether the design of a change with the tag `ui` is good | `task`, `rules`, `scope`, `pictures`, `change` |
@@ -31,7 +32,7 @@ What Lodestone asks Claude Code. A word in double braces is filled in by Lodesto
 
 Copy a file and change it. Lodestone takes the first one it finds:
 
-1. `.lodestone/prompts/` in the project (not for `inbox.md`, `align.md` and `changes.md`, which belong to no project)
+1. `.lodestone/prompts/` in the project (not for `inbox.md`, `align.md`, `changes.md` and `revise.md`, which belong to no project)
 2. `prompts/` in Lodestone's data folder, for every project
 3. the built-in file from this folder
 

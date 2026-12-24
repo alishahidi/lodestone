@@ -22,6 +22,7 @@ use lodestone_domain::{
     Workspace,
 };
 use lodestone_git::{copied, values_in_files};
+use lodestone_library::SessionLibrary;
 use lodestone_runner::{AgentRunner, Attachment, RunOutcome, RunSpec, RunnerError};
 use lodestone_store::{new_id, NewRun, NewWorkspaceRun, Store, StoreError};
 
@@ -78,6 +79,9 @@ pub enum PlanningError {
     #[error(transparent)]
     Store(#[from] StoreError),
 }
+
+/// How the file ends with what the library tells a run. It stands beside its log.
+pub const TOLD_FILE: &str = "instructions.md";
 
 /// What one kind of planning run needs.
 struct Job {
@@ -218,6 +222,15 @@ pub struct Planner<R> {
     runner: R,
     pub(crate) store: Store,
     data_dir: PathBuf,
+}
+
+/// What Claude Code is told about a change in several projects.
+pub(crate) struct ChangeTexts<'a> {
+    pub(crate) request: &'a str,
+    pub(crate) projects: &'a str,
+    pub(crate) links: &'a str,
+    /// The plan that is there, and what the user wants to be different in it.
+    pub(crate) again: Option<[&'a str; 2]>,
 }
 
 impl<R: AgentRunner> Planner<R> {
@@ -780,13 +793,18 @@ impl<R: AgentRunner> Planner<R> {
         Ok(folder)
     }
 
-    /// Plans one change in several projects, which are in `folders`. `request`, `projects` and `links` are texts. `check`
-    /// looks at the answer, and gives what can be used of it. `on_event` as in [`Planner::size`].
+    /// Plans one change in several projects, which are in `folders`. `check` looks at the answer, and gives what can be used
+    /// of it. `on_event` as in [`Planner::size`].
     pub(crate) async fn change_set<T: Send>(
         &self,
         workspace: &Workspace,
         folders: Vec<PathBuf>,
-        [request, projects, links]: [&str; 3],
+        ChangeTexts {
+            request,
+            projects,
+            links,
+            again,
+        }: ChangeTexts<'_>,
         attachments: Vec<Attachment>,
         check: impl Fn(ChangeSetAnswer) -> Result<T, Rejected> + Send + Sync,
         on_event: impl FnMut(PlanningEvent) + Send,
@@ -806,7 +824,10 @@ impl<R: AgentRunner> Planner<R> {
                 self.empty_folder()?,
                 RunKind::Plan,
                 100,
-                Template::Changes,
+                match again {
+                    Some(_) => Template::Revise,
+                    None => Template::Changes,
+                },
                 change_set_schema(),
             )
         };
@@ -816,8 +837,14 @@ impl<R: AgentRunner> Planner<R> {
             ("links", links),
         ];
         let read = |json: &str| read_change_set(json).and_then(&check);
-        self.ask(Asker::Workspace(workspace), &job, &values, read, on_event)
-            .await
+        let asker = Asker::Workspace(workspace);
+        let Some([plan, wish]) = again else {
+            return self.ask(asker, &job, &values, read, on_event).await;
+        };
+        let templates = self.templates_of(asker);
+        let prompt = templates.load(Template::Changes)?.fill(&values);
+        let values = [("prompt", prompt.as_str()), ("plan", plan), ("wish", wish)];
+        self.ask(asker, &job, &values, read, on_event).await
     }
 
     /// A request of a project with everything that is attached to it. For a plan with tasks, also how these get it.
@@ -925,7 +952,8 @@ impl<R: AgentRunner> Planner<R> {
         read: &(impl Fn(&str) -> Result<T, Rejected> + Send + Sync),
         on_event: &mut (impl FnMut(PlanningEvent) + Send),
     ) -> Result<(String, Result<T, Rejected>), PlanningError> {
-        let spec = self.spec(asker, job, prompt);
+        let mut spec = self.spec(asker, job, prompt);
+        let told = self.tell_library(asker, job, &mut spec).await?;
         let model = spec.model.clone().unwrap_or_default();
         let log_path = spec.log_path.as_ref().map(|p| p.display().to_string());
         let new_run = match asker {
@@ -946,6 +974,11 @@ impl<R: AgentRunner> Planner<R> {
         };
         let log = spec.log_path.clone().filter(|_| job.has_no_tools());
         let recorded = run_recorded(&self.runner, &self.store, new_run, spec, on_event).await;
+        if let Some(told) = told {
+            if let Err(error) = std::fs::remove_file(told) {
+                tracing::warn!(%error, "the instructions of a run were not removed");
+            }
+        }
         if let Some(log) = log {
             hide_secrets_in(&log);
         }
@@ -959,6 +992,41 @@ impl<R: AgentRunner> Planner<R> {
         };
         run.finish(&self.store, status, error.as_deref()).await?;
         Ok((answer, result))
+    }
+
+    /// Gives a run that plans or looks into something what the library tells every session, in a file beside its log. The
+    /// caller removes it.
+    async fn tell_library(
+        &self,
+        asker: Asker<'_>,
+        job: &Job,
+        spec: &mut RunSpec,
+    ) -> Result<Option<PathBuf>, PlanningError> {
+        let is_for = matches!(job.kind, RunKind::Plan | RunKind::Research) && !job.has_no_tools();
+        let Some(log) = spec.log_path.as_ref().filter(|_| is_for) else {
+            return Ok(None);
+        };
+        // For a workspace: what all of its projects get.
+        let (workspace, project) = match asker {
+            Asker::Project(project) => (&project.workspace_id, project.id.as_str()),
+            Asker::Workspace(workspace) => (&workspace.id, ""),
+        };
+        let items = self.store.list_library(workspace).await?;
+        let order = self.store.instruction_order(workspace).await?;
+        // These runs read no settings, so nothing of it is there already. They open no file of the library either.
+        let library = SessionLibrary::new(&items, &order, project, &[]);
+        let Some(text) = library.told_alone() else {
+            return Ok(None);
+        };
+        let place = log.with_extension(TOLD_FILE);
+        if let Some(folder) = place.parent() {
+            std::fs::create_dir_all(folder)
+                .map_err(lodestone_files::at(folder))
+                .map_err(DocumentError::from)?;
+        }
+        lodestone_files::write(&place, &text).map_err(DocumentError::from)?;
+        spec.append_system_prompt_file = Some(place.clone());
+        Ok(Some(place))
     }
 
     fn spec(&self, asker: Asker<'_>, job: &Job, prompt: &str) -> RunSpec {

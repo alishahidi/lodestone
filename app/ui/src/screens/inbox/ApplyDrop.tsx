@@ -128,7 +128,7 @@ function outcome({ results }: AppliedDrop, hasItems: boolean): string {
   const written = results.filter((r) => !r.error).length;
   if (written === 0) {
     const nothing = "No file of a project changed.";
-    return hasItems ? `${nothing} Your projects get what changed when you apply the library.` : nothing;
+    return hasItems ? `${nothing} The next session of your projects gets what changed.` : nothing;
   }
   return `The next session in ${written === results.length ? "each of these projects" : "each project that was written"} picks up what changed.`;
 }
@@ -199,7 +199,7 @@ function Content({ open, items, names, workspaceId, back, notice }: {
   const accepted = proposals.filter((l) => l.proposal.state === "accepted");
   const workspace = useWorkspaces().data?.find((w) => w.id === workspaceId)?.name ?? "the workspace";
   const found = useInboxProjects(dropped.id, stamp);
-  /** What the user chose. Before that: where nothing else waits that the user did not come here for. */
+  /** What the user chose. Before that: where files of the library are already, and nothing else waits that the user did not come here for. */
   const [asked, setAsked] = useState<string[] | null>(null);
   const [shown, setShown] = useState<string | null>(null);
   const [taken, setTaken] = useState<Taken>({ count: 0, hasItems: false });
@@ -212,7 +212,7 @@ function Content({ open, items, names, workspaceId, back, notice }: {
   if (accepted.length === 0 && !apply.isPending) return <Navigate to={back} replace />;
 
   const projects = found.data ?? [];
-  const usual = projects.filter((p) => p.waiting === 0).map((p) => p.library.project_id);
+  const usual = projects.filter((p) => p.waiting === 0 && p.library.applied).map((p) => p.library.project_id);
   const chosen = projects.filter((p) => hasChanges(p.library) && (asked ?? usual).includes(p.library.project_id));
   const chosenIds = chosen.map((p) => p.library.project_id);
   const one = projects.find((p) => p.library.project_id === shown) ?? chosen[0] ?? projects.find((p) => hasChanges(p.library));
@@ -235,7 +235,7 @@ function Content({ open, items, names, workspaceId, back, notice }: {
           {chosen.length > 0 ? "Write these files" : "Take over, write no files"}
         </Button>
       </PageHeader>
-      <p className="text-fg2">Existing files are merged and backed up first. What you or somebody else wrote by hand stays.</p>
+      <p className="text-fg2">Every session of Lodestone gets this from now on. Files are written only into the projects that you choose. Existing ones are merged and backed up first, and what somebody wrote by hand stays.</p>
       {notice}
       {(apply.error || isChanged) && (
         <div className="band" role="alert">

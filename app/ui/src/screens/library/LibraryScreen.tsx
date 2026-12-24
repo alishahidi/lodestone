@@ -6,7 +6,7 @@ import { EmptyState, ErrorState, LoadingState, OldData } from "@/components/Feed
 import { PageHeader } from "@/components/PageHeader";
 import { Tabs } from "@/components/Tabs";
 import { useProjects, useWorkspaces } from "@/queries/hooks";
-import { useLibraryProjects } from "@/queries/library";
+import { useLibraryItems, useLibraryProjects } from "@/queries/library";
 import { AlignButton } from "@/screens/inbox/AlignButton";
 import { Apply } from "./Apply";
 import { Drift } from "./Drift";
@@ -14,9 +14,11 @@ import { Effective } from "./Effective";
 import { Items } from "./Items";
 import { Packs } from "./Packs";
 import { Precedence } from "./Precedence";
+import { Who } from "./Who";
 
 const tabs = [
   { value: "items", label: "Items" },
+  { value: "projects", label: "Projects" },
   { value: "precedence", label: "Precedence" },
   { value: "apply", label: "Apply" },
   { value: "drift", label: "Drift" },
@@ -61,6 +63,22 @@ function EffectiveTab({ workspaceId }: { workspaceId: string }) {
   return <LoadingState as="split" label="Loading the projects" rows={8} />;
 }
 
+function WhoTab({ workspaceId }: { workspaceId: string }) {
+  const items = useLibraryItems(workspaceId);
+  const projects = useProjects(workspaceId);
+  if (items.data && projects.data) {
+    return (
+      <div className="flex min-w-0 flex-col gap-4">
+        <OldData title="Could not load the library again" query={items} />
+        <Who workspaceId={workspaceId} items={items.data} projects={projects.data} />
+      </div>
+    );
+  }
+  const failed = [items, projects].find((q) => q.isError);
+  if (failed) return <ErrorState title="Could not load the library" error={failed.error} onRetry={() => failed.refetch()} />;
+  return <LoadingState as="split" label="Loading what each project gets" rows={8} />;
+}
+
 function PacksTab({ workspaceId }: { workspaceId: string }) {
   const name = useWorkspaces().data?.find((w) => w.id === workspaceId)?.name;
   return name === undefined ? <LoadingState as="split" label="Loading the packs" rows={8} /> : <Packs workspaceId={workspaceId} name={name} />;
@@ -68,6 +86,8 @@ function PacksTab({ workspaceId }: { workspaceId: string }) {
 
 function TabContent({ tab, workspaceId }: { tab: string; workspaceId: string }) {
   switch (tab) {
+    case "projects":
+      return <WhoTab workspaceId={workspaceId} />;
     case "precedence":
       return <Precedence workspaceId={workspaceId} />;
     case "apply":
@@ -102,9 +122,6 @@ export function LibraryScreen() {
         {tab === "items" && (
           <>
             <AlignButton key={ws} workspaceId={ws} />
-            <LinkButton variant="primary" to={`${home}/apply`}>
-              Apply to projects
-            </LinkButton>
           </>
         )}
       </PageHeader>
@@ -125,9 +142,9 @@ export function ProjectLibrary({ project }: { project: Project }) {
     <div className="flex min-w-0 flex-col gap-4">
       <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
         <p className="min-w-0 flex-1 text-fg2">
-          {`Inherited items come from the ${workspace?.name ?? "workspace"} library. Editing one here creates an override for this project only.`}
+          {`Inherited items come from the ${workspace?.name ?? "workspace"} library. Editing one here creates an override for this project only. Lodestone's sessions get all of it by themselves.`}
         </p>
-        <LinkButton to={`/w/${project.workspace_id}/library/apply?project=${project.id}`}>Apply to this project</LinkButton>
+        <LinkButton to={`/w/${project.workspace_id}/library/apply?project=${project.id}`}>Write files into this project</LinkButton>
       </div>
       <Items shelf={{ workspaceId: project.workspace_id, project: { id: project.id, name: project.name } }} />
     </div>

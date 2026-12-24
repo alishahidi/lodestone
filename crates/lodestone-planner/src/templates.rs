@@ -37,6 +37,8 @@ pub enum Template {
     Align,
     /// One change in several projects.
     Changes,
+    /// The same, after the user said what should be different.
+    Revise,
     /// Something that has to be found out.
     Research,
     /// Whether the result of that meets its criteria.
@@ -55,7 +57,7 @@ pub enum Template {
 
 impl Template {
     /// Every template.
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 23] = [
         Self::Size,
         Self::Questions,
         Self::Documents,
@@ -71,6 +73,7 @@ impl Template {
         Self::Inbox,
         Self::Align,
         Self::Changes,
+        Self::Revise,
         Self::Research,
         Self::ResearchReview,
         Self::DesignReview,
@@ -98,6 +101,7 @@ impl Template {
             Self::Inbox => "inbox.md",
             Self::Align => "align.md",
             Self::Changes => "changes.md",
+            Self::Revise => "revise.md",
             Self::Research => "research.md",
             Self::ResearchReview => "research_review.md",
             Self::DesignReview => "design_review.md",
@@ -138,6 +142,7 @@ impl Template {
             Self::Inbox => &["library", "projects", "material"],
             Self::Align => &["library", "projects"],
             Self::Changes => &["request", "projects", "links"],
+            Self::Revise => &["prompt", "plan", "wish"],
             Self::Research => &[
                 "rules",
                 "architecture",
@@ -176,6 +181,7 @@ impl Template {
             Self::Inbox => include_str!("../../../prompts/inbox.md"),
             Self::Align => include_str!("../../../prompts/align.md"),
             Self::Changes => include_str!("../../../prompts/changes.md"),
+            Self::Revise => include_str!("../../../prompts/revise.md"),
             Self::Research => include_str!("../../../prompts/research.md"),
             Self::ResearchReview => include_str!("../../../prompts/research_review.md"),
             Self::DesignReview => include_str!("../../../prompts/design_review.md"),

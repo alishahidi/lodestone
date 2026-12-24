@@ -18,7 +18,7 @@ use lodestone_domain::{
 };
 use lodestone_git::{GitError, Merged, Vcs, Worktree};
 use lodestone_guard::GIT_FORBIDDEN;
-use lodestone_library::{session_servers, SessionSkills};
+use lodestone_library::{session_servers, LibraryError, ProjectLibrary, SessionLibrary};
 use lodestone_planner::attached::{with_files, Told};
 use lodestone_planner::documents::DocumentError;
 use lodestone_planner::recorded::run_recorded;
@@ -995,12 +995,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         let log = self.planner.new_log_path();
         let watched = match &self.programs {
             Some(programs) => {
-                let library = self.store().list_library(&job.project.workspace_id).await?;
-                let given = Given {
-                    db: &self.store().file().await?,
-                    servers: session_servers(&library, &job.project.id),
-                    skills: SessionSkills::for_task(&library, &job.project.id, &job.task.tags),
-                };
+                let given = given_to(self.store(), job.project, &job.task, &tree.path).await?;
                 Some(programs.watch(&mut spec, job.project, &job.task, &log, given)?)
             }
             None => None,
@@ -1503,6 +1498,34 @@ fn start_of(text: &str, max: usize) -> String {
         None => text.to_owned(),
         Some((end, _)) => format!("{}...", text[..end].trim_end()),
     }
+}
+
+/// What a session of a task gets from the library of its workspace.
+pub(crate) async fn given_to(
+    store: &Store,
+    project: &Project,
+    task: &Task,
+    folder: &Path,
+) -> Result<Given, TaskError> {
+    let items = store.list_library(&project.workspace_id).await?;
+    let sources = &project.settings.setting_sources;
+    let library = if sources.iter().any(|s| s == "project") {
+        let own = ProjectLibrary::new(store, project);
+        let given = own.for_session(&task.tags, folder).await;
+        given.map_err(|e| match e {
+            LibraryError::Store(e) => TaskError::from(e),
+            other => TaskError::NotReady(other.to_string()),
+        })?
+    } else {
+        // Claude Code reads nothing that stands in the folder then.
+        let order = store.instruction_order(&project.workspace_id).await?;
+        SessionLibrary::new(&items, &order, &project.id, &task.tags)
+    };
+    Ok(Given {
+        db: store.file().await?,
+        servers: session_servers(&items, &project.id),
+        library,
+    })
 }
 
 /// The session that does the work. It has the tools and the settings of the project.

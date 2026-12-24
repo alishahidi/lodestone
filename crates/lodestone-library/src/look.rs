@@ -69,6 +69,11 @@ impl FileLook {
         (added, left.len())
     }
 
+    /// Whether a session that works in this folder has it from there: the same, or what somebody wrote instead.
+    pub(crate) fn reaches_a_session(&self) -> bool {
+        self.before.is_some() && (self.state == FileState::Same || self.state.is_kept())
+    }
+
     /// Whether applying the library changes the file.
     pub fn is_changed(&self) -> bool {
         self.before != self.after || self.starts

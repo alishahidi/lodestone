@@ -92,10 +92,28 @@ async function planIt(around: AroundChanges, set: ChangeSet): Promise<ChangeSet>
   });
   const nothing = parts.every((p) => !p.plan);
   Object.assign(set, {
-    parts: ordered(around, parts), title: nothing ? "Nothing to rename" : "Rename amount to amountMinor", contract: nothing ? "" : contract,
+    talk: [], parts: ordered(around, parts), title: nothing ? "Nothing to rename" : "Rename amount to amountMinor", contract: nothing ? "" : contract,
     state: "planned", problem: null, version: set.version + 1, updated_at: Date.now(),
   });
   return set;
+}
+
+/** Changes the plan as the user says. With "question" in it, only an answer comes. */
+async function revise(around: AroundChanges, set: ChangeSet, wish: string): Promise<ChangeSet> {
+  if (!wish.trim()) throw err("invalid", "Write what should change first.");
+  if (set.state !== "planned") throw err("invalid", "There is no plan yet that could be changed. Plan it first.");
+  const before = structuredClone({ parts: set.parts, title: set.title, contract: set.contract, talk: set.talk });
+  await planIt(around, set);
+  const isQuestion = wish.includes("question");
+  const parts = before.parts.map((p, i) => (i === 0 && p.plan && !isQuestion ? { ...p, plan: { ...p.plan, title: `${p.plan.title}, smaller` } } : p));
+  const answer = isQuestion ? "Yes, `web-app` works without it." : "The first task is smaller now. The others stay as they were.";
+  return Object.assign(set, before, { parts, talk: [...before.talk, { wish: wish.trim(), answer, created_at: Date.now() }] });
+}
+
+function editPart(set: ChangeSet, version: number, projectId: string, plan: PartPlan): ChangeSet {
+  if (!plan.title.trim()) throw err("invalid", "Task of this project: the title is missing.");
+  if (set.version !== version) throw err("invalid", "This plan has changed since you read it. Look at it again, then change it.");
+  return Object.assign(set, { parts: set.parts.map((p) => (p.project_id === projectId ? { ...p, plan } : p)), version: set.version + 1, updated_at: Date.now() });
 }
 
 function describe(around: AroundChanges, set: ChangeSet, request: string, ids: string[]): ChangeSet {
@@ -255,7 +273,7 @@ export function handleChanges(around: AroundChanges, cmd: string, a: Args): unkn
       const now = Date.now() + changes.seq;
       const set: ChangeSet = {
         id: `ch${changes.seq}`, workspace_id: String(a.workspaceId), request: "", title: "", contract: "", state: "described",
-        problem: null, parts: [], version: 0, created_at: now, updated_at: now,
+        problem: null, parts: [], talk: [], version: 0, created_at: now, updated_at: now,
       };
       describe(around, set, String(a.request), a.projectIds as string[]);
       changes.sets.unshift(set);
@@ -265,6 +283,10 @@ export function handleChanges(around: AroundChanges, cmd: string, a: Args): unkn
       return describe(around, free(), String(a.request), a.projectIds as string[]);
     case "change_plan":
       return planIt(around, free());
+    case "change_revise":
+      return revise(around, free(), String(a.wish));
+    case "change_edit_part":
+      return structuredClone(editPart(free(), Number(a.version), String(a.projectId), a.plan as PartPlan));
     case "change_cancel":
       changes.planning.get(id)?.();
       return null;

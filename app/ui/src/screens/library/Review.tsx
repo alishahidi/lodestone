@@ -136,7 +136,7 @@ export function Review({ review, busy, error, isOld = false, left = [], onLeave,
           <p className="wrap-anywhere text-fg2">
             {items.length > 0 && all.length === 0
               ? "Your library has everything from here that it can use."
-              : "Look at the items before they join your library. Your projects get them when you apply the library."}
+              : "Look at the items before they join your library. Then every session of your projects gets them."}
           </p>
         </div>
         <Button variant="quiet" disabled={busy === "taking"} onClick={onBack}>

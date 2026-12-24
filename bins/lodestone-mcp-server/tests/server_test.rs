@@ -74,6 +74,7 @@ async fn set_up() -> Setup {
         denylist: vec!["docker push".into()],
         unsure: Unsure::Ask,
         advice: None,
+        ..Rules::default()
     };
     let saved = rules.save(&dir.path().join("rules.json"));
     saved.expect("the test can be set up");

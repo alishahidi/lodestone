@@ -215,7 +215,7 @@ export function Packs({ workspaceId, name }: { workspaceId: string; name: string
             { workspaceId, review, chosen },
             {
               onSuccess: () => {
-                toast.success(`${countsOf(chosen.flatMap((at) => review.items[at]?.kind ?? []))} from ${review.name}. Apply the library, so that your projects get them.`);
+                toast.success(`${countsOf(chosen.flatMap((at) => review.items[at]?.kind ?? []))} from ${review.name}. The next session of each project gets them.`);
                 look.reset();
                 setTyped("");
               },

@@ -128,7 +128,7 @@ pub struct ProjectLibrary<'a> {
 pub(crate) struct State {
     pub(crate) items: Vec<LibraryItem>,
     pub(crate) order: Vec<InstructionSource>,
-    known: Known,
+    pub(crate) known: Known,
 }
 
 impl<'a> ProjectLibrary<'a> {
@@ -189,7 +189,7 @@ impl<'a> ProjectLibrary<'a> {
         Ok((state, look))
     }
 
-    async fn state(&self) -> Result<State> {
+    pub(crate) async fn state(&self) -> Result<State> {
         let mut known = Known::new();
         for (path, raw) in self.store.library_files(&self.project.id).await? {
             known.insert(path, serde_json::from_str(&raw)?);

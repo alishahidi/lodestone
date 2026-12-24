@@ -17,7 +17,7 @@ test("long names fit and can be read in every window", async ({ page }) => {
   const found: string[] = [];
   for (const size of [{ width: 1280, height: 820 }, { width: 960, height: 600 }, { width: 640, height: 410 }]) {
     await page.setViewportSize(size);
-    for (const tab of ["Precedence", "Items", "Apply", "Drift", "Packs"]) {
+    for (const tab of ["Projects", "Precedence", "Items", "Apply", "Drift", "Packs"]) {
       await page.getByRole("tab", { name: tab }).click();
       await page.waitForTimeout(350);
       if (tab === "Items") await page.getByRole("button", { name: new RegExp(`^${long.slice(0, 30)}`) }).click();

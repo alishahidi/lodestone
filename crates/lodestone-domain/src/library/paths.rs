@@ -3,6 +3,8 @@
 
 use glob::{MatchOptions, Pattern};
 
+use serde::{Deserialize, Serialize};
+
 use crate::scope::choices;
 
 /// Whether a rule with these paths comes when the file at `path` is used. A rule without paths is there
@@ -10,6 +12,31 @@ use crate::scope::choices;
 pub fn rule_covers(paths: &[String], path: &str) -> bool {
     let path = path.trim_start_matches("./").trim_start_matches('/');
     paths.is_empty() || paths.iter().any(|glob| covers(glob, path))
+}
+
+/// A rule for certain paths, as a session is given it when it uses one of these files.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PathRule {
+    /// The name of its file.
+    pub name: String,
+    /// The paths it is for.
+    pub paths: Vec<String>,
+    /// What it says.
+    pub text: String,
+}
+
+impl PathRule {
+    /// Whether it is for the file at `path` of a project whose folder is called `folder`.
+    pub fn covers(&self, folder: &str, path: &str) -> bool {
+        covers_in(&self.paths, folder, path)
+    }
+}
+
+/// Whether a rule of the library with these paths is for a file of a project whose folder is called `folder`. People who
+/// keep their rules above several projects write `api/src/**`, so the paths can begin at the project or one folder above.
+pub fn covers_in(paths: &[String], folder: &str, path: &str) -> bool {
+    rule_covers(paths, path)
+        || (!folder.is_empty() && rule_covers(paths, &format!("{folder}/{path}")))
 }
 
 fn covers(glob: &str, path: &str) -> bool {
