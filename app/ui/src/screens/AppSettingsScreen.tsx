@@ -4,13 +4,14 @@ import type { AppSettings, Theme } from "@/bindings";
 import { Button } from "@/components/Button";
 import { CopyButton } from "@/components/CopyButton";
 import { ErrorState, LoadingState } from "@/components/Feedback";
-import { Input } from "@/components/Field";
+import { Input, Switch } from "@/components/Field";
 import { PageHeader } from "@/components/PageHeader";
 import { Section } from "@/components/Section";
 import { Segmented, type Segment } from "@/components/Segmented";
 import { errorMessage } from "@/lib/errors";
 import { shortPath } from "@/lib/path";
 import { useAppSettings, useHealth, useHomeDir, useSetClaudePath, useSetTheme } from "@/queries/hooks";
+import { useNotificationSettings, useSetNotifications, useTryNotification } from "@/queries/notifications";
 
 const themes: Segment<Theme>[] = [
   { value: "dark", label: "Dark" },
@@ -70,6 +71,41 @@ function ClaudePath({ saved }: { saved: string }) {
   );
 }
 
+/** Whether Lodestone may tell the user something while they do something else. */
+function Notifications() {
+  const settings = useNotificationSettings();
+  const set = useSetNotifications();
+  const attempt = useTryNotification();
+  const now = settings.data;
+
+  function hint(): ReactNode {
+    const error = attempt.error ?? (now ? null : settings.error);
+    if (error) return <span className="text-failed">{errorMessage(error)}</span>;
+    if (!now) return "Asking your desktop…";
+    if (!now.possible) return "This desktop does not show notifications. What needs you is still in this window.";
+    if (attempt.isSuccess) return "One was sent. Look at your desktop.";
+    return "When a task needs you, a plan is finished or work stopped, and you are in another window";
+  }
+
+  return (
+    <SettingRow label="Desktop notifications" hint={<span role="status">{hint()}</span>}>
+      {now && (
+        <>
+          <Button disabled={!now.possible} onClick={() => attempt.isPending || attempt.mutate()}>
+            Try it
+          </Button>
+          <Switch
+            label="Desktop notifications"
+            checked={now.on}
+            onChange={(on) => set.mutate(on, { onError: (e) => toast.error(errorMessage(e)) })}
+          />
+        </>
+      )}
+      {!now && settings.isError && <Button onClick={() => void settings.refetch()}>Try again</Button>}
+    </SettingRow>
+  );
+}
+
 function SettingsContent({ settings }: { settings: AppSettings }) {
   const setTheme = useSetTheme();
   const home = useHomeDir();
@@ -84,6 +120,9 @@ function SettingsContent({ settings }: { settings: AppSettings }) {
             label="Theme"
           />
         </SettingRow>
+      </Section>
+      <Section title="Notifications">
+        <Notifications />
       </Section>
       <Section title="Claude Code">
         <ClaudePath key={settings.claude_path ?? ""} saved={settings.claude_path ?? ""} />

@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT t.id, k.task_key AS \"key!: String\", t.project_id, p.workspace_id, t.status_reason AS reason,\n                COALESCE((SELECT e.id FROM events e WHERE e.task_id = t.id AND e.kind = 'task.status_changed'\n                    ORDER BY e.created_at DESC, e.rowid DESC LIMIT 1), '') AS \"since!: String\"\n               FROM tasks t JOIN projects p ON p.id = t.project_id JOIN task_keys k ON k.task_id = t.id\n               WHERE t.status IN ('needs_human', 'blocked')\n               ORDER BY t.updated_at, t.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "key!: String",
+        "ordinal": 1,
+        "type_info": "Integer"
+      },
+      {
+        "name": "project_id",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "workspace_id",
+        "ordinal": 3,
+        "type_info": "Text"
+      },
+      {
+        "name": "reason",
+        "ordinal": 4,
+        "type_info": "Text"
+      },
+      {
+        "name": "since!: String",
+        "ordinal": 5,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "4a90fe8adfa1a8b5cd9b62bc3a25534568ba7db34f4eff932268fb3224112619"
+}

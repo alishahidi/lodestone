@@ -8,10 +8,11 @@ use std::path::Path;
 use std::time::Duration;
 
 use lodestone_app_lib::commands::{
-    approval, budget, changes, documents, health, inbox, library, links, messages, plan, project,
-    report, research, settings, source, task, workspace,
+    approval, budget, changes, documents, health, inbox, library, links, messages, notification,
+    plan, project, report, research, settings, source, task, workspace,
 };
 use lodestone_app_lib::error::AppError;
+use lodestone_app_lib::notifications::{Desktop, Note, SharedDesktop};
 use lodestone_app_lib::state::AppState;
 use lodestone_domain::changes::together::TogetherOutcome;
 use lodestone_domain::{
@@ -3881,4 +3882,41 @@ async fn real_claude_researches_and_builds_a_screen() {
     for id in [&research.id, &screen.id] {
         assert_eq!(store.get_task(id).await.unwrap().status, TaskStatus::Done);
     }
+}
+
+/// A desktop that only counts.
+#[derive(Default)]
+struct Counting(std::sync::atomic::AtomicUsize);
+
+impl Desktop for Counting {
+    fn is_there(&self) -> bool {
+        false
+    }
+    fn show(&self, note: &Note) -> Result<(), String> {
+        assert_eq!(*note, Note::trial());
+        match self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed) {
+            0 => Ok(()),
+            _ => Err("Nobody is there.".into()),
+        }
+    }
+}
+
+#[tokio::test]
+async fn notifications_are_on_until_the_user_says_no_and_can_be_tried() {
+    let t = TestApp::new().await;
+    let desktop = std::sync::Arc::new(Counting::default());
+    t.app.manage(SharedDesktop(desktop));
+    let read = || notification::notification_settings(t.state(), t.app.state());
+    let settings = read().await.unwrap();
+    assert!(settings.on && !settings.possible);
+    notification::notification_set(t.state(), false)
+        .await
+        .unwrap();
+    assert!(!read().await.unwrap().on);
+    // Also while they are off: the user asked for it.
+    notification::notification_try(t.app.state()).await.unwrap();
+    let refused = notification::notification_try(t.app.state()).await;
+    let refused = refused.unwrap_err();
+    assert_eq!(refused.code, "desktop");
+    assert_eq!(refused.details.as_deref(), Some("Nobody is there."));
 }

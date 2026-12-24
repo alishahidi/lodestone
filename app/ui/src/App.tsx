@@ -6,6 +6,7 @@ import { AppFrame } from "@/frame/AppFrame";
 import { readLastWorkspace } from "@/lib/lastWorkspace";
 import { followTheme } from "@/lib/theme";
 import { useAppSettings, useFollowWork, useHealth, useWorkspaces } from "@/queries/hooks";
+import { useOpenPlaces } from "@/queries/notifications";
 import { AppSettingsScreen } from "@/screens/AppSettingsScreen";
 import { BoardScreen } from "@/screens/board/BoardScreen";
 import { BudgetScreen } from "@/screens/budget/BudgetScreen";
@@ -52,6 +53,7 @@ function SetupRoute() {
 /** Routes and theme. */
 export function App() {
   useFollowWork();
+  useOpenPlaces();
   const settings = useAppSettings();
   const theme = settings.data?.theme;
   useEffect(() => {

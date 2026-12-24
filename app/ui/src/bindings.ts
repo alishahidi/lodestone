@@ -345,12 +345,19 @@ export const commands = {
 	settingsGetApp: (options?: InvokeOptions) => __TAURI_INVOKE<AppSettings>("settings_get_app", undefined, options),
 	/** Saves the UI theme. */
 	settingsSetTheme: (theme: Theme, options?: InvokeOptions) => __TAURI_INVOKE<null>("settings_set_theme", { theme }, options),
+	/** Reads whether the user wants notifications, and asks the desktop whether it can show them. */
+	notificationSettings: (options?: InvokeOptions) => __TAURI_INVOKE<NotificationSettings>("notification_settings", undefined, options),
+	/** Saves whether the user wants notifications. */
+	notificationSet: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("notification_set", { on }, options),
+	/** Shows one now, so that the user sees how they look. */
+	notificationTry: (options?: InvokeOptions) => __TAURI_INVOKE<null>("notification_try", undefined, options),
 };
 
 /** Events */
 export const events = {
 	changeProgress: makeEvent<ChangeProgressEvent, ChangeProgressEvent>("change:progress"),
 	inboxProgress: makeEvent<InboxProgressEvent, InboxProgressEvent>("inbox:progress"),
+	openPlace: makeEvent<OpenPlaceEvent, OpenPlaceEvent>("open:place"),
 	planProgress: makeEvent<PlanProgressEvent, PlanProgressEvent>("plan:progress"),
 	runOutput: makeEvent<RunOutputEvent, RunOutputEvent>("run:output"),
 	runUsage: makeEvent<RunUsageEvent, RunUsageEvent>("run:usage"),
@@ -1563,12 +1570,26 @@ export type MilestoneStatus =
 /**  Every task finished. */
 "done";
 
+/**  How it is with notifications on the desktop. */
+export type NotificationSettings = {
+	/**  Whether the user wants them. */
+	on: boolean,
+	/**  Whether anything on this desktop shows them. */
+	possible: boolean,
+};
+
 /**  A drop with its proposals, beside the library as it is now. */
 export type OpenDrop = {
 	/**  What was dropped, and whether it is being read. */
 	entry: InboxEntry,
 	/**  Its proposals. */
 	review: DropReview,
+};
+
+/**  The user clicked on a notification on their desktop. The window shows what it is about. */
+export type OpenPlaceEvent = {
+	/**  A path of the app, made of ids only. */
+	path: string,
 };
 
 /**  What a proposal has in common with an item that is there. */

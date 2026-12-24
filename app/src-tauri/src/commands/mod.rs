@@ -10,6 +10,7 @@ pub mod inbox;
 pub mod library;
 pub mod links;
 pub mod messages;
+pub mod notification;
 pub mod plan;
 pub mod project;
 pub mod report;

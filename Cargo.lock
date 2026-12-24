@@ -1932,6 +1932,8 @@ name = "lodestone-app"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "gio",
+ "gtk",
  "lodestone-budget",
  "lodestone-domain",
  "lodestone-files",

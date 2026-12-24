@@ -94,6 +94,14 @@ pub struct WorkChangedEvent {
     pub project_id: String,
 }
 
+/// The user clicked on a notification on their desktop. The window shows what it is about.
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type, Event)]
+#[tauri_specta(event_name = "open:place")]
+pub struct OpenPlaceEvent {
+    /// A path of the app, made of ids only.
+    pub path: String,
+}
+
 /// Forwards runner events to the UI in batches, at most one batch of output
 /// and one usage update per [`OUTPUT_FLUSH_INTERVAL`].
 pub fn spawn_output_forwarder(

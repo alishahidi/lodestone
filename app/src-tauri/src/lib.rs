@@ -7,6 +7,7 @@ pub mod error;
 pub mod events;
 mod logging;
 pub mod looks;
+pub mod notifications;
 pub mod state;
 
 use std::fs::{File, TryLockError};
@@ -24,6 +25,7 @@ use tauri_specta::{collect_commands, collect_events, Builder};
 
 use tracing_appender::non_blocking::WorkerGuard;
 
+use crate::notifications::Notifier;
 use crate::state::AppState;
 
 /// Folder for backups inside the app data directory.
@@ -171,6 +173,9 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::messages::message_send_now,
             commands::settings::settings_get_app,
             commands::settings::settings_set_theme,
+            commands::notification::notification_settings,
+            commands::notification::notification_set,
+            commands::notification::notification_try,
         ])
         // Types the UI needs before any command returns them.
         .typ::<lodestone_domain::TaskStatus>()
@@ -182,7 +187,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             events::InboxProgressEvent,
             events::ChangeProgressEvent,
             events::TaskProgressEvent,
-            events::WorkChangedEvent
+            events::WorkChangedEvent,
+            events::OpenPlaceEvent
         ])
         // Every i64 we send (token counts, millisecond timestamps) is far below 2^53.
         .dangerously_cast_bigints_to_number()
@@ -286,7 +292,11 @@ fn set_up(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             if let Err(e) = tauri::async_runtime::block_on(recovery) {
                 tracing::error!(error = %e, "could not put right what was left behind");
             }
+            let desktop = notifications::desktop_of(app.handle());
+            let notifier = Notifier::new(store.clone(), desktop.clone());
+            app.manage(desktop);
             app.manage(AppState::new(store, data_dir));
+            notifications::follow(app.handle().clone(), notifier);
             for window in &app.config().app.windows {
                 tauri::WebviewWindowBuilder::from_config(app.handle(), window)?.build()?;
             }

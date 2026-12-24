@@ -17,7 +17,7 @@ use crate::stop::Stop;
 pub(crate) const RESUMED: &str = "It goes on where it was paused";
 
 /// Why a project is paused together with all others.
-const ALL_PAUSED: &str = "You paused everything.";
+pub(crate) const ALL_PAUSED: &str = "You paused everything.";
 /// Why a task is paused that goes on by itself as soon as its project does.
 pub(crate) const PAUSED_WITH_ALL: &str = "It was paused with everything else.";
 
@@ -34,6 +34,11 @@ fn cancelled(why: &str) -> String {
         "" => format!("{CANCELLED}."),
         why => format!("{CANCELLED}: {why}"),
     }
+}
+
+/// True when the user cancelled a task that waits for this reason.
+pub(crate) fn is_cancelled(reason: &str) -> bool {
+    reason.starts_with(CANCELLED)
 }
 
 /// What the user said when they cancelled this task.

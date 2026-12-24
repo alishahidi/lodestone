@@ -4,7 +4,7 @@ import { act, cleanup, configure, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { commands } from "@/bindings";
+import { commands, events } from "@/bindings";
 import { installMockIpc } from "@/mock/ipc";
 import { App, startPath } from "./App";
 
@@ -78,6 +78,15 @@ describe("App", () => {
     await userEvent.type(screen.getByLabelText("Name"), " 2{Enter}");
     expect(await within(await screen.findByRole("table")).findByRole("link", { name: "Acme Platform 2" })).toBeInTheDocument();
     expect(sidebar().getByRole("button", { name: /Workspace: Acme Platform 2\./ })).toBeInTheDocument();
+  });
+
+  it("opens the place of a notification that was clicked, and no other", async () => {
+    open("/settings");
+    await screen.findByRole("heading", { name: "Settings" });
+    await act(() => events.openPlace.emit({ path: "/p/pr0004/settings" }));
+    expect(screen.getByRole("heading", { name: "Settings", level: 1 })).toBeInTheDocument();
+    await act(() => events.openPlace.emit({ path: "/w/ws0001/live" }));
+    expect(await screen.findByRole("heading", { name: "Live" })).toBeInTheDocument();
   });
 
   it("removes a deleted workspace from the list", async () => {

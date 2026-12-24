@@ -39,6 +39,11 @@ tracing-subscriber.workspace = true
 tracing-appender = "0.2"
 chrono.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# The desktop shows notifications. Both are here through Tauri already.
+gio = "0.22"
+gtk = "0.19"
+
 [dev-dependencies]
 tauri = { version = "2.13", features = ["test"] }
 tempfile = "3"

@@ -34,7 +34,7 @@ pub(crate) const MAX_FEEDBACK: usize = 4_000;
 pub(crate) const CLOSED: &str = "Lodestone was closed while it worked on this project.";
 
 /// Why a project pauses that was started for some of its tasks only.
-const ONLY_CHOSEN: &str =
+pub(crate) const ONLY_CHOSEN: &str =
     "What you asked for is done here. The other tasks of this project wait until you start it.";
 
 /// How the work on a task goes.
@@ -650,6 +650,16 @@ fn what_is_left(tasks: &[Task]) -> String {
         true => "What is left waits for tasks of other projects.".into(),
         false => "The tasks that are left wait for each other.".into(),
     })
+}
+
+/// Whether a project is paused only because of what [`waits_for_you`] says. The tasks speak for themselves then.
+pub(crate) fn only_waits_for_you(reason: &str) -> bool {
+    let first = reason.split([' ', ',']).next().unwrap_or_default();
+    let is_key = first.split_once('-').is_some_and(|(prefix, number)| {
+        !prefix.is_empty() && number.parse::<u64>().is_ok_and(|n| n > 0)
+    });
+    let ends = ["needs you.", "need you.", "is paused.", "are paused."];
+    is_key && ends.iter().any(|end| reason.ends_with(end))
 }
 
 /// The tasks that go on only when a person says so, in words.

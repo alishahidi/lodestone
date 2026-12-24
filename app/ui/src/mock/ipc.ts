@@ -22,6 +22,7 @@
  * - `?mock=slow`      nothing that a screen reads ever comes back
  * - `?mock=fail`      everything that a screen reads fails
  * - `?mock=long`      names, folders and titles are very long
+ * - `?mock=silent`    the desktop shows no notifications
  */
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { isResearch } from "@/lib/tasks";
@@ -47,6 +48,7 @@ import type {
   LimitUse,
   LogKind,
   LogPage,
+  NotificationSettings,
   Packet,
   Permission,
   PartKind,
@@ -136,6 +138,7 @@ interface Db {
   projects: ProjectRow[];
   events: Event[];
   settings: AppSettings;
+  notifications: NotificationSettings;
   health: HealthReport;
   /** What the tool check finds without a path set by the user. */
   foundHealth: HealthReport;
@@ -289,6 +292,7 @@ function seed(mode: string | null): Db {
     projects: [],
     events: [],
     settings: { theme: "dark", data_dir: "/home/you/.local/share/dev.lodestone.app", claude_path: null },
+    notifications: { on: true, possible: mode !== "silent" },
     health: foundHealth,
     foundHealth,
     running: new Set(),
@@ -1728,6 +1732,14 @@ function handle(db: Db, cmd: string, a: Args): unknown {
       return db.settings;
     case "settings_set_theme":
       db.settings.theme = a.theme as Theme;
+      return null;
+    case "notification_settings":
+      return db.notifications;
+    case "notification_set":
+      db.notifications.on = a.on as boolean;
+      return null;
+    case "notification_try":
+      if (!db.notifications.possible) throw err("desktop", "Your desktop did not show the notification.");
       return null;
 
     case "workspace_list":

@@ -3,6 +3,7 @@ export const qk = {
   health: ["health"] as const,
   homeDir: ["home-dir"] as const,
   appSettings: ["app-settings"] as const,
+  notifications: ["notifications"] as const,
   workspaces: ["workspaces"] as const,
   workspace: (id: string) => ["workspace", id] as const,
   allProjects: ["projects"] as const,

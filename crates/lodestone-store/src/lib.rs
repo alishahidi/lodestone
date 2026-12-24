@@ -38,6 +38,7 @@ mod rows;
 mod runs;
 mod settings;
 mod spent;
+mod standing_still;
 mod tasks;
 mod workspace_runs;
 mod workspaces;
@@ -68,6 +69,7 @@ pub use resumes::TaskResume;
 pub use returns::TaskReturn;
 pub use runs::NewRun;
 pub use spent::{SpentRun, Used};
+pub use standing_still::{EndedProject, WaitingTask};
 pub use tasks::{NewTask, TaskPatch};
 pub use workspace_runs::NewWorkspaceRun;
 
