@@ -8,6 +8,7 @@ import { renderWithProviders } from "@/test/render";
 import { ProjectScreen } from "./ProjectScreen";
 
 const mocks = vi.hoisted(() => ({
+  workNow: vi.fn(),
   healthCheck: vi.fn(),
   projectGet: vi.fn(),
   projectList: vi.fn(),
@@ -128,6 +129,7 @@ const box = () => screen.findByRole("textbox", { name: "PRD.md" });
 describe("The written plan", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    mocks.workNow.mockResolvedValue({ running: [], paused: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] });
     usePlanning.setState({ texts: {}, runs: {}, views: {}, edits: {} });
     const project = aProject("p1", "w1", "billing-api", "draft");
     mocks.healthCheck.mockResolvedValue(healthy);

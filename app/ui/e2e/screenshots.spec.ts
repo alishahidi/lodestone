@@ -291,10 +291,10 @@ for (const { suffix, theme, width, height } of looks) {
       await shot(page, name);
     }
     await open(page, "/p/pr0004/board?task=task-44");
-    await page.getByRole("dialog").getByRole("button", { name: /Retry with feedback/ }).click();
+    await page.getByRole("dialog").getByRole("button", { name: /Say something and try again/ }).click();
     await shot(page, "Drawer-retry");
     await page.keyboard.press("Escape");
-    await page.getByRole("dialog").getByRole("button", { name: /Mark done/ }).click();
+    await page.getByRole("dialog").getByRole("button", { name: /Mark as done/ }).click();
     await expect(page.getByText(/there is no commit/)).toBeVisible();
     await shot(page, "Drawer-done");
   });
@@ -373,14 +373,15 @@ for (const { suffix, theme, width, height } of looks) {
 
   test(`circles and subagents${suffix}`, async ({ page }) => {
     await open(page, "/w/ws0001/live", "circles");
-    await expect(page.getByRole("region", { name: "WEB-19 stopped" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Roll back 2 steps" })).toHaveAttribute("aria-disabled", "false");
+    await page.getByRole("button", { name: "Show all 4" }).click();
+    const stopped = page.getByRole("region", { name: "WEB-19 needs you" });
+    await expect(stopped.getByRole("button", { name: "Roll back 2 steps" })).toHaveAttribute("aria-disabled", "false");
     await expect(page.getByRole("log").first()).toContainText("The 409 answer has its own part now.", { timeout: 15_000 });
     await shot(page, "Live-circles");
-    await page.getByRole("button", { name: "Retry with feedback" }).click();
+    await stopped.getByRole("button", { name: "Say something and try again" }).click();
     await shot(page, "Live-circles-retry");
     await page.keyboard.press("Escape");
-    await page.getByRole("link", { name: "WEB-19" }).click();
+    await page.getByRole("link", { name: "Open WEB-19" }).click();
     await expect(page.getByRole("dialog").getByRole("button", { name: "Roll back 2 steps" })).toBeVisible();
     await shot(page, "Drawer-circles");
     // Nothing runs, and it still says so.

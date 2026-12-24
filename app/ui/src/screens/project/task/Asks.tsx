@@ -1,15 +1,17 @@
 import { useEffect, useRef } from "react";
+import { Link } from "react-router";
 import type { Permission } from "@/bindings";
 import { Button } from "@/components/Button";
 import { StatusLabel } from "@/components/Status";
 import { cn } from "@/lib/cn";
 import { formatClock, plural } from "@/lib/format";
+import { taskPath } from "@/lib/tasks";
 import { useSettled } from "@/lib/useSettled";
 import { useAnswerPermission } from "@/queries/hooks";
 
 const whatOf = (tool: string) => (tool === "Bash" ? "to run a command" : `to use ${tool}`);
 
-function Ask({ ask, more, className }: { ask: Permission; more: number; className?: string }) {
+function Ask({ ask, more, className, named }: { ask: Permission; more: number; className?: string; named?: boolean }) {
   const answer = useAnswerPermission();
   const settled = useSettled();
   // The buttons go when the next look at the work no longer has the question.
@@ -18,7 +20,18 @@ function Ask({ ask, more, className }: { ask: Permission; more: number; classNam
   const reply = (allow: boolean) => ({ "aria-disabled": busy, onClick: () => busy || answer.mutate({ id: ask.id, allow }) });
   return (
     <section className={cn("flex min-w-0 flex-col gap-2 bg-warnbg p-3", className)} aria-label={`${ask.task_key} asks`}>
-      <StatusLabel status="needs_human">{`Asks ${whatOf(ask.tool)}`}</StatusLabel>
+      <StatusLabel status="needs_human">
+        {named ? (
+          <span>
+            <Link className="lk font-bold" to={taskPath({ id: ask.task_id, project_id: ask.project_id })}>
+              {ask.task_key}
+            </Link>
+            {` asks ${whatOf(ask.tool)}`}
+          </span>
+        ) : (
+          `Asks ${whatOf(ask.tool)}`
+        )}
+      </StatusLabel>
       <pre className="scroll max-h-40 text-xs whitespace-pre-wrap [overflow-wrap:anywhere]" tabIndex={0} aria-label="What it wants to do">
         {ask.what}
       </pre>
@@ -38,9 +51,9 @@ function Ask({ ask, more, className }: { ask: Permission; more: number; classNam
 
 /**
  * What a session wants to do and only the user can judge. It waits for the answer. One question shows at a time.
- * With `announce`, a screen reader hears of each; elsewhere the sidebar says it.
+ * With `announce`, a screen reader hears of each; elsewhere the sidebar says it. With `named`, it says which task asks.
  */
-export function Asks({ asks, className, announce }: { asks: Permission[]; className?: string; announce?: boolean }) {
+export function Asks({ asks, className, announce, named }: { asks: Permission[]; className?: string; announce?: boolean; named?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const hadFocus = useRef(false);
   const first = asks[0];
@@ -64,7 +77,7 @@ export function Asks({ asks, className, announce }: { asks: Permission[]; classN
           {first && `${first.task_key} asks ${whatOf(first.tool)}`}
         </p>
       )}
-      {first && <Ask key={first.id} ask={first} more={asks.length - 1} className={className} />}
+      {first && <Ask key={first.id} ask={first} more={asks.length - 1} className={className} named={named} />}
     </div>
   );
 }

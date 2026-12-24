@@ -102,7 +102,7 @@ describe("Research", () => {
     await userEvent.click(await screen.findByRole("tab", { name: "Result" }));
     expect(await screen.findByText("Two services are named.")).toBeVisible();
     expect(screen.getByText(/not accepted yet/)).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "Mark done" }));
+    await userEvent.click(screen.getByRole("button", { name: "Mark as done" }));
     expect(await screen.findByText(/becomes a document that later tasks read/)).toBeVisible();
     expect(mocks.taskDiff).not.toHaveBeenCalled();
   });

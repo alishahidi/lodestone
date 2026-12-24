@@ -5,7 +5,6 @@ import { toast } from "sonner";
 import type { Circles, Permission, Task } from "@/bindings";
 import { aCheckpoint, aMessage, anAsk, aProject, aRun, aTask } from "@/test/data";
 import { renderWithProviders } from "@/test/render";
-import { useDismissed } from "@/stores/circles";
 import { useTaskRuns } from "@/stores/tasks";
 import { LiveScreen } from "./LiveScreen";
 
@@ -20,14 +19,13 @@ const item = (n: number, project: string, change: Partial<Task> = {}) => ({
   run: aRun(`r${n}`, going),
   reviews: [], unread: [], pausing: false, cancelling: false,
 });
-const now = (...running: unknown[]) => mocks.workNow.mockResolvedValue({ running, paused: [], plans: [], needs_you: [], commits: [], ended: [], asks: [] });
+const now = (...running: unknown[]) => mocks.workNow.mockResolvedValue({ running, paused: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] });
 const show = () => renderWithProviders(<LiveScreen />, { route: "/w/w1/live", path: "/w/:ws/live" });
 
 describe("Live", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     useTaskRuns.setState({ runs: {} });
-    useDismissed.setState({ runs: new Set() });
     const lines = [{ kind: "tool", tool: "Edit", call: "1", parent: null, text: "Rate.java" }];
     mocks.runLog.mockResolvedValue({ lines, next: 1, cut: false, more: false });
     mocks.taskCheckpoints.mockResolvedValue([]);
@@ -262,7 +260,7 @@ describe("Live", () => {
 
   it("keeps a pane for a paused task, and goes on with it and its project", async () => {
     const paused = { ...item(1, "billing-api", { status: "paused" }), run: aRun("r1", { exit_status: "paused" }) };
-    mocks.workNow.mockResolvedValue({ running: [], paused: [paused], plans: [], needs_you: [], commits: [], ended: [], asks: [] });
+    mocks.workNow.mockResolvedValue({ running: [], paused: [paused], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] });
     mocks.taskResume.mockResolvedValue(aTask(1, { status: "ready" }));
     mocks.projectGoOn.mockResolvedValue(aProject("billing-api", "w1", "billing-api", "running"));
     show();
@@ -290,7 +288,7 @@ describe("Live", () => {
 
   it("leaves a pane in its place when its task pauses", async () => {
     const [first, second] = [item(1, "billing-api", { status: "paused" }), item(2, "web-app")];
-    mocks.workNow.mockResolvedValue({ running: [second], paused: [first], plans: [], needs_you: [], commits: [], ended: [], asks: [] });
+    mocks.workNow.mockResolvedValue({ running: [second], paused: [first], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] });
     show();
     const panes = await screen.findAllByRole("article");
     expect(panes.map((p) => p.getAttribute("aria-label"))).toEqual(["BIL-1 live", "BIL-2 live"]);
@@ -309,14 +307,14 @@ describe("Live", () => {
     circles: { run_id: `r${n}`, error: "Cannot find name DateRange", count: 3, checkpoint_id: "c4", steps: 2, ...change },
   });
   const inCircles = (needs_you: unknown[], ...running: unknown[]) =>
-    mocks.workNow.mockResolvedValue({ running, paused: [], plans: [], needs_you, commits: [], ended: [], asks: [] });
+    mocks.workNow.mockResolvedValue({ running, paused: [], plans: [], needs_you, commits: [], ended: [], finished: [], asks: [] });
 
   it("says that a session went in circles, also when nothing runs, and rolls its files back", async () => {
     inCircles([stopped(19)]);
     mocks.taskGoBack.mockResolvedValue(aTask(19, { status: "paused" }));
     show();
-    expect(await screen.findByRole("alert")).toHaveTextContent(/^BIL-19 stopped\. The same error came back 3 times: "Cannot find name DateRange"$/);
-    const band = screen.getByRole("region", { name: "BIL-19 stopped" });
+    const band = await screen.findByRole("region", { name: "BIL-19 needs you" });
+    expect(band).toHaveTextContent('The same error came back 3 times: "Cannot find name DateRange"');
     expect(screen.getByRole("link", { name: "Open projects" })).toBeInTheDocument();
     // It appears under the mouse, so at first it does nothing.
     await userEvent.click(within(band).getByRole("button", { name: "Roll back 2 steps" }));
@@ -330,7 +328,7 @@ describe("Live", () => {
     inCircles([stopped(19)], item(1, "billing-api"));
     mocks.taskRetry.mockResolvedValue(aTask(19, { status: "ready" }));
     show();
-    await userEvent.click(await ready("Retry with feedback"));
+    await userEvent.click(await ready("Say something and try again"));
     const dialog = screen.getByRole("dialog", { name: "Try BIL-19 again" });
     await userEvent.type(within(dialog).getByRole("textbox"), "Import it.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
@@ -338,25 +336,14 @@ describe("Live", () => {
     expect(screen.getByRole("article", { name: "BIL-1 live" })).toBeInTheDocument();
   });
 
-  it("offers only what can be done, one task at a time, and leaves a closed one closed", async () => {
-    inCircles([stopped(19, { checkpoint_id: null, steps: 0 }), stopped(20, { steps: 1 }), item(21, "web-app", { status: "failed" })], item(1, "billing-api"));
-    const { unmount } = show();
-    const band = await screen.findByRole("region", { name: "BIL-19 stopped" });
-    expect(band).toHaveTextContent("1 more task after this one");
-    // That number can change while the user reads, and is not worth saying the rest again.
-    expect(within(band).getByRole("alert")).not.toHaveTextContent("more task");
-    expect(within(band).queryByRole("button", { name: /Roll back/ })).toBeNull();
-    await userEvent.click(await ready("Dismiss BIL-19"));
-    expect(screen.getByRole("alert")).toHaveTextContent("BIL-20 stopped");
-    expect(screen.getByRole("region", { name: "BIL-20 stopped" })).not.toHaveTextContent("more task");
-    expect(screen.getByRole("button", { name: "Roll back 1 step" })).toBeInTheDocument();
-    await userEvent.click(await ready("Dismiss BIL-20"));
-    expect(screen.queryByRole("alert")).toBeNull();
-    unmount();
-    // A new run of the same task that went in circles too is news.
-    inCircles([stopped(19), stopped(20, { run_id: "r99" })]);
+  it("offers for each task only what can be done, and one band for each", async () => {
+    inCircles([stopped(19, { checkpoint_id: null, steps: 0 }), stopped(20, { steps: 1 })], item(1, "billing-api"));
     show();
-    expect(await screen.findByRole("alert")).toHaveTextContent("BIL-20 stopped");
+    const first = await screen.findByRole("region", { name: "BIL-19 needs you" });
+    expect(within(first).queryByRole("button", { name: /Roll back/ })).toBeNull();
+    const second = screen.getByRole("region", { name: "BIL-20 needs you" });
+    expect(within(second).getByRole("button", { name: "Roll back 1 step" })).toBeInTheDocument();
+    expect(screen.getAllByRole("region", { name: /BIL-\d+ needs you/ })).toHaveLength(2);
   });
 
   it("says why the files could not go back", async () => {
@@ -374,7 +361,7 @@ describe("Live", () => {
     return screen.getByRole("button", { name });
   };
   const asking = (...asks: Permission[]) =>
-    mocks.workNow.mockResolvedValue({ running: [item(1, "billing-api"), item(2, "web-app")], paused: [], plans: [], needs_you: [], commits: [], ended: [], asks });
+    mocks.workNow.mockResolvedValue({ running: [item(1, "billing-api"), item(2, "web-app")], paused: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks });
 
   it("shows what a session asks in its own pane, one at a time, and answers it once", async () => {
     asking(anAsk(), anAsk({ id: "a2", what: "docker compose down" }));
@@ -451,7 +438,6 @@ describe("Review of phase 10", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     useTaskRuns.setState({ runs: {} });
-    useDismissed.setState({ runs: new Set() });
     mocks.runLog.mockResolvedValue({ lines: [{ kind: "tool", tool: "Edit", call: "1", parent: null, text: "Rate.java" }], next: 1, cut: false, more: false });
     mocks.taskCheckpoints.mockResolvedValue([]);
   });
@@ -459,7 +445,7 @@ describe("Review of phase 10", () => {
     ...item(19, "web-app", { status: "needs_human", attempts: 1 }),
     circles: { run_id: "r19", error: "Cannot find name DateRange", count: 3, checkpoint_id: "c4", steps: 2, ...change },
   });
-  const work = (change: object) => mocks.workNow.mockResolvedValue({ running: [], paused: [], plans: [], needs_you: [], commits: [], ended: [], asks: [], ...change });
+  const work = (change: object) => mocks.workNow.mockResolvedValue({ running: [], paused: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [], ...change });
   const settled = async (name: string) => {
     await waitFor(() => expect(screen.getByRole("button", { name })).toHaveAttribute("aria-disabled", "false"), { timeout: 2000 });
     return screen.getByRole("button", { name });
@@ -468,7 +454,7 @@ describe("Review of phase 10", () => {
   it("keeps the feedback that is being written when the last task that runs ends", async () => {
     work({ running: [item(1, "billing-api")], needs_you: [circling()] });
     show();
-    await userEvent.click(await settled("Retry with feedback"));
+    await userEvent.click(await settled("Say something and try again"));
     await userEvent.type(within(screen.getByRole("dialog")).getByRole("textbox"), "Import it from dates.ts.");
     work({ needs_you: [circling()] });
     expect(await screen.findByText("Nothing runs", {}, { timeout: 5000 })).toBeInTheDocument();
@@ -536,7 +522,7 @@ describe("Review of phase 10", () => {
   it("has no empty quotes when the error of a session in circles had no words", async () => {
     work({ needs_you: [circling({ error: "" })] });
     show();
-    expect(await screen.findByRole("alert")).not.toHaveTextContent('""');
+    expect(await screen.findByRole("region", { name: "BIL-19 needs you" })).not.toHaveTextContent('""');
   });
 
   it("tells two checkpoints of one file in one minute apart", async () => {

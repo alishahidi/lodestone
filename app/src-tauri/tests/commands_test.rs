@@ -4200,3 +4200,100 @@ async fn a_task_is_shown_with_its_work_and_the_reviews_of_that() {
     go_through(&t, &made.id, &[NeedsHuman]).await;
     assert_eq!(shown().await, (Some(Execute), vec![Verify]));
 }
+
+/// A project with one commit, and a task whose commit is on the branch for tasks.
+async fn a_finished_plan(t: &TestApp, ws: &str, name: &str) -> (Project, std::path::PathBuf) {
+    let folder = t.folder(name);
+    std::fs::write(folder.join("README.md"), "Invoices.\n").expect("the test can be set up");
+    git(&folder, &["init", "--quiet", "--initial-branch=main"]);
+    git(&folder, &["config", "user.name", "Acme Developer"]);
+    git(&folder, &["config", "user.email", "dev@acme.example"]);
+    git(&folder, &["add", "."]);
+    git(&folder, &["commit", "--quiet", "-m", "First"]);
+    git(&folder, &["switch", "--quiet", "-c", "lodestone/tasks"]);
+    std::fs::write(folder.join("rate.txt"), "2\n").expect("the test can be set up");
+    git(&folder, &["add", "."]);
+    git(&folder, &["commit", "--quiet", "-m", "Rate"]);
+    let commit = git(&folder, &["rev-parse", "HEAD"]);
+    git(&folder, &["switch", "--quiet", "main"]);
+    let p = t.add(ws, name, &folder).await;
+    let p = p.expect("the test can be set up");
+    let store = &t.state().store;
+    let new = NewTask {
+        project_id: p.id.clone(),
+        title: "Rate".into(),
+        ..NewTask::default()
+    };
+    let made = store
+        .create_task(&new)
+        .await
+        .expect("the test can be set up");
+    use TaskStatus::{Done, InProgress, Ready, Verifying};
+    go_through(t, &made.id, &[Ready, InProgress, Verifying, Done]).await;
+    let set = store.set_task_result(&made.id, None, Some(&commit)).await;
+    set.expect("the test can be set up");
+    (p, folder)
+}
+
+/// The project and whether git was seen saying it, of each finished plan.
+async fn finished(t: &TestApp, ws: &str) -> Vec<(String, bool)> {
+    let now = task::work_now(t.state(), ws.to_owned()).await;
+    let now = now.expect("it can be read");
+    let of = now.finished.into_iter().map(|f| (f.project, f.is_seen));
+    of.collect()
+}
+
+#[tokio::test]
+async fn a_finished_plan_waits_until_it_is_merged() {
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let (_, billing) = a_finished_plan(&t, &ws, "billing-api").await;
+    let (_, web) = a_finished_plan(&t, &ws, "web-app").await;
+    let both = [("billing-api".to_owned(), true), ("web-app".into(), true)];
+    assert_eq!(finished(&t, &ws).await, both);
+
+    // Merged by hand.
+    let merge = ["merge", "--quiet", "--no-edit", "lodestone/tasks"];
+    git(&billing, &merge);
+    assert_eq!(finished(&t, &ws).await, both[1..]);
+    // Taken over as one new commit, git does not know that it is the same.
+    git(&web, &["merge", "--quiet", "--squash", "lodestone/tasks"]);
+    git(&web, &["commit", "--quiet", "-m", "Rate, squashed"]);
+    assert_eq!(finished(&t, &ws).await, both[1..]);
+    // Without its branch there is nothing left to merge.
+    git(&web, &["branch", "--quiet", "-D", "lodestone/tasks"]);
+    assert_eq!(finished(&t, &ws).await, []);
+}
+
+#[tokio::test]
+async fn a_finished_plan_stays_when_its_folder_is_gone() {
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let (_, billing) = a_finished_plan(&t, &ws, "billing-api").await;
+    a_finished_plan(&t, &ws, "web-app").await;
+    std::fs::rename(&billing, billing.with_extension("moved")).unwrap();
+    let want = [("billing-api".to_owned(), false), ("web-app".into(), true)];
+    assert_eq!(finished(&t, &ws).await, want);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_repository_that_does_not_answer_holds_up_nothing() {
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let (_, billing) = a_finished_plan(&t, &ws, "billing-api").await;
+    a_finished_plan(&t, &ws, "web-app").await;
+    // Whoever reads this file waits for ever.
+    let head = billing.join(".git/HEAD");
+    std::fs::remove_file(&head).unwrap();
+    let made = std::process::Command::new("mkfifo").arg(&head).status();
+    assert!(made.unwrap().success());
+    let want = [("billing-api".to_owned(), false), ("web-app".into(), true)];
+    let began = std::time::Instant::now();
+    assert_eq!(finished(&t, &ws).await, want);
+    assert!(began.elapsed() < Duration::from_secs(3));
+    // And the next look does not wait for it again.
+    let began = std::time::Instant::now();
+    assert_eq!(finished(&t, &ws).await, want);
+    assert!(began.elapsed() < Duration::from_millis(900));
+}

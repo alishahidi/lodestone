@@ -8,7 +8,7 @@ import { Icon } from "@/components/Icon";
 import { errorMessage } from "@/lib/errors";
 import { filesOf } from "@/lib/patch";
 import { isActive, isResearch, needsPerson } from "@/lib/tasks";
-import { useDecideTask, useRetryTask, useTaskDiff } from "@/queries/hooks";
+import { useDecideTask, useRetryTask, useTask, useTaskDiff } from "@/queries/hooks";
 import { useDrafts } from "@/stores/drafts";
 
 /** Most characters the backend takes. */
@@ -72,8 +72,16 @@ const resultDone = "What it found out becomes a document that later tasks read, 
 /** The same for one that found nothing yet. */
 const noResult = "It has no result, so later tasks are told nothing. Use this when you know the answer already, or when it is not needed.";
 
+/** What marking a research task as done does with its result. */
+function FoundText({ task }: { task: Task }) {
+  const detail = useTask(task.id);
+  if (detail.isPending) return "Looking at what it found out.";
+  return detail.data?.found ? resultDone : noResult;
+}
+
 /** What marking a task as done does with its change. */
-function DoneText({ task, branch }: { task: Task; branch: string | undefined }) {
+function DoneText({ task }: { task: Task }) {
+  const branch = useTask(task.id).data?.branch;
   const diff = useTaskDiff(task.id, false);
   if (diff.isPending) return "Looking at what it changed.";
   if (diff.isError) return `What it changed cannot be read. ${errorMessage(diff.error)}`;
@@ -83,7 +91,7 @@ function DoneText({ task, branch }: { task: Task; branch: string | undefined }) 
   return `${what} a commit on ${branch ?? "the plan's branch"}, although Lodestone's checks did not accept it. Look at the diff first.`;
 }
 
-function Confirm({ task, as, branch, found, onClose }: { task: Task; as: "skipped" | "done"; branch: string | undefined; found: string | null; onClose: () => void }) {
+function Confirm({ task, as, onClose }: { task: Task; as: "skipped" | "done"; onClose: () => void }) {
   const decide = useDecideTask(task.project_id);
   const done = as === "done";
   const skip = isResearch(task) ? "The tasks that wait for it can start without it. They are not told what it found out." : "The tasks that wait for it can start without it. What it changed so far is not used.";
@@ -93,7 +101,7 @@ function Confirm({ task, as, branch, found, onClose }: { task: Task; as: "skippe
       busy={decide.isPending}
       onOpenChange={(open) => !open && onClose()}
       title={done ? `Mark ${task.key} as done?` : `Skip ${task.key}?`}
-      description={done ? isResearch(task) ? found ? resultDone : noResult : <DoneText task={task} branch={branch} /> : skip}
+      description={!done ? skip : isResearch(task) ? <FoundText task={task} /> : <DoneText task={task} />}
       footer={
         <>
           <Button variant="quiet" disabled={decide.isPending} onClick={onClose}>
@@ -114,7 +122,7 @@ function Confirm({ task, as, branch, found, onClose }: { task: Task; as: "skippe
               )
             }
           >
-            {done ? "Mark done" : "Skip"}
+            {done ? "Mark as done" : "Skip"}
           </Button>
         </>
       }
@@ -124,10 +132,11 @@ function Confirm({ task, as, branch, found, onClose }: { task: Task; as: "skippe
   );
 }
 
-/** What the user can decide about a task that is not over. */
-export function Decide({ task, branch, found }: { task: Task; branch: string | undefined; found: string | null }) {
+/** What the user can decide about a task that is not over. While `wait`, the buttons do nothing yet. */
+export function Decide({ task, wait = false }: { task: Task; wait?: boolean }) {
   const [open, setOpen] = useState<"retry" | "skipped" | "done" | null>(null);
   const close = () => setOpen(null);
+  const ask = (what: typeof open) => ({ "aria-disabled": wait, onClick: () => wait || setOpen(what) });
   const active = isActive(task);
   const why = active ? "Lodestone works on it. Pause or cancel it first." : undefined;
   return (
@@ -135,22 +144,22 @@ export function Decide({ task, branch, found }: { task: Task; branch: string | u
       <Button
         disabled={!needsPerson(task)}
         title={why ?? (needsPerson(task) ? undefined : task.status === "paused" ? "It is paused. Send it a message, then resume it." : "It was not tried yet")}
-        onClick={() => setOpen("retry")}
+        {...ask("retry")}
       >
         <Icon name="retry" />
-        Retry with feedback
+        Say something and try again
       </Button>
-      <Button variant="quiet" disabled={active} title={why} onClick={() => setOpen("skipped")}>
+      <Button variant="quiet" disabled={active} title={why} {...ask("skipped")}>
         <Icon name="skip" />
         Skip
       </Button>
       {/* A blocked task has to be ready before it can be anything else. */}
-      <Button variant="quiet" disabled={active || task.status === "blocked"} title={why} onClick={() => setOpen("done")}>
+      <Button variant="quiet" disabled={active || task.status === "blocked"} title={why} {...ask("done")}>
         <Icon name="check" />
-        Mark done
+        Mark as done
       </Button>
       {open === "retry" && <Retry task={task} onClose={close} />}
-      {(open === "skipped" || open === "done") && <Confirm task={task} as={open} branch={branch} found={found} onClose={close} />}
+      {(open === "skipped" || open === "done") && <Confirm task={task} as={open} onClose={close} />}
     </>
   );
 }

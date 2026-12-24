@@ -2,12 +2,14 @@ import { useLayoutEffect, useRef, type RefObject } from "react";
 
 /**
  * For a part of a screen whose controls go away when `state` changes: when one of them had the keyboard, the part itself
- * gets it. Returns what the part needs.
+ * gets it. When the part goes away too, the screen gets it. Returns what the part needs.
  */
 export function useHoldFocus(part: RefObject<HTMLElement | null>, state: unknown) {
   const hadFocus = useRef(false);
   useLayoutEffect(() => {
-    if (hadFocus.current && document.activeElement === document.body) part.current?.focus({ preventScroll: true });
+    if (!hadFocus.current || document.activeElement !== document.body) return;
+    (part.current ?? document.getElementById("main"))?.focus({ preventScroll: true });
+    hadFocus.current = part.current !== null;
   }, [part, state]);
   return {
     onFocus: () => void (hadFocus.current = true),

@@ -193,7 +193,7 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
       footer={task.status === "done" || task.status === "skipped" ? undefined : (
           <>
             {hasSession(task) && <PauseTask task={task} pausing={detail.data?.pausing ?? false} ends={ends} />}
-            <Decide task={task} branch={detail.data?.branch} found={detail.data?.found ?? null} />
+            <Decide task={task} />
             {hasSession(task) && <CancelTask task={task} cancelling={cancelling} ends={ends} />}
           </>
         )}

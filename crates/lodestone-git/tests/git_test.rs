@@ -557,3 +557,46 @@ async fn many_long_files_can_be_read_at_once() {
     assert_eq!(texts.len(), 4_000);
     assert!(texts.iter().all(|t| t.as_deref() == Some(long.as_str())));
 }
+
+#[tokio::test]
+async fn it_is_seen_whether_a_plan_is_in_the_branch_of_the_person() {
+    let repo = Repo::new();
+    let gone = PlanBranch::new("lodestone/gone").unwrap();
+    let both = [branch(), gone];
+    let main = repo.git(&["rev-parse", "main"]);
+    let (head, tips) = Git.tips(&repo.root, &both).await.unwrap();
+    assert_eq!((head, tips.len()), (main.clone(), 0));
+
+    repo.git(&["switch", "--quiet", "--create", branch().name()]);
+    repo.write("rate.py", "RATE = 2\n");
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "--quiet", "-m", "Add a rate"]);
+    let tip = repo.git(&["rev-parse", "HEAD"]);
+    repo.git(&["switch", "--quiet", "main"]);
+    let (head, tips) = Git.tips(&repo.root, &both).await.unwrap();
+    assert_eq!(head, main);
+    assert_eq!(tips, [(branch().name().to_owned(), tip.clone())].into());
+    assert!(!Git.is_in(&repo.root, &tip, &head).await.unwrap());
+
+    // As one new commit it is not the same history.
+    repo.git(&["merge", "--quiet", "--squash", branch().name()]);
+    repo.git(&["commit", "--quiet", "-m", "Add a rate, squashed"]);
+    let (head, _) = Git.tips(&repo.root, &both).await.unwrap();
+    assert!(!Git.is_in(&repo.root, &tip, &head).await.unwrap());
+    repo.git(&["merge", "--quiet", "--no-edit", branch().name()]);
+    let (head, _) = Git.tips(&repo.root, &both).await.unwrap();
+    assert!(Git.is_in(&repo.root, &tip, &head).await.unwrap());
+}
+
+#[tokio::test]
+async fn what_git_cannot_say_about_a_plan_is_an_error_and_not_a_no() {
+    let repo = Repo::new();
+    let nothing = "1".repeat(40);
+    let asked = Git.is_in(&repo.root, &nothing, "HEAD").await;
+    assert!(asked.is_err());
+    let gone = repo.dir.path().join("gone");
+    assert!(Git.tips(&gone, &[branch()]).await.is_err());
+    let plain = repo.dir.path().join("plain");
+    std::fs::create_dir(&plain).unwrap();
+    assert!(Git.tips(&plain, &[branch()]).await.is_err());
+}

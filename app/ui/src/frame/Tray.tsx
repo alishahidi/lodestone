@@ -5,26 +5,17 @@ import { Button } from "@/components/Button";
 import { ErrorState, LoadingState } from "@/components/Feedback";
 import { Icon } from "@/components/Icon";
 import { StatusDot } from "@/components/Status";
-import { readStored, writeStored } from "@/lib/storage";
+import { readStoredList, writeStored } from "@/lib/storage";
 import { useNow } from "@/lib/useNow";
 import { useBudgetToday, useWorkNows, useWorkspaces } from "@/queries/hooks";
 import { budgetNotice, inOrder, noteOf, noticesOf } from "./notices";
 
 const READ_KEY = "lodestone.readNotices";
 
-function readIds(): string[] {
-  try {
-    const ids: unknown = JSON.parse(readStored(READ_KEY) ?? "[]");
-    return Array.isArray(ids) ? ids.filter((id) => typeof id === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
 /** What happened in all workspaces: what waits for the user, and what was finished. The app remembers what was read. */
 export function Tray({ workspaceId }: { workspaceId: string | null }) {
   const [open, setOpen] = useState(false);
-  const [read, setRead] = useState(readIds);
+  const [read, setRead] = useState(() => readStoredList(READ_KEY));
   const now = useNow();
   const found = useWorkspaces();
   const workspaces = found.data ?? [];

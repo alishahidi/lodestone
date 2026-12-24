@@ -146,6 +146,10 @@
     font-weight: 400;
     font-size: 12px;
   }
+  .nav .asks {
+    font-weight: 400;
+    font-size: 12px;
+  }
   /* The sidebar as a strip of icons: names are cut off, not removed, so screen readers still read them. */
   .app:has(.side.mini) {
     grid-template-columns: 48px minmax(0, 1fr);
@@ -170,8 +174,9 @@
   .side.mini .nav {
     position: relative;
   }
-  /* A session waits for the user, so this shows also when only the icons do. */
+  /* Something waits for the user, so the sign shows also when only the icons do. The number is in the title. */
   .side.mini .nav .asks {
+    font-size: 0;
     position: absolute;
     top: 1px;
     right: 1px;

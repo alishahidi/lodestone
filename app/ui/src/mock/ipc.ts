@@ -43,6 +43,7 @@ import type {
   CriticalPath,
   DebugRunResult,
   EndedTask,
+  FinishedPlan,
   Event,
   GoBack,
   HealthReport,
@@ -1584,6 +1585,20 @@ function endedLately(db: Db, items: WorkItem[]): EndedTask[] {
     .slice(0, 12);
 }
 
+/** The plans whose tasks are all over and that made a commit. Nobody merges anything here. */
+function finishedPlans(db: Db, workspaceId: string): FinishedPlan[] {
+  return db.projects
+    .filter(({ project }) => project.workspace_id === workspaceId)
+    .flatMap(({ project }) => {
+      const { milestones, tasks } = boardOf(db, project.id);
+      const branchOf = (t: Task) => milestones.find((m) => m.id === t.milestone_id)?.branch ?? "lodestone/tasks";
+      return [...new Set(tasks.map(branchOf))]
+        .map((branch) => [branch, tasks.filter((t) => branchOf(t) === branch)] as const)
+        .filter(([, own]) => own.every(isOver) && own.some((t) => t.status === "done" && t.commit_sha))
+        .map(([branch, own]) => ({ project_id: project.id, project: project.name, branch, since: Math.max(...own.map((t) => t.updated_at)), is_seen: true }));
+    });
+}
+
 /** What runs, waits and was finished in a workspace. */
 function workNow(db: Db, workspaceId: string): WorkNow {
   const items = db.projects
@@ -1602,6 +1617,7 @@ function workNow(db: Db, workspaceId: string): WorkNow {
     needs_you: having("needs_human", "failed", "blocked").sort((a, b) => a.task.updated_at - b.task.updated_at),
     commits: having("done").filter(({ task }) => task.commit_sha).sort((a, b) => b.task.updated_at - a.task.updated_at).slice(0, 5),
     ended: endedLately(db, items),
+    finished: finishedPlans(db, workspaceId),
   };
 }
 

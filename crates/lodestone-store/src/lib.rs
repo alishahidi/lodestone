@@ -61,7 +61,7 @@ pub use inbox::NewDrop;
 pub use library::{ItemDraft, ItemVersion};
 pub use library_files::LibraryApply;
 pub use library_sources::{ItemOrigin, SourceDraft, TakenItem};
-pub use milestones::{NewMilestone, TASKS_BRANCH};
+pub use milestones::{NewMilestone, OverPlan, TASKS_BRANCH};
 pub use permissions::NewPermission;
 pub use project_messages::LinkedProject;
 pub use projects::{NewProject, ProjectStats};

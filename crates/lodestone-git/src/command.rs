@@ -164,6 +164,19 @@ pub(crate) async fn try_git_here<S: AsRef<OsStr>>(
     run(folder, args, input.as_bytes(), &env, LIMIT).await
 }
 
+/// Longer than a small question takes, also on a slow disk.
+const LOOK_LIMIT: Duration = Duration::from_secs(10);
+
+/// Like [`try_git_here`], for a small question on which somebody waits.
+pub(crate) async fn look<S: AsRef<OsStr>>(folder: &Path, args: &[S]) -> Result<Output, GitError> {
+    let above = folder.parent().unwrap_or(folder).as_os_str();
+    let env = [
+        ("GIT_CEILING_DIRECTORIES", above),
+        ("GIT_NO_LAZY_FETCH", OsStr::new("1")),
+    ];
+    run(folder, args, b"", &env, LOOK_LIMIT).await
+}
+
 /// Where the repository begins that a folder without one of its own is in.
 pub(crate) async fn repository_around(folder: &Path) -> Result<Output, GitError> {
     run(folder, &["rev-parse", "--show-toplevel"], b"", &[], LIMIT).await

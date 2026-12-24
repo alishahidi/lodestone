@@ -355,7 +355,7 @@ test("a task opens in a drawer with its log, change and checks, and the user dec
   await expect(drawer.getByText("attempt 2 of 2")).toBeVisible();
   // The log goes on by itself.
   await expect(drawer.getByRole("log")).toContainText("One test fails");
-  for (const name of [/Retry with feedback/, /Skip/, /Mark done/]) await expect(drawer.getByRole("button", { name })).toBeDisabled();
+  for (const name of [/Say something and try again/, /Skip/, /Mark as done/]) await expect(drawer.getByRole("button", { name })).toBeDisabled();
   await drawer.getByRole("tab", { name: "Context packet" }).click();
   await expect(drawer.getByText("What was wrong before")).toBeVisible();
   const text = drawer.getByLabel("The whole text");
@@ -375,7 +375,8 @@ test("a task opens in a drawer with its log, change and checks, and the user dec
   await expect(drawer).toHaveCount(0);
   await expect(page.getByRole("link", { name: /BIL-32/ })).toBeFocused();
 
-  await page.getByRole("link", { name: /BIL-44/ }).click();
+  // The card, and not the band above the board that names it too.
+  await page.locator("a.task", { hasText: "BIL-44" }).click();
   await drawer.getByRole("button", { name: "Skip" }).click();
   await page.getByRole("dialog", { name: "Skip BIL-44?" }).getByRole("button", { name: "Skip" }).click();
   await expect(page.getByRole("dialog", { name: "Skip BIL-44?" })).toHaveCount(0);
@@ -419,12 +420,17 @@ test("a task moves only while the button is pressed, and Enter opens it after th
 
 test("a drag scrolls the board at the end of the window", async ({ page }) => {
   await open(page, "/p/pr0004/board", { width: 1024, height: 420 });
-  const row = await page.getByRole("list", { name: "To do in Idempotent writes" }).getByRole("listitem").first().boundingBox();
+  const first = page.getByRole("list", { name: "To do in Idempotent writes" }).getByRole("listitem").first();
+  // What needs the user stands above the board.
+  await first.scrollIntoViewIfNeeded();
+  const row = await first.boundingBox();
   if (!row) throw new Error("no tasks");
+  const scrolled = () => page.locator("#main").evaluate((main) => main.scrollTop);
+  const before = await scrolled();
   await page.mouse.move(row.x + 40, row.y + 20);
   await page.mouse.down();
   await page.mouse.move(row.x + 40, 415, { steps: 5 });
-  await expect.poll(() => page.locator("#main").evaluate((main) => main.scrollTop)).toBeGreaterThan(50);
+  await expect.poll(async () => (await scrolled()) - before).toBeGreaterThan(50);
   await page.keyboard.press("Escape");
   await page.mouse.up();
 });
@@ -756,34 +762,57 @@ test("the drawer goes back to a checkpoint, and keeps the focus", async ({ page 
 });
 
 for (const [width, height] of [[1024, 700], [1280, 820]] as const)
-  test(`the band about circles leaves the panes their room at ${width} px`, async ({ page }) => {
+  test(`what needs the user leaves the panes their room at ${width} px, and goes when it is done`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await page.goto("/?mock=circles#/w/ws0001/live");
-    const band = page.getByRole("region", { name: /stopped$/ });
-    await expect(band).toContainText("WEB-19 stopped");
-    await expect(band).toContainText("1 more task after this one");
+    const band = page.getByRole("region", { name: "Needs you", exact: true });
+    const rows = band.getByRole("region", { name: /needs you$/ });
+    await expect(rows).toHaveCount(2);
     expect(await band.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
-    expect((await band.boundingBox())!.height).toBeLessThan(110);
     const pane = await page.getByRole("article").first().boundingBox();
-    expect(pane!.height).toBeGreaterThan(400);
-    const back = band.getByRole("button", { name: "Roll back 2 steps" });
+    expect(pane!.height).toBeGreaterThanOrEqual(360);
+    await band.getByRole("button", { name: "Show all 4" }).press("Enter");
+    await expect(rows).toHaveCount(4);
+    await expect(band.getByRole("region", { name: "SHA-8 needs you" }).getByRole("button", { name: /^Roll back/ })).toHaveCount(0);
+    const back = band.getByRole("region", { name: "WEB-19 needs you" }).getByRole("button", { name: "Roll back 2 steps" });
     await expect(back).toHaveAttribute("aria-disabled", "false");
     await back.press("Enter");
-    // Its place is taken by the next one, whose buttons do nothing at first.
-    await expect(band).toContainText("SHA-8 stopped");
-    expect(await page.evaluate(() => document.activeElement?.id)).toBe("main");
+    // The keyboard stays with what is left.
+    await expect(rows).toHaveCount(3);
+    await expect(band).toBeFocused();
     await expect(page.getByRole("button", { name: "Resume WEB-19" })).toBeVisible();
-    await expect(band.getByRole("button", { name: /^Roll back/ })).toHaveCount(0);
-    const close = band.getByRole("button", { name: "Dismiss SHA-8" });
-    await expect(close).toHaveAttribute("aria-disabled", "false");
-    await close.press("Enter");
+    // Each has one band, here and on the page of its project.
+    await expect(band.getByRole("region", { name: "SHA-8 needs you" })).toHaveCount(1);
+    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /shared-lib/ }).click();
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toHaveAccessibleName("SHA-8 needs you");
+    await page.getByRole("tab", { name: "Board" }).click();
+    await expect(rows).toHaveCount(1);
+    await expect(rows.getByRole("button", { name: "Skip" })).toHaveAttribute("aria-disabled", "false");
+    await rows.getByRole("button", { name: "Skip" }).press("Enter");
+    await page.getByRole("dialog").getByRole("button", { name: "Skip" }).press("Enter");
     await expect(band).toHaveCount(0);
-    // Closed for as long as the app is open.
-    await page.getByRole("link", { name: "Home" }).click();
-    await page.getByRole("link", { name: /^Live/ }).click();
-    await expect(page.getByRole("article").first()).toBeVisible();
-    await expect(band).toHaveCount(0);
+    await expect(page.getByRole("link", { name: /^Live/ })).toHaveAccessibleName(/2 things need you/);
   });
+
+test("a finished plan waits to be merged on every screen, and Not now takes it out of the number", async ({ page }) => {
+  await page.goto("/?mock=quick#/p/pr0004");
+  await page.getByRole("button", { name: "Resume project" }).click();
+  const row = page.getByRole("region", { name: "The finished plan of billing-api needs you" });
+  await expect(row).toBeVisible({ timeout: 15_000 });
+  const live = page.getByRole("link", { name: /^Live/ });
+  await expect(live).toHaveAccessibleName(/1 thing needs you/);
+  await live.click();
+  await expect(row).toContainText("not in your own branch yet");
+  await expect(row.getByRole("button", { name: /^Not now/ })).toHaveAttribute("aria-disabled", "false");
+  await row.getByRole("button", { name: /^Not now/ }).press("Enter");
+  await expect(row).toHaveCount(0);
+  await expect(live).not.toHaveAccessibleName(/need/);
+  await expect(page.locator("#main")).toBeFocused();
+  await page.getByRole("link", { name: "Home" }).click();
+  await page.getByRole("link", { name: "Look at the finished plan of billing-api" }).click();
+  await expect(page.getByRole("tab", { name: "Plan", exact: true })).toHaveAttribute("aria-selected", "true");
+});
 
 test("lines of two subagents come in below their own line, and the reader keeps the place", async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 700 });
@@ -825,9 +854,11 @@ test("lines of two subagents come in below their own line, and the reader keeps 
 test("in a tiny window the band and the panes can both be reached", async ({ page }) => {
   await page.setViewportSize({ width: 640, height: 410 });
   await page.goto("/?mock=circles#/w/ws0001/live");
-  const band = page.getByRole("region", { name: /stopped$/ });
+  const band = page.getByRole("region", { name: "Needs you", exact: true });
   await expect(band).toBeVisible();
   expect(await band.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  await band.getByRole("button", { name: /^Show all/ }).press("Enter");
+  await band.getByRole("button", { name: "Roll back 2 steps" }).scrollIntoViewIfNeeded();
   await expect(band.getByRole("button", { name: "Roll back 2 steps" })).toBeInViewport({ ratio: 1 });
   const box = page.getByRole("textbox", { name: "Message to BIL-32" });
   await box.scrollIntoViewIfNeeded();

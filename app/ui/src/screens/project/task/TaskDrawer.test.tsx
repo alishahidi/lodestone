@@ -112,13 +112,13 @@ describe("Task drawer", () => {
   it("offers the way back below the reason when the session went in circles", async () => {
     const circles = { run_id: "r1", error: "No rate", count: 3, checkpoint_id: "c1", steps: 2 };
     mocks.projectGet.mockResolvedValue(aProject("p1", "w1", "billing-api"));
-    mocks.workNow.mockResolvedValue({ running: [], commits: [], ended: [], needs_you: [{ task: other("t7", "BIL-7", {}), circles: null }, { task: task(), circles }] });
+    mocks.workNow.mockResolvedValue({ running: [], commits: [], ended: [], finished: [], needs_you: [{ task: other("t7", "BIL-7", {}), circles: null }, { task: task(), circles }] });
     mocks.taskGoBack.mockResolvedValue(task({ status: "paused" }));
     show(task());
     await userEvent.click(await button("Roll back 2 steps"));
     expect(mocks.workNow).toHaveBeenCalledWith("w1");
     expect(mocks.taskGoBack).toHaveBeenCalledExactlyOnceWith("t1", "c1", "files", null);
-    expect(screen.getAllByRole("button", { name: "Retry with feedback" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Say something and try again" })).toHaveLength(1);
   });
 
   it("only lists the checkpoints of a task that waits to go on", async () => {
@@ -187,8 +187,8 @@ describe("Task drawer", () => {
     show(paused);
     expect(await button("Resume BIL-1")).toBeEnabled();
     expect(await button("Skip")).toBeEnabled();
-    expect(await button("Mark done")).toBeEnabled();
-    expect(await button("Retry with feedback")).toBeDisabled();
+    expect(await button("Mark as done")).toBeEnabled();
+    expect(await button("Say something and try again")).toBeDisabled();
     expect(await screen.findByText("M, attempt 1 of 2")).toBeInTheDocument();
     expect(await screen.findByRole("list", { name: "Messages that wait" })).toHaveTextContent("Waits until it goes on: Use cents.");
     await tab("History");
@@ -360,7 +360,7 @@ describe("Task drawer", () => {
     mocks.taskRetry.mockResolvedValue(task({ status: "ready" }));
     mocks.projectGoOn.mockResolvedValue(aProject("p1", "w1", "billing-api", "running"));
     show(task());
-    await userEvent.click(await button(/Retry with feedback/));
+    await userEvent.click(await button(/Say something and try again/));
     expect(screen.getByRole("textbox", { name: "What should be different?" })).toHaveValue("Round half up");
     await userEvent.click(await button("Try again"));
     await waitFor(() => expect(mocks.taskRetry).toHaveBeenCalledWith("t1", "Round half up"));
@@ -369,7 +369,7 @@ describe("Task drawer", () => {
 
   it("tries it again with what the user says", async () => {
     show(task());
-    await userEvent.click(await button(/Retry with feedback/));
+    await userEvent.click(await button(/Say something and try again/));
     await userEvent.type(screen.getByRole("textbox", { name: "What should be different?" }), "Round half up.");
     mocks.taskRetry.mockRejectedValueOnce({ code: "invalid", message: "BIL-1 changed.", details: null });
     await userEvent.click(await button("Try again"));
@@ -393,16 +393,16 @@ describe("Task drawer", () => {
 
     mocks.taskDiff.mockResolvedValue({ patch: "diff --git a/a.ts b/a.ts\n@@ -1 +1 @@\n-1\n+2\n", cut: false });
     mocks.taskAccept.mockRejectedValue({ code: "invalid", message: "Another task changed the same lines.", details: null });
-    await userEvent.click(await button("Mark done"));
+    await userEvent.click(await button("Mark as done"));
     const done = await screen.findByRole("dialog", { name: "Mark BIL-1 as done?" });
     expect(await within(done).findByText(/The file it changed becomes a commit on lodestone\/rates-7k2q/)).toBeInTheDocument();
-    await userEvent.click(within(done).getByRole("button", { name: "Mark done" }));
+    await userEvent.click(within(done).getByRole("button", { name: "Mark as done" }));
     expect(await within(done).findByRole("alert")).toHaveTextContent("the same lines");
   });
 
   it("decides nothing while it is worked on, and offers nothing when it is over", async () => {
     const { unmount } = show(task({ status: "in_progress" }));
-    for (const name of [/Retry/, "Skip", "Mark done"]) expect(await button(name)).toBeDisabled();
+    for (const name of [/try again/, "Skip", "Mark as done"]) expect(await button(name)).toBeDisabled();
     unmount();
     show(task({ status: "done", status_reason: null, commit_sha: "e41f0a93bc52" }));
     expect(await screen.findByText("e41f0a9")).toBeInTheDocument();

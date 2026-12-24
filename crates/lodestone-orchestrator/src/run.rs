@@ -149,7 +149,7 @@ pub(crate) fn waits_for_review(task: &Task) -> bool {
 fn not_reviewed(why: &impl std::fmt::Display) -> String {
     format!(
         "{NOT_REVIEWED}: {why} Then choose \"Try again\": only the checks and the review are made \
-         again. Or look at the change yourself, then choose \"Mark done\"."
+         again. Or look at the change yourself, then choose \"Mark as done\"."
     )
 }
 
@@ -1071,7 +1071,8 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             let merged = self.vcs.merge(root, tree, &job.branch).await;
             drop(changing);
             if let Err(e @ GitError::CheckedOut { .. }) = &merged {
-                let reason = format!("The work passed every check. {e} Then choose \"Mark done\".");
+                let reason =
+                    format!("The work passed every check. {e} Then choose \"Mark as done\".");
                 return Ok(Attempt::Waiting { reason, summary });
             }
             match merged? {

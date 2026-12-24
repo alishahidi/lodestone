@@ -4,13 +4,15 @@ import type { HealthReport } from "@/bindings";
 import { Icon } from "@/components/Icon";
 import { Logo } from "@/components/Logo";
 import { Menu } from "@/components/Menu";
-import { StatusDot } from "@/components/Status";
+import { StatusDot, StatusLabel } from "@/components/Status";
 import { cn } from "@/lib/cn";
 import { readStored, writeStored } from "@/lib/storage";
 import { useMediaQuery } from "@/lib/useMediaQuery";
+import { needsWords, waitingIn, whoNeedsYou } from "@/lib/waiting";
 import { useInbox } from "@/queries/inbox";
 import { isOpen, useMessages } from "@/queries/messages";
 import { useHealth, useProjects, useWorkNow, useWorkspaces } from "@/queries/hooks";
+import { useLater } from "@/stores/later";
 import { sections } from "./sections";
 
 /** `isOn` marks it also on a screen that is not below its address. */
@@ -73,12 +75,32 @@ function WorkspaceSwitcher({ workspaceId }: { workspaceId: string | null }) {
   );
 }
 
+/** Everything in a workspace that needs the user now. */
+function useWaiting(workspaceId: string) {
+  const work = useWorkNow(workspaceId).data;
+  const later = useLater((s) => s.plans);
+  return work ? waitingIn(work, later) : [];
+}
+
+/** How many things need the user, as a number to see and in words to hear. Nothing when none does. */
+function NeedsCount({ count, isLast }: { count: number; isLast: boolean }) {
+  if (count === 0) return null;
+  return (
+    <StatusLabel status="needs_human" className={cn("asks gap-1!", isLast && "ml-auto")}>
+      <span>
+        <span aria-hidden>{count}</span>
+        <span className="sr-only">{needsWords(count)}</span>
+      </span>
+    </StatusLabel>
+  );
+}
+
 /** Links to the workspace's sections, with a count where it helps. */
 function Sections({ workspaceId }: { workspaceId: string }) {
   // A workspace task is opened from Home.
   const isChange = useMatch("/w/:ws/changes/*") !== null;
   const work = useWorkNow(workspaceId).data;
-  const asks = work?.asks.length ?? 0;
+  const needs = useWaiting(workspaceId);
   const drops = useInbox(workspaceId).data?.filter((e) => e.dropped.state !== "done").length ?? 0;
   const waiting = drops + (useMessages(workspaceId).data?.filter(isOpen).length ?? 0);
   const counts = {
@@ -87,23 +109,22 @@ function Sections({ workspaceId }: { workspaceId: string }) {
     running: work?.running.length || undefined,
     inbox: waiting || undefined,
   };
-  const said = asks === 1 ? "1 question for you" : `${asks} questions for you`;
   const links = sections.map((s) => (
-    <NavItem key={s.label} to={s.path(workspaceId)} end={s.label === "Home"} isOn={s.label === "Home" && isChange} title={s.count === "running" && asks > 0 ? `${s.label}, ${said}` : s.label}>
+    <NavItem key={s.label} to={s.path(workspaceId)} end={s.label === "Home"} isOn={s.label === "Home" && isChange} title={s.count === "running" && needs.length > 0 ? `${s.label}, ${needsWords(needs.length)}` : s.label}>
       <Icon name={s.icon} />
       {s.label}
       {s.count && counts[s.count] !== undefined && (
         <span className={cn("n", s.count === "running" && "text-run!")}>{counts[s.count]}</span>
       )}
-      {s.count === "running" && asks > 0 && <StatusDot status="needs_human" className="asks">{said}</StatusDot>}
+      {s.count === "running" && <NeedsCount count={needs.length} isLast={!counts.running} />}
     </NavItem>
   ));
   return (
     <>
       {links}
-      {/* On every screen, and there before the first question, so that a screen reader hears of it. */}
+      {/* On every screen, and there before the first of them, so that a screen reader hears of it. */}
       <p role="status" className="sr-only">
-        {asks > 0 && `${said} on Live`}
+        {whoNeedsYou(needs)}
       </p>
     </>
   );
@@ -112,6 +133,8 @@ function Sections({ workspaceId }: { workspaceId: string }) {
 /** The workspace's projects, each with its status glyph. */
 function ProjectList({ workspaceId }: { workspaceId: string }) {
   const projects = useProjects(workspaceId);
+  const needs = useWaiting(workspaceId);
+  const needOf = (id: string) => needs.filter((w) => w.projectId === id).length;
   const open = useMatch("/p/:id/*")?.params.id;
   const list = useRef<HTMLDivElement>(null);
   const isThere = projects.data?.some((p) => p.project.id === open);
@@ -124,9 +147,10 @@ function ProjectList({ workspaceId }: { workspaceId: string }) {
       <div className="fade px-2 pt-4 pb-1 text-xs whitespace-nowrap text-fg3">Projects</div>
       <div ref={list} className="scroll flex-1 overflow-x-hidden">
         {projects.data.map(({ project: p }) => (
-          <NavItem key={p.id} to={`/p/${p.id}`} title={`${p.name}, ${p.status.replace("_", " ")}`}>
+          <NavItem key={p.id} to={`/p/${p.id}`} title={[p.name, p.status.replace("_", " "), needOf(p.id) > 0 && needsWords(needOf(p.id))].filter(Boolean).join(", ")}>
             <StatusDot status={p.status} />
             <span className="block min-w-0 truncate">{p.name}</span>
+            <NeedsCount count={needOf(p.id)} isLast />
           </NavItem>
         ))}
       </div>

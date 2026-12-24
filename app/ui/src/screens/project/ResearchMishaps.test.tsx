@@ -45,7 +45,7 @@ describe("What the review of phase 15 found", () => {
     mocks.runLog!.mockResolvedValue({ lines: [], next: 0, cut: false, more: false });
     mocks.projectGet!.mockResolvedValue(project());
     mocks.taskCheckpoints!.mockResolvedValue([]);
-    mocks.workNow!.mockResolvedValue({ running: [], paused: [], plans: [], needs_you: [], commits: [], ended: [], asks: [] });
+    mocks.workNow!.mockResolvedValue({ running: [], paused: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] });
   });
 
   it("two quick changes of the settings both count", async () => {
@@ -85,7 +85,7 @@ describe("What the review of phase 15 found", () => {
     renderWithProviders(<TaskDrawer task={t} all={[t]} onClose={vi.fn()} />);
     await userEvent.click(await screen.findByRole("tab", { name: "Result" }));
     await screen.findByText("Two services.");
-    expect(screen.queryByRole("button", { name: "Mark done" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Mark as done" })).toBeNull();
     expect(screen.queryByText(/Mark the task as done/)).toBeNull();
   });
   const inClient = (client: QueryClient, ui: React.ReactElement) => render(<QueryClientProvider client={client}><MemoryRouter>{ui}</MemoryRouter></QueryClientProvider>);
@@ -146,10 +146,10 @@ describe("What the review of phase 15 found", () => {
     expect(within(d).queryByText(/What it changed so far stays/)).toBeNull();
   });
   it("trying again says that a missing review alone is made again", async () => {
-    const t = task({ status: "needs_human", status_reason: 'The result is there, but it was not reviewed: the budget is used. Then choose "Try again": only the review is made again. Or read the result yourself, then choose "Mark done".' });
+    const t = task({ status: "needs_human", status_reason: 'The result is there, but it was not reviewed: the budget is used. Then choose "Try again": only the review is made again. Or read the result yourself, then choose "Mark as done".' });
     mocks.taskDetail!.mockResolvedValue(detail(t, "A result."));
     renderWithProviders(<TaskDrawer task={t} all={[t]} onClose={vi.fn()} />);
-    await userEvent.click(await screen.findByRole("button", { name: "Retry with feedback" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Say something and try again" }));
     const d = await screen.findByRole("dialog", { name: "Try BIL-1 again" });
     expect(within(d).queryByText(/It looks again and corrects its last result/)).toBeNull();
   });
@@ -177,7 +177,7 @@ describe("What the review of phase 15 found", () => {
     const t = task({ status: "ready", attempts: 0 });
     mocks.taskDetail!.mockResolvedValue({ ...detail(t, null), runs: [] });
     renderWithProviders(<TaskDrawer task={t} all={[t]} onClose={vi.fn()} />);
-    await userEvent.click(await screen.findByRole("button", { name: "Mark done" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Mark as done" }));
     const d = await screen.findByRole("dialog", { name: "Mark BIL-1 as done?" });
     expect(within(d).queryByText(/although the review did not accept it/)).toBeNull();
   });

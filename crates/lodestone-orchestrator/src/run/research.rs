@@ -396,7 +396,7 @@ fn take_secrets_away(root: &Path) -> std::io::Result<()> {
 pub(super) fn not_reviewed(why: &impl std::fmt::Display) -> String {
     format!(
         "The result is there, but it was not reviewed: {why} Then choose \"Try again\": only the review is made again. \
-         Or read the result yourself, then choose \"Mark done\"."
+         Or read the result yourself, then choose \"Mark as done\"."
     )
 }
 

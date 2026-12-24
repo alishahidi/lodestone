@@ -1,10 +1,12 @@
 //! [`Vcs`] with the `git` program.
 
+use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 use crate::command::{
-    failed, git, git_with, path_of, repository_around, try_git, try_git_here, GitError, Output,
+    failed, git, git_with, look, path_of, repository_around, try_git, try_git_here, GitError,
+    Output,
 };
 use crate::snapshot::{compare, go_to, snapshot, Look};
 use crate::{
@@ -67,6 +69,44 @@ impl Git {
         let args = ["check-ignore", "-z", "--stdin"];
         // It also ends with an error when none is ignored.
         Ok(try_git(root, &args, &paths.join("\0")).await?.parts())
+    }
+
+    /// The commit that the person has checked out, and the last commit of each branch that is there, by its name. For
+    /// questions that come again and again: it is quick, and gives up soon.
+    pub async fn tips(
+        &self,
+        root: &Path,
+        branches: &[PlanBranch],
+    ) -> Result<(String, HashMap<String, String>), GitError> {
+        let args = ["rev-parse", "--verify", "HEAD^{commit}"];
+        let head = look(root, &args).await?;
+        if !head.ok {
+            return Err(failed(&args, &head));
+        }
+        let mut args = vec![
+            "for-each-ref".to_owned(),
+            "--format=%(objectname) %(refname:lstrip=2)".to_owned(),
+        ];
+        args.extend(branches.iter().map(PlanBranch::full_name));
+        let found = look(root, &args).await?;
+        if !found.ok {
+            return Err(failed(&args, &found));
+        }
+        let text = found.text();
+        let tips = text.lines().filter_map(|l| l.split_once(' '));
+        let tips = tips.map(|(tip, name)| (name.to_owned(), tip.to_owned()));
+        Ok((head.line(), tips.collect()))
+    }
+
+    /// Whether `commit` is in the history of `other`. A change that was only taken over with a new commit is not.
+    pub async fn is_in(&self, root: &Path, commit: &str, other: &str) -> Result<bool, GitError> {
+        let args = ["merge-base", "--is-ancestor", commit, other];
+        let output = look(root, &args).await?;
+        // "No" says nothing. A commit that cannot be read is no answer.
+        if !output.ok && !output.said().is_empty() {
+            return Err(failed(&args, &output));
+        }
+        Ok(output.ok)
     }
 }
 

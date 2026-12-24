@@ -1,7 +1,7 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { aProject, aSummary, healthy } from "@/test/data";
+import { anAsk, aProject, aSummary, aTask, healthy } from "@/test/data";
 import { renderWithProviders } from "@/test/render";
 import { ProjectScreen } from "./ProjectScreen";
 
@@ -13,10 +13,12 @@ const mocks = vi.hoisted(() => ({
   projectUpdate: vi.fn(),
   healthCheck: vi.fn(),
   projectFoundCommands: vi.fn(),
+  workNow: vi.fn(),
 }));
 vi.mock("@/bindings", () => ({ commands: mocks, events: {} }));
 
 const billing = aProject("p1", "w1", "billing-api", "running");
+const nothing = { running: [], paused: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] };
 const show = (route: string) => renderWithProviders(<ProjectScreen />, { route, path: "/p/:id/:tab?" });
 
 describe("ProjectScreen", () => {
@@ -27,6 +29,29 @@ describe("ProjectScreen", () => {
     mocks.activityList.mockResolvedValue([]);
     mocks.healthCheck.mockResolvedValue(healthy);
     mocks.projectFoundCommands.mockResolvedValue({ build: [], test: [], lint: [], contract: [] });
+    mocks.workNow.mockResolvedValue(nothing);
+  });
+
+  it("says on every tab what needs the user in this project, and only in this one", async () => {
+    const item = (n: number, project_id: string) => ({ task: aTask(n, { project_id, status: "needs_human", status_reason: "Tests: 1 failed" }), project: "x", circles: null });
+    const plan = { project_id: "p1", project: "billing-api", branch: "lodestone/rates", since: 5, is_seen: true };
+    mocks.workNow.mockResolvedValue({ ...nothing, needs_you: [item(1, "p1"), item(2, "p2")], finished: [plan], asks: [anAsk({ project_id: "p2" })] });
+    for (const tab of ["overview", "board", "graph", "budget", "library", "reports", "settings", "plan"]) {
+      const { unmount } = show(`/p/p1/${tab}`);
+      const band = await screen.findByRole("region", { name: "Needs you" });
+      expect(within(band).getByRole("region", { name: "BIL-1 needs you" })).toHaveTextContent("Tests: 1 failed");
+      expect(band).not.toHaveTextContent("BIL-2");
+      expect(within(band).queryByRole("region", { name: /asks$/ })).toBeNull();
+      // The Plan tab is the place that this leads to.
+      expect(within(band).queryAllByRole("link", { name: /finished plan/ })).toHaveLength(tab === "plan" ? 0 : 1);
+      unmount();
+    }
+  });
+
+  it("says when it cannot be read what needs the user", async () => {
+    mocks.workNow.mockRejectedValue({ code: "storage", message: "The database is locked.", details: null });
+    show("/p/p1");
+    expect(await screen.findByText("Could not read what needs you")).toBeInTheDocument();
   });
 
   it("shows the header, the numbers and a composer", async () => {

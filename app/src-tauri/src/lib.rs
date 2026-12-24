@@ -8,6 +8,7 @@ pub mod error;
 pub mod events;
 mod logging;
 pub mod looks;
+pub mod merges;
 pub mod notifications;
 pub mod state;
 

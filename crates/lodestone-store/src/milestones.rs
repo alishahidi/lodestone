@@ -24,6 +24,17 @@ pub struct NewMilestone {
     pub branch: Option<String>,
 }
 
+/// A plan whose tasks are all over and that made commits. All tasks of a project without a plan count as one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OverPlan {
+    /// The project.
+    pub project_id: String,
+    /// The branch with its commits.
+    pub branch: String,
+    /// When the last of its tasks was over.
+    pub since: i64,
+}
+
 /// The branch of tasks that belong to no plan.
 pub const TASKS_BRANCH: &str = "lodestone/tasks";
 
@@ -100,6 +111,30 @@ impl Store {
             Some(id) => self.get_milestone(id).await?.branch,
             None => TASKS_BRANCH.to_owned(),
         })
+    }
+
+    /// The plans of a workspace whose tasks are all over and that made commits, the one that is over longest first.
+    pub async fn over_plans(&self, workspace_id: &str) -> StoreResult<Vec<OverPlan>> {
+        let rows = sqlx::query_as!(
+            OverPlan,
+            r#"WITH over AS (
+                 SELECT t.project_id, COALESCE(m.branch, ?2) AS branch
+                 FROM projects p JOIN tasks t ON t.project_id = p.id
+                 LEFT JOIN milestones m ON m.id = t.milestone_id
+                 WHERE p.workspace_id = ?1 AND p.status <> 'archived'
+                 GROUP BY 1, 2
+                 HAVING SUM(t.status NOT IN ('done', 'skipped')) = 0
+                    AND SUM(t.status = 'done' AND t.commit_sha IS NOT NULL) > 0)
+               SELECT o.project_id AS "project_id!: String", o.branch AS "branch!: String",
+                 (SELECT COALESCE(MAX(e.created_at), 0) FROM tasks t
+                  LEFT JOIN milestones m ON m.id = t.milestone_id
+                  JOIN events e ON e.task_id = t.id AND e.kind = 'task.status_changed'
+                  WHERE t.project_id = o.project_id AND COALESCE(m.branch, ?2) = o.branch) AS "since!: i64"
+               FROM over o ORDER BY 3, 1, 2"#,
+            workspace_id,
+            TASKS_BRANCH
+        );
+        Ok(rows.fetch_all(&self.pool).await?)
     }
 
     /// Creates a milestone.
@@ -252,5 +287,71 @@ mod tests {
         store.clear_plan(&p.id).await.unwrap();
         assert!(store.list_milestones(&p.id).await.unwrap().is_empty());
         assert!(store.list_tasks(&p.id).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_plan_is_over_when_all_its_tasks_are_and_one_has_a_commit() {
+        let (store, _dir) = temp_store().await;
+        let p = seed_project(&store).await;
+        let mut plans = Vec::new();
+        // The rates have two milestones.
+        for branch in ["lodestone/rates", "lodestone/rates", "lodestone/texts"] {
+            let new = NewMilestone {
+                project_id: p.id.clone(),
+                branch: Some(branch.into()),
+                ..Default::default()
+            };
+            plans.push(store.create_milestone(&new).await.unwrap().id);
+        }
+        let add = async |id: &str, milestone: Option<&String>| {
+            let new = NewTask {
+                id: Some(id.into()),
+                project_id: p.id.clone(),
+                milestone_id: milestone.cloned(),
+                title: id.into(),
+                ..Default::default()
+            };
+            store.create_task(&new).await.unwrap();
+        };
+        let go = async |id: &str, steps: &[&str]| {
+            for to in steps {
+                let to = to.parse().unwrap();
+                store.set_task_status(id, to, None).await.unwrap();
+            }
+        };
+        let done = ["ready", "in_progress", "verifying", "done"];
+        let over = async || {
+            let found = store.over_plans(&p.workspace_id).await.unwrap();
+            found.into_iter().map(|o| o.branch).collect::<Vec<_>>()
+        };
+        add("rate", Some(&plans[0])).await;
+        add("round", Some(&plans[1])).await;
+        add("text", Some(&plans[2])).await;
+        go("rate", &done).await;
+        store
+            .set_task_result("rate", None, Some("abc"))
+            .await
+            .unwrap();
+        assert!(over().await.is_empty());
+        go("round", &["ready", "skipped"]).await;
+        // Nothing of it was changed, so there is nothing to merge.
+        go("text", &done).await;
+        assert_eq!(over().await, ["lodestone/rates"]);
+        let since = async || store.over_plans(&p.workspace_id).await.unwrap()[0].since;
+        let before = since().await;
+        store
+            .set_task_result("rate", Some("Later."), Some("abc"))
+            .await
+            .unwrap();
+        assert_eq!(since().await, before);
+
+        add("alone", None).await;
+        go("alone", &done).await;
+        store
+            .set_task_result("alone", None, Some("def"))
+            .await
+            .unwrap();
+        assert_eq!(over().await, ["lodestone/rates", TASKS_BRANCH]);
+        assert!(store.over_plans("else").await.unwrap().is_empty());
     }
 }

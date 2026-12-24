@@ -8,6 +8,7 @@ import { renderWithProviders } from "@/test/render";
 import { ProjectScreen } from "./ProjectScreen";
 
 const mocks = vi.hoisted(() => ({
+  workNow: vi.fn(),
   healthCheck: vi.fn(),
   projectGet: vi.fn(),
   projectList: vi.fn(),
@@ -68,6 +69,7 @@ function pendingSizing() {
 describe("Plan tab", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    mocks.workNow.mockResolvedValue({ running: [], paused: [], plans: [], needs_you: [], commits: [], ended: [], finished: [], asks: [] });
     usePlanning.setState({ texts: {}, runs: {}, views: {} });
     mocks.healthCheck.mockResolvedValue(healthy);
     mocks.projectGet.mockResolvedValue(billing);

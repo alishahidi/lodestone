@@ -2,15 +2,18 @@ import { Navigate, useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
 import type { Project } from "@/bindings";
 import { Button } from "@/components/Button";
-import { ErrorState, LoadingState } from "@/components/Feedback";
+import { ErrorState, LoadingState, OldData } from "@/components/Feedback";
 import { Icon } from "@/components/Icon";
 import { StatusLabel } from "@/components/Status";
 import { Tabs } from "@/components/Tabs";
 import { errorMessage } from "@/lib/errors";
 import { shortPath } from "@/lib/path";
-import { useHealth, useHomeDir, usePauseProject, useProject, useStartProject } from "@/queries/hooks";
+import { waitingIn } from "@/lib/waiting";
+import { useHealth, useHomeDir, usePauseProject, useProject, useStartProject, useWorkNow } from "@/queries/hooks";
 import { ProjectLibrary } from "@/screens/library/LibraryScreen";
+import { NeedsBand } from "@/screens/needs/NeedsBand";
 import { ProjectReports } from "@/screens/reports/ProjectReports";
+import { useLater } from "@/stores/later";
 import { Budget } from "./Budget";
 import { Board } from "./board/Board";
 import { Graph } from "./graph/Graph";
@@ -64,6 +67,21 @@ function Header({ project: p }: { project: Project }) {
   );
 }
 
+/** What needs the user in this project, on every tab. */
+function Needs({ project, tab }: { project: Project; tab: string }) {
+  const work = useWorkNow(project.workspace_id);
+  const later = useLater((s) => s.plans);
+  // The Plan tab shows the plan itself.
+  const isShown = (kind: string) => tab !== "plan" || kind === "ask" || kind === "task";
+  const waiting = work.data ? waitingIn(work.data, later).filter((w) => w.projectId === project.id && isShown(w.kind)) : [];
+  return (
+    <>
+      <OldData title="Could not read what needs you" query={work} />
+      <NeedsBand key={project.id} waiting={waiting} />
+    </>
+  );
+}
+
 function TabContent({ tab, project }: { tab: string; project: Project }) {
   if (tab === "overview") return <Overview key={project.id} project={project} />;
   if (tab === "plan") return <Plan key={project.id} project={project} />;
@@ -94,6 +112,7 @@ export function ProjectScreen() {
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <Header project={p} />
+      <Needs project={p} tab={tab} />
       <Tabs
         label={p.name}
         value={tab}

@@ -15,3 +15,13 @@ export function writeStored(key: string, value: string): void {
     // Nothing to do.
   }
 }
+
+/** Reads a remembered list of texts. Empty when there is none, or when it cannot be read. */
+export function readStoredList(key: string): string[] {
+  try {
+    const list: unknown = JSON.parse(readStored(key) ?? "[]");
+    return Array.isArray(list) ? list.filter((one) => typeof one === "string") : [];
+  } catch {
+    return [];
+  }
+}

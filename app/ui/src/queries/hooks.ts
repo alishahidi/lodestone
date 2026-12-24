@@ -703,6 +703,9 @@ export function useDecideTask(projectId: string) {
   });
 }
 
+/** Nothing tells Lodestone when the user merges a finished plan in a terminal, so it looks again. */
+const MERGE_REFRESH = 10_000;
+
 const workNowOptions = (workspaceId: string) =>
   queryOptions({
     queryKey: qk.workNow(workspaceId),
@@ -714,7 +717,7 @@ const workNowOptions = (workspaceId: string) =>
       return work;
     },
     enabled: workspaceId !== "",
-    refetchInterval: (query) => ((query.state.data?.running.length ?? 0) > 0 ? 3000 : false),
+    refetchInterval: ({ state: { data } }) => (data?.running.length ? 3000 : data?.finished.length ? MERGE_REFRESH : false),
   });
 
 /** What runs, waits for the user and was finished in a workspace. The tokens of what runs are read again and again. */

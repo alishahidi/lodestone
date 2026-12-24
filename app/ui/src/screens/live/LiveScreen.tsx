@@ -8,10 +8,12 @@ import { Segmented, type Segment } from "@/components/Segmented";
 import { plural } from "@/lib/format";
 import { endedPanes, endOf, placePanes } from "@/lib/live";
 import { isOver } from "@/lib/tasks";
+import { waitingIn } from "@/lib/waiting";
 import { useHeldPanes, useWorkNow } from "@/queries/hooks";
 import { useDrafts } from "@/stores/drafts";
 import { useEndedStore } from "@/stores/ended";
-import { CirclesBand } from "./CirclesBand";
+import { useLater } from "@/stores/later";
+import { NeedsBand } from "../needs/NeedsBand";
 import { Pane } from "./Pane";
 import { Panes, type Layout } from "./Panes";
 
@@ -53,7 +55,10 @@ function LiveContent({ work, workspaceId }: { work: WorkNow; workspaceId: string
     useEndedStore.getState().close(some.map(endOf));
     useDrafts.getState().forget(some.map((e) => e.item.task).filter(isOver).map((t) => t.id));
   };
-  const { running, paused, asks, needs_you } = work;
+  const { running, paused, asks } = work;
+  // A question is answered in the pane of its task.
+  const isInPane = (taskId: string) => panes.some(({ item }) => item.task.id === taskId);
+  const waiting = waitingIn({ ...work, asks: asks.filter((a) => !isInPane(a.task_id)) }, useLater((s) => s.plans));
   const projects = new Set(running.map((i) => i.task.project_id)).size;
   const runs = running.length > 0 ? `${plural(running.length, "task")} in ${plural(projects, "project")}` : "Nothing runs";
   const waits = paused.length > 0 && `${plural(paused.length, "task")} ${paused.length === 1 ? "is" : "are"} paused`;
@@ -68,7 +73,7 @@ function LiveContent({ work, workspaceId }: { work: WorkNow; workspaceId: string
         )}
         {panes.length > 0 && <Segmented options={layouts} value={layout} onChange={setLayout} label="Layout" />}
       </PageHeader>
-      <CirclesBand items={needs_you} />
+      <NeedsBand waiting={waiting} isNamed />
       {isQuiet && panes.length > 0 && <h2 className="-mb-2 font-bold">Last tasks</h2>}
       {panes.length === 0 ? (
         <EmptyState

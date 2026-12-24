@@ -9,6 +9,7 @@ use lodestone_store::Store;
 
 use crate::active_runs::ActiveRuns;
 use crate::looks::Looks;
+use crate::merges::Merges;
 
 /// App-settings key for a user-chosen `claude` path.
 pub const CLAUDE_PATH_KEY: &str = "claude_path";
@@ -28,6 +29,8 @@ pub struct AppState {
     pub proof: Proof,
     /// Sources for the library that the user looks at.
     pub looks: Looks,
+    /// Which finished plans the user has merged.
+    pub merges: Merges,
 }
 
 impl AppState {
@@ -40,6 +43,7 @@ impl AppState {
             runs: ActiveRuns::default(),
             proof: Proof::default(),
             looks: Looks::default(),
+            merges: Merges::default(),
         }
     }
 

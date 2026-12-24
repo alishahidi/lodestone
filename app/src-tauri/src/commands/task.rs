@@ -28,6 +28,7 @@ use tauri::{AppHandle, State};
 use tauri_specta::Event;
 
 use crate::commands::ended::{ended_lately, EndedTask};
+use crate::commands::finished::{finished_plans, FinishedPlan};
 use crate::error::{AppError, AppResult};
 use crate::events::{TaskProgressEvent, WorkChangedEvent};
 use crate::state::AppState;
@@ -540,6 +541,8 @@ pub struct WorkNow {
     pub commits: Vec<WorkItem>,
     /// The tasks whose work ended last, in whatever way, the newest first.
     pub ended: Vec<EndedTask>,
+    /// Plans that are finished and not merged, the one that waits longest first.
+    pub finished: Vec<FinishedPlan>,
     /// What sessions want to do and wait to be allowed, the oldest first.
     pub asks: Vec<Permission>,
 }
@@ -594,6 +597,7 @@ pub async fn work_now(state: State<'_, AppState>, workspace_id: String) -> AppRe
         needs_you: with_runs(&state, needs_you).await?,
         commits: with_runs(&state, commits).await?,
         ended: ended_lately(&state, &workspace_id, &projects).await?,
+        finished: finished_plans(&state, &workspace_id, &projects).await?,
     })
 }
 

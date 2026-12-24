@@ -66,7 +66,7 @@ interface PaneProps {
 
 /** Why a message that is half written cannot be sent any more, and what becomes of it. */
 const overText = (task: Task) =>
-  needsPerson(task) ? 'Its session ended. What you wrote is in "Retry with feedback" too.' : "Its session ended, so nobody reads messages any more.";
+  needsPerson(task) ? 'Its session ended. What you wrote is in "Say something and try again" too.' : "Its session ended, so nobody reads messages any more.";
 
 /** One task: what it is, what it used, and its log or its checkpoints. While somebody works on it, it can be steered here. */
 export function Pane({ item: { task, project, run: newest, reviews, over_estimate, unread, pausing, cancelling }, asks, rest: atRest, ended, onClose }: PaneProps) {

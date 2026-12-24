@@ -970,6 +970,20 @@ export type FindingKind =
 /**  The user's own folder, which has their name in it. */
 "home_folder";
 
+/**  A plan whose tasks are all over, and whose commits the user has not merged. */
+export type FinishedPlan = {
+	/**  The project. */
+	project_id: string,
+	/**  Its name. */
+	project: string,
+	/**  The branch with the commits. */
+	branch: string,
+	/**  When the last of its tasks was over. */
+	since: number,
+	/**  Whether git was seen saying that it is not merged. If not, it may be. */
+	is_seen: boolean,
+};
+
 /**  What Lodestone finds by itself to check the work in a project, without what the user chose. Runs nothing. */
 export type FoundCommands = {
 	/**  What builds it. A project with two build tools has two. */
@@ -2985,6 +2999,8 @@ export type WorkNow = {
 	commits: WorkItem[],
 	/**  The tasks whose work ended last, in whatever way, the newest first. */
 	ended: EndedTask[],
+	/**  Plans that are finished and not merged, the one that waits longest first. */
+	finished: FinishedPlan[],
 	/**  What sessions want to do and wait to be allowed, the oldest first. */
 	asks: Permission[],
 };
