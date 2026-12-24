@@ -1929,7 +1929,7 @@ dependencies = [
 
 [[package]]
 name = "lodestone"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "lodestone-git",
  "lodestone-orchestrator",
@@ -1940,7 +1940,7 @@ dependencies = [
 
 [[package]]
 name = "lodestone-app"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -1977,7 +1977,7 @@ dependencies = [
 
 [[package]]
 name = "lodestone-budget"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "chrono",
  "lodestone-domain",
@@ -1991,7 +1991,7 @@ dependencies = [
 
 [[package]]
 name = "lodestone-context"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "lodestone-domain",
  "tree-sitter",
@@ -2005,7 +2005,7 @@ dependencies = [
 
 [[package]]
 name = "lodestone-domain"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "glob",
  "schemars",
@@ -2017,7 +2017,7 @@ dependencies = [
 
 [[package]]
 name = "lodestone-files"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "tempfile",
  "thiserror 2.0.21",
@@ -2025,7 +2025,7 @@ dependencies = [
 
 [[package]]
 name = "lodestone-git"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "lodestone-domain",
  "tempfile",
@@ -2036,7 +2036,7 @@ dependencies = [
 
 [[package]]
 name = "lodestone-guard"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "lodestone-domain",
  "serde",
@@ -2046,7 +2046,7 @@ dependencies = [
 
 [[package]]
 name = "lodestone-hook"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "lodestone-guard",
  "serde_json",
@@ -2055,7 +2055,7 @@ dependencies = [
 
 [[package]]
 name = "lodestone-inbox"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "lodestone-context",
  "lodestone-domain",
@@ -2072,7 +2072,7 @@ dependencies = [
 
 [[package]]
 name = "lodestone-library"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "chrono",
  "lodestone-context",
@@ -2091,7 +2091,7 @@ dependencies = [
 
 [[package]]
 name = "lodestone-links"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "lodestone-context",
  "lodestone-domain",
@@ -2105,7 +2105,7 @@ dependencies = [
 
 [[package]]
 name = "lodestone-mcp"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "lodestone-budget",
  "lodestone-context",
@@ -2119,7 +2119,7 @@ dependencies = [
 
 [[package]]
 name = "lodestone-mcp-server"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "lodestone-domain",
  "lodestone-guard",
@@ -2132,7 +2132,7 @@ dependencies = [
 
 [[package]]
 name = "lodestone-orchestrator"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "lodestone-budget",
  "lodestone-context",
@@ -2156,7 +2156,7 @@ dependencies = [
 
 [[package]]
 name = "lodestone-planner"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "lodestone-budget",
  "lodestone-context",
@@ -2177,7 +2177,7 @@ dependencies = [
 
 [[package]]
 name = "lodestone-runner"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "base64 0.22.1",
  "lodestone-domain",
@@ -2192,7 +2192,7 @@ dependencies = [
 
 [[package]]
 name = "lodestone-store"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "lodestone-domain",
  "serde",
