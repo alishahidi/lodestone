@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id, project_id, title, goal, \"order\", branch, status, created_at, updated_at\n               FROM milestones WHERE project_id = ? ORDER BY \"order\", id",
+  "query": "SELECT id, project_id, title, goal, \"order\", branch, in_folder AS \"in_folder: bool\", plan, status, created_at, updated_at\n               FROM milestones WHERE id = ?",
   "describe": {
     "columns": [
       {
@@ -34,18 +34,28 @@
         "type_info": "Text"
       },
       {
-        "name": "status",
+        "name": "in_folder: bool",
         "ordinal": 6,
+        "type_info": "Integer"
+      },
+      {
+        "name": "plan",
+        "ordinal": 7,
+        "type_info": "Text"
+      },
+      {
+        "name": "status",
+        "ordinal": 8,
         "type_info": "Text"
       },
       {
         "name": "created_at",
-        "ordinal": 7,
+        "ordinal": 9,
         "type_info": "Integer"
       },
       {
         "name": "updated_at",
-        "ordinal": 8,
+        "ordinal": 10,
         "type_info": "Integer"
       }
     ],
@@ -60,9 +70,11 @@
       false,
       false,
       false,
+      true,
+      false,
       false,
       false
     ]
   },
-  "hash": "02a2c2dc3856b1bacd7ed3ed9dcfb5936679c0841740e9512382e28142db8dec"
+  "hash": "ed8aa703cd56745c06eb5bae79e5f17ecb1e3a578ed8124eec3bbc9fbc803c73"
 }

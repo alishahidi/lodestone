@@ -190,6 +190,36 @@ impl Git {
         problem
     }
 
+    /// Checks a branch out in the user's folder, and makes it from `from` first when that is given. What is not committed comes
+    /// along. When it would be lost, git refuses and nothing changes.
+    pub async fn switch(
+        &self,
+        root: &Path,
+        branch: &PlanBranch,
+        from: Option<&PlanBranch>,
+    ) -> Result<(), GitError> {
+        if let Some(what) = self.folder(root).await?.middle {
+            return refused(format!(
+                "Your folder is in the middle of {what}. End it there first."
+            ));
+        }
+        let mut args = vec!["switch", "--quiet", "--no-guess"];
+        if from.is_some() {
+            args.push("--create");
+        }
+        args.push(branch.name());
+        args.extend(from.map(PlanBranch::name));
+        let done = run_for_user(root, &args, b"").await?;
+        if done.ok {
+            return Ok(());
+        }
+        refused(format!(
+            "Your folder stays where it is, because git does not switch to {}. {}",
+            branch.name(),
+            done.said()
+        ))
+    }
+
     /// The last commit of the branch that is checked out, when it can be taken back: nobody else has it, and it is no merge.
     pub async fn undoable(&self, root: &Path) -> Result<Option<String>, GitError> {
         let line = git(root, &["rev-list", "--parents", "--max-count=1", "HEAD"])

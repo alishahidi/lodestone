@@ -6,7 +6,7 @@ use lodestone_domain::{Project, ReviewedWork, Task};
 use lodestone_git::Vcs;
 use lodestone_store::{Move, Store, StoreError};
 
-use crate::run::{branch_of, TaskError};
+use crate::run::{is_there, place_of, Place, TaskError};
 use crate::schedule::{Desk, Scheduler};
 
 impl Scheduler {
@@ -68,7 +68,9 @@ async fn begin(
     // An earlier try could have got through git and no further. Then the decision stays open.
     let root = Path::new(&project.root_path);
     let was_there = to == Move::RollBack;
-    if moved.is_err() && vcs.is_on_a_branch(root, commit).await.ok() == Some(was_there) {
+    let place = place_of(store, task).await?;
+    let is_there = is_there(vcs, root, &place, &task.id, commit);
+    if moved.is_err() && is_there.await.ok() == Some(was_there) {
         store.note_move(change_id, &task.id, None).await?;
     }
     moved?;
@@ -83,11 +85,13 @@ async fn move_commit(
     commit: &str,
     to: Move,
 ) -> Result<(), TaskError> {
-    let branch = branch_of(store, task).await?;
-    let root = Path::new(&project.root_path);
-    match to {
-        Move::RollBack => vcs.take_back(root, &branch, commit, &task.id).await?,
-        Move::BringBack => vcs.bring_back(root, &branch, commit).await?,
+    let place = place_of(store, task).await?;
+    let (root, id) = (Path::new(&project.root_path), &task.id);
+    match (to, &place) {
+        (Move::RollBack, Place::Branch(b)) => vcs.take_back(root, b, commit, id).await?,
+        (Move::BringBack, Place::Branch(b)) => vcs.bring_back(root, b, commit).await?,
+        (Move::RollBack, Place::Folder(b)) => vcs.take_out_of_folder(root, b, id, commit).await?,
+        (Move::BringBack, Place::Folder(b)) => vcs.put_back_in_folder(root, b, id, commit).await?,
     }
     Ok(())
 }

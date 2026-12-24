@@ -481,7 +481,7 @@ function earlierBoard(project: Project, more = 0): Board {
     title,
     goal: "",
     order,
-    branch: "lodestone/safer-invoices-4f9d",
+    branch: "lodestone/safer-invoices-4f9d", in_folder: false,
     status: order === 0 ? ("done" as const) : ("in_progress" as const),
     created_at: t,
     updated_at: t,
@@ -981,6 +981,7 @@ function approvePlan(db: Db, projectId: string, version: number, chosen?: Branch
       goal,
       order,
       branch,
+      in_folder: true,
       status: "todo" as const,
       ...times,
     };
@@ -1129,7 +1130,7 @@ function doRequest(db: Db, projectId: string, request: string, way: TaskWay, cho
   const times = { created_at: t, updated_at: t };
   const title = request.split("\n")[0] ?? request;
   const branch = takeBranch(db.branches, row.project, request, branchNames(db, projectId), chosen);
-  const milestone = { id: id("mi"), project_id: projectId, title, goal: "A request of its own, without a plan.", order: 99, branch, status: "todo" as const, ...times };
+  const milestone = { id: id("mi"), project_id: projectId, title, goal: "A request of its own, without a plan.", order: 99, branch, in_folder: true, status: "todo" as const, ...times };
   const task: Task = {
     id: id("ta"), key: `${row.project.key_prefix}-${row.tasks_total + 1}`, project_id: projectId, milestone_id: milestone.id, title,
     description: title === request ? "" : request, tags: [], size: "s", way, scope_paths: ["**"], context_files: [],
@@ -1152,7 +1153,7 @@ function addPart(db: Db, project: Project, plan: PartPlan, depends_on: string[])
   const row = findProject(db, project.id);
   const times = { created_at: now(), updated_at: now() };
   const branch = "lodestone/rename-amount-to-amountminor-4f9d";
-  const milestone = { id: id("mi"), project_id: project.id, title: plan.title, goal: "", order: 9, branch, status: "todo" as const, ...times };
+  const milestone = { id: id("mi"), project_id: project.id, title: plan.title, goal: "", order: 9, branch, in_folder: false, status: "todo" as const, ...times };
   const key = `${project.key_prefix}-${row.tasks_total + 1}`;
   const task: Task = { ...plan, id: id("ta"), key, project_id: project.id, milestone_id: milestone.id, depends_on, status: "todo", attempts: 0, order: 0, ...times };
   db.approved.set(project.id, [...(db.approved.get(project.id) ?? []), { milestone, tasks: [task] }]);
@@ -2272,13 +2273,19 @@ function handle(db: Db, cmd: string, a: Args): unknown {
       return decideTask(db, a.taskId, "skipped");
     case "task_accept":
       return decideTask(db, a.taskId, "done");
+    case "task_take_out": {
+      const why = "You took it out of your folder. Its work is kept, so you can put it back.";
+      return Object.assign(findTask(db, a.taskId), { status: "skipped", status_reason: why, updated_at: now() });
+    }
+    case "task_put_back":
+      return Object.assign(findTask(db, a.taskId), { status: "done", status_reason: null, updated_at: now() });
     case "task_detail": {
       const task = findTask(db, a.taskId);
-      const branch = boardOf(db, task.project_id).milestones.find((m) => m.id === task.milestone_id)?.branch;
+      const place = boardOf(db, task.project_id).milestones.find((m) => m.id === task.milestone_id);
       const others = db.projects.filter((r) => r.project.id !== task.project_id).flatMap((r) => boardOf(db, r.project.id).tasks);
       const needs_elsewhere = others.filter((t) => task.depends_on.includes(t.id));
       const blocks_elsewhere = others.filter((t) => t.depends_on.includes(task.id));
-      return { task, needs_elsewhere, blocks_elsewhere, messages: messagesOf(db, task), pausing: db.pausing.has(task.id), cancelling: db.cancelling.has(task.id), asks: asksOf(db, task), runs: runsOf(task), branch: branch ?? "lodestone/tasks", max_attempts: 2, tokens: isOverEstimate(task) ? 182_000 : 41_000, over_estimate: isOverEstimate(task) };
+      return { task, needs_elsewhere, blocks_elsewhere, messages: messagesOf(db, task), pausing: db.pausing.has(task.id), cancelling: db.cancelling.has(task.id), asks: asksOf(db, task), runs: runsOf(task), branch: place?.branch ?? "lodestone/tasks", in_folder: place?.in_folder ?? false, max_attempts: 2, tokens: isOverEstimate(task) ? 182_000 : 41_000, over_estimate: isOverEstimate(task) };
     }
     case "task_diff": {
       const patch = patchOf(findTask(db, a.taskId));

@@ -5,7 +5,7 @@ import { axisOf, marksThatFit, partsOf, placeOn, spanWords } from "./timeline";
 
 const at = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min).getTime();
 const milestone = (id: string, title: string, order: number): Milestone => ({
-  id, title, order, project_id: "p1", goal: "", branch: "lodestone/x-7k2q", status: "todo", created_at: 0, updated_at: 0,
+  id, title, order, project_id: "p1", goal: "", branch: "lodestone/x-7k2q", in_folder: false, status: "todo", created_at: 0, updated_at: 0,
 });
 const texts = (from: number, until: number, now = until) => axisOf([{ from, until }], now)?.marks.map((m) => m.text);
 

@@ -1,4 +1,4 @@
-//! The task loop: takes one task from ready to a commit on its plan's branch.
+//! The task loop: takes one task from ready to finished work in the user's folder, or on its plan's branch.
 
 pub(crate) mod research;
 
@@ -14,7 +14,7 @@ use lodestone_domain::scope::Scope;
 use lodestone_domain::verify::{Check, CheckKind, CheckStatus, Report};
 use lodestone_domain::{
     readiness, BudgetScope, Event, Id, PermissionMode, Project, Run, RunExitStatus, RunKind, Task,
-    TaskStatus, TaskWay,
+    TaskStatus, TaskWay, Timestamp,
 };
 use lodestone_git::{GitError, Merged, PlanBranch, Vcs, Worktree};
 use lodestone_guard::GIT_FORBIDDEN;
@@ -26,7 +26,7 @@ use lodestone_planner::run::{numbered, task_text, Planner, PlanningError, Planni
 use lodestone_planner::templates::{LoadedTemplate, Template, TemplateError};
 use lodestone_runner::stream::StreamEvent;
 use lodestone_runner::{AgentRunner, Attachment, Message, RunOutcome, RunSpec};
-use lodestone_store::{event_kinds, NewRun, NewSession, Store, StoreError, TaskReturn};
+use lodestone_store::{event_kinds, now_ms, NewRun, NewSession, Store, StoreError, TaskReturn};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, watch, Mutex};
 
@@ -146,6 +146,8 @@ pub(crate) const NOT_REVIEWED: &str = "The work is there, but it was not reviewe
 pub(crate) const WITH_WORK: &str = "It goes on with the work of the last try.";
 /// How the reason begins of a task whose work does not fit to that of another one.
 pub(crate) const SAME_LINES: &str = "Another task changed the same lines";
+/// The same for one whose work does not fit to what is in the user's folder.
+pub(crate) const SAME_LINES_HERE: &str = "Your folder has other changes in the same lines";
 
 /// True for a reason that says so. It has to outlive a time in which the task waits for another one.
 pub(crate) fn is_not_reviewed(reason: Option<&str>) -> bool {
@@ -189,7 +191,9 @@ enum From {
 struct Job<'a> {
     project: &'a Project,
     task: Task,
-    branch: PlanBranch,
+    place: Place,
+    /// When its files were taken. 0 when that was in an earlier run.
+    began: Timestamp,
     before: Before,
     /// What git ignores in the folder, from before the first attempt.
     ignored: Vec<String>,
@@ -208,7 +212,7 @@ struct Job<'a> {
 
 /// How an attempt ended.
 enum Attempt {
-    /// The commit is on the plan's branch.
+    /// The commit is on the plan's branch, or its change is in the user's folder.
     Done { commit: String, summary: String },
     /// Something is wrong that another attempt may correct: for people, and for the next attempt.
     Refused { reason: String, problems: String },
@@ -578,16 +582,19 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         templates.load(Template::Purposes)?;
         templates.load(Template::Watch)?;
 
-        let branch = branch_of(self.store(), &task).await?;
+        let place = place_of(self.store(), &task).await?;
+        let began = if base.is_some() { 0 } else { now_ms() };
         let root = Path::new(&project.root_path);
         let mut folder = worktree_of(self.planner.data_dir(), project, &task);
         if base.is_some() {
             folder.set_extension("before");
         }
         let changing = self.repository.lock().await;
-        let tip = match base {
-            Some(_) => self.vcs.open_branch(root, &branch).await?,
-            None => newest(self.store(), &self.vcs, project, &branch).await?,
+        let tip = match (&base, &place) {
+            // It goes on with what it has. Where the user is now counts only at its end.
+            (Some(base), Place::Folder(_)) => base.clone(),
+            (Some(_), Place::Branch(branch)) => self.vcs.open_branch(root, branch).await?,
+            (None, _) => newest(self.store(), &self.vcs, project, &place).await?,
         };
         if base.is_none() {
             // They were in the folder that is made afresh.
@@ -668,7 +675,8 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
             let job = Job {
                 project,
                 task,
-                branch,
+                place,
+                began,
                 before,
                 ignored,
                 prompt,
@@ -706,7 +714,8 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         let job = Job {
             project,
             task,
-            branch,
+            place,
+            began,
             before,
             ignored,
             prompt,
@@ -1117,7 +1126,7 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
         Ok((run, outcome))
     }
 
-    /// Verifies the work and brings it into the plan's branch. When that moved on meanwhile, the
+    /// Verifies the work and brings it to its place. When other work got there meanwhile, the
     /// two together are verified again.
     async fn check(
         &self,
@@ -1217,9 +1226,24 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
                 .set_task_result(&job.task.id, Some(&summary), Some(&commit))
                 .await?;
             let changing = self.repository.lock().await;
-            let merged = self.vcs.merge(root, tree, &job.branch).await;
+            let mut merged = bring(&self.vcs, root, tree, &job.place, &job.task.id).await;
+            if matches!(job.place, Place::Folder(_)) && !self.others_ended(job).await? {
+                // Only the user went on in their folder. Another check would hold their open edits against the task, and
+                // nothing is committed here. So it comes there as soon as it fits.
+                for _ in 0..MAX_MOVES {
+                    let Ok(Merged::Moved(moved)) = &merged else {
+                        break;
+                    };
+                    *tree = moved.clone();
+                    let commit = self.vcs.head(&tree.path).await?;
+                    self.store()
+                        .set_task_result(&job.task.id, Some(&summary), Some(&commit))
+                        .await?;
+                    merged = bring(&self.vcs, root, tree, &job.place, &job.task.id).await;
+                }
+            }
             drop(changing);
-            if let Err(e @ GitError::CheckedOut { .. }) = &merged {
+            if let Err(e @ (GitError::CheckedOut { .. } | GitError::FolderWaits(_))) = &merged {
                 let reason =
                     format!("The work passed every check. {e} Then choose \"Mark as done\".");
                 return Ok(Attempt::Waiting { reason, summary });
@@ -1228,15 +1252,25 @@ impl<R: AgentRunner, V: Vcs> TaskLoop<R, V> {
                 Merged::Done(commit) => return Ok(Attempt::Done { commit, summary }),
                 Merged::Moved(moved) => *tree = moved,
                 Merged::Conflict(files) => {
-                    let files = files.join(", ");
-                    let reason = format!("{SAME_LINES} of {files}.");
+                    let reason = same_lines(&job.place, &files);
                     return Ok(Attempt::Waiting { reason, summary });
                 }
             }
         }
-        Ok(Attempt::Stuck(
-            "The plan's branch changed each time the work was checked.".into(),
-        ))
+        let why = match job.place {
+            Place::Branch(_) => "The plan's branch changed each time the work was checked.",
+            Place::Folder(_) => "Other tasks ended each time the work was checked. Choose \"Mark as done\" to put it in your folder as it is.",
+        };
+        Ok(Attempt::Stuck(why.into()))
+    }
+
+    /// Whether another task of the project was finished since this one took its files.
+    async fn others_ended(&self, job: &Job<'_>) -> Result<bool, StoreError> {
+        let all = self.store().list_tasks(&job.project.id).await?;
+        let ended = |t: &Task| {
+            t.status == TaskStatus::Done && t.commit_sha.is_some() && t.updated_at >= job.began
+        };
+        Ok(all.iter().any(|t| t.id != job.task.id && ended(t)))
     }
 }
 
@@ -1346,23 +1380,40 @@ pub(crate) fn worktree_of(data_dir: &Path, project: &Project, task: &Task) -> Pa
     worktrees_of(data_dir, project).join(&task.id)
 }
 
-/// The branch the task's commit goes to.
-pub(crate) async fn branch_of(store: &Store, task: &Task) -> Result<PlanBranch, TaskError> {
-    let name = store.branch_for_task(task).await?;
-    PlanBranch::new(&name).ok_or_else(|| {
-        TaskError::NotReady(format!("{name} is not a branch Lodestone may write to."))
-    })
+/// Where the finished work of a task goes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Place {
+    /// As a commit to this branch, which nobody has checked out.
+    Branch(PlanBranch),
+    /// Into the user's own folder, not committed, while this branch is checked out there.
+    Folder(String),
 }
 
-/// The last commit of a branch for a task that begins. What was merged into its base meanwhile is in it, when it has no
-/// commits of its own. A branch of the user is never moved.
+pub(crate) async fn place_of(store: &Store, task: &Task) -> Result<Place, TaskError> {
+    let (name, in_folder) = store.place_for_task(task).await?;
+    if in_folder {
+        return Ok(Place::Folder(name));
+    }
+    let branch = PlanBranch::new(&name).ok_or_else(|| {
+        TaskError::NotReady(format!("{name} is not a branch Lodestone may write to."))
+    })?;
+    Ok(Place::Branch(branch))
+}
+
+/// The commit that a task begins with. For the user's folder that is what is in it now, also what is not committed. For a
+/// branch it is its last commit: what was merged into its base meanwhile is in it, when it has no commits of its own. A branch
+/// of the user is never moved.
 pub(crate) async fn newest(
     store: &Store,
     vcs: &impl Vcs,
     project: &Project,
-    branch: &PlanBranch,
+    place: &Place,
 ) -> Result<String, TaskError> {
     let root = Path::new(&project.root_path);
+    let branch = match place {
+        Place::Folder(name) => return Ok(vcs.begin_in_folder(root, name).await?),
+        Place::Branch(branch) => branch,
+    };
     let known = store.known_branches(&project.id).await?;
     let known = known.into_iter().find(|b| b.name == branch.name());
     if known.as_ref().is_some_and(|b| b.is_users) {
@@ -1370,6 +1421,43 @@ pub(crate) async fn newest(
     }
     let base = known.and_then(|b| PlanBranch::new(&b.base));
     Ok(vcs.catch_up(root, branch, base.as_ref()).await?)
+}
+
+/// Brings the commit of a task's folder to its place.
+pub(crate) async fn bring(
+    vcs: &impl Vcs,
+    root: &Path,
+    tree: &Worktree,
+    place: &Place,
+    task_id: &str,
+) -> Result<Merged, GitError> {
+    match place {
+        Place::Branch(branch) => vcs.merge(root, tree, branch).await,
+        Place::Folder(name) => vcs.land(root, tree, name, task_id).await,
+    }
+}
+
+/// Whether the commit of a task got to its place.
+pub(crate) async fn is_there(
+    vcs: &impl Vcs,
+    root: &Path,
+    place: &Place,
+    task_id: &str,
+    commit: &str,
+) -> Result<bool, GitError> {
+    match place {
+        Place::Branch(_) => vcs.is_on_a_branch(root, commit).await,
+        Place::Folder(_) => vcs.has_landed(root, task_id, commit).await,
+    }
+}
+
+/// Why work does not fit, for the user.
+pub(crate) fn same_lines(place: &Place, files: &[String]) -> String {
+    let files = files.join(", ");
+    match place {
+        Place::Branch(_) => format!("{SAME_LINES} of {files}."),
+        Place::Folder(_) => format!("{SAME_LINES_HERE} of {files}. Nothing was written there."),
+    }
 }
 
 /// A task that cannot be done inside its paths ends this way: the prompt asks for it.

@@ -11,7 +11,7 @@ use lodestone_domain::{
     BranchChoice, Finish, GitWords, Id, Project, ProjectBranch, PullState, Task, TaskStatus,
     Timestamp,
 };
-use lodestone_git::{Git, LocalBranch, PlanBranch, Standing};
+use lodestone_git::{Git, LocalBranch, PlanBranch, Standing, Vcs};
 use lodestone_planner::run::Planner;
 use lodestone_runner::ClaudeRunner;
 use serde::Serialize;
@@ -41,8 +41,10 @@ pub struct BranchOption {
 /// Which branch a request would get.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct BranchIdea {
-    /// What Lodestone would do by itself.
+    /// What Lodestone does by itself: the branch that is checked out, or a new one when none is.
     pub choice: BranchChoice,
+    /// The new branch that it would make when the user wants one.
+    pub new: BranchChoice,
     /// Every branch that is there, the one that changed last first.
     pub options: Vec<BranchOption>,
 }
@@ -120,6 +122,8 @@ pub(super) struct Place {
     pub(super) choice: BranchChoice,
     /// The commit that it was made at just now.
     made_at: Option<(PlanBranch, String)>,
+    /// The branch that the user's folder was on before.
+    came_from: Option<String>,
 }
 
 pub(super) fn invalid(why: impl Into<String>) -> AppError {
@@ -214,25 +218,22 @@ async fn suggest(
             .map_or(0, |t| u32::try_from(t.len()).unwrap_or(u32::MAX)),
         why_not: why_not(b),
     });
+    let new = BranchChoice {
+        name: free_name(&first, is_taken),
+        base,
+        finish: settings.finish,
+        is_new: true,
+    };
+    let here = all.iter().find(|b| b.is_current);
     Ok(BranchIdea {
-        choice: BranchChoice {
-            name: free_name(&first, is_taken),
-            base,
-            finish: settings.finish,
-            is_new: true,
-        },
+        choice: here.map_or_else(|| new.clone(), |b| here_on(project, &b.name)),
+        new,
         options: options.collect(),
     })
 }
 
 /// Why no task can work on a branch.
 fn why_not(branch: &LocalBranch) -> Option<String> {
-    if is_shared(&branch.name) {
-        return Some("shared".into());
-    }
-    if branch.is_current {
-        return Some("checked out".into());
-    }
     PlanBranch::new(&branch.name)
         .is_none()
         .then(|| "unusual name".into())
@@ -252,7 +253,7 @@ pub async fn branch_name(
     named(&name)?;
     Ok(suggest(&state, &project, &request, Some(&name))
         .await?
-        .choice
+        .new
         .name)
 }
 
@@ -274,64 +275,112 @@ pub(super) async fn words(
     Ok(planner.git_words(project, what, work, |_| {}).await?)
 }
 
-/// Makes the branch for new work ready: the chosen one, or by the settings of the project. `None` when the project cannot be
-/// read with git. Then the work itself says why.
+/// Makes the user's folder ready for new work, which comes there when it is finished: the branch that is checked out, or the
+/// chosen one, which is checked out then. `None` when the project cannot be read with git. Then the work itself says why.
 pub(super) async fn prepare(
     state: &AppState,
     project: &Project,
     chosen: Option<BranchChoice>,
-    request: &str,
 ) -> AppResult<Option<Place>> {
-    let choice = match chosen {
-        Some(choice) => choice,
-        None => match suggest(state, project, request, None).await {
-            Ok(idea) => idea.choice,
-            Err(e) if e.code == "git" => return Ok(None),
-            Err(e) => return Err(e),
-        },
-    };
     let root = Path::new(&project.root_path);
+    let folder = match Git.folder(root).await {
+        Ok(folder) => folder,
+        Err(_) if chosen.is_none() => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    if let Some(what) = folder.middle {
+        return Err(invalid(format!(
+            "Your folder is in the middle of {what}. End it there first."
+        )));
+    }
+    let here = folder.branch.as_deref();
+    let choice = match (chosen, here) {
+        (Some(choice), _) => choice,
+        (None, Some(here)) => here_on(project, here),
+        (None, None) => {
+            let why = "No branch is checked out in your folder. Choose one, or a new one.";
+            return Err(invalid(why));
+        }
+    };
+    if !choice.is_new && here == Some(choice.name.as_str()) {
+        return Ok(Some(Place {
+            choice,
+            made_at: None,
+            came_from: None,
+        }));
+    }
+    require_no_work(state, project, here).await?;
+    require_trust(project)?;
     let (name, base) = (named(&choice.name)?, named(&choice.base)?);
+    if choice.is_new {
+        require_own_name(&name)?;
+    }
     let choice = BranchChoice {
         name: name.name().to_owned(),
         base: base.name().to_owned(),
         ..choice
     };
-    if is_shared(name.name()) || name == base {
-        return Err(invalid(format!(
-            "Tasks do not work on {} directly. Choose a new branch, and merge it when you like the work.",
-            name.name()
-        )));
-    }
-    if choice.is_new {
-        let tip = Git.make_branch(root, &name, &base).await?;
-        return Ok(Some(Place {
-            choice,
-            made_at: Some((name, tip)),
-        }));
-    }
-    let all = Git.branches(root).await?;
-    let Some(there) = all.iter().find(|b| b.name == choice.name) else {
-        return Err(invalid(format!(
-            "There is no branch {} any more.",
-            choice.name
-        )));
+    Git.switch(root, &name, choice.is_new.then_some(&base))
+        .await?;
+    let made_at = match choice.is_new {
+        true => Some((name, Git.head(root).await?)),
+        false => None,
     };
-    if there.is_current {
-        return Err(invalid(format!(
-            "You have {} checked out. Switch to another branch in your folder, so that Lodestone can add to it.",
-            choice.name
-        )));
-    }
     Ok(Some(Place {
         choice,
-        made_at: None,
+        made_at,
+        came_from: here.map(str::to_owned),
     }))
+}
+
+/// Refuses to make a branch with a name that teams share, such as `develop`.
+fn require_own_name(name: &PlanBranch) -> AppResult<()> {
+    match is_shared(name.name()) {
+        true => Err(invalid(format!(
+            "{} is a name for a branch that a team shares. Choose another name.",
+            name.name()
+        ))),
+        false => Ok(()),
+    }
+}
+
+/// Work in the user's folder as it is.
+fn here_on(project: &Project, here: &str) -> BranchChoice {
+    BranchChoice {
+        name: here.to_owned(),
+        base: here.to_owned(),
+        finish: project.settings.branches.finish,
+        is_new: false,
+    }
+}
+
+/// Refuses to switch the folder while tasks work for the branch that is there: their work comes into it.
+async fn require_no_work(state: &AppState, project: &Project, here: Option<&str>) -> AppResult<()> {
+    let tasks = tasks_by_branch(state, &project.id).await?;
+    let own = here.and_then(|h| tasks.get(h));
+    match own.and_then(|all| all.iter().find(|t| t.status.is_active())) {
+        Some(task) => Err(invalid(format!(
+            "{} still works for {}, and its work comes into your folder there. Switch when it is over.",
+            task.key,
+            here.unwrap_or_default()
+        ))),
+        None => Ok(()),
+    }
 }
 
 /// Takes a branch away again whose work could not be added.
 pub(super) async fn undo(state: &AppState, project: &Project, place: Option<Place>) {
-    let Some((branch, tip)) = place.and_then(|p| p.made_at) else {
+    let Some(place) = place else {
+        return;
+    };
+    if let Some(before) = place.came_from.as_deref().and_then(PlanBranch::new) {
+        let root = Path::new(&project.root_path);
+        if let Err(e) = Git.switch(root, &before, None).await {
+            tracing::warn!(error = %e, "the folder stays on another branch");
+            return;
+        }
+    }
+    let Some((branch, tip)) = place.made_at else {
         return;
     };
     let gone = Git
@@ -416,7 +465,7 @@ async fn row(
     }
 }
 
-/// Makes a branch for later work.
+/// Makes a branch for later work. The folder of the user stays where it is.
 #[tauri::command]
 pub async fn branch_create(
     state: State<'_, AppState>,
@@ -426,17 +475,24 @@ pub async fn branch_create(
     finish: Finish,
 ) -> AppResult<()> {
     let project = state.store.get_project(&project_id).await?;
+    let (branch, start) = (named(&name)?, named(&base)?);
+    require_own_name(&branch)?;
     let choice = BranchChoice {
-        name,
-        base,
+        name: branch.name().to_owned(),
+        base: start.name().to_owned(),
         finish,
         is_new: true,
     };
-    if let Some(place) = prepare(&state, &project, Some(choice), "").await? {
-        if let Err(e) = state.store.note_branch(&project_id, &place.choice).await {
-            undo(&state, &project, Some(place)).await;
-            return Err(e.into());
-        }
+    let root = Path::new(&project.root_path);
+    let tip = Git.make_branch(root, &branch, &start).await?;
+    if let Err(e) = state.store.note_branch(&project_id, &choice).await {
+        let place = Place {
+            choice,
+            made_at: Some((branch, tip)),
+            came_from: None,
+        };
+        undo(&state, &project, Some(place)).await;
+        return Err(e.into());
     }
     Ok(())
 }

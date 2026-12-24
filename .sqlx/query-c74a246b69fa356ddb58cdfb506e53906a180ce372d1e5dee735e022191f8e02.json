@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id, project_id, title, goal, \"order\", branch, status, created_at, updated_at\n               FROM milestones WHERE id = ?",
+  "query": "SELECT m.id, m.project_id, m.title, m.goal, m.\"order\", m.branch, m.in_folder AS \"in_folder: bool\", m.plan, m.status, m.created_at, m.updated_at\n               FROM milestones m\n               JOIN plan_drafts d ON d.project_id = m.project_id AND d.approved_at = m.created_at\n               WHERE m.project_id = ? ORDER BY m.\"order\", m.id",
   "describe": {
     "columns": [
       {
@@ -34,18 +34,28 @@
         "type_info": "Text"
       },
       {
-        "name": "status",
+        "name": "in_folder: bool",
         "ordinal": 6,
+        "type_info": "Integer"
+      },
+      {
+        "name": "plan",
+        "ordinal": 7,
+        "type_info": "Text"
+      },
+      {
+        "name": "status",
+        "ordinal": 8,
         "type_info": "Text"
       },
       {
         "name": "created_at",
-        "ordinal": 7,
+        "ordinal": 9,
         "type_info": "Integer"
       },
       {
         "name": "updated_at",
-        "ordinal": 8,
+        "ordinal": 10,
         "type_info": "Integer"
       }
     ],
@@ -60,9 +70,11 @@
       false,
       false,
       false,
+      true,
+      false,
       false,
       false
     ]
   },
-  "hash": "ef658a6b8f7368d1892e543aa90d6081208173a980708279846c354c9416a46c"
+  "hash": "c74a246b69fa356ddb58cdfb506e53906a180ce372d1e5dee735e022191f8e02"
 }

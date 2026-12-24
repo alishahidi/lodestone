@@ -1742,11 +1742,12 @@ esac"#,
     assert_eq!(project.status, ProjectStatus::Completed, "{project:?}");
     let milestone = &state.store.list_milestones(&p.id).await.unwrap()[0];
     let folder = Path::new(&p.root_path);
-    let text = git(
-        folder,
-        &["show", &format!("{}:invoice.py", milestone.branch)],
-    );
-    assert!(text.ends_with("# rate"));
+    // The work is in the folder on the branch that was checked out, and nobody committed it.
+    assert_eq!(milestone.branch, git(folder, &["branch", "--show-current"]));
+    let text = std::fs::read_to_string(folder.join("invoice.py")).unwrap();
+    assert!(text.trim_end().ends_with("# rate"), "{text}");
+    let committed = git(folder, &["show", "HEAD:invoice.py"]);
+    assert!(!committed.contains("# rate"), "{committed}");
 }
 
 #[tokio::test]
@@ -4366,11 +4367,13 @@ async fn a_branch_is_chosen_merged_and_deleted_by_its_project() {
     saved.expect("they can be saved");
     let idea = branches::branch_suggest(state(), id.clone(), "Fix the wrong total".into()).await;
     let idea = idea.expect("there is one");
-    assert_eq!(idea.choice.name, "fix/BIL-2-wrong-total");
+    // Without a word of the user it is the branch that is checked out.
     assert_eq!(
-        (idea.choice.base.as_str(), idea.choice.is_new),
-        ("main", true)
+        (idea.choice.name.as_str(), idea.choice.is_new),
+        ("main", false)
     );
+    assert_eq!(idea.new.name, "fix/BIL-2-wrong-total");
+    assert_eq!((idea.new.base.as_str(), idea.new.is_new), ("main", true));
     let why = |name: &str| {
         idea.options
             .iter()
@@ -4379,7 +4382,7 @@ async fn a_branch_is_chosen_merged_and_deleted_by_its_project() {
             .why_not
             .clone()
     };
-    assert!(why("main").is_some());
+    assert_eq!(why("main"), None);
     assert_eq!(why("lodestone/tasks"), None);
 
     let keep = lodestone_domain::Finish::Keep;
@@ -4420,6 +4423,77 @@ async fn a_branch_is_chosen_merged_and_deleted_by_its_project() {
     assert!(delete("main").await.is_err());
     delete("lodestone/tasks").await.expect("it is over");
     assert!(!branch_rows(&t, &p).await.contains_key("lodestone/tasks"));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_request_works_in_the_folder_on_the_branch_that_is_there_or_chosen() {
+    use lodestone_domain::{BranchChoice, Finish, TaskWay};
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let (p, root) = a_finished_plan(&t, &ws, "billing-api").await;
+    let state = t.state();
+    state.store.trust_project(&p.id).await.unwrap();
+    // It starts and fails at once. Only where it works counts here.
+    let program = t.program(
+        "claude",
+        "case \"$*\" in *--version*) echo '2.1.210 (Claude Code)' ;; *) exit 1 ;; esac",
+    );
+    health::settings_set_claude_path(t.state(), Some(program))
+        .await
+        .unwrap();
+    let ask =
+        |branch| approval::do_request(&state, &p.id, "Add a rate", TaskWay::Normal, branch, |_| {});
+    let wait = || state.work.wait(&p.id, Duration::from_secs(30));
+    std::fs::write(root.join("mine.txt"), "mine\n").unwrap();
+    let choice = |name: &str, is_new| BranchChoice {
+        name: name.into(),
+        base: "main".into(),
+        finish: Finish::Keep,
+        is_new,
+    };
+
+    let task = ask(None).await.expect("it can start");
+    assert!(wait().await);
+    let place = state.store.place_for_task(&task).await.unwrap();
+    assert_eq!(place, ("main".to_owned(), true));
+
+    // A new branch is checked out, and what is not committed comes along.
+    let task = ask(Some(choice("feat/rate", true)))
+        .await
+        .expect("it can start");
+    assert!(wait().await);
+    let place = state.store.place_for_task(&task).await.unwrap();
+    assert_eq!(place, ("feat/rate".to_owned(), true));
+    assert_eq!(git(&root, &["branch", "--show-current"]), "feat/rate");
+    assert_eq!(
+        std::fs::read_to_string(root.join("mine.txt")).unwrap(),
+        "mine\n"
+    );
+
+    // What would be lost keeps the folder where it is.
+    git(&root, &["switch", "--quiet", "main"]);
+    git(&root, &["switch", "--quiet", "-c", "other"]);
+    git(&root, &["add", "mine.txt"]);
+    git(&root, &["commit", "--quiet", "-m", "Mine"]);
+    git(&root, &["switch", "--quiet", "main"]);
+    std::fs::write(root.join("mine.txt"), "newer\n").unwrap();
+    let refused = ask(Some(choice("other", false)))
+        .await
+        .expect_err("it would be lost");
+    assert!(
+        refused.message.contains("stays where it is"),
+        "{}",
+        refused.message
+    );
+    assert_eq!(git(&root, &["branch", "--show-current"]), "main");
+    assert_eq!(
+        std::fs::read_to_string(root.join("mine.txt")).unwrap(),
+        "newer\n"
+    );
+    // Nor does a branch stay behind that was asked for and could not begin.
+    assert!(ask(Some(choice("feat/rate", true))).await.is_err());
+    assert_eq!(git(&root, &["branch", "--show-current"]), "main");
 }
 
 #[tokio::test]

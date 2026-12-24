@@ -12,7 +12,7 @@ vi.mock("sonner", () => ({ toast }));
 vi.mock("@/bindings", () => ({ commands: mocks, events: {} }));
 
 const milestone = (id: string, title: string, order: number): Milestone => ({
-  id, title, order, project_id: "p1", goal: "", branch: "lodestone/x-7k2q", status: "todo", created_at: 0, updated_at: 0,
+  id, title, order, project_id: "p1", goal: "", branch: "lodestone/x-7k2q", in_folder: false, status: "todo", created_at: 0, updated_at: 0,
 });
 const board = (...tasks: Task[]) => ({ milestones: [milestone("m1", "Rates", 0), milestone("m2", "Reports", 1)], tasks, over_estimate: ["t2"] });
 const show = () => renderWithProviders(<Board project={aProject("p1", "w1", "billing-api")} />);

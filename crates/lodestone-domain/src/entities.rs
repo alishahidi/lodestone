@@ -181,8 +181,12 @@ pub struct Milestone {
     pub goal: String,
     /// Position among the project's milestones.
     pub order: i64,
-    /// The git branch that collects its plan's commits.
+    /// The git branch that its plan's work is for.
     pub branch: String,
+    /// Finished work comes into the user's own folder, not committed. If not, the branch collects its commits.
+    pub in_folder: bool,
+    /// Names its plan, when several plans can be on one branch.
+    pub plan: Option<Id>,
     /// Status.
     pub status: MilestoneStatus,
     /// Creation time.

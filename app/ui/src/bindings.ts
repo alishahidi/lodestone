@@ -101,7 +101,7 @@ export const commands = {
 	branchName: (projectId: string, request: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("branch_name", { projectId, request }, options),
 	/** The branches of a project, those with work of Lodestone first. */
 	branchList: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<BranchRow[]>("branch_list", { projectId }, options),
-	/** Makes a branch for later work. */
+	/** Makes a branch for later work. The folder of the user stays where it is. */
 	branchCreate: (projectId: string, name: string, base: string, finish: Finish, options?: InvokeOptions) => __TAURI_INVOKE<null>("branch_create", { projectId, name, base, finish }, options),
 	/** Merges a branch into another one, in the user's own repository. Changes nothing when that is not possible. */
 	branchMerge: (projectId: string, name: string, into: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("branch_merge", { projectId, name, into }, options),
@@ -137,15 +137,15 @@ export const commands = {
 	gitTarget: (projectId: string, name: string, target: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_target", { projectId, name, target }, options),
 	/**
 	 * Approves the written plan, so its milestones and tasks exist. `roadmap_version` is the version
-	 * the user saw; the code is `changed` when the file has another one. Its commits go to `branch`, or to
-	 * a new one by the settings of the project.
+	 * the user saw; the code is `changed` when the file has another one. Finished work comes into the
+	 * user's folder, on `branch`, or on the one that is checked out there.
 	 */
 	planApprove: (projectId: string, roadmapVersion: number, branch: BranchChoice | null, options?: InvokeOptions) => __TAURI_INVOKE<PlanDraft>("plan_approve", { projectId, roadmapVersion, branch }, options),
 	/** The milestones and tasks of the approved plan. Empty when it is not approved. */
 	planApproved: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<ApprovedMilestone[]>("plan_approved", { projectId }, options),
 	/** Drafts the one task of a small request, and does it at once, without asking for approval. */
 	planRunNow: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<PlanDraft>("plan_run_now", { projectId }, options),
-	/** Makes one task of a request and does it at once, on a branch of its own: without sizing, questions and a plan. */
+	/** Makes one task of a request and does it at once: without sizing, questions and a plan. */
 	requestDo: (projectId: string, request: string, way: TaskWay, branch: BranchChoice | null, options?: InvokeOptions) => __TAURI_INVOKE<Task>("request_do", { projectId, request, way, branch }, options),
 	/** Looks up what a project would run. Runs nothing. */
 	projectTrustInfo: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<TrustInfo>("project_trust_info", { projectId }, options),
@@ -201,6 +201,10 @@ export const commands = {
 	taskSkip: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<Task>("task_skip", { taskId }, options),
 	/** Takes a task as done. What is in its folder becomes its commit. */
 	taskAccept: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<Task>("task_accept", { taskId }, options),
+	/** Takes the finished work of a task out of the user's folder. What they changed themselves stays, and the work is kept. */
+	taskTakeOut: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<Task>("task_take_out", { taskId }, options),
+	/** Puts work into the user's folder again that was taken out. */
+	taskPutBack: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<Task>("task_put_back", { taskId }, options),
 	/** One task, for its drawer. */
 	taskDetail: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskDetail>("task_detail", { taskId }, options),
 	/** What a task changed: its commit, or what is in its folder now. `None` when it has neither. */
@@ -711,8 +715,10 @@ export type BranchChoice = {
 
 /**  Which branch a request would get. */
 export type BranchIdea = {
-	/**  What Lodestone would do by itself. */
+	/**  What Lodestone does by itself: the branch that is checked out, or a new one when none is. */
 	choice: BranchChoice,
+	/**  The new branch that it would make when the user wants one. */
+	new: BranchChoice,
 	/**  Every branch that is there, the one that changed last first. */
 	options: BranchOption[],
 };
@@ -1987,8 +1993,12 @@ export type Milestone = {
 	goal: string,
 	/**  Position among the project's milestones. */
 	order: number,
-	/**  The git branch that collects its plan's commits. */
+	/**  The git branch that its plan's work is for. */
 	branch: string,
+	/**  Finished work comes into the user's own folder, not committed. If not, the branch collects its commits. */
+	in_folder: boolean,
+	/**  Names its plan, when several plans can be on one branch. */
+	plan?: string | null,
 	/**  Status. */
 	status: MilestoneStatus,
 	/**  Creation time. */
@@ -3155,8 +3165,10 @@ export type TaskDetail = {
 	needs_elsewhere: LinkedTask[],
 	/**  The tasks of other projects that wait for it. */
 	blocks_elsewhere: LinkedTask[],
-	/**  The branch its commit goes to. */
+	/**  The branch its work is for. */
 	branch: string,
+	/**  Its finished work comes into the user's folder, not committed. If not, it is a commit on the branch. */
+	in_folder: boolean,
 	/**  How often Lodestone tries it before a person is needed. */
 	max_attempts: number,
 	/**  Tokens of all its runs, as budgets count them. */

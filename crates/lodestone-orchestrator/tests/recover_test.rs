@@ -272,6 +272,39 @@ impl Vcs for NoMerge {
     async fn head(&self, root: &Path) -> Result<String, GitError> {
         Git.head(root).await
     }
+    async fn begin_in_folder(&self, root: &Path, branch: &str) -> Result<String, GitError> {
+        Git.begin_in_folder(root, branch).await
+    }
+    async fn land(
+        &self,
+        root: &Path,
+        tree: &Worktree,
+        branch: &str,
+        task: &str,
+    ) -> Result<Merged, GitError> {
+        Git.land(root, tree, branch, task).await
+    }
+    async fn has_landed(&self, root: &Path, task: &str, commit: &str) -> Result<bool, GitError> {
+        Git.has_landed(root, task, commit).await
+    }
+    async fn take_out_of_folder(
+        &self,
+        root: &Path,
+        branch: &str,
+        task: &str,
+        commit: &str,
+    ) -> Result<(), GitError> {
+        Git.take_out_of_folder(root, branch, task, commit).await
+    }
+    async fn put_back_in_folder(
+        &self,
+        root: &Path,
+        branch: &str,
+        task: &str,
+        commit: &str,
+    ) -> Result<(), GitError> {
+        Git.put_back_in_folder(root, branch, task, commit).await
+    }
     async fn remove_worktree(&self, root: &Path, path: &Path) -> Result<(), GitError> {
         Git.remove_worktree(root, path).await
     }

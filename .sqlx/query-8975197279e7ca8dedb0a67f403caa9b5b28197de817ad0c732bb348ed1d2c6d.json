@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO milestones (id, project_id, title, goal, \"order\", branch, in_folder, plan, status, created_at, updated_at)\n           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 11
+    },
+    "nullable": []
+  },
+  "hash": "8975197279e7ca8dedb0a67f403caa9b5b28197de817ad0c732bb348ed1d2c6d"
+}

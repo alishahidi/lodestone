@@ -10,7 +10,7 @@ use lodestone_store::Store;
 
 use crate::by_hand::hold;
 use crate::run::research::publish;
-use crate::run::{branch_of, message, worktree_of, TaskError, MAX_MOVES};
+use crate::run::{bring, message, place_of, same_lines, worktree_of, Place, TaskError, MAX_MOVES};
 use crate::schedule::{Desk, Scheduler};
 
 /// How often a folder is looked for when git fails, and the pause in between.
@@ -101,8 +101,8 @@ impl Scheduler {
         Ok(skipped)
     }
 
-    /// Takes a task as done, because a person says so. What is in its folder becomes its commit on
-    /// the plan's branch, although the verifier did not accept it.
+    /// Takes a task as done, because a person says so. What is in its folder goes where
+    /// finished work goes, although the verifier did not accept it.
     pub async fn accept(
         &self,
         vcs: &impl Vcs,
@@ -145,6 +145,57 @@ impl Scheduler {
         Ok(done)
     }
 
+    /// Takes the finished work of a task out of the user's folder again. Their own edits stay, and its commit is kept.
+    pub async fn take_out(&self, vcs: &impl Vcs, task_id: &str) -> Result<Task, TaskError> {
+        let desk = self.desk.lock().await;
+        let (project, task, branch, commit) = self.in_folder(task_id, TaskStatus::Done).await?;
+        let before = self.store.list_tasks(&project.id).await?;
+        let root = Path::new(&project.root_path);
+        let changing = self.repository.lock().await;
+        vcs.take_out_of_folder(root, &branch, &task.id, &commit)
+            .await?;
+        drop(changing);
+        let why = "You took it out of your folder. Its work is kept, so you can put it back.";
+        let task = self.store.note_taken_out(task_id, why).await?;
+        self.settle(&desk, &project.id, &before).await?;
+        Ok(task)
+    }
+
+    /// Puts work into the user's folder again that was taken out.
+    pub async fn put_in_again(&self, vcs: &impl Vcs, task_id: &str) -> Result<Task, TaskError> {
+        let desk = self.desk.lock().await;
+        let (project, task, branch, commit) = self.in_folder(task_id, TaskStatus::Skipped).await?;
+        let before = self.store.list_tasks(&project.id).await?;
+        let root = Path::new(&project.root_path);
+        let changing = self.repository.lock().await;
+        vcs.put_back_in_folder(root, &branch, &task.id, &commit)
+            .await?;
+        drop(changing);
+        let task = self.store.note_put_back(task_id).await?;
+        self.settle(&desk, &project.id, &before).await?;
+        Ok(task)
+    }
+
+    /// A task with this status whose finished work is for the user's folder: its project, its branch and its commit.
+    async fn in_folder(
+        &self,
+        task_id: &str,
+        status: TaskStatus,
+    ) -> Result<(Project, Task, String, String), TaskError> {
+        let task = self.store.get_task(task_id).await?;
+        let place = place_of(&self.store, &task).await?;
+        let project = self.store.get_project(&task.project_id).await?;
+        match (place, task.commit_sha.clone()) {
+            (Place::Folder(branch), Some(commit)) if task.status == status => {
+                Ok((project, task, branch, commit))
+            }
+            _ => Err(TaskError::NotReady(format!(
+                "{} has no finished work for that in your folder.",
+                task.key
+            ))),
+        }
+    }
+
     /// The task, when nobody works on it and it can get this status.
     async fn undecided(
         &self,
@@ -169,7 +220,7 @@ impl Scheduler {
         Ok((self.store.get_project(&task.project_id).await?, task))
     }
 
-    /// Brings what is in the folder into the plan's branch, and gives the commit. `None` when
+    /// Brings what is in the folder to its place, and gives the commit. `None` when
     /// nothing is there.
     async fn keep(
         &self,
@@ -179,7 +230,7 @@ impl Scheduler {
         mut tree: Worktree,
     ) -> Result<Option<String>, TaskError> {
         let root = Path::new(&project.root_path);
-        let branch = branch_of(&self.store, task).await?;
+        let place = place_of(&self.store, task).await?;
         let _changing = self.repository.lock().await;
         let changes = vcs.collect(&tree).await?;
         if changes.is_empty() {
@@ -191,27 +242,28 @@ impl Scheduler {
             return Err(TaskError::NotReady(why));
         }
         // The person may have deleted the branch, for example after merging it.
-        vcs.open_branch(root, &branch).await?;
+        if let Place::Branch(branch) = &place {
+            vcs.open_branch(root, branch).await?;
+        }
         let summary = task.summary.as_deref().unwrap_or(ACCEPTED);
         let has_rules = !project.settings.branches.rules.trim().is_empty();
         let message = message(task, summary, has_rules && task.summary.is_some());
         vcs.commit(&tree, &message).await?;
         for _ in 0..=MAX_MOVES {
-            match vcs.merge(root, &tree, &branch).await? {
+            match bring(vcs, root, &tree, &place, &task.id).await? {
                 Merged::Done(commit) => return Ok(Some(commit)),
                 Merged::Moved(moved) => tree = moved,
                 Merged::Conflict(files) => {
                     let why = format!(
-                        "{} cannot be marked as done: another task changed the same lines of {}. \
-                         Try it again, so it starts from the newest state.",
+                        "{} cannot be marked as done. {} Try it again, so it starts from the newest state.",
                         task.key,
-                        files.join(", ")
+                        same_lines(&place, &files)
                     );
                     return Err(TaskError::NotReady(why));
                 }
             }
         }
-        let why = "The plan's branch keeps changing. Pause the project, then try this again.";
+        let why = "What is there keeps changing. Pause the project, then try this again.";
         Err(TaskError::NotReady(why.into()))
     }
 

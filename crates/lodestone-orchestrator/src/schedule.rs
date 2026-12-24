@@ -25,7 +25,7 @@ use crate::by_hand::hold;
 use crate::decide::open_folder;
 use crate::run::{
     is_not_reviewed, waits_for_review, TaskError, TaskEvent, TaskLoop, TaskStep, SAME_LINES,
-    WITH_WORK,
+    SAME_LINES_HERE, WITH_WORK,
 };
 use crate::steer::{goes_on_with_all, why_cancelled};
 use crate::stop::Stop;
@@ -469,9 +469,9 @@ impl Scheduler {
             ));
         }
         let reason = task.status_reason.as_deref().unwrap_or_default();
-        if reason.starts_with(SAME_LINES) {
+        if reason.starts_with(SAME_LINES) || reason.starts_with(SAME_LINES_HERE) {
             return refuse(format!(
-                "Another task changed the same lines, so the work of {} would not fit again. Start again from the newest \
+                "The same lines were changed meanwhile, so the work of {} would not fit again. Start again from the newest \
                  state.",
                 task.key
             ));

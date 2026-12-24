@@ -29,8 +29,8 @@ pub struct ApprovedMilestone {
 }
 
 /// Approves the written plan, so its milestones and tasks exist. `roadmap_version` is the version
-/// the user saw; the code is `changed` when the file has another one. Its commits go to `branch`, or to
-/// a new one by the settings of the project.
+/// the user saw; the code is `changed` when the file has another one. Finished work comes into the
+/// user's folder, on `branch`, or on the one that is checked out there.
 #[tauri::command]
 pub async fn plan_approve(
     state: State<'_, AppState>,
@@ -45,7 +45,7 @@ pub async fn plan_approve(
     approve_on(&state, &project, &draft, roadmap_version, branch).await
 }
 
-/// Approves a plan whose commits go to `branch`, which is made when it is new.
+/// Approves a plan for `branch`, which is made when it is new, and checked out.
 async fn approve_on(
     state: &AppState,
     project: &Project,
@@ -53,7 +53,7 @@ async fn approve_on(
     version: i64,
     branch: Option<BranchChoice>,
 ) -> AppResult<PlanDraft> {
-    let place = prepare(state, project, branch, &draft.request).await?;
+    let place = prepare(state, project, branch).await?;
     let choice = place.as_ref().map(|p| &p.choice);
     match approve(&state.store, project, draft, version, choice).await {
         Ok(draft) => Ok(draft),
@@ -106,7 +106,7 @@ pub async fn run_now(
     Ok(approved)
 }
 
-/// Makes one task of a request and does it at once, on a branch of its own: without sizing, questions and a plan.
+/// Makes one task of a request and does it at once: without sizing, questions and a plan.
 #[tauri::command]
 pub async fn request_do(
     app: AppHandle,
@@ -137,7 +137,7 @@ pub async fn do_request(
         return Err(TaskError::NotTrusted.into());
     }
     let tasks = task_loop(state).await?;
-    let place = prepare(state, &project, branch, request).await?;
+    let place = prepare(state, &project, branch).await?;
     let choice = place.as_ref().map(|p| &p.choice);
     let made = state.store.add_request_on(project_id, request, way, choice);
     let task = match made.await {

@@ -22,6 +22,10 @@ pub struct NewMilestone {
     pub order: i64,
     /// The branch for its commits; the one for tasks without a plan when `None`.
     pub branch: Option<String>,
+    /// Finished work comes into the user's folder. If not, the branch collects commits.
+    pub in_folder: bool,
+    /// Names its plan. The branch does without it.
+    pub plan: Option<String>,
 }
 
 /// A plan whose tasks are all over and that made commits. All tasks of a project without a plan count as one.
@@ -47,6 +51,8 @@ pub(crate) struct MilestoneRow {
     pub(crate) goal: String,
     pub(crate) order: i64,
     pub(crate) branch: String,
+    pub(crate) in_folder: bool,
+    pub(crate) plan: Option<String>,
     pub(crate) status: String,
     pub(crate) created_at: i64,
     pub(crate) updated_at: i64,
@@ -63,6 +69,8 @@ impl TryFrom<MilestoneRow> for Milestone {
             goal: r.goal,
             order: r.order,
             branch: r.branch,
+            in_folder: r.in_folder,
+            plan: r.plan,
             status: parse(&r.status)?,
             created_at: r.created_at,
             updated_at: r.updated_at,
@@ -89,14 +97,16 @@ pub(crate) async fn insert_milestone(
     let status = MilestoneStatus::Todo.as_str();
     let branch = input.branch.as_deref().unwrap_or(TASKS_BRANCH);
     sqlx::query!(
-        r#"INSERT INTO milestones (id, project_id, title, goal, "order", branch, status, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"#,
+        r#"INSERT INTO milestones (id, project_id, title, goal, "order", branch, in_folder, plan, status, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"#,
         id,
         input.project_id,
         input.title,
         input.goal,
         input.order,
         branch,
+        input.in_folder,
+        input.plan,
         status,
         now,
         now
@@ -115,6 +125,17 @@ impl Store {
         })
     }
 
+    /// The branch that a task works for, and whether its work comes into the user's folder there.
+    pub async fn place_for_task(&self, task: &Task) -> StoreResult<(String, bool)> {
+        Ok(match &task.milestone_id {
+            Some(id) => {
+                let milestone = self.get_milestone(id).await?;
+                (milestone.branch, milestone.in_folder)
+            }
+            None => (TASKS_BRANCH.to_owned(), false),
+        })
+    }
+
     /// The plans of a workspace whose tasks are all over and that made commits, the one that is over longest first.
     pub async fn over_plans(&self, workspace_id: &str) -> StoreResult<Vec<OverPlan>> {
         let rows = sqlx::query_as!(
@@ -124,7 +145,7 @@ impl Store {
                    CASE WHEN COUNT(*) = 1 AND MIN(t.way) <> 'plan' THEN MIN(t.id) END AS request_id
                  FROM projects p JOIN tasks t ON t.project_id = p.id
                  LEFT JOIN milestones m ON m.id = t.milestone_id
-                 WHERE p.workspace_id = ?1 AND p.status <> 'archived'
+                 WHERE p.workspace_id = ?1 AND p.status <> 'archived' AND COALESCE(m.in_folder, 0) = 0
                  GROUP BY 1, 2
                  HAVING SUM(t.status NOT IN ('done', 'skipped')) = 0
                     AND SUM(t.status = 'done' AND t.commit_sha IS NOT NULL) > 0)
@@ -153,7 +174,7 @@ impl Store {
     pub async fn get_milestone(&self, id: &str) -> StoreResult<Milestone> {
         let row = sqlx::query_as!(
             MilestoneRow,
-            r#"SELECT id, project_id, title, goal, "order", branch, status, created_at, updated_at
+            r#"SELECT id, project_id, title, goal, "order", branch, in_folder AS "in_folder: bool", plan, status, created_at, updated_at
                FROM milestones WHERE id = ?"#,
             id
         )
@@ -167,7 +188,7 @@ impl Store {
     pub async fn list_milestones(&self, project_id: &str) -> StoreResult<Vec<Milestone>> {
         let rows = sqlx::query_as!(
             MilestoneRow,
-            r#"SELECT id, project_id, title, goal, "order", branch, status, created_at, updated_at
+            r#"SELECT id, project_id, title, goal, "order", branch, in_folder AS "in_folder: bool", plan, status, created_at, updated_at
                FROM milestones WHERE project_id = ? ORDER BY "order", id"#,
             project_id
         )

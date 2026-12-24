@@ -118,15 +118,7 @@ impl Vcs for Git {
         require_own_work(branch)?;
         let head = commit_at(root, "HEAD").await?.ok_or(GitError::NoCommit)?;
         // Found out now, and not after a task has spent its tokens.
-        let identity = [
-            "-c",
-            "user.useConfigOnly=true",
-            "var",
-            "GIT_COMMITTER_IDENT",
-        ];
-        if !try_git(root, &identity, "").await?.ok {
-            return Err(GitError::NoIdentity);
-        }
+        require_identity(root).await?;
         require_not_checked_out(root, branch).await?;
         let name = branch.full_name();
         if let Some(tip) = commit_at(root, &name).await? {
@@ -444,6 +436,58 @@ impl Vcs for Git {
     async fn head(&self, root: &Path) -> Result<String, GitError> {
         head(root).await
     }
+
+    async fn begin_in_folder(&self, root: &Path, branch: &str) -> Result<String, GitError> {
+        self.begin(root, branch).await
+    }
+
+    async fn land(
+        &self,
+        root: &Path,
+        tree: &Worktree,
+        branch: &str,
+        task: &str,
+    ) -> Result<Merged, GitError> {
+        self.put_in_folder(root, tree, branch, task).await
+    }
+
+    async fn has_landed(&self, root: &Path, task: &str, commit: &str) -> Result<bool, GitError> {
+        self.is_in_folder(root, task, commit).await
+    }
+
+    async fn take_out_of_folder(
+        &self,
+        root: &Path,
+        branch: &str,
+        task: &str,
+        commit: &str,
+    ) -> Result<(), GitError> {
+        self.take_out(root, branch, task, commit).await
+    }
+
+    async fn put_back_in_folder(
+        &self,
+        root: &Path,
+        branch: &str,
+        task: &str,
+        commit: &str,
+    ) -> Result<(), GitError> {
+        self.put_back(root, branch, task, commit).await
+    }
+}
+
+/// Fails when git does not know whose commits it makes.
+pub(crate) async fn require_identity(root: &Path) -> Result<(), GitError> {
+    let identity = [
+        "-c",
+        "user.useConfigOnly=true",
+        "var",
+        "GIT_COMMITTER_IDENT",
+    ];
+    match try_git(root, &identity, "").await?.ok {
+        true => Ok(()),
+        false => Err(GitError::NoIdentity),
+    }
 }
 
 /// The path without links in the way, also when the end of it is not there.
@@ -522,7 +566,7 @@ pub(crate) fn cached(tree: &Worktree) -> Vec<&str> {
 }
 
 /// Puts the worktree's commit on top of `tip`.
-async fn rebase(tree: &Worktree, tip: String) -> Result<Merged, GitError> {
+pub(crate) async fn rebase(tree: &Worktree, tip: String) -> Result<Merged, GitError> {
     let args = ["rebase", "--quiet", "--onto", &tip, &tree.base];
     let output = try_git(&tree.path, &args, "").await?;
     if output.ok {
@@ -542,7 +586,7 @@ async fn rebase(tree: &Worktree, tip: String) -> Result<Merged, GitError> {
 }
 
 /// Takes away what is not in the last commit, such as files that a test run made.
-async fn clean(path: &Path) -> Result<(), GitError> {
+pub(crate) async fn clean(path: &Path) -> Result<(), GitError> {
     git(path, &["reset", "--quiet", "--hard"]).await?;
     git(path, &["clean", "--quiet", "--force", "-d"]).await?;
     Ok(())
@@ -666,7 +710,7 @@ fn change(raw: &str, path: &str) -> Change {
     }
 }
 
-async fn head(path: &Path) -> Result<String, GitError> {
+pub(crate) async fn head(path: &Path) -> Result<String, GitError> {
     Ok(git(path, &["rev-parse", "HEAD"]).await?.line())
 }
 

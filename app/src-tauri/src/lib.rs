@@ -119,6 +119,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::task::work_resume_all,
             commands::task::task_skip,
             commands::task::task_accept,
+            commands::task::task_take_out,
+            commands::task::task_put_back,
             commands::task::task_detail,
             commands::task::task_diff,
             commands::task::task_checkpoints,

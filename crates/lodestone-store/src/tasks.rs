@@ -721,6 +721,22 @@ impl Store {
         Ok(())
     }
 
+    /// Notes that the user took the finished work of a task out of their folder. Its commit is kept, so it can come back.
+    pub async fn note_taken_out(&self, id: &str, why: &str) -> StoreResult<Task> {
+        let mut tx = self.begin_write().await?;
+        move_status(&mut tx, id, TaskStatus::roll_back, Some(why)).await?;
+        tx.commit().await?;
+        self.get_task(id).await
+    }
+
+    /// Notes that work which was taken out is in the folder again.
+    pub async fn note_put_back(&self, id: &str) -> StoreResult<Task> {
+        let mut tx = self.begin_write().await?;
+        move_status(&mut tx, id, TaskStatus::bring_back, None).await?;
+        tx.commit().await?;
+        self.get_task(id).await
+    }
+
     /// Deletes a task. Tasks that depend on it lose that dependency.
     pub async fn delete_task(&self, id: &str) -> StoreResult<()> {
         let done = sqlx::query!("DELETE FROM tasks WHERE id = ?", id)

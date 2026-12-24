@@ -119,7 +119,7 @@ const milestones: ApprovedMilestone[] = [
       title: "Rates",
       goal: "Rates are known.",
       order: 0,
-      branch: "lodestone/rates-7k2q",
+      branch: "lodestone/rates-7k2q", in_folder: false,
       status: "todo",
       created_at: 50,
       updated_at: 50,

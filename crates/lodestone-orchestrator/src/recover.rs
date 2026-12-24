@@ -143,10 +143,13 @@ async fn recover_task(
 ) -> Result<(), StoreError> {
     let commit = task.commit_sha.as_deref();
     if let Some(commit) = commit.filter(|_| task.status == TaskStatus::Verifying) {
-        match vcs
-            .is_on_a_branch(Path::new(&project.root_path), commit)
-            .await
-        {
+        let root = Path::new(&project.root_path);
+        let (_, in_folder) = store.place_for_task(task).await?;
+        let is_there = match in_folder {
+            true => vcs.has_landed(root, &task.id, commit).await,
+            false => vcs.is_on_a_branch(root, commit).await,
+        };
+        match is_there {
             Ok(true) => {
                 store.increment_task_attempts(&task.id).await?;
                 let done = TaskStatus::Done;
@@ -156,8 +159,8 @@ async fn recover_task(
             Ok(false) => {}
             Err(e) => {
                 let reason = format!(
-                    "Lodestone was closed while it finished this task, and could not look whether \
-                     its commit {commit} is on the plan's branch. {e}"
+                    "Lodestone was closed while it finished this task, and could not look whether all \
+                     of its commit {commit} got to its place. {e}"
                 );
                 let to = TaskStatus::NeedsHuman;
                 store.set_task_status(&task.id, to, Some(&reason)).await?;

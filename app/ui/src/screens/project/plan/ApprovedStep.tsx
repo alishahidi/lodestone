@@ -1,4 +1,4 @@
-import type { PlanDraft, Project, Task } from "@/bindings";
+import type { Milestone, PlanDraft, Project, Task } from "@/bindings";
 import { Button, LinkButton } from "@/components/Button";
 import { ErrorState, LoadingState } from "@/components/Feedback";
 import { Section } from "@/components/Section";
@@ -19,14 +19,16 @@ interface State {
 }
 
 /** Where the work is, in words. */
-function describe(project: Project, tasks: Task[], branch: string | undefined): State {
+function describe(project: Project, tasks: Task[], place: Milestone | undefined): State {
   const isFound = tasks.some(isResearch);
   const isOnlyFound = isFound && tasks.every(isResearch);
-  const on = branch ? ` on the branch ${branch}` : "";
+  const isHere = place?.in_folder ?? false;
+  const on = place ? ` on the branch ${place.branch}` : "";
+  const becomes = isHere ? `comes into your folder${on} after its checks, not committed` : `becomes one checked commit${on}`;
   const found = "What research finds out becomes a document that you can read on the Overview.";
-  const changes = isFound ? `Each task that changes code becomes one checked commit${on}.` : `Each task becomes one checked commit${on}.`;
+  const changes = isFound ? `${isHere ? "The work of each task" : "Each task"} that changes code ${becomes}.` : `${isHere ? "The work of each task" : "Each task"} ${becomes}.`;
   const commits = isOnlyFound ? found : isFound ? `${changes} ${found}` : changes;
-  const yours = "Your own files and branches stay as they are.";
+  const yours = isHere ? "What you change yourself stays as it is." : "Your own files and branches stay as they are.";
   if (project.status === "running") {
     const text = `${commits} You are only asked when a decision is yours.`;
     return { status: "running", word: "Running", title: "Work has started", text };
@@ -36,7 +38,7 @@ function describe(project: Project, tasks: Task[], branch: string | undefined): 
   }
   if (tasks.length > 0 && tasks.every(isOver)) {
     const read = "What research found out is on the Overview.";
-    const look = `Look at the commits${on}, and merge them when you like them.`;
+    const look = isHere ? "Its work is in your folder. Look at it under Code, and commit it when you like it." : `Look at the commits${on}, and merge them when you like them.`;
     const text = [!isOnlyFound && look, isFound && read, yours].filter(Boolean).join(" ");
     return { status: "done", word: "Plan done", title: "All tasks are done", text };
   }
@@ -93,7 +95,7 @@ export function ApprovedStep({ project, draft }: { project: Project; draft: Plan
   const plan = useApprovedPlan(project.id);
   const error = useWorkError(project.id);
   const tasks = plan.data?.flatMap((m) => m.tasks) ?? [];
-  const state = describe(project, tasks, plan.data?.[0]?.milestone.branch);
+  const state = describe(project, tasks, plan.data?.[0]?.milestone);
   const show = (view: "documents" | "request") => () => showView(project.id, view);
   return (
     <div className="flex max-w-[800px] min-w-0 flex-col gap-6">

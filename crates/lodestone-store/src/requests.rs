@@ -32,7 +32,7 @@ impl Store {
         self.add_request_on(project_id, request, way, None).await
     }
 
-    /// Makes one task of a request on the branch that was chosen. Without one, as [`Store::add_request`].
+    /// Makes one task of a request for the branch that was chosen: its work comes into the user's folder there. Without one, as [`Store::add_request`].
     pub async fn add_request_on(
         &self,
         project_id: &str,
@@ -59,6 +59,8 @@ impl Store {
             branch: Some(
                 branch.map_or_else(|| keys::branch_for(request, &new_id()), |b| b.name.clone()),
             ),
+            in_folder: branch.is_some(),
+            plan: branch.map(|_| new_id()),
             ..Default::default()
         };
         let size = match way.is_quick() {

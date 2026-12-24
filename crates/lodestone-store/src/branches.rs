@@ -6,7 +6,8 @@ use sqlx::SqliteConnection;
 use crate::rows::parse;
 use crate::{now_ms, Store, StoreResult};
 
-/// Notes the branch that somebody chose. Where it started and whose it is stays as it was noted first.
+/// Notes the branch that somebody chose. Where it started and whose it is stays as it was noted first,
+/// and so does what happens at its end when work only goes on there.
 pub(crate) async fn note_branch(
     conn: &mut SqliteConnection,
     project_id: &str,
@@ -18,7 +19,7 @@ pub(crate) async fn note_branch(
     sqlx::query!(
         "INSERT INTO project_branches (project_id, name, base, finish, is_users, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT (project_id, name) DO UPDATE SET finish = excluded.finish, updated_at = excluded.updated_at",
+         ON CONFLICT (project_id, name) DO UPDATE SET finish = CASE WHEN excluded.is_users THEN finish ELSE excluded.finish END, updated_at = excluded.updated_at",
         project_id,
         choice.name,
         choice.base,

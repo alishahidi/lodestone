@@ -811,6 +811,15 @@ export function useDecideTask(projectId: string) {
   });
 }
 
+/** Takes finished work out of the user's folder, or puts it there again. */
+export function useMoveWork(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ taskId, to }: { taskId: string; to: "out" | "in" }) => (to === "out" ? commands.taskTakeOut(taskId) : commands.taskPutBack(taskId)),
+    onSettled: () => refreshWork(qc, projectId),
+  });
+}
+
 /** Nothing tells Lodestone when the user merges a finished plan in a terminal, so it looks again. */
 const MERGE_REFRESH = 10_000;
 

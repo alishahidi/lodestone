@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO project_branches (project_id, name, base, finish, is_users, created_at, updated_at)\n         VALUES (?, ?, ?, ?, ?, ?, ?)\n         ON CONFLICT (project_id, name) DO UPDATE SET finish = CASE WHEN excluded.is_users THEN finish ELSE excluded.finish END, updated_at = excluded.updated_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "4cca357d73216926943042f7f4560239f1e1977676b147272762c0e173a25e0c"
+}

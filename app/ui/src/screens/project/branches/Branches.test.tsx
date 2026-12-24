@@ -23,8 +23,9 @@ const row = (name: string, change: Partial<BranchRow> = {}): BranchRow => ({
   tasks: [{ id: "t1", key: "BIL-1", title: "Count words", status: "done" }], pr_url: null, pr_state: null, ...change,
 });
 const idea = (name: string): BranchIdea => ({
-  choice: { name, base: "main", finish: "merge", is_new: true },
-  options: [{ name: "main", tasks: 0, why_not: "shared" }, { name: "develop", tasks: 0, why_not: "shared" }, { name: "feat/words", tasks: 2, why_not: null }],
+  choice: { name: "feat/mine", base: "feat/mine", finish: "merge", is_new: false },
+  new: { name, base: "main", finish: "merge", is_new: true },
+  options: [{ name: "feat/mine", tasks: 0, why_not: null }, { name: "develop", tasks: 0, why_not: null }, { name: "odd name", tasks: 0, why_not: "unusual name" }, { name: "feat/words", tasks: 2, why_not: null }],
 });
 
 beforeEach(() => {
@@ -101,9 +102,12 @@ describe("The branch of a request", () => {
 
   it("is said without a click, and keeps up with the request until the user names it", async () => {
     renderWithProviders(<Request />);
-    expect(await screen.findByText("feat/add-rates")).toBeInTheDocument();
+    // The branch in the folder, without a click.
+    expect(await screen.findByText("feat/mine")).toBeInTheDocument();
     expect(chosen()).toBeUndefined();
     await userEvent.click(screen.getByRole("button", { name: "Change the branch" }));
+    await userEvent.selectOptions(screen.getByLabelText("Work on"), "A new branch");
+    expect(chosen()?.name).toBe("feat/add-rates");
     await userEvent.selectOptions(screen.getByLabelText("Start from"), "develop");
     await userEvent.type(screen.getByLabelText("Request"), " again");
     await waitFor(() => expect(chosen()).toEqual({ name: "feat/add-rates-again", base: "develop", finish: "merge", is_new: true }));
@@ -119,12 +123,12 @@ describe("The branch of a request", () => {
     renderWithProviders(<BranchPicker project={project} request="Add rates" />);
     await userEvent.click(await screen.findByRole("button", { name: "Change the branch" }));
     const on = screen.getByLabelText("Work on");
-    // Nobody works on a shared branch.
-    expect(within(on).getAllByRole("option").map((o) => o.textContent)).toEqual(["A new branch", "feat/words, with 2 tasks"]);
+    expect(within(on).getAllByRole("option").map((o) => o.textContent)).toEqual(["feat/mine, as now", "A new branch", "develop", "feat/words, with 2 tasks"]);
     await userEvent.selectOptions(on, "feat/words");
     expect(chosen()).toMatchObject({ name: "feat/words", is_new: false });
     expect(screen.queryByLabelText("Name of the branch")).toBeNull();
-    await userEvent.selectOptions(on, "A new branch");
+    expect(screen.getByText(/Switches your folder to/)).toBeInTheDocument();
+    await userEvent.selectOptions(on, "feat/mine, as now");
     expect(chosen()).toBeUndefined();
   });
 });

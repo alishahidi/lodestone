@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({ projectList: vi.fn(), taskBoard: vi.fn(), task
 vi.mock("@/bindings", () => ({ commands: mocks, events: {} }));
 
 const milestone = (id: string, title: string): Milestone => ({
-  id, title, order: 0, project_id: "", goal: "", branch: "lodestone/x-7k2q", status: "todo", created_at: 0, updated_at: 0,
+  id, title, order: 0, project_id: "", goal: "", branch: "lodestone/x-7k2q", in_folder: false, status: "todo", created_at: 0, updated_at: 0,
 });
 const web = (n: number, change: Partial<Task> = {}) => aTask(n, { id: `w${n}`, key: `WEB-${n}`, project_id: "p2", milestone_id: "m9", tags: ["ui"], ...change });
 

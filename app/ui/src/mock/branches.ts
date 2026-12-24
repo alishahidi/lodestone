@@ -28,14 +28,13 @@ export function knownBranches(all: MockBranches, projectId: string): Known[] {
   return known;
 }
 
-/** The branch of new work, noted: the chosen one, or a new one by the settings. */
+/** The branch of new work, noted: the chosen one, or the one in the folder. */
 export function takeBranch(all: MockBranches, project: Project, request: string, taken: string[], chosen?: BranchChoice | null): string {
   const known = knownBranches(all, project.id);
   const { is_new, ...choice } = chosen ?? suggest(known, project, request, taken).choice;
-  if (shared.includes(choice.name)) throw err("invalid", `Tasks do not work on ${choice.name} directly. Choose a new branch, and merge it when you like the work.`);
   const there = known.find((k) => k.name === choice.name && !k.gone);
   if (is_new && there) throw err("git", `There is a branch ${choice.name} already.`);
-  if (there) Object.assign(there, { finish: choice.finish, merged: false });
+  if (there) Object.assign(there, { merged: false });
   else known.push({ ...choice, is_users: false });
   return choice.name;
 }
@@ -52,8 +51,9 @@ function suggest(known: Known[], project: Project, request: string, taken: strin
   for (let n = 2; isTaken(name); n += 1) name = `${first}-${n}`;
   const names = [...new Set([...there.map((k) => k.name), ...taken.filter((t) => !known.some((k) => k.name === t))])];
   return {
-    choice: { name, base: base ?? "main", finish, is_new: true },
-    options: names.map((n) => ({ name: n, tasks: taken.filter((t) => t === n).length, why_not: shared.includes(n) ? "shared" : null })),
+    choice: { name: "feat/login", base: "feat/login", finish, is_new: false },
+    new: { name, base: base ?? "main", finish, is_new: true },
+    options: names.map((n) => ({ name: n, tasks: taken.filter((t) => t === n).length, why_not: null })),
   };
 }
 
@@ -115,7 +115,7 @@ export function handleBranches(all: MockBranches, project: Project, board: Board
     case "branch_suggest":
       return suggest(known, project, String(a.request), taken);
     case "branch_name":
-      return `${suggest(known, project, String(a.request), taken).choice.name}-named`;
+      return `${suggest(known, project, String(a.request), taken).new.name}-named`;
     case "branch_list":
       return rows().sort((x, y) => Number(y.is_ours) - Number(x.is_ours));
     case "branch_create":

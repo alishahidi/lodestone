@@ -20,6 +20,8 @@ const mocks = vi.hoisted(() => ({
   taskRetry: vi.fn(),
   taskSkip: vi.fn(),
   taskAccept: vi.fn(),
+  taskTakeOut: vi.fn(),
+  taskPutBack: vi.fn(),
   projectGoOn: vi.fn(),
   permissionAnswer: vi.fn(),
   taskMessage: vi.fn(),
@@ -45,7 +47,7 @@ const report = {
     { number: 2, met: false, reason: "No test." },
   ],
 };
-const detail = (t: Task, ...runs: Run[]): TaskDetail => ({ task: t, runs, needs_elsewhere: [], blocks_elsewhere: [], branch: "lodestone/rates-7k2q", max_attempts: 2, tokens: 0, over_estimate: false, asks: [], messages: [], pausing: false, cancelling: false });
+const detail = (t: Task, ...runs: Run[]): TaskDetail => ({ task: t, runs, needs_elsewhere: [], blocks_elsewhere: [], branch: "lodestone/rates-7k2q", in_folder: false, max_attempts: 2, tokens: 0, over_estimate: false, asks: [], messages: [], pausing: false, cancelling: false });
 const page = (text: string, change: Partial<LogPage> = {}): LogPage => ({
   lines: [{ kind: "said", parent: null, text }], next: 10, cut: false, more: false, ...change,
 });
@@ -407,6 +409,31 @@ describe("Task drawer", () => {
     show(task({ status: "done", status_reason: null, commit_sha: "e41f0a93bc52" }));
     expect(await screen.findByText("e41f0a9")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
+  });
+
+  it("takes finished work out of the folder, and puts it back", async () => {
+    const landed = task({ status: "done", status_reason: null, commit_sha: "e41f0a93bc52" });
+    const here = (t: Task) => mocks.taskDetail.mockResolvedValue({ ...detail(t), in_folder: true });
+    here(landed);
+    mocks.taskTakeOut.mockRejectedValueOnce({ code: "git", message: "The same lines of a.ts were changed since. Nothing was written.", details: null });
+    const { unmount } = show(landed);
+    expect(await screen.findByText("came into your folder")).toBeInTheDocument();
+    await userEvent.click(await button("Take it out again"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Nothing was written");
+    expect(mocks.taskTakeOut).toHaveBeenCalledWith("t1");
+    unmount();
+    const out = { ...landed, status: "skipped" as const, status_reason: "You took it out of your folder." };
+    here(out);
+    const second = show(out);
+    await userEvent.click(await button("Put it back in my folder"));
+    expect(mocks.taskPutBack).toHaveBeenCalledWith("t1");
+    second.unmount();
+    // One that the user skipped was never there.
+    const skipped = { ...out, status_reason: null };
+    here(skipped);
+    show(skipped);
+    expect(await screen.findByText("not in your folder")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Put it back in my folder" })).toBeNull();
   });
 
   it("keeps the log of the session while something looks at it", async () => {

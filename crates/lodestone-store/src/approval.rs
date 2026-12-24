@@ -29,7 +29,7 @@ impl Store {
             .await
     }
 
-    /// The same, with its commits on the branch that was chosen.
+    /// The same, for the branch that was chosen: finished work comes into the user's folder there.
     pub async fn approve_plan_on(
         &self,
         project_id: &str,
@@ -51,7 +51,14 @@ impl Store {
         .await?;
         let branch =
             chosen.map_or_else(|| keys::branch_for(&request, &new_id()), |b| b.name.clone());
-        let milestones = insert_plan(&mut tx, project_id, roadmap, &branch, now).await?;
+        let milestones = insert_plan(
+            &mut tx,
+            project_id,
+            roadmap,
+            (&branch, chosen.is_some()),
+            now,
+        )
+        .await?;
         sqlx::query!(
             "UPDATE documents SET approved = 1
              WHERE project_id = ? AND kind IN ('rules', 'prd', 'architecture', 'roadmap')",
@@ -93,7 +100,7 @@ impl Store {
     pub async fn approved_milestones(&self, project_id: &str) -> StoreResult<Vec<Milestone>> {
         let rows = sqlx::query_as!(
             MilestoneRow,
-            r#"SELECT m.id, m.project_id, m.title, m.goal, m."order", m.branch, m.status, m.created_at, m.updated_at
+            r#"SELECT m.id, m.project_id, m.title, m.goal, m."order", m.branch, m.in_folder AS "in_folder: bool", m.plan, m.status, m.created_at, m.updated_at
                FROM milestones m
                JOIN plan_drafts d ON d.project_id = m.project_id AND d.approved_at = m.created_at
                WHERE m.project_id = ? ORDER BY m."order", m.id"#,
@@ -159,10 +166,11 @@ async fn insert_plan(
     conn: &mut SqliteConnection,
     project_id: &str,
     roadmap: &Roadmap,
-    branch: &str,
+    (branch, in_folder): (&str, bool),
     now: i64,
 ) -> StoreResult<usize> {
     let first = next_order(conn, project_id).await?;
+    let plan = in_folder.then(new_id);
     let ids: HashMap<&str, String> = roadmap.tasks().map(|t| (t.id.as_str(), new_id())).collect();
     for (order, planned) in (first..).zip(&roadmap.milestones) {
         let milestone = NewMilestone {
@@ -171,6 +179,8 @@ async fn insert_plan(
             goal: planned.goal.clone(),
             order,
             branch: Some(branch.into()),
+            in_folder,
+            plan: plan.clone(),
             ..Default::default()
         };
         let milestone_id = insert_milestone(conn, &milestone, now).await?;

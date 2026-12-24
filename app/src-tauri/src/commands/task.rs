@@ -330,6 +330,18 @@ pub async fn task_accept(
     Ok(task)
 }
 
+/// Takes the finished work of a task out of the user's folder. What they changed themselves stays, and the work is kept.
+#[tauri::command]
+pub async fn task_take_out(state: State<'_, AppState>, task_id: String) -> AppResult<Task> {
+    Ok(state.work.take_out(&Git, &task_id).await?)
+}
+
+/// Puts work into the user's folder again that was taken out.
+#[tauri::command]
+pub async fn task_put_back(state: State<'_, AppState>, task_id: String) -> AppResult<Task> {
+    Ok(state.work.put_in_again(&Git, &task_id).await?)
+}
+
 /// Checks the projects of a change set together when this task was its last open one. Nobody waits for that.
 pub(super) fn check_together_after(app: AppHandle, state: &AppState, task: &Task) {
     let (work, data_dir) = (state.work.clone(), state.data_dir().to_owned());
@@ -354,8 +366,10 @@ pub struct TaskDetail {
     pub needs_elsewhere: Vec<LinkedTask>,
     /// The tasks of other projects that wait for it.
     pub blocks_elsewhere: Vec<LinkedTask>,
-    /// The branch its commit goes to.
+    /// The branch its work is for.
     pub branch: String,
+    /// Its finished work comes into the user's folder, not committed. If not, it is a commit on the branch.
+    pub in_folder: bool,
     /// How often Lodestone tries it before a person is needed.
     pub max_attempts: u32,
     /// Tokens of all its runs, as budgets count them.
@@ -391,6 +405,7 @@ pub async fn task_detail(state: State<'_, AppState>, task_id: String) -> AppResu
         true => state.store.research_note(&task_id).await?,
         false => None,
     };
+    let (branch, in_folder) = state.store.place_for_task(&task).await?;
     Ok(TaskDetail {
         found: found.map(|note| note.text),
         needs_elsewhere,
@@ -402,7 +417,8 @@ pub async fn task_detail(state: State<'_, AppState>, task_id: String) -> AppResu
         runs,
         tokens,
         over_estimate: is_over_estimate(tokens, task.token_estimate),
-        branch: state.store.branch_for_task(&task).await?,
+        branch,
+        in_folder,
         max_attempts: project.settings.max_attempts,
         task,
     })

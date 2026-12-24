@@ -1,7 +1,7 @@
 //! What Lodestone does with git: one branch per plan, one worktree per task.
 //!
-//! Tasks work only in Lodestone's own worktrees. In the person's own folder nothing happens without their click: see
-//! `folder`, and `branches` for what goes to other branches and to a remote.
+//! Tasks work only in Lodestone's own worktrees. Finished work comes into the person's own folder, not committed: see `land`.
+//! Everything else there happens only by their click: see `folder`, and `branches` for other branches and remotes.
 
 mod branches;
 mod command;
@@ -9,6 +9,7 @@ mod copies;
 mod copy;
 mod discard;
 mod folder;
+mod land;
 mod repo;
 mod snapshot;
 
@@ -303,4 +304,48 @@ pub trait Vcs: Send + Sync {
 
     /// The commit that the person has checked out.
     fn head(&self, root: &Path) -> impl Future<Output = Result<String, GitError>> + Send;
+
+    /// The state of the person's folder as a commit on no branch, for a task that starts from it: also what is not committed,
+    /// but nothing ignored. Fails with [`GitError::FolderWaits`] when another branch is checked out there.
+    fn begin_in_folder(
+        &self,
+        root: &Path,
+        branch: &str,
+    ) -> impl Future<Output = Result<String, GitError>> + Send;
+
+    /// Writes the change of the worktree's commit into the person's folder, not committed. When the folder is not what the work
+    /// began with, the work is put on top of what is there now and only that worktree is given, as [`Vcs::merge`] does.
+    fn land(
+        &self,
+        root: &Path,
+        tree: &Worktree,
+        branch: &str,
+        task: &str,
+    ) -> impl Future<Output = Result<Merged, GitError>> + Send;
+
+    /// Whether the commit of a task is in the person's folder. Finishes a landing that was interrupted.
+    fn has_landed(
+        &self,
+        root: &Path,
+        task: &str,
+        commit: &str,
+    ) -> impl Future<Output = Result<bool, GitError>> + Send;
+
+    /// Takes the change of a task out of the person's folder again. Their own edits stay. The commit is kept.
+    fn take_out_of_folder(
+        &self,
+        root: &Path,
+        branch: &str,
+        task: &str,
+        commit: &str,
+    ) -> impl Future<Output = Result<(), GitError>> + Send;
+
+    /// Puts a change that was taken out into the folder again.
+    fn put_back_in_folder(
+        &self,
+        root: &Path,
+        branch: &str,
+        task: &str,
+        commit: &str,
+    ) -> impl Future<Output = Result<(), GitError>> + Send;
 }

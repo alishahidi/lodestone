@@ -67,6 +67,9 @@ pub enum GitError {
     /// Lodestone did not do it, because it would lose something or not fit. Nothing changed.
     #[error("{0}")]
     Refused(String),
+    /// The user's folder is not where the work can go now. Nothing changed, and it can be done later.
+    #[error("{0}")]
+    FolderWaits(String),
     /// Git does not know whose commits these are.
     #[error("Git does not know your name yet. Set it with \"git config --global user.name\" and \"git config --global user.email\".")]
     NoIdentity,

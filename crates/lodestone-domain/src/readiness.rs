@@ -29,7 +29,12 @@ impl<'a> Places<'a> {
     pub(crate) fn new(tasks: &'a [Task], milestones: &'a [Milestone]) -> Self {
         let own: HashMap<&str, _> = milestones
             .iter()
-            .map(|m| (m.id.as_str(), (m.branch.as_str(), m.order)))
+            .map(|m| {
+                (
+                    m.id.as_str(),
+                    (m.plan.as_deref().unwrap_or(&m.branch), m.order),
+                )
+            })
             .collect();
         let place = |t: &'a Task| Some((t.id.as_str(), *own.get(t.milestone_id.as_deref()?)?));
         let mut places: HashMap<&str, (&str, i64)> = tasks.iter().filter_map(place).collect();
@@ -283,6 +288,8 @@ pub(crate) mod tests {
             goal: String::new(),
             order,
             branch: "lodestone/tasks".into(),
+            in_folder: false,
+            plan: None,
             status: MilestoneStatus::Todo,
             created_at: 0,
             updated_at: 0,

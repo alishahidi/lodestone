@@ -8,7 +8,7 @@ import { StatusDot, StatusLabel } from "@/components/Status";
 import { OpenIn } from "@/components/OpenIn";
 import { Tabs } from "@/components/Tabs";
 import { formatEstimate, formatTokens } from "@/lib/format";
-import { hasFolder, hasSession, isActive, isResearch, needsPerson } from "@/lib/tasks";
+import { hasFolder, hasSession, isActive, isOver, isResearch, needsPerson } from "@/lib/tasks";
 import { useGoesBack, useProject, useTask, useWorkNow } from "@/queries/hooks";
 import { useTaskRuns } from "@/stores/tasks";
 import { Asks } from "./Asks";
@@ -16,7 +16,7 @@ import { ByHand } from "./ByHand";
 import { CancelTask } from "./CancelTask";
 import { Changes } from "./Changes";
 import { CheckpointsInHistory } from "./Checkpoints";
-import { Decide } from "./Decide";
+import { Decide, InFolder } from "./Decide";
 import { EditTask } from "./EditTask";
 import { History } from "./History";
 import { PacketView } from "./PacketView";
@@ -67,6 +67,13 @@ function Fact({ name, children }: { name: string; children: ReactNode }) {
 /** Why a task that is over has no commit. */
 const noCommit: Partial<Record<TaskStatus, string>> = { done: "none, nothing was changed", skipped: "none, it was skipped" };
 
+/** Where the work of a task is that comes into the user's folder. */
+function inFolder(task: Task): string {
+  if (task.status === "done") return task.commit_sha ? "came into your folder" : "nothing was changed";
+  if (task.status === "skipped") return "not in your folder";
+  return "comes into your folder after its checks";
+}
+
 function Facts({ task, all, detail }: { task: Task; all: Task[]; detail: TaskDetail | undefined }) {
   // Also those of other projects, when it is a part of a workspace task.
   const needs = [...all.filter((t) => task.depends_on.includes(t.id)), ...(detail?.needs_elsewhere ?? [])];
@@ -92,7 +99,7 @@ function Facts({ task, all, detail }: { task: Task; all: Task[]; detail: TaskDet
               </>
             )}
           </Fact>
-          <Fact name="Commit">
+          {detail?.in_folder ? <Fact name="Work">{inFolder(task)}</Fact> : <Fact name="Commit">
             {task.commit_sha?.slice(0, 7) ?? noCommit[task.status] ?? "after verification"}
             {task.commit_sha && (
               <>
@@ -100,7 +107,7 @@ function Facts({ task, all, detail }: { task: Task; all: Task[]; detail: TaskDet
                 <CopyButton iconOnly text={task.commit_sha} what="the commit" />
               </>
             )}
-          </Fact>
+          </Fact>}
         </>
       )}
     </dl>
@@ -209,7 +216,7 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
           <Attempt task={task} detail={detail.data} />
         </>
       }
-      footer={task.status === "done" || task.status === "skipped" ? undefined : (
+      footer={isOver(task) ? (detail.data?.in_folder && task.commit_sha ? <InFolder task={task} /> : undefined) : (
           <>
             {hasSession(task) && <PauseTask task={task} pausing={detail.data?.pausing ?? false} ends={ends} />}
             {task.status !== "with_you" && <Decide task={task} />}

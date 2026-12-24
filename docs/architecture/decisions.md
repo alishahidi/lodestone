@@ -1279,3 +1279,12 @@ The design is in [git and kinds of work](../superpowers/specs/2026-12-24-git-and
 - **A commit can be taken back** until some remote branch has it. It keeps a name below `refs/lodestone/left/commits/`.
 - **A commit right onto a shared branch is possible,** because it is the user's click in their own folder. The screen says it, and its push asks twice.
 - **Files that stay uncommitted hide no step.** The push, the merge or the pull request of the commits stands beside the look at the changes. The less usual way (merge without a request, only push) is a quiet second button.
+
+Step 2, landing:
+- **A task begins with what is in the folder now,** also what is not committed, and works in its own worktree as before. Its checked change is then joined with the folder as it is at that moment. Nothing is staged and nothing is committed.
+- **All files or none.** Files are made ready beside, compared with what was read, and then renamed into place. A file that changed meanwhile, that git ignores or that is a link is never written over: the work waits and says why. A landing that was killed is finished at the next start.
+- **The user's open edits are not held against a task.** When only they changed the folder during the checks, the work lands without another check. When another task ended meanwhile, it is checked again, because two changes that pass alone can fail together.
+- **"Take it out again"** takes only the change of that task out. Its commit is kept below `refs/lodestone/left/`, so "Put it back in my folder" works. Both are refused when the same lines were changed since.
+- **The branch is the one that is checked out.** Another one, or a new one, is checked out in the folder with `git switch`, which carries open edits along or refuses. It is not done while a task works for the branch that is there.
+- **Shared branches may be worked on,** because nothing is committed there without a click.
+- **A milestone knows its place** (`in_folder`) and its plan (`plan`), so several requests on one branch do not wait for each other. Plans from before, and changes in several projects, still collect commits on a branch of Lodestone; step 5 decides about them.

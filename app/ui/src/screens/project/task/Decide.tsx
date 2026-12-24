@@ -10,7 +10,7 @@ import { SendKey, WriteBox } from "@/components/WriteBox";
 import { errorMessage } from "@/lib/errors";
 import { filesOf } from "@/lib/patch";
 import { isActive, isResearch, needsPerson } from "@/lib/tasks";
-import { useDecideTask, usePlanningRun, useRetryTask, useTask, useTaskDiff } from "@/queries/hooks";
+import { useDecideTask, useMoveWork, usePlanningRun, useRetryTask, useTask, useTaskDiff } from "@/queries/hooks";
 import { useDrafts } from "@/stores/drafts";
 import { usePlanning } from "@/stores/planning";
 
@@ -25,7 +25,8 @@ export function Retry({ task, onClose }: { task: Task; onClose: () => void }) {
   const diff = useTaskDiff(task.id, false);
   const hasWork = !isResearch(task) && Boolean(diff.data?.patch);
   // It would not fit to the other change a second time either.
-  const cannotKeep = task.status_reason?.startsWith("Another task changed the same lines") ?? false;
+  const cannotKeep = /^(Another task changed|Your folder has other changes in) the same lines/.test(task.status_reason ?? "");
+  const newest = useTask(task.id).data?.in_folder ? "what is in your folder now" : "the newest state of the plan's branch";
   const [chosen, setChosen] = useState<"keep" | "afresh" | null>(null);
   const keep = hasWork && !cannotKeep && chosen !== "afresh";
   const send = () =>
@@ -42,7 +43,7 @@ export function Retry({ task, onClose }: { task: Task; onClose: () => void }) {
           ? "With words from you, it looks again and corrects its last result. Without them, a result that only waits for its review is reviewed. The project goes on too."
           : hasWork && !cannotKeep
             ? "Choose what happens with what the last try changed. The project goes on too."
-            : "It starts from the newest state of the plan's branch. What this try changed is not used. The project goes on too."
+            : `It starts from ${newest}. What this try changed is not used. The project goes on too.`
       }
       footer={
         <>
@@ -74,7 +75,7 @@ export function Retry({ task, onClose }: { task: Task; onClose: () => void }) {
             <input type="radio" name="work" checked={!keep} onChange={() => setChosen("afresh")} />
             <span>
               Start again
-              <span className="block text-xs text-fg2">It starts from the newest state of the plan's branch. What this try changed is not used.</span>
+              <span className="block text-xs text-fg2">{`It starts from ${newest}. What this try changed is not used.`}</span>
             </span>
           </label>
         </fieldset>
@@ -115,14 +116,18 @@ function FoundText({ task }: { task: Task }) {
 
 /** What marking a task as done does with its change. */
 function DoneText({ task }: { task: Task }) {
-  const branch = useTask(task.id).data?.branch;
+  const place = useTask(task.id).data;
   const diff = useTaskDiff(task.id, false);
   if (diff.isPending) return "Looking at what it changed.";
   if (diff.isError) return `What it changed cannot be read. ${errorMessage(diff.error)}`;
   const files = filesOf(diff.data?.patch ?? "").length;
   if (files === 0) return "It has no change, so there is no commit. Use this when you did it yourself, or when it is not needed.";
+  if (place?.in_folder) {
+    const comes = files === 1 ? "The file it changed comes" : `The ${files} files it changed come`;
+    return `${comes} into your folder, not committed, although Lodestone's checks did not accept it. Look at the diff first.`;
+  }
   const what = files === 1 ? "The file it changed becomes" : `The ${files} files it changed become`;
-  return `${what} a commit on ${branch ?? "the plan's branch"}, although Lodestone's checks did not accept it. Look at the diff first.`;
+  return `${what} a commit on ${place?.branch ?? "the plan's branch"}, although Lodestone's checks did not accept it. Look at the diff first.`;
 }
 
 function Confirm({ task, as, onClose }: { task: Task; as: "skipped" | "done"; onClose: () => void }) {
@@ -186,6 +191,24 @@ function PlanIt({ task, wait }: { task: Task; wait: boolean }) {
     <Button variant="primary" aria-disabled={wait || running} why={running && "Another request is being planned now"} onClick={() => wait || running || plan()}>
       Plan it
     </Button>
+  );
+}
+
+/** Takes finished work out of the user's folder, or puts it there again. */
+export function InFolder({ task }: { task: Task }) {
+  const move = useMoveWork(task.project_id);
+  const isIn = task.status === "done";
+  // One that was only skipped has no reason, and its work never was in the folder.
+  if (!task.commit_sha || (!isIn && !task.status_reason)) return null;
+  const run = () =>
+    move.mutate({ taskId: task.id, to: isIn ? "out" : "in" }, { onSuccess: () => void toast.success(isIn ? `${task.key} is out of your folder` : `${task.key} is in your folder again`) });
+  return (
+    <>
+      <Button aria-disabled={move.isPending} title={isIn ? "Your own changes stay, and its work is kept" : undefined} onClick={() => move.isPending || run()}>
+        {isIn ? "Take it out again" : "Put it back in my folder"}
+      </Button>
+      {move.error && <p role="alert" className="min-w-0 text-failed wrap-anywhere">{errorMessage(move.error)}</p>}
+    </>
   );
 }
 
