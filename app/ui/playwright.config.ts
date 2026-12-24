@@ -16,6 +16,8 @@ export default defineConfig({
     baseURL: `http://localhost:${port}`,
     viewport: { width: 1280, height: 820 },
     ...devices["Desktop Chrome"],
+    // The notice about an early version was seen before. Its own tests begin without this.
+    storageState: { cookies: [], origins: [{ origin: `http://localhost:${port}`, localStorage: [{ name: "lodestone.earlySeen", value: "1" }] }] },
   },
   projects: [{ name: "chromium", use: { viewport: { width: 1280, height: 820 } } }],
   webServer: {

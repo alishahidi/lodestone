@@ -28,6 +28,11 @@ export function useHomeDir(): string | null {
   return useQuery({ queryKey: qk.homeDir, queryFn: () => homeDir(), staleTime: Infinity }).data ?? null;
 }
 
+/** What this Lodestone is, and what it runs on. */
+export function useAbout() {
+  return useQuery({ queryKey: qk.about, queryFn: () => commands.aboutApp(), staleTime: Infinity });
+}
+
 /** App-level settings. */
 export function useAppSettings() {
   return useQuery({ queryKey: qk.appSettings, queryFn: () => commands.settingsGetApp() });

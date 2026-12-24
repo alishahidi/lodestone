@@ -208,13 +208,45 @@
   .side.mini .wsnav {
     padding: 0 7px;
   }
+  .sidehead {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    margin: 0 0 8px;
+  }
+  .side.mini .sidehead {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  /* Says that this version is not final. */
+  .early {
+    height: 24px;
+    flex: none;
+    padding: 0 6px;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: var(--fg2);
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .early:hover {
+    background: var(--raise);
+    color: var(--fg);
+  }
+  .side.mini .early {
+    padding: 0;
+    font-size: 11px;
+    text-align: center;
+  }
   .logobtn {
     display: flex;
     align-items: center;
     height: 32px;
     flex: none;
     padding: 0 6px;
-    margin: 0 0 8px;
+    margin: 0;
     border: 0;
     border-radius: 4px;
     background: none;

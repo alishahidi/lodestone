@@ -30,7 +30,7 @@ import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { isResearch } from "@/lib/tasks";
 import { events } from "@/bindings";
 import type {
-  Activity,
+  About, Activity,
   AllWork,
   AppSettings,
   AttachedFile,
@@ -1904,6 +1904,10 @@ function handle(db: Db, cmd: string, a: Args): unknown {
       settings.always_allowed = [...(settings.always_allowed ?? []), ask.what];
       return handle(db, "permission_answer", { permissionId: ask.id, allow: true });
     }
+    case "about_app": {
+      const about: About = { version: "0.1.0-alpha.1", stage: "alpha", system: "Ubuntu 24.04.1 LTS, x86_64, GNOME, wayland, AppImage", data_dir: db.settings.data_dir };
+      return about;
+    }
     case "health_check":
       return db.health;
     case "settings_set_claude_path": {
@@ -2343,7 +2347,7 @@ function handle(db: Db, cmd: string, a: Args): unknown {
 }
 
 /** What the frame around every screen needs. The modes "slow" and "fail" leave it alone. */
-const ofFrame = new Set(["workspace_list", "health_check", "settings_get_app", "settings_set_theme"]);
+const ofFrame = new Set(["about_app", "workspace_list", "health_check", "settings_get_app", "settings_set_theme"]);
 
 const veryLong = (name: string) => `${name}-with-a-very-long-name-that-somebody-really-gave-to-this-one-without-thinking`;
 

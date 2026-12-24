@@ -14,6 +14,7 @@ import { needsWords, waitingIn, whoNeedsYou } from "@/lib/waiting";
 import { useInbox } from "@/queries/inbox";
 import { isOpen, useMessages } from "@/queries/messages";
 import { useHealth, useProjects, useWorkNow, useWorkspaces } from "@/queries/hooks";
+import { Early } from "./Early";
 import { sections } from "./sections";
 
 /** `isOn` marks it also on a screen that is not below its address. */
@@ -206,15 +207,18 @@ export function Sidebar({ workspaceId, isFinding }: { workspaceId: string | null
   const action = collapsed ? "Expand" : "Collapse";
   return (
     <nav className={cn("side", collapsed && "mini")} aria-label="Main">
-      <button
-        type="button"
-        className="logobtn"
-        onClick={toggle}
-        aria-label={`Lodestone, ${action.toLowerCase()} sidebar`}
-        title={`${action} sidebar`}
-      >
-        <Logo extended={!collapsed} />
-      </button>
+      <div className="sidehead">
+        <button
+          type="button"
+          className="logobtn"
+          onClick={toggle}
+          aria-label={`Lodestone, ${action.toLowerCase()} sidebar`}
+          title={`${action} sidebar`}
+        >
+          <Logo extended={!collapsed} />
+        </button>
+        <Early />
+      </div>
       <WorkspaceSwitcher workspaceId={workspaceId} isFinding={isFinding} />
       {workspaceId && <Sections workspaceId={workspaceId} />}
       {workspaceId ? <ProjectList workspaceId={workspaceId} /> : isFinding ? <SectionShapes /> : <div className="flex-1" />}

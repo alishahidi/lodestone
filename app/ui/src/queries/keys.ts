@@ -6,6 +6,7 @@ export const qk = {
   permissionRule: (id: string) => ["permission-rule", id] as const,
   ownSessions: ["own-sessions"] as const,
   homeDir: ["home-dir"] as const,
+  about: ["about"] as const,
   appSettings: ["app-settings"] as const,
   notifications: ["notifications"] as const,
   closeWork: (asked: number) => ["close-work", asked] as const,

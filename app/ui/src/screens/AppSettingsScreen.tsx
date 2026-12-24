@@ -8,12 +8,14 @@ import { Input, Switch } from "@/components/Field";
 import { PageHeader } from "@/components/PageHeader";
 import { Section } from "@/components/Section";
 import { Segmented, type Segment } from "@/components/Segmented";
+import { reportAddress, reportFacts } from "@/lib/about";
 import { errorMessage } from "@/lib/errors";
 import { shortPath } from "@/lib/path";
 import { readTextScale, setTextScale, type TextScale } from "@/lib/textScale";
 import { showShortcuts } from "@/frame/shortcuts";
-import { useAppSettings, useHealth, useHomeDir, useSetClaudePath, useSetGoOnAfterLimit, useSetTheme } from "@/queries/hooks";
+import { useAbout, useAppSettings, useHealth, useHomeDir, useSetClaudePath, useSetGoOnAfterLimit, useSetTheme } from "@/queries/hooks";
 import { useSetOpenWith } from "@/queries/byHand";
+import { openLink } from "@/queries/links";
 import { useNotificationSettings, useSetNotifications, useTryNotification } from "@/queries/notifications";
 
 const themes: Segment<Theme>[] = [
@@ -177,6 +179,19 @@ function Programs({ saved }: { saved: OpenCommands }) {
   );
 }
 
+/** Which Lodestone this is, and the way to say that something is wrong with it. */
+function Version() {
+  const about = useAbout().data;
+  const claude = useHealth().data?.claude.version;
+  if (!about) return null;
+  return (
+    <SettingRow label="Version" hint="A report opens a form on GitHub in your browser. You see it before you send it.">
+      <span className="text-fg2">{about.version}</span>
+      <Button onClick={() => void openLink(reportAddress(reportFacts(about, claude)))}>Report a problem</Button>
+    </SettingRow>
+  );
+}
+
 function SettingsContent({ settings }: { settings: AppSettings }) {
   const setTheme = useSetTheme();
   const setGoOn = useSetGoOnAfterLimit();
@@ -211,6 +226,7 @@ function SettingsContent({ settings }: { settings: AppSettings }) {
         <Programs key={JSON.stringify(settings.open_with)} saved={settings.open_with} />
       </Section>
       <Section title="This app">
+        <Version />
         <SettingRow label="Data folder" hint="Database, logs and daily backups">
           <span className="path truncate" title={settings.data_dir}>
             {shortPath(settings.data_dir, home)}

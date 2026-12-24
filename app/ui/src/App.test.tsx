@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, events } from "@/bindings";
 import { installMockIpc } from "@/mock/ipc";
 import { App, startPath } from "./App";
+import { SEEN_KEY } from "./frame/Early";
 
 // The whole app starts slower than one screen, more so while other test files run.
 configure({ asyncUtilTimeout: 4000 });
@@ -29,6 +30,7 @@ describe("startPath", () => {
 describe("App", () => {
   beforeEach(() => {
     localStorage.clear();
+    localStorage.setItem(SEEN_KEY, "1");
     document.documentElement.className = "dark";
     installMockIpc();
   });
