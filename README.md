@@ -1,76 +1,107 @@
-# Lodestone
+<div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: light)" srcset="docs/design/logo/lodestone-opening-light.gif">
-  <img src="docs/design/logo/lodestone-opening-dark.gif" alt="The Lodestone magnet opens into the word lodestone" width="480">
+  <source media="(prefers-color-scheme: light)" srcset="docs/design/logo/word-on-light.svg">
+  <img src="docs/design/logo/word-on-dark.svg" alt="Lodestone" width="340">
 </picture>
 
-A desktop app that runs AI coding agents as a calm, supervised team. You say what you want. Lodestone plans it, runs the
-tasks in git worktrees, checks each result, and lets you watch and steer. The work comes into your folder, and nothing is
-committed or pushed before you click. No account, no server, no telemetry.
+### Run AI coding agents as a team, and stay in charge.
 
-Today it works with your own Claude Code on Linux. Other AIs, Windows and macOS are [planned](docs/product/roadmap.md).
+Say what you want. Lodestone plans it, runs the tasks side by side, checks the results, and shows you everything.
 
-> [!WARNING]
-> **This is an alpha.** Things can break, and can change from one version to the next. Commit your work or back it up before you
-> try it, and read the [known limits](docs/product/known-limits.md).
+[![CI](https://github.com/alishahidi/lodestone/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/alishahidi/lodestone/actions/workflows/ci.yml) [![Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-5b7f9e)](LICENSE) [![Alpha](https://img.shields.io/badge/status-alpha-b7791f)](#alpha)
 
-<picture>
-  <source media="(prefers-color-scheme: light)" srcset="docs/images/home-light.png">
-  <img src="docs/images/home-dark.png" alt="Home of a workspace: what needs you, the budget, what finished lately, and the projects">
-</picture>
+</div>
 
-## What it does
+```bash
+curl -fsSL https://raw.githubusercontent.com/alishahidi/lodestone/main/install.sh | sh
+```
 
-- **Plans first.** It says what it understood, asks when something is unclear, and starts after your yes.
-- **Checks the work.** Each task runs in a worktree of its own. The commands of your project and a review decide whether it passes.
-- **Shows every run live.** Write to a session, pause it, answer its questions, or go back to a checkpoint.
-- **Asks before risky steps.** A guard refuses or asks about commands such as a push or a change outside the project.
-- **Works in several projects at once,** in the order in which they depend on each other.
-- **Keeps one library** of rules, agents, skills, hooks and commands for all your sessions.
-- **Keeps a budget** for a day, a workspace, a project and a task.
+<div align="center">
 
-[Everything it does](docs/product/vision.md)
+**Works today with [Claude Code](https://docs.anthropic.com/en/docs/claude-code) on Linux.** Other AIs, Windows and macOS are [planned](docs/product/roadmap.md).
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/images/live-light.png">
-  <img src="docs/images/live-dark.png" alt="Live: three tasks side by side, each with its log, and what waits for you above them">
+  <img src="docs/images/live-dark.png" alt="Three tasks run side by side, each with its log. Two others wait for an answer.">
 </picture>
+
+</div>
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/understood-light.png">
+  <img src="docs/images/understood-dark.png" alt="The request, what Lodestone understood, and the button Do it now">
+</picture>
+
+**You agree first**<br>It says what it understood, and asks when something is unclear.
+
+</td>
+<td width="50%" valign="top">
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/ask-light.png">
+  <img src="docs/images/ask-dark.png" alt="A session asks to run a command: Allow once, Deny, Always allow">
+</picture>
+
+**It asks before risky steps**<br>A command that reaches outside the project waits for you.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/review-light.png">
+  <img src="docs/images/review-dark.png" alt="The changes of a task, verified, waiting for approval">
+</picture>
+
+**Checked before you look**<br>Each planned task must pass your own tests and a review. Nothing is committed or pushed until you click.
+
+</td>
+<td width="50%" valign="top">
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/budget-light.png">
+  <img src="docs/images/budget-dark.png" alt="Tokens per day by model, below the limits">
+</picture>
+
+**Limits that hold**<br>Set a budget for a day, a project or a task. It warns, pauses and stops for you.
+
+</td>
+</tr>
+</table>
+
+Also: each task in its own git worktree, one change across several projects, going back to a checkpoint, and one library of rules, agents and skills for all your projects. [Everything it does](docs/product/vision.md)
+
+**No account, no server, no telemetry.** It uses your own Claude Code plan or key, and its work counts against your limits.
 
 ## Install
 
-You need Linux on x86_64 (Ubuntu 22.04, Debian 12, Fedora 36, or newer), git, and
-[Claude Code](https://docs.anthropic.com/en/docs/claude-code), signed in. Lodestone uses your own plan or key, so its work counts
-against your limits.
+You need Linux on x86_64 (Ubuntu 22.04, Debian 12, Fedora 36, or newer), git, and Claude Code, signed in.
 
-Take a file from the [releases](https://github.com/alishahidi/lodestone/releases):
+The line at the top finds your system, checks the download, and adds Lodestone to your menu. Run it again to update.
 
 ```bash
-sudo apt install ./Lodestone_*_amd64.deb      # Debian, Ubuntu
-sudo dnf install ./Lodestone-*.x86_64.rpm     # Fedora
-chmod +x Lodestone_*.AppImage && ./Lodestone_*.AppImage     # any other, needs FUSE 2
+# For your user only, without root
+curl -fsSL https://raw.githubusercontent.com/alishahidi/lodestone/main/install.sh | sh -s -- --appimage
+
+# Remove it, and keep your data
+curl -fsSL https://raw.githubusercontent.com/alishahidi/lodestone/main/install.sh | sh -s -- --remove
 ```
 
-`sha256sum --check --ignore-missing SHA256SUMS` compares a file with its sum, and
-`gh attestation verify <file> --repo alishahidi/lodestone` shows that it was built here from this code.
+Want to read it first? [install.sh](install.sh). Prefer a file? [Releases](https://github.com/alishahidi/lodestone/releases) have `.deb`, `.rpm`, AppImage and their checksums.
 
-## First steps
+Then open **Lodestone** from your menu, add a project, and write what you want.
 
-1. Start Lodestone. Setup looks for git and Claude Code, and says how to repair what is missing.
-2. Add a project: a folder with a git repository and at least one commit.
-3. Write what you want, read what Lodestone understood, and start it.
-4. Watch it on Live. When it is done, look at the changes in your folder and commit them.
+## Alpha
 
-Your data stays in `~/.local/share/dev.lodestone.app`.
+> [!WARNING]
+> Things can break, and can change from one version to the next. Commit or back up your work before you try it, and read the [known limits](docs/product/known-limits.md).
 
-## Help
+[Report a problem](https://github.com/alishahidi/lodestone/issues/new/choose) · [Contribute](CONTRIBUTING.md) · [Build it yourself](docs/development/getting-started.md) · [Security](SECURITY.md) · [Changes](CHANGELOG.md) · [Architecture](docs/architecture/overview.md)
 
-- [Report a problem](https://github.com/alishahidi/lodestone/issues/new/choose). In the app, "Alpha" beside the logo fills in the version.
-- [Contribute](CONTRIBUTING.md), and [build it yourself](docs/development/getting-started.md)
-- [Security problems](SECURITY.md), in private please
-- [Changes](CHANGELOG.md), [roadmap](docs/product/roadmap.md), [architecture](docs/architecture/overview.md)
-
-## Licence
-
-[Apache License 2.0](LICENSE). Lodestone is an independent project and is not affiliated with Anthropic. Claude is a trademark of
-Anthropic.
+<sub>[Apache License 2.0](LICENSE). An independent project, not affiliated with Anthropic. Claude is a trademark of Anthropic.</sub>
