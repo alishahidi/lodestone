@@ -123,9 +123,7 @@ Surprises that cost time once. Add one when it happens; remove it when it is gon
 
 ## Dependencies
 
-- **SQLite 3.53 and older (RUSTSEC-2026-0459)** can show old bytes of its own memory when somebody prepared the database file and its `-wal`. Lodestone
-  opens only the database in its own data folder. `sqlx` 0.8 holds the old one: move to `sqlx` 0.9 with `libsqlite3-sys` 0.39 or newer.
 - **`chrono` has no maintainer any more (RUSTSEC-2026-0543).** Nothing in it is known to be wrong. `jiff` can take its place in `lodestone-budget`,
   `lodestone-library` and the app.
 
-Both are named in `deny.toml`, so CI lets them through. Take them out there too.
+It is named in `deny.toml`, so CI lets it through. Take it out there too.

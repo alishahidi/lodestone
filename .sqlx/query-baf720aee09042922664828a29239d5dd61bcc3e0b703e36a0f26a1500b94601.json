@@ -6,22 +6,46 @@
       {
         "name": "version",
         "ordinal": 0,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "library_item_versions",
+            "name": "version"
+          }
+        }
       },
       {
         "name": "name",
         "ordinal": 1,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_item_versions",
+            "name": "name"
+          }
+        }
       },
       {
         "name": "body",
         "ordinal": 2,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_item_versions",
+            "name": "body"
+          }
+        }
       },
       {
         "name": "created_at",
         "ordinal": 3,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "library_item_versions",
+            "name": "created_at"
+          }
+        }
       }
     ],
     "parameters": {

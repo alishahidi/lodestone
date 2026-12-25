@@ -6,37 +6,74 @@
       {
         "name": "at!: i64",
         "ordinal": 0,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "deleted_usage",
+            "name": "at"
+          }
+        }
       },
       {
         "name": "project_id: String",
         "ordinal": 1,
-        "type_info": "Null"
+        "type_info": "Text",
+        "origin": "Expression"
       },
       {
         "name": "model!: String",
         "ordinal": 2,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "deleted_usage",
+            "name": "model"
+          }
+        }
       },
       {
         "name": "tokens!: i64",
         "ordinal": 3,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "deleted_usage",
+            "name": "tokens"
+          }
+        }
       },
       {
         "name": "cache_read_tokens!: i64",
         "ordinal": 4,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "deleted_usage",
+            "name": "cache_read_tokens"
+          }
+        }
       },
       {
         "name": "cache_read_counted!: i64",
         "ordinal": 5,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "deleted_usage",
+            "name": "cache_read_counted"
+          }
+        }
       },
       {
         "name": "cost_usd!: f64",
         "ordinal": 6,
-        "type_info": "Float"
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "deleted_usage",
+            "name": "cost_usd"
+          }
+        }
       }
     ],
     "parameters": {
@@ -44,7 +81,7 @@
     },
     "nullable": [
       false,
-      null,
+      true,
       false,
       false,
       false,

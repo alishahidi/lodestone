@@ -6,7 +6,13 @@
       {
         "name": "rolled_back_reason",
         "ordinal": 0,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "change_set_parts",
+            "name": "rolled_back_reason"
+          }
+        }
       }
     ],
     "parameters": {

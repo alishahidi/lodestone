@@ -6,22 +6,46 @@
       {
         "name": "size",
         "ordinal": 0,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "plan_drafts",
+            "name": "size"
+          }
+        }
       },
       {
         "name": "roadmap_at",
         "ordinal": 1,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "plan_drafts",
+            "name": "roadmap_at"
+          }
+        }
       },
       {
         "name": "roadmap_size",
         "ordinal": 2,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "plan_drafts",
+            "name": "roadmap_size"
+          }
+        }
       },
       {
         "name": "approved_at",
         "ordinal": 3,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "plan_drafts",
+            "name": "approved_at"
+          }
+        }
       }
     ],
     "parameters": {

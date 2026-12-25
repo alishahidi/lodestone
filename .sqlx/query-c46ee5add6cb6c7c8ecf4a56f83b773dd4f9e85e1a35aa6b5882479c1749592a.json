@@ -6,12 +6,24 @@
       {
         "name": "prompt",
         "ordinal": 0,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "run_packets",
+            "name": "prompt"
+          }
+        }
       },
       {
         "name": "parts",
         "ordinal": 1,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "run_packets",
+            "name": "parts"
+          }
+        }
       }
     ],
     "parameters": {

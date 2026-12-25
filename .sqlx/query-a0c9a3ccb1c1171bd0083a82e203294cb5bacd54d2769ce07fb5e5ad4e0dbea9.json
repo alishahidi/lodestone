@@ -6,27 +6,57 @@
       {
         "name": "id",
         "ordinal": 0,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "task_messages",
+            "name": "id"
+          }
+        }
       },
       {
         "name": "task_id",
         "ordinal": 1,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "task_messages",
+            "name": "task_id"
+          }
+        }
       },
       {
         "name": "text",
         "ordinal": 2,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "task_messages",
+            "name": "text"
+          }
+        }
       },
       {
         "name": "sent_at",
         "ordinal": 3,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "task_messages",
+            "name": "sent_at"
+          }
+        }
       },
       {
         "name": "heard_at",
         "ordinal": 4,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "task_messages",
+            "name": "heard_at"
+          }
+        }
       }
     ],
     "parameters": {

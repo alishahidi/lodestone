@@ -6,27 +6,32 @@
       {
         "name": "input_tokens!: i64",
         "ordinal": 0,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": "Expression"
       },
       {
         "name": "output_tokens!: i64",
         "ordinal": 1,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": "Expression"
       },
       {
         "name": "cache_read_tokens!: i64",
         "ordinal": 2,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": "Expression"
       },
       {
         "name": "cache_write_tokens!: i64",
         "ordinal": 3,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": "Expression"
       },
       {
         "name": "cost_usd!: f64",
         "ordinal": 4,
-        "type_info": "Float"
+        "type_info": "Float",
+        "origin": "Expression"
       }
     ],
     "parameters": {
