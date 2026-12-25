@@ -2,7 +2,7 @@
 
 What changed for people who use Lodestone. The versions follow [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [0.1.0-alpha.3] - 2026-12-25
 
 - The search (Ctrl K) always takes what you type, also when you open it right after you closed a task.
 - A newer SQLite, with a corrected security problem. Your data stays as it is.
@@ -37,5 +37,6 @@ The first public version. **It is an alpha: things can break, and can change fro
 
 See the [list](https://github.com/alishahidi/lodestone/blob/main/docs/product/known-limits.md). The most important ones: Windows, macOS and other AIs do not work yet, and the guard is no wall against a program of your own project.
 
+[0.1.0-alpha.3]: https://github.com/alishahidi/lodestone/releases/tag/v0.1.0-alpha.3
 [0.1.0-alpha.2]: https://github.com/alishahidi/lodestone/releases/tag/v0.1.0-alpha.2
 [0.1.0-alpha.1]: https://github.com/alishahidi/lodestone/releases/tag/v0.1.0-alpha.1 
