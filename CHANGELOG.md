@@ -2,9 +2,11 @@
 
 What changed for people who use Lodestone. The versions follow [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [0.1.0-alpha.2] - 2026-12-25
 
-- The AppImage no longer puts its own folders into the `PATH` of Claude Code.
+A small correction. It is still an alpha: commit your work or back it up before you try it. What Lodestone does and needs is in the notes of [0.1.0-alpha.1](https://github.com/alishahidi/lodestone/releases/tag/v0.1.0-alpha.1).
+
+- The AppImage no longer puts its own folders into the `PATH` of Claude Code. The `.deb` and `.rpm` never did.
 
 ## [0.1.0-alpha.1] - 2026-12-25
 
@@ -30,4 +32,5 @@ The first public version. **It is an alpha: things can break, and can change fro
 
 See the [list](https://github.com/alishahidi/lodestone/blob/main/docs/product/known-limits.md). The most important ones: Windows, macOS and other AIs do not work yet, and the guard is no wall against a program of your own project.
 
+[0.1.0-alpha.2]: https://github.com/alishahidi/lodestone/releases/tag/v0.1.0-alpha.2
 [0.1.0-alpha.1]: https://github.com/alishahidi/lodestone/releases/tag/v0.1.0-alpha.1 
