@@ -1,6 +1,6 @@
 name: Published
 
-# The website is built again as soon as a release is public, so that it offers the new files.
+# When a person publishes or takes back a release, the website is built again. release.yml does it by itself.
 on:
   release:
     types: [published, unpublished, deleted]

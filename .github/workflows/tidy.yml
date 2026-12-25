@@ -1,0 +1,46 @@
+name: Tidy
+
+# Labels pull requests by the files that they change, and closes issues whose reporter never answered a question.
+on:
+  # It has the rights of this repository also for a pull request from a fork. So it never checks out or runs their code.
+  pull_request_target: # zizmor: ignore[dangerous-triggers] only labels, and no code of the pull request
+  schedule:
+    - cron: "11 6 * * *"
+
+permissions: {}
+
+jobs:
+  areas:
+    name: Label the areas
+    if: github.event_name == 'pull_request_target'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write # sets the labels
+    steps:
+      - uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
+        with:
+          sync-labels: true
+
+  no-answer:
+    name: Close what waits for its reporter
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write # writes and closes
+    steps:
+      - uses: actions/stale@4391f3da665fdf50b6810c1a66712fb9ba21aa93 # v11.0.0
+        with:
+          # Only with this label, which a person sets with a question. Any answer takes it off. Nothing else is ever closed.
+          only-issue-labels: needs info
+          labels-to-remove-when-unstale: needs info
+          days-before-issue-stale: 14
+          days-before-issue-close: 14
+          days-before-pr-stale: -1
+          days-before-pr-close: -1
+          stale-issue-label: no answer
+          stale-issue-message: >-
+            There is a question here that only you can answer. Without an answer, this closes in 14 days. You can open it again at any time.
+          close-issue-message: Closed, because the question was not answered. Write here when you know more, and it is opened again.

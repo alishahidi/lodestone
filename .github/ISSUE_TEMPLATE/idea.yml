@@ -1,6 +1,6 @@
 name: An idea
 description: Something that Lodestone should do.
-labels: [enhancement]
+labels: [enhancement, needs triage]
 body:
   - type: textarea
     id: need

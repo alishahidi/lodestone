@@ -2,16 +2,32 @@
 
 ## Make one
 
-1. In one commit on `main`: write the version into `Cargo.toml` (`[workspace.package]`, the only place), run
-   `cargo check` so that `Cargo.lock` follows, and give `CHANGELOG.md` a part `## [version] - date` and its link.
-2. Wait until CI is green on `main`.
-3. Tag that commit and push the tag: `git tag -a v0.1.0-alpha.2 -m "Lodestone 0.1.0-alpha.2"`, then
-   `git push origin v0.1.0-alpha.2`. A tag without the same version in `Cargo.toml` is refused.
-4. `release.yml` runs every check, builds the packages on the oldest system that they should work on, and makes a **draft**. A version with a
-   `-` in it becomes a pre-release.
-5. Download the draft and try it: install it, update from the version before, do a real task, remove it. Compare
-   `sha256sum --check SHA256SUMS`, and `gh attestation verify <file> --repo alishahidi/lodestone`.
-6. Publish the draft. The website is then built again by itself and offers the new files.
+Write what changed for users into `CHANGELOG.md` under `## [Unreleased]`, commit it, and run
+
+```bash
+bash scripts/release.sh 0.1.0-alpha.3
+```
+
+It gives that part of the changelog the version and the date, writes the version into `Cargo.toml` (the only place) and
+`Cargo.lock`, and shows you the change. After your yes it commits, pushes to `main`, waits until CI is green, and pushes the tag.
+A tag without the same version in `Cargo.toml` is refused.
+
+`release.yml` does the rest, in about half an hour, and publishes only when everything went well:
+
+- every check of CI, and the packages, built on the oldest system that they should work on;
+- `scripts/try-release.sh` on Debian (`.deb`), Fedora (`.rpm`) and Arch (AppImage): install the release before, update,
+  start the app on a virtual screen with a pretend Claude Code, remove it, and see that the data stayed;
+- the signed origin of every file, and that a changed file is refused.
+
+Then the website is built again and offers the new files. A version with a `-` in it becomes a pre-release.
+
+**The tag is the decision to publish.** When a step fails, nothing is public. Start the failed part again when it was only
+unlucky (`gh run rerun <run> --failed`). Otherwise correct it and make the next version.
+
+To try the packages without a release, start the workflow by hand: `gh workflow run release.yml --ref <branch>`. It publishes nothing.
+
+No machine tries these: a real task with a signed-in Claude Code, and the menu entry and icon on a real desktop. Look at them
+before a version without a `-`.
 
 `bash scripts/package.sh` makes the same packages on your own computer, into `target/packages`.
 
@@ -32,8 +48,9 @@ nothing.
 
 ## Take back a bad release
 
-1. On its page on GitHub, choose "Edit", then "Convert to draft", or `gh release edit v0.1.0-alpha.2 --draft`. The files are
-   gone for everybody at once, and `install.sh` and the website take the version before. Whoever has it keeps it.
+1. Delete the release and keep its tag: `gh release delete v0.1.0-alpha.3`. The files are gone for everybody at once, and
+   `install.sh` and the website take the version before. Whoever has it keeps it. A release cannot be changed after it is public
+   (GitHub calls that immutable), and its tag is never used again.
 2. Write into the changelog what was wrong. When data can be lost, open an issue and pin it, so that people find it.
 3. Correct the mistake and make the **next** version. Never move a tag and never change the files of a release: people compare
    the sums.

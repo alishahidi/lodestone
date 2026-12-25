@@ -1331,7 +1331,7 @@ It is easy to start a workspace task on a shared branch, and to see only afterwa
 ## D120. The first releases are alphas, and the version is in one place
 - **`0.1.0-alpha.1` is the first one.** The word after the `-` says how finished it is: the app shows it beside the logo, and GitHub makes a pre-release of it. It works on Linux and with Claude Code only.
 - **The version is only in `Cargo.toml`.** A tag that says something else is refused.
-- **GitHub builds the packages and makes a draft.** A person tries it and publishes it. A tag never moves, and the files of a release never change: a mistake gets the next version ([releases](../development/releases.md)).
+- **GitHub builds the packages, tries them and publishes them.** The tag is a person's decision; everything after it goes by itself, and nothing is public when a step fails. At first a person tried a draft by hand: that took hours, a full disk and the same scripts each time. A tag never moves, and the files of a release never change: a mistake gets the next version ([releases](../development/releases.md)).
 
 ## D121. The licence is Apache-2.0
 Everybody may use, change and pass on Lodestone, also in a company, and gets a patent licence with it. What Lodestone brings along must fit this licence, so a dependency with another or an unclear one needs a person's yes first.
@@ -1352,3 +1352,9 @@ An AppImage points `PYTHONHOME`, `LD_LIBRARY_PATH`, `GTK_PATH` and more at its o
 - **It is <https://lodestone.alishahidi.net>,** on GitHub Pages, built from `site/` in this repository. It is apart from the owner's own website.
 - **It says "In development" until a release is published,** and is then built again by itself with the new files. So it never offers a file that is not there.
 - **It is public only while the variable `SITE_LIVE` of the repository is `true`.** A copy of the repository publishes nothing by accident.
+
+## D125. GitHub does the routine work
+- **CI is several jobs side by side,** so that a mistake shows after minutes. "All checks" is their sum, and the only name that a rule needs to know.
+- **Dependencies are watched:** cargo-deny in every run, and Dependabot once a week. An update waits seven days, because a bad version is mostly found in the first days.
+- **`scripts/release.sh` is the only command of a release,** and it asks before it pushes. No bot writes the changelog: it is for users, in words for them.
+- **A bot closes an issue only when its reporter did not answer a question** for four weeks (`needs info`). It never closes one because it is old: a report stays true when nobody had time for it.

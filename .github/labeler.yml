@@ -1,0 +1,31 @@
+# Which label a pull request gets when it changes these files.
+ui:
+  - changed-files:
+      - any-glob-to-any-file: ["app/ui/**"]
+website:
+  - changed-files:
+      - any-glob-to-any-file: ["site/**"]
+documentation:
+  - changed-files:
+      - any-glob-to-any-file: ["docs/**", "*.md"]
+automation:
+  - changed-files:
+      - any-glob-to-any-file: [".github/**", "scripts/**", "install.sh"]
+guard:
+  - changed-files:
+      - any-glob-to-any-file: ["crates/lodestone-guard/**"]
+git:
+  - changed-files:
+      - any-glob-to-any-file: ["crates/lodestone-git/**"]
+runs:
+  - changed-files:
+      - any-glob-to-any-file: ["crates/lodestone-runner/**", "crates/lodestone-orchestrator/**"]
+planning:
+  - changed-files:
+      - any-glob-to-any-file: ["crates/lodestone-planner/**"]
+library:
+  - changed-files:
+      - any-glob-to-any-file: ["crates/lodestone-library/**", "crates/lodestone-inbox/**"]
+data:
+  - changed-files:
+      - any-glob-to-any-file: ["crates/lodestone-store/**", "migrations/**", ".sqlx/**"]
