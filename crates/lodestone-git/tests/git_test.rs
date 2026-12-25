@@ -258,7 +258,9 @@ async fn a_project_that_cannot_be_worked_on_is_refused_with_the_reason() {
     let open = |root: PathBuf| async move { Git.begin_in_folder(&root, "main").await.unwrap_err() };
     let none = open(dir.path().to_owned()).await;
     assert!(matches!(none, GitError::NoRepository), "{none}");
-    run(dir.path(), &["init", "--quiet"]);
+    run(dir.path(), &["init", "--quiet", "--initial-branch=main"]);
+    run(dir.path(), &["config", "user.name", "Acme Developer"]);
+    run(dir.path(), &["config", "user.email", "dev@acme.example"]);
     let empty = open(dir.path().to_owned()).await;
     assert!(matches!(empty, GitError::NoCommit), "{empty}");
 

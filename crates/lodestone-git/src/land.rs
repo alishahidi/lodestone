@@ -11,7 +11,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
 use crate::command::{failed, git, git_told, git_with, path_of, try_git, GitError};
-use crate::repo::{add, clean, commit_at, head, rebase, require_identity, REPOSITORY_MODE};
+use crate::repo::{
+    add, clean, commit_at, head, rebase, require_identity, require_own_repository, REPOSITORY_MODE,
+};
 use crate::snapshot::Look;
 use crate::{Git, Merged, Worktree};
 
@@ -126,7 +128,8 @@ impl Git {
     }
 
     pub(crate) async fn begin(&self, root: &Path, branch: &str) -> Result<String, GitError> {
-        // Found out now, and not after a task has spent its tokens.
+        // Found out now, and not after a task has spent its tokens. A name helps nobody without a repository.
+        require_own_repository(root).await?;
         require_identity(root).await?;
         self.state(root, branch).await
     }
