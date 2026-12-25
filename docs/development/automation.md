@@ -8,8 +8,8 @@
 | A person publishes or takes back a release | Builds the website again | `published.yml` |
 | A pull request, a push to `main`, and every week | Looks for security mistakes in the code | `codeql.yml` |
 | A push to `main`, and every week | Looks at the safety of the repository itself | `scorecard.yml` |
-| A pull request | Labels it by the files that it changes | `tidy.yml`, `labeler.yml` |
-| Every day | Closes issues that wait for their reporter | `tidy.yml` |
+| Every six hours | Labels open pull requests by the files that they change | `tidy.yml`, `labeler.yml` |
+| Every six hours | Closes issues that wait for their reporter | `tidy.yml` |
 | Every week | Pull requests with new versions of dependencies | `dependabot.yml` |
 
 ## An issue, from its first day

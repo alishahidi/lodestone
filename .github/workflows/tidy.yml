@@ -1,31 +1,41 @@
 name: Tidy
 
 # Labels pull requests by the files that they change, and closes issues whose reporter never answered a question.
+# By the clock and not at each pull request: a pull request from a fork may write nothing, not even a label, and GitHub
+# blocks the event that would allow it (pull_request_target), because it is a way to attack a repository.
 on:
-  # It has the rights of this repository also for a pull request from a fork. So it never checks out or runs their code.
-  pull_request_target: # zizmor: ignore[dangerous-triggers] only labels, and no code of the pull request
   schedule:
-    - cron: "11 6 * * *"
+    - cron: "11 */6 * * *"
+  workflow_dispatch:
 
 permissions: {}
 
 jobs:
   areas:
     name: Label the areas
-    if: github.event_name == 'pull_request_target'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: write # sets the labels
     steps:
+      - name: Find the open pull requests
+        id: open
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "numbers<<END"
+            gh pr list --repo "$GITHUB_REPOSITORY" --limit 100 --json number --jq '.[].number'
+            echo "END"
+          } >> "$GITHUB_OUTPUT"
       - uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
+        if: steps.open.outputs.numbers != ''
         with:
-          sync-labels: true
+          pr-number: ${{ steps.open.outputs.numbers }}
 
   no-answer:
     name: Close what waits for its reporter
-    if: github.event_name == 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
