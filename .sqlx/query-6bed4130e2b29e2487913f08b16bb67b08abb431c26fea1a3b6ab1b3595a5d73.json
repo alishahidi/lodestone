@@ -6,12 +6,19 @@
       {
         "name": "task_id!: String",
         "ordinal": 0,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "events",
+            "name": "task_id"
+          }
+        }
       },
       {
         "name": "at!: i64",
         "ordinal": 1,
-        "type_info": "Null"
+        "type_info": "Integer",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -19,7 +26,7 @@
     },
     "nullable": [
       true,
-      null
+      false
     ]
   },
   "hash": "6bed4130e2b29e2487913f08b16bb67b08abb431c26fea1a3b6ab1b3595a5d73"

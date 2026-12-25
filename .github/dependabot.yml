@@ -15,6 +15,13 @@ updates:
       small:
         update-types: [minor, patch]
   - package-ecosystem: npm
+    ignore:
+      # They describe Node itself, so they go up together with the Node of the workflows.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+      # typescript-eslint has no support for TypeScript 7 yet: https://github.com/typescript-eslint/typescript-eslint/issues/10940
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
     directories: ["/", "/site"]
     schedule:
       interval: weekly

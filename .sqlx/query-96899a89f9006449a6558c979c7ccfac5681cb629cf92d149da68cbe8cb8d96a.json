@@ -6,17 +6,35 @@
       {
         "name": "version",
         "ordinal": 0,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "document_versions",
+            "name": "version"
+          }
+        }
       },
       {
         "name": "content",
         "ordinal": 1,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "document_versions",
+            "name": "content"
+          }
+        }
       },
       {
         "name": "created_at",
         "ordinal": 2,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "document_versions",
+            "name": "created_at"
+          }
+        }
       }
     ],
     "parameters": {

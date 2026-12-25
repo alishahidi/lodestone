@@ -6,12 +6,24 @@
       {
         "name": "state",
         "ordinal": 0,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "inbox_drops",
+            "name": "state"
+          }
+        }
       },
       {
         "name": "notes",
         "ordinal": 1,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "inbox_drops",
+            "name": "notes"
+          }
+        }
       }
     ],
     "parameters": {

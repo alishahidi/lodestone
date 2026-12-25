@@ -6,12 +6,24 @@
       {
         "name": "name",
         "ordinal": 0,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "projects",
+            "name": "name"
+          }
+        }
       },
       {
         "name": "text?: String",
         "ordinal": 1,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "project_messages",
+            "name": "text"
+          }
+        }
       }
     ],
     "parameters": {
@@ -19,7 +31,7 @@
     },
     "nullable": [
       false,
-      false
+      true
     ]
   },
   "hash": "47a53ed0767af04c1c5aa47966019e02e473c0ed65c03219aecd03a680c44749"
