@@ -1,10 +1,11 @@
 name: Release
 
-# A tag such as v0.1.0-alpha.1 makes a draft with the packages. A person reads it, tries it and publishes it.
+# A tag such as v0.1.0-alpha.1 is the decision to release. The packages are checked, built and tried on real systems, and
+# are published only when all of that went well. When something fails, nothing is public.
 on:
   push:
     tags: ["v*"]
-  # By hand it only builds the packages, to try them. It makes no draft.
+  # By hand it builds the packages and tries them. It publishes nothing.
   workflow_dispatch:
 
 permissions:
@@ -77,12 +78,16 @@ jobs:
           path: target/packages
           if-no-files-found: error
 
-  draft:
-    needs: [checks, packages]
+  try:
+    name: Try it on ${{ matrix.image }}
+    needs: packages
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write # makes the draft
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # One for each kind: the .deb, the .rpm and the AppImage.
+        image: ["debian:12", "fedora:42", "archlinux:latest"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -91,7 +96,62 @@ jobs:
         with:
           name: packages
           path: packages
-      - name: Make the draft
+      - name: Install, update from the release before, start, remove
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ${{ matrix.image }}
+        run: |
+          new=v$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          old=$(gh release list --exclude-drafts --json tagName --jq "[.[].tagName | select(. != \"$new\")][0]")
+          mkdir -p "try/$new"
+          cp packages/* "try/$new/"
+          gh release download "$old" --dir "try/$old"
+          bash scripts/try-release.sh "$IMAGE" try "$new" "$old"
+
+  origin:
+    name: The signed origin is right
+    needs: packages
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: packages
+      - name: Verify every package, and see that a changed one is refused
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          verify() {
+            gh attestation verify "$1" --repo "$GITHUB_REPOSITORY" --source-ref "$GITHUB_REF" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
+          }
+          for file in packages/Lodestone*; do verify "$file"; done
+          cp packages/*.deb changed.deb
+          echo x >> changed.deb
+          if verify changed.deb; then echo "::error::A changed file was accepted."; exit 1; fi
+
+  publish:
+    needs: [checks, packages, try, origin]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # makes the release
+      actions: write # starts the website
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: packages
+      - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -99,5 +159,10 @@ jobs:
           bash scripts/release-notes.sh "${GITHUB_REF_NAME#v}" > notes.md
           early=()
           case "$GITHUB_REF_NAME" in *-*) early=(--prerelease) ;; esac
-          gh release create "$GITHUB_REF_NAME" packages/* --draft --verify-tag "${early[@]}" \
+          gh release create "$GITHUB_REF_NAME" packages/* --verify-tag "${early[@]}" \
             --title "Lodestone ${GITHUB_REF_NAME#v}" --notes-file notes.md
+      # What a workflow publishes starts no other workflow, so published.yml does not see it.
+      - name: Build the website again
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run site.yml --ref main --repo "$GITHUB_REPOSITORY"
