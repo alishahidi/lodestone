@@ -1327,3 +1327,27 @@ It is easy to start a workspace task on a shared branch, and to see only afterwa
 - **Work that is not committed belongs to the branch that is checked out,** because the files are there. So the plan follows, also when the user switches in a terminal, and "Roll back" still works. What counts as proof is a file in the folder that is just as the task left it.
   When Lodestone itself moves the work, a file that the user changed since is enough. Work that is committed stays with its branch.
 - **Not while a task works:** its work is for the branch that it began on.
+
+## D120. The first releases are alphas, and the version is in one place
+- **`0.1.0-alpha.1` is the first one.** The word after the `-` says how finished it is: the app shows it beside the logo, and GitHub makes a pre-release of it. It works on Linux and with Claude Code only.
+- **The version is only in `Cargo.toml`.** A tag that says something else is refused.
+- **GitHub builds the packages and makes a draft.** A person tries it and publishes it. A tag never moves, and the files of a release never change: a mistake gets the next version ([releases](../development/releases.md)).
+
+## D121. The licence is Apache-2.0
+Everybody may use, change and pass on Lodestone, also in a company, and gets a patent licence with it. What Lodestone brings along must fit this licence, so a dependency with another or an unclear one needs a person's yes first.
+
+## D122. The user's programs do not get the environment of the AppImage
+An AppImage points `PYTHONHOME`, `LD_LIBRARY_PATH`, `GTK_PATH` and more at its own libraries, and everything that it starts gets them too. In a real task no Python test could run.
+- **`lodestone-env` takes them away** from Claude Code, git, the checks of a project, editors and terminals. A path list loses only the parts inside the AppImage, so what the user has set stays.
+- **It is a crate of its own,** below git and runner, because both start programs. Whoever starts a new kind of program calls it before setting other variables.
+
+## D123. One line installs Lodestone on every Linux
+- **`install.sh` is at the root of the repository,** and the same line installs and updates. It takes the `.deb` with apt, the `.rpm` with dnf or zypper, and the AppImage everywhere else or when asked. `--remove` keeps the data.
+- **Root only for packages,** and it says so before. The AppImage is for one user and needs neither root nor FUSE.
+- **Every download is compared with its SHA-256 sum** before anything is installed. An update keeps the kind that is there.
+- **No package repository yet,** so apt and dnf do not update Lodestone by themselves. The user runs the line again.
+
+## D124. The website has its own address, and follows the releases
+- **It is <https://lodestone.alishahidi.net>,** on GitHub Pages, built from `site/` in this repository. It is apart from the owner's own website.
+- **It says "In development" until a release is published,** and is then built again by itself with the new files. So it never offers a file that is not there.
+- **It is public only while the variable `SITE_LIVE` of the repository is `true`.** A copy of the repository publishes nothing by accident.
