@@ -1640,10 +1640,11 @@ async fn the_board_has_every_task_and_keeps_their_new_order() {
     let t = TestApp::new().await;
     let p = a_project(&t).await;
     let store = &t.state().store;
-    for title in ["Add rates", "Convert totals", "Show both"] {
+    for (order, title) in (0..).zip(["Add rates", "Convert totals", "Show both"]) {
         let new = lodestone_store::NewTask {
             project_id: p.id.clone(),
             title: title.into(),
+            order,
             ..Default::default()
         };
         store.create_task(&new).await.unwrap();
