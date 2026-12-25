@@ -151,6 +151,8 @@ async fn a_workspace_with_a_task_that_is_with_you_keeps_all_its_work() {
     for name in ["api", "web"] {
         let root = t.folder(name);
         git(&root, &["init", "-q", "-b", "main"]);
+        git(&root, &["config", "user.name", "Acme Developer"]);
+        git(&root, &["config", "user.email", "dev@acme.example"]);
         std::fs::write(root.join("a"), "1").unwrap();
         git(&root, &["add", "."]);
         git(&root, &["commit", "-qm", "First"]);

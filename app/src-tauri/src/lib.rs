@@ -488,6 +488,11 @@ mod tests {
         .execute(store.pool())
         .await
         .unwrap();
+        // SQLite moves what waits in its log into the file, here and not at some moment after closing.
+        sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
+            .execute(store.pool())
+            .await
+            .unwrap();
         store.close().await;
         std::fs::remove_dir_all(dir.path().join(BACKUPS_DIR)).unwrap();
         let file = dir.path().join(DB_FILE_NAME);
