@@ -1357,4 +1357,4 @@ An AppImage points `PYTHONHOME`, `LD_LIBRARY_PATH`, `GTK_PATH` and more at its o
 - **CI is several jobs side by side,** so that a mistake shows after minutes. "All checks" is their sum, and the only name that a rule needs to know.
 - **Dependencies are watched:** cargo-deny in every run, and Dependabot once a week. An update waits seven days, because a bad version is mostly found in the first days.
 - **`scripts/release.sh` is the only command of a release,** and it asks before it pushes. No bot writes the changelog: it is for users, in words for them.
-- **No bot closes old issues.** A report stays true when nobody had time for it.
+- **A bot closes an issue only when its reporter did not answer a question** for four weeks (`needs info`). It never closes one because it is old: a report stays true when nobody had time for it.

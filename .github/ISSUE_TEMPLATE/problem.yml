@@ -1,6 +1,6 @@
 name: Something went wrong
 description: Lodestone did something wrong, or did not do what you expected.
-labels: [bug]
+labels: [bug, needs triage]
 body:
   - type: markdown
     attributes:

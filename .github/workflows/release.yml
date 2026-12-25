@@ -34,7 +34,7 @@ jobs:
   checks:
     needs: same-version
     if: github.ref_type == 'tag'
-    uses: ./.github/workflows/ci.yml
+    uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository] every tool understands this form
 
   packages:
     needs: same-version
@@ -64,6 +64,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+          package-manager-cache: false
       - run: pnpm install --frozen-lockfile
       - name: Build the packages
         run: bash scripts/package.sh
