@@ -91,11 +91,11 @@ impl ClaudeRunner {
 pub const AS_TODAY: [(&str, &str); 2] =
     [("CLAUDE_CODE_SIMPLE", "0"), ("CLAUDE_CODE_SAFE_MODE", "0")];
 
-/// `PATH` with the program's own folder added at the end. A `claude` installed with npm is a
+/// The user's `PATH` with the program's own folder added at the end. A `claude` installed with npm is a
 /// script that needs `node`, which sits next to it but not on a desktop app's `PATH`.
 pub(crate) fn path_with_program_dir(program: &Path) -> Option<OsString> {
     let dir = program.parent().filter(|d| d.is_absolute())?;
-    let path = std::env::var_os("PATH").unwrap_or_default();
+    let path = lodestone_env::var_of_the_user("PATH").unwrap_or_default();
     std::env::join_paths(std::env::split_paths(&path).chain([dir.to_path_buf()])).ok()
 }
 

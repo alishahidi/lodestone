@@ -1339,9 +1339,8 @@ Everybody may use, change and pass on Lodestone, also in a company, and gets a p
 ## D122. The user's programs do not get the environment of the AppImage
 An AppImage points `PYTHONHOME`, `LD_LIBRARY_PATH`, `GTK_PATH` and more at its own libraries, and everything that it starts gets them too. In a real task no Python test could run.
 - **`lodestone-env` takes them away** from Claude Code, git, the checks of a project, editors and terminals. A path list loses only the parts inside the AppImage, so what the user has set stays.
-- **Seen in the AppImage of `0.1.0-alpha.1`:** Claude Code gets none of these variables. Only its `PATH` still begins with the AppImage's folders, because `path_with_program_dir` starts from the app's own `PATH`. Only Lodestone's own
-  programs are there, so this does little harm. It is still to be corrected.
-- **It is a crate of its own,** below git and runner, because both start programs. Whoever starts a new kind of program calls it before setting other variables.
+- **Who gives a program a changed variable starts from `var_of_the_user`,** not from `std::env`. In `0.1.0-alpha.1` the `PATH` of Claude Code still begins with the AppImage's folders, because this was forgotten there. Only Lodestone's own
+  programs are in them, so it does little harm.
 
 ## D123. One line installs Lodestone on every Linux
 - **`install.sh` is at the root of the repository,** and the same line installs and updates. It takes the `.deb` with apt, the `.rpm` with dnf or zypper, and the AppImage everywhere else or when asked. `--remove` keeps the data.

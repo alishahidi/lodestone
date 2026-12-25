@@ -23,17 +23,29 @@ type Before = (OsString, Option<OsString>);
 
 /// Gives a program the environment of the user, without what an AppImage added to it. Call it before other variables are set.
 pub fn as_the_user_has_it(command: &mut Command) {
-    static BEFORE: OnceLock<Vec<Before>> = OnceLock::new();
-    let before = BEFORE.get_or_init(|| match std::env::var_os("APPDIR") {
-        Some(appdir) => before(&appdir, std::env::vars_os()),
-        None => Vec::new(),
-    });
-    for (name, value) in before {
+    for (name, value) in changed() {
         match value {
             Some(value) => command.env(name, value),
             None => command.env_remove(name),
         };
     }
+}
+
+/// One variable as the user has it. Ask here, and not `std::env`, when a program is to get a changed value of it.
+pub fn var_of_the_user(name: &str) -> Option<OsString> {
+    match changed().iter().find(|(changed, _)| changed == name) {
+        Some((_, before)) => before.clone(),
+        None => std::env::var_os(name),
+    }
+}
+
+/// What the AppImage changed for this program. Nothing when it is not one.
+fn changed() -> &'static [Before] {
+    static BEFORE: OnceLock<Vec<Before>> = OnceLock::new();
+    BEFORE.get_or_init(|| match std::env::var_os("APPDIR") {
+        Some(appdir) => before(&appdir, std::env::vars_os()),
+        None => Vec::new(),
+    })
 }
 
 /// The variables that an AppImage in `appdir` changed, as they were before.
