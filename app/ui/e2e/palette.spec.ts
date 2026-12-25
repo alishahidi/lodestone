@@ -37,7 +37,29 @@ test("the keyboard alone finds a task, a page and an action from any screen", as
   await expect(page.getByText("Nothing matches.")).toBeVisible();
   await page.keyboard.press("Control+k");
   await expect(box).toHaveCount(0);
-  expect(await focused(page)).not.toContain("BODY");
+  // The focus comes back a moment after the search is gone.
+  await expect.poll(() => focused(page)).not.toContain("BODY");
+});
+
+test("a dialog that has just closed does not take the keyboard from the search box", async ({ page }) => {
+  await open(page, "/p/pr0004/board");
+  const card = page.getByRole("link", { name: /BIL-34/ }).first();
+  await card.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog")).toContainText("BIL-34");
+  // The search opens in the moment when the dialog is gone and has not given the focus back yet, as on a slow computer.
+  await page.evaluate(() => {
+    new MutationObserver((_, watch) => {
+      if (document.querySelector('[role="dialog"]')) return;
+      watch.disconnect();
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "k", code: "KeyK", ctrlKey: true, bubbles: true, cancelable: true }));
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await page.keyboard.press("Escape");
+  const box = page.getByRole("combobox", { name: "Search or run" });
+  await expect(box).toBeVisible();
+  await page.waitForTimeout(200);
+  await expect(box).toBeFocused({ timeout: 1000 });
 });
 
 test("the tray opens what is new, and gives the focus back", async ({ page }) => {
