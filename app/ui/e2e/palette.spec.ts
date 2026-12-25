@@ -37,7 +37,8 @@ test("the keyboard alone finds a task, a page and an action from any screen", as
   await expect(page.getByText("Nothing matches.")).toBeVisible();
   await page.keyboard.press("Control+k");
   await expect(box).toHaveCount(0);
-  expect(await focused(page)).not.toContain("BODY");
+  // The focus comes back a moment after the search is gone.
+  await expect.poll(() => focused(page)).not.toContain("BODY");
 });
 
 test("a dialog that has just closed does not take the keyboard from the search box", async ({ page }) => {
