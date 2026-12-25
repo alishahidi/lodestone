@@ -7,7 +7,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-base64 = "0.22"
+base64 = "0.23"
 lodestone-domain.workspace = true
 lodestone-env.workspace = true
 serde.workspace = true

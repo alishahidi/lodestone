@@ -1856,7 +1856,7 @@ dependencies = [
 name = "lodestone-app"
 version = "0.1.0-alpha.2"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "gio",
  "gtk",
@@ -2099,7 +2099,7 @@ dependencies = [
 name = "lodestone-runner"
 version = "0.1.0-alpha.2"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "lodestone-domain",
  "lodestone-env",
  "serde",
