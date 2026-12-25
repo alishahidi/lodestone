@@ -5,6 +5,7 @@ What changed for people who use Lodestone. The versions follow [Semantic Version
 ## [Unreleased]
 
 - The search (Ctrl K) always takes what you type, also when you open it right after you closed a task.
+- A newer SQLite, with a corrected security problem. Your data stays as it is.
 
 ## [0.1.0-alpha.2] - 2026-12-25
 
