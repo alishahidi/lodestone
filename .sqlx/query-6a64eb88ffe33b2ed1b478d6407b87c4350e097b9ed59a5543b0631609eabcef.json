@@ -6,32 +6,68 @@
       {
         "name": "checkpoint_id",
         "ordinal": 0,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "task_returns",
+            "name": "checkpoint_id"
+          }
+        }
       },
       {
         "name": "how",
         "ordinal": 1,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "task_returns",
+            "name": "how"
+          }
+        }
       },
       {
         "name": "known_sha",
         "ordinal": 2,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "task_returns",
+            "name": "known_sha"
+          }
+        }
       },
       {
         "name": "from_sha",
         "ordinal": 3,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "task_returns",
+            "name": "from_sha"
+          }
+        }
       },
       {
         "name": "created_at",
         "ordinal": 4,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "task_returns",
+            "name": "created_at"
+          }
+        }
       },
       {
         "name": "put_back: bool",
         "ordinal": 5,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "task_returns",
+            "name": "put_back"
+          }
+        }
       }
     ],
     "parameters": {

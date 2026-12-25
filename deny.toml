@@ -7,7 +7,6 @@ targets = ["x86_64-unknown-linux-gnu"]
 unmaintained = "workspace"
 # Only with a reason, and in docs/development/known-problems.md. Take one out as soon as its correction is here.
 ignore = [
-    { id = "RUSTSEC-2026-0459", reason = "SQLite before 3.54: needs a prepared database file, and Lodestone opens only its own. Goes with sqlx 0.9." },
     { id = "RUSTSEC-2026-0543", reason = "chrono has no maintainer and no known mistake. Used for the local time only. To be replaced by jiff." },
 ]
 

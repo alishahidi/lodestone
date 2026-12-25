@@ -6,20 +6,22 @@
       {
         "name": "task_id!: String",
         "ordinal": 0,
-        "type_info": "Null"
+        "type_info": "Text",
+        "origin": "Expression"
       },
       {
         "name": "tokens!: i64",
         "ordinal": 1,
-        "type_info": "Null"
+        "type_info": "Integer",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Right": 1
     },
     "nullable": [
-      null,
-      null
+      true,
+      false
     ]
   },
   "hash": "adf3a5affdbe2ad2c87ac7ce08e70e8539f5681f3fe6978dfdf7f451f17128e0"

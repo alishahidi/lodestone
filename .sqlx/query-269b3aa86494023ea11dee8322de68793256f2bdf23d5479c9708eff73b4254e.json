@@ -6,57 +6,113 @@
       {
         "name": "id",
         "ordinal": 0,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "project_messages",
+            "name": "id"
+          }
+        }
       },
       {
         "name": "to_id",
         "ordinal": 1,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "project_messages",
+            "name": "to_id"
+          }
+        }
       },
       {
         "name": "text",
         "ordinal": 2,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "project_messages",
+            "name": "text"
+          }
+        }
       },
       {
         "name": "sent_at",
         "ordinal": 3,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "project_messages",
+            "name": "sent_at"
+          }
+        }
       },
       {
         "name": "dismissed_at",
         "ordinal": 4,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "project_messages",
+            "name": "dismissed_at"
+          }
+        }
       },
       {
         "name": "task_id",
         "ordinal": 5,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tasks",
+            "name": "id"
+          }
+        }
       },
       {
         "name": "project_id",
         "ordinal": 6,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tasks",
+            "name": "project_id"
+          }
+        }
       },
       {
         "name": "key!: String",
         "ordinal": 7,
-        "type_info": "Null"
+        "type_info": "Integer",
+        "origin": "Expression"
       },
       {
         "name": "title",
         "ordinal": 8,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tasks",
+            "name": "title"
+          }
+        }
       },
       {
         "name": "status",
         "ordinal": 9,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tasks",
+            "name": "status"
+          }
+        }
       },
       {
         "name": "is_said!: bool",
         "ordinal": 10,
-        "type_info": "Null"
+        "type_info": "Integer",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -70,10 +126,10 @@
       true,
       false,
       false,
-      null,
       false,
       false,
-      null
+      false,
+      false
     ]
   },
   "hash": "269b3aa86494023ea11dee8322de68793256f2bdf23d5479c9708eff73b4254e"

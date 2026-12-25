@@ -6,7 +6,13 @@
       {
         "name": "questions",
         "ordinal": 0,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "plan_drafts",
+            "name": "questions"
+          }
+        }
       }
     ],
     "parameters": {

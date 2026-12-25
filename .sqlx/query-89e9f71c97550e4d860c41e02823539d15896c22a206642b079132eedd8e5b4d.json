@@ -6,7 +6,13 @@
       {
         "name": "report",
         "ordinal": 0,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "change_checks",
+            "name": "report"
+          }
+        }
       }
     ],
     "parameters": {

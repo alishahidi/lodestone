@@ -6,22 +6,46 @@
       {
         "name": "from_id",
         "ordinal": 0,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "found_links",
+            "name": "from_id"
+          }
+        }
       },
       {
         "name": "to_id",
         "ordinal": 1,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "found_links",
+            "name": "to_id"
+          }
+        }
       },
       {
         "name": "kind",
         "ordinal": 2,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "found_links",
+            "name": "kind"
+          }
+        }
       },
       {
         "name": "title",
         "ordinal": 3,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "found_links",
+            "name": "title"
+          }
+        }
       }
     ],
     "parameters": {
