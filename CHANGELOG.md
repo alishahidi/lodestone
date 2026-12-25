@@ -2,6 +2,10 @@
 
 What changed for people who use Lodestone. The versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+- The search (Ctrl K) always takes what you type, also when you open it right after you closed a task.
+
 ## [0.1.0-alpha.2] - 2026-12-25
 
 A small correction. It is still an alpha: commit your work or back it up before you try it. What Lodestone does and needs is in the notes of [0.1.0-alpha.1](https://github.com/alishahidi/lodestone/releases/tag/v0.1.0-alpha.1).

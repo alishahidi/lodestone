@@ -55,9 +55,15 @@ export function useKeyboard(careful = false) {
       e.preventDefault();
       // Strict mode closes and reopens a dialog that is still on the screen.
       if (e.target instanceof Node && e.target.isConnected) return;
+      // Another one can be open by now, for example the search. It keeps the keyboard, unless this one was opened from inside it.
+      const top = topDialog();
+      if (top?.contains(document.activeElement) && !top.contains(opener.current)) {
+        opener.current = null;
+        return;
+      }
       // The screen may have given it a better place already.
       const lost = document.activeElement === document.body;
-      const target = opener.current?.isConnected ? opener.current : lost && (topDialog() ?? document.getElementById("main"));
+      const target = opener.current?.isConnected ? opener.current : lost && (top ?? document.getElementById("main"));
       if (target) target.focus();
       opener.current = null;
     },
