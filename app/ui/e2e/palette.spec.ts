@@ -27,10 +27,12 @@ test("the keyboard alone finds a task, a page and an action from any screen", as
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
   await page.keyboard.press("Control+k");
+  await expect(box).toBeFocused();
   await page.keyboard.type("light theme");
   await page.keyboard.press("Enter");
   await expect(page.locator("html")).toHaveClass(/light/);
   await page.keyboard.press("Control+k");
+  await expect(box).toBeFocused();
   await page.keyboard.type("nothing is called this");
   await expect(page.getByText("Nothing matches.")).toBeVisible();
   await page.keyboard.press("Control+k");
