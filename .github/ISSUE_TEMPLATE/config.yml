@@ -3,3 +3,6 @@ contact_links:
   - name: A security problem
     url: https://github.com/alishahidi/lodestone/security/advisories/new
     about: Report it in private, please.
+  - name: A question
+    url: https://github.com/alishahidi/lodestone/discussions
+    about: How something works, or whether it can.

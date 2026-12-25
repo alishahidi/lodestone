@@ -7,7 +7,7 @@ Thank you for looking at Lodestone. It is an alpha, so reports of what went wron
 Use the [form for problems](https://github.com/alishahidi/lodestone/issues/new/choose). In the app, "Alpha" beside the logo has a button that fills in the
 version and your system. Leave out secrets and private code: issues are public.
 
-For a security problem, see [SECURITY.md](SECURITY.md).
+For a question, use the [discussions](https://github.com/alishahidi/lodestone/discussions). For a security problem, see [SECURITY.md](SECURITY.md).
 
 ## Change something
 

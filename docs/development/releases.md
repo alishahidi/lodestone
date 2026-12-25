@@ -48,8 +48,9 @@ nothing.
 
 ## Take back a bad release
 
-1. On its page on GitHub, choose "Edit", then "Convert to draft", or `gh release edit v0.1.0-alpha.2 --draft`. The files are
-   gone for everybody at once, and `install.sh` and the website take the version before. Whoever has it keeps it.
+1. Delete the release and keep its tag: `gh release delete v0.1.0-alpha.3`. The files are gone for everybody at once, and
+   `install.sh` and the website take the version before. Whoever has it keeps it. A release cannot be changed after it is public
+   (GitHub calls that immutable), and its tag is never used again.
 2. Write into the changelog what was wrong. When data can be lost, open an issue and pin it, so that people find it.
 3. Correct the mistake and make the **next** version. Never move a tag and never change the files of a release: people compare
    the sums.
