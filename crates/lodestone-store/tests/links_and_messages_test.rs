@@ -1,8 +1,8 @@
 //! What becomes of messages and links in the database.
 
 use lodestone_domain::{
-    Addition, CheckpointKind, Confidence, FoundDraft, GoBack, LinkDraft, LinkKind, Material,
-    MaterialContent, ProposalDraft, ProposalState, RunKind,
+    Addition, CheckpointKind, Confidence, FoundDraft, GoBack, InboxKind, LinkDraft, LinkKind,
+    Material, MaterialContent, ProposalDraft, ProposalState, RunKind,
 };
 use lodestone_store::{
     now_ms, NewCheckpoint, NewDrop, NewProject, NewRun, NewTask, Store, TaskReturn,
@@ -106,6 +106,7 @@ impl Setup {
             overlap: None,
         };
         let new = NewDrop {
+            kind: InboxKind::Dropped,
             name: "Notes".into(),
             material: vec![Material {
                 name: "notes.md".into(),
@@ -231,6 +232,7 @@ async fn a_link_about_a_longer_name_does_not_hide_a_suggestion() {
         key: "@acme/ui".into(),
         title: "@acme/ui".into(),
         why: "web-app uses @acme/ui in package.json.".into(),
+        confidence: Confidence::High,
     };
     s.store
         .save_found_links(&s.workspace, &[found], &[])

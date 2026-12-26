@@ -19,7 +19,7 @@ import { usePlanning } from "@/stores/planning";
 const MAX_FEEDBACK = 4000;
 
 /** Says what should be different, and tries the task again. */
-export function Retry({ task, onClose }: { task: Task; onClose: () => void }) {
+function Retry({ task, onClose }: { task: Task; onClose: () => void }) {
   // A message that was half written when the session ended is meant for the next one.
   const words = useDrafts((s) => s.drafts[task.id]?.retry ?? s.drafts[task.id]?.message ?? "");
   const writeDraft = useDrafts((s) => s.write);
@@ -208,33 +208,43 @@ export function InFolder({ task }: { task: Task }) {
   );
 }
 
+/** What the user can be asked before something is decided. */
+export type Decision = "retry" | "skipped" | "done";
+
+/** The entries of a menu with what the user can decide about a task that is not over. `more` goes between them. */
+export function decisions(task: Task, more: MenuItem[], onOpen: (what: Decision) => void): MenuItem[] {
+  const why = isActive(task) ? "Lodestone works on it. Pause or cancel it first." : undefined;
+  const again = needsPerson(task) ? undefined : task.status === "paused" ? "It is paused. Send it a message, then resume it." : "It was not tried yet.";
+  return [
+    { label: "Say something and try again", icon: "retry", why: why ?? again, onSelect: () => onOpen("retry") },
+    ...more,
+    { label: "Skip", note: "Go on without it", icon: "skip", why, onSelect: () => onOpen("skipped") },
+    { label: "Mark as done", note: "Although no check accepted it", icon: "check", why: why ?? (task.status === "blocked" ? "It waits for other tasks. It has to be ready first." : undefined), onSelect: () => onOpen("done") },
+  ];
+}
+
+/** Asks the user about what they decided. */
+export function DecisionDialog({ task, about, onClose }: { task: Task; about: Decision; onClose: () => void }) {
+  return about === "retry" ? <Retry task={task} onClose={onClose} /> : <Confirm task={task} as={about} onClose={onClose} />;
+}
+
 /**
  * What the user can decide about a task that is not over: one button, and a menu with what is needed seldom. While `wait`, they
  * do nothing yet. `more` goes into the menu too, and with `isMain` the button is the main one of its place.
  */
-export function Decide({ task, wait = false, isMain = false, more = [], busy = false, children }: {
+export function Decide({ task, wait = false, isMain = false, more = [], children }: {
   task: Task;
   wait?: boolean;
   isMain?: boolean;
   more?: MenuItem[];
-  /** Something of `more` goes on. */
-  busy?: boolean;
   /** Between the button and the menu. */
   children?: ReactNode;
 }) {
-  const [open, setOpen] = useState<"retry" | "skipped" | "done" | null>(null);
-  const close = () => setOpen(null);
-  const why = isActive(task) ? "Lodestone works on it. Pause or cancel it first." : undefined;
+  const [open, setOpen] = useState<Decision | null>(null);
   const canRetry = needsPerson(task);
   const tooLarge = isTooLarge(task);
-  const items: MenuItem[] = [
-    ...(canRetry
-      ? []
-      : [{ label: "Say something and try again", icon: "retry" as const, why: why ?? (task.status === "paused" ? "It is paused. Send it a message, then resume it." : "It was not tried yet."), onSelect: () => setOpen("retry") }]),
-    ...more,
-    { label: "Skip", note: "Go on without it", icon: "skip", why, onSelect: () => setOpen("skipped") },
-    { label: "Mark as done", note: "Although no check accepted it", icon: "check", why: why ?? (task.status === "blocked" ? "It waits for other tasks. It has to be ready first." : undefined), onSelect: () => setOpen("done") },
-  ];
+  // The button says it already.
+  const items = decisions(task, more, setOpen).slice(canRetry ? 1 : 0);
   return (
     <>
       {tooLarge && <PlanIt task={task} wait={wait} />}
@@ -245,9 +255,8 @@ export function Decide({ task, wait = false, isMain = false, more = [], busy = f
         </Button>
       )}
       {children}
-      <More of={task.key} items={items} waits={wait} busy={busy} />
-      {open === "retry" && <Retry task={task} onClose={close} />}
-      {(open === "skipped" || open === "done") && <Confirm task={task} as={open} onClose={close} />}
+      <More of={task.key} items={items} waits={wait} />
+      {open && <DecisionDialog task={task} about={open} onClose={() => setOpen(null)} />}
     </>
   );
 }

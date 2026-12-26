@@ -1,6 +1,6 @@
 //! Links that were found in the files of the projects, and what the user decided about them.
 
-use lodestone_domain::{FoundDraft, FoundLink, Id, LinkDraft, LinkKind, ProjectLink};
+use lodestone_domain::{Confidence, FoundDraft, FoundLink, Id, LinkDraft, LinkKind, ProjectLink};
 use sqlx::SqliteConnection;
 
 use crate::links::{add_link, read_links};
@@ -32,17 +32,20 @@ impl Store {
         }
         for draft in found {
             let (id, kind, now) = (new_id(), draft.kind.as_str(), now_ms());
+            let confidence = draft.confidence.as_str();
             // A project can be deleted while its files are read.
             sqlx::query!(
-                "INSERT INTO found_links (id, from_id, to_id, kind, key, title, why, created_at)
-                 SELECT ?, f.id, t.id, ?, ?, ?, ?, ? FROM projects f JOIN projects t ON t.workspace_id = f.workspace_id
+                "INSERT INTO found_links (id, from_id, to_id, kind, key, title, why, confidence, created_at)
+                 SELECT ?, f.id, t.id, ?, ?, ?, ?, ?, ? FROM projects f JOIN projects t ON t.workspace_id = f.workspace_id
                  WHERE f.id = ? AND t.id = ? AND f.workspace_id = ?
-                 ON CONFLICT (from_id, to_id, kind, key) DO UPDATE SET title = excluded.title, why = excluded.why",
+                 ON CONFLICT (from_id, to_id, kind, key) DO UPDATE SET title = excluded.title, why = excluded.why,
+                    confidence = excluded.confidence",
                 id,
                 kind,
                 draft.key,
                 draft.title,
                 draft.why,
+                confidence,
                 now,
                 draft.from_id,
                 draft.to_id,
@@ -65,7 +68,7 @@ impl Store {
                 .any(|l| found.is_covered_by(l.kind, &l.from_id, &l.to_id, &l.title))
         };
         let rows = sqlx::query!(
-            "SELECT f.id, f.from_id, f.to_id, f.kind, f.key, f.title, f.why, f.created_at FROM found_links f
+            "SELECT f.id, f.from_id, f.to_id, f.kind, f.key, f.title, f.why, f.confidence, f.created_at FROM found_links f
              JOIN projects p ON p.id = f.from_id WHERE p.workspace_id = ? AND f.state = 'open'
              ORDER BY f.created_at, f.rowid",
             workspace_id
@@ -81,6 +84,7 @@ impl Store {
                 key: r.key,
                 title: r.title,
                 why: r.why,
+                confidence: parse::<Confidence>(&r.confidence)?,
             };
             if is_new(&draft) {
                 open.push(FoundLink {
@@ -90,6 +94,7 @@ impl Store {
                     kind: draft.kind,
                     title: draft.title,
                     why: draft.why,
+                    confidence: draft.confidence,
                     created_at: r.created_at,
                 });
             }
@@ -149,7 +154,7 @@ async fn read_open(
     workspace_id: &str,
 ) -> StoreResult<Vec<(Id, FoundDraft)>> {
     let rows = sqlx::query!(
-        "SELECT f.id, f.from_id, f.to_id, f.kind, f.key, f.title, f.why FROM found_links f
+        "SELECT f.id, f.from_id, f.to_id, f.kind, f.key, f.title, f.why, f.confidence FROM found_links f
          JOIN projects p ON p.id = f.from_id WHERE p.workspace_id = ? AND f.state = 'open'",
         workspace_id
     )
@@ -163,6 +168,7 @@ async fn read_open(
             key: r.key,
             title: r.title,
             why: r.why,
+            confidence: parse::<Confidence>(&r.confidence)?,
         };
         Ok((r.id, draft))
     });
@@ -182,6 +188,7 @@ mod tests {
             key: key.into(),
             title: title.into(),
             why: format!("web-app uses {title}."),
+            confidence: Confidence::Medium,
         }
     }
 
@@ -243,12 +250,17 @@ mod tests {
         let before = s.store.list_found_links(&s.workspace).await.unwrap();
         let renamed = FoundDraft {
             why: "Another file.".into(),
+            confidence: Confidence::High,
             ..rates
         };
         save(&s, &[renamed]).await;
         let after = s.store.list_found_links(&s.workspace).await.unwrap();
         assert_eq!((after.len(), &after[0].id), (1, &before[1].id));
         assert_eq!(after[0].why, "Another file.");
+        assert_eq!(
+            (before[1].confidence, after[0].confidence),
+            (Confidence::Medium, Confidence::High)
+        );
 
         // Of a project whose folder was not there nobody knows.
         let unread = [s.web.clone()];

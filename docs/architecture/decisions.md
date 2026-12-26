@@ -881,7 +881,7 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **A contract note holds no secret.** One that can be told by its form is refused, as in the library.
 
 ## D74. How links are found
-- **Only files are read, and only when the user asks.** No program starts, not even git, no link on the disk is followed, and nothing goes over the network. The crate is
+- **Only files are read, and only when the user asks.** No program starts but git (D127), no link on the disk is followed, and nothing goes over the network. The crate is
   `lodestone-links`.
 - **What counts:** a package that one project gives and another one uses (npm, Cargo, Python, Go, Maven, Gradle); paths, the address or the file of an OpenAPI spec; an event that one
   sends and another one listens for, in code or in an AsyncAPI spec; and a path from one project into the folder of another one.
@@ -1366,3 +1366,32 @@ An AppImage points `PYTHONHOME`, `LD_LIBRARY_PATH`, `GTK_PATH` and more at its o
 - **It names the version that `install.sh` takes:** the newest final one, or the newest pre-release while there is no final one. The link is built from the version and not taken from the answer.
 - **The user runs the update.** The dialog has the command for the kind that is installed. A package needs root, and an app that replaces itself is a risk that an alpha does not need. A program is from an AppImage when it lies inside `APPDIR`: that is also right when it runs unpacked, and for a package that was started from a terminal that is an AppImage.
 - **Quiet:** one line in the sidebar. "Skip this version" hides it until the next one.
+
+## D127. More links are found, each with its line and how sure it is
+Links that were really there were missed. In one case the project used the library only on a branch that the team shares, and not yet on the one that was checked out. In the other the two projects knew each other only by the name of a service. This changes D74.
+- **Build files of shared branches are read too:** the main branch and names such as `develop` and `staging`, here and at the remote, as far as they are on this computer. Git reads them, without a checkout, a hook or the network. The branch of one person can hold anything, so it is not read. At most four branches and 500 files, and only what they use.
+- **Spring Cloud Config:** a project says its `spring.application.name` and uses a config server, and another project has a file with that name. The name alone is not enough.
+- **Services called by name:** a Feign client, `lb://name`, or `http://name:port`, when exactly one project has that name, from Spring or from a compose file that builds it. Names such as `app` and `gateway` belong to nobody. A call in the settings of a service is a call of that service, not of who keeps the file.
+- **Properties in a Maven name** are read from the same file.
+- **Each reason names the file and the line,** and says how sure it is: "sure" when the files name the other project's thing itself, "likely" when only a name or another branch speaks for it. A suggestion stays one until the user keeps it.
+- **More than three packages of one project are one suggestion.** Nobody wants to decide about each part of a library that comes as a whole.
+
+## D128. The app has its own menu for the right mouse button
+- **The menu of the webview never comes.** "Reload" and "Back" mean nothing in a desktop app. Where nothing can be done, nothing opens.
+- **One menu for the whole window** (`ContextMenu.tsx`), with the look of the "..." menus. The Menu key and Shift+F10 open it at what has the keyboard.
+- **A row offers what its "..." button or its screen offers.** Both are made from the same list, so they cannot differ. The dialogs of a task are not in its row, because rows move while the work goes on.
+- **The webview itself cuts, copies and pastes** (`text_edit`). A page may not read the clipboard without a question. This uses `webkit2gtk`, which Tauri brings along already.
+
+## D129. The library is changed in one place, also in the user's own words
+"Apply" once wrote many files into projects of somebody who did not know what it does.
+- **"Apply" is called optional and says what it does:** that it is normally not needed, which projects and how many files, and how to undo it. No project is ticked at the start.
+- **"Tell Lodestone what to change" stands above the items.** The words become an entry of the Inbox (`wish`), with the review that the Inbox has. Nothing is saved before the user accepts it.
+- **It has a prompt of its own** (`wish.md`). For the Inbox, material is never an instruction. Here the user's words are the instruction, and the library is the material. "This rule" is the item that is open.
+- **A whole item is not deleted this way.** The bin does that, with its question.
+- **No watcher for the folders of projects.** The library is where rules live. Drift shows what changed elsewhere, when the user looks.
+
+## D130. Rules in the folder above a project are offered
+Some people keep `CLAUDE.md` or `.claude` in one folder above several projects.
+- **The project shows a line about them,** and "Look at them" opens the review that every folder has. Nothing is taken without a yes. "Not now" is kept, and Library > Packs still lists every such folder.
+- **The nearest folder with rules counts.** The home folder does not: every session reads `~/.claude` by itself.
+- **What was taken is a source like any other,** with "Update" and "Remove".

@@ -320,6 +320,11 @@ export const commands = {
 	budgetSetLimit: (scope: BudgetScope, scopeId: string | null, tokens: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("budget_set_limit", { scope, scopeId, tokens }, options),
 	/** Changes what happens near a limit. */
 	budgetSetRules: (rules: BudgetRules, options?: InvokeOptions) => __TAURI_INVOKE<null>("budget_set_rules", { rules }, options),
+	/**
+	 * Does it as the menu of the webview would. A page may not read the clipboard by itself, so this asks the webview. Pasted
+	 * pictures and "undo" work as with the keyboard.
+	 */
+	textEdit: (edit: TextEdit, options?: InvokeOptions) => __TAURI_INVOKE<null>("text_edit", { edit }, options),
 	/** Every item of a workspace, also those that only one project has. */
 	libraryItems: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<LibraryItem[]>("library_items", { workspaceId }, options),
 	/** Adds an item to a workspace, or to one project only. */
@@ -356,6 +361,8 @@ export const commands = {
 	libraryEffective: (projectId: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<Instruction[]>("library_effective", { projectId, path }, options),
 	/** Where the items of a workspace came from. */
 	librarySources: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<LibrarySource[]>("library_sources", { workspaceId }, options),
+	/** The rules in the folders above the projects of a workspace. It only reads, and takes nothing over. */
+	libraryRulesAbove: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<RulesAbove[]>("library_rules_above", { workspaceId }, options),
 	/**
 	 * Reads a source and compares it with the library of a workspace, or with an empty one. Nothing is written.
 	 * Without a `kind` the address is what the user typed: a folder or a git address.
@@ -379,6 +386,11 @@ export const commands = {
 	inboxList: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<InboxEntry[]>("inbox_list", { workspaceId }, options),
 	/** Keeps a text and files for the Inbox, without the secrets that can be found. Nobody reads it yet. */
 	inboxAdd: (workspaceId: string, text: string, paths: string[], options?: InvokeOptions) => __TAURI_INVOKE<InboxAdded>("inbox_add", { workspaceId, text, paths }, options),
+	/**
+	 * Keeps what the user wants to change in the library, in their own words, as an entry of the Inbox. `item_id` is the
+	 * item that is open on the screen. Nobody reads it yet, and nothing changes before the user accepts a proposal.
+	 */
+	inboxWish: (workspaceId: string, text: string, itemId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<InboxEntry>("inbox_wish", { workspaceId, text, itemId }, options),
 	/** What is attached to a request. */
 	attachList: (to: AttachedTo, options?: InvokeOptions) => __TAURI_INVOKE<AttachedFile[]>("attach_list", { to }, options),
 	/** Attaches files to a request, with the limits of the Inbox and without the secrets that can be found. */
@@ -434,7 +446,10 @@ export const commands = {
 	linkDelete: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("link_delete", { id }, options),
 	/** The links that were found and that wait for the user. */
 	linkFound: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<FoundLink[]>("link_found", { workspaceId }, options),
-	/** Looks through the files of every project of a workspace for links. It only reads, and starts no program. */
+	/**
+	 * Looks through the files of every project of a workspace for links, also through the build files on its shared
+	 * branches. It only reads. The only program that it starts is git.
+	 */
 	linkDetect: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<Detected>("link_detect", { workspaceId }, options),
 	/** Makes a link of one that was found. */
 	linkKeep: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectLink>("link_keep", { id }, options),
@@ -1452,6 +1467,8 @@ export type FoundLink = {
 	title: string,
 	/**  What speaks for it, as a sentence for the user. */
 	why: string,
+	/**  How sure it is. */
+	confidence: Confidence,
 	/**  When it was found first. */
 	created_at: number,
 };
@@ -1608,7 +1625,9 @@ export type InboxKind =
 /**  Something that somebody dropped. */
 "dropped" | 
 /**  The library itself, to bring it in line: it has no material of its own. */
-"alignment";
+"alignment" | 
+/**  What the user wants to change in the library, in their own words. */
+"wish";
 
 /**  What Claude Code does while it reads something from the Inbox. Sent when a run starts and when that changes. */
 export type InboxProgressEvent = {
@@ -3028,6 +3047,16 @@ export type Roadmap = {
 	milestones: PlannedMilestone[],
 };
 
+/**  Rules in a folder above projects of a workspace. */
+export type RulesAbove = {
+	/**  The folder. */
+	folder: string,
+	/**  The projects that stand in it. */
+	project_ids: string[],
+	/**  What each item is that the library could take from there. */
+	kinds: LibraryKind[],
+};
+
 /**  One Claude Code session. */
 export type Run = {
 	/**  Entity id. */
@@ -3576,6 +3605,15 @@ export type TaskWay =
 "quick_checked" | 
 /**  A request that changes nothing: one session reads and answers. */
 "answer";
+
+/**  What somebody does with the text that is chosen, or with the field that has the keyboard. */
+export type TextEdit = 
+/**  Takes it out and keeps it in the clipboard. */
+"cut" | 
+/**  Keeps it in the clipboard. */
+"copy" | 
+/**  Writes what is in the clipboard. */
+"paste";
 
 /**  UI theme. */
 export type Theme = 

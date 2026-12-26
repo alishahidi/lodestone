@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import type { PlannedTask, Project, Task } from "@/bindings";
 import { Button } from "@/components/Button";
 import { Dialog } from "@/components/Dialog";
@@ -46,38 +46,39 @@ function Editor({ projectId, milestoneId, task, onClose }: { projectId: string; 
 /** Nobody works on it, and it is not over. */
 const canEdit = ({ status }: Task) => !["in_progress", "verifying", "paused", "with_you", "done", "skipped"].includes(status);
 
-/** Changes or deletes a task while nobody works on it: entries for its menu, and what they open. */
-export function useEditTask(task: Task, onGone: () => void): { items: MenuItem[]; isBusy: boolean; parts: ReactNode } {
-  const [open, setOpen] = useState<"change" | "delete" | null>(null);
-  const remove = useDeleteTask(task.project_id);
-  const close = () => setOpen(null);
-  if (!canEdit(task) || !task.milestone_id) return { items: [], isBusy: false, parts: null };
+/** What can be changed about a task. */
+export type Edit = "change" | "delete";
+
+/** The entries of a menu that change or delete a task. None while somebody works on it, and when it is over. */
+export function edits(task: Task, onOpen: (what: Edit) => void): MenuItem[] {
+  if (!canEdit(task) || !task.milestone_id) return [];
   const isNew = ["todo", "ready", "blocked"].includes(task.status) && task.attempts === 0;
-  const items: MenuItem[] = [{ label: "Change", note: "Its words, size and files", icon: "edit", onSelect: () => setOpen("change") }];
-  if (isNew) items.push({ label: "Delete", icon: "trash", danger: true, onSelect: () => setOpen("delete") });
-  const parts = (
-    <>
-      {open === "change" && <Editor projectId={task.project_id} milestoneId={task.milestone_id} task={task} onClose={close} />}
-      {open === "delete" && (
-        <Dialog
-          open
-          busy={remove.isPending}
-          onOpenChange={(is) => !is && close()}
-          title={`Delete ${task.key}?`}
-          description="It goes out of the plan. Nobody has worked on it yet."
-          footer={
-            <>
-              <Button variant="quiet" disabled={remove.isPending} onClick={close}>Keep it</Button>
-              <Button variant="danger" busy={remove.isPending} onClick={() => remove.mutate(task.id, { onSuccess: onGone })}>Delete it now</Button>
-            </>
-          }
-        >
-          {remove.error && <p role="alert" className="text-failed">{errorMessage(remove.error)}</p>}
-        </Dialog>
-      )}
-    </>
+  const items: MenuItem[] = [{ label: "Change", note: "Its words, size and files", icon: "edit", onSelect: () => onOpen("change") }];
+  if (isNew) items.push({ label: "Delete", icon: "trash", danger: true, onSelect: () => onOpen("delete") });
+  return items;
+}
+
+/** The editor of a task, or the question whether it may go. */
+export function EditDialog({ task, about, onClose, onGone }: { task: Task; about: Edit; onClose: () => void; onGone: () => void }) {
+  const remove = useDeleteTask(task.project_id);
+  if (about === "change") return task.milestone_id && <Editor projectId={task.project_id} milestoneId={task.milestone_id} task={task} onClose={onClose} />;
+  return (
+    <Dialog
+      open
+      busy={remove.isPending}
+      onOpenChange={(is) => !is && onClose()}
+      title={`Delete ${task.key}?`}
+      description="It goes out of the plan. Nobody has worked on it yet."
+      footer={
+        <>
+          <Button variant="quiet" disabled={remove.isPending} onClick={onClose}>Keep it</Button>
+          <Button variant="danger" busy={remove.isPending} onClick={() => remove.mutate(task.id, { onSuccess: onGone })}>Delete it now</Button>
+        </>
+      }
+    >
+      {remove.error && <p role="alert" className="text-failed">{errorMessage(remove.error)}</p>}
+    </Dialog>
   );
-  return { items, isBusy: remove.isPending, parts };
 }
 
 /** Writes a task by hand into a milestone of an approved plan. */

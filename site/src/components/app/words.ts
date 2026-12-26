@@ -185,7 +185,7 @@ const borrowed = [
   { text: "Open", file: `${ui}/screens/needs/NeedsBand.tsx` },
   { text: "Jump to a project, task or rule, or run an action", file: `${ui}/frame/Palette.tsx` },
   { text: "New workspace task", file: `${ui}/frame/Palette.tsx` },
-  { text: "Apply the library to projects", file: `${ui}/frame/Palette.tsx` },
+  { text: "Write the library as files into projects", file: `${ui}/frame/Palette.tsx` },
   { text: "Use the light theme", source: "`Use the ${next} theme`", file: `${ui}/frame/Palette.tsx` },
 
   { text: "Normal", source: '{ value: "1", label: "Normal" }', file: `${ui}/screens/AppSettingsScreen.tsx` },

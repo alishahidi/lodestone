@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, useMatch, useNavigate } from "react-router";
 import type { HealthReport } from "@/bindings";
+import type { contextMenu } from "@/components/ContextMenu";
 import { Skeleton } from "@/components/Feedback";
 import { Icon } from "@/components/Icon";
 import { Logo } from "@/components/Logo";
@@ -14,14 +15,15 @@ import { needsWords, waitingIn, whoNeedsYou } from "@/lib/waiting";
 import { useInbox } from "@/queries/inbox";
 import { isOpen, useMessages } from "@/queries/messages";
 import { useHealth, useProjects, useWorkNow, useWorkspaces } from "@/queries/hooks";
+import { useProjectMenu } from "@/screens/projects/projectMenu";
 import { Early } from "./Early";
 import { sections } from "./sections";
 import { MayLookForUpdates, UpdateLine } from "./Updates";
 
 /** `isOn` marks it also on a screen that is not below its address. */
-function NavItem({ to, end, title, isOn, children }: { to: string; end?: boolean; title?: string; isOn?: boolean; children: ReactNode }) {
+function NavItem({ to, end, title, isOn, children, ...menu }: { to: string; end?: boolean; title?: string; isOn?: boolean; children: ReactNode } & Partial<ReturnType<typeof contextMenu>>) {
   return (
-    <NavLink to={to} end={end} title={title} className={({ isActive }) => cn("nav", (isActive || isOn) && "on")}>
+    <NavLink {...menu} to={to} end={end} title={title} className={({ isActive }) => cn("nav", (isActive || isOn) && "on")}>
       {children}
     </NavLink>
   );
@@ -153,6 +155,7 @@ function SectionShapes() {
 function ProjectList({ workspaceId }: { workspaceId: string }) {
   const projects = useProjects(workspaceId);
   const needs = useWaiting(workspaceId);
+  const menu = useProjectMenu();
   const needOf = (id: string) => needs.filter((w) => w.projectId === id).length;
   const open = useMatch("/p/:id/*")?.params.id;
   const list = useRef<HTMLDivElement>(null);
@@ -168,7 +171,7 @@ function ProjectList({ workspaceId }: { workspaceId: string }) {
       <div className="fade px-2 pt-4 pb-1 text-xs whitespace-nowrap text-fg3">Projects</div>
       <div ref={list} className="scroll flex-1 overflow-x-hidden">
         {projects.data.map(({ project: p }) => (
-          <NavItem key={p.id} to={`/p/${p.id}`} title={[p.name, p.status.replace("_", " "), needOf(p.id) > 0 && needsWords(needOf(p.id))].filter(Boolean).join(", ")}>
+          <NavItem key={p.id} {...menu(p)} to={`/p/${p.id}`} title={[p.name, p.status.replace("_", " "), needOf(p.id) > 0 && needsWords(needOf(p.id))].filter(Boolean).join(", ")}>
             <StatusDot status={p.status} />
             <span dir="auto" className="block min-w-0 truncate">{p.name}</span>
             <NeedsCount count={needOf(p.id)} isLast />

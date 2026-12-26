@@ -61,7 +61,8 @@ export function UsedBy({ value, projects, onChange }: {
   );
 }
 
-function DeleteItem({ item, shelf, onClose, onDeleted }: {
+/** Asks before an item goes. */
+export function DeleteItem({ item, shelf, onClose, onDeleted }: {
   item: LibraryItem;
   shelf: Shelf;
   onClose: () => void;
@@ -89,7 +90,7 @@ function DeleteItem({ item, shelf, onClose, onDeleted }: {
       {item.overrides_id
         ? `This removes the version that only ${place} has. It gets the one from the library again. `
         : "This removes it with its older versions from the library. "}
-      Files in your projects stay as they are until you apply the library again.
+      The next session does not get it any more. Files that you wrote into projects with "Apply" stay until you apply again.
     </DeleteDialog>
   );
 }

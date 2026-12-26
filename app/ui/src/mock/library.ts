@@ -10,6 +10,7 @@ import type {
   LibraryUndone,
   Project,
   ProjectLibraryState,
+  RulesAbove,
 } from "@/bindings";
 import { handleSources, seedSources, type MockSources } from "./sources";
 
@@ -374,6 +375,13 @@ function pull(lib: MockLibrary, project: Project, path: string, onlyHere: boolea
   return saved;
 }
 
+/** One folder above two of the projects has rules. */
+function above(projects: Project[]): RulesAbove[] {
+  const folder = "/home/you/code/acme";
+  const project_ids = projects.filter((p) => p.root_path.startsWith(`${folder}/`)).map((p) => p.id);
+  return project_ids.length > 0 ? [{ folder, project_ids, kinds: ["instructions", "rule", "rule"] }] : [];
+}
+
 /** Answers the `library_*` commands. */
 export function handleLibrary(lib: MockLibrary, projects: Project[], cmd: string, a: Record<string, unknown>): unknown {
   const project = () => {
@@ -432,6 +440,8 @@ export function handleLibrary(lib: MockLibrary, projects: Project[], cmd: string
       return pull(lib, project(), String(a.path), a.onlyHere === true);
     case "library_effective":
       return effective(lib, project(), String(a.path));
+    case "library_rules_above":
+      return above(projects.filter((p) => p.workspace_id === workspaceId));
     case "library_sources":
     case "library_look_at":
     case "library_take":

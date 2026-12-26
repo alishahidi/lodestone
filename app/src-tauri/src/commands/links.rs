@@ -1,8 +1,11 @@
 //! `link_*` commands: how the projects of a workspace depend on each other.
 
+use std::path::{Path, PathBuf};
+
 use lodestone_domain::{FoundLink, LinkDraft, ProjectLink};
+use lodestone_git::{Git, GitError};
 use lodestone_library::holds_secret;
-use lodestone_links::{find, Place};
+use lodestone_links::{find, is_build_file, BranchFile, Place};
 use serde::Serialize;
 use tauri::State;
 
@@ -74,23 +77,50 @@ pub async fn link_found(
     Ok(state.store.list_found_links(&workspace_id).await?)
 }
 
-/// Looks through the files of every project of a workspace for links. It only reads, and starts no program.
+/// The build files on the branches that the people of a project share. A folder without a repository has none.
+async fn on_branches(root: &Path) -> Result<Vec<BranchFile>, GitError> {
+    if !root.join(".git").exists() {
+        return Ok(vec![]);
+    }
+    let files = Git.files_of_shared_branches(root, is_build_file).await?;
+    let files = files.into_iter().map(|file| BranchFile {
+        branch: file.branch,
+        path: file.path,
+        text: file.text,
+    });
+    Ok(files.collect())
+}
+
+/// Looks through the files of every project of a workspace for links, also through the build files on its shared
+/// branches. It only reads. The only program that it starts is git.
 #[tauri::command]
 pub async fn link_detect(state: State<'_, AppState>, workspace_id: String) -> AppResult<Detected> {
     state.store.get_workspace(&workspace_id).await?;
     let projects = state.store.list_projects(&workspace_id).await?;
-    let places: Vec<Place> = projects
-        .into_iter()
-        .map(|p| Place {
-            id: p.id,
-            name: p.name,
-            root: p.root_path.into(),
-        })
-        .collect();
+    let mut places = vec![];
+    let mut notes = vec![];
+    for project in projects {
+        let root = PathBuf::from(project.root_path);
+        let branches = on_branches(&root).await.unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "the branches of a project could not be read");
+            let name = &project.name;
+            notes.push(format!(
+                "Only the files in the folder of {name} were read, and no other branch."
+            ));
+            vec![]
+        });
+        places.push(Place {
+            id: project.id,
+            name: project.name,
+            root,
+            branches,
+        });
+    }
     let seen = tauri::async_runtime::spawn_blocking(move || find(&places));
     let mut seen = seen.await.map_err(|e| {
         AppError::new("internal", "The projects could not be read.").with_details(e.to_string())
     })?;
+    notes.append(&mut seen.notes);
     // What it is called becomes a link with one click, and that is told to sessions.
     seen.links
         .retain(|l| !holds_secret(&l.title) && !holds_secret(&l.why));
@@ -100,7 +130,7 @@ pub async fn link_detect(state: State<'_, AppState>, workspace_id: String) -> Ap
         .await?;
     Ok(Detected {
         found: store.list_found_links(&workspace_id).await?,
-        notes: seen.notes,
+        notes,
     })
 }
 

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT f.id, f.from_id, f.to_id, f.kind, f.key, f.title, f.why, f.created_at FROM found_links f\n             JOIN projects p ON p.id = f.from_id WHERE p.workspace_id = ? AND f.state = 'open'\n             ORDER BY f.created_at, f.rowid",
+  "query": "SELECT f.id, f.from_id, f.to_id, f.kind, f.key, f.title, f.why, f.confidence, f.created_at FROM found_links f\n             JOIN projects p ON p.id = f.from_id WHERE p.workspace_id = ? AND f.state = 'open'\n             ORDER BY f.created_at, f.rowid",
   "describe": {
     "columns": [
       {
@@ -81,8 +81,19 @@
         }
       },
       {
-        "name": "created_at",
+        "name": "confidence",
         "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "found_links",
+            "name": "confidence"
+          }
+        }
+      },
+      {
+        "name": "created_at",
+        "ordinal": 8,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -103,8 +114,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "ca4113ae80ed83b981ff35c532eeb8a4c77627d93b0b29350e763acda5159cf9"
+  "hash": "6adac98197c1115cc7c34723e0aaaea3ea6042326ae44472ca3e216c48a7fc70"
 }

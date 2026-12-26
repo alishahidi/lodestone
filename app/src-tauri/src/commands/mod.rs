@@ -10,6 +10,7 @@ pub mod changes;
 pub mod closing;
 pub mod debug;
 pub mod documents;
+pub mod edit;
 pub mod edit_tasks;
 pub mod ended;
 pub mod folder;

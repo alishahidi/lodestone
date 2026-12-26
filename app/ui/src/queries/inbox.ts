@@ -57,6 +57,24 @@ export function useAddToInbox(workspaceId: string) {
 /** Whether something is added now, also when that began before this screen was opened. */
 export const useIsAdding = (workspaceId: string): boolean => useIsMutating({ mutationKey: qk.inboxAdding(workspaceId) }) > 0;
 
+/** Keeps what the user wants to change in the library, and lets Claude Code propose the change. */
+export function useWish(workspaceId: string) {
+  const qc = useQueryClient();
+  const read = useReadDrop();
+  const isHere = useIsHere();
+  return useMutation({
+    mutationFn: ({ text, itemId }: { text: string; itemId: string | null }) => commands.inboxWish(workspaceId, text, itemId),
+    onSuccess: ({ dropped }) => {
+      useInboxStore.getState().setWish(workspaceId, "");
+      read.mutate(dropped.id);
+      void qc.invalidateQueries({ queryKey: qk.inboxList(workspaceId) });
+    },
+    onError: (e) => {
+      if (!isHere.current) say(e);
+    },
+  });
+}
+
 /** Lets Claude Code read the library itself, or gives the entry of the Inbox that waits already. */
 export function useAlign(workspaceId: string) {
   const qc = useQueryClient();
@@ -102,7 +120,7 @@ export function useReadDrop() {
 /** For somebody who went on to another screen. */
 function sayRead({ id, name, kind, proposals }: InboxDrop) {
   if (useInboxStore.getState().open === id) return;
-  const nothing = kind === "alignment" ? "nothing to change" : "nothing worth keeping";
+  const nothing = kind === "dropped" ? "nothing worth keeping" : "nothing to change";
   toast.success(proposals > 0 ? `${name}: ${plural(proposals, "proposal")} to review in the Inbox.` : `${name}: ${nothing}.`);
 }
 

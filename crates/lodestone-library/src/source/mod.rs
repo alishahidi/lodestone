@@ -1,6 +1,7 @@
 //! Where items come from: a folder, a git address, or Lodestone itself. Everything is read into memory
 //! first, so that the user sees each item before it joins the library.
 
+mod above;
 mod built_in;
 mod claude;
 mod compare;
@@ -21,6 +22,7 @@ use lodestone_store::SourceDraft;
 use crate::apply::{LibraryError, Result};
 use tree::Tree;
 
+pub use above::folder_above;
 pub use compare::{beside_library, take, FoundLook, FoundState, LookBeside};
 pub use export::{draft_pack, for_pack, write_pack, PackDraft};
 pub use scan::{Finding, FindingKind, Known as KnownHere};

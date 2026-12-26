@@ -18,6 +18,7 @@ import { ReadyCheck } from "./ReadyCheck";
 import { RequestBox } from "./RequestBox";
 import { Ways } from "./Ways";
 import { ResearchSection } from "./research/ResearchView";
+import { useTaskMenu } from "./task/taskMenu";
 
 /** A draft as a request. Its title is a line of its own: by that the draft goes once a plan with it is approved. */
 export function requestOf({ title, description, done_when }: TaskDraft): string {
@@ -175,6 +176,7 @@ function ProjectStats({ project }: { project: Project }) {
 /** The project's tasks that are worked on now. */
 function Running({ project }: { project: Project }) {
   const work = useWorkNow(project.workspace_id);
+  const menu = useTaskMenu();
   if (!work.data) {
     if (work.isError) return <SectionEmpty>It is not known what runs.</SectionEmpty>;
     return <LoadingState as="list" label="Loading what runs" rows={1} />;
@@ -185,7 +187,7 @@ function Running({ project }: { project: Project }) {
     <MovingList ids={running.map((i) => i.task.id)}>
       {running.map(({ task }) => (
         <li key={task.id} data-move={task.id}>
-          <Link className="li rowbtn" to={taskPath(task)}>
+          <Link {...menu(task)} className="li rowbtn" to={taskPath(task)}>
             <span className="min-w-0 flex-1 truncate">
               <b>{task.key}</b> <bdi><MarkdownLine text={task.title} /></bdi>
             </span>

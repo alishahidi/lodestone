@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, type LibraryItem } from "@/bindings";
 import { installMockIpc } from "@/mock/ipc";
 import { ProjectScreen } from "@/screens/project/ProjectScreen";
+import { useInboxStore } from "@/stores/inbox";
 import { useLibraryDrafts } from "@/stores/library";
 import { LibraryScreen } from "./LibraryScreen";
 import { choose } from "@/test/pick";
@@ -50,6 +51,36 @@ it("starts to align the whole library, and opens it in the Inbox", async () => {
   expect(await screen.findByText("In the Inbox")).toBeInTheDocument();
   expect(read).toHaveBeenCalledOnce();
   expect((await commands.inboxList("ws0001"))[0]?.dropped.kind).toBe("alignment");
+});
+
+describe("In the user's own words", () => {
+  const box = () => screen.findByLabelText("Tell Lodestone what to change");
+
+  it("proposes the change of the item that is open, and changes nothing by itself", async () => {
+    const wish = vi.spyOn(commands, "inboxWish");
+    show("/w/ws0001/library");
+    await screen.findByRole("form", { name: "Java style" });
+    expect(await box()).toHaveAccessibleDescription(/Nothing is saved before you accept it\. "This" means Java style\./);
+    await userEvent.type(await box(), "Make this rule shorter");
+    await userEvent.click(await button("Show me the change"));
+    expect(await screen.findByText("In the Inbox")).toBeInTheDocument();
+    const [item] = await named("Java style");
+    expect(wish).toHaveBeenCalledWith("ws0001", "Make this rule shorter", item?.id);
+    const [entry] = await commands.inboxList("ws0001");
+    expect(entry?.dropped.kind).toBe("wish");
+    await waitFor(async () => expect((await commands.inboxOpen(entry!.dropped.id)).review.proposals).toHaveLength(1), { timeout: 3000 });
+    expect((await named("Java style"))[0]?.version).toBe(1);
+  });
+
+  it("keeps the words when they could not be sent", async () => {
+    vi.spyOn(commands, "inboxWish").mockRejectedValue({ code: "storage", message: "The disk is full." });
+    show("/w/ws0001/library");
+    await userEvent.type(await box(), "Add a rule about tests");
+    await userEvent.click(await button("Show me the change"));
+    expect(await screen.findByText("The disk is full.")).toBeInTheDocument();
+    expect(await box()).toHaveValue("Add a rule about tests");
+    useInboxStore.getState().setWish("ws0001", "");
+  });
 });
 
 describe("Items", () => {
@@ -286,9 +317,16 @@ describe("Precedence", () => {
 describe("Apply", () => {
   it("writes into the projects that are chosen, and takes it back", async () => {
     show("/w/ws0001/library/apply");
+    // Nothing is chosen for the user.
+    expect(await button("Choose a project first")).toHaveAttribute("aria-disabled", "true");
+    for (const box of screen.getAllByRole("checkbox", { name: /^Apply to/ })) expect(box).not.toBeChecked();
+    await userEvent.click(await button("Choose a project first"));
+    expect((await stateOf("billing-api")).applied).toBe(false);
+    await userEvent.click(await button("All"));
     expect(await button("Apply to 3 projects")).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "Apply to shared-lib" })).toBeDisabled();
     await userEvent.click(screen.getByRole("checkbox", { name: "Apply to mobile" }));
+    expect(screen.getByText(/^This writes into billing-api \(17 files\), web-app \(\d+ files?\)\.$/)).toBeInTheDocument();
     await userEvent.click(await button("Apply to 2 projects"));
     expect(await screen.findByText("Library applied")).toBeInTheDocument();
     expect(await screen.findByText(/^Commit 17 files in billing-api/)).toBeInTheDocument();
@@ -310,6 +348,8 @@ describe("Apply", () => {
     expect(screen.getByText("The file stays as it is. This is what would change.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("checkbox", { name: /Replace what was changed by hand/ }));
     expect(infra).toBeChecked();
+    expect(await button("Apply to 1 project")).toBeInTheDocument();
+    await userEvent.click(await button("All"));
     await userEvent.click(await button("Apply to 4 projects"));
     await screen.findByText("Library applied");
     expect((await stateOf("infra")).files.every((f) => f.state === "same")).toBe(true);
@@ -321,6 +361,7 @@ describe("Apply", () => {
       id === "pr0004" ? Promise.reject({ code: "file", message: "The disk is full." }) : real(id, ...rest),
     );
     show("/w/ws0001/library/apply");
+    await userEvent.click(await button("All"));
     await userEvent.click(await button("Apply to 3 projects"));
     expect(await screen.findByText("The disk is full.")).toBeInTheDocument();
     expect(screen.getByText(/in 2 projects\./)).toBeInTheDocument();

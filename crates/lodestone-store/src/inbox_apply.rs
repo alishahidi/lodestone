@@ -372,6 +372,7 @@ mod tests {
         /// A drop with these proposals. Nobody has decided yet.
         async fn dropped(&self, drafts: &[ProposalDraft]) -> String {
             let new = NewDrop {
+                kind: lodestone_domain::InboxKind::Dropped,
                 name: "Notes".into(),
                 material: vec![Material {
                     name: "notes.md".into(),

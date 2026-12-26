@@ -3,13 +3,16 @@ import { Link, useSearchParams } from "react-router";
 import type { LibraryItem, ProjectSummary } from "@/bindings";
 import { Button } from "@/components/Button";
 import { EmptyState, ErrorState, LoadingState, OldData } from "@/components/Feedback";
+import { contextMenu } from "@/components/ContextMenu";
 import { Icon } from "@/components/Icon";
+import type { MenuItem } from "@/components/Menu";
 import { cn } from "@/lib/cn";
 import { useProjects } from "@/queries/hooks";
-import { useLibraryItems } from "@/queries/library";
+import { useLibraryItems, useSwitchItem } from "@/queries/library";
 import { draftKey, useLibraryDrafts } from "@/stores/library";
-import { ItemEditor, originOf, type Shelf } from "./ItemEditor";
+import { DeleteItem, ItemEditor, originOf, type Shelf } from "./ItemEditor";
 import { itemsIn, kinds, type Kind } from "./kinds";
+import { Wish } from "./Wish";
 
 /** Who uses an item, in a few words. */
 function usersOf(item: LibraryItem, projects: ProjectSummary[]): string {
@@ -19,13 +22,16 @@ function usersOf(item: LibraryItem, projects: ProjectSummary[]): string {
   return names.join(", ") || (item.used_by.length > 0 ? "some projects" : "no project");
 }
 
-function Row({ item, shelf, projects, open, onOpen }: {
+function Row({ item, shelf, projects, open, onOpen, onDelete }: {
   item: LibraryItem;
   shelf: Shelf;
   projects: ProjectSummary[];
   open: boolean;
-  onOpen: () => void;
+  /** Opens it, or the version that this project has now. */
+  onOpen: (id: string) => void;
+  onDelete: () => void;
 }) {
+  const flip = useSwitchItem(shelf.project?.id ?? null);
   const unsaved = useLibraryDrafts((s) => s.drafts[draftKey(shelf.project?.id ?? shelf.workspaceId, item)] !== undefined);
   const about = [
     shelf.project ? originOf(item) : usersOf(item, projects),
@@ -33,6 +39,18 @@ function Row({ item, shelf, projects, open, onOpen }: {
     ...(item.enabled ? [] : ["off"]),
     ...(unsaved ? ["not saved"] : []),
   ].join(", ");
+  // One that only the workspace has cannot be deleted from a project.
+  const isOwn = !shelf.project || item.project_id;
+  const items = (): MenuItem[] => [
+    { label: "Open", icon: "library", onSelect: () => onOpen(item.id) },
+    {
+      label: item.enabled ? "Switch off" : "Switch on",
+      icon: item.enabled ? "pause" : "play",
+      why: unsaved ? "It has changes that are not saved" : null,
+      onSelect: () => flip.mutate({ item, on: !item.enabled }, { onSuccess: (id) => open && id !== item.id && onOpen(id) }),
+    },
+    ...(isOwn ? [{ label: item.overrides_id ? "Delete this version" : "Delete", icon: item.overrides_id ? "undo" as const : "trash" as const, danger: true, onSelect: onDelete }] : []),
+  ];
   const row = useRef<HTMLLIElement>(null);
   // A link can open an item far down the list.
   useEffect(() => {
@@ -40,7 +58,7 @@ function Row({ item, shelf, projects, open, onOpen }: {
   }, [open]);
   return (
     <li ref={row}>
-      <button type="button" className={cn("rowbtn block px-3 py-2", open && "on")} aria-current={open || undefined} onClick={onOpen}>
+      <button type="button" className={cn("rowbtn block px-3 py-2", open && "on")} aria-current={open || undefined} onClick={() => onOpen(item.id)} {...contextMenu(item.name, items)}>
         <span className={cn("block truncate", !item.enabled && "text-fg3")} title={item.name}>{item.name}</span>
         <span dir="auto" className="block truncate text-xs text-fg3" title={about}>
           {about}
@@ -77,9 +95,12 @@ function Content({ all, shelf, projects }: { all: LibraryItem[]; shelf: Shelf; p
     setCreated(isCreated ? id : null);
     setParams(id ? { item: id } : { kind }, { replace: true });
   };
+  const [deleting, setDeleting] = useState<LibraryItem | null>(null);
   const versions = all.filter((i) => item && !item.project_id && i.overrides_id === item.id).map((i) => i.project_id);
 
   return (
+    <>
+    {!shelf.project && <Wish workspaceId={shelf.workspaceId} item={item} />}
     <div className="grid min-h-[480px] grid-cols-[152px_minmax(200px,280px)_minmax(0,1fr)] gap-6 max-[1100px]:grid-cols-[136px_minmax(160px,200px)_minmax(0,1fr)] max-[1100px]:gap-4 max-[760px]:grid-cols-1">
       <nav className="flex min-w-0 flex-col" aria-label="Kinds">
         {kinds.map((k) => (
@@ -113,7 +134,7 @@ function Content({ all, shelf, projects }: { all: LibraryItem[]; shelf: Shelf; p
             </li>
           )}
           {own.map((i) => (
-            <Row key={i.id} item={i} shelf={shelf} projects={projects} open={i.id === item?.id} onOpen={() => openItem(i.id)} />
+            <Row key={i.id} item={i} shelf={shelf} projects={projects} open={i.id === item?.id} onOpen={openItem} onDelete={() => setDeleting(i)} />
           ))}
         </ul>
         {own.length === 0 && <p className="p-3 text-fg2">Nothing here yet.</p>}
@@ -123,6 +144,12 @@ function Content({ all, shelf, projects }: { all: LibraryItem[]; shelf: Shelf; p
           </Link>
         )}
       </section>
+      {deleting && (
+        <DeleteItem item={deleting} shelf={shelf} onClose={() => setDeleting(null)} onDeleted={() => {
+          setDeleting(null);
+          if (deleting.id === item?.id) openItem(deleting.overrides_id ?? null);
+        }} />
+      )}
       {item || isNew ? (
         <ItemEditor
           key={draftKey(shelf.project?.id ?? shelf.workspaceId, item ?? kind)}
@@ -146,6 +173,7 @@ function Content({ all, shelf, projects }: { all: LibraryItem[]; shelf: Shelf; p
         />
       )}
     </div>
+    </>
   );
 }
 

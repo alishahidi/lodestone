@@ -23,6 +23,8 @@ string_enum! {
         Dropped => "dropped",
         /// The library itself, to bring it in line: it has no material of its own.
         Alignment => "alignment",
+        /// What the user wants to change in the library, in their own words.
+        Wish => "wish",
     }
 }
 
@@ -117,6 +119,9 @@ pub struct Removal {
 
 /// Said when a drop was read and gave no proposal.
 pub const NOTHING_FOUND: &str = "Claude Code found nothing here that is worth keeping.";
+
+/// Said when a wish gave no proposal.
+pub const NOTHING_WISHED: &str = "Claude Code found nothing to change for this. Say it in other words, or open the item and change it by hand. An item is deleted there too.";
 
 /// The longest title of a proposal, in characters. It can become the name of an item.
 pub const MAX_TITLE: usize = 120;

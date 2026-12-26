@@ -381,7 +381,7 @@ function OwnFields({ body, onChange, listPath }: { body: ItemBody; onChange: (bo
       return (
         <p className="flex min-w-0 items-center gap-2 text-xs text-fg2">
           <Icon name="lock" />
-          <span>{"Write {{token}} where a secret goes. This text becomes a file in the project, so it must hold none."}</span>
+          <span>{"Write {{token}} where a secret goes. Every session can read this text, so it must hold none."}</span>
         </p>
       );
   }

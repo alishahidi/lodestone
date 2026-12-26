@@ -4,9 +4,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
-use lodestone_domain::{FoundDraft, LinkKind};
+use lodestone_domain::{Confidence, FoundDraft, LinkKind};
 
 use crate::manifest::{is_manifest, Package};
+use crate::named::Named;
 use crate::seen::Seen;
 use crate::source::{place_of, Paths};
 use crate::spec::Api;
@@ -31,6 +32,7 @@ fn says_nothing(path: &str) -> bool {
 /// Every link between the projects, by project, kind and title.
 pub(crate) fn links(all: &[Seen]) -> Vec<FoundDraft> {
     let mut links = vec![];
+    let named = Named::new(all);
     for user in all {
         for giver in all.iter().filter(|g| g.id != user.id) {
             let mut found = Found {
@@ -43,6 +45,8 @@ pub(crate) fn links(all: &[Seen]) -> Vec<FoundDraft> {
             found.calls();
             found.addresses(all);
             found.events();
+            found.settings(&named);
+            found.services(&named);
             links.append(&mut found.links);
         }
     }
@@ -68,7 +72,8 @@ struct Found<'a> {
 }
 
 impl<'a> Found<'a> {
-    fn add(&mut self, kind: LinkKind, key: &str, title: &str, why: &str) {
+    /// `sure` is high when the files name the other project's thing itself, and medium when only names fit.
+    fn add(&mut self, sure: Confidence, kind: LinkKind, key: &str, title: &str, why: &str) {
         let draft = FoundDraft {
             from_id: self.giver.id.clone(),
             to_id: self.user.id.clone(),
@@ -76,6 +81,7 @@ impl<'a> Found<'a> {
             key: key.to_owned(),
             title: title.to_owned(),
             why: why.to_owned(),
+            confidence: sure,
         }
         .plain();
         // The first reason is enough.
@@ -86,7 +92,12 @@ impl<'a> Found<'a> {
     }
 
     fn packages(&mut self, all: &[Seen]) {
-        for (used, file) in &self.user.uses {
+        let user = self.user;
+        let here = user.uses.iter().map(|used| (used, Confidence::High));
+        let elsewhere = user.uses_elsewhere.iter();
+        // The other branch can be older than what is in the folder.
+        let elsewhere = elsewhere.map(|used| (used, Confidence::Medium));
+        for ((used, place), sure) in here.chain(elsewhere) {
             // A name that several projects give can be of any of them, and one's own comes first.
             let mut givers = all.iter().filter(|p| gives(p, used).is_some());
             let (Some(first), None) = (givers.next(), givers.next()) else {
@@ -97,10 +108,29 @@ impl<'a> Found<'a> {
             };
             if first.id == self.giver.id {
                 let title = package.title();
-                let why = format!("{} uses {title} in {file}.", self.user.name);
-                self.add(LinkKind::Library, &title.to_lowercase(), &title, &why);
+                let why = format!("{} uses {title} in {place}.", self.user.name);
+                self.add(sure, LinkKind::Library, &title.to_lowercase(), &title, &why);
             }
         }
+        self.join_packages();
+    }
+
+    /// One link for many packages. Nobody wants to decide about each part of a library that comes as a whole.
+    fn join_packages(&mut self) {
+        let count = self.links.len();
+        if count <= MAX_LISTED {
+            return;
+        }
+        let first = self.links.swap_remove(0);
+        self.links.clear();
+        let title = format!("{count} packages of {}", self.giver.name);
+        let why = format!(
+            "{} It uses {} more packages of {}.",
+            first.why,
+            count - 1,
+            self.giver.name
+        );
+        self.add(first.confidence, LinkKind::Library, "", &title, &why);
     }
 
     /// Paths from one project into the folder of the other one.
@@ -122,10 +152,10 @@ impl<'a> Found<'a> {
                 } else {
                     format!("{path} of {}", giver.name)
                 };
-                format!("{} {verb} {what} in {}.", user.name, out.file)
+                format!("{} {verb} {what} in {}.", user.name, out.place)
             };
             if let Some(api) = giver.apis.iter().find(|api| api.file == path) {
-                self.api(api, &tell("reads"));
+                self.api(Confidence::High, api, &tell("reads"));
             } else if is_folder || is_manifest(&path) {
                 if is_manifest(&out.file) || is_code(&out.file) {
                     self.code(&tell("uses"));
@@ -133,7 +163,13 @@ impl<'a> Found<'a> {
             } else if is_code(&path) {
                 self.code(&tell("imports"));
             } else if is_config(&path) {
-                self.add(LinkKind::SharedConfig, &path, &path, &tell("reads"));
+                self.add(
+                    Confidence::High,
+                    LinkKind::SharedConfig,
+                    &path,
+                    &path,
+                    &tell("reads"),
+                );
             }
         }
     }
@@ -142,16 +178,16 @@ impl<'a> Found<'a> {
     fn code(&mut self, why: &str) {
         if !self.links.iter().any(|l| l.kind == LinkKind::Library) {
             let title = self.giver.name.clone();
-            self.add(LinkKind::Library, "", &title, why);
+            self.add(Confidence::High, LinkKind::Library, "", &title, why);
         }
     }
 
-    fn api(&mut self, api: &Api, why: &str) {
+    fn api(&mut self, sure: Confidence, api: &Api, why: &str) {
         let title = match api.title.trim() {
             "" => format!("API of {}", self.giver.name),
             title => title.to_owned(),
         };
-        self.add(LinkKind::Api, &title.to_lowercase(), &title, why);
+        self.add(sure, LinkKind::Api, &title.to_lowercase(), &title, why);
     }
 
     fn calls(&mut self) {
@@ -185,7 +221,7 @@ impl<'a> Found<'a> {
             let paths = listed(&called.keys().copied().collect::<Vec<_>>());
             let file = called.values().next().copied().unwrap_or_default();
             let why = format!("{} calls {paths} in {file}.", user.name);
-            self.api(api, &why);
+            self.api(Confidence::Medium, api, &why);
         }
     }
 
@@ -206,7 +242,7 @@ impl<'a> Found<'a> {
                 }
                 if let Some(file) = self.user.hosts.get(host) {
                     let why = format!("{} uses the address {host} in {file}.", self.user.name);
-                    self.api(api, &why);
+                    self.api(Confidence::High, api, &why);
                 }
             }
         }
@@ -234,7 +270,54 @@ impl<'a> Found<'a> {
             user.name
         );
         // One link for all events between the two, so that a new one is no new question.
-        self.add(LinkKind::Events, "", &title, &why);
+        self.add(Confidence::Medium, LinkKind::Events, "", &title, &why);
+    }
+
+    /// The settings of its services that the other project keeps for a Spring Cloud Config server.
+    fn settings(&mut self, named: &Named<'_>) {
+        let is_here =
+            |giver: &Seen, user: &Seen| giver.id == self.giver.id && user.id == self.user.id;
+        let mut all = named.settings.iter().filter(|s| is_here(s.giver, s.user));
+        let Some(first) = all.next() else { return };
+        let more = match all.count() {
+            0 => String::new(),
+            n => format!(" There are {n} more such files."),
+        };
+        let why = format!(
+            "{} is \"{}\" in {}, and {} has {} for it.{more}",
+            first.user.name, first.service, first.said_in, first.giver.name, first.file
+        );
+        self.add(
+            Confidence::Medium,
+            LinkKind::SharedConfig,
+            "",
+            "Spring Cloud Config",
+            &why,
+        );
+    }
+
+    /// Services of the other project that are called by their name. When its API is known, that says more.
+    fn services(&mut self, named: &Named<'_>) {
+        if self.links.iter().any(|l| l.kind == LinkKind::Api) {
+            return;
+        }
+        let is_here =
+            |giver: &Seen, user: &Seen| giver.id == self.giver.id && user.id == self.user.id;
+        let calls = named.calls.iter().filter(|c| is_here(c.giver, c.user));
+        let mut called: BTreeMap<&str, &str> = BTreeMap::new();
+        for call in calls {
+            called.entry(call.service).or_insert(&call.place);
+        }
+        let Some(place) = called.values().next() else {
+            return;
+        };
+        let names: Vec<&str> = called.keys().copied().collect();
+        let (names, word) = match names.len() {
+            1 => (names[0].to_owned(), "service"),
+            _ => (listed(&names), "services"),
+        };
+        let why = format!("{} calls the {word} {names} in {place}.", self.user.name);
+        self.add(Confidence::Medium, LinkKind::Api, "", &names, &why);
     }
 }
 

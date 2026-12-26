@@ -15,6 +15,7 @@ import { useLibrarySources, useLookAt, useRemoveSource, useTakeItems, type Place
 import { Export } from "./Export";
 import { countsOf } from "./kinds";
 import { Review } from "./Review";
+import { FoldersAbove } from "./RulesAbove";
 
 const from: Record<SourceKind, string> = {
   built_in: "comes with Lodestone",
@@ -94,8 +95,8 @@ function RemoveSource({ source, onClose }: { source: LibrarySource; onClose: () 
         })
       }
     >
-      This removes the items that came from it. What you changed since stays in your library, and what you had before it comes back. Files in your projects stay as they
-      are until you apply the library again.
+      This removes the items that came from it. What you changed since stays in your library, and what you had before it comes back. The next
+      session does not get them any more. Files that you wrote into projects with &quot;Apply&quot; stay until you apply again.
     </DeleteDialog>
   );
 }
@@ -243,6 +244,7 @@ export function Packs({ workspaceId, name }: { workspaceId: string; name: string
               error={look.variables?.kind ? null : look.error}
               onLook={() => read({ kind: null, address: typed })}
             />
+            <FoldersAbove workspaceId={workspaceId} busy={look.isPending} onLook={read} />
             <Installed sources={sources.data} items={items.data} busy={look.isPending} onLook={read} />
           </div>
         </div>

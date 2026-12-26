@@ -4,7 +4,10 @@
 use std::path::PathBuf;
 
 use lodestone_domain::inbox::DropReview;
-use lodestone_domain::{InboxDrop, LibraryItem, Project, ProposalDraft, ProposalState, TaskDraft};
+use lodestone_domain::{
+    InboxDrop, InboxKind, LibraryItem, Material, MaterialContent, Project, ProposalDraft,
+    ProposalState, TaskDraft,
+};
 use lodestone_inbox::{edit_proposal, gather, Dropped, Inbox};
 use lodestone_library::{LibraryError, ProjectLibrary};
 use lodestone_runner::ClaudeRunner;
@@ -87,6 +90,32 @@ pub async fn inbox_add(
             drop_id: state.store.add_drop(&workspace_id, &new).await?.id,
         },
     })
+}
+
+/// Keeps what the user wants to change in the library, in their own words, as an entry of the Inbox. `item_id` is the
+/// item that is open on the screen. Nobody reads it yet, and nothing changes before the user accepts a proposal.
+#[tauri::command]
+pub async fn inbox_wish(
+    state: State<'_, AppState>,
+    workspace_id: String,
+    text: String,
+    item_id: Option<String>,
+) -> AppResult<InboxEntry> {
+    let gathered = gather(&text, &[]).await;
+    let Dropped::Material(mut new) =
+        gathered.map_err(|e| AppError::new("invalid", e.to_string()))?
+    else {
+        return Err(AppError::new("invalid", "Say what should change first."));
+    };
+    new.kind = InboxKind::Wish;
+    let items = state.store.list_library(&workspace_id).await?;
+    let open = items.iter().find(|item| Some(&item.id) == item_id.as_ref());
+    new.material.extend(open.map(|item| Material {
+        name: "The item that is open on the screen".into(),
+        content: MaterialContent::Text(format!("{} \"{}\"", item.body.kind().as_str(), item.name)),
+    }));
+    let dropped = state.store.add_drop(&workspace_id, &new).await?;
+    Ok(InboxEntry::new(&state, dropped))
 }
 
 /// The entry of the Inbox that stands for the library itself, to be read like a drop: "Align everything". It is the one

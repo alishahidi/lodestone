@@ -1,6 +1,7 @@
 import { followCutText } from "@/lib/cutText";
 import { useEffect } from "react";
 import { Navigate, Route, Routes, useNavigate } from "react-router";
+import { ContextMenu } from "@/components/ContextMenu";
 import { LoadingState } from "@/components/Feedback";
 import { AppFrame } from "@/frame/AppFrame";
 import { readLastWorkspace } from "@/lib/lastWorkspace";
@@ -23,6 +24,7 @@ import { LiveScreen } from "@/screens/live/LiveScreen";
 import { ProjectsScreen } from "@/screens/ProjectsScreen";
 import { ProjectScreen } from "@/screens/project/ProjectScreen";
 import { ReportsScreen } from "./screens/reports/ReportsScreen";
+import { TaskDialogs } from "@/screens/project/task/taskMenu";
 import { SetupScreen } from "@/screens/SetupScreen";
 import { WorkspacesScreen } from "@/screens/WorkspacesScreen";
 
@@ -67,6 +69,7 @@ export function App() {
   useEffect(() => void keepTextScale(), []);
 
   return (
+    <>
     <Routes>
       <Route index element={<Start />} />
       <Route element={<AppFrame />}>
@@ -91,5 +94,8 @@ export function App() {
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    <ContextMenu />
+    <TaskDialogs />
+    </>
   );
 }

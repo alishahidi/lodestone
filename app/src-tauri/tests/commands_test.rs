@@ -560,7 +560,7 @@ async fn links_are_found_in_the_files_and_stay_decided() {
     let of_mobile = |f: &&lodestone_domain::FoundLink| f.to_id == mobile_id;
     let dismissed = seen.found.iter().find(of_mobile).unwrap().id.clone();
     let kept = seen.found.iter().find(|f| f.id != dismissed).unwrap();
-    assert_eq!(kept.why, "web-app uses @acme/money in package.json.");
+    assert_eq!(kept.why, "web-app uses @acme/money in package.json:1.");
     links::link_dismiss(t.state(), dismissed.clone())
         .await
         .unwrap();
@@ -1002,6 +1002,52 @@ async fn the_library_is_aligned_and_a_double_leaves_the_project() {
         .await
         .unwrap();
     assert!(rules.join("java.md").exists() && !rules.join("records.md").exists());
+}
+
+#[tokio::test]
+async fn a_wish_waits_in_the_inbox_and_names_the_open_item() {
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let body = ItemBody::Rule {
+        paths: vec![],
+        priority: 50,
+        text: "Use records.".into(),
+    };
+    let item = library::library_create(t.state(), ws.clone(), None, "Java".into(), None, body);
+    let item = item.await.unwrap();
+    let wish =
+        |text: &str| inbox::inbox_wish(t.state(), ws.clone(), text.into(), Some(item.id.clone()));
+    let made = wish("Make this rule shorter.").await.unwrap();
+    assert_eq!(
+        (made.dropped.kind, made.reading),
+        (lodestone_domain::InboxKind::Wish, false)
+    );
+    assert_eq!(made.dropped.name, "Make this rule shorter.");
+    let material = t.state().store.drop_material(&made.dropped.id).await;
+    let material = format!("{:?}", material.unwrap());
+    assert!(material.contains("rule \\\"Java\\\""), "{material}");
+    assert_eq!(wish("  ").await.unwrap_err().code, "invalid");
+}
+
+#[tokio::test]
+async fn the_rules_above_a_project_are_offered_and_not_taken() {
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let above = t.folder("code");
+    let (billing, web) = (t.folder("code/billing-api"), t.folder("code/web-app"));
+    let look = || source::library_rules_above(t.state(), ws.clone());
+    t.add(&ws, "billing-api", &billing).await.unwrap();
+    t.add(&ws, "web-app", &web).await.unwrap();
+    assert_eq!(look().await.unwrap(), []);
+
+    std::fs::write(above.join("CLAUDE.md"), "Small commits.").unwrap();
+    let found = look().await.unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(Path::new(&found[0].folder), above);
+    assert_eq!(found[0].project_ids.len(), 2);
+    assert_eq!(found[0].kinds, [LibraryKind::Instructions]);
+    let items = library::library_items(t.state(), ws.clone()).await.unwrap();
+    assert_eq!(items, []);
 }
 
 #[cfg(unix)]

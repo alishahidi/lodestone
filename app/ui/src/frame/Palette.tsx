@@ -54,7 +54,7 @@ function useEntries(workspaceId: string | null, projectId: string | null, typed:
     ...(open ? [go(`Plan something in ${open.name}`, "action", "plus", `/p/${open.id}/plan`)] : []),
     ...(workspaceId && (projects?.length ?? 0) > 1 ? [go("New workspace task", "action", "plus", `/w/${workspaceId}/changes/new`)] : []),
     ...(running > 0 ? [act("Pause all", "pause", () => change.mutate("pause", say))] : (work?.paused ?? 0) > 0 ? [act("Resume all", "play", () => change.mutate("resume", say))] : []),
-    ...(workspaceId ? [go("Apply the library to projects", "action", "library", `/w/${workspaceId}/library/apply`)] : []),
+    ...(workspaceId ? [go("Write the library as files into projects", "action", "library", `/w/${workspaceId}/library/apply`)] : []),
     ...(theme ? [act(`Use the ${next} theme`, "sun", () => setTheme.mutate(next, say))] : []),
     ...(workspaceId ? sections.map((s) => go(s.label, "page", s.icon, s.path(workspaceId))) : []),
     ...(open ? projectTabs.map((tab) => go(`${open.name}: ${upper(tab)}`, "page", "file", `/p/${open.id}/${tab}`)) : []),

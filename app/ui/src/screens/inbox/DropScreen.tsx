@@ -84,15 +84,15 @@ function Unread({ dropped, home, children }: { dropped: InboxDrop; home: string;
           {isCancelled
             ? "You stopped it. Nothing was kept of the reading."
             : foundNothing
-              ? "What you dropped is kept until you delete it, so Claude Code can read it again."
+              ? `${dropped.kind === "wish" ? "Your words are" : "What you dropped is"} kept until you delete ${dropped.kind === "wish" ? "them" : "it"}, so Claude Code can read ${dropped.kind === "wish" ? "them" : "it"} again.`
               : `Claude Code has not read ${dropped.kind === "alignment" ? "your library" : "this"} yet.`}
         </p>
       )}
       <Notes notes={dropped.notes} />
       <div className="flex flex-wrap gap-2">
         {foundNothing && (
-          <LinkButton variant="primary" to={home}>
-            Drop something else
+          <LinkButton variant="primary" to={dropped.kind === "wish" ? home.replace(/inbox$/, "library") : home}>
+            {dropped.kind === "wish" ? "Say it in other words" : "Drop something else"}
           </LinkButton>
         )}
         <Button variant={foundNothing ? "default" : "primary"} disabled={claudeMissing} onClick={() => read.mutate(dropped.id)}>
@@ -125,7 +125,7 @@ function Content({ open, home }: { open: OpenDrop; home: string }) {
   );
   if (view === "reading") return <Reading dropped={dropped} />;
   if (open.review.proposals.length > 0) return <ReviewDrop open={open} home={home} deleteIt={deleteIt} />;
-  if (view === "unread" || dropped.kind === "dropped") {
+  if (view === "unread" || dropped.kind !== "alignment") {
     return (
       <Unread dropped={dropped} home={home}>
         {deleteIt}

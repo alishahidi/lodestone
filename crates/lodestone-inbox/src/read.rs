@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use lodestone_context::secrets::mask;
 use lodestone_domain::inbox::{
-    check_alignment, check_proposals, Checked, KnownHere, NOTHING_FOUND,
+    check_alignment, check_proposals, Checked, KnownHere, NOTHING_FOUND, NOTHING_WISHED,
 };
 use lodestone_domain::text::visible;
 use lodestone_domain::{InboxDrop, InboxKind, InboxState, ProposalDraft, RunExitStatus};
@@ -70,12 +70,12 @@ impl<R: AgentRunner> Inbox<R> {
         on_event: impl FnMut(PlanningEvent) + Send,
     ) -> Result<InboxDrop, InboxError> {
         let dropped = self.store.get_drop(drop_id).await?;
-        let is_empty = dropped.kind == InboxKind::Dropped && dropped.proposals == 0;
+        let is_empty = dropped.kind != InboxKind::Alignment && dropped.proposals == 0;
         if dropped.state != InboxState::Unread && !is_empty {
             return Err(InboxError::ReadAlready);
         }
         let proposed = match dropped.kind {
-            InboxKind::Dropped => self.propose(&dropped, on_event).await,
+            InboxKind::Dropped | InboxKind::Wish => self.propose(&dropped, on_event).await,
             InboxKind::Alignment => self.align(&dropped, on_event).await,
         };
         match proposed {
@@ -84,6 +84,7 @@ impl<R: AgentRunner> Inbox<R> {
                 if checked.drafts.is_empty() {
                     let nothing = match dropped.kind {
                         InboxKind::Dropped => NOTHING_FOUND,
+                        InboxKind::Wish => NOTHING_WISHED,
                         InboxKind::Alignment => "Claude Code found nothing that it would change.",
                     };
                     notes.push(nothing.into());
@@ -129,8 +130,14 @@ impl<R: AgentRunner> Inbox<R> {
         let texts = texts.map(String::as_str);
         let files = attachments(&material);
         let planner = &self.planner;
-        let checked = planner.propose(&workspace, texts, files, check, on_event);
-        Ok(checked.await?)
+        Ok(match dropped.kind {
+            InboxKind::Wish => planner.wish(&workspace, texts, check, on_event).await?,
+            _ => {
+                planner
+                    .propose(&workspace, texts, files, check, on_event)
+                    .await?
+            }
+        })
     }
 
     /// Like [`Inbox::propose`], with the library itself as what is read.

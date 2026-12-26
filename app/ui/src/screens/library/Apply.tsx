@@ -144,7 +144,8 @@ function OpenFile({ project, file, replaced, onReplace }: {
 /** Shows what the library changes in each project, and writes it. */
 export function Apply({ projects }: { projects: ProjectLibraryState[] }) {
   const [params, setParams] = useSearchParams();
-  const [left, setLeft] = useState<string[]>([]);
+  /** The projects that the user ticked. None at first: nobody should write into a project by accident. */
+  const [ticked, setTicked] = useState<string[]>([]);
   const [replace, setReplace] = useState<Replace>({});
   const [path, setPath] = useState<string | null>(null);
   const [results, setResults] = useState<ApplyResult[] | null>(null);
@@ -153,7 +154,7 @@ export function Apply({ projects }: { projects: ProjectLibraryState[] }) {
 
   const replacedIn = (p: ProjectLibraryState) => (replace[p.project_id] ?? []).filter((f) => p.files.some((x) => x.path === f && isByHand(x)));
   const canApply = (p: ProjectLibraryState) => hasChanges(p) || replacedIn(p).length > 0;
-  const chosen = projects.filter((p) => canApply(p) && !left.includes(p.project_id));
+  const chosen = projects.filter((p) => canApply(p) && ticked.includes(p.project_id));
   const shown = projects.find((p) => p.project_id === params.get("project")) ?? projects.find(canApply) ?? projects[0];
   if (!shown) return null;
   // What changes first: that is what the user came for.
@@ -161,10 +162,11 @@ export function Apply({ projects }: { projects: ProjectLibraryState[] }) {
   const file = files.find((f) => f.path === path) ?? files[0];
   const isReplaced = (f: LibraryFileState) => replacedIn(shown).includes(f.path);
 
-  const flip = (id: string, on: boolean) => setLeft(on ? left.filter((p) => p !== id) : [...left, id]);
+  const flip = (id: string, on: boolean) => setTicked(on ? [...new Set([...ticked, id])] : ticked.filter((p) => p !== id));
   const setReplaced = (f: string, on: boolean) => {
     const before = replace[shown.project_id] ?? [];
     setReplace({ ...replace, [shown.project_id]: on ? [...before, f] : before.filter((x) => x !== f) });
+    if (on) flip(shown.project_id, true);
   };
   const run = () => {
     if (apply.isPending || chosen.length === 0) return;
@@ -177,37 +179,46 @@ export function Apply({ projects }: { projects: ProjectLibraryState[] }) {
           setResults(done);
           // One that failed keeps what was chosen for it.
           const failed = done.filter((r) => r.error).map((r) => r.projectId);
+          setTicked(failed);
           setReplace(Object.fromEntries(Object.entries(replace).filter(([id]) => failed.includes(id))));
         },
       },
     );
   };
 
-  const button = chosen.length === 0 ? "Nothing to apply" : `Apply to ${plural(chosen.length, "project")}`;
+  const button = !projects.some(canApply) ? "Nothing to apply" : chosen.length === 0 ? "Choose a project first" : `Apply to ${plural(chosen.length, "project")}`;
+  const countOf = (p: ProjectLibraryState) => p.files.filter((f) => f.changes).length + replacedIn(p).length;
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
-        <p className="min-w-0 flex-1 text-fg2">
-          You do not need this for Lodestone: its sessions get the library by themselves, and your projects stay as they are. Write the files only for
-          people who open Claude Code there without Lodestone. What somebody wrote stays, and a copy of each file is kept.
-        </p>
+      <div className="flex min-w-0 flex-wrap items-start gap-x-4 gap-y-2">
+        <div className="min-w-0 flex-1 basis-80">
+          <p><b>You normally do not need this.</b> Lodestone&apos;s sessions get the library by themselves, without any file in your projects.</p>
+          <ul className="list-disc pl-5 text-fg2">
+            <li>It writes the library as files, such as CLAUDE.md and .claude/rules, into the projects that you tick. Use it only for people who open Claude Code there without Lodestone.</li>
+            <li>What somebody wrote there stays. Choose a project to see each file before you write it.</li>
+            <li>To take it back, press &quot;Undo&quot;, or later &quot;Undo the last time&quot; at the project. Copies are in .lodestone/backups there.</li>
+          </ul>
+        </div>
         <Button variant="primary" busy={apply.isPending} aria-disabled={chosen.length === 0} onClick={run}>
           {button}
         </Button>
       </div>
+      {chosen.length > 0 && (
+        <p role="status">{`This writes into ${chosen.map((p) => `${p.name} (${plural(countOf(p), "file")})`).join(", ")}.`}</p>
+      )}
       {results && <Result results={results} projects={projects} onUndone={() => setResults(null)} />}
       <div className="grid grid-cols-[208px_minmax(180px,300px)_minmax(0,1fr)] items-start gap-6 max-[1100px]:grid-cols-[176px_minmax(160px,220px)_minmax(0,1fr)] max-[1100px]:gap-4 max-[760px]:grid-cols-1">
         <Section
           title="Projects"
           action={
-            <Button variant="quiet" onClick={() => setLeft([])}>
+            <Button variant="quiet" onClick={() => setTicked(projects.map((p) => p.project_id))}>
               All
             </Button>
           }
         >
           <ul>
             {projects.map((p) => {
-              const changes = p.files.filter((f) => f.changes).length + replacedIn(p).length;
+              const changes = countOf(p);
               const open = p.project_id === shown.project_id;
               return (
                 <li key={p.project_id} className={cn("li gap-0! py-0!", open && "picked")}>

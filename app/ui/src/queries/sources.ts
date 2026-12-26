@@ -7,6 +7,12 @@ export function useLibrarySources(workspaceId: string) {
   return useQuery({ queryKey: qk.librarySources(workspaceId), queryFn: () => commands.librarySources(workspaceId) });
 }
 
+/** The rules in the folders above the projects of a workspace. */
+export function useRulesAbove(workspaceId: string) {
+  // Somebody can write them at any time.
+  return useQuery({ queryKey: qk.rulesAbove(workspaceId), queryFn: () => commands.libraryRulesAbove(workspaceId), staleTime: 0 });
+}
+
 /** A place to read: a known one with its kind, or what somebody typed. */
 export interface Place {
   /** The library to compare with. `null` for one that is still empty. */
