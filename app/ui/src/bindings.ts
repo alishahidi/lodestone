@@ -1333,7 +1333,7 @@ export type DocFile = {
 	/**  Its first heading, or the name of the file. */
 	title: string,
 	/**  When it was changed, in milliseconds. `None` when the computer does not say. */
-	changed_at: number | null,
+	changed_at?: number | null,
 };
 
 /**  A document with its text. */
@@ -3153,7 +3153,7 @@ export type Risk = {
 	/**  What goes wrong and for whom, in one or two short sentences in the language of the request. */
 	words: string,
 	/**  The file it is about, as it stands in the change. Null when it is about none. */
-	file: string | null,
+	file?: string | null,
 };
 
 /**  Milestones and tasks for a request. */
@@ -3969,11 +3969,11 @@ export type Walk = {
 	/**  Its steps, in order. */
 	steps: WalkStep[],
 	/**  The merge, when it has one. */
-	merge: WalkMerge | null,
+	merge?: WalkMerge | null,
 	/**  How the step works that changes files. */
 	way: TaskWay,
 	/**  The branch that the user chose for it, until it begins. */
-	branch: BranchChoice | null,
+	branch?: BranchChoice | null,
 	/**  What the user asked about it since. */
 	talk: WalkTalk[],
 	/**  When it was made. */
@@ -3993,7 +3993,7 @@ export type WalkMerge = {
 	/**  The branch that is brought in. */
 	from: string,
 	/**  The remote that has it newest. `None` for the branch of this computer. */
-	remote: string | null,
+	remote?: string | null,
 	/**  The branch that gets it. */
 	into: string,
 	/**  Where that one ended when the merge was made. Empty until then. */
@@ -4022,11 +4022,11 @@ export type WalkStep = {
 	/**  The words of the request for it. Empty for a step that Lodestone added. */
 	words: string,
 	/**  What came of it, or what the user has to do, in one or two sentences. */
-	note: string | null,
+	note?: string | null,
 	/**  The run of Claude Code. Its log is found by it. */
-	run_id: string | null,
+	run_id?: string | null,
 	/**  The task that does it. */
-	task_id: string | null,
+	task_id?: string | null,
 	/**  What the project's commands said. */
 	checks: Check[],
 	/**  What the merge changes. */
@@ -4034,7 +4034,7 @@ export type WalkStep = {
 	/**  How many commits it brings. */
 	commits: number,
 	/**  What Claude Code said about it. */
-	safety: SafetyAnswer | null,
+	safety?: SafetyAnswer | null,
 };
 
 /**  A question about a request, and its answer. */
@@ -4050,7 +4050,7 @@ export type WalkView = {
 	/**  The request. */
 	walk: Walk,
 	/**  What to make of its merge. `None` without one, and before something is known. */
-	verdict: Verdict | null,
+	verdict?: Verdict | null,
 	/**  Why, the reasons one by one. */
 	why: string[],
 };

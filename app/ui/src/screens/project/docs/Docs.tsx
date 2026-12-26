@@ -40,7 +40,7 @@ function Tree({ files, open, onOpen }: { files: DocFile[]; open: string | null; 
               <li key={f.path}>
                 <button type="button" className={cn("li rowbtn w-full px-2 text-left", open === f.path && "on")} aria-current={open === f.path || undefined} title={f.path} onClick={() => onOpen(f.path)}>
                   <span dir="auto" className="min-w-0 flex-1 truncate">{f.title}</span>
-                  {f.changed_at !== null && <span className="shrink-0 text-xs text-fg3">{formatRelative(f.changed_at)}</span>}
+                  {f.changed_at != null && <span className="shrink-0 text-xs text-fg3">{formatRelative(f.changed_at)}</span>}
                 </button>
               </li>
             ))}
