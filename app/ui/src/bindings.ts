@@ -765,6 +765,8 @@ export type AskedStep =
 "get" | 
 /**  A branch is merged into another one. */
 "merge" | 
+/**  The project's own commands check it. Nothing changes. */
+"test" | 
 /**  The changes are committed. */
 "commit" | 
 /**  The branch is pushed. */
