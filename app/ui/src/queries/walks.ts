@@ -4,6 +4,7 @@ import { commands, events, type TaskWay, type Understood, type WalkView } from "
 import { useBranches } from "@/stores/branches";
 import { usePlanning } from "@/stores/planning";
 import { refreshWork } from "./hooks";
+import type { OtherMerge } from "@/screens/project/OtherMerges";
 import { qk } from "./keys";
 
 /** Puts what is known about a request in its page and in the list. */
@@ -56,8 +57,14 @@ export function useWalk(id: string) {
 export function useStartWalk(projectId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ request, understood, way }: { request: string; typed: string; understood: Understood; way: TaskWay }) =>
-      commands.walkStart(projectId, request, understood, way, useBranches.getState().chosen[projectId] ?? null),
+    mutationFn: async ({ request, understood, way, others = [] }: { request: string; typed: string; understood: Understood; way: TaskWay; others?: OtherMerge[] }) => {
+      // Each project has its own merge, with its own tests and its own click. They begin first, so that a problem is seen here.
+      const steps = understood.steps.filter((s) => s.step === "get");
+      for (const { project, into } of others) {
+        if (into) await commands.walkStart(project.id, request, { ...understood, kind: "pull", steps, place: "named", branch: into, projects: [], uses: [], document: null, question: null }, way, null);
+      }
+      return commands.walkStart(projectId, request, understood, way, useBranches.getState().chosen[projectId] ?? null);
+    },
     onSuccess: (view, { typed }) => {
       useBranches.getState().choose(projectId, undefined);
       if (usePlanning.getState().texts[projectId] === typed) usePlanning.getState().clearText(projectId);

@@ -1477,3 +1477,11 @@ The first example of a linked project was a config server of Spring. A user of N
 - **What was found stands below the words, with its reason.** Taking a project away counts for the next message too.
 - **The whole prompt can be read, changed and copied** before the start. The page shows the user's own words, and the prompt below them.
 - **Requests has a screen for all projects,** with the words that were never sent. Open requests are in the sidebar on every screen.
+
+## D142. The branch in the box counts, and a merge can be wanted in two projects
+Somebody stood on `staging`, chose `feat/push` in the box and asked to merge staging into "this branch", also in the project with the settings. They were asked which branch they mean.
+- **The chosen branch is "here" everywhere:** Claude Code is told so, and Rust takes it for the merge whatever the answer says. Only a branch that the words name counts more.
+- **The same merge in another project is a request of its own,** begun by the same Start. Each repository has its own tests, its own state and its own click.
+- **The user chooses the branch there.** One with the same name is chosen already. It is never guessed, and Claude Code does not ask for it.
+- **In the other project it is only merged and tested, and no session reads it,** because it often keeps settings (D139).
+- **What Lodestone does not do is not promised:** another change in another project is a workspace task, and the card says so.

@@ -8,12 +8,12 @@ import { useUnderstood } from "@/stores/understood";
 import { qk } from "./keys";
 
 /** Fills in the branch that a request asks for. The user can still change it. */
-async function chooseBranch(projectId: string, request: string, { place, branch, steps }: Understood, isCorrected: boolean) {
+async function chooseBranch(projectId: string, request: string, { place, branch, steps }: Understood, before: Understood | null) {
   if (!steps.some((s) => s.step === "change")) return;
   const { choose } = useBranches.getState();
   if (place === "current") {
     // What the user chose by hand stays, but not what the answer before chose.
-    if (isCorrected) choose(projectId, undefined);
+    if (before && before.place !== "current") choose(projectId, undefined);
     return;
   }
   const { new: idea } = await commands.branchSuggest(projectId, request);
@@ -37,10 +37,10 @@ export function useUnderstand(projectId: string) {
       // Without it the request is still read, only without a word about how it goes.
       await listenForProgress().catch(() => undefined);
       // An earlier correction still counts, so each is told again.
-      const told = aboutText(about[projectId], picked[projectId]);
+      const told = aboutText(about[projectId], picked[projectId], useBranches.getState().chosen[projectId]);
       const heard = await commands.requestUnderstand(projectId, v.request, said.map((s) => s.words).join("\n"), v.before, told);
       const answer = withPicked(heard, picked[projectId], v.related);
-      await chooseBranch(projectId, v.request, answer, v.before !== null);
+      await chooseBranch(projectId, v.request, answer, v.before);
       return { answer, said };
     },
     onSuccess: ({ answer, said }, { request }) => useUnderstood.getState().keep(projectId, { request, answer, said }),

@@ -10,6 +10,7 @@ import { useHomeDir } from "@/queries/hooks";
 import { useGet, useGitNow, usePush } from "@/queries/git";
 import { FinishBranch } from "./branches/FinishBranch";
 import { TargetSelect } from "./git/TargetSelect";
+import { mergedToo, OtherMergeRow, type OtherMerge } from "./OtherMerges";
 import { useTrustFirst } from "./plan/useTrustFirst";
 
 /** What sort of work it is, in words. */
@@ -95,13 +96,17 @@ function Prompt({ text, onChange }: { text: string; onChange: (text: string) => 
 const isGit = ({ step }: Asked) => step !== "change" && step !== "answer" && step !== "test";
 
 /** What else belongs to the request, each with its reason: other projects, items of the library, and a document. */
-function Uses({ answer: { projects = [], uses = [], document }, onWithout }: { answer: Understood; onWithout: (project: string) => void }) {
+function Uses({ answer, onWithout }: { answer: Understood; onWithout: (project: string) => void }) {
+  const { uses = [], document } = answer;
+  // One that gets the merge too has a line of its own.
+  const merged = mergedToo(answer)?.names ?? [];
+  const projects = (answer.projects ?? []).filter((p) => !merged.includes(p.name));
   if (projects.length === 0 && uses.length === 0 && !document) return null;
   return (
     <ul aria-label="Also used" className="flex min-w-0 flex-col pt-2 text-xs text-fg2">
       {projects.map((p) => (
         <li key={p.name} dir="auto" className="wrap-anywhere">
-          {p.changes ? "Also changes " : "Also reads "}
+          {p.changes ? "Not changed from here. Make a workspace task for " : "Also reads "}
           <bdi className="text-fg">{p.name}</bdi>: {p.why}
           <Button variant="quiet" className="ml-1 h-6! px-1! text-xs" aria-label={`Leave out ${p.name}`} onClick={() => onWithout(p.name)}>Leave out</Button>
         </li>
@@ -113,7 +118,7 @@ function Uses({ answer: { projects = [], uses = [], document }, onWithout }: { a
 }
 
 /** What Claude Code understood of a request, before anything starts: the user corrects it, or starts it. */
-export function UnderstoodCard({ project, answer, isAsking, error, isStarted, onCorrect, prompt, onPrompt, onWithout, children }: {
+export function UnderstoodCard({ project, answer, isAsking, error, isStarted, onCorrect, prompt, onPrompt, others, onInto, onWithout, children }: {
   project: Project;
   answer: Understood;
   /** Claude Code is asked again. */
@@ -123,6 +128,9 @@ export function UnderstoodCard({ project, answer, isAsking, error, isStarted, on
   /** Everything that the work is told. */
   prompt: string;
   onPrompt: (text: string) => void;
+  /** Other projects that get the same merge. */
+  others: OtherMerge[];
+  onInto: (project: string, branch: string) => void;
   /** Leaves a project out that was found. */
   onWithout: (project: string) => void;
   /** One button starts all of it, so its steps have none of their own. */
@@ -139,7 +147,7 @@ export function UnderstoodCard({ project, answer, isAsking, error, isStarted, on
   return (
     <section aria-label="What Claude Code understood" className="-mx-3 flex min-w-0 basis-full flex-col gap-3 border-t border-line px-3 pt-3">
       <div role="status">
-        <h3 className="font-bold">{answer.steps.length === 0 && !answer.document ? "One question first" : answer.steps.length === 0 ? "A document" : isStarted && answer.steps.length > 1 ? "This happens, in this order" : kinds[answer.kind]}</h3>
+        <h3 className="font-bold">{answer.steps.length === 0 && (answer.question || !answer.document) ? "One question first" : answer.steps.length === 0 ? "A document" : isStarted && answer.steps.length > 1 ? "This happens, in this order" : kinds[answer.kind]}</h3>
         {/* The numbers are text: WebKit draws the marker of a list in the middle of words from right to left. */}
         <ol aria-label="What it asks for" className="flex min-w-0 list-none flex-col gap-2">
           {answer.steps.map((asked, i) => (
@@ -157,6 +165,14 @@ export function UnderstoodCard({ project, answer, isAsking, error, isStarted, on
           ))}
         </ol>
         {!isAnswer && <p dir="auto" className="text-fg2 wrap-anywhere">{answer.gives}</p>}
+        {others.length > 0 && (
+          <div className="pt-2">
+            <h4 className="text-xs text-fg2">The same merge in other projects. Each is a request of its own, under Requests.</h4>
+            <ul aria-label="Also merged" className="flex min-w-0 flex-col gap-2 pt-1">
+              {others.map((merge) => <OtherMergeRow key={merge.project.id} merge={merge} onInto={(branch) => onInto(merge.project.name, branch)} onWithout={() => onWithout(merge.project.name)} />)}
+            </ul>
+          </div>
+        )}
         <Uses answer={answer} onWithout={onWithout} />
         <Points answer={answer} />
       </div>

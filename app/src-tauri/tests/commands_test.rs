@@ -5237,6 +5237,36 @@ async fn a_talk_answers_and_is_found_again() {
 
 #[cfg(unix)]
 #[tokio::test]
+async fn a_merge_comes_into_the_branch_that_the_user_chose() {
+    use lodestone_domain::{BranchChoice, Finish, TaskWay};
+    let t = TestApp::new().await;
+    let change = ("migrations/V2__rate.sql", "alter table rate;\n");
+    let (p, root, asked) = a_merge_to_ask_for(&t, change, "true").await;
+    // The user stands on staging itself, and chose another branch in the box.
+    git(&root, &["switch", "--quiet", "staging"]);
+    let choice = |name: &str, is_new| {
+        Some(BranchChoice {
+            name: name.into(),
+            base: name.into(),
+            finish: Finish::Merge,
+            is_new,
+        })
+    };
+    let way = TaskWay::Normal;
+    let chosen = choice("fix/access", false);
+    let made = walks::add(&t.state(), &p.id, "merge staging", &asked, way, chosen).await;
+    let merge = made.unwrap().merge.unwrap();
+    assert_eq!((&*merge.from, &*merge.into), ("staging", "fix/access"));
+    // A branch that the words name counts more.
+    let mut named = asked.clone();
+    (named.place, named.branch) = (AskedPlace::Named, Some("main".into()));
+    let chosen = choice("fix/access", false);
+    let made = walks::add(&t.state(), &p.id, "merge into main", &named, way, chosen).await;
+    assert_eq!(made.unwrap().merge.unwrap().into, "main");
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn a_merge_that_breaks_the_tests_waits_for_the_user() {
     let t = TestApp::new().await;
     let staging = ("migrations/2.sql", "drop table rates;\n");

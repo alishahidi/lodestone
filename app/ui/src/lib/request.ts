@@ -1,4 +1,4 @@
-import type { Related, Understood } from "@/bindings";
+import type { BranchChoice, Related, Understood } from "@/bindings";
 import type { About } from "@/stores/box";
 
 /** What the user said about an answer: to its question, or to correct it. */
@@ -45,9 +45,11 @@ export function ownWords(whole: string): string {
 }
 
 /** What Claude Code is told beside the words: what the message belongs to, and which projects the user chose. */
-export function aboutText(about: About | undefined, picked: Record<string, boolean> = {}): string {
+export function aboutText(about: About | undefined, picked: Record<string, boolean> = {}, branch?: BranchChoice): string {
   const chosen = Object.entries(picked).map(([name, isOn]) => (isOn ? `The user wants the project ${name} to be read too.` : `The user does not want the project ${name} to be used.`));
-  return [about?.text, ...chosen].filter(Boolean).join("\n");
+  // A new branch has no work yet that "this branch" could mean.
+  const here = branch && !branch.is_new && `The user chose the branch ${branch.name} for this request. "This branch", "my branch" and "here" mean ${branch.name}, and not the branch that is checked out.`;
+  return [here, about?.text, ...chosen].filter(Boolean).join("\n");
 }
 
 /** An answer with what the user chose by hand, which counts more than what was found. */
