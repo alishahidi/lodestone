@@ -186,6 +186,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::source::library_pack_export,
             commands::inbox::inbox_list,
             commands::inbox::inbox_add,
+            commands::inbox::inbox_wish,
             commands::attach::attach_list,
             commands::attach::attach_files,
             commands::attach::attach_picture,

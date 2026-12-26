@@ -3,7 +3,8 @@
 mod common;
 
 use common::{picture, rule, text, Setup};
-use lodestone_domain::{Addition, InboxState, RunKind};
+use lodestone_domain::inbox::NOTHING_WISHED;
+use lodestone_domain::{Addition, InboxKind, InboxState, RunKind};
 use lodestone_inbox::{edit_proposal, Inbox, InboxError};
 use lodestone_planner::run::PlanningEvent;
 use lodestone_runner::fake::{FakeRunner, FakeScript};
@@ -355,4 +356,35 @@ async fn an_item_that_was_not_read_is_not_removed() {
         read.notes
     );
     assert!(!runner.specs()[0].prompt.contains("too long to be shown"));
+}
+
+#[tokio::test]
+async fn a_wish_becomes_proposals_and_changes_nothing_by_itself() {
+    let setup = Setup::new().await;
+    let long = "Money is always in minor units, and never ever a double.";
+    setup.item(rule("Money", long)).await;
+    let shorter = json!({
+        "title": "Money in fewer words", "adds": {"kind": "nothing"},
+        "edits": [{"item": "L2", "old": long, "new": "Money is in minor units, never a double."}],
+        "excerpt": "Make this rule shorter", "part": "Pasted text",
+        "confidence": "high", "question": "", "overlap": null,
+    });
+    let (inbox, runner) = inbox(&setup, [answers(&[shorter]), answers(&[])]);
+    let wish = vec![text("Pasted text", "Make this rule shorter.")];
+    let dropped = setup.dropped_as(InboxKind::Wish, wish.clone()).await;
+    let read = inbox.read(&dropped.id, |_| {}).await.unwrap();
+    assert_eq!(
+        (read.state, read.proposals),
+        (InboxState::ToReview, 1),
+        "{:?}",
+        read.notes
+    );
+    let prompt = &runner.specs()[0].prompt;
+    assert!(prompt.contains("<wish>") && prompt.contains("Make this rule shorter."));
+    let library = setup.store.list_library(&setup.workspace.id).await.unwrap();
+    assert!(library.iter().any(|item| item.body.text() == Some(long)));
+
+    let nothing = setup.dropped_as(InboxKind::Wish, wish).await;
+    let read = inbox.read(&nothing.id, |_| {}).await.unwrap();
+    assert!(read.notes.iter().any(|n| n == NOTHING_WISHED));
 }

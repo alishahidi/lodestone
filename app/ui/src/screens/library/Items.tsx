@@ -12,6 +12,7 @@ import { useLibraryItems, useSwitchItem } from "@/queries/library";
 import { draftKey, useLibraryDrafts } from "@/stores/library";
 import { DeleteItem, ItemEditor, originOf, type Shelf } from "./ItemEditor";
 import { itemsIn, kinds, type Kind } from "./kinds";
+import { Wish } from "./Wish";
 
 /** Who uses an item, in a few words. */
 function usersOf(item: LibraryItem, projects: ProjectSummary[]): string {
@@ -98,6 +99,8 @@ function Content({ all, shelf, projects }: { all: LibraryItem[]; shelf: Shelf; p
   const versions = all.filter((i) => item && !item.project_id && i.overrides_id === item.id).map((i) => i.project_id);
 
   return (
+    <>
+    {!shelf.project && <Wish workspaceId={shelf.workspaceId} item={item} />}
     <div className="grid min-h-[480px] grid-cols-[152px_minmax(200px,280px)_minmax(0,1fr)] gap-6 max-[1100px]:grid-cols-[136px_minmax(160px,200px)_minmax(0,1fr)] max-[1100px]:gap-4 max-[760px]:grid-cols-1">
       <nav className="flex min-w-0 flex-col" aria-label="Kinds">
         {kinds.map((k) => (
@@ -170,6 +173,7 @@ function Content({ all, shelf, projects }: { all: LibraryItem[]; shelf: Shelf; p
         />
       )}
     </div>
+    </>
   );
 }
 

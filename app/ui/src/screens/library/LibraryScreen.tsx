@@ -20,7 +20,7 @@ const tabs = [
   { value: "items", label: "Items" },
   { value: "projects", label: "Projects" },
   { value: "precedence", label: "Precedence" },
-  { value: "apply", label: "Apply" },
+  { value: "apply", label: "Apply (optional)" },
   { value: "drift", label: "Drift" },
   { value: "effective", label: "Effective instructions" },
   { value: "packs", label: "Packs" },
@@ -118,7 +118,7 @@ export function LibraryScreen() {
   if (!tabs.some((t) => t.value === tab)) return <Navigate to={home} replace />;
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <PageHeader title="Library" note={name && `Everything that guides the agents in ${name}`}>
+      <PageHeader title="Library" note={name && `All rules and everything else that guides the agents in ${name}. Read, add and change them here.`}>
         {tab === "items" && (
           <>
             <AlignButton key={ws} workspaceId={ws} />
@@ -142,9 +142,9 @@ export function ProjectLibrary({ project }: { project: Project }) {
     <div className="flex min-w-0 flex-col gap-4">
       <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
         <p className="min-w-0 flex-1 text-fg2">
-          {`Inherited items come from the ${workspace?.name ?? "workspace"} library. Editing one here creates an override for this project only. Lodestone's sessions get all of it by themselves.`}
+          {`Inherited items come from the ${workspace?.name ?? "workspace"} library. Editing one here creates an override for this project only. Lodestone's sessions get all of it by themselves, so this project needs no files.`}
         </p>
-        <LinkButton to={`/w/${project.workspace_id}/library/apply?project=${project.id}`}>Write files into this project</LinkButton>
+        <LinkButton to={`/w/${project.workspace_id}/library/apply?project=${project.id}`}>Write it as files (optional)</LinkButton>
       </div>
       <Items shelf={{ workspaceId: project.workspace_id, project: { id: project.id, name: project.name } }} />
     </div>

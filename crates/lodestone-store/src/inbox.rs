@@ -13,6 +13,8 @@ use crate::{new_id, now_ms, Store, StoreError, StoreResult, MAX_NAME_CHARS};
 /// Something new for the Inbox.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewDrop {
+    /// What it is about.
+    pub kind: InboxKind,
     /// What to call it. A long name is cut.
     pub name: String,
     /// Its parts, without secrets.
@@ -84,13 +86,14 @@ impl Store {
         }
         let name: String = new.name.trim().chars().take(MAX_NAME_CHARS).collect();
         let notes = to_json("inbox_drops.notes", &new.notes)?;
-        let (id, now) = (new_id(), now_ms());
+        let (id, kind, now) = (new_id(), new.kind.as_str(), now_ms());
         let mut tx = self.begin_write().await?;
         sqlx::query!(
-            "INSERT INTO inbox_drops (id, workspace_id, name, notes, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO inbox_drops (id, workspace_id, kind, name, notes, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
             id,
             workspace_id,
+            kind,
             name,
             notes,
             now,
@@ -428,6 +431,7 @@ mod tests {
 
     fn notes() -> NewDrop {
         NewDrop {
+            kind: InboxKind::Dropped,
             name: "Notes from Thursday".into(),
             material: vec![
                 Material {

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use lodestone_context::secrets::{find, is_secret, mask};
 use lodestone_domain::text::visible;
-use lodestone_domain::{LibraryKind, Material, MaterialContent, SourceKind};
+use lodestone_domain::{InboxKind, LibraryKind, Material, MaterialContent, SourceKind};
 use lodestone_library::look_at;
 use lodestone_store::NewDrop;
 
@@ -152,6 +152,7 @@ fn read_all(text: &str, paths: &[PathBuf]) -> Result<NewDrop, GatherError> {
     };
     found.tell_the_user();
     Ok(NewDrop {
+        kind: InboxKind::Dropped,
         name,
         material: found.parts,
         notes: found.notes,

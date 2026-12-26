@@ -1004,6 +1004,31 @@ async fn the_library_is_aligned_and_a_double_leaves_the_project() {
     assert!(rules.join("java.md").exists() && !rules.join("records.md").exists());
 }
 
+#[tokio::test]
+async fn a_wish_waits_in_the_inbox_and_names_the_open_item() {
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let body = ItemBody::Rule {
+        paths: vec![],
+        priority: 50,
+        text: "Use records.".into(),
+    };
+    let item = library::library_create(t.state(), ws.clone(), None, "Java".into(), None, body);
+    let item = item.await.unwrap();
+    let wish =
+        |text: &str| inbox::inbox_wish(t.state(), ws.clone(), text.into(), Some(item.id.clone()));
+    let made = wish("Make this rule shorter.").await.unwrap();
+    assert_eq!(
+        (made.dropped.kind, made.reading),
+        (lodestone_domain::InboxKind::Wish, false)
+    );
+    assert_eq!(made.dropped.name, "Make this rule shorter.");
+    let material = t.state().store.drop_material(&made.dropped.id).await;
+    let material = format!("{:?}", material.unwrap());
+    assert!(material.contains("rule \\\"Java\\\""), "{material}");
+    assert_eq!(wish("  ").await.unwrap_err().code, "invalid");
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn a_drop_is_read_once_at_a_time_and_can_be_stopped() {

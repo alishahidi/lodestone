@@ -94,8 +94,8 @@ function RemoveSource({ source, onClose }: { source: LibrarySource; onClose: () 
         })
       }
     >
-      This removes the items that came from it. What you changed since stays in your library, and what you had before it comes back. Files in your projects stay as they
-      are until you apply the library again.
+      This removes the items that came from it. What you changed since stays in your library, and what you had before it comes back. The next
+      session does not get them any more. Files that you wrote into projects with &quot;Apply&quot; stay until you apply again.
     </DeleteDialog>
   );
 }

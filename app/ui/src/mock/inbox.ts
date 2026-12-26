@@ -32,6 +32,8 @@ export interface MockInbox {
   drops: Drop[];
   proposals: Proposal[];
   tasks: TaskDraft[];
+  /** By wish: the item that was open. */
+  wishes: Record<string, string | undefined>;
   /** What is read now, and the way to stop it. */
   reading: Map<string, () => void>;
   /** What a reading does until it is stopped, when it never ends. */
@@ -164,7 +166,7 @@ function newDrop(inbox: MockInbox, workspace_id: string, name: string, more: Par
 
 /** An Inbox where something waits, and something is done. */
 export function seedInbox(library: MockLibrary, projects: Project[], more: Pick<MockInbox, "stuck" | "tries">): MockInbox {
-  const inbox: MockInbox = { drops: [], proposals: [], tasks: [], reading: new Map(), seq: 0, ...more };
+  const inbox: MockInbox = { drops: [], proposals: [], tasks: [], wishes: {}, reading: new Map(), seq: 0, ...more };
   const [first] = projects;
   if (!first) return inbox;
   const around = { inbox, library, projects };
@@ -288,6 +290,27 @@ function addDrop({ inbox }: Around, workspaceId: string, typed: string, paths: s
   return { kind: "material", drop_id: newDrop(inbox, workspaceId, name.replace(secret, "[removed]"), { notes }).id };
 }
 
+/** What the user wants to change in the library. The stand-in changes the item that is open. */
+function wish({ inbox, library }: Around, workspaceId: string, words: string, itemId: unknown): Drop {
+  const text = words.trim();
+  if (!text) throw err("invalid", "Paste a text or add a file first.");
+  const made = newDrop(inbox, workspaceId, (text.split("\n")[0] ?? "").slice(0, 60), { kind: "wish" });
+  const open = library.items.find((i) => i.id === itemId);
+  if (open) inbox.wishes[made.id] = open.id;
+  return made;
+}
+
+/** One proposal: the open item in fewer words, or nothing. */
+function fromWish({ inbox, library }: Around, drop: Drop): ProposalDraft[] {
+  const open = library.items.find((i) => i.id === inbox.wishes[drop.id]);
+  const old = open && "text" in open.body ? open.body.text : "";
+  if (!open || !/shorter/i.test(drop.name) || !old) return [];
+  return [{
+    ...quoted, title: `${open.name} in fewer words`, adds: { adds: "nothing" }, place: "Pasted text", excerpt: drop.name,
+    edits: [{ item_id: open.id, old, new: `${old.split(". ")[0]?.replace(/\.$/, "")}.` }],
+  }];
+}
+
 /** The entry for the library itself: the one that waits, or a new one. */
 function align({ inbox, library }: Around, workspaceId: string): Drop {
   const waiting = inbox.drops.find((d) => d.workspace_id === workspaceId && d.kind === "alignment" && d.state !== "done");
@@ -298,6 +321,7 @@ function align({ inbox, library }: Around, workspaceId: string): Drop {
 
 function draftsOf(around: Around, drop: Drop): ProposalDraft[] {
   if (drop.kind === "alignment") return fromLibrary(around, drop.workspace_id);
+  if (drop.kind === "wish") return fromWish(around, drop);
   return drop.name.startsWith("empty") ? [] : fromNotes(around, drop.workspace_id, drop.name.includes(".") ? drop.name : "Pasted text");
 }
 
@@ -305,7 +329,7 @@ function draftsOf(around: Around, drop: Drop): ProposalDraft[] {
 async function read(around: Around, drop: Drop): Promise<InboxDrop> {
   const { inbox } = around;
   if (inbox.reading.has(drop.id)) throw err("busy", "Claude Code is reading this already.");
-  const isEmpty = drop.kind === "dropped" && drop.state === "done" && !inbox.proposals.some((p) => p.drop_id === drop.id);
+  const isEmpty = drop.kind !== "alignment" && drop.state === "done" && !inbox.proposals.some((p) => p.drop_id === drop.id);
   if (drop.state !== "unread" && !isEmpty) throw err("invalid", "This was read already.");
   const cancelled = new Promise<never>((_, reject) => inbox.reading.set(drop.id, () => reject(err("cancelled", "The run was cancelled."))));
   try {
@@ -323,7 +347,9 @@ async function read(around: Around, drop: Drop): Promise<InboxDrop> {
   }
   drop.problem = null;
   const drafts = draftsOf(around, drop);
-  const nothing = "Claude Code found nothing here that is worth keeping.";
+  const nothing = drop.kind === "wish"
+    ? "Claude Code found nothing to change for this. Say it in other words, or open the item and change it by hand. An item is deleted there too."
+    : "Claude Code found nothing here that is worth keeping.";
   drop.notes = [...drop.notes.filter((n) => n !== nothing), ...(drafts.length === 0 ? [nothing] : [])];
   propose(inbox, drop.id, drafts);
   settle(around, drop);
@@ -402,6 +428,8 @@ export function handleInbox(around: Around, cmd: string, a: Args): unknown {
       return inbox.drops.filter((d) => d.workspace_id === a.workspaceId).map((d) => entryOf(around, d));
     case "inbox_add":
       return addDrop(around, String(a.workspaceId), String(a.text), a.paths as string[]);
+    case "inbox_wish":
+      return entryOf(around, wish(around, String(a.workspaceId), String(a.text), a.itemId));
     case "inbox_align":
       return entryOf(around, align(around, String(a.workspaceId)));
     case "inbox_read":

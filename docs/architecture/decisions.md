@@ -1381,3 +1381,11 @@ Links that were really there were missed. In one case the project used the libra
 - **One menu for the whole window** (`ContextMenu.tsx`), with the look of the "..." menus. The Menu key and Shift+F10 open it at what has the keyboard.
 - **A row offers what its "..." button or its screen offers.** Both are made from the same list, so they cannot differ. The dialogs of a task are not in its row, because rows move while the work goes on.
 - **The webview itself cuts, copies and pastes** (`text_edit`). A page may not read the clipboard without a question. This uses `webkit2gtk`, which Tauri brings along already.
+
+## D129. The library is changed in one place, also in the user's own words
+"Apply" once wrote many files into projects of somebody who did not know what it does.
+- **"Apply" is called optional and says what it does:** that it is normally not needed, which projects and how many files, and how to undo it. No project is ticked at the start.
+- **"Tell Lodestone what to change" stands above the items.** The words become an entry of the Inbox (`wish`), with the review that the Inbox has. Nothing is saved before the user accepts it.
+- **It has a prompt of its own** (`wish.md`). For the Inbox, material is never an instruction. Here the user's words are the instruction, and the library is the material. "This rule" is the item that is open.
+- **A whole item is not deleted this way.** The bin does that, with its question.
+- **No watcher for the folders of projects.** The library is where rules live. Drift shows what changed elsewhere, when the user looks.

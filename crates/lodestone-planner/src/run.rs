@@ -748,13 +748,44 @@ impl<R: AgentRunner> Planner<R> {
         on_event: impl FnMut(PlanningEvent) + Send,
     ) -> Result<T, PlanningError> {
         let job = self.proposing(Template::Inbox, proposals_schema(), attachments)?;
+        self.proposals(
+            workspace,
+            &job,
+            [library, projects, material],
+            check,
+            on_event,
+        )
+        .await
+    }
+
+    /// Asks what to change in the library so that it is as the user wants it. The rest is as in [`Planner::propose`].
+    pub async fn wish<T: Send>(
+        &self,
+        workspace: &Workspace,
+        texts: [&str; 3],
+        check: impl Fn(ProposalsAnswer) -> Result<T, Rejected> + Send + Sync,
+        on_event: impl FnMut(PlanningEvent) + Send,
+    ) -> Result<T, PlanningError> {
+        let job = self.proposing(Template::Wish, proposals_schema(), vec![])?;
+        self.proposals(workspace, &job, texts, check, on_event)
+            .await
+    }
+
+    async fn proposals<T: Send>(
+        &self,
+        workspace: &Workspace,
+        job: &Job,
+        [library, projects, material]: [&str; 3],
+        check: impl Fn(ProposalsAnswer) -> Result<T, Rejected> + Send + Sync,
+        on_event: impl FnMut(PlanningEvent) + Send,
+    ) -> Result<T, PlanningError> {
         let values = [
             ("library", library),
             ("projects", projects),
             ("material", material),
         ];
         let read = |json: &str| read_proposals(json).and_then(&check);
-        self.ask(Asker::Workspace(workspace), &job, &values, read, on_event)
+        self.ask(Asker::Workspace(workspace), job, &values, read, on_event)
             .await
     }
 

@@ -1,7 +1,7 @@
 //! What becomes of messages and links in the database.
 
 use lodestone_domain::{
-    Addition, CheckpointKind, Confidence, FoundDraft, GoBack, LinkDraft, LinkKind,
+    Addition, CheckpointKind, Confidence, FoundDraft, GoBack, InboxKind, LinkDraft, LinkKind,
     Material, MaterialContent, ProposalDraft, ProposalState, RunKind,
 };
 use lodestone_store::{
@@ -106,6 +106,7 @@ impl Setup {
             overlap: None,
         };
         let new = NewDrop {
+            kind: InboxKind::Dropped,
             name: "Notes".into(),
             material: vec![Material {
                 name: "notes.md".into(),

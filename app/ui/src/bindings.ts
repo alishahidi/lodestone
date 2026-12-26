@@ -384,6 +384,11 @@ export const commands = {
 	inboxList: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<InboxEntry[]>("inbox_list", { workspaceId }, options),
 	/** Keeps a text and files for the Inbox, without the secrets that can be found. Nobody reads it yet. */
 	inboxAdd: (workspaceId: string, text: string, paths: string[], options?: InvokeOptions) => __TAURI_INVOKE<InboxAdded>("inbox_add", { workspaceId, text, paths }, options),
+	/**
+	 * Keeps what the user wants to change in the library, in their own words, as an entry of the Inbox. `item_id` is the
+	 * item that is open on the screen. Nobody reads it yet, and nothing changes before the user accepts a proposal.
+	 */
+	inboxWish: (workspaceId: string, text: string, itemId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<InboxEntry>("inbox_wish", { workspaceId, text, itemId }, options),
 	/** What is attached to a request. */
 	attachList: (to: AttachedTo, options?: InvokeOptions) => __TAURI_INVOKE<AttachedFile[]>("attach_list", { to }, options),
 	/** Attaches files to a request, with the limits of the Inbox and without the secrets that can be found. */
@@ -1618,7 +1623,9 @@ export type InboxKind =
 /**  Something that somebody dropped. */
 "dropped" | 
 /**  The library itself, to bring it in line: it has no material of its own. */
-"alignment";
+"alignment" | 
+/**  What the user wants to change in the library, in their own words. */
+"wish";
 
 /**  What Claude Code does while it reads something from the Inbox. Sent when a run starts and when that changes. */
 export type InboxProgressEvent = {

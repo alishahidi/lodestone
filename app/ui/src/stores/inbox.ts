@@ -15,6 +15,9 @@ interface InboxStore {
   /** What is put together for each workspace. */
   drafts: Record<string, NewDrop | undefined>;
   write: (workspaceId: string, change: Partial<NewDrop>) => void;
+  /** What somebody wants to change in the library of each workspace, before it is sent. */
+  wishes: Record<string, string | undefined>;
+  setWish: (workspaceId: string, text: string) => void;
   /** Proposals that are being edited, by id. */
   edits: Record<string, ProposalDraft | undefined>;
   /** Keeps an edit, or forgets it. */
@@ -36,6 +39,8 @@ export const useInboxStore = create<InboxStore>()((set) => ({
   drafts: {},
   write: (workspaceId, change) =>
     set((s) => ({ drafts: { ...s.drafts, [workspaceId]: { ...(s.drafts[workspaceId] ?? nothing), ...change } } })),
+  wishes: {},
+  setWish: (workspaceId, text) => set((s) => ({ wishes: { ...s.wishes, [workspaceId]: text } })),
   edits: {},
   setEdit: (proposalId, draft) => set((s) => ({ edits: { ...s.edits, [proposalId]: draft } })),
   runs: {},

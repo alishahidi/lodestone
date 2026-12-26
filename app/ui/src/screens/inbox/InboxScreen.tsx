@@ -21,7 +21,7 @@ function stateOf({ dropped: { kind, state, open, proposals, problem, created_at 
   if (reading) return { status: "in_progress", word: "is read", about: `Claude Code is reading it, ${from}` };
   if (state === "unread" && problem) return { status: "failed", word: "failed", about: `could not be read, ${from}` };
   if (state === "unread") return { status: "todo", word: "not read", about: `not read yet, ${from}` };
-  const nothing = kind === "alignment" ? "nothing to change" : "nothing to keep";
+  const nothing = kind === "dropped" ? "nothing to keep" : "nothing to change";
   if (state === "done") return { status: "done", word: "done", about: `${proposals > 0 ? plural(proposals, "proposal") : nothing}, ${from}` };
   if (open === 0) return { status: "ready", word: "to apply", about: `reviewed, not applied yet, ${from}` };
   return { status: "needs_human", word: "to review", about: `${open < proposals ? `${open} of ${plural(proposals, "proposal")} left` : plural(proposals, "proposal")}, ${from}` };

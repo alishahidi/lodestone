@@ -1,7 +1,7 @@
 //! A workspace with two projects and a small library.
 
 use lodestone_domain::{
-    InboxDrop, ItemBody, Material, MaterialContent, ProjectSettings, Workspace,
+    InboxDrop, InboxKind, ItemBody, Material, MaterialContent, ProjectSettings, Workspace,
 };
 use lodestone_store::{ItemDraft, NewDrop, NewProject, Store, DB_FILE_NAME};
 
@@ -84,7 +84,12 @@ impl Setup {
     }
 
     pub async fn dropped(&self, material: Vec<Material>) -> InboxDrop {
+        self.dropped_as(InboxKind::Dropped, material).await
+    }
+
+    pub async fn dropped_as(&self, kind: InboxKind, material: Vec<Material>) -> InboxDrop {
         let new = NewDrop {
+            kind,
             name: "Friday".into(),
             material,
             notes: vec!["Seen before.".into()],

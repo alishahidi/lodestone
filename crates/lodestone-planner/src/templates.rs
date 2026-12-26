@@ -35,6 +35,8 @@ pub enum Template {
     Inbox,
     /// How to bring the library in line.
     Align,
+    /// What to change in the library, after the user said it.
+    Wish,
     /// One change in several projects.
     Changes,
     /// The same, after the user said what should be different.
@@ -57,7 +59,7 @@ pub enum Template {
 
 impl Template {
     /// Every template.
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 24] = [
         Self::Size,
         Self::Questions,
         Self::Documents,
@@ -72,6 +74,7 @@ impl Template {
         Self::Watch,
         Self::Inbox,
         Self::Align,
+        Self::Wish,
         Self::Changes,
         Self::Revise,
         Self::Research,
@@ -100,6 +103,7 @@ impl Template {
             Self::Watch => "watch.md",
             Self::Inbox => "inbox.md",
             Self::Align => "align.md",
+            Self::Wish => "wish.md",
             Self::Changes => "changes.md",
             Self::Revise => "revise.md",
             Self::Research => "research.md",
@@ -139,7 +143,7 @@ impl Template {
             Self::Purposes => &["files"],
             Self::GitWords => &["what", "rules", "work"],
             Self::Watch => &["task", "criteria", "scope", "steps"],
-            Self::Inbox => &["library", "projects", "material"],
+            Self::Inbox | Self::Wish => &["library", "projects", "material"],
             Self::Align => &["library", "projects"],
             Self::Changes => &["request", "projects", "links"],
             Self::Revise => &["prompt", "plan", "wish"],
@@ -180,6 +184,7 @@ impl Template {
             Self::Watch => include_str!("../../../prompts/watch.md"),
             Self::Inbox => include_str!("../../../prompts/inbox.md"),
             Self::Align => include_str!("../../../prompts/align.md"),
+            Self::Wish => include_str!("../../../prompts/wish.md"),
             Self::Changes => include_str!("../../../prompts/changes.md"),
             Self::Revise => include_str!("../../../prompts/revise.md"),
             Self::Research => include_str!("../../../prompts/research.md"),

@@ -379,7 +379,8 @@ it("what is marked to be replaced stays marked for a project that failed", async
   await userEvent.click(await button(/CLAUDE\.md/));
   await userEvent.click(await screen.findByRole("checkbox", { name: /Replace what was changed by hand/ }));
   vi.spyOn(commands, "libraryApply").mockRejectedValue({ ...down, message: "The disk is full." });
-  await userEvent.click(await button(/^Apply to \d/));
+  // The mark chooses the project too.
+  await userEvent.click(await button("Apply to 1 project"));
   await say(/disk is full/);
   expect(screen.getByRole("checkbox", { name: /Replace what was changed by hand/ })).toBeChecked();
 });
@@ -430,6 +431,7 @@ it("shows what a project and a source say about themselves", async () => {
 
 it("says which files an undo did not touch", async () => {
   wrap("/w/ws0001/library/apply");
+  await userEvent.click(await button("All"));
   await userEvent.click(await button(/^Apply to \d/));
   vi.spyOn(commands, "libraryUndo").mockResolvedValue({ back: [], left: ["CLAUDE.md"] });
   await userEvent.click(await button("Undo"));
