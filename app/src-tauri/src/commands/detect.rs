@@ -7,7 +7,7 @@ use lodestone_domain::detect::{detect, project_of, KnownItem, KnownLink, KnownPr
 use lodestone_domain::library::in_project;
 use lodestone_domain::links::in_words;
 use lodestone_domain::text::one_line;
-use lodestone_domain::understand::Given;
+use lodestone_domain::understand::{AskedProject, Given};
 use lodestone_domain::{Confidence, ItemBody, LibraryKind, Project};
 use lodestone_git::{Git, GitError};
 use tauri::State;
@@ -70,16 +70,18 @@ const MAX_ITEMS: usize = 60;
 /// Most characters of what one of them is for.
 const MAX_ABOUT: usize = 200;
 
-/// What Claude Code may choose from for a request of a project besides its branches, as text and as names. A project without
+/// What Claude Code may choose from for a request of a project besides its branches, as text and as names, and the projects
+/// that are linked for sure. A project without
 /// links and without items costs nothing here.
 pub(super) async fn to_choose_from(
     state: &AppState,
     project: &Project,
     text: &str,
-) -> AppResult<(String, Given)> {
+) -> AppResult<(String, Given, Vec<AskedProject>)> {
     let workspace = &project.workspace_id;
     let found = related(state, workspace, Some(&project.id), text).await?;
     let (mut told, mut given) = (String::new(), Given::default());
+    let mut linked = Vec::new();
     if !found.others.is_empty() {
         told += "\nOther projects:";
     }
@@ -90,6 +92,13 @@ pub(super) async fn to_choose_from(
             (false, _) => "the request names it",
         };
         told += &format!("\n- {}: {how}. {}", other.name, other.why);
+        if other.is_linked && other.is_on {
+            linked.push(AskedProject {
+                name: other.name.clone(),
+                changes: false,
+                why: other.why,
+            });
+        }
         given.projects.push(other.name);
     }
     let library = state.store.list_library(workspace).await?;
@@ -108,7 +117,7 @@ pub(super) async fn to_choose_from(
         told += &format!("\n- {} ({}): {about}", item.name, item.body.kind());
         given.items.push(item.name.clone());
     }
-    Ok((told, given))
+    Ok((told, given, linked))
 }
 
 fn known(project: &Project) -> KnownProject {

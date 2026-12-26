@@ -43,6 +43,11 @@ fn add_json(value: &Value, path: &mut Vec<String>, all: &mut Vec<Entry>) {
 }
 
 pub(crate) fn yaml(text: &str) -> Vec<Entry> {
+    yaml_to(text, MAX_KEYS)
+}
+
+/// [`yaml`] with paths of at most `max_keys` keys.
+pub(crate) fn yaml_to(text: &str, max_keys: usize) -> Vec<Entry> {
     let mut all = vec![];
     // The keys above a line, with how far each one is moved in.
     let mut above: Vec<(usize, String)> = vec![];
@@ -81,7 +86,7 @@ pub(crate) fn yaml(text: &str) -> Vec<Entry> {
             long_text = Some(indent);
         }
         above.push((indent, key));
-        if above.len() <= MAX_KEYS {
+        if above.len() <= max_keys {
             let path = above.iter().map(|(_, key)| key.clone()).collect();
             all.push((path, value));
         }

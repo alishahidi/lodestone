@@ -1,9 +1,10 @@
 //! What a request asks for, before anything of it happens. The answer is only shown: the user starts the work, and clicks every
 //! step of git.
 
+use std::collections::HashSet;
 use std::path::Path;
 
-use lodestone_domain::understand::Understood;
+use lodestone_domain::understand::{Asked, AskedStep, Understood};
 use lodestone_domain::Project;
 use lodestone_orchestrator::facts::Facts;
 use tauri::{AppHandle, State};
@@ -31,7 +32,7 @@ pub async fn request_stop_reading(state: State<'_, AppState>, project_id: String
 }
 
 /// Says which steps a request asks for. `correction` is what the user said about `before`, the answer until now. How it goes
-/// is sent as `plan:progress`.
+/// is sent as `plan:progress`. `about` is what the message belongs to, such as the request before it, and what the user chose.
 #[tauri::command]
 pub async fn request_understand(
     app: AppHandle,
@@ -40,17 +41,18 @@ pub async fn request_understand(
     request: String,
     correction: String,
     before: Option<Understood>,
+    about: String,
 ) -> AppResult<Understood> {
     let on_progress = announce(app, project_id.clone());
-    let asked = [request.as_str(), correction.as_str()];
+    let asked = [request.as_str(), correction.as_str(), about.as_str()];
     understand_request(&state, &project_id, asked, before, on_progress).await
 }
 
-/// [`request_understand`] without the window: the request, and what the user said about the answer `before`.
+/// [`request_understand`] without the window: the request, what the user said about the answer `before`, and what it is about.
 pub async fn understand_request(
     state: &AppState,
     project_id: &str,
-    [request, correction]: [&str; 2],
+    [request, correction, about]: [&str; 3],
     before: Option<Understood>,
     on_progress: impl FnMut(Progress) + Send,
 ) -> AppResult<Understood> {
@@ -63,9 +65,12 @@ pub async fn understand_request(
         ticket.ok_or_else(|| AppError::new("busy", "Claude Code is reading a request already."))?;
     let (mut told, branches) = standing(state, &project).await;
     let words = [request, correction].join("\n");
-    let (choice, mut given) = to_choose_from(state, &project, &words).await?;
+    let (choice, mut given, linked) = to_choose_from(state, &project, &words).await?;
     told += &choice;
     given.branches = branches;
+    if !about.trim().is_empty() {
+        told += &format!("\n\nWhat the message belongs to:\n{}", about.trim());
+    }
     if let Some(before) = before {
         let before = serde_json::to_string(&before)
             .map_err(|e| invalid(format!("The answer before cannot be read. {e}")))?;
@@ -74,7 +79,15 @@ pub async fn understand_request(
     let planner = planner(state).await?;
     let tell = follow(&ticket, on_progress);
     let answer = planner.understand(&project, request, correction, &told, &given, tell);
-    Ok(answer.await?)
+    let mut answer = answer.await?;
+    let joins = |s: &Asked| matches!(s.step, AskedStep::Get | AskedStep::Merge);
+    if answer.steps.iter().any(joins) {
+        // A merge can need something of every project that is linked for sure, whether the answer names it or not.
+        answer.projects.extend(linked);
+        let mut seen = HashSet::new();
+        answer.projects.retain(|p| seen.insert(p.name.clone()));
+    }
+    Ok(answer)
 }
 
 /// How the project stands, as text, and its branches. Without git a request can still be about files.

@@ -6,6 +6,7 @@
 
 mod comments;
 mod compare;
+mod fits;
 mod flat;
 mod lines;
 mod manifest;
@@ -18,6 +19,7 @@ mod walk;
 
 use std::path::{Path, PathBuf};
 
+pub use fits::{compare as compare_sides, is_of_use, is_settings, FileText, Sides};
 pub use lodestone_domain::FoundDraft;
 use lodestone_domain::Id;
 

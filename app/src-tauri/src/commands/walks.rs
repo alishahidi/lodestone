@@ -1,7 +1,7 @@
 //! Requests that are worked through step by step. One click starts every step that stays on this computer. A merge is made,
 //! looked at and tested on no branch first. Commits, pushes and pull requests are only shown: the user clicks each of them.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -9,10 +9,12 @@ use lodestone_domain::conflicts::MergeDraft;
 use lodestone_domain::understand::{AskedPlace, Understood};
 use lodestone_domain::verify::{Check, CheckStatus};
 use lodestone_domain::walk::{
-    steps_of, FileSort, StepKind, StepState, Verdict, Walk, WalkMerge, WalkState, WalkTalk,
+    steps_of, FileSort, FitState, LinkedProject, StepKind, StepState, Verdict, Walk, WalkMerge,
+    WalkState, WalkTalk,
 };
 use lodestone_domain::{BranchChoice, Project, TaskStatus, TaskWay};
-use lodestone_git::{Git, GitError, Prepared, Source, Vcs};
+use lodestone_git::{Git, GitError, Prepared, SharedFile, Source, Vcs};
+use lodestone_links::{compare_sides, is_of_use, is_settings, FileText, Sides};
 use lodestone_orchestrator::commands::COMMAND_LIMIT;
 use lodestone_orchestrator::facts::{without_secrets, Facts};
 use lodestone_orchestrator::schedule::WorkEvent;
@@ -101,6 +103,46 @@ pub async fn walk_open(
     Ok(open.into_iter().map(WalkView::from).collect())
 }
 
+/// Most requests that are listed of a whole workspace.
+const MOST: usize = 200;
+
+/// The requests of a whole workspace, also those that are over, the last touched first.
+#[tauri::command]
+pub async fn walk_recent(
+    state: State<'_, AppState>,
+    workspace_id: String,
+) -> AppResult<Vec<WalkView>> {
+    let mut all = Vec::new();
+    for project in state.store.list_projects(&workspace_id).await? {
+        all.extend(state.store.list_walks(&project.id).await?);
+    }
+    all.sort_by_key(|w| std::cmp::Reverse(w.updated_at));
+    all.truncate(MOST);
+    Ok(all
+        .into_iter()
+        .map(|w| as_it_is(&state, w).into())
+        .collect())
+}
+
+/// Begins a talk: a request without steps. Nothing of it changes a file. [`walk_ask`] gets the answer.
+#[tauri::command]
+pub async fn walk_talk(
+    state: State<'_, AppState>,
+    project_id: String,
+    words: String,
+) -> AppResult<WalkView> {
+    if words.trim().is_empty() {
+        return Err(invalid("Write something first."));
+    }
+    let project = state.store.get_project(&project_id).await?;
+    require_trust(&project)?;
+    let made = state.store.add_walk(&project_id, &words, Vec::new(), None);
+    let mut walk = made.await?;
+    walk.state = WalkState::Done;
+    state.store.keep_walk(&mut walk).await?;
+    Ok(walk.into())
+}
+
 /// One request.
 #[tauri::command]
 pub async fn walk_get(state: State<'_, AppState>, id: String) -> AppResult<WalkView> {
@@ -143,6 +185,19 @@ pub async fn add(
     let made = state.store.add_walk(project_id, request, steps, merge);
     let mut walk = made.await?;
     (walk.way, walk.branch) = (way, branch);
+    let others = state.store.list_projects(&project.workspace_id).await?;
+    let others = others.into_iter().filter(|p| p.id != project.id);
+    walk.linked = others
+        .filter_map(|p| {
+            let asked = understood.projects.iter().find(|a| a.name == p.name)?;
+            Some(LinkedProject {
+                id: p.id,
+                name: p.name,
+                why: asked.why.clone(),
+                keeps_settings: false,
+            })
+        })
+        .collect();
     state.store.keep_walk(&mut walk).await?;
     Ok(walk)
 }
@@ -259,7 +314,10 @@ pub async fn walk_ask(
 
 /// What a request found until now, for a question about it.
 fn told_so_far(walk: &Walk) -> String {
-    let mut told = format!("The question is about this request:\n{}\n", walk.request);
+    let mut told = match walk.steps.is_empty() {
+        true => format!("This is a talk. It began with:\n{}\n", walk.request),
+        false => format!("The question is about this request:\n{}\n", walk.request),
+    };
     if let Some(merge) = &walk.merge {
         told += &format!("\nIt merges {} into {}.", merge.from, merge.into);
         if !merge.commit.is_empty() {
@@ -275,8 +333,14 @@ fn told_so_far(walk: &Walk) -> String {
                 told += &format!("\n- {}", risk.words);
             }
         }
+        for fit in &step.fits {
+            told += &format!("\n- {} (needed in {})", fit.words, fit.place);
+        }
         for check in &step.checks {
             told += &format!("\n- {:?}: {}", check.status, check.detail);
+        }
+        if let Some(path) = &step.document {
+            told += &format!("\nThe document is {path}.");
         }
     }
     for talk in &walk.talk {
@@ -409,6 +473,9 @@ async fn let_go(state: &AppState, walk: &Walk) -> AppResult<()> {
     Ok(())
 }
 
+/// Folders that a session may read, each with the files in it that it must not.
+type Folders = Vec<(PathBuf, Vec<String>)>;
+
 /// The work on one step.
 struct Going<'a> {
     state: &'a AppState,
@@ -427,10 +494,12 @@ impl Going<'_> {
         match walk.steps[at].kind {
             StepKind::Prepare => self.prepare(walk, at).await,
             StepKind::Changes => self.changes(walk, at).await,
+            StepKind::Fits => self.fits(walk, at).await,
             StepKind::Safe => self.look(walk, at).await,
             StepKind::Test => self.test(walk, at).await,
             StepKind::Land => self.land(walk, at).await,
             StepKind::Answer => self.task(walk, at, TaskWay::Answer).await,
+            StepKind::Document => self.document(walk, at).await,
             StepKind::Change => {
                 let way = walk.way;
                 self.task(walk, at, way).await
@@ -536,6 +605,97 @@ impl Going<'_> {
         Ok(Ended::Over)
     }
 
+    /// Compares by rules what the merge needs with what the linked projects have. No value of a setting is kept.
+    async fn fits(&self, walk: &mut Walk, at: usize) -> AppResult<Ended> {
+        let merge = prepared(walk)?;
+        let changes = walk.steps.iter().find(|s| s.kind == StepKind::Changes);
+        let changed: Vec<String> = changes
+            .map(|s| s.files.iter().map(|f| f.path.clone()).collect())
+            .unwrap_or_default();
+        let is_changed = |path: &str| is_of_use(path) && changed.iter().any(|c| c == path);
+        let (before, after, own) = (
+            Git.files_at(self.root(), &merge.ours, is_changed).await?,
+            Git.files_at(self.root(), &merge.commit, is_changed).await?,
+            Git.files_at(self.root(), &merge.commit, is_settings)
+                .await?,
+        );
+        let (before, after, own) = (texts(before), texts(after), texts(own));
+        let (mut fits, mut notes) = (Vec::new(), Vec::new());
+        for linked in &mut walk.linked {
+            let other = self.state.store.get_project(&linked.id).await?;
+            let read = settings_there(Path::new(&other.root_path), &merge.from).await;
+            let (place, files) = match read {
+                Ok(read) => read,
+                Err(e) => {
+                    tracing::debug!(error = %e, "a linked project cannot be read");
+                    notes.push(format!("{} could not be read.", linked.name));
+                    continue;
+                }
+            };
+            let sides = Sides {
+                project: &self.project.name,
+                before: &before,
+                after: &after,
+                own: &own,
+                other: &files,
+                branch: &merge.from,
+            };
+            let Some(found) = compare_sides(&linked.id, &linked.name, &sides) else {
+                notes.push(format!(
+                    "{} keeps no settings for this project.",
+                    linked.name
+                ));
+                continue;
+            };
+            linked.keeps_settings = true;
+            let missing = found.iter().filter(|f| f.state == FitState::Missing);
+            notes.push(match (found.len(), missing.count()) {
+                (0, _) => format!("Nothing new is needed from {}.", linked.name),
+                (all, 0) => format!("{} looked up in {}.", counted(all, "name"), linked.name),
+                (all, missing) => format!(
+                    "{missing} of {} missing in {}.",
+                    counted(all, "name"),
+                    linked.name
+                ),
+            });
+            notes.push(format!("It was read as {place} has it on this computer."));
+            fits.extend(found);
+        }
+        if fits.iter().any(|f| f.state != FitState::Has) {
+            notes.push("What Vault or a server sets by itself cannot be seen from here.".into());
+        }
+        if walk.linked.is_empty() {
+            notes.push("There is no linked project to look at.".into());
+        }
+        (walk.steps[at].fits, walk.steps[at].note) = (fits, Some(notes.join(" ")));
+        Ok(Ended::Over)
+    }
+
+    /// The folders of linked projects that a session may read, each with the files that it must not, and what it is told.
+    async fn linked_for_look(&self, walk: &Walk) -> AppResult<(Folders, String, Vec<String>)> {
+        let (mut folders, mut told, mut unread) = (Vec::new(), String::new(), Vec::new());
+        for linked in &walk.linked {
+            let other = self.state.store.get_project(&linked.id).await?;
+            told += &format!("\nLinked project {}: {}", linked.name, linked.why);
+            if linked.keeps_settings {
+                told += " Rules compared its settings. You do not get its files.";
+            } else if other.trusted_at.is_none() {
+                told += " You cannot read it.";
+                unread.push(format!(
+                    "{}: you did not say yet that you trust it.",
+                    linked.name
+                ));
+            } else {
+                told += &format!(" Its folder is {}.", other.root_path);
+                folders.push((PathBuf::from(other.root_path), other.settings.copied_files));
+            }
+        }
+        for fit in walk.steps.iter().flat_map(|s| &s.fits) {
+            told += &format!("\n- {} (needed in {})", fit.words, fit.place);
+        }
+        Ok((folders, told, unread))
+    }
+
     /// Claude Code reads the project as it would be, and answers.
     async fn look(&self, walk: &mut Walk, at: usize) -> AppResult<Ended> {
         let merge = prepared(walk)?;
@@ -556,7 +716,8 @@ impl Going<'_> {
                 file.path, file.change, file.added, file.removed
             );
         }
-        let about = format!("{} into {}", merge.from, merge.into);
+        let (others, linked, unread) = self.linked_for_look(walk).await?;
+        let about = format!("{} into {}{linked}", merge.from, merge.into);
         let rules = self.state.work.rules_text(self.project).await?;
         let planner = planner(self.state).await?;
         let (work, data_dir) = (&self.state.work, self.state.data_dir());
@@ -576,7 +737,7 @@ impl Going<'_> {
         };
         let request = walk.request.clone();
         let told = [request.as_str(), &about, &rules, &change];
-        let answer = planner.look_at_merge(self.project, &tree.path, told, &files, hear);
+        let answer = planner.look_at_merge(self.project, &tree.path, &others, told, &files, hear);
         tokio::pin!(answer);
         let answer = loop {
             tokio::select! {
@@ -588,7 +749,8 @@ impl Going<'_> {
             }
         };
         work.close_commit(&Git, self.project, &tree).await;
-        let answer = answer?;
+        let mut answer = answer?;
+        answer.not_checked.extend(unread);
         walk.steps[at].note = Some(match answer.risks.len() {
             0 => "Claude Code found nothing that speaks against it.".into(),
             n => format!("Claude Code found {} to look at.", counted(n, "point")),
@@ -708,8 +870,48 @@ impl Going<'_> {
         Ok(())
     }
 
+    /// Lets a task write the document, with everything that the other steps found, so that it is not looked up again.
+    async fn document(&self, walk: &mut Walk, at: usize) -> AppResult<Ended> {
+        let path = match walk.steps[at].document.clone() {
+            Some(path) => path,
+            None => free_path(self.root(), walk.merge.is_some(), &walk.steps[at].words),
+        };
+        // Its own step says nothing yet.
+        let words = document_words(&walk.steps[at].words, &path, &told_so_far(walk));
+        walk.steps[at].document = Some(path.clone());
+        let ended = self.task_with(walk, at, TaskWay::Normal, &words).await?;
+        let is_there = self.root().join(&path).is_file();
+        if matches!(ended, Ended::Over) && walk.steps[at].state != StepState::Skipped && !is_there {
+            let said = walk.steps[at].note.take().unwrap_or_default();
+            walk.steps[at].note = Some(
+                format!("{said} {path} is not in your folder.")
+                    .trim()
+                    .into(),
+            );
+        }
+        Ok(ended)
+    }
+
     /// Lets a task do it, and waits for its end.
     async fn task(&self, walk: &mut Walk, at: usize, way: TaskWay) -> AppResult<Ended> {
+        let words = match walk.steps.len() {
+            1 => walk.request.clone(),
+            _ => format!(
+                "{}\n\nThis is one part of a larger request. Lodestone does the other parts, so do only this one. The whole request:\n{}",
+                walk.steps[at].words, walk.request
+            ),
+        };
+        self.task_with(walk, at, way, &words).await
+    }
+
+    /// [`Self::task`] with these words.
+    async fn task_with(
+        &self,
+        walk: &mut Walk,
+        at: usize,
+        way: TaskWay,
+        words: &str,
+    ) -> AppResult<Ended> {
         let id = match walk.steps[at].task_id.clone() {
             Some(id) => {
                 let task = self.state.store.get_task(&id).await?;
@@ -719,17 +921,10 @@ impl Going<'_> {
                 id
             }
             None => {
-                let words = match walk.steps.len() {
-                    1 => walk.request.clone(),
-                    _ => format!(
-                        "{}\n\nThis is one part of a larger request. Lodestone does the other parts, so do only this one. The whole request:\n{}",
-                        walk.steps[at].words, walk.request
-                    ),
-                };
                 let branch = walk.branch.take();
                 let work = self.hears.work.clone();
                 let on_event = move |event| work(event);
-                let made = do_request(self.state, &self.project.id, &words, way, branch, on_event);
+                let made = do_request(self.state, &self.project.id, words, way, branch, on_event);
                 let id = made.await?.id;
                 walk.steps[at].task_id = Some(id.clone());
                 keep(self.state, walk, self.hears).await?;
@@ -763,6 +958,87 @@ impl Going<'_> {
             }
         }
     }
+}
+
+/// The files as the comparison takes them.
+fn texts(files: Vec<SharedFile>) -> Vec<FileText> {
+    let files = files.into_iter();
+    files
+        .map(|SharedFile { path, text, .. }| FileText { path, text })
+        .collect()
+}
+
+/// The files with settings of a linked project, and the branch that they were read from. A branch of the same name counts
+/// first, as the remote had it last: servers read that one. Nothing is fetched and nothing is checked out.
+async fn settings_there(root: &Path, branch: &str) -> Result<(String, Vec<FileText>), GitError> {
+    let mut places = Vec::new();
+    if let Some((remote, _)) = Git.remote(root).await? {
+        let there = Git.remote_branches(root, &remote).await?;
+        if there.iter().any(|b| b == branch) {
+            let name = format!("{remote}/{branch}");
+            places.push((format!("refs/remotes/{name}"), name));
+        }
+    }
+    let own = Git.branches(root).await?;
+    if own.iter().any(|b| b.name == branch) {
+        places.push((format!("refs/heads/{branch}"), branch.to_owned()));
+    }
+    let here = own.into_iter().find(|b| b.is_current).map(|b| b.name);
+    places.push((
+        "HEAD".into(),
+        here.unwrap_or_else(|| "its last commit".into()),
+    ));
+    let (full, name) = places.swap_remove(0);
+    let files = Git.files_at(root, &full, is_settings).await?;
+    Ok((name, texts(files)))
+}
+
+/// Most characters of the name of a file.
+const MAX_NAME: usize = 60;
+
+/// A path for a new document that no file has yet. Letters of every language stay in its name.
+fn free_path(root: &Path, is_merge: bool, title: &str) -> String {
+    let mut name = String::new();
+    for c in title.to_lowercase().chars() {
+        match c.is_alphanumeric() {
+            true => name.push(c),
+            false if !name.is_empty() && !name.ends_with('-') => name.push('-'),
+            false => {}
+        }
+    }
+    let name: String = name.chars().take(MAX_NAME).collect();
+    let name = match name.trim_matches('-') {
+        "" => "document",
+        name => name,
+    };
+    let folder = if is_merge { "docs/releases" } else { "docs" };
+    let mut path = format!("{folder}/{name}.md");
+    let mut number = 2;
+    while root.join(&path).exists() {
+        path = format!("{folder}/{name}-{number}.md");
+        number += 1;
+    }
+    path
+}
+
+/// What the session is told that writes a document.
+fn document_words(title: &str, path: &str, facts: &str) -> String {
+    format!(
+        "Write the document \"{title}\"
+
+Write it to exactly this file, and change no other one: {path}
+
+- It is for people who did not see the work. Begin with what they get from it, in two or three sentences.
+- When `.lodestone/layouts/` has a layout that fits, follow it. `.lodestone/layouts/RULES.md` counts for every document.
+- The facts below were found already. Use them, and look into the files only for what is missing. Never write that something is safe:
+  write what was looked at, what was found, and what nobody checked.
+- Say names of settings, and never a value, a password, a key or a token.
+- Write in the language of the request, in short simple sentences.
+
+What is known:
+
+{facts}"
+    )
 }
 
 fn prepared(walk: &Walk) -> AppResult<WalkMerge> {

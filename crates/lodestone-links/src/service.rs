@@ -26,7 +26,7 @@ const COMMON: [&str; 12] = [
 ];
 
 /// The ends of a file name that say for which place the settings are.
-const PROFILES: [&str; 14] = [
+pub(crate) const PROFILES: [&str; 14] = [
     "default",
     "dev",
     "development",
@@ -71,7 +71,7 @@ fn is_yaml(path: &str) -> bool {
     matches!(ending(path), "yaml" | "yml")
 }
 
-fn properties(text: &str) -> Vec<Entry> {
+pub(crate) fn properties(text: &str) -> Vec<Entry> {
     let lines = text.lines().filter_map(|line| line.split_once(['=', ':']));
     let entries = lines.map(|(key, value)| (vec![key.trim().to_owned()], value.trim().to_owned()));
     entries.collect()

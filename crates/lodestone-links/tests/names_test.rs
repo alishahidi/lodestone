@@ -24,13 +24,43 @@ fn a_config_repository_is_found_by_the_name_of_the_service() {
             "settings",
             "backend",
             LinkKind::SharedConfig,
-            "Spring Cloud Config"
+            "Shared settings"
         )]
     );
     assert_eq!(
         links[0].why,
         "backend is \"billing-api\" in invoices/src/main/resources/application.yml:5, and settings has billing-api.properties for it."
     );
+}
+
+#[test]
+fn the_place_that_says_how_a_project_runs_is_found_for_every_tool() {
+    let app = [("package.json", "{\"name\": \"api\"}\n")];
+    for (file, text) in [
+        ("k8s/billing-api.yaml", "kind: Deployment\n"),
+        ("charts/billing-api/values.yaml", "replicas: 2\n"),
+        ("services/billing-api/fly.toml", "app = \"x\"\n"),
+    ] {
+        let links = Projects::new()
+            .with("billing-api", &app)
+            .with("infra", &[(file, text)])
+            .links();
+        let found = (
+            "infra",
+            "billing-api",
+            LinkKind::SharedConfig,
+            "Shared settings",
+        );
+        assert_eq!(short(&links), [found], "{file}");
+        // Only the name speaks for it, so it is offered and not used.
+        assert_eq!(links[0].confidence, Confidence::Medium);
+    }
+    // An everyday word is a folder in many projects.
+    let links = Projects::new()
+        .with("web", &app)
+        .with("infra", &[("k8s/web/values.yaml", "replicas: 2\n")])
+        .links();
+    assert_eq!(short(&links), []);
 }
 
 #[test]
@@ -153,7 +183,7 @@ fn a_call_in_the_settings_of_a_service_is_a_call_of_that_service() {
                 "settings",
                 "backend",
                 LinkKind::SharedConfig,
-                "Spring Cloud Config"
+                "Shared settings"
             ),
             ("shop", "backend", LinkKind::Api, "shop-api"),
         ]

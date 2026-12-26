@@ -652,23 +652,29 @@ impl<R: AgentRunner> Planner<R> {
     }
 
     /// Looks at a prepared merge in `folder`, which holds the project after it. `about` is the request, the merge, the rules and
-    /// the change as text; `files` are those it changes. `on_event` as in [`Planner::size`].
+    /// the change as text; `files` are those it changes. `others` are folders of linked projects, each with the files in it that must
+    /// not be read. `on_event` as in [`Planner::size`].
     pub async fn look_at_merge(
         &self,
         project: &Project,
         folder: &Path,
+        others: &[(PathBuf, Vec<String>)],
         [request, merge, rules, change]: [&str; 4],
         files: &[BroughtFile],
         on_event: impl FnMut(PlanningEvent) + Send,
     ) -> Result<SafetyAnswer, PlanningError> {
         let turns = project.settings.max_turns_for(TaskSize::M);
-        let job = Job::new(
-            folder,
-            RunKind::Research,
-            turns,
-            Template::Safety,
-            safety_schema(),
-        );
+        let job = Job {
+            others: others.iter().map(|(folder, _)| folder.clone()).collect(),
+            closed: others.to_vec(),
+            ..Job::new(
+                folder,
+                RunKind::Research,
+                turns,
+                Template::Safety,
+                safety_schema(),
+            )
+        };
         let values = [
             ("request", request),
             ("merge", merge),

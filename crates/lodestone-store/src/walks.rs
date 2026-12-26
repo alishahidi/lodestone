@@ -26,6 +26,7 @@ impl Store {
             way: TaskWay::Normal,
             branch: None,
             talk: Vec::new(),
+            linked: Vec::new(),
             created_at: now,
             updated_at: now,
         };

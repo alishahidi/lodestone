@@ -119,6 +119,27 @@ pub struct AskedDocument {
     pub quote: String,
 }
 
+/// What makes a good prompt of rough words. Nothing here is a fact that nobody said: what was filled in is `assumed`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Brief {
+    /// What somebody can check when the work is over, at most six short points in the language of the request. Empty for a
+    /// question.
+    #[serde(default)]
+    pub done_when: Vec<String>,
+    /// What a session could easily add and nobody asked for, at most three short points. Often empty.
+    #[serde(default)]
+    pub not_in_it: Vec<String>,
+    /// What the request does not say and you filled in, at most three short points. Often empty.
+    #[serde(default)]
+    pub assumed: Vec<String>,
+}
+
+/// Most points of one part of a brief.
+const MAX_POINTS: usize = 6;
+
 /// What there is to choose from. A name that is not here was made up.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Given {
@@ -157,6 +178,9 @@ pub struct Understood {
     /// The document that the request asks for. Null when it asks for none.
     #[serde(default)]
     pub document: Option<AskedDocument>,
+    /// What makes a good prompt of the request.
+    #[serde(default)]
+    pub brief: Brief,
 }
 
 impl Understood {
@@ -165,6 +189,15 @@ impl Understood {
     pub fn only(mut self, given: &Given) -> Self {
         self.projects.retain(|p| given.projects.contains(&p.name));
         self.uses.retain(|name| given.items.contains(name));
+        let brief = &mut self.brief;
+        for part in [
+            &mut brief.done_when,
+            &mut brief.not_in_it,
+            &mut brief.assumed,
+        ] {
+            part.retain(|point| !point.trim().is_empty());
+            part.truncate(MAX_POINTS);
+        }
         self
     }
 
@@ -239,7 +272,7 @@ pub fn check_understood(
 ) -> Vec<String> {
     let mut problems = Vec::new();
     let asks = answer.question.is_some();
-    if answer.steps.is_empty() && !asks {
+    if answer.steps.is_empty() && !asks && answer.document.is_none() {
         problems.push("There is no step and no question.".to_owned());
     }
     if answer
@@ -297,13 +330,14 @@ pub fn check_understood(
     if has(AskedStep::Change) && (answer.kind.is_only_words() || forbids_change(last)) {
         problems.push("This request changes no files, so it has no step change.".to_owned());
     }
-    if answer.kind.is_only_words() && !has(AskedStep::Answer) && !asks {
+    let writes = answer.document.is_some();
+    if answer.kind.is_only_words() && !has(AskedStep::Answer) && !asks && !writes {
         problems.push(format!(
             "Work of the kind {} needs the step answer.",
             answer.kind
         ));
     }
-    if answer.kind.is_change() && !has(AskedStep::Change) && !asks {
+    if answer.kind.is_change() && !has(AskedStep::Change) && !asks && !writes {
         problems.push(format!(
             "Work of the kind {} needs the step change.",
             answer.kind
@@ -332,6 +366,7 @@ mod tests {
             projects: Vec::new(),
             uses: Vec::new(),
             document: None,
+            brief: Brief::default(),
         }
     }
 
