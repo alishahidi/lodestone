@@ -140,6 +140,12 @@ export const commands = {
 	gitUndoMerge: (projectId: string, commit: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_undo_merge", { projectId, commit }, options),
 	/** Says which steps a request asks for. `correction` is what the user said about `before`, the answer until now. */
 	requestUnderstand: (projectId: string, request: string, correction: string, before: Understood | null, options?: InvokeOptions) => __TAURI_INVOKE<Understood>("request_understand", { projectId, request, correction, before }, options),
+	/** What is known about a newer version. GitHub is asked first when the user allowed it and it is time, or when they want it now. */
+	updatesLook: (nowPlease: boolean, options?: InvokeOptions) => __TAURI_INVOKE<Updates>("updates_look", { nowPlease }, options),
+	/** Lets Lodestone ask by itself once a day, or not. */
+	updatesSetOn: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("updates_set_on", { on }, options),
+	/** Does not name this version by itself any more. */
+	updatesSkip: (version: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("updates_skip", { version }, options),
 	/** What a pull request would say, from the commits and tasks, without tokens. */
 	branchPullDraft: (projectId: string, name: string, into: string, options?: InvokeOptions) => __TAURI_INVOKE<PullDraft>("branch_pull_draft", { projectId, name, into }, options),
 	/** Lets Claude Code write the words of a pull request by the rules of the user. */
@@ -2903,6 +2909,16 @@ export type QuotedRule = {
 	file: string,
 };
 
+/**  A published Lodestone. */
+export type Release = {
+	/**  Its version, such as `0.1.0-alpha.4`. */
+	version: string,
+	/**  What is new, in Markdown. */
+	notes: string,
+	/**  Its page on GitHub. */
+	page: string,
+};
+
 /**  An item that a proposal removes, because another one says the same. */
 export type Removal = {
 	/**  The item. */
@@ -3653,6 +3669,22 @@ export type Understood = {
 	gives: string,
 	/**  One short question, only when it is unclear what is wanted and the answer changes the steps. Else null. */
 	question?: string | null,
+};
+
+/**  What is known about a newer version. */
+export type Updates = {
+	/**  Lodestone asks by itself, once a day. `None` until the user has said whether it may. */
+	on?: boolean | null,
+	/**  The newer version. `None` when this one is the newest, or GitHub was not asked yet. */
+	release?: Release | null,
+	/**  The user does not want to hear of this version. */
+	skipped: boolean,
+	/**  The line for a terminal that updates this Lodestone. `None` when it was built from source. */
+	command?: string | null,
+	/**  When GitHub was asked the last time. */
+	asked_at?: number | null,
+	/**  Why the last question got no answer. */
+	problem?: string | null,
 };
 
 /**  Token counters for a run. */

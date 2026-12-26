@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   notificationSettings: vi.fn(),
   notificationSet: vi.fn(),
   notificationTry: vi.fn(),
+  updatesLook: vi.fn(),
 }));
 const sonner = vi.hoisted(() => ({ toast: { error: vi.fn() } }));
 vi.mock("sonner", () => sonner);
@@ -23,6 +24,7 @@ describe("AppSettingsScreen", () => {
     vi.resetAllMocks();
     mocks.healthCheck.mockResolvedValue(healthy);
     mocks.settingsGetApp.mockResolvedValue({ theme: "dark", data_dir: "/data/lodestone", claude_path: null, go_on_after_limit: false, open_with: { editor: "", terminal: "", files: "" } });
+    mocks.updatesLook.mockResolvedValue({ on: true, release: null, skipped: false, command: null, asked_at: 0, problem: null });
     mocks.settingsSetTheme.mockResolvedValue(null);
     mocks.settingsSetClaudePath.mockResolvedValue(null);
   });

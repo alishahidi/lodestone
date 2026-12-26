@@ -73,6 +73,7 @@ import type {
   ProjectSummary,
   Question,
   Report,
+  Release,
   ResearchDocument,
   Roadmap,
   Run,
@@ -83,6 +84,7 @@ import type {
   TaskStatus,
   TaskStep,
   TaskTimes,
+  Updates,
   TaskWay,
   Theme,
   Usage,
@@ -155,6 +157,7 @@ interface Db {
   events: Event[];
   settings: AppSettings;
   notifications: NotificationSettings;
+  updates: Updates;
   health: HealthReport;
   /** What the tool check finds without a path set by the user. */
   foundHealth: HealthReport;
@@ -299,6 +302,18 @@ function event(
 /** The claude programs that exist on the mock's computer. */
 const claudePrograms = ["/home/you/.local/bin/claude", "/opt/tools/bin/claude"];
 
+const newer: Release = {
+  version: "0.1.0-alpha.2",
+  notes: "- The search always takes what you type.\n- The AppImage no longer puts its own folders into the `PATH` of Claude Code.\n- A newer SQLite, with a corrected security problem. Your data stays as it is.",
+  page: "https://github.com/alishahidi/lodestone/releases/tag/v0.1.0-alpha.2",
+};
+
+function mockUpdates(mode: string | null): Updates {
+  const command = "curl -fsSL https://raw.githubusercontent.com/alishahidi/lodestone/main/install.sh | sh -s -- --appimage";
+  if (mode === "newcomer") return { on: null, release: null, skipped: false, command, asked_at: null, problem: null };
+  return { on: true, release: mode === "update" ? newer : null, skipped: false, command, asked_at: now() - 3 * HOUR, problem: null };
+}
+
 function seed(mode: string | null): Db {
   seq = 0;
   const foundHealth = mode === "setup" ? missingHealth() : readyHealth();
@@ -317,6 +332,7 @@ function seed(mode: string | null): Db {
     events: [],
     settings: { theme: "dark", data_dir: "/home/you/.local/share/dev.lodestone.app", claude_path: null, go_on_after_limit: false, open_with: { editor: "", terminal: "", files: "" } },
     notifications: { on: true, possible: mode !== "silent" },
+    updates: mockUpdates(mode),
     health: foundHealth,
     foundHealth,
     running: new Set(),
@@ -1908,6 +1924,15 @@ function handle(db: Db, cmd: string, a: Args): unknown {
       const about: About = { version: "0.1.0-alpha.1", stage: "alpha", system: "Ubuntu 24.04.1 LTS, x86_64, GNOME, wayland, AppImage", data_dir: db.settings.data_dir };
       return about;
     }
+    case "updates_look":
+      if (a.nowPlease || (db.updates.on && db.updates.asked_at === null)) db.updates.asked_at = now();
+      return db.updates;
+    case "updates_set_on":
+      db.updates.on = a.on as boolean;
+      return null;
+    case "updates_skip":
+      db.updates.skipped = db.updates.release?.version === a.version;
+      return null;
     case "health_check":
       return db.health;
     case "settings_set_claude_path": {
@@ -2347,7 +2372,7 @@ function handle(db: Db, cmd: string, a: Args): unknown {
 }
 
 /** What the frame around every screen needs. The modes "slow" and "fail" leave it alone. */
-const ofFrame = new Set(["about_app", "workspace_list", "health_check", "settings_get_app", "settings_set_theme"]);
+const ofFrame = new Set(["about_app", "updates_look", "workspace_list", "health_check", "settings_get_app", "settings_set_theme"]);
 
 const veryLong = (name: string) => `${name}-with-a-very-long-name-that-somebody-really-gave-to-this-one-without-thinking`;
 

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Button } from "@/components/Button";
 import { CopyButton } from "@/components/CopyButton";
 import { Dialog } from "@/components/Dialog";
@@ -19,16 +19,18 @@ const parts = [
 
 /**
  * The quiet sign beside the logo that this version is not final, and what that means. It opens by itself at the first start.
- * A final version has neither.
+ * A final version has neither. `children` wait until the notice is closed, so that two dialogs never open together.
  */
-export function Early() {
+export function Early({ children }: { children?: ReactNode }) {
   const about = useAbout().data;
   const claude = useHealth().data?.claude.version;
   const home = useHomeDir();
   const [isSeen, setSeen] = useState(() => readStored(SEEN_KEY) === "1");
   const [isAsked, setAsked] = useState(false);
-  if (!about?.stage) return null;
+  if (!about) return null;
+  if (!about.stage) return children;
   const { stage } = about;
+  const isOpen = isAsked || !isSeen;
   const facts = reportFacts(about, claude);
 
   function change(open: boolean) {
@@ -45,7 +47,7 @@ export function Early() {
       </button>
       <Dialog
         careful
-        open={isAsked || !isSeen}
+        open={isOpen}
         onOpenChange={change}
         title={`About this ${stage}`}
         description={`This is ${withArticle(stage)}: an early version for people who want to try Lodestone. Things can break, and can change from one version to the next.`}
@@ -76,7 +78,7 @@ export function Early() {
           </div>
         </dl>
         <div className="border-t border-line pt-3">
-          <p>"Report a problem" opens a form on GitHub in your browser, with this filled in. You can change it there. Lodestone itself sends nothing.</p>
+          <p>"Report a problem" opens a form on GitHub in your browser, with this filled in. You can change it there. Lodestone itself sends nothing about you. It asks GitHub for a newer version only if you allow it.</p>
           <dl className="mt-2 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-xs">
             {facts.map(({ id, name, value }) => (
               <div key={id} className="contents">
@@ -87,6 +89,7 @@ export function Early() {
           </dl>
         </div>
       </Dialog>
+      {!isOpen && children}
     </>
   );
 }

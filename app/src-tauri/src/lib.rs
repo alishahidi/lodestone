@@ -13,6 +13,7 @@ pub mod looks;
 pub mod notifications;
 pub mod open_with;
 pub mod state;
+pub mod updates;
 
 use std::fs::{File, TryLockError};
 use std::path::Path;
@@ -95,6 +96,9 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::merges::merge_drop,
             commands::merges::git_undo_merge,
             commands::understand::request_understand,
+            commands::updates::updates_look,
+            commands::updates::updates_set_on,
+            commands::updates::updates_skip,
             commands::branches::branch_pull_draft,
             commands::branches::branch_pull_words,
             commands::branches::branch_pull,

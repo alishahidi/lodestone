@@ -54,7 +54,8 @@ repositories without watching a terminal all day, and without losing control of 
 
 ## Principles
 
-- **Local first and private.** No account, no server, no telemetry. Secrets never go into the database, logs,
+- **Local first and private.** No account, no server, no telemetry. Lodestone itself asks the network for one thing: once a
+  day, and only after a yes, whether GitHub has a newer version. Nothing about the user is sent. Secrets never go into the database, logs,
   packs or context.
 - **Never destroy the user's work.**
   - Lodestone commits, pushes and merges only after a click, and never force-pushes.

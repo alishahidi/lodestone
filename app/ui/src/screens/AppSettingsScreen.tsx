@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { toast } from "sonner";
-import type { AppSettings, OpenCommands, Theme } from "@/bindings";
+import type { AppSettings, OpenCommands, Theme, Updates } from "@/bindings";
 import { Button } from "@/components/Button";
 import { CopyButton } from "@/components/CopyButton";
 import { ErrorState, LoadingState } from "@/components/Feedback";
@@ -10,13 +10,16 @@ import { Section } from "@/components/Section";
 import { Segmented, type Segment } from "@/components/Segmented";
 import { reportAddress, reportFacts } from "@/lib/about";
 import { errorMessage } from "@/lib/errors";
+import { formatRelative } from "@/lib/format";
 import { shortPath } from "@/lib/path";
 import { readTextScale, setTextScale, type TextScale } from "@/lib/textScale";
 import { showShortcuts } from "@/frame/shortcuts";
+import { UpdateDialog } from "@/frame/Updates";
 import { useAbout, useAppSettings, useHealth, useHomeDir, useSetClaudePath, useSetGoOnAfterLimit, useSetTheme } from "@/queries/hooks";
 import { useSetOpenWith } from "@/queries/byHand";
 import { openLink } from "@/queries/links";
 import { useNotificationSettings, useSetNotifications, useTryNotification } from "@/queries/notifications";
+import { useCheckUpdates, useSetUpdates, useUpdates } from "@/queries/updates";
 
 const themes: Segment<Theme>[] = [
   { value: "dark", label: "Dark" },
@@ -192,6 +195,56 @@ function Version() {
   );
 }
 
+/** What came out of the last question to GitHub, and when that was. */
+function lastLook({ asked_at, problem, release }: Updates): ReactNode {
+  if (asked_at == null) return "Not checked yet.";
+  const when = formatRelative(asked_at);
+  if (problem) return <span className="text-failed">{`GitHub could not be asked (${when}). ${problem}`}</span>;
+  return `${release ? `${release.version} is available.` : "You have the newest version."} Last checked: ${when}.`;
+}
+
+/** Whether Lodestone asks GitHub for a newer version, and what is known about one. */
+function LookForUpdates() {
+  const updates = useUpdates();
+  const set = useSetUpdates();
+  const check = useCheckUpdates();
+  const [isOpen, setOpen] = useState(false);
+  const now = updates.data;
+
+  function state(): ReactNode {
+    if (check.isPending) return "Asking GitHub…";
+    if (now) return lastLook(now);
+    return updates.isError ? <span className="text-failed">{errorMessage(updates.error)}</span> : "Looking…";
+  }
+
+  return (
+    <SettingRow
+      label="Updates"
+      error={set.error ?? check.error}
+      hint={
+        <>
+          Asks GitHub once a day for the newest version. Nothing about you is sent, and nothing is installed.
+          <span role="status" className="block">
+            {state()}
+          </span>
+        </>
+      }
+    >
+      {now?.release && <Button onClick={() => setOpen(true)}>What is new</Button>}
+      {now && (
+        <>
+          <Button busy={check.isPending} onClick={() => check.mutate()}>
+            Check now
+          </Button>
+          <Switch label="Look for updates once a day" checked={now.on === true} onChange={(on) => set.mutate(on)} />
+        </>
+      )}
+      {!now && updates.isError && <Button onClick={() => void updates.refetch()}>Try again</Button>}
+      {now?.release && <UpdateDialog release={now.release} updates={now} open={isOpen} onOpenChange={setOpen} />}
+    </SettingRow>
+  );
+}
+
 function SettingsContent({ settings }: { settings: AppSettings }) {
   const setTheme = useSetTheme();
   const setGoOn = useSetGoOnAfterLimit();
@@ -227,6 +280,7 @@ function SettingsContent({ settings }: { settings: AppSettings }) {
       </Section>
       <Section title="This app">
         <Version />
+        <LookForUpdates />
         <SettingRow label="Data folder" hint="Database, logs and daily backups">
           <span className="path truncate" title={settings.data_dir}>
             {shortPath(settings.data_dir, home)}

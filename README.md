@@ -77,13 +77,13 @@ curl -fsSL https://raw.githubusercontent.com/alishahidi/lodestone/main/install.s
 
 Also: each task in its own git worktree, one change across several projects, going back to a checkpoint, and one library of rules, agents and skills for all your projects. [Everything it does](docs/product/vision.md)
 
-**No account, no server, no telemetry.** It uses your own Claude Code plan or key, and its work counts against your limits.
+**No account, no server, no telemetry.** It uses your own Claude Code plan or key, and its work counts against your limits. It asks GitHub once a day for a newer version if you allow it, and sends nothing about you.
 
 ## Install
 
 You need Linux on x86_64 (Ubuntu 22.04, Debian 12, Fedora 36, or newer), git, and Claude Code, signed in.
 
-The line at the top finds your system, checks the download, and adds Lodestone to your menu. Run it again to update.
+The line at the top finds your system, checks the download, and adds Lodestone to your menu. Run it again to update. Lodestone tells you when there is a new version, if you allow it, and never installs one by itself.
 
 ```bash
 # For your user only, without root
