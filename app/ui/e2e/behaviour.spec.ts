@@ -917,12 +917,18 @@ test("the keyboard alone changes a rule, applies it and takes it back", async ({
     await page.keyboard.press("ArrowRight");
     await expect(page.getByRole("tab", { name: tab })).toBeFocused();
   }
+  // No project is chosen before the user does it.
+  await expect(page.getByRole("button", { name: "Choose a project first" })).toBeVisible();
+  await page.getByRole("button", { name: "All", exact: true }).press("Enter");
   const apply = page.getByRole("button", { name: "Apply to 6 projects" });
   await apply.press("Enter");
   await expect(page.getByText("Library applied")).toBeVisible();
   await expect(page.getByRole("button", { name: "Nothing to apply" })).toBeFocused();
   await page.getByRole("button", { name: "Undo", exact: true }).press("Enter");
   await expect(page.locator("#main")).toBeFocused();
+  // Every project is as before, and again none is chosen.
+  await expect(page.getByRole("button", { name: "Choose a project first" })).toBeVisible();
+  await page.getByRole("button", { name: "All", exact: true }).press("Enter");
   await expect(apply).toBeVisible();
 });
 
