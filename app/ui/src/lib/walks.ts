@@ -59,6 +59,9 @@ export const sortNames: [FileSort, string][] = [
   ["text", "Texts"],
 ];
 
+/** The page of a request. */
+export const requestPath = ({ walk }: WalkView) => `/p/${walk.project_id}/request/${walk.id}`;
+
 /** The first line of a request, as its title. */
 export const titleOf = (request: string) => request.split("\n").map((l) => l.trim()).find(Boolean) ?? "A request";
 

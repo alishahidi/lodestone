@@ -159,6 +159,8 @@ export const commands = {
 	docPrint: (options?: InvokeOptions) => __TAURI_INVOKE<null>("doc_print", undefined, options),
 	/** The requests of a project, the newest first. */
 	walkList: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<WalkView[]>("walk_list", { projectId }, options),
+	/** The requests of a whole workspace that are not over, the last touched first. */
+	walkOpen: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<WalkView[]>("walk_open", { workspaceId }, options),
 	/** One request. */
 	walkGet: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<WalkView>("walk_get", { id }, options),
 	/** Makes a request of what was understood, and begins with it. `way` and `branch` are for the step that changes files. */

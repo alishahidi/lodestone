@@ -15,10 +15,20 @@ test("documents are found, checked, edited and saved", async ({ page }) => {
   const theirs = (await invoke(page, "doc_read", { projectId: "pr0004", path: "docs/api/invoices.md" })) as { stamp: string };
   await invoke(page, "doc_save", { projectId: "pr0004", path: "docs/api/invoices.md", text: "# Theirs\n", stamp: theirs.stamp });
   await doc.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(doc.getByRole("alert")).toContainText("has changed since you began");
+  await expect(doc.getByRole("alert")).toHaveText("Somebody changed this file since you began. Your words are still here.");
+  // Another document and back: the words are still there.
+  await page.getByRole("searchbox", { name: "Find a document" }).fill("");
+  await page.getByRole("button", { name: /^Billing/ }).click();
+  await expect(page.getByRole("article", { name: "README.md" })).toBeVisible();
+  await page.getByRole("button", { name: /Invoices API/ }).click();
   await expect(doc.getByRole("textbox")).toHaveValue(/All is well/);
   expect(await cut(page)).toEqual([]);
   expect(await barriers(page)).toEqual([]);
+  await doc.getByRole("button", { name: "Save mine", exact: true }).click();
+  await doc.getByRole("button", { name: "Save mine over it now" }).click();
+  await expect(doc.getByRole("alert")).toHaveCount(0);
+  const saved = (await invoke(page, "doc_read", { projectId: "pr0004", path: "docs/api/invoices.md" })) as { text: string };
+  expect(saved.text).toContain("All is well.");
 });
 
 test("several documents are made by one layout, or written by Claude Code", async ({ page }) => {
@@ -37,7 +47,7 @@ test("several documents are made by one layout, or written by Claude Code", asyn
 
 test("a document leaves as a web page, and only it is on paper", async ({ page }) => {
   await open(page, "/p/pr0004/docs?doc=docs/guides/run-it.md");
-  await page.getByRole("button", { name: "Web page" }).click();
+  await page.getByRole("button", { name: "Save as web page" }).click();
   await expect(page.getByText("Saved as /home/ada/Downloads/run-it.html")).toBeVisible();
   await page.getByRole("button", { name: "PDF or print" }).click();
   const paper = page.locator("body > .paper");
@@ -45,4 +55,13 @@ test("a document leaves as a web page, and only it is on paper", async ({ page }
   await page.emulateMedia({ media: "print" });
   await expect(paper.getByRole("cell", { name: "The API" , includeHidden: true })).toBeVisible();
   await expect(page.locator("#root")).toBeHidden();
+});
+
+test("a layout becomes the project's own, and is the first to choose", async ({ page }) => {
+  await open(page, "/p/pr0004/docs");
+  await page.getByRole("button", { name: "New documents" }).click();
+  await page.getByRole("button", { name: "Make this layout your own" }).click();
+  await expect(page.getByRole("article", { name: ".lodestone/layouts/guide.md" })).toBeVisible();
+  await page.getByRole("button", { name: "New documents" }).click();
+  await expect(page.getByText("A layout of this project.")).toBeVisible();
 });

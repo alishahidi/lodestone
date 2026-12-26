@@ -17,7 +17,7 @@ import { usePlanning } from "@/stores/planning";
 import { useUnderstood } from "@/stores/understood";
 import { Elapsed, progressText } from "./plan/Progress";
 import { useTrustFirst } from "./plan/useTrustFirst";
-import { requestPath } from "./request/Requests";
+import { requestPath } from "@/lib/walks";
 import { UnderstoodCard } from "./Understood";
 
 /** While Claude Code reads the request: what it does now, for how long, and the way to stop it. */

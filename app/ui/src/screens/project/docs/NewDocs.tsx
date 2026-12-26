@@ -5,7 +5,7 @@ import { Button } from "@/components/Button";
 import { Field, Input, Textarea } from "@/components/Field";
 import { Section } from "@/components/Section";
 import { Select } from "@/components/Select";
-import { allLayouts, fileName, layouts, withTitle, writeRequest } from "@/lib/docs";
+import { allLayouts, fileName, layouts, LAYOUTS, withTitle, writeRequest } from "@/lib/docs";
 import { errorMessage } from "@/lib/errors";
 import { plural } from "@/lib/format";
 import { taskPath } from "@/lib/tasks";
@@ -64,6 +64,11 @@ export function NewDocs({ project, files, hasRules, onMade, onClose }: { project
         <Field label="Layout" hint={layout.what}>
           {({ id }) => <Select id={id} value={layout.id} onChange={setLayoutId} options={all.map((l) => ({ value: l.id, label: l.name }))} />}
         </Field>
+        {builtIn && (
+          <Button variant="quiet" className="self-start" busy={saving.isPending} onClick={() => saving.mutate({ path: `${LAYOUTS}${builtIn.id}.md`, text: builtIn.text, stamp: null }, { onSuccess: (doc) => onMade(doc.path), onError: setError })}>
+            Make this layout your own
+          </Button>
+        )}
         <Field label="Titles" hint="One title on each line. Each becomes a document of its own.">
           {({ id, describedBy }) => <Textarea id={id} aria-describedby={describedBy} dir="auto" rows={3} value={titles} onChange={(e) => setTitles(e.target.value)} placeholder={"How to pay an invoice\nHow to give money back"} />}
         </Field>

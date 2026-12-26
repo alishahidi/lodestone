@@ -58,7 +58,7 @@ function useCrumbs(workspaceId: string | null, isFinding: boolean): Crumb[] {
     const name = project.data?.name ?? "Project";
     const own: Crumb[] = [ws, { label: name, to: `/p/${projectId}`, waits: project.isPending }];
     if (request) return [...own, { label: "Requests", to: `/p/${projectId}/requests` }, { label: "Request" }];
-    return [...own, { label: title(projectTab?.params.tab ?? "overview") }];
+    return [...own, { label: projectTab?.params.tab === "docs" ? "Documents" : title(projectTab?.params.tab ?? "overview") }];
   }
   if (home) return [ws, { label: "Home" }];
   if (change) return [ws, { label: "Home", to: `/w/${workspaceId}` }, { label: change.params.change === "new" ? "New workspace task" : "Workspace task" }];

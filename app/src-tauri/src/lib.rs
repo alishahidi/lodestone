@@ -104,6 +104,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::docs::doc_export,
             commands::docs::doc_print,
             commands::walks::walk_list,
+            commands::walks::walk_open,
             commands::walks::walk_get,
             commands::walks::walk_start,
             commands::walks::walk_go_on,

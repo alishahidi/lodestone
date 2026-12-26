@@ -14,6 +14,7 @@ import { cn } from "@/lib/cn";
 import { LAYOUTS, problemsOf, STYLE, toHtml } from "@/lib/docs";
 import { errorMessage, isAppError } from "@/lib/errors";
 import { formatRelative } from "@/lib/format";
+import { useDocEdit } from "@/stores/docEdits";
 import { useDoc, useDocs, useExportDoc, useSaveDoc } from "@/queries/docs";
 import { NewDocs } from "./NewDocs";
 
@@ -57,8 +58,8 @@ function Paper({ text }: { text: string }) {
 
 /** One document: to read, to edit with its preview beside it, and to give away. */
 function OpenDoc({ project, doc, files }: { project: Project; doc: DocText; files: DocFile[] }) {
-  const [mode, setMode] = useState<"read" | "edit">("read");
-  const [edit, setEdit] = useState<{ text: string; stamp: string } | null>(null);
+  const [edit, setEdit] = useDocEdit(project.id, doc.path);
+  const [mode, setMode] = useState<"read" | "edit">(edit ? "edit" : "read");
   const [prints, setPrints] = useState(0);
   const [printError, setPrintError] = useState<unknown>(null);
   const saving = useSaveDoc(project.id);
@@ -81,8 +82,8 @@ function OpenDoc({ project, doc, files }: { project: Project; doc: DocText; file
         <CopyButton iconOnly text={doc.path} what="the path" />
         <span className="ml-auto flex flex-wrap items-center gap-2">
           <Segmented label="How it is shown" options={[{ value: "read", label: "Read" }, { value: "edit", label: "Edit" }]} value={mode} onChange={setMode} />
-          <Button busy={give.isPending} onClick={() => give.mutate({ name, text })}>Markdown</Button>
-          <Button busy={give.isPending} onClick={() => give.mutate({ name: name.replace(/\.md$/, ".html"), text: toHtml(name, text) })}>Web page</Button>
+          <Button busy={give.isPending} onClick={() => give.mutate({ name, text })} title="Saves a copy in your folder for downloads.">Save as Markdown</Button>
+          <Button busy={give.isPending} onClick={() => give.mutate({ name: name.replace(/\.md$/, ".html"), text: toHtml(name, text) })} title="Saves a copy in your folder for downloads.">Save as web page</Button>
           <Button title='Choose "Print to File" and PDF in the dialog.' onClick={() => (setPrintError(null), setPrints(prints + 1))}>PDF or print</Button>
         </span>
       </div>
@@ -96,7 +97,7 @@ function OpenDoc({ project, doc, files }: { project: Project; doc: DocText; file
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           {isOld ? (
             <>
-              <p className="text-human">Somebody changed this file since you began. Your words are still here.</p>
+              <p role="alert" className="text-human">Somebody changed this file since you began. Your words are still here.</p>
               <SureButton variant="default" sure="Save mine over it now" busy={saving.isPending} onConfirm={() => keep(doc.stamp)}>Save mine</SureButton>
               <Button onClick={() => setEdit(null)}>Take the new one</Button>
             </>
@@ -108,7 +109,7 @@ function OpenDoc({ project, doc, files }: { project: Project; doc: DocText; file
           )}
         </div>
       )}
-      {saving.error && <p role="alert" className="text-failed wrap-anywhere">{errorMessage(saving.error)}</p>}
+      {saving.error && !isOld && <p role="alert" className="text-failed wrap-anywhere">{errorMessage(saving.error)}</p>}
       {mode === "edit" ? (
         <div className="grid min-w-0 gap-4 min-[1100px]:grid-cols-2">
           <Textarea aria-label={`Text of ${name}`} dir="auto" rows={24} className="min-h-96 font-mono" value={text} onChange={(e) => setEdit({ text: e.target.value, stamp: edit?.stamp ?? doc.stamp })} />

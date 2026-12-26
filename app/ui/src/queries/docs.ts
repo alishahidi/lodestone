@@ -20,6 +20,8 @@ export function useSaveDoc(projectId: string) {
       qc.setQueryData(qk.doc(projectId, doc.path), doc);
       return qc.invalidateQueries({ queryKey: qk.docs(projectId), exact: true });
     },
+    // It was refused because the file is newer: then the user sees that one, and decides.
+    onError: (_, { path }) => qc.invalidateQueries({ queryKey: qk.doc(projectId, path) }),
   });
 }
 

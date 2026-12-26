@@ -5,13 +5,12 @@ import { ErrorState, LoadingState, OldData } from "@/components/Feedback";
 import { Section, SectionEmpty } from "@/components/Section";
 import { StatusLabel } from "@/components/Status";
 import { formatWhen } from "@/lib/format";
-import { progressOf, titleOf, walkStatus } from "@/lib/walks";
+import { progressOf, requestPath, titleOf, walkStatus } from "@/lib/walks";
 import { useGitNow } from "@/queries/git";
 import { useWalks } from "@/queries/walks";
 
-export const requestPath = ({ walk }: WalkView) => `/p/${walk.project_id}/request/${walk.id}`;
-
-function Row({ view }: { view: WalkView }) {
+/** One request with where it stands. */
+export function RequestRow({ view }: { view: WalkView }) {
   const { status, word } = walkStatus[view.walk.state];
   const title = titleOf(view.walk.request);
   return (
@@ -72,7 +71,7 @@ export function Requests({ project }: { project: Project }) {
         if (found.length === 0) return null;
         return (
           <Section key={title} title={title} note={found.length}>
-            <ul>{found.map((v) => <Row key={v.walk.id} view={v} />)}</ul>
+            <ul>{found.map((v) => <RequestRow key={v.walk.id} view={v} />)}</ul>
           </Section>
         );
       })}
@@ -86,7 +85,7 @@ export function OpenRequests({ projectId }: { projectId: string }) {
   if (open.length === 0) return null;
   return (
     <Section title="Requests" note={open.length} action={<LinkButton to={`/p/${projectId}/requests`}>All requests</LinkButton>}>
-      <ul>{open.slice(0, 5).map((v) => <Row key={v.walk.id} view={v} />)}</ul>
+      <ul>{open.slice(0, 5).map((v) => <RequestRow key={v.walk.id} view={v} />)}</ul>
     </Section>
   );
 }

@@ -22,6 +22,7 @@ export function useFollowWalks() {
   useEffect(() => {
     const heard = events.walkChanged.listen(({ payload: { view } }) => {
       keep(qc, view);
+      void qc.invalidateQueries({ queryKey: ["walks", "open"] });
       // A step that ended can have changed the branch, the folder or a task.
       void refreshWork(qc, view.walk.project_id);
     });
@@ -34,6 +35,11 @@ export function useFollowWalks() {
 /** The requests of a project, the newest first. */
 export function useWalks(projectId: string) {
   return useQuery({ queryKey: qk.walks(projectId), queryFn: () => commands.walkList(projectId) });
+}
+
+/** The requests of all projects of a workspace that are not over. */
+export function useOpenWalks(workspaceId: string) {
+  return useQuery({ queryKey: qk.openWalks(workspaceId), queryFn: () => commands.walkOpen(workspaceId), enabled: Boolean(workspaceId) });
 }
 
 /** One request. While it is worked on it is read again now and then, in case an event was missed. */
@@ -55,6 +61,7 @@ export function useStartWalk(projectId: string) {
       useBranches.getState().choose(projectId, undefined);
       if (usePlanning.getState().texts[projectId] === typed) usePlanning.getState().clearText(projectId);
       keep(qc, view);
+      void qc.invalidateQueries({ queryKey: ["walks", "open"] });
     },
   });
 }
@@ -69,7 +76,7 @@ export function useWalkAction(id: string, projectId: string) {
       if (act === "did it") return commands.walkDidIt(id);
       return commands.walkGoOn(id, act === "sure");
     },
-    onSettled: () => Promise.all([qc.invalidateQueries({ queryKey: qk.walk(id) }), qc.invalidateQueries({ queryKey: qk.walks(projectId) })]),
+    onSettled: () => Promise.all([qc.invalidateQueries({ queryKey: qk.walk(id) }), qc.invalidateQueries({ queryKey: qk.walks(projectId) }), qc.invalidateQueries({ queryKey: ["walks", "open"] })]),
   });
 }
 
@@ -78,7 +85,10 @@ export function useDeleteWalk(projectId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => commands.walkDelete(id),
-    onSuccess: (_, id) => qc.setQueryData<WalkView[]>(qk.walks(projectId), (all) => all?.filter((v) => v.walk.id !== id)),
+    onSuccess: (_, id) => {
+      qc.setQueryData<WalkView[]>(qk.walks(projectId), (all) => all?.filter((v) => v.walk.id !== id));
+      return qc.invalidateQueries({ queryKey: ["walks", "open"] });
+    },
   });
 }
 

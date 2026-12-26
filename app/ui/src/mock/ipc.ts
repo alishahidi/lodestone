@@ -2233,6 +2233,7 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "doc_export":
     case "doc_print":
       return handleDocs(db.docs, cmd, a);
+    case "walk_open":
     case "walk_list":
     case "walk_get":
     case "walk_start":

@@ -85,6 +85,22 @@ pub async fn walk_list(state: State<'_, AppState>, project_id: String) -> AppRes
     Ok(walks.map(|w| as_it_is(&state, w).into()).collect())
 }
 
+/// The requests of a whole workspace that are not over, the last touched first.
+#[tauri::command]
+pub async fn walk_open(
+    state: State<'_, AppState>,
+    workspace_id: String,
+) -> AppResult<Vec<WalkView>> {
+    let mut open = Vec::new();
+    for project in state.store.list_projects(&workspace_id).await? {
+        let walks = state.store.list_walks(&project.id).await?.into_iter();
+        let walks = walks.filter(|w| w.state != WalkState::Done);
+        open.extend(walks.map(|w| as_it_is(&state, w)));
+    }
+    open.sort_by_key(|w| std::cmp::Reverse(w.updated_at));
+    Ok(open.into_iter().map(WalkView::from).collect())
+}
+
 /// One request.
 #[tauri::command]
 pub async fn walk_get(state: State<'_, AppState>, id: String) -> AppResult<WalkView> {

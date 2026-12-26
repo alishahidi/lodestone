@@ -76,3 +76,19 @@ test("an empty list shows examples that go into the box", async ({ page }) => {
   await page.getByRole("link", { name: /^Merge develop into this branch/ }).click();
   await expect(page.getByRole("textbox", { name: /What do you want to build/ })).toHaveValue(/^Merge develop into this branch/);
 });
+
+test("a request begins on Home, and waits there when it needs you", async ({ page }) => {
+  await open(page, "/w/ws0001");
+  await page.getByRole("textbox", { name: "What do you want to do?" }).fill("merge develop into this branch, breaks, and test it");
+  await page.getByRole("combobox", { name: "Project" }).click();
+  await page.getByRole("option", { name: "billing-api" }).click();
+  await page.getByRole("button", { name: "Go on" }).click();
+  await expect(page.getByRole("textbox", { name: /What do you want to build/ })).toHaveValue(/merge develop/);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await page.getByRole("button", { name: "Trust and run" }).click();
+  await expect(page.getByText("Not ready")).toBeVisible();
+  await page.getByRole("link", { name: "Home" }).first().click();
+  await page.getByRole("link", { name: /^Open the request: merge develop/ }).click();
+  await expect(page.getByText("Not ready")).toBeVisible();
+});

@@ -110,6 +110,8 @@ export function handleWalks(db: WalkDb, here: string, isWaiting: boolean, cmd: s
     return view;
   };
   if (cmd === "walk_list") return structuredClone(db.all.filter((v) => v.walk.project_id === a.projectId));
+  // The stand-in keeps requests of one workspace only.
+  if (cmd === "walk_open") return structuredClone(db.all.filter((v) => v.walk.state !== "done"));
   if (cmd === "walk_get") return structuredClone(found());
   if (cmd === "walk_start") {
     const understood = a.understood as Understood;
