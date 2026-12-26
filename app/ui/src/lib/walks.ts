@@ -1,16 +1,19 @@
 import type { Asked, FileSort, StepKind, Understood, Verdict, WalkState, WalkStep, WalkView } from "@/bindings";
 import type { Status } from "@/components/Status";
 import { plural } from "./format";
+import { ownWords } from "./request";
 
 /** What a step is called, in a few words. */
 export const stepNames: Record<StepKind, string> = {
   prepare: "Prepare the merge",
   changes: "What changes",
+  fits: "Does it fit the linked projects",
   safe: "What can go wrong",
   test: "Test it",
   land: "Merge it",
   answer: "Answer",
   change: "Change the files",
+  document: "Write the document",
   commit: "Commit",
   push: "Push",
   pull_request: "Pull request",
@@ -20,11 +23,13 @@ export const stepNames: Record<StepKind, string> = {
 export const stepNotes: Record<StepKind, string> = {
   prepare: "In a copy. Your branch and your files stay as they are.",
   changes: "Git counts the commits and files.",
+  fits: "Rules compare settings and routes. Only names are read, and never a value.",
   safe: "Claude Code reads the result and says what to look at.",
   test: "Your project's own commands run on the result.",
   land: "Only when nothing speaks against it. It can be undone.",
   answer: "One session reads and answers. No file is changed.",
   change: "One session does it, with your checks.",
+  document: "One session writes it with what the other steps found.",
   commit: "You look at it and commit.",
   push: "You click when you want it.",
   pull_request: "You click when you want it.",
@@ -63,7 +68,10 @@ export const sortNames: [FileSort, string][] = [
 export const requestPath = ({ walk }: WalkView) => `/p/${walk.project_id}/request/${walk.id}`;
 
 /** The first line of a request, as its title. */
-export const titleOf = (request: string) => request.split("\n").map((l) => l.trim()).find(Boolean) ?? "A request";
+export const titleOf = (request: string) => ownWords(request).split("\n").map((l) => l.trim()).find(Boolean) ?? "A request";
+
+/** Whether it is only a talk: nothing was asked to be done. */
+export const isTalk = ({ walk }: WalkView) => walk.steps.length === 0;
 
 /** How far a request is, in a few words. */
 export function progressOf({ walk }: WalkView): string {
@@ -76,8 +84,9 @@ export function progressOf({ walk }: WalkView): string {
 const isUsers = ({ step }: Asked) => step === "commit" || step === "push" || step === "pull_request";
 
 /** Whether Lodestone works through the steps of an answer by itself. One change, or one step of git, has its own button. */
-export function isWalk({ steps, question }: Understood): boolean {
-  if (steps.length === 0 || (question && steps.length === 0)) return false;
+export function isWalk({ steps, question, document }: Understood): boolean {
+  if (document && !(question && steps.length === 0)) return true;
+  if (steps.length === 0) return false;
   if (steps.some((s) => s.step === "get" || s.step === "merge" || s.step === "test")) return true;
   return steps.length > 1 && !steps.every(isUsers);
 }

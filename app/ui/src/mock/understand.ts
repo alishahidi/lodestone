@@ -35,7 +35,26 @@ const words: [WorkKind, RegExp][] = [
   ["report", /\breport\b|\bonly tell\b|\bexplain\b/i],
 ];
 
-export function understand(request: string, correction: string, branches: string[]): Understood {
+/** A document that is asked for beside the rest. */
+const documentSign = /\b(?:create|write|make) (?:me )?(?:a |the )?doc(?:ument)?\b/i;
+
+export function understand(request: string, correction: string, branches: string[], projects: { name: string; why: string }[] = []): Understood {
+  const answer = read(request, correction, branches);
+  const said = correction || request;
+  const hasMerge = answer.steps.some((s) => s.step === "get" || s.step === "merge");
+  const quote = documentSign.exec(said)?.[0];
+  const isOnlyDocument = quote !== undefined && new RegExp(`^(please )?${documentSign.source}`, "i").test(said.trim());
+  return {
+    ...answer,
+    ...(isOnlyDocument ? { steps: [], kind: "report" as const, gives: "A document that you can read and share." } : {}),
+    document: quote ? { title: hasMerge ? "What comes with this" : "What was found", quote } : null,
+    projects: hasMerge ? projects.map((p) => ({ ...p, changes: false })) : [],
+    uses: [],
+    brief: hasMerge ? { done_when: ["The tests passed on the merged files."], not_in_it: [], assumed: [`It is merged into the branch you are on.`] } : { done_when: [], not_in_it: [], assumed: [] },
+  };
+}
+
+function read(request: string, correction: string, branches: string[]): Understood {
   const said = correction || request;
   const merge = gets(said, branches);
   if (merge) return merge;

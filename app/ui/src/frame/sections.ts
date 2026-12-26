@@ -8,6 +8,7 @@ export const sections: {
   count?: "projects" | "running" | "inbox";
 }[] = [
   { label: "Home", icon: "home", path: (ws) => `/w/${ws}` },
+  { label: "Requests", icon: "send", path: (ws) => `/w/${ws}/requests` },
   { label: "Projects", icon: "folder", path: (ws) => `/w/${ws}/projects`, count: "projects" },
   { label: "Live", icon: "activity", path: (ws) => `/w/${ws}/live`, count: "running" },
   { label: "Board", icon: "kanban", path: (ws) => `/w/${ws}/board` },

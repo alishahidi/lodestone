@@ -1,5 +1,5 @@
 import { useEffect, useRef, type RefObject } from "react";
-import { Link, useLocation, useNavigate } from "react-router";
+import { Link, useLocation } from "react-router";
 import type { Project, ProjectSummary, TaskDraft } from "@/bindings";
 import { Button, LinkButton } from "@/components/Button";
 import { ErrorState, LoadingState, OldData } from "@/components/Feedback";
@@ -9,14 +9,13 @@ import { MovingList } from "@/components/MovingList";
 import { StatusDot, StatusLabel } from "@/components/Status";
 import { SureButton } from "@/components/SureButton";
 import { formatRelative, formatTokens, formatUsd, formatWhen } from "@/lib/format";
-import { useActivity, usePlanDraft, usePlanningRun, useProjects, useSizeRequest, useWorkNow } from "@/queries/hooks";
+import { useActivity, usePlanningRun, useProjects, useWorkNow } from "@/queries/hooks";
 import { useDeleteTaskDraft, useTaskDrafts } from "@/queries/inbox";
 import { taskPath } from "@/lib/tasks";
 import { usePlanning } from "@/stores/planning";
 import { describeActivity } from "./activity";
 import { ReadyCheck } from "./ReadyCheck";
-import { RequestBox } from "./RequestBox";
-import { Ways } from "./Ways";
+import { OneBox } from "../box/OneBox";
 import { OpenRequests } from "./request/Requests";
 import { ResearchSection } from "./research/ResearchView";
 import { useTaskMenu } from "./task/taskMenu";
@@ -75,40 +74,6 @@ function FromInbox({ projectId, box }: { projectId: string; box: RefObject<HTMLT
         ))}
       </ul>
     </Section>
-  );
-}
-
-/** Where the user says what to build. It is sized on the Plan tab. */
-function Composer({ project, box }: { project: Project; box: RefObject<HTMLTextAreaElement | null> }) {
-  const projectId = project.id;
-  const navigate = useNavigate();
-  const sizeRequest = useSizeRequest(projectId);
-  const running = usePlanningRun(projectId)?.status === "pending";
-  const text = usePlanning((s) => s.texts[projectId] ?? "");
-  const setText = usePlanning((s) => s.setText);
-  const draft = usePlanDraft(projectId).data;
-  const planning = draft && !draft.approved_at;
-  const start = (request: string) => {
-    sizeRequest.mutate(request);
-    navigate(`/p/${projectId}/plan`, { state: { sizing: true } });
-  };
-  return (
-    <RequestBox project={project} text={text} onChange={(t) => setText(projectId, t)} readOnly={running} inputRef={box}>
-      {running && (
-        <span className="flex min-w-0 flex-1 basis-full flex-wrap items-center gap-2 text-fg2">
-          <StatusLabel status="in_progress">A request is being planned</StatusLabel>
-          <LinkButton to={`/p/${projectId}/plan`}>See how it goes</LinkButton>
-        </span>
-      )}
-      {!running && <Ways
-        project={project}
-        text={text}
-        planLabel="Plan it"
-        planNote={planning ? "This replaces the request you are planning. Its documents stay." : undefined}
-        disabled={running}
-        onPlan={start}
-      />}
-    </RequestBox>
   );
 }
 
@@ -216,7 +181,7 @@ export function Overview({ project }: { project: Project }) {
   return (
     <div className="cols grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] gap-10">
       <div className="flex min-w-0 flex-col gap-6">
-        <Composer project={project} box={box} />
+        <OneBox projects={[project]} open={project} workspaceId={project.workspace_id} textKey={project.id} inputRef={box} />
         <OpenRequests projectId={project.id} />
         <ReadyCheck project={project} canSkip />
         <FromInbox projectId={project.id} box={box} />

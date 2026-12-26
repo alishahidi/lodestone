@@ -4,6 +4,7 @@ import { AttachButton, Attachments, useAttachments } from "@/components/Attachme
 import { useAtFiles } from "@/components/AtFiles";
 import { WriteBox } from "@/components/WriteBox";
 import { useUnderstood } from "@/stores/understood";
+import { useSlash } from "../box/useSlash";
 import { BranchPicker, NewBranchFields } from "./BranchPicker";
 
 /** Where the user says what to build. All of it is one box: the branch and the files above the words, and what can be done below. */
@@ -13,6 +14,10 @@ export function RequestBox({
   onChange,
   readOnly,
   inputRef,
+  title = "What do you want to build or change?",
+  lead,
+  tools,
+  chips,
   children,
 }: {
   project: Project;
@@ -21,6 +26,13 @@ export function RequestBox({
   /** While the request is being sized. */
   readOnly: boolean;
   inputRef?: Ref<HTMLTextAreaElement>;
+  title?: string;
+  /** Stands first above the words, such as the choice of the project. */
+  lead?: ReactNode;
+  /** Stands last above the words. */
+  tools?: ReactNode;
+  /** What was found for the words, right below them. */
+  chips?: ReactNode;
   children: ReactNode;
 }) {
   const id = useId();
@@ -29,17 +41,20 @@ export function RequestBox({
   const all = useRef<HTMLDivElement>(null);
   const to = { kind: "project", id: project.id } as const;
   const { add, paste, isOver } = useAttachments(to, readOnly);
-  const { write, list } = useAtFiles({ projects: [{ id: project.id, name: "" }], text, onChange, around: all, label: "Files of the project" });
+  const slash = useSlash({ workspaceId: project.workspace_id, text, onChange, around: all });
+  const files = useAtFiles({ projects: [{ id: project.id, name: "" }], text, onChange, around: all, label: "Files of the project" });
   return (
     <section className="flex min-w-0 flex-col gap-2" aria-labelledby={id}>
       <h2 id={id} className="flex min-h-8 items-center text-base font-bold">
-        What do you want to build or change?
+        {title}
       </h2>
       <div ref={all} className="askbox">
         {/* Above the words: Tab goes from the box to what sends them. */}
         <div className="flex min-w-0 flex-wrap items-center gap-2 border-b border-line p-1">
+          {!readOnly && lead}
           {!readOnly && <BranchPicker project={project} request={text} />}
           <AttachButton busy={readOnly} add={add} isOver={isOver} />
+          {!readOnly && tools}
           {!readOnly && <NewBranchFields project={project} request={text} />}
         </div>
         <WriteBox
@@ -48,13 +63,15 @@ export function RequestBox({
           className="bare"
           value={text}
           readOnly={readOnly}
-          onChange={write}
+          onChange={(words) => (slash.write(words), files.write(words))}
           onPaste={paste}
           aria-labelledby={id}
           placeholder="Send customers a reminder three days before an invoice is due"
         >
           <div className="flex min-w-0 flex-col gap-2 px-3 pb-2 empty:hidden">
-            {!readOnly && list}
+            {!readOnly && files.list}
+            {!readOnly && slash.list}
+            {!readOnly && chips}
             <Attachments to={to} busy={readOnly} add={add} />
             <div className="flex min-w-0 flex-wrap items-center gap-2 empty:hidden">{children}</div>
           </div>

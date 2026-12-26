@@ -50,7 +50,7 @@ export function Shortcuts({ workspaceId }: { workspaceId: string | null }) {
         const only = projects?.length === 1 ? projects[0]?.project.id : undefined;
         const id = projectId ?? only;
         if (id) void navigate(`/p/${id}`, { state: { write: true } });
-        else if (workspaceId) void navigate(projects?.length ? `/w/${workspaceId}/changes/new` : `/w/${workspaceId}/projects`);
+        else if (workspaceId) void (projects?.length ? navigate(`/w/${workspaceId}`, { state: { write: true } }) : navigate(`/w/${workspaceId}/projects`));
       }
       if (name === "pause" && !change.isPending) {
         if ((all?.running ?? 0) > 0) change.mutate("pause");

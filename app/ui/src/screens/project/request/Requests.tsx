@@ -5,13 +5,13 @@ import { ErrorState, LoadingState, OldData } from "@/components/Feedback";
 import { Section, SectionEmpty } from "@/components/Section";
 import { StatusLabel } from "@/components/Status";
 import { formatWhen } from "@/lib/format";
-import { progressOf, requestPath, titleOf, walkStatus } from "@/lib/walks";
+import { isTalk, progressOf, requestPath, titleOf, walkStatus } from "@/lib/walks";
 import { useGitNow } from "@/queries/git";
 import { useWalks } from "@/queries/walks";
 
 /** One request with where it stands. */
-export function RequestRow({ view }: { view: WalkView }) {
-  const { status, word } = walkStatus[view.walk.state];
+export function RequestRow({ view, project }: { view: WalkView; /** Its name, where several are listed. */ project?: string }) {
+  const { status, word } = isTalk(view) ? { status: "done" as const, word: "talk" } : walkStatus[view.walk.state];
   const title = titleOf(view.walk.request);
   return (
     <li>
@@ -19,6 +19,7 @@ export function RequestRow({ view }: { view: WalkView }) {
         <StatusLabel status={status} className="shrink-0">{word}</StatusLabel>
         <span dir="auto" className="min-w-0 flex-1 basis-60 truncate" title={title}>{title}</span>
         {view.walk.state !== "done" && <span className="min-w-0 text-fg2 wrap-anywhere">{progressOf(view)}</span>}
+        {project && <span className="shrink-0 text-fg3">{project}</span>}
         <time className="shrink-0 text-fg3" dateTime={new Date(view.walk.updated_at).toISOString()} title={new Date(view.walk.updated_at).toLocaleString()}>
           {formatWhen(view.walk.updated_at)}
         </time>
@@ -30,7 +31,8 @@ export function RequestRow({ view }: { view: WalkView }) {
 const groups: { title: string; has: (v: WalkView) => boolean; none?: string }[] = [
   { title: "Needs you", has: (v) => v.walk.state === "needs_you" || v.walk.state === "stopped" },
   { title: "Working", has: (v) => v.walk.state === "running" },
-  { title: "Done", has: (v) => v.walk.state === "done" },
+  { title: "Talks", has: isTalk },
+  { title: "Done", has: (v) => v.walk.state === "done" && !isTalk(v) },
 ];
 
 /** Three requests that work here: they name the branch where the project's work goes. */

@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { commands, events, type TaskWay, type Understood, type WalkView } from "@/bindings";
 import { useBranches } from "@/stores/branches";
 import { usePlanning } from "@/stores/planning";
@@ -23,6 +23,7 @@ export function useFollowWalks() {
     const heard = events.walkChanged.listen(({ payload: { view } }) => {
       keep(qc, view);
       void qc.invalidateQueries({ queryKey: ["walks", "open"] });
+      void qc.invalidateQueries({ queryKey: ["walks", "recent"] });
       // A step that ended can have changed the branch, the folder or a task.
       void refreshWork(qc, view.walk.project_id);
     });
@@ -87,6 +88,7 @@ export function useDeleteWalk(projectId: string) {
     mutationFn: (id: string) => commands.walkDelete(id),
     onSuccess: (_, id) => {
       qc.setQueryData<WalkView[]>(qk.walks(projectId), (all) => all?.filter((v) => v.walk.id !== id));
+      void qc.invalidateQueries({ queryKey: ["walks", "recent"] });
       return qc.invalidateQueries({ queryKey: ["walks", "open"] });
     },
   });
@@ -95,5 +97,8 @@ export function useDeleteWalk(projectId: string) {
 /** Asks something about a request. Nothing changes. */
 export function useAskWalk(id: string) {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: (question: string) => commands.walkAsk(id, question), onSuccess: (view) => keep(qc, view) });
+  return useMutation({ mutationKey: ["walk-ask", id], mutationFn: (question: string) => commands.walkAsk(id, question), onSuccess: (view) => keep(qc, view) });
 }
+
+/** Whether a question about a request is being answered, also when its page was left and opened again. */
+export const useIsAsking = (id: string) => useIsMutating({ mutationKey: ["walk-ask", id] }) > 0;

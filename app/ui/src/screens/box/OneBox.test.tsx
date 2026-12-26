@@ -1,0 +1,94 @@
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, expect, it, vi } from "vitest";
+import type { Related } from "@/bindings";
+import { useBox } from "@/stores/box";
+import { usePlanning } from "@/stores/planning";
+import { useUnderstood } from "@/stores/understood";
+import { aBudget, aProject, aTask, healthy } from "@/test/data";
+import { renderWithProviders } from "@/test/render";
+import { OneBox } from "./OneBox";
+
+const { commands, quiet } = vi.hoisted(() => {
+  const names = ["requestDetect", "requestUnderstand", "requestDo", "walkTalk", "taskBoard", "taskPause", "workNow", "budgetWorkspace", "projectList", "libraryItems", "branchSuggest", "gitNow", "healthCheck", "planGet"] as const;
+  return { commands: Object.fromEntries(names.map((n) => [n, vi.fn()])) as Record<(typeof names)[number], ReturnType<typeof vi.fn>>, quiet: { listen: () => Promise.resolve(() => undefined) } };
+});
+vi.mock("@/bindings", () => ({ commands, events: {}, tauriEvents: { dragEnter: quiet, dragLeave: quiet, dragDrop: quiet } }));
+
+const api = { ...aProject("p1", "w1", "billing-api"), trusted_at: 1 };
+const web = { ...aProject("p2", "w1", "web-app"), trusted_at: 1 };
+const nothing: Related = { project: null, others: [], branches: [], uses: [], document: null };
+const show = () => renderWithProviders(<OneBox projects={[api]} open={api} workspaceId="w1" textKey="p1" />);
+const box = () => screen.getByRole("textbox", { name: /What do you want/ });
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  useBox.setState({ mode: "ask", picked: {}, about: {} });
+  useUnderstood.setState({ known: {} });
+  usePlanning.setState({ texts: {} });
+  commands.healthCheck.mockResolvedValue(healthy);
+  commands.projectList.mockResolvedValue([]);
+  commands.libraryItems.mockResolvedValue([]);
+  commands.planGet.mockResolvedValue(null);
+  commands.requestDetect.mockResolvedValue(nothing);
+  commands.budgetWorkspace.mockResolvedValue(aBudget());
+  commands.workNow.mockResolvedValue({ running: [], paused: [], with_you: [], plans: [], needs_you: [], commits: [], ended: [], asks: [] });
+});
+
+it("shows what belongs to the words with its reason, and remembers what was taken away", async () => {
+  commands.requestDetect.mockResolvedValue({ ...nothing, others: [{ id: "p3", name: "billing-config", is_on: true, is_linked: true, why: "It has the settings." }], document: "create a document" });
+  show();
+  await userEvent.type(box(), "Merge staging and create a document");
+  const chip = await screen.findByRole("button", { name: "Read billing-config too" });
+  expect(chip).toHaveAttribute("aria-pressed", "true");
+  expect(chip.title).toContain("It has the settings.");
+  expect(screen.getByRole("list", { name: "Found for this" })).toHaveTextContent("Document");
+  await userEvent.click(chip);
+  expect(chip).toHaveAttribute("aria-pressed", "false");
+  expect(useBox.getState().picked.p1).toEqual({ "billing-config": false });
+});
+
+it("answers what runs by itself, and gives the words to Claude Code when they mean something else", async () => {
+  show();
+  await userEvent.type(box(), "what is running?");
+  expect(await screen.findByText("Nothing runs, and nothing waits for you.")).toBeVisible();
+  expect(commands.requestUnderstand).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("button", { name: "I mean something else" }));
+  expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
+});
+
+it("pauses the task that is named, after a click", async () => {
+  commands.taskBoard.mockResolvedValue({ milestones: [], tasks: [aTask(1, { status: "in_progress" })], over_estimate: [] });
+  show();
+  await userEvent.type(box(), "stop BIL-1");
+  const pause = await screen.findByRole("button", { name: "Pause BIL-1" });
+  expect(commands.taskPause).not.toHaveBeenCalled();
+  await userEvent.click(pause);
+  await waitFor(() => expect(commands.taskPause).toHaveBeenCalledTimes(1));
+});
+
+it("only talks when the user wants only that", async () => {
+  useBox.setState({ mode: "talk" });
+  commands.walkTalk.mockResolvedValue({ walk: { id: "w9", project_id: "p1", steps: [], talk: [] }, verdict: null, why: [] });
+  show();
+  await userEvent.type(box(), "Is a queue better here?");
+  await userEvent.click(screen.getByRole("button", { name: "Talk" }));
+  await waitFor(() => expect(commands.walkTalk).toHaveBeenCalledWith("p1", "Is a queue better here?"));
+});
+
+it("offers commands after a slash", async () => {
+  show();
+  await userEvent.type(box(), "/pl");
+  await userEvent.click(await screen.findByRole("button", { name: /^\/plan/ }));
+  expect(box()).toHaveValue("/plan ");
+});
+
+it("takes the project that the words are about when none is open, until the user chooses", async () => {
+  commands.requestDetect.mockResolvedValue({ ...nothing, project: { id: "p2", name: "web-app", is_on: true, is_linked: false, why: "You name it." } });
+  renderWithProviders(<OneBox projects={[api, web]} open={null} workspaceId="w1" textKey="home-w1" />);
+  const project = screen.getByRole("combobox", { name: "Project" });
+  expect(project).toHaveTextContent("billing-api");
+  await userEvent.type(box(), "Fix the header of web-app");
+  await waitFor(() => expect(project).toHaveTextContent("web-app"));
+  expect(usePlanning.getState().texts["home-w1"]).toBe("Fix the header of web-app");
+});
