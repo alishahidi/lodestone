@@ -40,3 +40,8 @@ Copy a file and change it. Lodestone takes the first one it finds:
 
 Every placeholder in the table must stay in the file. When one is missing or misspelled, Lodestone says so before the
 run starts. The form of the answer is fixed and checked, whatever the prompt says.
+
+## Is a new prompt better?
+
+`node scripts/try-prompts.mjs` tries `understand.md` with ten invented messages, the old prompt against the new one, and says what was wrong, how many tokens
+it took and how long. It uses your own Claude plan, so it only says what it would do until you add `--yes`. It never runs on GitHub.

@@ -20,6 +20,11 @@ export const features: readonly Feature[] = [
     text: "Ask in your own words. You see the steps, and one click works through them.",
   },
   {
+    icon: "search",
+    name: "It finds what belongs to it",
+    text: "Linked projects, branches and skills, each with the reason. A merge is compared with their settings.",
+  },
+  {
     icon: "shield",
     name: "A merge is tried first",
     text: "It is made in a copy, explained and tested. Your branch gets it last.",

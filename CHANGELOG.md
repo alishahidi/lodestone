@@ -4,7 +4,15 @@ What changed for people who use Lodestone. The versions follow [Semantic Version
 
 ## [Unreleased]
 
-- Lodestone finds by itself which other projects belong to a request, such as the config server, and which skill or document you mean. The steps say what else is read, and why. It looks
+- One box for everything, the same on Home and in a project. Write what you want in your own words: do, plan, fix, ask, "what is running?", "stop BIL-12", or a rule for later. All screens and buttons are still there.
+- Choose how it works: Ask first, Just do it, Only answer, or Just talk. A talk changes nothing, is kept, and any answer can become a request.
+- Lodestone makes a good prompt of your words: when it is done, and what it assumed. You can read, change and copy the whole prompt before the start.
+- A merge is compared with your linked projects: which new settings and routes are missing there, with the file and the line. It works for many languages and tools, and never reads out a value. "Add it" makes a task in the other project.
+- "And create a document" writes one as the last step, from what the other steps found. The page has a button to open it.
+- Requests, a new screen: every request and talk of all projects, and words that you never sent, with a search. Open requests are also in the sidebar.
+- `+` adds another project, a skill or a document, and `/` lists commands and your library.
+- Links finds the project that says how another one runs, such as a folder `k8s/billing-api`. It only offers it.
+- Lodestone finds by itself which other projects belong to a request, such as the one with its settings, and which skill or document you mean. The steps say what else is read, and why. It looks
   for links between your projects in the background, only in the files on this computer.
 - A merge that you ask for together with a change, such as "and write a document", is looked at for what can go wrong again. Before, it only got the tests.
 
