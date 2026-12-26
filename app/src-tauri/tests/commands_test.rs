@@ -4920,12 +4920,17 @@ async fn a_request_is_understood_before_anything_happens() {
     // The first answer has a step that nobody asked for.
     let answers = [commit("and push"), commit("commit")];
     claude_answering(&t, &answers.each_ref().map(String::as_str)).await;
-    let ask = |words: &str| {
-        let (id, words) = (p.id.clone(), words.to_owned());
-        understand::request_understand(t.state(), id, words, String::new(), None)
-    };
-    assert_eq!(ask("  ").await.unwrap_err().code, "invalid");
-    let found = ask("Only commit what is there").await.unwrap();
+    let state = t.state();
+    let mut heard = Vec::new();
+    let ask = [["  ", ""], ["Only commit what is there", ""]];
+    let nothing = understand::understand_request(&state, &p.id, ask[0], None, |_| {}).await;
+    assert_eq!(nothing.unwrap_err().code, "invalid");
+    let on_progress = |progress| heard.push(progress);
+    let found = understand::understand_request(&state, &p.id, ask[1], None, on_progress).await;
+    let found = found.unwrap();
+    // The window hears of both tries, and finds the log of each.
+    assert_eq!(heard.last().map(|p| p.attempt), Some(2));
+    assert!(heard.iter().all(|p| !p.run_id.is_empty()));
     assert_eq!(found.steps[0].quote, "commit");
     assert_eq!(git(&root, &["for-each-ref"]), before);
     assert_eq!(git(&root, &["status", "--porcelain"]), "");

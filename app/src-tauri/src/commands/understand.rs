@@ -9,7 +9,7 @@ use lodestone_orchestrator::facts::Facts;
 use tauri::{AppHandle, State};
 
 use super::branches::{invalid, planner};
-use super::plan::{announce, follow};
+use super::plan::{announce, follow, Progress};
 use crate::active_runs::Job;
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
@@ -40,24 +40,35 @@ pub async fn request_understand(
     correction: String,
     before: Option<Understood>,
 ) -> AppResult<Understood> {
+    let on_progress = announce(app, project_id.clone());
+    let asked = [request.as_str(), correction.as_str()];
+    understand_request(&state, &project_id, asked, before, on_progress).await
+}
+
+/// [`request_understand`] without the window: the request, and what the user said about the answer `before`.
+pub async fn understand_request(
+    state: &AppState,
+    project_id: &str,
+    [request, correction]: [&str; 2],
+    before: Option<Understood>,
+    on_progress: impl FnMut(Progress) + Send,
+) -> AppResult<Understood> {
     if request.trim().is_empty() {
         return Err(invalid("Write what you want first."));
     }
-    let project = state.store.get_project(&project_id).await?;
-    let ticket = state
-        .runs
-        .reserve_for(&reading_id(&project_id), Job::Sizing);
+    let project = state.store.get_project(project_id).await?;
+    let ticket = state.runs.reserve_for(&reading_id(project_id), Job::Sizing);
     let ticket =
         ticket.ok_or_else(|| AppError::new("busy", "Claude Code is reading a request already."))?;
-    let (mut told, branches) = standing(&state, &project).await;
+    let (mut told, branches) = standing(state, &project).await;
     if let Some(before) = before {
         let before = serde_json::to_string(&before)
             .map_err(|e| invalid(format!("The answer before cannot be read. {e}")))?;
         told += &format!("\n\nYour first answer, which the user corrects:\n{before}");
     }
-    let planner = planner(&state).await?;
-    let tell = follow(&ticket, announce(app, project_id));
-    let answer = planner.understand(&project, &request, &correction, &told, &branches, tell);
+    let planner = planner(state).await?;
+    let tell = follow(&ticket, on_progress);
+    let answer = planner.understand(&project, request, correction, &told, &branches, tell);
     Ok(answer.await?)
 }
 
