@@ -613,18 +613,36 @@ async fn a_message_finds_its_config_server_without_anybody_opening_links() {
     }
     let api = t.add(&ws, "billing-api", &api).await.unwrap();
     let words = "merge staging into this, tell me what changed, test it and create a document";
-    let related = || detect::related(&t.state(), &ws, Some(&api.id), words);
+    let state = t.state();
+    let related = || detect::related(&state, &ws, Some(&api.id), words);
     assert_eq!(related().await.unwrap().others, []);
 
     let mut marks = link_watch::Marks::default();
     let never = std::time::Duration::from_secs(3600);
-    let look = |marks| link_watch::look_again(&t.state(), marks, never);
-    assert_eq!(look(&mut marks).await.unwrap(), 0, "one project alone");
+    assert_eq!(
+        link_watch::look_again(&state, &mut marks, never)
+            .await
+            .unwrap(),
+        0,
+        "one project alone"
+    );
     let config_id = t.add(&ws, "billing-config", &config).await.unwrap().id;
-    assert_eq!(look(&mut marks).await.unwrap(), 1, "a project came");
-    assert_eq!(look(&mut marks).await.unwrap(), 0, "nothing changed");
+    assert_eq!(
+        link_watch::look_again(&state, &mut marks, never)
+            .await
+            .unwrap(),
+        1,
+        "a project came"
+    );
+    assert_eq!(
+        link_watch::look_again(&state, &mut marks, never)
+            .await
+            .unwrap(),
+        0,
+        "nothing changed"
+    );
     let now = std::time::Duration::ZERO;
-    let again = link_watch::look_again(&t.state(), &mut marks, now);
+    let again = link_watch::look_again(&state, &mut marks, now);
     assert_eq!(again.await.unwrap(), 0, "the files are the same");
 
     let found = related().await.unwrap();
@@ -650,7 +668,6 @@ async fn a_message_finds_its_config_server_without_anybody_opening_links() {
         project("billing-secrets")
     );
     claude_answering(&t, &[&answer]).await;
-    let state = t.state();
     let understood = understand::understand_request(&state, &api.id, [words, ""], None, |_| {});
     let understood = understood.await.unwrap();
     let names: Vec<_> = understood.projects.iter().map(|p| &p.name).collect();
@@ -660,7 +677,7 @@ async fn a_message_finds_its_config_server_without_anybody_opening_links() {
     assert!(told.contains("- billing-config: linked."), "{told}");
     // A workspace without projects has nothing to find.
     let empty = t.workspace("Empty").await;
-    let nothing = detect::related(&t.state(), &empty, None, words).await;
+    let nothing = detect::related(&state, &empty, None, words).await;
     assert_eq!(nothing.unwrap().project, None);
 }
 
