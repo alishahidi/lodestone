@@ -795,14 +795,6 @@ export type AskedPlace =
 /**  Another branch that the request names. */
 "named";
 
-/**  A question about the request, and what the user chose. */
-export type AskedQuestion = {
-	/**  The question with its options. */
-	asked: Question,
-	/**  What the user chose or wrote, once they did. */
-	answer?: string | null,
-};
-
 /**  Another project that a request needs. */
 export type AskedProject = {
 	/**  Its name, as it stands in the list of other projects. */
@@ -811,6 +803,14 @@ export type AskedProject = {
 	changes: boolean,
 	/**  Why the request needs it, in one short sentence in the language of the request. */
 	why: string,
+};
+
+/**  A question about the request, and what the user chose. */
+export type AskedQuestion = {
+	/**  The question with its options. */
+	asked: Question,
+	/**  What the user chose or wrote, once they did. */
+	answer?: string | null,
 };
 
 /**  One building block of a request. */
