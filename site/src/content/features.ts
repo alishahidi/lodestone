@@ -15,6 +15,21 @@ export const features: readonly Feature[] = [
     text: "Attach files, paste pictures, or type @ and the name of a file.",
   },
   {
+    icon: "check",
+    name: "Several things in one request",
+    text: "Ask in your own words. You see the steps, and one click works through them.",
+  },
+  {
+    icon: "shield",
+    name: "A merge is tried first",
+    text: "It is made in a copy, explained and tested. Your branch gets it last.",
+  },
+  {
+    icon: "file",
+    name: "Documents",
+    text: "Find, write and check the Markdown files of a project, by your own layouts and rules.",
+  },
+  {
     icon: "kanban",
     name: "Board, graph and reports",
     text: "See what runs, what holds up the others, and what it all used.",

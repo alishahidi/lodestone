@@ -182,7 +182,7 @@ const borrowed = [
   { text: "Running now", file: `${ui}/screens/HomeScreen.tsx` },
   { text: "Needs you", file: `${ui}/screens/live/WorkRows.tsx` },
   { text: "Finished lately", file: `${ui}/screens/live/WorkRows.tsx` },
-  { text: "Open", file: `${ui}/screens/needs/NeedsBand.tsx` },
+  { text: "Open", behind: "<Decide task={task}", file: `${ui}/screens/needs/NeedsBand.tsx` },
   { text: "Jump to a project, task or rule, or run an action", file: `${ui}/frame/Palette.tsx` },
   { text: "New workspace task", file: `${ui}/frame/Palette.tsx` },
   { text: "Write the library as files into projects", file: `${ui}/frame/Palette.tsx` },

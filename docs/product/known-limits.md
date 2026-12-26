@@ -32,6 +32,14 @@ What Lodestone does not do yet, or not well. The [roadmap](roadmap.md) says what
 - Research that opens many pages uses many tokens, and nothing warns before it.
 - Projects are checked together only when they have contract tests. For Maven and Go you name the command yourself.
 
+## Requests and documents
+
+- What Claude Code says about the risks of a merge is an opinion. It can miss something, so the page also lists what nobody looked at.
+- A merge is tested with the commands of the project's settings. Without them the page says that nothing was tested.
+- Documents shows Markdown files only, without pictures. A PDF is made in the print dialog, with "Print to File".
+- A web page or a PDF is one document. Several documents are not joined into one file.
+
 ## Text that is not saved
 
-- What you type in the Inbox, and in a library item without "Save", is lost when the app closes.
+
+- What you type in the Inbox, and in a library item or a document without "Save", is lost when the app closes.

@@ -7,6 +7,12 @@ What changed for people who use Lodestone. The versions follow [Semantic Version
 - Spinners and grey loading shapes never stand still any more, also when your desktop asks for less motion. Settings > Motion lets you choose: System, Full or Less.
 - While Claude Code reads a request, plans, or reads the Inbox, you see what it says and does. The whole log can be opened, also afterwards and when it failed.
 - Reading a request can be stopped.
+- Ask for several things at once, such as "merge staging into this branch, tell me what changed and if it is safe, and test it". You see the steps, press Start once, and Lodestone works through them. Commits, pushes and pull requests still wait for your click.
+- A merge that you ask for this way is made in a copy first. You see which files it changes, what to look at, and whether your tests pass, and your branch gets it last. When something is wrong, you decide.
+- Each request has a page with its steps, its result and its logs, where you can ask questions about it. Requests is a tab of the project, and what waits for you is also on Home, on Live and in the sidebar.
+- Home has a box to begin a request in any project.
+- Documents, a new tab: every Markdown file of the project in one place, to find, read and edit with a preview. Make one or many by a layout, empty or written by Claude Code by your own rules. It shows links that lead nowhere and places that are not filled in. Save a copy as Markdown or web page, or print it as PDF.
+- When something takes long to load, Lodestone says in words what it waits for.
 
 ## [0.1.0-alpha.5] - 2026-12-26
 
