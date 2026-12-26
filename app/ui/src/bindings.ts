@@ -169,7 +169,10 @@ export const commands = {
 	walkTalk: (projectId: string, words: string, options?: InvokeOptions) => __TAURI_INVOKE<WalkView>("walk_talk", { projectId, words }, options),
 	/** One request. */
 	walkGet: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<WalkView>("walk_get", { id }, options),
-	/** Makes a request of what was understood, and begins with it. `way` and `branch` are for the step that changes files. */
+	/**
+	 * Makes a request of what was understood, and begins with it. `way` is for the step that changes files. `branch` is
+	 * the one that the user chose: a merge without a name comes into it, and changes are made on it.
+	 */
 	walkStart: (projectId: string, request: string, understood: Understood, way: TaskWay, branch: BranchChoice | null, options?: InvokeOptions) => __TAURI_INVOKE<WalkView>("walk_start", { projectId, request, understood, way, branch }, options),
 	/**
 	 * Goes on with a request where it stands: tries a step again, or goes on after the user did theirs. `is_sure` gives the
