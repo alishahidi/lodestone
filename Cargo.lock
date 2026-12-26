@@ -1873,6 +1873,7 @@ dependencies = [
  "lodestone-planner",
  "lodestone-runner",
  "lodestone-store",
+ "semver",
  "serde",
  "serde_json",
  "specta",

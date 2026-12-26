@@ -9,6 +9,7 @@ export const qk = {
   about: ["about"] as const,
   appSettings: ["app-settings"] as const,
   notifications: ["notifications"] as const,
+  updates: ["updates"] as const,
   closeWork: (asked: number) => ["close-work", asked] as const,
   workspaces: ["workspaces"] as const,
   workspace: (id: string) => ["workspace", id] as const,

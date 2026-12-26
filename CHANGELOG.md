@@ -2,6 +2,11 @@
 
 What changed for people who use Lodestone. The versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+- Lodestone can tell you when a newer version is out: a line in the sidebar, with what is new and the command to update. It asks you first whether it may look. Then it asks GitHub once a day, sends nothing about you, and never installs anything by itself.
+- Settings has a switch for this, and "Check now".
+
 ## [0.1.0-alpha.3] - 2026-12-25
 
 - The search (Ctrl K) always takes what you type, also when you open it right after you closed a task.

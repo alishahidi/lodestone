@@ -29,4 +29,5 @@ pub mod settings;
 pub mod source;
 pub mod task;
 pub mod understand;
+pub mod updates;
 pub mod workspace;

@@ -1358,3 +1358,11 @@ An AppImage points `PYTHONHOME`, `LD_LIBRARY_PATH`, `GTK_PATH` and more at its o
 - **Dependencies are watched:** cargo-deny in every run, and Dependabot once a week. An update waits seven days, because a bad version is mostly found in the first days.
 - **`scripts/release.sh` is the only command of a release,** and it asks before it pushes. No bot writes the changelog: it is for users, in words for them.
 - **A bot closes an issue only when its reporter did not answer a question** for four weeks (`needs info`). It never closes one because it is old: a report stays true when nobody had time for it.
+
+## D126. The app says that there is a newer version, and installs nothing
+- **It asks only after a yes.** One question at the first start, also after an update from an older alpha. GitHub sees the IP address, so this is the user's decision. The switch and "Check now" are in Settings.
+- **Once a day, and an hour after a failed try.** The last answer is kept in the app settings, so an open window that looks each hour mostly reads only that. A question is one compressed request of a few kilobytes, without the version or anything about the user.
+- **The `curl` of the system asks.** `install.sh` needs it too, and the app gets no TLS library for one request. It reads no `.curlrc`, so a name or a password in there is not sent.
+- **It names the version that `install.sh` takes:** the newest final one, or the newest pre-release while there is no final one. The link is built from the version and not taken from the answer.
+- **The user runs the update.** The dialog has the command for the kind that is installed. A package needs root, and an app that replaces itself is a risk that an alpha does not need. A program is from an AppImage when it lies inside `APPDIR`: that is also right when it runs unpacked, and for a package that was started from a terminal that is an AppImage.
+- **Quiet:** one line in the sidebar. "Skip this version" hides it until the next one.

@@ -23,8 +23,8 @@ and planning runs fail), `?mock=retry` (Claude Code is asked again), `?mock=wait
 until it is cancelled), `?mock=lost` (the same, without a connection), `?mock=working` (the work on a task goes on until
 it is stopped), `?mock=human` (a task needs a person), `?mock=many` (a long board, and a task with 200 checkpoints),
 `?mock=huge` (a thousand tasks), `?mock=slow` (nothing is ever read), `?mock=fail` (all reading fails), `?mock=long` (very long names),
-`?mock=circles` (sessions that went in circles, and subagents) `?mock=own` (sessions that the user started) and `?mock=clear` (a request leaves no
-questions) from the URL.
+`?mock=circles` (sessions that went in circles, and subagents) `?mock=own` (sessions that the user started) `?mock=clear` (a request leaves no
+questions), `?mock=update` (a newer Lodestone is out) and `?mock=newcomer` (the question about updates has no answer yet) from the URL.
 
 ## Check (all must pass before a commit)
 

@@ -16,6 +16,7 @@ import { isOpen, useMessages } from "@/queries/messages";
 import { useHealth, useProjects, useWorkNow, useWorkspaces } from "@/queries/hooks";
 import { Early } from "./Early";
 import { sections } from "./sections";
+import { MayLookForUpdates, UpdateLine } from "./Updates";
 
 /** `isOn` marks it also on a screen that is not below its address. */
 function NavItem({ to, end, title, isOn, children }: { to: string; end?: boolean; title?: string; isOn?: boolean; children: ReactNode }) {
@@ -217,12 +218,15 @@ export function Sidebar({ workspaceId, isFinding }: { workspaceId: string | null
         >
           <Logo extended={!collapsed} />
         </button>
-        <Early />
+        <Early>
+          <MayLookForUpdates />
+        </Early>
       </div>
       <WorkspaceSwitcher workspaceId={workspaceId} isFinding={isFinding} />
       {workspaceId && <Sections workspaceId={workspaceId} />}
       {workspaceId ? <ProjectList workspaceId={workspaceId} /> : isFinding ? <SectionShapes /> : <div className="flex-1" />}
       <div className="my-2 border-t border-line" />
+      <UpdateLine />
       <NavItem to="/settings" title="Settings">
         <Icon name="settings" />
         Settings
