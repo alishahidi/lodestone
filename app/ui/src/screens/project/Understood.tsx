@@ -61,16 +61,18 @@ function GitStep({ project, asked }: { project: Project; asked: Asked }) {
   );
 }
 
-const isGit = ({ step }: Asked) => step !== "change" && step !== "answer";
+const isGit = ({ step }: Asked) => step !== "change" && step !== "answer" && step !== "test";
 
 /** What Claude Code understood of a request, before anything starts: the user corrects it, or starts it. */
-export function UnderstoodCard({ project, answer, isAsking, error, onCorrect, children }: {
+export function UnderstoodCard({ project, answer, isAsking, error, isStarted, onCorrect, children }: {
   project: Project;
   answer: Understood;
   /** Claude Code is asked again. */
   isAsking: boolean;
   error: unknown;
   onCorrect: (words: string) => void;
+  /** One button starts all of it, so its steps have none of their own. */
+  isStarted: boolean;
   /** The buttons that start it. */
   children: ReactNode;
 }) {
@@ -91,7 +93,7 @@ export function UnderstoodCard({ project, answer, isAsking, error, onCorrect, ch
               {answer.steps.length > 1 && <span aria-hidden="true" className="shrink-0">{i + 1}.</span>}
               <span className="flex min-w-0 flex-wrap items-center gap-2">
                 <span className="min-w-0 wrap-anywhere" title={`You said: ${asked.quote}`}>{asked.words}</span>
-                {isGit(asked) && (
+                {isGit(asked) && !isStarted && (
                   <span dir="ltr" className="flex min-w-0 flex-wrap items-center gap-2">
                     {changes ? <span className="text-xs text-fg2">after the work, when you click it</span> : <GitStep project={project} asked={asked} />}
                   </span>

@@ -106,6 +106,7 @@ import { MAX_NAME_LENGTH, MAX_PREFIX_LENGTH } from "@/lib/names";
 import { folderName } from "@/lib/path";
 import { handleGit, type MockGit } from "./git";
 import { understand } from "./understand";
+import { handleWalks, walkDb, type WalkDb } from "./walks";
 import { handleBranches, hereOf, knownBranches, switchTo, takeBranch, type MockBranches } from "./branches";
 import { handleChanges, seedChanges, type MockChanges } from "./changes";
 import { forgetPlanned, handleInbox, seedInbox, type MockInbox } from "./inbox";
@@ -147,6 +148,9 @@ interface ProjectRow {
 interface Db {
   branches: MockBranches;
   git: MockGit;
+  walks: WalkDb;
+  /** Requests with steps stay at their first step. */
+  isWaiting: boolean;
   library: MockLibrary;
   inbox: MockInbox;
   links: MockLinks;
@@ -326,6 +330,8 @@ function seed(mode: string | null): Db {
     links: seedLinks([]),
     branches: new Map(),
     git: new Map(),
+    walks: walkDb(),
+    isWaiting: mode === "wait",
     changes: seedChanges(reading.tries, reading.stuck ?? null),
     told: [],
     workspaces: [],
@@ -2218,6 +2224,16 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "merge_finish":
     case "merge_drop":
       return handleGit(db.git, knownBranches(db.branches, String(a.projectId)), findProject(db, a.projectId).project, cmd, a);
+    case "walk_list":
+    case "walk_get":
+    case "walk_start":
+    case "walk_go_on":
+    case "walk_stop":
+    case "walk_leave_out":
+    case "walk_did_it":
+    case "walk_delete":
+    case "walk_ask":
+      return handleWalks(db.walks, a.projectId ? hereOf(knownBranches(db.branches, String(a.projectId))) ?? "main" : "main", db.isWaiting, cmd, a);
     case "request_understand":
       return understand(String(a.request), String(a.correction), knownBranches(db.branches, String(a.projectId)).map((k) => k.name));
     case "branch_suggest":

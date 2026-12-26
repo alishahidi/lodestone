@@ -25,12 +25,15 @@ import { GitBar, GitBarShape } from "./git/GitBar";
 import { Graph } from "./graph/Graph";
 import { Overview } from "./Overview";
 import { Plan } from "./Plan";
+import { RequestPage } from "./request/RequestPage";
+import { Requests } from "./request/Requests";
 import { Roadmap } from "./roadmap/Roadmap";
 import { Settings } from "./Settings";
 
 /** Tabs of the project screen, in order. Each has one view or two, and each view has its own address. */
 const tabs: { name: string; label: string; views: string[] }[] = [
   { name: "overview", label: "Overview", views: ["overview"] },
+  { name: "requests", label: "Requests", views: ["requests"] },
   { name: "code", label: "Code", views: ["code", "branches"] },
   { name: "plan", label: "Plan", views: ["plan", "roadmap"] },
   { name: "board", label: "Board", views: ["board", "graph"] },
@@ -101,8 +104,9 @@ function Needs({ project, tab }: { project: Project; tab: string }) {
   );
 }
 
-function TabContent({ tab, project }: { tab: string; project: Project }) {
+function TabContent({ tab, walk, project }: { tab: string; walk: string | undefined; project: Project }) {
   if (tab === "overview") return <Overview key={project.id} project={project} />;
+  if (tab === "requests") return walk ? <RequestPage key={walk} project={project} /> : <Requests key={project.id} project={project} />;
   if (tab === "plan") return <Plan key={project.id} project={project} />;
   if (tab === "roadmap") return <Roadmap key={project.id} project={project} />;
   if (tab === "board") return <Board key={project.id} project={project} />;
@@ -115,7 +119,7 @@ function TabContent({ tab, project }: { tab: string; project: Project }) {
   return <ProjectReports key={project.id} project={project} />;
 }
 
-const tabShapes: Record<string, Shape> = { code: "split", branches: "list", board: "board", graph: "map", budget: "chart", reports: "table", roadmap: "list", settings: "form", library: "split" };
+const tabShapes: Record<string, Shape> = { requests: "list", code: "split", branches: "list", board: "board", graph: "map", budget: "chart", reports: "table", roadmap: "list", settings: "form", library: "split" };
 
 /** A project in grey: its header, the line about git, the tabs, and the open tab. */
 function ProjectShape({ tab }: { tab: string }) {
@@ -140,7 +144,7 @@ function ProjectShape({ tab }: { tab: string }) {
 
 /** A project: its header and tabs. The open tab is in the route. */
 export function ProjectScreen() {
-  const { id = "", tab = "overview" } = useParams();
+  const { id = "", walk, tab = walk ? "requests" : "overview" } = useParams();
   const navigate = useNavigate();
   const project = useProject(id);
   const work = useWorkNow(project.data?.workspace_id ?? "");
@@ -179,8 +183,8 @@ export function ProjectScreen() {
                   onChange={(v) => navigate(`/p/${p.id}/${v}`)}
                 />
               )}
-              <div key={tab} className="appear min-w-0">
-                <TabContent tab={tab} project={p} />
+              <div key={walk ?? tab} className="appear min-w-0">
+                <TabContent tab={tab} walk={walk} project={p} />
               </div>
             </div>
           ),

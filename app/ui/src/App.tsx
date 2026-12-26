@@ -9,6 +9,7 @@ import { keepTextScale } from "@/lib/textScale";
 import { followTheme } from "@/lib/theme";
 import { useAppSettings, useFollowWork, useWorkspaces } from "@/queries/hooks";
 import { useOpenPlaces } from "@/queries/notifications";
+import { useFollowWalks } from "@/queries/walks";
 import { AppSettingsScreen } from "@/screens/AppSettingsScreen";
 import { BoardScreen } from "@/screens/board/BoardScreen";
 import { BudgetScreen } from "@/screens/budget/BudgetScreen";
@@ -59,6 +60,7 @@ function SetupRoute() {
 export function App() {
   useFollowWork();
   useOpenPlaces();
+  useFollowWalks();
   const settings = useAppSettings();
   const theme = settings.data?.theme;
   useEffect(() => {
@@ -86,6 +88,7 @@ export function App() {
         <Route path="w/:ws/links" element={<LinksScreen />} />
         <Route path="w/:ws/budget" element={<BudgetScreen />} />
         <Route path="w/:ws/reports" element={<ReportsScreen />} />
+        <Route path="p/:id/request/:walk" element={<ProjectScreen />} />
         <Route path="p/:id/:tab?" element={<ProjectScreen />} />
         <Route path="workspaces" element={<WorkspacesScreen />} />
         <Route path="setup" element={<SetupRoute />} />
