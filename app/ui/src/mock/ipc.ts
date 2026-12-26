@@ -105,6 +105,7 @@ import type {
 import { MAX_NAME_LENGTH, MAX_PREFIX_LENGTH } from "@/lib/names";
 import { folderName } from "@/lib/path";
 import { handleGit, type MockGit } from "./git";
+import { detect } from "./detect";
 import { understand } from "./understand";
 import { handleDocs, type DocDb } from "./docs";
 import { handleWalks, walkDb, type WalkDb } from "./walks";
@@ -2244,6 +2245,11 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "walk_delete":
     case "walk_ask":
       return handleWalks(db.walks, a.projectId ? hereOf(knownBranches(db.branches, String(a.projectId))) ?? "main" : "main", db.isWaiting, cmd, a);
+    case "request_detect": {
+      const branchesOf = (id: string) => knownBranches(db.branches, id).map((k) => ({ name: k.name, is_current: k.name === hereOf(knownBranches(db.branches, id)) }));
+      const projects = db.projects.map((r) => r.project).filter((p) => p.workspace_id === a.workspaceId);
+      return detect({ projects, links: db.links, branchesOf, items: db.library.items }, (a.projectId as string | null) ?? null, String(a.text));
+    }
     case "request_understand":
       return understand(String(a.request), String(a.correction), knownBranches(db.branches, String(a.projectId)).map((k) => k.name));
     case "branch_suggest":

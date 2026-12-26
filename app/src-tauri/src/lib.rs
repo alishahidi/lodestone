@@ -8,6 +8,7 @@ pub mod error;
 pub mod events;
 pub mod landing;
 pub mod limits;
+pub mod link_watch;
 mod logging;
 pub mod looks;
 pub mod notifications;
@@ -96,6 +97,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::merges::merge_finish,
             commands::merges::merge_drop,
             commands::merges::git_undo_merge,
+            commands::detect::request_detect,
             commands::understand::request_understand,
             commands::understand::request_stop_reading,
             commands::docs::doc_list,
@@ -398,6 +400,7 @@ fn set_up(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             app.manage(AppState::new(store, data_dir));
             notifications::follow(app.handle().clone(), notifier);
             limits::follow(app.handle().clone());
+            link_watch::follow(app.handle().clone());
             landing::follow(app.handle().clone());
             commands::by_hand::follow(app.handle().clone());
             commands::by_hand::listen_for_own(app.handle());

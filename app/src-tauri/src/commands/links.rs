@@ -95,8 +95,13 @@ async fn on_branches(root: &Path) -> Result<Vec<BranchFile>, GitError> {
 /// branches. It only reads. The only program that it starts is git.
 #[tauri::command]
 pub async fn link_detect(state: State<'_, AppState>, workspace_id: String) -> AppResult<Detected> {
-    state.store.get_workspace(&workspace_id).await?;
-    let projects = state.store.list_projects(&workspace_id).await?;
+    look_for_links(&state, &workspace_id).await
+}
+
+/// [`link_detect`] without the window.
+pub async fn look_for_links(state: &AppState, workspace_id: &str) -> AppResult<Detected> {
+    state.store.get_workspace(workspace_id).await?;
+    let projects = state.store.list_projects(workspace_id).await?;
     let mut places = vec![];
     let mut notes = vec![];
     for project in projects {
@@ -126,10 +131,10 @@ pub async fn link_detect(state: State<'_, AppState>, workspace_id: String) -> Ap
         .retain(|l| !holds_secret(&l.title) && !holds_secret(&l.why));
     let store = &state.store;
     store
-        .save_found_links(&workspace_id, &seen.links, &seen.unread)
+        .save_found_links(workspace_id, &seen.links, &seen.unread)
         .await?;
     Ok(Detected {
-        found: store.list_found_links(&workspace_id).await?,
+        found: store.list_found_links(workspace_id).await?,
         notes,
     })
 }

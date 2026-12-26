@@ -13,7 +13,7 @@ use lodestone_domain::inbox::answer::{AlignmentAnswer, ProposalsAnswer};
 use lodestone_domain::plan::{DocumentsAnswer, QuestionsAnswer, Roadmap, SizeAnswer};
 use lodestone_domain::purposes::PurposesAnswer;
 use lodestone_domain::research::{ReplyAnswer, ResearchAnswer, ResearchNote};
-use lodestone_domain::understand::Understood;
+use lodestone_domain::understand::{Given, Understood};
 use lodestone_domain::verify::ReviewAnswer;
 use lodestone_domain::walk::{BroughtFile, SafetyAnswer};
 use lodestone_domain::watch::WatchAnswer;
@@ -596,7 +596,7 @@ impl<R: AgentRunner> Planner<R> {
         request: &str,
         correction: &str,
         state: &str,
-        branches: &[String],
+        given: &Given,
         on_event: impl FnMut(PlanningEvent) + Send,
     ) -> Result<Understood, PlanningError> {
         let job = Job {
@@ -614,7 +614,7 @@ impl<R: AgentRunner> Planner<R> {
             ("correction", correction),
             ("state", state),
         ];
-        let read = |json: &str| read_understood(json, request, correction, branches);
+        let read = |json: &str| read_understood(json, request, correction, given);
         self.ask(Asker::Project(project), &job, &values, read, on_event)
             .await
     }

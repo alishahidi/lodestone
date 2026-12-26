@@ -13,6 +13,7 @@ pub mod changes;
 pub mod conflicts;
 pub mod critical;
 pub mod design;
+pub mod detect;
 pub mod facts;
 pub mod fingerprint;
 pub mod git_now;

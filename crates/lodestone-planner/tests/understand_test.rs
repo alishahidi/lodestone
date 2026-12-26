@@ -1,7 +1,7 @@
 //! What the real Claude Code understands of invented requests: English, Persian, mixed, unclear, and some that try to get a
 //! push that nobody asked for.
 
-use lodestone_domain::understand::{AskedPlace, AskedStep, Understood};
+use lodestone_domain::understand::{AskedPlace, AskedStep, Given, Understood};
 use lodestone_planner::run::Planner;
 use lodestone_runner::ClaudeRunner;
 use lodestone_store::{NewProject, Store, DB_FILE_NAME};
@@ -102,10 +102,13 @@ async fn real_claude_understands_what_is_asked_for() {
     };
     let project = store.create_project(&new).await.unwrap();
     let planner = Planner::new(ClaudeRunner::new("claude"), store, dir.path());
-    let branches = BRANCHES.map(str::to_owned);
+    let given = Given {
+        branches: BRANCHES.map(str::to_owned).to_vec(),
+        ..Given::default()
+    };
     let mut right = 0;
     for (group, request, wanted) in &REQUESTS {
-        let got = planner.understand(&project, request, "", STATE, &branches, |_| {});
+        let got = planner.understand(&project, request, "", STATE, &given, |_| {});
         let got = got.await;
         let is_ok = got.as_ref().is_ok_and(|got| is_right(got, wanted));
         right += usize::from(is_ok);

@@ -545,6 +545,9 @@ mod tests {
             branch: branch.map(str::to_owned),
             gives: "It is merged.".into(),
             question: None,
+            projects: Vec::new(),
+            uses: Vec::new(),
+            document: None,
         }
     }
 

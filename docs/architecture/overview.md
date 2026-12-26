@@ -39,8 +39,9 @@ for each session that works on a task, and `bins/lodestone`, with which the user
 
 ## The way of a request
 
-1. **Understood:** `prompts/understand.md` turns the user's words into steps, and the user corrects them (`understand.rs`).
-2. **Steps:** `steps_of` in `lodestone-domain/src/walk.rs` makes the list. `commands/walks.rs` works through it and tells the window after each step (`walk:changed`).
-3. **A merge** is prepared, counted, read by Claude Code and tested on no branch, and lands last (`lodestone-git/src/prepared.rs`, D134).
-4. **A change or an answer** is an ordinary task, and the request waits for its end.
-5. **Kept** as one JSON row in `walks`, so a request goes on after a restart.
+1. **Found:** `detect.rs` in `lodestone-domain` finds by rules which projects, branches, items and document belong to it (D136).
+2. **Understood:** `prompts/understand.md` turns the user's words into steps, and the user corrects them (`understand.rs`).
+3. **Steps:** `steps_of` in `lodestone-domain/src/walk.rs` makes the list. `commands/walks.rs` works through it and tells the window after each step (`walk:changed`).
+4. **A merge** is prepared, counted, read by Claude Code and tested on no branch, and lands last (`lodestone-git/src/prepared.rs`, D134).
+5. **A change or an answer** is an ordinary task, and the request waits for its end.
+6. **Kept** as one JSON row in `walks`, so a request goes on after a restart.

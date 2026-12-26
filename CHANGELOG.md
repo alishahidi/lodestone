@@ -4,6 +4,8 @@ What changed for people who use Lodestone. The versions follow [Semantic Version
 
 ## [Unreleased]
 
+- Lodestone finds by itself which other projects belong to a request, such as the config server, and which skill or document you mean. The steps say what else is read, and why. It looks
+  for links between your projects in the background, only in the files on this computer.
 - A merge that you ask for together with a change, such as "and write a document", is looked at for what can go wrong again. Before, it only got the tests.
 
 ## [0.1.0-alpha.6] - 2026-12-26

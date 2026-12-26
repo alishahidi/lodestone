@@ -63,6 +63,23 @@ function GitStep({ project, asked }: { project: Project; asked: Asked }) {
 
 const isGit = ({ step }: Asked) => step !== "change" && step !== "answer" && step !== "test";
 
+/** What else belongs to the request, each with its reason: other projects, items of the library, and a document. */
+function Uses({ answer: { projects = [], uses = [], document } }: { answer: Understood }) {
+  if (projects.length === 0 && uses.length === 0 && !document) return null;
+  return (
+    <ul aria-label="Also used" className="flex min-w-0 flex-col pt-2 text-xs text-fg2">
+      {projects.map((p) => (
+        <li key={p.name} dir="auto" className="wrap-anywhere">
+          {p.changes ? "Also changes " : "Also reads "}
+          <bdi className="text-fg">{p.name}</bdi>: {p.why}
+        </li>
+      ))}
+      {uses.length > 0 && <li dir="auto" className="wrap-anywhere">From the library: {uses.join(", ")}</li>}
+      {document && <li dir="auto" className="wrap-anywhere">Document: {document.title}</li>}
+    </ul>
+  );
+}
+
 /** What Claude Code understood of a request, before anything starts: the user corrects it, or starts it. */
 export function UnderstoodCard({ project, answer, isAsking, error, isStarted, onCorrect, children }: {
   project: Project;
@@ -103,6 +120,7 @@ export function UnderstoodCard({ project, answer, isAsking, error, isStarted, on
           ))}
         </ol>
         {!isAnswer && <p dir="auto" className="text-fg2 wrap-anywhere">{answer.gives}</p>}
+        <Uses answer={answer} />
       </div>
       {/* What starts it all stands right below the steps, where the eye is. */}
       {isStarted && children}

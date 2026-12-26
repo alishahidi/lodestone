@@ -140,6 +140,8 @@ export const commands = {
 	mergeDrop: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("merge_drop", { projectId }, options),
 	/** Undoes the last merge into the branch that is checked out. The merge is kept under another name. */
 	gitUndoMerge: (projectId: string, commit: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_undo_merge", { projectId, commit }, options),
+	/** Finds what belongs to a message. `project_id` is the project that is open, when one is. */
+	requestDetect: (workspaceId: string, projectId: string | null, text: string, options?: InvokeOptions) => __TAURI_INVOKE<Related>("request_detect", { workspaceId, projectId, text }, options),
 	/**
 	 * Says which steps a request asks for. `correction` is what the user said about `before`, the answer until now. How it goes
 	 * is sent as `plan:progress`.
@@ -772,6 +774,14 @@ export type Asked = {
 	branch?: string | null,
 };
 
+/**  A document that a request asks for. */
+export type AskedDocument = {
+	/**  Its title, in the language of the request. */
+	title: string,
+	/**  The words of the request that ask for it, copied exactly. */
+	quote: string,
+};
+
 /**  Where the work of a request goes. */
 export type AskedPlace = 
 /**  The branch that is checked out. */
@@ -787,6 +797,16 @@ export type AskedQuestion = {
 	asked: Question,
 	/**  What the user chose or wrote, once they did. */
 	answer?: string | null,
+};
+
+/**  Another project that a request needs. */
+export type AskedProject = {
+	/**  Its name, as it stands in the list of other projects. */
+	name: string,
+	/**  The request wants files changed there. False when it is only read. */
+	changes: boolean,
+	/**  Why the request needs it, in one short sentence in the language of the request. */
+	why: string,
 };
 
 /**  One building block of a request. */
@@ -3035,6 +3055,54 @@ export type QuotedRule = {
 	file: string,
 };
 
+/**  What belongs to a message. */
+export type Related = {
+	/**  The project that it is sent to. `None` when there is none at all. */
+	project?: RelatedProject | null,
+	/**  Other projects, those that are used first. */
+	others: RelatedProject[],
+	/**  The branch that is checked out, and those that the message names. */
+	branches: RelatedBranch[],
+	/**  Items of the library that the message names. */
+	uses: RelatedItem[],
+	/**  The words that ask for a document. `None` when none is wanted. */
+	document?: string | null,
+};
+
+/**  A branch that belongs to a message. */
+export type RelatedBranch = {
+	/**  Its name. */
+	name: string,
+	/**  It is the one that is checked out. */
+	is_here: boolean,
+	/**  The message names it. */
+	is_named: boolean,
+};
+
+/**  An item of the library that a message asks for. */
+export type RelatedItem = {
+	/**  Its id. */
+	id: string,
+	/**  Its name. */
+	name: string,
+	/**  What it is. */
+	kind: LibraryKind,
+};
+
+/**  A project that belongs to a message. */
+export type RelatedProject = {
+	/**  Its id. */
+	id: string,
+	/**  Its name. */
+	name: string,
+	/**  It is used. Else it is only offered. */
+	is_on: boolean,
+	/**  It comes from a link and not from the words. */
+	is_linked: boolean,
+	/**  Why it is here, as a sentence for the user. */
+	why: string,
+};
+
 /**  A published Lodestone. */
 export type Release = {
 	/**  Its version, such as `0.1.0-alpha.4`. */
@@ -3872,6 +3940,12 @@ export type Understood = {
 	gives: string,
 	/**  One short question, only when it is unclear what is wanted and the answer changes the steps. Else null. */
 	question?: string | null,
+	/**  Other projects that the request needs. Empty when it is only about this one. */
+	projects?: AskedProject[],
+	/**  Names of the skills, agents, commands and servers of the list that fit this request. Empty when none does. */
+	uses?: string[],
+	/**  The document that the request asks for. Null when it asks for none. */
+	document?: AskedDocument | null,
 };
 
 /**  What is known about a newer version. */

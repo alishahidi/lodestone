@@ -13,7 +13,7 @@ use lodestone_domain::plan::check::{check_documents, check_questions, check_road
 use lodestone_domain::plan::{DocumentsAnswer, QuestionsAnswer, Roadmap, SizeAnswer};
 use lodestone_domain::purposes::PurposesAnswer;
 use lodestone_domain::research::{check_reply, check_research, ReplyAnswer, ResearchAnswer};
-use lodestone_domain::understand::{check_understood, Understood};
+use lodestone_domain::understand::{check_understood, Given, Understood};
 use lodestone_domain::verify::{check_review, ReviewAnswer};
 use lodestone_domain::walk::{check_safety, BroughtFile, SafetyAnswer};
 use lodestone_domain::watch::WatchAnswer;
@@ -83,18 +83,18 @@ pub fn understood_schema() -> String {
     schema_of::<Understood>()
 }
 
-/// Reads and checks what a request asks for, with the user's `correction` of the answer before. `branches` are those that
-/// are there.
+/// Reads and checks what a request asks for, with the user's `correction` of the answer before. `given` is what there is to
+/// choose from.
 pub fn read_understood(
     json: &str,
     request: &str,
     correction: &str,
-    branches: &[String],
+    given: &Given,
 ) -> Result<Understood, Rejected> {
     let read = read(json, |answer: &Understood| {
-        check_understood(&answer.clone().tidy(), request, correction, branches)
+        check_understood(&answer.clone().tidy(), request, correction, given)
     });
-    read.map(Understood::tidy)
+    read.map(|answer| answer.tidy().only(given))
 }
 
 /// JSON Schema of [`ReplyAnswer`].

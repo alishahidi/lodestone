@@ -6,7 +6,9 @@ use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use lodestone_app_lib::commands::{budget, library, links, project, report, task, workspace};
+use lodestone_app_lib::commands::{
+    budget, detect, library, links, project, report, task, workspace,
+};
 use lodestone_app_lib::state::AppState;
 use lodestone_domain::scope::Scope;
 use lodestone_domain::{RunExitStatus, RunKind, TaskStatus, Usage};
@@ -215,6 +217,13 @@ async fn how_long_screens_wait_for_many_tasks() {
     t.time("link_detect", links::link_detect(t.state(), ws()))
         .await
         .expect("it can be measured");
+    let words = "merge staging into this and create a document";
+    t.time(
+        "request_detect",
+        detect::request_detect(t.state(), ws(), Some(one()), words.into()),
+    )
+    .await
+    .expect("it can be measured");
     let slow = t.slow.lock().expect("it can be measured").clone();
     assert!(slow.is_empty(), "slower than {LIMIT:?}: {slow:#?}");
 }

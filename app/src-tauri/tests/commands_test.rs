@@ -12,11 +12,12 @@ use lodestone_app_lib::active_runs::Job;
 use lodestone_app_lib::closing::{self, AtWork, CloseAnswer, Closing, Window};
 use lodestone_app_lib::commands::ended::WhatNext;
 use lodestone_app_lib::commands::{
-    approval, branches, budget, changes, docs, documents, folder, health, inbox, library, links,
-    merges, messages, notification, plan, project, report, research, settings, source, task,
+    approval, branches, budget, changes, detect, docs, documents, folder, health, inbox, library,
+    links, merges, messages, notification, plan, project, report, research, settings, source, task,
     understand, walks, workspace,
 };
 use lodestone_app_lib::error::AppError;
+use lodestone_app_lib::link_watch;
 use lodestone_app_lib::notifications::{Desktop, Note, SharedDesktop};
 use lodestone_app_lib::state::AppState;
 use lodestone_domain::changes::together::TogetherOutcome;
@@ -576,6 +577,91 @@ async fn links_are_found_in_the_files_and_stay_decided() {
     assert_eq!(links::link_list(t.state(), ws).await.unwrap(), [link]);
     let twice = links::link_dismiss(t.state(), dismissed).await.unwrap_err();
     assert_eq!(twice.message, "That suggestion no longer exists.");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_message_finds_its_config_server_without_anybody_opening_links() {
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let write = |folder: &std::path::Path, path: &str, text: &str| {
+        let path = folder.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    let (api, config) = (t.folder("billing-api"), t.folder("billing-config"));
+    write(
+        &api,
+        "src/main/resources/application.yml",
+        "spring:\n  application:\n    name: billing-api\n  config:\n    import: configserver:http://localhost:8888\n",
+    );
+    write(
+        &config,
+        "billing-api.yml",
+        "rate:\n  api-url: ${RATE_API_URL}\n",
+    );
+    for name in ["main", "staging", "fix/currency-rate"] {
+        if name == "main" {
+            git(&api, &["init", "--quiet", "--initial-branch=main"]);
+            git(&api, &["config", "user.name", "Acme Developer"]);
+            git(&api, &["config", "user.email", "dev@acme.example"]);
+            git(&api, &["add", "."]);
+            git(&api, &["commit", "--quiet", "-m", "First"]);
+        } else {
+            git(&api, &["switch", "--quiet", "-c", name]);
+        }
+    }
+    let api = t.add(&ws, "billing-api", &api).await.unwrap();
+    let words = "merge staging into this, tell me what changed, test it and create a document";
+    let related = || detect::related(&t.state(), &ws, Some(&api.id), words);
+    assert_eq!(related().await.unwrap().others, []);
+
+    let mut marks = link_watch::Marks::default();
+    let never = std::time::Duration::from_secs(3600);
+    let look = |marks| link_watch::look_again(&t.state(), marks, never);
+    assert_eq!(look(&mut marks).await.unwrap(), 0, "one project alone");
+    let config_id = t.add(&ws, "billing-config", &config).await.unwrap().id;
+    assert_eq!(look(&mut marks).await.unwrap(), 1, "a project came");
+    assert_eq!(look(&mut marks).await.unwrap(), 0, "nothing changed");
+    let now = std::time::Duration::ZERO;
+    let again = link_watch::look_again(&t.state(), &mut marks, now);
+    assert_eq!(again.await.unwrap(), 0, "the files are the same");
+
+    let found = related().await.unwrap();
+    assert_eq!(found.project.unwrap().id, api.id);
+    let config = &found.others[0];
+    assert_eq!((&config.id, config.is_linked), (&config_id, true));
+    assert!(
+        config.is_on && config.why.contains("billing-api"),
+        "{config:?}"
+    );
+    let branches: Vec<_> = found.branches.iter().map(|b| b.name.as_str()).collect();
+    assert_eq!(branches, ["fix/currency-rate", "staging"]);
+    assert_eq!(found.document.as_deref(), Some("create a document"));
+    // It is still only a suggestion.
+    assert_eq!(links::link_list(t.state(), ws.clone()).await.unwrap(), []);
+
+    // Claude Code is told of it, and what it makes up beside that is left out.
+    let project =
+        |name: &str| format!(r#"{{"name":"{name}","changes":false,"why":"It has the settings."}}"#);
+    let answer = format!(
+        r#"{{"kind":"report","steps":[{{"step":"answer","words":"Say what changed","quote":"tell me what changed","branch":null}}],"place":"current","branch":null,"gives":"An answer.","question":null,"projects":[{},{}],"uses":["magic"],"document":{{"title":"Currency rate","quote":"create a document"}}}}"#,
+        project("billing-config"),
+        project("billing-secrets")
+    );
+    claude_answering(&t, &[&answer]).await;
+    let state = t.state();
+    let understood = understand::understand_request(&state, &api.id, [words, ""], None, |_| {});
+    let understood = understood.await.unwrap();
+    let names: Vec<_> = understood.projects.iter().map(|p| &p.name).collect();
+    assert_eq!(names, ["billing-config"]);
+    assert!(understood.uses.is_empty() && understood.document.is_some());
+    let told = std::fs::read_to_string(t.dir.path().join("prompt1")).unwrap();
+    assert!(told.contains("- billing-config: linked."), "{told}");
+    // A workspace without projects has nothing to find.
+    let empty = t.workspace("Empty").await;
+    let nothing = detect::related(&t.state(), &empty, None, words).await;
+    assert_eq!(nothing.unwrap().project, None);
 }
 
 #[tokio::test]
@@ -4994,6 +5080,9 @@ async fn a_merge_to_ask_for(
         branch: None,
         gives: "It is merged and tested.".into(),
         question: None,
+        projects: Vec::new(),
+        uses: Vec::new(),
+        document: None,
     };
     (p, root, understood)
 }

@@ -62,6 +62,17 @@ it("shows a question from right to left, once, and numbers only several steps", 
   expect(screen.getByText("A better name")).toBeVisible();
 });
 
+it("says which other project, skill and document belong to a request, and why", async () => {
+  const all: Understood = { ...tells, projects: [{ name: "billing-config", changes: false, why: "It has the settings of this service." }], uses: ["reviewer"], document: { title: "Currency rate", quote: "Look at" } };
+  commands.requestUnderstand.mockResolvedValue(all);
+  renderWithProviders(<Ways project={{ ...aProject("p1", "w1", "billing-api"), trusted_at: 1 }} text="Look at it" planLabel="Plan it" disabled={false} onPlan={vi.fn()} />);
+  await userEvent.click(await screen.findByRole("button", { name: "Continue" }));
+  const list = await screen.findByRole("list", { name: "Also used" });
+  expect(list).toHaveTextContent("Also reads billing-config: It has the settings of this service.");
+  expect(list).toHaveTextContent("From the library: reviewer");
+  expect(list).toHaveTextContent("Document: Currency rate");
+});
+
 it("gives the work everything that the user said, not only the first words", async () => {
   const unclear: Understood = { ...asks, question: "What should be better?" };
   const first: Understood = { kind: "fix", steps: [{ step: "change", words: "Refuse an empty name", quote: "empty name", branch: null }, { step: "push", words: "Push it", quote: "push", branch: null }], place: "current", branch: null, gives: "It is refused.", question: null };

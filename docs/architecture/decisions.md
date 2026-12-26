@@ -881,7 +881,7 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **A contract note holds no secret.** One that can be told by its form is refused, as in the library.
 
 ## D74. How links are found
-- **Only files are read, and only when the user asks.** No program starts but git (D127), no link on the disk is followed, and nothing goes over the network. The crate is
+- **Only files are read.** Since D136 also without a click. No program starts but git (D127), no link on the disk is followed, and nothing goes over the network. The crate is
   `lodestone-links`.
 - **What counts:** a package that one project gives and another one uses (npm, Cargo, Python, Go, Maven, Gradle); paths, the address or the file of an OpenAPI spec; an event that one
   sends and another one listens for, in code or in an AsyncAPI spec; and a path from one project into the folder of another one.
@@ -1429,3 +1429,20 @@ A desktop can ask for less motion without its user knowing it. Then the spinner 
 - **Rules without an AI find what a reader stumbles over:** no title, places that are not filled in, links that lead nowhere.
 - **PDF comes from the print dialog of the desktop.** It needs no new dependency and makes every script right, Persian too.
 - **A project has eight tabs now** (D111 had fewer): requests and documents belong under none of the others.
+
+## D136. What belongs to a message is found, and says why
+Somebody who writes "merge staging into this and tell me if it is safe" should not have to know that the settings are in another project.
+- **Rules first, then Claude Code.** `detect.rs` finds the project, its links, branches, items of the library and the wish for a document while the user writes. It costs no
+  tokens. What it found is told to Claude Code with the request, and the answer can only choose from that list. A project or an item that was made up is left out. A branch that was
+  made up is asked again, because it changes what happens.
+- **A name that is an everyday word needs words around it.** "test it" is no branch, although many projects have one called `test`. A name with a sign or a number in it counts everywhere.
+- **Doubt is offered and not used.** A link that is only likely is there, but off.
+- **Links are looked for by themselves** (`link_watch.rs`), when a project came or a build or settings file changed, at most every five minutes. This changes "only when the user asks"
+  of D74. It still reads only files of this computer, and a link that was found stays a suggestion: it may be read, but only a kept link gets messages (D76).
+- **One step far.** The projects of the linked projects are not looked at.
+- **No new placeholder.** The lists are part of `state`, so a user's own `understand.md` keeps working.
+
+## D137. What is asked about a merge stays with the merge
+- "Merge staging, tell me if it is safe, test it, and write a document" lost its look at what can go wrong, because one step that changes files took every question away from the merge.
+- **A question or a test belongs to the merge unless files are changed between the two.** And whoever asks for words always gets the look before the merge lands, wherever they stand.
+- The verdict only counts steps of the merge. A test of the work before it says nothing about it.

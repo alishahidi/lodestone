@@ -9,6 +9,7 @@ use lodestone_orchestrator::facts::Facts;
 use tauri::{AppHandle, State};
 
 use super::branches::{invalid, planner};
+use super::detect::to_choose_from;
 use super::plan::{announce, follow, Progress};
 use crate::active_runs::Job;
 use crate::error::{AppError, AppResult};
@@ -61,6 +62,10 @@ pub async fn understand_request(
     let ticket =
         ticket.ok_or_else(|| AppError::new("busy", "Claude Code is reading a request already."))?;
     let (mut told, branches) = standing(state, &project).await;
+    let words = [request, correction].join("\n");
+    let (choice, mut given) = to_choose_from(state, &project, &words).await?;
+    told += &choice;
+    given.branches = branches;
     if let Some(before) = before {
         let before = serde_json::to_string(&before)
             .map_err(|e| invalid(format!("The answer before cannot be read. {e}")))?;
@@ -68,7 +73,7 @@ pub async fn understand_request(
     }
     let planner = planner(state).await?;
     let tell = follow(&ticket, on_progress);
-    let answer = planner.understand(&project, request, correction, &told, &branches, tell);
+    let answer = planner.understand(&project, request, correction, &told, &given, tell);
     Ok(answer.await?)
 }
 
