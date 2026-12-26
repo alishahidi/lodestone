@@ -2,7 +2,7 @@
 
 What changed for people who use Lodestone. The versions follow [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [0.1.0-alpha.6] - 2026-12-26
 
 - Spinners and grey loading shapes never stand still any more, also when your desktop asks for less motion. Settings > Motion lets you choose: System, Full or Less.
 - While Claude Code reads a request, plans, or reads the Inbox, you see what it says and does. The whole log can be opened, also afterwards and when it failed.
@@ -63,6 +63,7 @@ The first public version. **It is an alpha: things can break, and can change fro
 
 See the [list](https://github.com/alishahidi/lodestone/blob/main/docs/product/known-limits.md). The most important ones: Windows, macOS and other AIs do not work yet, and the guard is no wall against a program of your own project.
 
+[0.1.0-alpha.6]: https://github.com/alishahidi/lodestone/releases/tag/v0.1.0-alpha.6
 [0.1.0-alpha.5]: https://github.com/alishahidi/lodestone/releases/tag/v0.1.0-alpha.5
 [0.1.0-alpha.4]: https://github.com/alishahidi/lodestone/releases/tag/v0.1.0-alpha.4
 [0.1.0-alpha.3]: https://github.com/alishahidi/lodestone/releases/tag/v0.1.0-alpha.3
