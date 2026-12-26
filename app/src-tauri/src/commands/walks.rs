@@ -12,7 +12,7 @@ use lodestone_domain::walk::{
     steps_of, FileSort, StepKind, StepState, Verdict, Walk, WalkMerge, WalkState, WalkTalk,
 };
 use lodestone_domain::{BranchChoice, Project, TaskStatus, TaskWay};
-use lodestone_git::{Git, Prepared, Source, Vcs};
+use lodestone_git::{Git, GitError, Prepared, Source, Vcs};
 use lodestone_orchestrator::commands::COMMAND_LIMIT;
 use lodestone_orchestrator::facts::{without_secrets, Facts};
 use lodestone_orchestrator::schedule::WorkEvent;
@@ -663,20 +663,17 @@ impl Going<'_> {
         }
         // The work of a task never moves while its branch does.
         require_quiet(self.state, &self.project.id, into.name()).await?;
-        let end = Git.as_shared(self.root(), None, into.name()).await?;
-        let is_in = match &end {
-            Some(end) => Git.is_in(self.root(), &merge.commit, end).await?,
-            None => false,
-        };
-        if !is_in && end.as_deref() != Some(&merge.ours) {
-            walk.begin_merge_again();
-            return Ok(Ended::NeedsYou(format!(
-                "{} got new commits meanwhile. Go on, and the merge is made and tested again.",
-                into.name()
-            )));
+        let landed = Git.land_merge(self.root(), &into, &merge.ours, &merge.commit);
+        match landed.await {
+            Ok(()) => {}
+            Err(GitError::MovedOn { branch }) => {
+                walk.begin_merge_again();
+                return Ok(Ended::NeedsYou(format!(
+                    "{branch} got new commits meanwhile. Go on, and the merge is made and tested again."
+                )));
+            }
+            Err(e) => return Err(e.into()),
         }
-        Git.land_merge(self.root(), &into, &merge.ours, &merge.commit)
-            .await?;
         self.forget_draft(&merge).await?;
         walk.steps[at].note = Some(format!(
             "{} has it now. You can undo the merge on the Code tab.",
