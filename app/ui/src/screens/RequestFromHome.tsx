@@ -26,9 +26,9 @@ export function RequestFromHome({ projects }: { projects: ProjectSummary[] }) {
       >
         <Textarea aria-label="What do you want to do?" dir="auto" rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder="Merge main into this branch, tell me what changed, and test it" />
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <Select aria-label="Project" value={id} onChange={setChosen} options={projects.map(({ project }) => ({ value: project.id, label: project.name }))} />
+          <Select aria-label="Project" className="w-56! max-w-full" value={id} onChange={setChosen} options={projects.map(({ project }) => ({ value: project.id, label: project.name }))} />
           <span className="min-w-0 flex-1 basis-60 text-xs text-fg2">{isEmpty ? "In your own words. You see the steps before anything starts." : "The project opens with your words. Nothing starts yet."}</span>
-          <Button type="submit" disabled={isEmpty} why={isEmpty ? "Write what you want first" : undefined}>Go on</Button>
+          <Button type="submit" disabled={isEmpty}>Go on</Button>
         </div>
       </form>
     </Section>

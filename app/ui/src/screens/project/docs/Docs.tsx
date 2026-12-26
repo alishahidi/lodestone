@@ -34,11 +34,11 @@ function Tree({ files, open, onOpen }: { files: DocFile[]; open: string | null; 
     <div className="flex min-w-0 flex-col gap-4">
       {folders.map((folder) => (
         <div key={folder} className="min-w-0">
-          <h3 className="text-xs text-fg2 wrap-anywhere">{folder}</h3>
+          <h3 className="px-2 pb-1 text-xs text-fg2 wrap-anywhere">{folder}</h3>
           <ul>
             {files.filter((f) => folderOf(f.path) === folder).map((f) => (
               <li key={f.path}>
-                <button type="button" className={cn("li rowbtn w-full text-left", open === f.path && "on")} aria-current={open === f.path || undefined} title={f.path} onClick={() => onOpen(f.path)}>
+                <button type="button" className={cn("li rowbtn w-full px-2 text-left", open === f.path && "on")} aria-current={open === f.path || undefined} title={f.path} onClick={() => onOpen(f.path)}>
                   <span dir="auto" className="min-w-0 flex-1 truncate">{f.title}</span>
                   {f.changed_at !== null && <span className="shrink-0 text-xs text-fg3">{formatRelative(f.changed_at)}</span>}
                 </button>
