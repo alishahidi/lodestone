@@ -259,32 +259,36 @@ pub fn steps_of(
     if asked.steps.iter().filter(|s| joins(s.step)).count() > 1 {
         return Err("One request can do one merge. Ask for the other one after it.".into());
     }
-    let merges = asked.steps.iter().any(|s| joins(s.step));
-    // Questions and tests are about the merge, unless files are changed after it.
-    let is_about_merge = merges && !has(AskedStep::Change);
+    let joined = asked.steps.iter().position(|s| joins(s.step));
+    // A question or a test is about the merge, unless files are changed between the two.
+    let is_about_merge = |at: usize| {
+        joined.is_some_and(|merge| {
+            let between = &asked.steps[at.min(merge)..at.max(merge)];
+            !between.iter().any(|s| s.step == AskedStep::Change)
+        })
+    };
     let words_of = |step: AskedStep| {
-        let found = asked.steps.iter().find(|s| s.step == step);
-        found.map_or("", |s| s.words.as_str())
+        let mut all = asked.steps.iter().enumerate();
+        let found = all.find(|(at, s)| s.step == step && is_about_merge(*at));
+        found.map_or("", |(_, s)| s.words.as_str())
     };
     let (mut steps, mut merge) = (Vec::new(), None);
-    for one in &asked.steps {
+    for (at, one) in asked.steps.iter().enumerate() {
         match one.step {
             AskedStep::Get | AskedStep::Merge => {
                 merge = Some(merge_of(asked, one.step, one.branch.as_deref(), here)?);
                 steps.push(WalkStep::new(StepKind::Prepare, &one.words));
                 steps.push(WalkStep::new(StepKind::Changes, ""));
-                if is_about_merge && has(AskedStep::Answer) {
+                // Who asks for words gets the look, wherever they stand: a merge must not land without it by accident.
+                if has(AskedStep::Answer) {
                     let words = words_of(AskedStep::Answer);
                     steps.push(WalkStep::new(StepKind::Safe, words));
                 }
-                let words = match is_about_merge {
-                    true => words_of(AskedStep::Test),
-                    false => "",
-                };
+                let words = words_of(AskedStep::Test);
                 steps.push(WalkStep::new(StepKind::Test, words));
                 steps.push(WalkStep::new(StepKind::Land, ""));
             }
-            AskedStep::Answer | AskedStep::Test if is_about_merge => {}
+            AskedStep::Answer | AskedStep::Test if is_about_merge(at) => {}
             AskedStep::Answer => steps.push(WalkStep::new(StepKind::Answer, &one.words)),
             AskedStep::Test => steps.push(WalkStep::new(StepKind::Test, &one.words)),
             AskedStep::Change => steps.push(WalkStep::new(StepKind::Change, &one.words)),
@@ -367,7 +371,12 @@ impl Walk {
             verdict = verdict.max(how);
             why.push(words);
         };
-        let find = |kind: StepKind| self.steps.iter().find(|s| s.kind == kind);
+        // A test of a change before or after the merge says nothing about the merge.
+        let find = |kind: StepKind| {
+            let mut all = self.steps.iter().enumerate();
+            all.find(|(at, s)| s.kind == kind && self.is_in_merge(*at))
+                .map(|(_, s)| s)
+        };
         if let Some(test) = find(StepKind::Test) {
             let failed = test
                 .checks
@@ -642,6 +651,16 @@ mod tests {
         assert_eq!(verdict(&walk), Some(Verdict::NotReady));
         walk.leave_out_merge();
         assert_eq!(walk.current(), None);
+        // A test of the work before the merge is not a test of the merge.
+        let mut before = WalkStep::new(StepKind::Test, "");
+        before.state = StepState::Done;
+        before.checks = vec![check(CheckStatus::Passed)];
+        walk.steps = vec![before];
+        walk.steps.extend(
+            [StepKind::Prepare, StepKind::Test, StepKind::Land].map(|k| WalkStep::new(k, "")),
+        );
+        walk.steps[2].state = StepState::Done;
+        assert_eq!(verdict(&walk), Some(Verdict::Look));
     }
 
     #[test]

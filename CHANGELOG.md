@@ -2,6 +2,10 @@
 
 What changed for people who use Lodestone. The versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+- A merge that you ask for together with a change, such as "and write a document", is looked at for what can go wrong again. Before, it only got the tests.
+
 ## [0.1.0-alpha.6] - 2026-12-26
 
 - Spinners and grey loading shapes never stand still any more, also when your desktop asks for less motion. Settings > Motion lets you choose: System, Full or Less.

@@ -15,13 +15,15 @@ const files: BroughtFile[] = [
   file("src/test/java/acme/billing/RateServiceTest.java", "test", "new", 60, 0),
 ];
 
+/** The same order as `steps_of` in Rust: what is asked about the merge stays with it, unless files are changed between the two. */
 function stepsOf({ steps }: Understood): WalkStep[] {
-  const words = (s: AskedStep) => steps.find((a) => a.step === s)?.words ?? "";
-  const has = (s: AskedStep) => steps.some((a) => a.step === s);
-  const isMerge = (has("get") || has("merge")) && !has("change");
-  return steps.flatMap(({ step: s, words: w }) => {
-    if (s === "get" || s === "merge") return [step("prepare", w), step("changes"), ...(isMerge && has("answer") ? [step("safe", words("answer"))] : []), step("test", isMerge ? words("test") : ""), step("land")];
-    return isMerge && (s === "answer" || s === "test") ? [] : [step(s as StepKind, w)];
+  const merge = steps.findIndex((a) => a.step === "get" || a.step === "merge");
+  const isAboutMerge = (at: number) => merge >= 0 && !steps.slice(Math.min(at, merge), Math.max(at, merge)).some((a) => a.step === "change");
+  const words = (s: AskedStep) => steps.find((a, at) => a.step === s && isAboutMerge(at))?.words ?? "";
+  const isAsked = steps.some((a) => a.step === "answer");
+  return steps.flatMap(({ step: s, words: w }, at) => {
+    if (s === "get" || s === "merge") return [step("prepare", w), step("changes"), ...(isAsked ? [step("safe", words("answer"))] : []), step("test", words("test")), step("land")];
+    return (s === "answer" || s === "test") && isAboutMerge(at) ? [] : [step(s as StepKind, w)];
   });
 }
 
