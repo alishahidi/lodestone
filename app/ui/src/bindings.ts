@@ -361,6 +361,8 @@ export const commands = {
 	libraryEffective: (projectId: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<Instruction[]>("library_effective", { projectId, path }, options),
 	/** Where the items of a workspace came from. */
 	librarySources: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<LibrarySource[]>("library_sources", { workspaceId }, options),
+	/** The rules in the folders above the projects of a workspace. It only reads, and takes nothing over. */
+	libraryRulesAbove: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<RulesAbove[]>("library_rules_above", { workspaceId }, options),
 	/**
 	 * Reads a source and compares it with the library of a workspace, or with an empty one. Nothing is written.
 	 * Without a `kind` the address is what the user typed: a folder or a git address.
@@ -3101,6 +3103,16 @@ export type RunExitStatus =
 "drifted" | 
 /**  `--max-turns` was reached. */
 "max_turns";
+
+/**  Rules in a folder above projects of a workspace. */
+export type RulesAbove = {
+	/**  The folder. */
+	folder: string,
+	/**  The projects that stand in it. */
+	project_ids: string[],
+	/**  What each item is that the library could take from there. */
+	kinds: LibraryKind[],
+};
 
 /**  What a Claude Code run was for. */
 export type RunKind = 

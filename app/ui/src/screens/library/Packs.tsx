@@ -15,6 +15,7 @@ import { useLibrarySources, useLookAt, useRemoveSource, useTakeItems, type Place
 import { Export } from "./Export";
 import { countsOf } from "./kinds";
 import { Review } from "./Review";
+import { FoldersAbove } from "./RulesAbove";
 
 const from: Record<SourceKind, string> = {
   built_in: "comes with Lodestone",
@@ -243,6 +244,7 @@ export function Packs({ workspaceId, name }: { workspaceId: string; name: string
               error={look.variables?.kind ? null : look.error}
               onLook={() => read({ kind: null, address: typed })}
             />
+            <FoldersAbove workspaceId={workspaceId} busy={look.isPending} onLook={read} />
             <Installed sources={sources.data} items={items.data} busy={look.isPending} onLook={read} />
           </div>
         </div>

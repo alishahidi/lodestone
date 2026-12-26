@@ -1389,3 +1389,9 @@ Links that were really there were missed. In one case the project used the libra
 - **It has a prompt of its own** (`wish.md`). For the Inbox, material is never an instruction. Here the user's words are the instruction, and the library is the material. "This rule" is the item that is open.
 - **A whole item is not deleted this way.** The bin does that, with its question.
 - **No watcher for the folders of projects.** The library is where rules live. Drift shows what changed elsewhere, when the user looks.
+
+## D130. Rules in the folder above a project are offered
+Some people keep `CLAUDE.md` or `.claude` in one folder above several projects.
+- **The project shows a line about them,** and "Look at them" opens the review that every folder has. Nothing is taken without a yes. "Not now" is kept, and Library > Packs still lists every such folder.
+- **The nearest folder with rules counts.** The home folder does not: every session reads `~/.claude` by itself.
+- **What was taken is a source like any other,** with "Update" and "Remove".

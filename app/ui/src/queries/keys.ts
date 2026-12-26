@@ -78,6 +78,7 @@ export const qk = {
   library: ["library"] as const,
   libraryItems: (workspaceId: string) => ["library", "items", workspaceId] as const,
   librarySources: (workspaceId: string) => ["library", "sources", workspaceId] as const,
+  rulesAbove: (workspaceId: string) => ["library", "above", workspaceId] as const,
   libraryPack: (workspaceId: string, kinds: string[]) => ["library", "pack", workspaceId, ...kinds] as const,
   libraryOrder: (workspaceId: string) => ["library", "order", workspaceId] as const,
   libraryProjects: (workspaceId: string) => ["library", "projects", workspaceId] as const,

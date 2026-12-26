@@ -14,6 +14,7 @@ import { shortPath } from "@/lib/path";
 import { waitingIn, type Waiting } from "@/lib/waiting";
 import { useHealth, useHomeDir, usePauseProject, useProject, useStartProject, useWorkNow } from "@/queries/hooks";
 import { ProjectLibrary } from "@/screens/library/LibraryScreen";
+import { OfferRulesAbove } from "@/screens/library/RulesAbove";
 import { NeedsBand } from "@/screens/needs/NeedsBand";
 import { ProjectReports } from "@/screens/reports/ProjectReports";
 import { Budget } from "./Budget";
@@ -160,6 +161,7 @@ export function ProjectScreen() {
       <Header project={p} />
       <GitBar key={p.id} project={p} isCode={tab === "code"} />
       <Needs project={p} tab={tab} />
+      <OfferRulesAbove key={`above ${p.id}`} project={p} />
       <Tabs
         label={p.name}
         value={open.name}

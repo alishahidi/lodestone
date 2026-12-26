@@ -9,6 +9,7 @@ What changed for people who use Lodestone. The versions follow [Semantic Version
 - The right mouse button opens a menu of Lodestone and not the one of a browser: cut, copy, paste and select all for texts, and the actions of a project, a task, a link or a library item. The Menu key and Shift+F10 open it too.
 - Library: tell Lodestone in your own words what to change, such as "make this rule shorter". It shows you the change, and saves it only after your yes.
 - Library > Apply says that you normally do not need it, what it writes and where, and how to undo it. No project is ticked at the start.
+- When a folder above a project has rules for Claude Code, Lodestone offers to take them into your library. Library > Packs lists these folders.
 
 ## [0.1.0-alpha.4] - 2026-12-26
 

@@ -1,12 +1,13 @@
 //! `library_*` commands about where items come from. A source is read into memory, the user sees each
 //! item beside the library, and only then something is taken.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use lodestone_domain::{ItemBody, LibraryKind, LibrarySource, SourceKind, Workspace};
+use lodestone_domain::{Id, ItemBody, LibraryKind, LibrarySource, SourceKind, Workspace};
 use lodestone_library::{
-    beside_library, draft_pack, for_pack, look_at, place_of, take, write_pack, Finding, FoundState,
-    KnownHere, LibraryError, LookBeside, PackDraft, SourceLook,
+    beside_library, draft_pack, folder_above, for_pack, look_at, place_of, take, write_pack,
+    Finding, FoundState, KnownHere, LibraryError, LookBeside, PackDraft, SourceLook,
 };
 use serde::Serialize;
 use tauri::State;
@@ -103,6 +104,48 @@ pub async fn library_sources(
     workspace_id: String,
 ) -> AppResult<Vec<LibrarySource>> {
     Ok(state.store.library_sources(&workspace_id).await?)
+}
+
+/// Rules in a folder above projects of a workspace.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+pub struct RulesAbove {
+    /// The folder.
+    pub folder: String,
+    /// The projects that stand in it.
+    pub project_ids: Vec<Id>,
+    /// What each item is that the library could take from there.
+    pub kinds: Vec<LibraryKind>,
+}
+
+/// The rules in the folders above the projects of a workspace. It only reads, and takes nothing over.
+#[tauri::command]
+pub async fn library_rules_above(
+    state: State<'_, AppState>,
+    workspace_id: String,
+) -> AppResult<Vec<RulesAbove>> {
+    let home = std::env::home_dir();
+    let mut found: BTreeMap<PathBuf, Vec<Id>> = BTreeMap::new();
+    for project in state.store.list_projects(&workspace_id).await? {
+        if let Some(folder) = folder_above(Path::new(&project.root_path), home.as_deref()) {
+            found.entry(folder).or_default().push(project.id);
+        }
+    }
+    let mut all = vec![];
+    for (folder, project_ids) in found {
+        let folder = folder.display().to_string();
+        // One that cannot be read says so when the user opens it.
+        let look = look_at(SourceKind::Folder, &folder).await;
+        let items = look.map(|look| look.items).unwrap_or_default();
+        let kinds: Vec<_> = items.iter().map(|item| item.body.kind()).collect();
+        if !kinds.is_empty() {
+            all.push(RulesAbove {
+                folder,
+                project_ids,
+                kinds,
+            });
+        }
+    }
+    Ok(all)
 }
 
 /// Reads a source and compares it with the library of a workspace, or with an empty one. Nothing is written.

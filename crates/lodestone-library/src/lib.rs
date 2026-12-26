@@ -27,6 +27,7 @@ pub use pull::PullTo;
 pub use secret::{find_secret, holds_secret};
 pub use session::{session_servers, Given, SessionLibrary};
 pub use source::{
-    beside_library, draft_pack, for_pack, look_at, place_of, take, write_pack, Finding,
-    FindingKind, Found, FoundLook, FoundState, KnownHere, LookBeside, PackDraft, SourceLook,
+    beside_library, draft_pack, folder_above, for_pack, look_at, place_of, take, write_pack,
+    Finding, FindingKind, Found, FoundLook, FoundState, KnownHere, LookBeside, PackDraft,
+    SourceLook,
 };
