@@ -31,4 +31,5 @@ pub mod source;
 pub mod task;
 pub mod understand;
 pub mod updates;
+pub mod walks;
 pub mod workspace;

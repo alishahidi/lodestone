@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO walks (id, project_id, walk, created_at, updated_at) VALUES (?, ?, ?, ?, ?)\n             ON CONFLICT (id) DO UPDATE SET walk = excluded.walk, updated_at = excluded.updated_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "91dcdfc845b9534dd1e2c23e4ddb7190a0367fe09160340f817258c0fa35fea1"
+}

@@ -98,6 +98,15 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::merges::git_undo_merge,
             commands::understand::request_understand,
             commands::understand::request_stop_reading,
+            commands::walks::walk_list,
+            commands::walks::walk_get,
+            commands::walks::walk_start,
+            commands::walks::walk_go_on,
+            commands::walks::walk_stop,
+            commands::walks::walk_leave_out,
+            commands::walks::walk_did_it,
+            commands::walks::walk_delete,
+            commands::walks::walk_ask,
             commands::updates::updates_look,
             commands::updates::updates_set_on,
             commands::updates::updates_skip,
@@ -262,6 +271,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             events::ChangeProgressEvent,
             events::TaskProgressEvent,
             events::WorkChangedEvent,
+            events::WalkChangedEvent,
             events::OpenPlaceEvent,
             events::CloseAskedEvent
         ])

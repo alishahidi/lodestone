@@ -1,8 +1,409 @@
-//! What a merge brings, sorted by what a person has to look at. Git counts it; no model says it.
+//! A request that is worked through step by step, and what each step found. What a merge brings is counted by git; no model
+//! says it. A result never promises that something is safe: it says what was looked at, and what was not.
 
 use serde::{Deserialize, Serialize};
 
-use crate::enums::ParseEnumError;
+use crate::branches::BranchChoice;
+use crate::entities::Timestamp;
+use crate::enums::{ParseEnumError, TaskWay};
+use crate::understand::{AskedStep, Understood};
+use crate::verify::{Check, CheckStatus};
+
+string_enum! {
+    /// What a step of a request does.
+    pub enum StepKind {
+        /// A merge is made on no branch.
+        Prepare => "prepare",
+        /// Git counts what the merge brings.
+        Changes => "changes",
+        /// Claude Code looks for what can go wrong, and answers.
+        Safe => "safe",
+        /// The project's own commands run.
+        Test => "test",
+        /// The branch gets the merge.
+        Land => "land",
+        /// Claude Code reads and answers.
+        Answer => "answer",
+        /// Claude Code changes files.
+        Change => "change",
+        /// The user commits.
+        Commit => "commit",
+        /// The user pushes.
+        Push => "push",
+        /// The user asks others to take the branch in.
+        PullRequest => "pull_request",
+    }
+}
+
+impl StepKind {
+    /// Whether only the user does it, with a click of its own.
+    pub fn is_users(self) -> bool {
+        matches!(self, Self::Commit | Self::Push | Self::PullRequest)
+    }
+}
+
+string_enum! {
+    /// How far a step is.
+    #[derive(Default)]
+    pub enum StepState {
+        /// It comes later.
+        #[default]
+        Waiting => "waiting",
+        /// It goes on now.
+        Running => "running",
+        /// The user has to do or decide something.
+        NeedsYou => "needs_you",
+        /// It ended well.
+        Done => "done",
+        /// It found something wrong, or could not be done.
+        Failed => "failed",
+        /// It was left out.
+        Skipped => "skipped",
+    }
+}
+
+string_enum! {
+    /// How far a request is.
+    pub enum WalkState {
+        /// Lodestone works on it.
+        Running => "running",
+        /// It waits for the user.
+        NeedsYou => "needs_you",
+        /// The user stopped it, or Lodestone was closed. It can go on.
+        Stopped => "stopped",
+        /// Every step is over.
+        Done => "done",
+    }
+}
+
+string_enum! {
+    /// What to make of a merge.
+    pub enum Verdict {
+        /// Nothing speaks against it.
+        Ready => "ready",
+        /// Somebody should look at something first.
+        Look => "look",
+        /// Something is wrong.
+        NotReady => "not_ready",
+    }
+}
+
+/// Something that can go wrong with a merge.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Risk {
+    /// It must be put right before the merge.
+    pub is_serious: bool,
+    /// What goes wrong and for whom, in one or two short sentences in the language of the request.
+    pub words: String,
+    /// The file it is about, as it stands in the change. Null when it is about none.
+    pub file: Option<String>,
+}
+
+/// What Claude Code says about a prepared merge.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct SafetyAnswer {
+    /// The answer to the request as Markdown, in its language: what the merge changes, for people. At most 24,000 characters.
+    pub text: String,
+    /// What can go wrong, the worst first. Empty when nothing was found.
+    pub risks: Vec<Risk>,
+    /// What was not looked at or cannot be known from the files, each in one short sentence.
+    pub not_checked: Vec<String>,
+}
+
+/// Most characters of such an answer.
+const MAX_TEXT: usize = 24_000;
+
+/// What is wrong with such an answer. Empty when it can be used.
+pub fn check_safety(answer: &SafetyAnswer, files: &[BroughtFile]) -> Vec<String> {
+    let mut problems = Vec::new();
+    if answer.text.trim().is_empty() {
+        problems.push("`text` is empty.".to_owned());
+    }
+    if answer.text.chars().count() > MAX_TEXT {
+        problems.push(format!("`text` is longer than {MAX_TEXT} characters."));
+    }
+    if answer.risks.iter().any(|r| r.words.trim().is_empty()) {
+        problems.push("A risk has no words.".to_owned());
+    }
+    for file in answer.risks.iter().filter_map(|r| r.file.as_ref()) {
+        if !files.iter().any(|f| f.path == *file) {
+            problems.push(format!(
+                "The merge does not change \"{file}\". Use a path of the change, or null."
+            ));
+        }
+    }
+    problems
+}
+
+/// One step of a request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct WalkStep {
+    /// What it does.
+    pub kind: StepKind,
+    /// How far it is.
+    pub state: StepState,
+    /// The words of the request for it. Empty for a step that Lodestone added.
+    pub words: String,
+    /// What came of it, or what the user has to do, in one or two sentences.
+    pub note: Option<String>,
+    /// The run of Claude Code. Its log is found by it.
+    pub run_id: Option<String>,
+    /// The task that does it.
+    pub task_id: Option<String>,
+    /// What the project's commands said.
+    pub checks: Vec<Check>,
+    /// What the merge changes.
+    pub files: Vec<BroughtFile>,
+    /// How many commits it brings.
+    pub commits: u32,
+    /// What Claude Code said about it.
+    pub safety: Option<SafetyAnswer>,
+}
+
+impl WalkStep {
+    /// A step that comes later.
+    pub fn new(kind: StepKind, words: &str) -> Self {
+        Self {
+            kind,
+            state: StepState::Waiting,
+            words: words.to_owned(),
+            note: None,
+            run_id: None,
+            task_id: None,
+            checks: Vec::new(),
+            files: Vec::new(),
+            commits: 0,
+            safety: None,
+        }
+    }
+
+    /// Whether nothing of it is left to do. Commands that ran and failed are over too: what follows from it is another step.
+    pub fn is_over(&self) -> bool {
+        match self.state {
+            StepState::Done | StepState::Skipped => true,
+            StepState::Failed => !self.checks.is_empty(),
+            _ => false,
+        }
+    }
+}
+
+/// The merge of a request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct WalkMerge {
+    /// The branch that is brought in.
+    pub from: String,
+    /// The remote that has it newest. `None` for the branch of this computer.
+    pub remote: Option<String>,
+    /// The branch that gets it.
+    pub into: String,
+    /// Where that one ended when the merge was made. Empty until then.
+    pub ours: String,
+    /// The merge itself, on no branch. Empty until it is made, and when there is nothing to bring in.
+    pub commit: String,
+}
+
+/// A question about a request, and its answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct WalkTalk {
+    /// What the user asked.
+    pub question: String,
+    /// The answer as Markdown.
+    pub answer: String,
+}
+
+/// A request that is worked through step by step.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct Walk {
+    /// Its id.
+    pub id: String,
+    /// The project.
+    pub project_id: String,
+    /// The words of the user.
+    pub request: String,
+    /// How far it is.
+    pub state: WalkState,
+    /// Its steps, in order.
+    pub steps: Vec<WalkStep>,
+    /// The merge, when it has one.
+    pub merge: Option<WalkMerge>,
+    /// How the step works that changes files.
+    pub way: TaskWay,
+    /// The branch that the user chose for it, until it begins.
+    pub branch: Option<BranchChoice>,
+    /// What the user asked about it since.
+    pub talk: Vec<WalkTalk>,
+    /// When it was made.
+    pub created_at: Timestamp,
+    /// When something last happened.
+    pub updated_at: Timestamp,
+}
+
+/// The steps that Lodestone makes of what was asked for, and the merge among them. `here` is the branch that is checked out.
+/// Fails with a sentence for the user.
+pub fn steps_of(
+    asked: &Understood,
+    here: Option<&str>,
+) -> Result<(Vec<WalkStep>, Option<WalkMerge>), String> {
+    let has = |step: AskedStep| asked.steps.iter().any(|s| s.step == step);
+    let joins = |step: AskedStep| matches!(step, AskedStep::Get | AskedStep::Merge);
+    if asked.steps.iter().filter(|s| joins(s.step)).count() > 1 {
+        return Err("One request can do one merge. Ask for the other one after it.".into());
+    }
+    let merges = asked.steps.iter().any(|s| joins(s.step));
+    // Questions and tests are about the merge, unless files are changed after it.
+    let is_about_merge = merges && !has(AskedStep::Change);
+    let words_of = |step: AskedStep| {
+        let found = asked.steps.iter().find(|s| s.step == step);
+        found.map_or("", |s| s.words.as_str())
+    };
+    let (mut steps, mut merge) = (Vec::new(), None);
+    for one in &asked.steps {
+        match one.step {
+            AskedStep::Get | AskedStep::Merge => {
+                merge = Some(merge_of(asked, one.step, one.branch.as_deref(), here)?);
+                steps.push(WalkStep::new(StepKind::Prepare, &one.words));
+                steps.push(WalkStep::new(StepKind::Changes, ""));
+                if is_about_merge && has(AskedStep::Answer) {
+                    let words = words_of(AskedStep::Answer);
+                    steps.push(WalkStep::new(StepKind::Safe, words));
+                }
+                let words = match is_about_merge {
+                    true => words_of(AskedStep::Test),
+                    false => "",
+                };
+                steps.push(WalkStep::new(StepKind::Test, words));
+                steps.push(WalkStep::new(StepKind::Land, ""));
+            }
+            AskedStep::Answer | AskedStep::Test if is_about_merge => {}
+            AskedStep::Answer => steps.push(WalkStep::new(StepKind::Answer, &one.words)),
+            AskedStep::Test => steps.push(WalkStep::new(StepKind::Test, &one.words)),
+            AskedStep::Change => steps.push(WalkStep::new(StepKind::Change, &one.words)),
+            AskedStep::Commit => steps.push(WalkStep::new(StepKind::Commit, &one.words)),
+            AskedStep::Push => steps.push(WalkStep::new(StepKind::Push, &one.words)),
+            AskedStep::PullRequest => {
+                steps.push(WalkStep::new(StepKind::PullRequest, &one.words));
+            }
+        }
+    }
+    match steps.is_empty() {
+        true => Err("Nothing is asked for yet.".into()),
+        false => Ok((steps, merge)),
+    }
+}
+
+fn merge_of(
+    asked: &Understood,
+    step: AskedStep,
+    other: Option<&str>,
+    here: Option<&str>,
+) -> Result<WalkMerge, String> {
+    let own = asked.branch.as_deref().or(here);
+    let own = own.ok_or("No branch is checked out in your folder.")?;
+    let (from, into) = match (step, other) {
+        // Without a name it is the same branch of the remote.
+        (AskedStep::Get, other) => (other.unwrap_or(own), own),
+        (_, Some(other)) => (own, other),
+        (_, None) => return Err("Say which branch gets the merge.".into()),
+    };
+    if from == into && step != AskedStep::Get {
+        return Err("A branch cannot be merged into itself.".into());
+    }
+    Ok(WalkMerge {
+        from: from.to_owned(),
+        remote: None,
+        into: into.to_owned(),
+        ours: String::new(),
+        commit: String::new(),
+    })
+}
+
+impl Walk {
+    /// The step that is next, or where it stands.
+    pub fn current(&self) -> Option<usize> {
+        self.steps.iter().position(|s| !s.is_over())
+    }
+
+    /// Leaves out every step of the merge that is not over, because there is nothing to merge or the user does not want it.
+    pub fn leave_out_merge(&mut self) {
+        for at in 0..self.steps.len() {
+            if self.is_in_merge(at) && !self.steps[at].is_over() {
+                self.steps[at].state = StepState::Skipped;
+            }
+        }
+    }
+
+    /// Whether a step belongs to the merge: it stands between its beginning and its end.
+    pub fn is_in_merge(&self, at: usize) -> bool {
+        let find = |kind: StepKind| self.steps.iter().position(|s| s.kind == kind);
+        let ends = find(StepKind::Prepare).zip(find(StepKind::Land));
+        ends.is_some_and(|(first, last)| (first..=last).contains(&at))
+    }
+
+    /// Forgets what is known about the merge, because its branch moved.
+    pub fn begin_merge_again(&mut self) {
+        for at in 0..self.steps.len() {
+            if self.is_in_merge(at) {
+                let step = &self.steps[at];
+                self.steps[at] = WalkStep::new(step.kind, &step.words);
+            }
+        }
+    }
+
+    /// What to make of its merge until now, and why. `None` before something is known.
+    pub fn verdict(&self) -> Option<(Verdict, Vec<String>)> {
+        self.merge.as_ref().filter(|m| !m.commit.is_empty())?;
+        let (mut verdict, mut why) = (Verdict::Ready, Vec::new());
+        let mut say = |how: Verdict, words: String| {
+            verdict = verdict.max(how);
+            why.push(words);
+        };
+        let find = |kind: StepKind| self.steps.iter().find(|s| s.kind == kind);
+        if let Some(test) = find(StepKind::Test) {
+            let failed = test
+                .checks
+                .iter()
+                .filter(|c| c.status == CheckStatus::Failed);
+            for check in failed {
+                say(Verdict::NotReady, check.detail.clone());
+            }
+            if test.is_over() && !test.checks.iter().any(|c| c.status == CheckStatus::Passed) {
+                say(Verdict::Look, "It was not tested.".into());
+            }
+        }
+        if let Some(safety) = find(StepKind::Safe).and_then(|s| s.safety.as_ref()) {
+            for risk in &safety.risks {
+                let how = match risk.is_serious {
+                    true => Verdict::NotReady,
+                    false => Verdict::Look,
+                };
+                say(how, risk.words.clone());
+            }
+        }
+        let files = find(StepKind::Changes).map_or(&[][..], |s| s.files.as_slice());
+        let count = files
+            .iter()
+            .filter(|f| f.sort == FileSort::Migration)
+            .count();
+        if count > 0 {
+            let words = match count {
+                1 => "It changes a database: look at the migration.".to_owned(),
+                n => format!("It changes a database: look at the {n} migrations."),
+            };
+            say(Verdict::Look, words);
+        }
+        Some((verdict, why))
+    }
+}
 
 string_enum! {
     /// What happened to a file.
@@ -118,6 +519,121 @@ impl BroughtFile {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::understand::{Asked, AskedPlace, WorkKind};
+    use crate::verify::CheckKind;
+
+    fn asked(steps: &[(AskedStep, Option<&str>)], branch: Option<&str>) -> Understood {
+        let step = |(step, branch): &(AskedStep, Option<&str>)| Asked {
+            step: *step,
+            words: step.to_string(),
+            quote: "x".into(),
+            branch: branch.map(str::to_owned),
+        };
+        Understood {
+            kind: WorkKind::Pull,
+            steps: steps.iter().map(step).collect(),
+            place: AskedPlace::Current,
+            branch: branch.map(str::to_owned),
+            gives: "It is merged.".into(),
+            question: None,
+        }
+    }
+
+    fn kinds(steps: &[WalkStep]) -> Vec<StepKind> {
+        steps.iter().map(|s| s.kind).collect()
+    }
+
+    #[test]
+    fn a_merge_is_looked_at_and_tested_before_its_branch_gets_it() {
+        use StepKind::{Change, Changes, Land, Prepare, Push, Safe, Test};
+        let get = (AskedStep::Get, Some("staging"));
+        let all = [get, (AskedStep::Answer, None), (AskedStep::Test, None)];
+        let (steps, merge) = steps_of(&asked(&all, Some("fix/x")), Some("main")).unwrap();
+        assert_eq!(kinds(&steps), [Prepare, Changes, Safe, Test, Land]);
+        let merge = merge.unwrap();
+        assert_eq!((&*merge.from, &*merge.into), ("staging", "fix/x"));
+        // Nobody asked for an opinion, but it is tested all the same.
+        let (steps, _) = steps_of(&asked(&[get], None), Some("fix/x")).unwrap();
+        assert_eq!(kinds(&steps), [Prepare, Changes, Test, Land]);
+        // Tests after a change are about the change.
+        let all = [
+            get,
+            (AskedStep::Change, None),
+            (AskedStep::Test, None),
+            (AskedStep::Push, None),
+        ];
+        let (steps, _) = steps_of(&asked(&all, None), Some("fix/x")).unwrap();
+        assert_eq!(
+            kinds(&steps),
+            [Prepare, Changes, Test, Land, Change, Test, Push]
+        );
+        // The other way round.
+        let (_, merge) = steps_of(
+            &asked(&[(AskedStep::Merge, Some("main"))], None),
+            Some("fix/x"),
+        )
+        .unwrap();
+        assert_eq!(
+            merge.map(|m| (m.from, m.into)),
+            Some(("fix/x".into(), "main".into()))
+        );
+        assert!(steps_of(&asked(&[get], None), None).is_err());
+        assert!(steps_of(&asked(&[get, get], None), Some("x")).is_err());
+    }
+
+    #[test]
+    fn a_merge_is_never_called_ready_when_something_was_not_looked_at() {
+        let all = [(AskedStep::Get, Some("staging")), (AskedStep::Answer, None)];
+        let (steps, merge) = steps_of(&asked(&all, None), Some("fix/x")).unwrap();
+        let mut walk = Walk {
+            id: "w".into(),
+            project_id: "p".into(),
+            request: "merge staging".into(),
+            state: WalkState::Running,
+            steps,
+            merge,
+            way: TaskWay::Normal,
+            branch: None,
+            talk: Vec::new(),
+            created_at: 0,
+            updated_at: 0,
+        };
+        assert_eq!(walk.verdict(), None);
+        walk.merge.as_mut().unwrap().commit = "abc".into();
+        walk.steps[3].state = StepState::Done;
+        let verdict = |walk: &Walk| walk.verdict().map(|(v, _)| v);
+        assert_eq!(verdict(&walk), Some(Verdict::Look), "no command ran");
+        let check = |status| Check::new(CheckKind::Test, status, "The tests");
+        walk.steps[3].checks = vec![check(CheckStatus::Passed)];
+        assert_eq!(verdict(&walk), Some(Verdict::Ready));
+        walk.steps[1].files = vec![BroughtFile::new(
+            "db/migration/V2.sql",
+            FileChange::New,
+            1,
+            0,
+        )];
+        assert_eq!(verdict(&walk), Some(Verdict::Look));
+        walk.steps[3].checks.push(check(CheckStatus::Failed));
+        assert_eq!(verdict(&walk), Some(Verdict::NotReady));
+        walk.leave_out_merge();
+        assert_eq!(walk.current(), None);
+    }
+
+    #[test]
+    fn a_risk_names_a_file_of_the_change() {
+        let files = [BroughtFile::new("a.rs", FileChange::New, 1, 0)];
+        let answer = |file: &str| SafetyAnswer {
+            text: "It adds a rate.".into(),
+            risks: vec![Risk {
+                is_serious: false,
+                words: "It rounds.".into(),
+                file: Some(file.into()),
+            }],
+            not_checked: Vec::new(),
+        };
+        assert!(check_safety(&answer("a.rs"), &files).is_empty());
+        assert_eq!(check_safety(&answer("b.rs"), &files).len(), 1);
+    }
 
     #[test]
     fn a_file_is_sorted_by_its_name() {

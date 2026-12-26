@@ -29,6 +29,8 @@ pub enum Job {
     PlanningTogether,
     /// Reads something from the Inbox.
     Reading,
+    /// Works through the steps of a request.
+    Walking,
     /// A run that only shows that Claude Code answers.
     Trial,
 }
@@ -141,6 +143,12 @@ pub struct RunTicket {
 }
 
 impl RunTicket {
+    /// Whether somebody asked to stop it, or the app is closing.
+    pub fn is_stopped(&self) -> bool {
+        let inner = self.runs.lock();
+        inner.closing || inner.runs.get(&self.id).is_some_and(|run| run.stopped)
+    }
+
     /// Adds the way to cancel the run, each time it starts. Cancels at once if that was asked for
     /// before, or if the app began to close.
     pub fn started(&self, canceller: Canceller) {

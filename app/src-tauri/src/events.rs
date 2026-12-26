@@ -11,6 +11,7 @@ use tauri_specta::Event;
 use tokio::sync::mpsc;
 
 use crate::closing::AtWork;
+use crate::commands::walks::WalkView;
 
 /// How often batched run output is flushed (≤ 10 updates per second).
 pub const OUTPUT_FLUSH_INTERVAL: Duration = Duration::from_millis(100);
@@ -100,6 +101,14 @@ pub struct TaskProgressEvent {
 pub struct WorkChangedEvent {
     /// The project.
     pub project_id: String,
+}
+
+/// Something of a request changed that is worked through step by step.
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type, Event)]
+#[tauri_specta(event_name = "walk:changed")]
+pub struct WalkChangedEvent {
+    /// The request as it is now.
+    pub view: WalkView,
 }
 
 /// The user clicked on a notification on their desktop. The window shows what it is about.

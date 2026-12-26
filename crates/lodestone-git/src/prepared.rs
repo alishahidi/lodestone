@@ -113,6 +113,17 @@ impl Git {
         self.let_go_merge(root, commit).await
     }
 
+    /// What differs between two commits, as a patch.
+    pub async fn change_between(
+        &self,
+        root: &Path,
+        old: &str,
+        new: &str,
+    ) -> Result<String, GitError> {
+        let args = ["diff-tree", "-p", "--no-color", "--no-ext-diff", old, new];
+        Ok(git(root, &args).await?.text())
+    }
+
     /// The files that differ between two commits, as git counts them.
     pub async fn brought_files(
         &self,
