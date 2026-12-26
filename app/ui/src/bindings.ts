@@ -3047,6 +3047,16 @@ export type Roadmap = {
 	milestones: PlannedMilestone[],
 };
 
+/**  Rules in a folder above projects of a workspace. */
+export type RulesAbove = {
+	/**  The folder. */
+	folder: string,
+	/**  The projects that stand in it. */
+	project_ids: string[],
+	/**  What each item is that the library could take from there. */
+	kinds: LibraryKind[],
+};
+
 /**  One Claude Code session. */
 export type Run = {
 	/**  Entity id. */
@@ -3103,16 +3113,6 @@ export type RunExitStatus =
 "drifted" | 
 /**  `--max-turns` was reached. */
 "max_turns";
-
-/**  Rules in a folder above projects of a workspace. */
-export type RulesAbove = {
-	/**  The folder. */
-	folder: string,
-	/**  The projects that stand in it. */
-	project_ids: string[],
-	/**  What each item is that the library could take from there. */
-	kinds: LibraryKind[],
-};
 
 /**  What a Claude Code run was for. */
 export type RunKind = 
