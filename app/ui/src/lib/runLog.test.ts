@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LogLine } from "@/bindings";
-import { readable } from "./runLog";
+import { readable, told } from "./runLog";
 
 const line = (change: Partial<LogLine>): LogLine => ({ kind: "said", parent: null, text: "", ...change });
 
@@ -53,4 +53,12 @@ describe("lines of subagents", () => {
     expect(ids([...lines, said("a1", "A")])).toMatchObject(before);
     expect(ids(lines.slice(1), 1)).toEqual({ B: before.B, b1: before.b1 });
   });
+});
+
+it("says what a tool does in words", () => {
+  expect(told({ kind: "Read", text: "Rate.java" })).toBe("Reads Rate.java");
+  expect(told({ kind: "Claude", text: "I look first." })).toBe("I look first.");
+  expect(told({ kind: "StructuredOutput", text: "{}" })).toBe("Hands in its answer");
+  expect(told({ kind: "failed", text: "No such file" })).toBe("It did not work: No such file");
+  expect(told({ kind: "mcp__x__y", text: "" })).toBe("Uses mcp__x__y");
 });

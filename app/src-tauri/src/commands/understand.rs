@@ -6,18 +6,34 @@ use std::path::Path;
 use lodestone_domain::understand::Understood;
 use lodestone_domain::Project;
 use lodestone_orchestrator::facts::Facts;
-use tauri::State;
+use tauri::{AppHandle, State};
 
 use super::branches::{invalid, planner};
-use crate::error::AppResult;
+use super::plan::{announce, follow};
+use crate::active_runs::Job;
+use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 
 /// How many of the last tasks are told: a request can be about one of them.
 const LAST_TASKS: usize = 5;
 
-/// Says which steps a request asks for. `correction` is what the user said about `before`, the answer until now.
+/// Its id in [`crate::active_runs::ActiveRuns`]: one request of a project is read at a time.
+fn reading_id(project_id: &str) -> String {
+    format!("understand-{project_id}")
+}
+
+/// Stops the reading of a request. Does nothing when none is read.
+#[tauri::command]
+pub async fn request_stop_reading(state: State<'_, AppState>, project_id: String) -> AppResult<()> {
+    state.runs.cancel(&reading_id(&project_id));
+    Ok(())
+}
+
+/// Says which steps a request asks for. `correction` is what the user said about `before`, the answer until now. How it goes
+/// is sent as `plan:progress`.
 #[tauri::command]
 pub async fn request_understand(
+    app: AppHandle,
     state: State<'_, AppState>,
     project_id: String,
     request: String,
@@ -28,6 +44,11 @@ pub async fn request_understand(
         return Err(invalid("Write what you want first."));
     }
     let project = state.store.get_project(&project_id).await?;
+    let ticket = state
+        .runs
+        .reserve_for(&reading_id(&project_id), Job::Sizing);
+    let ticket =
+        ticket.ok_or_else(|| AppError::new("busy", "Claude Code is reading a request already."))?;
     let (mut told, branches) = standing(&state, &project).await;
     if let Some(before) = before {
         let before = serde_json::to_string(&before)
@@ -35,7 +56,8 @@ pub async fn request_understand(
         told += &format!("\n\nYour first answer, which the user corrects:\n{before}");
     }
     let planner = planner(&state).await?;
-    let answer = planner.understand(&project, &request, &correction, &told, &branches, |_| {});
+    let tell = follow(&ticket, announce(app, project_id));
+    let answer = planner.understand(&project, &request, &correction, &told, &branches, tell);
     Ok(answer.await?)
 }
 

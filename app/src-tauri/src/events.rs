@@ -41,6 +41,8 @@ pub struct RunUsageEvent {
 pub struct PlanProgressEvent {
     /// The project being planned.
     pub project_id: String,
+    /// The run. Its log is found by it.
+    pub run_id: String,
     /// 1, or 2 when Claude Code is asked again after a wrong answer.
     pub attempt: u32,
     /// What it is doing now.
@@ -53,6 +55,8 @@ pub struct PlanProgressEvent {
 pub struct ChangeProgressEvent {
     /// The change set that is planned.
     pub change_id: String,
+    /// The run. Its log is found by it.
+    pub run_id: String,
     /// 1, or 2 when Claude Code is asked again after a wrong answer.
     pub attempt: u32,
     /// What it is doing now.
@@ -65,6 +69,8 @@ pub struct ChangeProgressEvent {
 pub struct InboxProgressEvent {
     /// The drop that is read.
     pub drop_id: String,
+    /// The run. Its log is found by it.
+    pub run_id: String,
     /// 1, or 2 when Claude Code is asked again after a wrong answer.
     pub attempt: u32,
     /// What it is doing now.

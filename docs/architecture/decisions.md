@@ -1395,3 +1395,15 @@ Some people keep `CLAUDE.md` or `.claude` in one folder above several projects.
 - **The project shows a line about them,** and "Look at them" opens the review that every folder has. Nothing is taken without a yes. "Not now" is kept, and Library > Packs still lists every such folder.
 - **The nearest folder with rules counts.** The home folder does not: every session reads `~/.claude` by itself.
 - **What was taken is a source like any other,** with "Update" and "Remove".
+
+## D131. How much moves is the user's choice, and a sign of work never stands still
+A desktop can ask for less motion without its user knowing it. Then the spinner stood still and the app looked frozen, and the website had no motion and no button for it.
+- **One place decides** (`lib/motionChoice.ts`): the choice in Settings > Motion, else the computer. The styles read it from `<html data-motion>`, not from a media query of their own.
+- **With less motion nothing changes its place.** Spinners, grey shapes and the last mark of a tape fade softly, because a still one says something false.
+- **The website still follows the system first,** but its button is always there, and the visitor's choice counts more and is kept.
+
+## D132. A run without a task says what it does too
+- **The window reads the log of the run,** as for a task. Before, the planner told every word and nobody passed it on. Progress events only carry the id of the run, so there is one reader and nothing is kept twice.
+- **The four newest lines stand there in plain words,** and the whole log on a click, also after the run, after a failure and after the window was loaded again.
+- **After 30 seconds without a line it says that it still works.** Claude Code does not write down its thinking, and Lodestone does not invent any.
+- **Reading a request can be stopped,** like planning.

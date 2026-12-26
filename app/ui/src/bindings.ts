@@ -76,6 +76,8 @@ export const commands = {
 	planAnswerOwn: (projectId: string, index: number, words: string, options?: InvokeOptions) => __TAURI_INVOKE<PlanDraft>("plan_answer_own", { projectId, index, words }, options),
 	/** Keeps what the user wants to say besides the questions. The next runs are told it word for word. */
 	planSetNotes: (projectId: string, notes: string, options?: InvokeOptions) => __TAURI_INVOKE<PlanDraft>("plan_set_notes", { projectId, notes }, options),
+	/** The last run that looked into a request or planned it, so that its log can be read after it. `None` when there is none. */
+	planLastRun: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<Run | null>("plan_last_run", { projectId }, options),
 	/** Stops the planning run of a project. Does nothing when there is none. */
 	planCancel: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("plan_cancel", { projectId }, options),
 	/** Writes `RULES.md`, `PRD.md` and `ARCHITECTURE.md` for the sized request. */
@@ -138,8 +140,13 @@ export const commands = {
 	mergeDrop: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("merge_drop", { projectId }, options),
 	/** Undoes the last merge into the branch that is checked out. The merge is kept under another name. */
 	gitUndoMerge: (projectId: string, commit: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_undo_merge", { projectId, commit }, options),
-	/** Says which steps a request asks for. `correction` is what the user said about `before`, the answer until now. */
+	/**
+	 * Says which steps a request asks for. `correction` is what the user said about `before`, the answer until now. How it goes
+	 * is sent as `plan:progress`.
+	 */
 	requestUnderstand: (projectId: string, request: string, correction: string, before: Understood | null, options?: InvokeOptions) => __TAURI_INVOKE<Understood>("request_understand", { projectId, request, correction, before }, options),
+	/** Stops the reading of a request. Does nothing when none is read. */
+	requestStopReading: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("request_stop_reading", { projectId }, options),
 	/** What is known about a newer version. GitHub is asked first when the user allowed it and it is time, or when they want it now. */
 	updatesLook: (nowPlease: boolean, options?: InvokeOptions) => __TAURI_INVOKE<Updates>("updates_look", { nowPlease }, options),
 	/** Lets Lodestone ask by itself once a day, or not. */
@@ -975,6 +982,8 @@ export type ChangePart = {
 export type ChangeProgressEvent = {
 	/**  The change set that is planned. */
 	change_id: string,
+	/**  The run. Its log is found by it. */
+	run_id: string,
 	/**  1, or 2 when Claude Code is asked again after a wrong answer. */
 	attempt: number,
 	/**  What it is doing now. */
@@ -1633,6 +1642,8 @@ export type InboxKind =
 export type InboxProgressEvent = {
 	/**  The drop that is read. */
 	drop_id: string,
+	/**  The run. Its log is found by it. */
+	run_id: string,
 	/**  1, or 2 when Claude Code is asked again after a wrong answer. */
 	attempt: number,
 	/**  What it is doing now. */
@@ -2530,6 +2541,8 @@ export type PlanDraft = {
 export type PlanProgressEvent = {
 	/**  The project being planned. */
 	project_id: string,
+	/**  The run. Its log is found by it. */
+	run_id: string,
 	/**  1, or 2 when Claude Code is asked again after a wrong answer. */
 	attempt: number,
 	/**  What it is doing now. */

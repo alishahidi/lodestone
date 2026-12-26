@@ -766,7 +766,14 @@ async fn a_lost_connection_is_passed_on_while_claude_code_tries_again() {
     let mut heard = Vec::new();
     let sizing = plan::size_request(&t.state(), &p.id, "Add a dark theme", |p| heard.push(p)).await;
     assert_eq!(sizing.unwrap_err().code, "run_failed");
+    // The window reads the log of the run by its id.
+    let run_id = heard[0].run_id.clone();
+    let run = t.state().store.get_run(&run_id).await.unwrap();
+    assert!(run.log_path.is_some());
+    let last = plan::plan_last_run(t.state(), p.id.clone()).await.unwrap();
+    assert_eq!(last.map(|r| r.id), Some(run_id.clone()));
     let progress = |activity| plan::Progress {
+        run_id: run_id.clone(),
         attempt: 1,
         activity,
     };

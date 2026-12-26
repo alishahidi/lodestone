@@ -3,17 +3,32 @@ import type { Project, TaskWay } from "@/bindings";
 import { Button } from "@/components/Button";
 import { Icon } from "@/components/Icon";
 import { Menu } from "@/components/Menu";
-import { Working } from "@/components/Working";
+import { StatusLabel } from "@/components/Status";
 import { SendKey } from "@/components/WriteBox";
-import { errorMessage } from "@/lib/errors";
+import { errorMessage, isAppError } from "@/lib/errors";
 import { taskPath } from "@/lib/tasks";
 import { wholeRequest } from "@/lib/request";
 import { suggestWay, taskWay, ways, type Way } from "@/lib/ways";
 import { useDoRequest, useHealth } from "@/queries/hooks";
-import { useUnderstand } from "@/queries/understand";
+import { useStopReadingRequest, useUnderstand } from "@/queries/understand";
+import { usePlanning } from "@/stores/planning";
 import { useUnderstood } from "@/stores/understood";
+import { Elapsed, progressText } from "./plan/Progress";
 import { useTrustFirst } from "./plan/useTrustFirst";
 import { UnderstoodCard } from "./Understood";
+
+/** While Claude Code reads the request: what it does now, for how long, and the way to stop it. */
+function ReadingRequest({ projectId }: { projectId: string }) {
+  const run = usePlanning((s) => s.runs[projectId]);
+  const stop = useStopReadingRequest(projectId);
+  return (
+    <span className="flex min-w-0 flex-wrap items-center gap-x-2">
+      <StatusLabel status="in_progress" className="whitespace-normal">{progressText(run, "Claude Code reads your request")}</StatusLabel>
+      <Elapsed run={run} className="text-fg2 wrap-anywhere" />
+      <Button variant="quiet" busy={stop.isPending || stop.isSuccess} onClick={() => stop.mutate()}>Stop</Button>
+    </span>
+  );
+}
 
 /**
  * How a request goes on. Claude Code first says what it understood, and the user corrects it or starts it. Who knows the way
@@ -66,7 +81,7 @@ export function Ways({ project, text, planLabel, planNote, disabled, onPlan }: {
         : "Claude Code first says what it understood. It changes nothing.";
   const direct = (
     <div className="flex min-w-0 basis-full flex-wrap items-center gap-2">
-      <span className="min-w-0 flex-1 basis-60 text-xs text-fg2">{understand.isPending ? <Working of={understand}>reads your request</Working> : note}</span>
+      <span className="min-w-0 flex-1 basis-60 text-xs text-fg2">{understand.isPending ? <ReadingRequest projectId={project.id} /> : note}</span>
       <span className="ml-auto flex items-center gap-2">
         <SendKey />
         <span className="flex">
@@ -124,7 +139,7 @@ export function Ways({ project, text, planLabel, planNote, disabled, onPlan }: {
       ) : (
         <>
           {direct}
-          {understand.error && (
+          {understand.error && !(isAppError(understand.error) && understand.error.code === "cancelled") && (
             <p role="alert" className="wrap-anywhere text-failed">
               It was not understood. {errorMessage(understand.error)} You can still choose a way yourself.
             </p>

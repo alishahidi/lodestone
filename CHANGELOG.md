@@ -2,6 +2,12 @@
 
 What changed for people who use Lodestone. The versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+- Spinners and grey loading shapes never stand still any more, also when your desktop asks for less motion. Settings > Motion lets you choose: System, Full or Less.
+- While Claude Code reads a request, plans, or reads the Inbox, you see what it says and does. The whole log can be opened, also afterwards and when it failed.
+- Reading a request can be stopped.
+
 ## [0.1.0-alpha.5] - 2026-12-26
 
 - Links finds more: a library that a project uses only on a shared branch such as `develop`, the files of a Spring Cloud Config server, services that are called by their name, and Maven names from properties.

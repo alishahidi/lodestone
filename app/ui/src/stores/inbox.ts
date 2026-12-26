@@ -60,7 +60,7 @@ let listening: Promise<unknown> | null = null;
 /** Follows every reading from the first one on: the user can be on another screen while Claude Code reads. */
 export function listenForReading(): Promise<unknown> {
   listening ??= events.inboxProgress
-    .listen(({ payload: { drop_id, attempt, activity } }) => useInboxStore.getState().setProgress(drop_id, { attempt, activity }))
+    .listen(({ payload: { drop_id, ...progress } }) => useInboxStore.getState().setProgress(drop_id, progress))
     .catch((error: unknown) => {
       listening = null; // so the next one tries again
       throw error;

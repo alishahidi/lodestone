@@ -9,6 +9,7 @@ import { SureButton } from "@/components/SureButton";
 import { errorMessage, isAppError } from "@/lib/errors";
 import { useHealth } from "@/queries/hooks";
 import { useDeleteDrop, useInboxDrop, useReadDrop, useReading, useStopReading } from "@/queries/inbox";
+import { WhatItDoes } from "@/components/WhatItDoes";
 import { Elapsed, progressText } from "@/screens/project/plan/Progress";
 import { listenForReading, useInboxStore } from "@/stores/inbox";
 import { ReviewDrop } from "./ReviewDrop";
@@ -52,6 +53,7 @@ function Reading({ dropped }: { dropped: InboxDrop }) {
         </div>
         <Elapsed run={run} />
       </div>
+      <WhatItDoes runId={run?.run_id} isLive className="max-w-[800px]" />
       <Notes notes={dropped.notes} />
       <p className="text-fg2">You can go on with something else. The proposals wait for you in the Inbox.</p>
       <div className="flex max-w-[640px] flex-col gap-4">

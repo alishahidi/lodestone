@@ -1057,8 +1057,13 @@ function runLogOptions(qc: QueryClient, taskId: string, runId: string, live: boo
 }
 
 /** The log of a run. */
-export function useRunLog(taskId: string, runId: string, live: boolean) {
-  return useQuery(runLogOptions(useQueryClient(), taskId, runId, live));
+export function useRunLog(taskId: string, runId: string, live: boolean, enabled = true) {
+  return useQuery({ ...runLogOptions(useQueryClient(), taskId, runId, live), enabled });
+}
+
+/** The last run that looked into a request of a project or planned it, to read its log after it. */
+export function useLastPlanRun(projectId: string, isRunning: boolean) {
+  return useQuery({ queryKey: qk.planLastRun(projectId, isRunning), queryFn: () => commands.planLastRun(projectId), staleTime: 0 });
 }
 
 /** Here, so that the lines are made again only when the log is another one. */
