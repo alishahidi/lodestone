@@ -1,7 +1,9 @@
+import { isLessMotion } from "./motionChoice";
+
 /** Movements that CSS cannot do: of what goes away, and of what changes its place. The lengths are tokens. */
 
-/** Whether nothing may move: the computer asks for less motion, or this is no real browser. */
-const isCalm = () => typeof Element.prototype.animate !== "function" || matchMedia("(prefers-reduced-motion: reduce)").matches;
+/** Whether nothing may move: the user or the computer asks for less motion, or this is no real browser. */
+const isCalm = () => typeof Element.prototype.animate !== "function" || isLessMotion();
 
 const token = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const timing = (name: "--quick" | "--calm"): KeyframeAnimationOptions => ({ duration: parseFloat(token(name)) || 0, easing: token("--ease") || "ease" });

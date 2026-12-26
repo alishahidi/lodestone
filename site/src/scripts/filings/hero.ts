@@ -1,6 +1,6 @@
 import { find, findAll } from "../dom";
 import { drawLogo, LOGO_TOP, magnetAt } from "../logo";
-import { isStill } from "../motion";
+import { isStill, onMotionChange } from "../motion";
 import { clamp } from "../numbers";
 import { polesOf, pullAt, scaleOf } from "./field";
 import { loosely, type Needle, paintNeedles, sheet, turn } from "./needles";
@@ -75,9 +75,7 @@ export function startHero(): void {
     };
   });
 
-  if (isStill() || scrollY >= NEAR_TOP) return;
-  moment = 0;
-  drawLogo(logo, moment);
+  let hasOpened = false;
   let start = 0;
   const open = (now: number) => {
     start ||= now + WAIT_MS;
@@ -86,5 +84,14 @@ export function startHero(): void {
     wake(scene, isLogoOpen() ? 2200 : 400);
     if (!isLogoOpen()) requestAnimationFrame(open);
   };
-  requestAnimationFrame(open);
+  /** Once for each visit: at the start, or when the visitor starts the motion. */
+  const begin = () => {
+    if (hasOpened || isStill() || scrollY >= NEAR_TOP) return;
+    hasOpened = true;
+    moment = 0;
+    drawLogo(logo, moment);
+    requestAnimationFrame(open);
+  };
+  onMotionChange(begin);
+  begin();
 }

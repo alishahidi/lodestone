@@ -47,7 +47,7 @@ jobs:
         run: pnpm test
       - name: Every state of the page in a real browser
         run: |
-          PLAYWRIGHT_BROWSERS_PATH=0 pnpm exec playwright install --with-deps chromium
+          PLAYWRIGHT_BROWSERS_PATH=0 pnpm exec playwright install --with-deps chromium firefox
           pnpm test:browser
 
   publish:

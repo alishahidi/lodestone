@@ -18,6 +18,7 @@ class Run {
   private readonly status: HTMLElement;
   private readonly end: HTMLElement;
   private readonly lines: HTMLElement[];
+  private readonly first: number;
   private shown: number;
   private checked = 0;
   private ticks: number;
@@ -30,7 +31,8 @@ class Run {
     this.end = parts.end;
     this.question = find("[data-run-question]", element);
     this.lines = findAll("li", parts.log);
-    this.shown = Number(element.dataset["run"]);
+    this.first = Number(element.dataset["run"]);
+    this.shown = this.first;
     this.ticks = order;
   }
 
@@ -71,6 +73,14 @@ class Run {
     if (this.ticks % 2 === 1) return;
     if (this.shown < this.story.length) this.shown++;
     else this.checked++;
+    this.show();
+  }
+
+  /** Begins again, when nobody has answered it. */
+  restart(): void {
+    if (this.answer !== null) return;
+    this.shown = this.first;
+    this.checked = 0;
     this.show();
   }
 
@@ -122,8 +132,12 @@ export function startLive(): void {
       });
     }
   }
+  let wasCalm = isCalm();
   onMotionChange(() => {
     if (isCalm()) for (const run of runs) run.finish();
+    // They stood at their end, so there is nothing left to move.
+    else if (wasCalm) for (const run of runs) run.restart();
+    wasCalm = isCalm();
   });
   new IntersectionObserver((entries) => {
     isSeen = entries.at(-1)?.isIntersecting ?? false;

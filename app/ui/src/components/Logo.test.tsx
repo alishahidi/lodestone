@@ -1,5 +1,6 @@
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { followMotion } from "@/lib/motionChoice";
 import { Logo } from "./Logo";
 import { logoFrame } from "./logoFrame";
 
@@ -10,7 +11,7 @@ function letters(): number[] {
 }
 
 function setReducedMotion(reduce: boolean) {
-  vi.stubGlobal("matchMedia", (query: string) => ({ matches: reduce && query.includes("reduced-motion") }));
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: reduce && query.includes("reduced-motion"), addEventListener: () => {}, removeEventListener: () => {} }));
 }
 
 describe("logoFrame", () => {
@@ -60,9 +61,12 @@ describe("Logo", () => {
 
   it("switches at once when the user turned motion off", () => {
     setReducedMotion(true);
+    const stop = followMotion();
     const { rerender } = render(<Logo extended={false} />);
     rerender(<Logo extended />);
     act(() => vi.advanceTimersByTime(20)); // one frame
     expect(letters()).toEqual(Array(8).fill(1));
+    stop();
+    delete document.documentElement.dataset.motion;
   });
 });

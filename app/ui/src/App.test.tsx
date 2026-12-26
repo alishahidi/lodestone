@@ -142,8 +142,9 @@ describe("App", () => {
       removeEventListener: (_: string, f: () => void) => listeners.delete(f),
     }));
     open("/settings");
-    await userEvent.click(await screen.findByRole("button", { name: "System" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "System" })).toHaveAttribute("aria-pressed", "true"));
+    const theme = within(await screen.findByRole("group", { name: "Theme" }));
+    await userEvent.click(theme.getByRole("button", { name: "System" }));
+    await waitFor(() => expect(theme.getByRole("button", { name: "System" })).toHaveAttribute("aria-pressed", "true"));
     expect(document.documentElement).toHaveClass("dark");
     light = true;
     act(() => listeners.forEach((f) => f()));

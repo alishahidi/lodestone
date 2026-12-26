@@ -98,13 +98,46 @@ for (const [name, [route, act]] of Object.entries(opened)) {
   });
 }
 
+/** The animations that move something. A sign of work still fades in its place, so that nobody thinks the app hangs. */
+const moving = (page: Page) =>
+  page.evaluate(() => document.getAnimations().map((a) => (a as CSSAnimation).animationName ?? "a transition").filter((name) => name !== "breathe"));
+
 test("nothing moves for somebody who asked for less motion", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   for (const route of ["/w/ws0001/live", "/p/pr0004/board?task=task-32", "/w/ws0001"]) {
     await open(page, route);
     await page.waitForTimeout(500);
-    expect(await page.evaluate(() => document.getAnimations().length), route).toBe(0);
+    expect(await moving(page), route).toEqual([]);
   }
   await page.keyboard.press("Control+k");
-  expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
+  expect(await moving(page)).toEqual([]);
+});
+
+for (const wish of ["reduce", "no-preference"] as const) {
+  test(`what loads never looks frozen (${wish})`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: wish });
+    await page.goto("/?mock=slow#/w/ws0001");
+    const sign = page.locator("#main .skel").first();
+    await expect(sign).toBeVisible();
+    const looks = await sign.evaluate(async (el) => {
+      const seen = new Set<string>();
+      for (let i = 0; i < 6; i++) {
+        seen.add(getComputedStyle(el).opacity);
+        await new Promise((resolve) => setTimeout(resolve, 150));
+      }
+      return seen.size;
+    });
+    expect(looks).toBeGreaterThan(2);
+  });
+}
+
+test("the user's own choice of motion counts more than the computer's", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(page, "/settings");
+  const html = page.locator("html");
+  await expect(html).toHaveAttribute("data-motion", "less");
+  await page.getByRole("group", { name: "Motion" }).getByRole("button", { name: "Full" }).click();
+  await expect(html).toHaveAttribute("data-motion", "full");
+  await page.reload();
+  await expect(html).toHaveAttribute("data-motion", "full");
 });

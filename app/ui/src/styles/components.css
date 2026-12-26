@@ -1547,12 +1547,24 @@
       display: none !important;
     }
   }
-  @media (prefers-reduced-motion: reduce) {
-    *,
-    *::before,
-    *::after {
+  /* Set by lib/motionChoice.ts, from the user's choice or the computer's. */
+  :root[data-motion="less"] {
+    & *,
+    & *::before,
+    & *::after {
       animation: none !important;
       transition: none !important;
+    }
+    /* What says that something goes on never stands still, or the app seems to hang. It stays in its place and fades. */
+    & .spin,
+    & .skel,
+    & .tape > i.now {
+      animation: breathe 2.4s ease-in-out infinite !important;
+    }
+  }
+  @keyframes breathe {
+    50% {
+      opacity: 0.3;
     }
   }
 }
