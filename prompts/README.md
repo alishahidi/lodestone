@@ -24,6 +24,7 @@ What Lodestone asks Claude Code. A word in double braces is filled in by Lodesto
 | `research_review.md` | Whether the result of that meets its acceptance criteria | `task`, `criteria`, `looked_at`, `result` |
 | `design_review.md` | Whether the design of a change with the tag `ui` is good | `task`, `rules`, `scope`, `pictures`, `change` |
 | `understand.md` | What a request asks for, as steps that Lodestone checks and shows | `request`, `correction`, `state` |
+| `safety.md` | What a prepared merge changes, and what can go wrong with it | `request`, `merge`, `rules`, `change` |
 | `answer.md` | An answer, a review or the cause of something, without a change | `task`, `rules`, `state` |
 | `resolve.md` | What both sides of a merge wanted where they do not fit, and the lines to take | `ours`, `theirs`, `places` |
 | `facts.md` | The rules for git in a project's own files, each with the line that says it | `files` |

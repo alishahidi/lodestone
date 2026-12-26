@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT walk FROM walks WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "walk",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "walks",
+            "name": "walk"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "aecfe089e1a7d38eb6b10428e80849b8f0265a1b96dd860a2d272c0bc91b1e7d"
+}

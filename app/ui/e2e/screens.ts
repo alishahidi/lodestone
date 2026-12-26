@@ -17,6 +17,8 @@ export const screens: Record<string, string> = {
   reports: "/w/ws0001/reports",
   "workspace task": "/w/ws0001/changes/new",
   overview: "/p/pr0004",
+  requests: "/p/pr0004/requests",
+  documents: "/p/pr0004/docs",
   plan: "/p/pr0004/plan",
   roadmap: "/p/pr0004/roadmap",
   "project board": "/p/pr0004/board",

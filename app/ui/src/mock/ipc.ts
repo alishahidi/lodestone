@@ -106,6 +106,8 @@ import { MAX_NAME_LENGTH, MAX_PREFIX_LENGTH } from "@/lib/names";
 import { folderName } from "@/lib/path";
 import { handleGit, type MockGit } from "./git";
 import { understand } from "./understand";
+import { handleDocs, type DocDb } from "./docs";
+import { handleWalks, walkDb, type WalkDb } from "./walks";
 import { handleBranches, hereOf, knownBranches, switchTo, takeBranch, type MockBranches } from "./branches";
 import { handleChanges, seedChanges, type MockChanges } from "./changes";
 import { forgetPlanned, handleInbox, seedInbox, type MockInbox } from "./inbox";
@@ -147,6 +149,10 @@ interface ProjectRow {
 interface Db {
   branches: MockBranches;
   git: MockGit;
+  walks: WalkDb;
+  docs: DocDb;
+  /** Requests with steps stay at their first step. */
+  isWaiting: boolean;
   library: MockLibrary;
   inbox: MockInbox;
   links: MockLinks;
@@ -326,6 +332,9 @@ function seed(mode: string | null): Db {
     links: seedLinks([]),
     branches: new Map(),
     git: new Map(),
+    walks: walkDb(),
+    docs: new Map(),
+    isWaiting: mode === "wait",
     changes: seedChanges(reading.tries, reading.stuck ?? null),
     told: [],
     workspaces: [],
@@ -727,6 +736,29 @@ const stuckAt: Record<string, Activity | undefined> = {
   lost: { kind: "retrying", attempt: 2, max: 10, status: null },
 };
 
+/** The run of every planning. Its log grows each time it is read. */
+const PLAN_RUN = "planning-run";
+const planLines: [LogPage["lines"][number]["kind"], string | null, string][] = [
+  ["said", null, "I look at how invoices are made today, and where money is added up."],
+  ["tool", "Glob", "src/**/*Invoice*"],
+  ["tool", "Read", "InvoiceService.java"],
+  ["said", null, "Totals are kept in cents without a currency. That touches the reports too."],
+  ["tool", "Grep", "totalCents"],
+  ["tool", "Read", "ReportBuilder.java"],
+  ["tool", "StructuredOutput", ""],
+];
+
+const lastPlanRun = (projectId: string): Run => ({
+  id: PLAN_RUN, project_id: projectId, task_id: null, kind: "plan", model: "sonnet", started_at: now() - 90_000, ended_at: now(), exit_status: "success",
+  usage: { input_tokens: 9_000, output_tokens: 1_200, cache_read_tokens: 40_000, cache_write_tokens: 8_000, cost_usd: null }, created_at: now(), updated_at: now(),
+});
+
+function planLog(from: number | null): LogPage {
+  const next = Math.min(planLines.length, (from ?? 0) + (from === null ? 3 : 1));
+  const lines = planLines.slice(from ?? 0, next).map(([kind, tool, text], i) => ({ at: new Date().toISOString(), kind, tool, call: tool && `plan-${(from ?? 0) + i}`, parent: null, text }));
+  return { lines, next, cut: false, more: false };
+}
+
 /** A planning run that takes a moment, with the same events and errors as the backend. */
 async function planningRun(db: Db, projectId: string): Promise<void> {
   findProject(db, projectId);
@@ -737,7 +769,7 @@ async function planningRun(db: Db, projectId: string): Promise<void> {
   try {
     for (let attempt = 1; attempt <= db.tries; attempt += 1) {
       const activity = db.stuck ?? { kind: "reading", file: "Invoice.java" };
-      await events.planProgress.emit({ project_id: projectId, attempt, activity });
+      await events.planProgress.emit({ project_id: projectId, run_id: PLAN_RUN, attempt, activity });
       await Promise.race([cancelled, new Promise((resolve) => !db.stuck && setTimeout(resolve, 1200))]);
     }
   } finally {
@@ -2195,6 +2227,23 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "merge_finish":
     case "merge_drop":
       return handleGit(db.git, knownBranches(db.branches, String(a.projectId)), findProject(db, a.projectId).project, cmd, a);
+    case "doc_list":
+    case "doc_read":
+    case "doc_save":
+    case "doc_export":
+    case "doc_print":
+      return handleDocs(db.docs, cmd, a);
+    case "walk_open":
+    case "walk_list":
+    case "walk_get":
+    case "walk_start":
+    case "walk_go_on":
+    case "walk_stop":
+    case "walk_leave_out":
+    case "walk_did_it":
+    case "walk_delete":
+    case "walk_ask":
+      return handleWalks(db.walks, a.projectId ? hereOf(knownBranches(db.branches, String(a.projectId))) ?? "main" : "main", db.isWaiting, cmd, a);
     case "request_understand":
       return understand(String(a.request), String(a.correction), knownBranches(db.branches, String(a.projectId)).map((k) => k.name));
     case "branch_suggest":
@@ -2215,6 +2264,10 @@ function handle(db: Db, cmd: string, a: Args): unknown {
       return doRequest(db, String(a.projectId), String(a.request).trim(), a.way as TaskWay, a.branch as BranchChoice | null);
     case "plan_approved":
       return db.plans.get(String(a.projectId))?.approved_at ? db.approved.get(String(a.projectId)) : [];
+    case "plan_last_run":
+      return db.plans.has(String(a.projectId)) ? lastPlanRun(String(a.projectId)) : null;
+    case "request_stop_reading":
+      return null;
     case "plan_cancel":
       db.planning.get(String(a.projectId))?.();
       return null;
@@ -2322,7 +2375,7 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "task_go_back":
       return goBack(db, String(a.taskId), String(a.checkpointId), a.how as GoBack, a.prompt as string | null);
     case "run_log":
-      return logOf(db, String(a.runId), a.from as number | null);
+      return a.runId === PLAN_RUN ? planLog(a.from as number | null) : logOf(db, String(a.runId), a.from as number | null);
 
     case "run_packet":
       return packetOf(db, String(a.runId));

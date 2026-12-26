@@ -6,36 +6,69 @@ use std::path::Path;
 use lodestone_domain::understand::Understood;
 use lodestone_domain::Project;
 use lodestone_orchestrator::facts::Facts;
-use tauri::State;
+use tauri::{AppHandle, State};
 
 use super::branches::{invalid, planner};
-use crate::error::AppResult;
+use super::plan::{announce, follow, Progress};
+use crate::active_runs::Job;
+use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 
 /// How many of the last tasks are told: a request can be about one of them.
 const LAST_TASKS: usize = 5;
 
-/// Says which steps a request asks for. `correction` is what the user said about `before`, the answer until now.
+/// Its id in [`crate::active_runs::ActiveRuns`]: one request of a project is read at a time.
+fn reading_id(project_id: &str) -> String {
+    format!("understand-{project_id}")
+}
+
+/// Stops the reading of a request. Does nothing when none is read.
+#[tauri::command]
+pub async fn request_stop_reading(state: State<'_, AppState>, project_id: String) -> AppResult<()> {
+    state.runs.cancel(&reading_id(&project_id));
+    Ok(())
+}
+
+/// Says which steps a request asks for. `correction` is what the user said about `before`, the answer until now. How it goes
+/// is sent as `plan:progress`.
 #[tauri::command]
 pub async fn request_understand(
+    app: AppHandle,
     state: State<'_, AppState>,
     project_id: String,
     request: String,
     correction: String,
     before: Option<Understood>,
 ) -> AppResult<Understood> {
+    let on_progress = announce(app, project_id.clone());
+    let asked = [request.as_str(), correction.as_str()];
+    understand_request(&state, &project_id, asked, before, on_progress).await
+}
+
+/// [`request_understand`] without the window: the request, and what the user said about the answer `before`.
+pub async fn understand_request(
+    state: &AppState,
+    project_id: &str,
+    [request, correction]: [&str; 2],
+    before: Option<Understood>,
+    on_progress: impl FnMut(Progress) + Send,
+) -> AppResult<Understood> {
     if request.trim().is_empty() {
         return Err(invalid("Write what you want first."));
     }
-    let project = state.store.get_project(&project_id).await?;
-    let (mut told, branches) = standing(&state, &project).await;
+    let project = state.store.get_project(project_id).await?;
+    let ticket = state.runs.reserve_for(&reading_id(project_id), Job::Sizing);
+    let ticket =
+        ticket.ok_or_else(|| AppError::new("busy", "Claude Code is reading a request already."))?;
+    let (mut told, branches) = standing(state, &project).await;
     if let Some(before) = before {
         let before = serde_json::to_string(&before)
             .map_err(|e| invalid(format!("The answer before cannot be read. {e}")))?;
         told += &format!("\n\nYour first answer, which the user corrects:\n{before}");
     }
-    let planner = planner(&state).await?;
-    let answer = planner.understand(&project, &request, &correction, &told, &branches, |_| {});
+    let planner = planner(state).await?;
+    let tell = follow(&ticket, on_progress);
+    let answer = planner.understand(&project, request, correction, &told, &branches, tell);
     Ok(answer.await?)
 }
 

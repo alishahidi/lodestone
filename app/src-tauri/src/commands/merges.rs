@@ -7,7 +7,7 @@ use lodestone_context::secrets::{is_secret, mask};
 use lodestone_domain::conflicts::{Conflict, ConflictPlace, Decision, Explained, MergeDraft, Part};
 use lodestone_domain::verify::Check;
 use lodestone_domain::Project;
-use lodestone_git::{Git, GitError, MergeTry, PlanBranch, Source};
+use lodestone_git::{Clash, Git, GitError, MergeTry, PlanBranch, Source};
 use lodestone_orchestrator::commands::COMMAND_LIMIT;
 use tauri::State;
 
@@ -65,6 +65,17 @@ pub async fn git_get(
     if is_elsewhere && from == into {
         return Err(invalid("A branch cannot be merged into itself."));
     }
+    let source = newest(root, &from, &into).await?;
+    begin(&state, &project, &from, source.as_deref(), &into).await
+}
+
+/// Asks the remote, and says which one has `from` newest. `None` when that is this computer. Fails when a merge would leave
+/// out commits without a word.
+pub(super) async fn newest(
+    root: &Path,
+    from: &PlanBranch,
+    into: &PlanBranch,
+) -> AppResult<Option<String>> {
     let remote = Git.remote(root).await?.map(|(name, _)| name);
     if let Some(remote) = &remote {
         Git.fetch(root, remote).await?;
@@ -78,9 +89,10 @@ pub async fn git_get(
             .as_deref()
             .filter(|_| there.iter().any(|b| b == name))
     };
-    if is_elsewhere {
+    let here = Git.folder(root).await?.branch;
+    if here.as_deref() != Some(into.name()) {
         if let Some(remote) = on(into.name()) {
-            Git.have_branch(root, remote, &into).await?;
+            Git.have_branch(root, remote, into).await?;
             let (_, newer) = apart(root, remote, into.name()).await?;
             if newer > 0 {
                 return Err(invalid(format!(
@@ -109,7 +121,7 @@ pub async fn git_get(
             }
         }
     }
-    begin(&state, &project, &from, source, &into).await
+    Ok(source.map(str::to_owned))
 }
 
 /// How many commits of a branch only this computer has, and how many only the remote has. It is on the remote.
@@ -131,31 +143,57 @@ async fn begin(
 ) -> AppResult<Option<MergeDraft>> {
     // The work of a task never moves while its branch does.
     require_quiet(state, &project.id, into.name()).await?;
+    require_no_other(state, project, from, remote, into).await?;
+    let root = Path::new(&project.root_path);
+    match Git.merge_source(root, &source(from, remote), into).await? {
+        MergeTry::Done(_) => {
+            state.store.keep_merge_draft(&project.id, None).await?;
+            Ok(None)
+        }
+        MergeTry::Clash(clash) => {
+            let draft = keep_clash(state, project, from, remote, into, clash);
+            Ok(Some(draft.await?))
+        }
+    }
+}
+
+/// The merge that waits for the user's decisions, when it is this one. Fails when it is another one: what was decided there
+/// would be lost.
+async fn require_no_other(
+    state: &AppState,
+    project: &Project,
+    from: &PlanBranch,
+    remote: Option<&str>,
+    into: &PlanBranch,
+) -> AppResult<Option<MergeDraft>> {
     let known = state.store.merge_draft(&project.id).await?;
     let is_same = |k: &MergeDraft| {
         (k.from.as_str(), k.remote.as_deref(), k.into.as_str())
             == (from.name(), remote, into.name())
     };
     if let Some(other) = known.as_ref().filter(|k| !is_same(k)) {
-        // What was decided there would be lost.
         return Err(invalid(format!(
             "The merge of {} into {} waits for you on the Code tab. Finish it, or forget it there first.",
             other.from, other.into
         )));
     }
-    let source = source(from, remote);
-    let root = Path::new(&project.root_path);
-    let clash = match Git.merge_source(root, &source, into).await? {
-        MergeTry::Done(_) => {
-            state.store.keep_merge_draft(&project.id, None).await?;
-            return Ok(None);
-        }
-        MergeTry::Clash(clash) => clash,
-    };
+    Ok(known)
+}
+
+/// Keeps a merge that the user has to decide, with what they decided about it already.
+pub(super) async fn keep_clash(
+    state: &AppState,
+    project: &Project,
+    from: &PlanBranch,
+    remote: Option<&str>,
+    into: &PlanBranch,
+    clash: Clash,
+) -> AppResult<MergeDraft> {
+    let known = require_no_other(state, project, from, remote, into).await?;
     let decisions = match known {
         // What was decided already still counts.
         Some(known) if (&known.ours, &known.theirs) == (&clash.ours, &clash.theirs) => {
-            return Ok(Some(known));
+            return Ok(known);
         }
         // New commits came. What was decided counts for the files where nothing else is open now.
         Some(known) => {
@@ -181,10 +219,10 @@ async fn begin(
     };
     let kept = state.store.keep_merge_draft(&project.id, Some(&draft));
     kept.await?;
-    Ok(Some(draft))
+    Ok(draft)
 }
 
-fn source(from: &PlanBranch, remote: Option<&str>) -> Source {
+pub(super) fn source(from: &PlanBranch, remote: Option<&str>) -> Source {
     match remote {
         Some(remote) => Source::remote(remote, from),
         None => Source::branch(from),

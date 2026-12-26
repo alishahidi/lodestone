@@ -44,6 +44,7 @@ mod settings;
 mod spent;
 mod standing_still;
 mod tasks;
+mod walks;
 mod workspace_runs;
 mod workspaces;
 

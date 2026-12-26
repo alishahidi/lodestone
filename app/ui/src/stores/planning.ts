@@ -24,6 +24,8 @@ export interface RunProgress {
   /** 2 when Claude Code is asked again. */
   attempt: number;
   activity: Activity;
+  /** The run that goes on. Missing until it has begun. */
+  run_id?: string;
 }
 
 interface Planning {
@@ -133,10 +135,10 @@ export const usePlanning = create<Planning>()(
 let listening: Promise<unknown> | null = null;
 
 /** Follows the planning of every project from the first planning run on: the user can be on another screen when one starts. */
-export function listenForProgress(): Promise<unknown> {
+export async function listenForProgress(): Promise<unknown> {
   listening ??= events.planProgress
-    .listen(({ payload: { project_id, attempt, activity } }) =>
-      usePlanning.getState().setProgress(project_id, { attempt, activity }),
+    .listen(({ payload: { project_id, ...progress } }) =>
+      usePlanning.getState().setProgress(project_id, progress),
     )
     .catch((error: unknown) => {
       listening = null; // so the next run tries again

@@ -6,6 +6,7 @@ import { Toaster } from "sonner";
 import { App } from "./App";
 import { CloseQuestion } from "./frame/CloseQuestion";
 import { mayRetry } from "./lib/errors";
+import { followMotion } from "./lib/motionChoice";
 import "./styles/index.css";
 
 const queryClient = new QueryClient({
@@ -25,6 +26,8 @@ if (import.meta.env.VITE_LODESTONE_MOCK === "1") {
   const { installMockIpc } = await import("./mock/ipc");
   installMockIpc();
 }
+
+followMotion();
 
 createRoot(root).render(
   <StrictMode>

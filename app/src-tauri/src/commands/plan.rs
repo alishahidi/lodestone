@@ -1,6 +1,6 @@
 //! `plan_*` commands: the request a project is planning, its size, and the questions about it.
 
-use lodestone_domain::{JobSize, PlanDraft, Project};
+use lodestone_domain::{JobSize, PlanDraft, Project, Run, RunKind};
 use lodestone_planner::run::{Planner, PlanningEvent};
 use lodestone_runner::{Activity, ClaudeRunner};
 use tauri::{AppHandle, State};
@@ -69,6 +69,8 @@ pub async fn plan_get(
 /// How far a step of the planning is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Progress {
+    /// The run. Its log is found by it.
+    pub run_id: String,
     /// 1, or 2 when Claude Code is asked again.
     pub attempt: u32,
     /// What it is doing now.
@@ -77,9 +79,15 @@ pub struct Progress {
 
 /// Tells the window how a step goes on, as `plan:progress`.
 pub(super) fn announce(app: AppHandle, project_id: String) -> impl FnMut(Progress) + Send {
-    move |Progress { attempt, activity }| {
+    move |progress| {
+        let Progress {
+            run_id,
+            attempt,
+            activity,
+        } = progress;
         let event = PlanProgressEvent {
             project_id: project_id.clone(),
+            run_id,
             attempt,
             activity,
         };
@@ -128,9 +136,13 @@ pub(super) fn follow<'a>(
     mut on_progress: impl FnMut(Progress) + Send + 'a,
 ) -> impl FnMut(PlanningEvent) + Send + 'a {
     let mut attempt = 0;
+    let mut run = String::new();
     move |event| {
         let activity = match event {
-            PlanningEvent::Started { canceller, .. } => {
+            PlanningEvent::Started {
+                canceller, run_id, ..
+            } => {
+                run = run_id;
                 ticket.started(canceller);
                 attempt += 1;
                 Activity::Thinking
@@ -140,7 +152,11 @@ pub(super) fn follow<'a>(
                 return
             }
         };
-        on_progress(Progress { attempt, activity });
+        on_progress(Progress {
+            run_id: run.clone(),
+            attempt,
+            activity,
+        });
     }
 }
 
@@ -279,6 +295,22 @@ pub async fn plan_set_size(
 ) -> AppResult<PlanDraft> {
     require_idle(&state, &project_id)?;
     Ok(state.store.set_plan_size(&project_id, size).await?)
+}
+
+/// How many of the last runs of a project are looked through for one that planned.
+const LAST_RUNS: i64 = 60;
+
+/// The last run that looked into a request or planned it, so that its log can be read after it. `None` when there is none.
+#[tauri::command]
+pub async fn plan_last_run(
+    state: State<'_, AppState>,
+    project_id: String,
+) -> AppResult<Option<Run>> {
+    let runs = state.store.list_runs(&project_id, LAST_RUNS).await?;
+    let plans = |run: &Run| matches!(run.kind, RunKind::Plan | RunKind::Route);
+    Ok(runs
+        .into_iter()
+        .find(|run| run.task_id.is_none() && plans(run)))
 }
 
 /// Stops the planning run of a project. Does nothing when there is none.

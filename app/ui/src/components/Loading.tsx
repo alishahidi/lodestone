@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { useLate } from "@/lib/useLate";
 
@@ -76,12 +76,21 @@ export const shapes: Record<Shape, (rows: number) => ReactNode> = {
   ),
 };
 
+/** After so long the user is told in words what is waited for. */
+const SLOW = 10_000;
+
 /** What waits is said, and drawn in grey, only when it takes a while. Its room is there at once, so nothing jumps. */
 export function Waits({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
   const isLate = useLate();
+  const [isSlow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), SLOW);
+    return () => clearTimeout(timer);
+  }, []);
   return (
     <div role="status" aria-busy="true" data-loading className={cn("min-w-0", className)}>
-      <span className="sr-only">{isLate && label}</span>
+      {/* Grey shapes alone look like a program that hangs. */}
+      {isSlow ? <p className="pb-3 text-fg2">{label}. This takes longer than usual.</p> : <span className="sr-only">{isLate && label}</span>}
       <div aria-hidden className={cn("flex min-w-0 flex-1 flex-col gap-6", isLate ? "appear" : "invisible")}>
         {children}
       </div>

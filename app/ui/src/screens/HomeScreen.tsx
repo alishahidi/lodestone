@@ -13,6 +13,9 @@ import { Segmented, type Segment } from "@/components/Segmented";
 import { StatusLabel } from "@/components/Status";
 import { percent, plural } from "@/lib/format";
 import { useProjects, useWorkNow, useWorkspace, useWorkspaceBudget } from "@/queries/hooks";
+import { useOpenWalks } from "@/queries/walks";
+import { RequestFromHome } from "./RequestFromHome";
+import { RequestRow } from "./project/request/Requests";
 import { useEverywhere } from "./budget/everywhere";
 import { ChangeList } from "./changes/ChangeList";
 import { LimitNumbers } from "./budget/Limits";
@@ -124,11 +127,19 @@ function ProjectTiles({ projects }: { projects: ProjectSummary[] }) {
 function HomeContent({ workspaceId, projects }: { workspaceId: string; projects: ProjectSummary[] }) {
   const [view, setView] = useState<View>("table");
   const work = useWorkNow(workspaceId);
+  const walks = useOpenWalks(workspaceId).data ?? [];
+  const working = walks.filter((v) => v.walk.state !== "needs_you");
   const hasMore = projects.length > MOST_PROJECTS;
   const shown = hasMore ? projects.toSorted((a, b) => (b.last_activity ?? 0) - (a.last_activity ?? 0)).slice(0, MOST_PROJECTS) : projects;
   const running = [...(work.data?.running ?? []), ...(work.data?.paused ?? [])];
   return (
     <>
+      <RequestFromHome projects={projects} />
+      {working.length > 0 && (
+        <Section title="Requests" note={working.length}>
+          <ul>{working.slice(0, 5).map((v) => <RequestRow key={v.walk.id} view={v} />)}</ul>
+        </Section>
+      )}
       <Section
         title="Running now"
         action={
@@ -152,7 +163,7 @@ function HomeContent({ workspaceId, projects }: { workspaceId: string; projects:
         </MovingList>
       </Section>
       <div className={three}>
-        <NeedsYou work={work.data} isFailed={work.isError} />
+        <NeedsYou work={work.data} walks={walks} isFailed={work.isError} />
         <Usage workspaceId={workspaceId} />
         <RecentWork items={work.data?.commits} isFailed={work.isError} />
       </div>

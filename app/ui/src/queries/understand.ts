@@ -2,7 +2,9 @@ import { useMutation } from "@tanstack/react-query";
 import { commands, type Understood } from "@/bindings";
 import type { Said } from "@/lib/request";
 import { useBranches } from "@/stores/branches";
+import { listenForProgress, usePlanning } from "@/stores/planning";
 import { useUnderstood } from "@/stores/understood";
+import { qk } from "./keys";
 
 /** Fills in the branch that a request asks for. The user can still change it. */
 async function chooseBranch(projectId: string, request: string, { place, branch, steps }: Understood, isCorrected: boolean) {
@@ -26,8 +28,12 @@ function saidOf(projectId: string, request: string): Said[] {
 /** Lets Claude Code say what a request asks for. Nothing starts. `correction` is about `before`, the answer until now. */
 export function useUnderstand(projectId: string) {
   return useMutation({
+    mutationKey: qk.understanding(projectId),
+    onMutate: () => usePlanning.getState().startRun(projectId),
     mutationFn: async (v: { request: string; correction: string; before: Understood | null }) => {
       const said = v.before ? [...saidOf(projectId, v.request), { question: v.before.question ?? null, words: v.correction }] : [];
+      // Without it the request is still read, only without a word about how it goes.
+      await listenForProgress().catch(() => undefined);
       // An earlier correction still counts, so each is told again.
       const answer = await commands.requestUnderstand(projectId, v.request, said.map((s) => s.words).join("\n"), v.before);
       await chooseBranch(projectId, v.request, answer, v.before !== null);
@@ -35,4 +41,9 @@ export function useUnderstand(projectId: string) {
     },
     onSuccess: ({ answer, said }, { request }) => useUnderstood.getState().keep(projectId, { request, answer, said }),
   });
+}
+
+/** Stops the reading of a request. What was typed stays. */
+export function useStopReadingRequest(projectId: string) {
+  return useMutation({ mutationFn: () => commands.requestStopReading(projectId) });
 }

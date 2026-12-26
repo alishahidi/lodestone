@@ -1395,3 +1395,37 @@ Some people keep `CLAUDE.md` or `.claude` in one folder above several projects.
 - **The project shows a line about them,** and "Look at them" opens the review that every folder has. Nothing is taken without a yes. "Not now" is kept, and Library > Packs still lists every such folder.
 - **The nearest folder with rules counts.** The home folder does not: every session reads `~/.claude` by itself.
 - **What was taken is a source like any other,** with "Update" and "Remove".
+
+## D131. How much moves is the user's choice, and a sign of work never stands still
+A desktop can ask for less motion without its user knowing it. Then the spinner stood still and the app looked frozen, and the website had no motion and no button for it.
+- **One place decides** (`lib/motionChoice.ts`): the choice in Settings > Motion, else the computer. The styles read it from `<html data-motion>`, not from a media query of their own.
+- **With less motion nothing changes its place.** Spinners, grey shapes and the last mark of a tape fade softly, because a still one says something false.
+- **The website still follows the system first,** but its button is always there, and the visitor's choice counts more and is kept.
+
+## D132. A run without a task says what it does too
+- **The window reads the log of the run,** as for a task. Before, the planner told every word and nobody passed it on. Progress events only carry the id of the run, so there is one reader and nothing is kept twice.
+- **The four newest lines stand there in plain words,** and the whole log on a click, also after the run, after a failure and after the window was loaded again.
+- **After 30 seconds without a line it says that it still works.** Claude Code does not write down its thinking, and Lodestone does not invent any.
+- **Reading a request can be stopped,** like planning.
+
+## D133. A request with several parts is worked through step by step
+"Merge staging into this, tell me what changed and if it is safe, and test it" was three things to do by hand, in three places.
+- **One Start runs every step that stays on this computer,** in order. A commit, a push, a pull request, and a merge into a branch that the team shares always wait for a click of their own.
+- **The steps are a list that Rust makes** (`walk.rs`, `steps_of`) from what was understood. Claude Code does not choose what runs.
+- **A request has a page and a place in the list,** also after a restart. One that nobody works on any more is shown as stopped, and can go on.
+- **What waits for the user is where the other such things are:** Home, Live, the sidebar and Ctrl+J.
+- **One change alone stays a task.** A page with one step would only be a way to the Board.
+
+## D134. A merge is made and tested before its branch gets it
+- **The merge is a commit on no branch** (`prepared.rs`), held by a ref below `refs/lodestone/prepared/`. Until it lands, no branch, file or index changes.
+- **It lands only on the commit that it was made for.** When the branch moved meanwhile, the merge is made and tested again.
+- **"Safe" is never promised.** The answer is Ready, Look at this first, or Not ready, each with its reasons, and with what nobody looked at. Git counts the files, the project's own commands test, and Claude Code only gives an opinion about the change.
+- **A test that failed is run on the branch as it was too,** so the user sees whether the merge broke it.
+
+## D135. Documents are the Markdown files of the project
+- **No copy in the database.** An editor, git and Lodestone see one text. A save names the text it began with, and never takes the place of a newer one.
+- **Layouts and rules are documents too,** in `.lodestone/layouts`. `RULES.md` there counts for every document that Claude Code writes.
+- **Claude Code writes documents as a task,** with the review and the checks of every task.
+- **Rules without an AI find what a reader stumbles over:** no title, places that are not filled in, links that lead nowhere.
+- **PDF comes from the print dialog of the desktop.** It needs no new dependency and makes every script right, Persian too.
+- **A project has eight tabs now** (D111 had fewer): requests and documents belong under none of the others.

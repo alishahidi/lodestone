@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT log_path FROM workspace_runs WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "log_path",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "workspace_runs",
+            "name": "log_path"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "070be88d1b3dd29eeeb44421a7200f1113975fe33164f45cadb3eb353f04185f"
+}

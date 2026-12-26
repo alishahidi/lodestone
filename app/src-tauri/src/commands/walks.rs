@@ -1,0 +1,784 @@
+//! Requests that are worked through step by step. One click starts every step that stays on this computer. A merge is made,
+//! looked at and tested on no branch first. Commits, pushes and pull requests are only shown: the user clicks each of them.
+
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use lodestone_domain::conflicts::MergeDraft;
+use lodestone_domain::understand::{AskedPlace, Understood};
+use lodestone_domain::verify::{Check, CheckStatus};
+use lodestone_domain::walk::{
+    steps_of, FileSort, StepKind, StepState, Verdict, Walk, WalkMerge, WalkState, WalkTalk,
+};
+use lodestone_domain::{BranchChoice, Project, TaskStatus, TaskWay};
+use lodestone_git::{Git, GitError, Prepared, Source, Vcs};
+use lodestone_orchestrator::commands::COMMAND_LIMIT;
+use lodestone_orchestrator::facts::{without_secrets, Facts};
+use lodestone_orchestrator::schedule::WorkEvent;
+use lodestone_planner::run::PlanningEvent;
+use serde::Serialize;
+use tauri::{AppHandle, Manager, State};
+use tauri_specta::Event;
+use tokio::sync::mpsc;
+
+use super::approval::do_request;
+use super::branches::{invalid, named, planner, require_quiet, require_trust};
+use super::merges::{keep_clash, newest, source};
+use super::task::announce as announce_work;
+use crate::active_runs::{Job, RunTicket};
+use crate::error::{AppError, AppResult};
+use crate::events::WalkChangedEvent;
+use crate::state::AppState;
+
+/// How often a task of a request is looked at, and whether the user stopped a request.
+const LOOK_AGAIN: Duration = Duration::from_millis(400);
+/// Most characters of a change that Claude Code is told. It reads the rest in the files.
+const MAX_CHANGE: usize = 60_000;
+
+/// A request with what to make of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize, specta::Type)]
+pub struct WalkView {
+    /// The request.
+    pub walk: Walk,
+    /// What to make of its merge. `None` without one, and before something is known.
+    pub verdict: Option<Verdict>,
+    /// Why, the reasons one by one.
+    pub why: Vec<String>,
+}
+
+impl From<Walk> for WalkView {
+    fn from(walk: Walk) -> Self {
+        let (verdict, why) = walk
+            .verdict()
+            .map_or((None, vec![]), |(v, why)| (Some(v), why));
+        Self { walk, verdict, why }
+    }
+}
+
+/// Who hears how a request goes on.
+#[derive(Clone)]
+pub struct Hears {
+    /// Something of the request changed.
+    pub walk: Arc<dyn Fn(&Walk) + Send + Sync>,
+    /// Something happens in a task of it.
+    pub work: Arc<dyn Fn(WorkEvent) + Send + Sync>,
+}
+
+/// Its id in [`crate::active_runs::ActiveRuns`].
+fn run_id(id: &str) -> String {
+    format!("walk-{id}")
+}
+
+/// A request as it is now. One that nobody works on any more was left behind when Lodestone was closed.
+fn as_it_is(state: &AppState, mut walk: Walk) -> Walk {
+    if walk.state == WalkState::Running && !state.runs.is_active(&run_id(&walk.id)) {
+        walk.state = WalkState::Stopped;
+    }
+    walk
+}
+
+/// The requests of a project, the newest first.
+#[tauri::command]
+pub async fn walk_list(state: State<'_, AppState>, project_id: String) -> AppResult<Vec<WalkView>> {
+    let walks = state.store.list_walks(&project_id).await?.into_iter();
+    Ok(walks.map(|w| as_it_is(&state, w).into()).collect())
+}
+
+/// The requests of a whole workspace that are not over, the last touched first.
+#[tauri::command]
+pub async fn walk_open(
+    state: State<'_, AppState>,
+    workspace_id: String,
+) -> AppResult<Vec<WalkView>> {
+    let mut open = Vec::new();
+    for project in state.store.list_projects(&workspace_id).await? {
+        let walks = state.store.list_walks(&project.id).await?.into_iter();
+        let walks = walks.filter(|w| w.state != WalkState::Done);
+        open.extend(walks.map(|w| as_it_is(&state, w)));
+    }
+    open.sort_by_key(|w| std::cmp::Reverse(w.updated_at));
+    Ok(open.into_iter().map(WalkView::from).collect())
+}
+
+/// One request.
+#[tauri::command]
+pub async fn walk_get(state: State<'_, AppState>, id: String) -> AppResult<WalkView> {
+    let walk = state.store.get_walk(&id).await?;
+    Ok(as_it_is(&state, walk).into())
+}
+
+/// Makes a request of what was understood, and begins with it. `way` and `branch` are for the step that changes files.
+#[tauri::command]
+pub async fn walk_start(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    project_id: String,
+    request: String,
+    understood: Understood,
+    way: TaskWay,
+    branch: Option<BranchChoice>,
+) -> AppResult<WalkView> {
+    let walk = add(&state, &project_id, &request, &understood, way, branch).await?;
+    begin(&app, &state, &walk.id, false)?;
+    Ok(state.store.get_walk(&walk.id).await?.into())
+}
+
+/// [`walk_start`] without beginning.
+pub async fn add(
+    state: &AppState,
+    project_id: &str,
+    request: &str,
+    understood: &Understood,
+    way: TaskWay,
+    branch: Option<BranchChoice>,
+) -> AppResult<Walk> {
+    let project = state.store.get_project(project_id).await?;
+    require_trust(&project)?;
+    if understood.place == AskedPlace::New && branch.is_none() {
+        return Err(invalid("Choose the name of the new branch first."));
+    }
+    let here = Git.folder(Path::new(&project.root_path)).await?.branch;
+    let (steps, merge) = steps_of(understood, here.as_deref()).map_err(invalid)?;
+    let made = state.store.add_walk(project_id, request, steps, merge);
+    let mut walk = made.await?;
+    (walk.way, walk.branch) = (way, branch);
+    state.store.keep_walk(&mut walk).await?;
+    Ok(walk)
+}
+
+/// Goes on with a request where it stands: tries a step again, or goes on after the user did theirs. `is_sure` gives the
+/// branch its merge also when something speaks against it.
+#[tauri::command]
+pub async fn walk_go_on(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    is_sure: bool,
+) -> AppResult<()> {
+    begin(&app, &state, &id, is_sure)
+}
+
+/// Stops a request, with the task that works on it. It can go on later.
+#[tauri::command]
+pub async fn walk_stop(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    state.runs.cancel(&run_id(&id));
+    let walk = state.store.get_walk(&id).await?;
+    let step = walk.current().map(|at| &walk.steps[at]);
+    let running = step.filter(|s| s.state == StepState::Running);
+    if let Some(task) = running.and_then(|s| s.task_id.as_ref()) {
+        state.work.pause_task(task).await?;
+    }
+    Ok(())
+}
+
+/// Leaves out the step where a request stands. For a merge that is every step of it: its branch stays as it is.
+#[tauri::command]
+pub async fn walk_leave_out(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> AppResult<()> {
+    leave_out(&state, &id).await?;
+    begin(&app, &state, &id, false)
+}
+
+/// [`walk_leave_out`] without going on.
+pub async fn leave_out(state: &AppState, id: &str) -> AppResult<()> {
+    let _ticket = reserve(state, id)?;
+    let mut walk = state.store.get_walk(id).await?;
+    let Some(at) = walk.current() else {
+        return Ok(());
+    };
+    if walk.is_in_merge(at) {
+        let_go(state, &walk).await?;
+        walk.leave_out_merge();
+    } else {
+        walk.steps[at].state = StepState::Skipped;
+    }
+    Ok(state.store.keep_walk(&mut walk).await?)
+}
+
+/// The user did the step that only they do: a commit, a push or a pull request.
+#[tauri::command]
+pub async fn walk_did_it(app: AppHandle, state: State<'_, AppState>, id: String) -> AppResult<()> {
+    {
+        let _ticket = reserve(&state, &id)?;
+        let mut walk = state.store.get_walk(&id).await?;
+        let at = walk.current().filter(|at| walk.steps[*at].kind.is_users());
+        let at =
+            at.ok_or_else(|| invalid("There is nothing for you to do in this request now."))?;
+        walk.steps[at].state = StepState::Done;
+        state.store.keep_walk(&mut walk).await?;
+    }
+    begin(&app, &state, &id, false)
+}
+
+/// Forgets a request. What it did stays, also in git.
+#[tauri::command]
+pub async fn walk_delete(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    let _ticket = reserve(&state, &id)?;
+    let walk = state.store.get_walk(&id).await?;
+    let_go(&state, &walk).await?;
+    Ok(state.store.delete_walk(&id).await?)
+}
+
+/// Answers a question about a request. Nothing changes.
+#[tauri::command]
+pub async fn walk_ask(
+    state: State<'_, AppState>,
+    id: String,
+    question: String,
+) -> AppResult<WalkView> {
+    let question = question.trim();
+    if question.is_empty() {
+        return Err(invalid("Write your question first."));
+    }
+    let ticket = reserve(&state, &id)?;
+    let mut walk = state.store.get_walk(&id).await?;
+    let project = state.store.get_project(&walk.project_id).await?;
+    require_trust(&project)?;
+    let root = Path::new(&project.root_path);
+    let rules = state.work.rules_text(&project).await?;
+    let told = told_so_far(&walk);
+    let planner = planner(&state).await?;
+    let hear = |event: PlanningEvent| {
+        if let PlanningEvent::Started { canceller, .. } = event {
+            ticket.started(canceller);
+        }
+    };
+    let answer = planner.answer_about(&project, root, [question, &rules, &told], hear);
+    let answer = answer.await?;
+    walk.talk.push(WalkTalk {
+        question: question.to_owned(),
+        answer: answer.text,
+    });
+    state.store.keep_walk(&mut walk).await?;
+    Ok(walk.into())
+}
+
+/// What a request found until now, for a question about it.
+fn told_so_far(walk: &Walk) -> String {
+    let mut told = format!("The question is about this request:\n{}\n", walk.request);
+    if let Some(merge) = &walk.merge {
+        told += &format!("\nIt merges {} into {}.", merge.from, merge.into);
+        if !merge.commit.is_empty() {
+            told += &format!(" The merge is the commit {}.", merge.commit);
+        }
+    }
+    for step in &walk.steps {
+        let note = step.note.as_deref().unwrap_or_default();
+        told += &format!("\nStep {}: {}. {note}", step.kind, step.state);
+        if let Some(safety) = &step.safety {
+            told += &format!("\n{}", safety.text);
+            for risk in &safety.risks {
+                told += &format!("\n- {}", risk.words);
+            }
+        }
+        for check in &step.checks {
+            told += &format!("\n- {:?}: {}", check.status, check.detail);
+        }
+    }
+    for talk in &walk.talk {
+        told += &format!(
+            "\n\nAsked before: {}\nThe answer: {}",
+            talk.question, talk.answer
+        );
+    }
+    told
+}
+
+fn reserve(state: &AppState, id: &str) -> AppResult<RunTicket> {
+    let ticket = state.runs.reserve_for(&run_id(id), Job::Walking);
+    ticket.ok_or_else(|| AppError::new("busy", "This request is being worked on now."))
+}
+
+/// Works on a request in the background, and tells the window.
+fn begin(app: &AppHandle, state: &AppState, id: &str, is_sure: bool) -> AppResult<()> {
+    let ticket = reserve(state, id)?;
+    let (app, id) = (app.clone(), id.to_owned());
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<AppState>();
+        let project_id = match state.store.get_walk(&id).await {
+            Ok(walk) => walk.project_id,
+            Err(e) => {
+                tracing::warn!(error = %e, "a request cannot be read");
+                return;
+            }
+        };
+        let teller = app.clone();
+        let hears = Hears {
+            walk: Arc::new(move |walk| {
+                let event = WalkChangedEvent {
+                    view: walk.clone().into(),
+                };
+                if let Err(e) = event.emit(&teller) {
+                    tracing::warn!(error = %e, "failed to tell the window about a request");
+                }
+            }),
+            work: Arc::new(announce_work(app.clone(), project_id)),
+        };
+        if let Err(e) = work_through(&state, &id, ticket, is_sure, &hears).await {
+            tracing::warn!(error = %e.message, "a request was not kept");
+        }
+    });
+    Ok(())
+}
+
+/// What came of a step.
+enum Ended {
+    /// It is over.
+    Over,
+    /// The user has to do something, for this reason.
+    NeedsYou(String),
+}
+
+/// Works through the steps of a request until it is over, needs the user, or is stopped.
+pub async fn work_through(
+    state: &AppState,
+    id: &str,
+    ticket: RunTicket,
+    is_sure: bool,
+    hears: &Hears,
+) -> AppResult<Walk> {
+    let mut walk = state.store.get_walk(id).await?;
+    let project = state.store.get_project(&walk.project_id).await?;
+    walk.state = WalkState::Running;
+    while let Some(at) = walk.current() {
+        if ticket.is_stopped() {
+            walk.state = WalkState::Stopped;
+            break;
+        }
+        walk.steps[at].state = StepState::Running;
+        walk.steps[at].note = None;
+        keep(state, &mut walk, hears).await?;
+        let mut going = Going {
+            state,
+            project: &project,
+            ticket: &ticket,
+            hears,
+            is_sure,
+        };
+        let ended = going.step(&mut walk, at).await;
+        if ticket.is_stopped() && !matches!(ended, Ok(Ended::Over)) {
+            walk.steps[at].state = StepState::Waiting;
+            walk.state = WalkState::Stopped;
+            break;
+        }
+        let why = match ended {
+            Ok(Ended::Over) => {
+                let step = &mut walk.steps[at];
+                if step.state == StepState::Running {
+                    step.state = StepState::Done;
+                }
+                continue;
+            }
+            Ok(Ended::NeedsYou(why)) => why,
+            Err(e) => e.message,
+        };
+        // It may stand at an earlier step now.
+        let at = walk.current().unwrap_or(at);
+        walk.steps[at].state = StepState::NeedsYou;
+        walk.steps[at].note = Some(why);
+        walk.state = WalkState::NeedsYou;
+        break;
+    }
+    if walk.current().is_none() {
+        walk.state = WalkState::Done;
+    }
+    // Before the window hears of it, so that a click on "Go on" finds it free.
+    drop(ticket);
+    keep(state, &mut walk, hears).await?;
+    Ok(walk)
+}
+
+async fn keep(state: &AppState, walk: &mut Walk, hears: &Hears) -> AppResult<()> {
+    state.store.keep_walk(walk).await?;
+    (hears.walk)(walk);
+    Ok(())
+}
+
+/// Forgets the merge that no branch got.
+async fn let_go(state: &AppState, walk: &Walk) -> AppResult<()> {
+    let commit = walk.merge.as_ref().map(|m| m.commit.as_str());
+    if let Some(commit) = commit.filter(|c| !c.is_empty()) {
+        let project = state.store.get_project(&walk.project_id).await?;
+        Git.let_go_merge(Path::new(&project.root_path), commit)
+            .await?;
+    }
+    Ok(())
+}
+
+/// The work on one step.
+struct Going<'a> {
+    state: &'a AppState,
+    project: &'a Project,
+    ticket: &'a RunTicket,
+    hears: &'a Hears,
+    is_sure: bool,
+}
+
+impl Going<'_> {
+    fn root(&self) -> &Path {
+        Path::new(&self.project.root_path)
+    }
+
+    async fn step(&mut self, walk: &mut Walk, at: usize) -> AppResult<Ended> {
+        match walk.steps[at].kind {
+            StepKind::Prepare => self.prepare(walk, at).await,
+            StepKind::Changes => self.changes(walk, at).await,
+            StepKind::Safe => self.look(walk, at).await,
+            StepKind::Test => self.test(walk, at).await,
+            StepKind::Land => self.land(walk, at).await,
+            StepKind::Answer => self.task(walk, at, TaskWay::Answer).await,
+            StepKind::Change => {
+                let way = walk.way;
+                self.task(walk, at, way).await
+            }
+            StepKind::Commit => Ok(Ended::NeedsYou(
+                "Look at your changes and commit them.".into(),
+            )),
+            StepKind::Push => Ok(Ended::NeedsYou("Push the branch when you want.".into())),
+            StepKind::PullRequest => Ok(Ended::NeedsYou(
+                "Open the pull request when you want.".into(),
+            )),
+        }
+    }
+
+    /// Makes the merge on no branch. Where both sides changed the same lines, the user decides first.
+    async fn prepare(&self, walk: &mut Walk, at: usize) -> AppResult<Ended> {
+        let Some(mut merge) = walk.merge.clone() else {
+            return Err(invalid("This request has no merge."));
+        };
+        let_go(self.state, walk).await?;
+        let (from, into) = (named(&merge.from)?, named(&merge.into)?);
+        let remote = newest(self.root(), &from, &into).await?;
+        merge.remote = remote.clone();
+        (merge.ours, merge.commit) = (String::new(), String::new());
+        let source = source(&from, remote.as_deref());
+        match Git.prepare_merge(self.root(), &source, &into).await? {
+            Prepared::Nothing => {
+                walk.merge = Some(merge);
+                let note = format!(
+                    "{} has everything of {} already.",
+                    into.name(),
+                    source.name()
+                );
+                walk.steps[at].note = Some(note);
+                walk.steps[at].state = StepState::Done;
+                walk.leave_out_merge();
+                return Ok(Ended::Over);
+            }
+            Prepared::Ready(ready) => (merge.ours, merge.commit) = (ready.ours, ready.commit),
+            Prepared::Clash(clash) => {
+                let kept = keep_clash(
+                    self.state,
+                    self.project,
+                    &from,
+                    remote.as_deref(),
+                    &into,
+                    clash,
+                );
+                let draft = kept.await?;
+                if !draft.is_decided() {
+                    walk.merge = Some(merge);
+                    return Ok(Ended::NeedsYou(match draft.files.len() {
+                        1 => "One file was changed on both sides. Decide which lines stay, then go on.".into(),
+                        n => format!("{n} files were changed on both sides. Decide which lines stay, then go on."),
+                    }));
+                }
+                merge.commit = self.decided(&source, &draft).await?;
+                merge.ours = draft.ours;
+            }
+        }
+        walk.steps[at].note = Some(format!(
+            "{} is merged into a copy of {}. Your branch is as it was.",
+            source.name(),
+            into.name()
+        ));
+        walk.merge = Some(merge);
+        Ok(Ended::Over)
+    }
+
+    async fn decided(&self, source: &Source, draft: &MergeDraft) -> AppResult<String> {
+        let seen = (draft.ours.as_str(), draft.theirs.as_str());
+        let commit = Git.merge_to_try(self.root(), source, seen, &draft.decisions);
+        let commit = commit.await?;
+        Git.hold_merge(self.root(), &commit).await?;
+        Ok(commit)
+    }
+
+    /// Lets git count what the merge brings.
+    async fn changes(&self, walk: &mut Walk, at: usize) -> AppResult<Ended> {
+        let merge = prepared(walk)?;
+        let files = Git.brought_files(self.root(), &merge.ours, &merge.commit);
+        let files = files.await?;
+        let commits = Git
+            .count(self.root(), &merge.commit, &[&merge.ours])
+            .await?;
+        let step = &mut walk.steps[at];
+        let mut note = format!(
+            "{}, {}.",
+            counted(commits as usize, "commit"),
+            counted(files.len(), "changed file")
+        );
+        for (sort, word) in [
+            (FileSort::Migration, "database migration"),
+            (FileSort::Config, "settings file"),
+            (FileSort::Dependencies, "library list"),
+        ] {
+            let count = files.iter().filter(|f| f.sort == sort).count();
+            if count > 0 {
+                note += &format!(" {}.", counted(count, word));
+            }
+        }
+        (step.commits, step.files, step.note) = (commits, files, Some(note));
+        Ok(Ended::Over)
+    }
+
+    /// Claude Code reads the project as it would be, and answers.
+    async fn look(&self, walk: &mut Walk, at: usize) -> AppResult<Ended> {
+        let merge = prepared(walk)?;
+        let files = walk.steps.iter().find(|s| s.kind == StepKind::Changes);
+        let files = files.map(|s| s.files.clone()).unwrap_or_default();
+        let patch = Git
+            .change_between(self.root(), &merge.ours, &merge.commit)
+            .await?;
+        let patch = without_secrets(&patch);
+        let mut change: String = patch.chars().take(MAX_CHANGE).collect();
+        if change.len() < patch.len() {
+            change += "\n(The rest is too long to show. Read the files.)\n";
+        }
+        change += "\nEvery file of the change:\n";
+        for file in &files {
+            change += &format!(
+                "{} ({}, +{} -{})\n",
+                file.path, file.change, file.added, file.removed
+            );
+        }
+        let about = format!("{} into {}", merge.from, merge.into);
+        let rules = self.state.work.rules_text(self.project).await?;
+        let planner = planner(self.state).await?;
+        let (work, data_dir) = (&self.state.work, self.state.data_dir());
+        let tree = work
+            .open_commit(&Git, data_dir, self.project, &merge.commit)
+            .await?;
+        let (tell, mut started) = mpsc::unbounded_channel();
+        let hear = |event: PlanningEvent| {
+            if let PlanningEvent::Started {
+                run_id, canceller, ..
+            } = event
+            {
+                self.ticket.started(canceller);
+                // Nobody listens any more when the answer is there.
+                let _ = tell.send(run_id);
+            }
+        };
+        let request = walk.request.clone();
+        let told = [request.as_str(), &about, &rules, &change];
+        let answer = planner.look_at_merge(self.project, &tree.path, told, &files, hear);
+        tokio::pin!(answer);
+        let answer = loop {
+            tokio::select! {
+                Some(run) = started.recv() => {
+                    walk.steps[at].run_id = Some(run);
+                    keep(self.state, walk, self.hears).await?;
+                }
+                answer = &mut answer => break answer,
+            }
+        };
+        work.close_commit(&Git, self.project, &tree).await;
+        let answer = answer?;
+        walk.steps[at].note = Some(match answer.risks.len() {
+            0 => "Claude Code found nothing that speaks against it.".into(),
+            n => format!("Claude Code found {} to look at.", counted(n, "point")),
+        });
+        walk.steps[at].safety = Some(answer);
+        Ok(Ended::Over)
+    }
+
+    /// Runs the project's own commands: on the merge, or on the last commit of the user's folder.
+    async fn test(&self, walk: &mut Walk, at: usize) -> AppResult<Ended> {
+        let merge = walk.is_in_merge(at).then(|| prepared(walk)).transpose()?;
+        let commit = match &merge {
+            Some(merge) => merge.commit.clone(),
+            None => Git.head(self.root()).await?,
+        };
+        let Some(checks) = self.run_commands(&commit).await? else {
+            return Ok(Ended::NeedsYou("The tests were stopped.".into()));
+        };
+        let failed = failed(&checks);
+        let is_tested = checks.iter().any(|c| c.status == CheckStatus::Passed);
+        let mut note = match (failed.is_empty(), is_tested) {
+            (true, true) => "The project's own commands passed.".to_owned(),
+            (true, false) => {
+                "Not tested: the project has no commands for it. Add them in its settings."
+                    .to_owned()
+            }
+            (false, _) => format!("{} failed.", counted(failed.len(), "command")),
+        };
+        if let Some(merge) = merge.filter(|_| !failed.is_empty()) {
+            // A test that was red before says nothing about the merge.
+            if let Some(before) = self.run_commands(&merge.ours).await? {
+                let before = self::failed(&before);
+                if failed.iter().all(|kind| before.contains(kind)) {
+                    note += &format!(" The same failed on {} before the merge.", merge.into);
+                } else {
+                    note += &format!(" On {} it passed before the merge.", merge.into);
+                }
+            }
+        }
+        let step = &mut walk.steps[at];
+        step.state = match failed.is_empty() {
+            true => StepState::Done,
+            false => StepState::Failed,
+        };
+        (step.checks, step.note) = (checks, Some(note));
+        Ok(Ended::Over)
+    }
+
+    /// `None` when the user stopped it.
+    async fn run_commands(&self, commit: &str) -> AppResult<Option<Vec<Check>>> {
+        let (work, data_dir) = (&self.state.work, self.state.data_dir());
+        let checks = work.try_commit(&Git, data_dir, self.project, commit, COMMAND_LIMIT);
+        tokio::select! {
+            checks = checks => Ok(Some(checks?)),
+            () = self.stopped() => Ok(None),
+        }
+    }
+
+    async fn stopped(&self) {
+        while !self.ticket.is_stopped() {
+            tokio::time::sleep(LOOK_AGAIN).await;
+        }
+    }
+
+    /// Gives the branch its merge, unless something speaks against it that the user has not seen.
+    async fn land(&mut self, walk: &mut Walk, at: usize) -> AppResult<Ended> {
+        let merge = prepared(walk)?;
+        let is_sure = std::mem::take(&mut self.is_sure);
+        let into = named(&merge.into)?;
+        if !is_sure {
+            let has_opinion = walk.steps.iter().any(|s| s.safety.is_some());
+            let is_shared = Facts::read(&self.state.store, self.project)
+                .await?
+                .is_shared(into.name());
+            let why = match walk.verdict().map(|(verdict, _)| verdict) {
+                Some(Verdict::NotReady) => "Something is wrong. Look at it before you merge.",
+                Some(Verdict::Look) if has_opinion => {
+                    "Look at the points first. Merge when they are fine."
+                }
+                _ if is_shared => {
+                    "Your team shares this branch, so the merge waits for your click."
+                }
+                _ => "",
+            };
+            if !why.is_empty() {
+                return Ok(Ended::NeedsYou(why.into()));
+            }
+        }
+        // The work of a task never moves while its branch does.
+        require_quiet(self.state, &self.project.id, into.name()).await?;
+        let landed = Git.land_merge(self.root(), &into, &merge.ours, &merge.commit);
+        match landed.await {
+            Ok(()) => {}
+            Err(GitError::MovedOn { branch }) => {
+                walk.begin_merge_again();
+                return Ok(Ended::NeedsYou(format!(
+                    "{branch} got new commits meanwhile. Go on, and the merge is made and tested again."
+                )));
+            }
+            Err(e) => return Err(e.into()),
+        }
+        self.forget_draft(&merge).await?;
+        walk.steps[at].note = Some(format!(
+            "{} has it now. You can undo the merge on the Code tab.",
+            into.name()
+        ));
+        Ok(Ended::Over)
+    }
+
+    /// The decisions about this merge are in it now.
+    async fn forget_draft(&self, merge: &WalkMerge) -> AppResult<()> {
+        let draft = self.state.store.merge_draft(&self.project.id).await?;
+        if draft.is_some_and(|d| d.from == merge.from && d.into == merge.into) {
+            let forget = self.state.store.keep_merge_draft(&self.project.id, None);
+            forget.await?;
+        }
+        Ok(())
+    }
+
+    /// Lets a task do it, and waits for its end.
+    async fn task(&self, walk: &mut Walk, at: usize, way: TaskWay) -> AppResult<Ended> {
+        let id = match walk.steps[at].task_id.clone() {
+            Some(id) => {
+                let task = self.state.store.get_task(&id).await?;
+                if task.status == TaskStatus::Paused {
+                    self.state.work.resume_task(&id).await?;
+                }
+                id
+            }
+            None => {
+                let words = match walk.steps.len() {
+                    1 => walk.request.clone(),
+                    _ => format!(
+                        "{}\n\nThis is one part of a larger request. Lodestone does the other parts, so do only this one. The whole request:\n{}",
+                        walk.steps[at].words, walk.request
+                    ),
+                };
+                let branch = walk.branch.take();
+                let work = self.hears.work.clone();
+                let on_event = move |event| work(event);
+                let made = do_request(self.state, &self.project.id, &words, way, branch, on_event);
+                let id = made.await?.id;
+                walk.steps[at].task_id = Some(id.clone());
+                keep(self.state, walk, self.hears).await?;
+                id
+            }
+        };
+        loop {
+            let task = self.state.store.get_task(&id).await?;
+            let why = || task.status_reason.clone().unwrap_or_default();
+            match task.status {
+                TaskStatus::Done => {
+                    let said = self.state.store.research_note(&id).await?;
+                    let said = said.map(|note| note.text);
+                    walk.steps[at].note = said.or(task.summary);
+                    return Ok(Ended::Over);
+                }
+                TaskStatus::Skipped => {
+                    walk.steps[at].state = StepState::Skipped;
+                    return Ok(Ended::Over);
+                }
+                TaskStatus::NeedsHuman | TaskStatus::Failed | TaskStatus::Blocked => {
+                    return Ok(Ended::NeedsYou(format!("The task needs you. {}", why())));
+                }
+                TaskStatus::WithYou => {
+                    return Ok(Ended::NeedsYou("You work on the task by hand.".into()));
+                }
+                _ if self.ticket.is_stopped() => {
+                    return Ok(Ended::NeedsYou("It was stopped.".into()));
+                }
+                _ => tokio::time::sleep(LOOK_AGAIN).await,
+            }
+        }
+    }
+}
+
+fn prepared(walk: &Walk) -> AppResult<WalkMerge> {
+    let merge = walk.merge.clone().filter(|m| !m.commit.is_empty());
+    merge.ok_or_else(|| invalid("The merge is not made yet."))
+}
+
+fn failed(checks: &[Check]) -> Vec<lodestone_domain::verify::CheckKind> {
+    let failed = checks.iter().filter(|c| c.status == CheckStatus::Failed);
+    failed.map(|c| c.kind).collect()
+}
+
+/// "1 commit", "3 commits".
+fn counted(count: usize, word: &str) -> String {
+    match count {
+        1 => format!("1 {word}"),
+        n => format!("{n} {word}s"),
+    }
+}

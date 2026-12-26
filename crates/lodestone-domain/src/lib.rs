@@ -34,6 +34,7 @@ pub mod text;
 pub mod tokens;
 pub mod understand;
 pub mod verify;
+pub mod walk;
 pub mod watch;
 
 pub use attached::{AttachedFile, AttachedTo};

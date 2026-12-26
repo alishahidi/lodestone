@@ -25,6 +25,7 @@ The steps you can use:
 - get: bring the newest commits of the remote, or of another branch, into the branch that is checked out ("pull", "update").
   `branch` is the other branch whenever the request names one ("bring main in" has `branch` main). Without a name it is null.
 - merge: put the branch that is checked out into another branch. `branch` is the one that gets it.
+- test: run the tests of the project. Only when the request asks to test or to make sure that it works. No file changes.
 - commit: commit what is not committed. push: push the branch. pull_request: ask others to take the branch in.
 
 Rules:
@@ -38,6 +39,11 @@ Rules:
   is asked for. conflicts: two sides that do not fit have to be joined; its step is get or merge.
 - `place`: current, unless the request asks for a new branch (new) or names another branch of the list to work on (named). A branch
   that is only the target of a merge, a pull request or a get is no place: it stands in the `branch` of that step.
+- "Merge staging into fix/rounding" brings staging into fix/rounding: get with `branch` staging, and `place` named with `branch`
+  fix/rounding, or current when that one is checked out. merge is only for the branch that is checked out going into another one.
+- A request can ask for several things. "Merge staging into this, tell me what changed and if it is safe, and test it" is get, answer and
+  test. "Make sure that nothing is broken" is answer and test. The same in Persian: "استیجینگ رو توی این برنچ مرج کن، بگو چی عوض شد و تستش
+  کن" is get, answer and test.
 - Names of branches only as they stand in the list. When a name is a little wrong and only one fits, use that one.
 - `quote`: words of the request, or of the correction, copied letter by letter. Leave a step out when no words ask for it.
 - `question`: null, unless you cannot tell what to do. Ask when nothing says what should change ("make it better", "fix it" without a

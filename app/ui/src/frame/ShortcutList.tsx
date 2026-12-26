@@ -3,6 +3,8 @@ import { useLocation, useMatch, useNavigate } from "react-router";
 import { Dialog } from "@/components/Dialog";
 import { taskPath } from "@/lib/tasks";
 import { waitingIn, type Waiting } from "@/lib/waiting";
+import { requestPath } from "@/lib/walks";
+import { useOpenWalks } from "@/queries/walks";
 import { useAllWork, useChangeAllWork, useHealth, useProjects, useWorkNow } from "@/queries/hooks";
 import { hasDialog } from "./hasDialog";
 import { shortcutOf, shortcuts, useShortcutList } from "./shortcuts";
@@ -10,6 +12,7 @@ import { shortcutOf, shortcuts, useShortcutList } from "./shortcuts";
 /** Where something that needs the user is decided. */
 function placeOf(w: Waiting): string {
   if (w.kind === "ask") return taskPath({ id: w.ask.task_id, project_id: w.ask.project_id });
+  if (w.kind === "walk") return requestPath(w.view);
   return w.kind === "task" ? taskPath(w.item.task) : `/p/${w.projectId}/plan`;
 }
 
@@ -27,6 +30,7 @@ export function Shortcuts({ workspaceId }: { workspaceId: string | null }) {
   const projectId = useMatch("/p/:id/*")?.params.id;
   const projects = useProjects(workspaceId ?? "").data;
   const work = useWorkNow(workspaceId ?? "").data;
+  const walks = useOpenWalks(workspaceId ?? "").data;
   const all = useAllWork().data;
   const change = useChangeAllWork();
   const claudeMissing = useHealth().data?.claude.found === false;
@@ -39,7 +43,7 @@ export function Shortcuts({ workspaceId }: { workspaceId: string | null }) {
       if (e.repeat || (hasDialog() && !(name === "next" && search.includes("task=")))) return;
       if (name === "list") setOpen(true);
       if (name === "next") {
-        const to = nextPlace(work ? waitingIn(work) : [], pathname + search);
+        const to = nextPlace(work ? waitingIn(work, walks) : [], pathname + search);
         if (to) void navigate(to);
       }
       if (name === "request") {

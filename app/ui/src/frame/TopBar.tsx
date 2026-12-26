@@ -45,7 +45,9 @@ function useCrumbs(workspaceId: string | null, isFinding: boolean): Crumb[] {
   const reports = useMatch("/w/:ws/reports");
   const inbox = useMatch("/w/:ws/inbox/*");
   const library = useMatch("/w/:ws/library/:tab?");
-  const projectMatch = useMatch("/p/:id/:tab?");
+  const request = useMatch("/p/:id/request/:walk");
+  const projectTab = useMatch("/p/:id/:tab?");
+  const projectMatch = request ?? projectTab;
   const projectId = projectMatch?.params.id ?? "";
   const project = useProject(projectId, { enabled: Boolean(projectId) });
   const workspaces = useWorkspaces();
@@ -54,7 +56,9 @@ function useCrumbs(workspaceId: string | null, isFinding: boolean): Crumb[] {
 
   if (projectMatch) {
     const name = project.data?.name ?? "Project";
-    return [ws, { label: name, to: `/p/${projectId}`, waits: project.isPending }, { label: title(projectMatch.params.tab ?? "overview") }];
+    const own: Crumb[] = [ws, { label: name, to: `/p/${projectId}`, waits: project.isPending }];
+    if (request) return [...own, { label: "Requests", to: `/p/${projectId}/requests` }, { label: "Request" }];
+    return [...own, { label: projectTab?.params.tab === "docs" ? "Documents" : title(projectTab?.params.tab ?? "overview") }];
   }
   if (home) return [ws, { label: "Home" }];
   if (change) return [ws, { label: "Home", to: `/w/${workspaceId}` }, { label: change.params.change === "new" ? "New workspace task" : "Workspace task" }];

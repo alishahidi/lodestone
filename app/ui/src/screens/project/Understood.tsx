@@ -61,16 +61,18 @@ function GitStep({ project, asked }: { project: Project; asked: Asked }) {
   );
 }
 
-const isGit = ({ step }: Asked) => step !== "change" && step !== "answer";
+const isGit = ({ step }: Asked) => step !== "change" && step !== "answer" && step !== "test";
 
 /** What Claude Code understood of a request, before anything starts: the user corrects it, or starts it. */
-export function UnderstoodCard({ project, answer, isAsking, error, onCorrect, children }: {
+export function UnderstoodCard({ project, answer, isAsking, error, isStarted, onCorrect, children }: {
   project: Project;
   answer: Understood;
   /** Claude Code is asked again. */
   isAsking: boolean;
   error: unknown;
   onCorrect: (words: string) => void;
+  /** One button starts all of it, so its steps have none of their own. */
+  isStarted: boolean;
   /** The buttons that start it. */
   children: ReactNode;
 }) {
@@ -83,7 +85,7 @@ export function UnderstoodCard({ project, answer, isAsking, error, onCorrect, ch
   return (
     <section aria-label="What Claude Code understood" className="-mx-3 flex min-w-0 basis-full flex-col gap-3 border-t border-line px-3 pt-3">
       <div role="status">
-        <h3 className="font-bold">{answer.steps.length > 0 ? kinds[answer.kind] : "One question first"}</h3>
+        <h3 className="font-bold">{answer.steps.length === 0 ? "One question first" : isStarted && answer.steps.length > 1 ? "This happens, in this order" : kinds[answer.kind]}</h3>
         {/* The numbers are text: WebKit draws the marker of a list in the middle of words from right to left. */}
         <ol className="flex min-w-0 list-none flex-col gap-2">
           {answer.steps.map((asked, i) => (
@@ -91,7 +93,7 @@ export function UnderstoodCard({ project, answer, isAsking, error, onCorrect, ch
               {answer.steps.length > 1 && <span aria-hidden="true" className="shrink-0">{i + 1}.</span>}
               <span className="flex min-w-0 flex-wrap items-center gap-2">
                 <span className="min-w-0 wrap-anywhere" title={`You said: ${asked.quote}`}>{asked.words}</span>
-                {isGit(asked) && (
+                {isGit(asked) && !isStarted && (
                   <span dir="ltr" className="flex min-w-0 flex-wrap items-center gap-2">
                     {changes ? <span className="text-xs text-fg2">after the work, when you click it</span> : <GitStep project={project} asked={asked} />}
                   </span>
@@ -102,6 +104,8 @@ export function UnderstoodCard({ project, answer, isAsking, error, onCorrect, ch
         </ol>
         {!isAnswer && <p dir="auto" className="text-fg2 wrap-anywhere">{answer.gives}</p>}
       </div>
+      {/* What starts it all stands right below the steps, where the eye is. */}
+      {isStarted && children}
       {answer.question && <p dir="auto" className="text-human wrap-anywhere">{answer.question}</p>}
       <Field label={answer.question ? "Your answer" : "Is something different? Say it here."} error={error ? errorMessage(error) : null}>
         {({ id, describedBy }) => (
@@ -112,7 +116,7 @@ export function UnderstoodCard({ project, answer, isAsking, error, onCorrect, ch
           </WriteBox>
         )}
       </Field>
-      {children}
+      {!isStarted && children}
     </section>
   );
 }

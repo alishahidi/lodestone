@@ -11,6 +11,7 @@ import { Segmented, type Segment } from "@/components/Segmented";
 import { reportAddress, reportFacts } from "@/lib/about";
 import { errorMessage } from "@/lib/errors";
 import { formatRelative } from "@/lib/format";
+import { readMotion, setMotion, type MotionChoice } from "@/lib/motionChoice";
 import { shortPath } from "@/lib/path";
 import { readTextScale, setTextScale, type TextScale } from "@/lib/textScale";
 import { showShortcuts } from "@/frame/shortcuts";
@@ -42,6 +43,30 @@ function SettingRow({ label, hint, error, children }: { label: string; hint?: Re
       </div>
       <div className="flex w-80 shrink-0 items-center justify-end gap-2">{children}</div>
     </div>
+  );
+}
+
+const motions: Segment<MotionChoice>[] = [
+  { value: "system", label: "System" },
+  { value: "full", label: "Full" },
+  { value: "less", label: "Less" },
+];
+
+/** How much moves, on this computer. */
+function Motion() {
+  const [motion, choose] = useState(readMotion);
+  return (
+    <SettingRow label="Motion" hint="System follows your desktop. With Less nothing slides or turns, and what is working fades softly.">
+      <Segmented
+        label="Motion"
+        options={motions}
+        value={motion}
+        onChange={(next) => {
+          setMotion(next);
+          choose(next);
+        }}
+      />
+    </SettingRow>
   );
 }
 
@@ -260,6 +285,7 @@ function SettingsContent({ settings }: { settings: AppSettings }) {
             label="Theme"
           />
         </SettingRow>
+        <Motion />
       </Section>
       <TextSize />
       <Section title="Notifications">
