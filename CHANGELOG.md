@@ -2,7 +2,7 @@
 
 What changed for people who use Lodestone. The versions follow [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [0.1.0-alpha.4] - 2026-12-26
 
 - Lodestone can tell you when a newer version is out: a line in the sidebar, with what is new and the command to update. It asks you first whether it may look. Then it asks GitHub once a day, sends nothing about you, and never installs anything by itself.
 - Settings has a switch for this, and "Check now".
@@ -42,6 +42,7 @@ The first public version. **It is an alpha: things can break, and can change fro
 
 See the [list](https://github.com/alishahidi/lodestone/blob/main/docs/product/known-limits.md). The most important ones: Windows, macOS and other AIs do not work yet, and the guard is no wall against a program of your own project.
 
+[0.1.0-alpha.4]: https://github.com/alishahidi/lodestone/releases/tag/v0.1.0-alpha.4
 [0.1.0-alpha.3]: https://github.com/alishahidi/lodestone/releases/tag/v0.1.0-alpha.3
 [0.1.0-alpha.2]: https://github.com/alishahidi/lodestone/releases/tag/v0.1.0-alpha.2
 [0.1.0-alpha.1]: https://github.com/alishahidi/lodestone/releases/tag/v0.1.0-alpha.1 
