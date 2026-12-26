@@ -130,6 +130,8 @@ test("a talk answers, is found again, and becomes a request", async ({ page }) =
   await page.getByRole("button", { name: "Do this" }).click();
   await expect(page.getByRole("textbox", { name: /What do you want to build/ })).toHaveValue(/^Do what you answered to/);
   await expect(page.getByRole("list", { name: "Found for this" })).toContainText("Is a table for the rates");
+  await expect(page.getByRole("combobox", { name: "How it works" })).toContainText("Ask first");
+  await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled();
 });
 
 test("words that were not sent are found again under Requests", async ({ page }) => {

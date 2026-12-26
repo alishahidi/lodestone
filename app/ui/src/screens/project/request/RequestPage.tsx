@@ -265,6 +265,9 @@ function Questions({ view }: { view: WalkView }) {
   const make = (words: string, answer?: string) => {
     const document = walk.steps.find((s) => s.document)?.document;
     const context = [`An earlier message: ${ownWords(walk.request)}`, document && `Its document is ${document}. When that should be different, change this file and write no second one.`, answer && `What was answered:\n${answer}`];
+    const { mode, setMode } = useBox.getState();
+    // Whoever only talked until now wants something done from here on.
+    if (mode === "talk" || mode === "answer") setMode("ask");
     useBox.getState().setAbout(walk.project_id, { label: titleOf(walk.request), text: context.filter(Boolean).join("\n\n") });
     // Words that stand there and were not sent are kept.
     const { texts, setText: write } = usePlanning.getState();
