@@ -1,6 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
-import { commands, type Understood } from "@/bindings";
-import type { Said } from "@/lib/request";
+import { commands, type Related, type Understood } from "@/bindings";
+import { aboutText, withPicked, type Said } from "@/lib/request";
+import { useBox } from "@/stores/box";
 import { useBranches } from "@/stores/branches";
 import { listenForProgress, usePlanning } from "@/stores/planning";
 import { useUnderstood } from "@/stores/understood";
@@ -30,12 +31,15 @@ export function useUnderstand(projectId: string) {
   return useMutation({
     mutationKey: qk.understanding(projectId),
     onMutate: () => usePlanning.getState().startRun(projectId),
-    mutationFn: async (v: { request: string; correction: string; before: Understood | null }) => {
+    mutationFn: async (v: { request: string; correction: string; before: Understood | null; related?: Related }) => {
+      const { about, picked } = useBox.getState();
       const said = v.before ? [...saidOf(projectId, v.request), { question: v.before.question ?? null, words: v.correction }] : [];
       // Without it the request is still read, only without a word about how it goes.
       await listenForProgress().catch(() => undefined);
       // An earlier correction still counts, so each is told again.
-      const answer = await commands.requestUnderstand(projectId, v.request, said.map((s) => s.words).join("\n"), v.before);
+      const told = aboutText(about[projectId], picked[projectId]);
+      const heard = await commands.requestUnderstand(projectId, v.request, said.map((s) => s.words).join("\n"), v.before, told);
+      const answer = withPicked(heard, picked[projectId], v.related);
       await chooseBranch(projectId, v.request, answer, v.before !== null);
       return { answer, said };
     },

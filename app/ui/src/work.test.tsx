@@ -25,7 +25,7 @@ const h = vi.hoisted(() => {
   return { listeners, commands, events: { workChanged: ev("work"), taskProgress: ev("progress"), planProgress: ev("plan") }, toast: { error: vi.fn(), success: vi.fn() } };
 });
 vi.mock("sonner", () => ({ toast: h.toast }));
-vi.mock("@/bindings", () => ({ commands: h.commands, events: h.events }));
+vi.mock("@/bindings", () => ({ commands: h.commands, events: h.events, tauriEvents: { dragEnter: { listen: () => Promise.resolve(() => undefined) }, dragLeave: { listen: () => Promise.resolve(() => undefined) }, dragDrop: { listen: () => Promise.resolve(() => undefined) } } }));
 const c = h.commands as unknown as Record<string, ReturnType<typeof vi.fn>>;
 const boom = { code: "storage", message: "database is locked", details: null };
 

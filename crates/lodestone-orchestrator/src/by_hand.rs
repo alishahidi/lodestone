@@ -58,12 +58,24 @@ pub(crate) fn lock(data_dir: &Path, task_id: &str) -> Result<Option<File>, TaskE
     }
 }
 
+/// The lock of [`hold`]. A program that starts at the same time has a copy of the file until it runs, and the lock would
+/// live as long as the copy. So it is given back and not only closed.
+pub(crate) struct Held(File);
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        if let Err(e) = self.0.unlock() {
+            tracing::warn!("The lock of a task was not given back: {e}");
+        }
+    }
+}
+
 /// Locks a task for a moment, so that no terminal opens it while its folder changes. The status of the task has to be
 /// read again after this.
-pub(crate) fn hold(data_dir: &Path, task: &Task) -> Result<File, TaskError> {
+pub(crate) fn hold(data_dir: &Path, task: &Task) -> Result<Held, TaskError> {
     lock(data_dir, &task.id)?.map_or_else(
         || refuse(format!("{} is open in a terminal.", task.key)),
-        Ok,
+        |file| Ok(Held(file)),
     )
 }
 
@@ -392,5 +404,22 @@ impl Scheduler {
         self.settle(&desk, &task.project_id, &before).await?;
         // It may have to wait for another one now.
         Ok(self.store.get_task(task_id).await?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_task_is_free_again_although_a_program_that_starts_has_a_copy_of_its_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = lock(dir.path(), "t1").unwrap().unwrap();
+        let copy = file.try_clone().unwrap();
+        let held = Held(file);
+        assert!(lock(dir.path(), "t1").unwrap().is_none());
+        drop(held);
+        assert!(lock(dir.path(), "t1").unwrap().is_some());
+        drop(copy);
     }
 }

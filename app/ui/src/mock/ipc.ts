@@ -105,6 +105,7 @@ import type {
 import { MAX_NAME_LENGTH, MAX_PREFIX_LENGTH } from "@/lib/names";
 import { folderName } from "@/lib/path";
 import { handleGit, type MockGit } from "./git";
+import { detect } from "./detect";
 import { understand } from "./understand";
 import { handleDocs, type DocDb } from "./docs";
 import { handleWalks, walkDb, type WalkDb } from "./walks";
@@ -627,6 +628,13 @@ function findWorkspace(db: Db, wsId: unknown): Workspace {
   const w = db.workspaces.find((x) => x.id === wsId);
   if (!w) throw err("not_found", "That workspace no longer exists.");
   return w;
+}
+
+/** Everything of a workspace that can belong to a message. */
+function aroundOf(db: Db, workspaceId: string) {
+  const branchesOf = (id: string) => knownBranches(db.branches, id).map((k) => ({ name: k.name, is_current: k.name === hereOf(knownBranches(db.branches, id)) }));
+  const projects = db.projects.map((r) => r.project).filter((p) => p.workspace_id === workspaceId);
+  return { projects, links: db.links, branchesOf, items: db.library.items };
 }
 
 function findProject(db: Db, pid: unknown): ProjectRow {
@@ -2234,6 +2242,8 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "doc_print":
       return handleDocs(db.docs, cmd, a);
     case "walk_open":
+    case "walk_recent":
+    case "walk_talk":
     case "walk_list":
     case "walk_get":
     case "walk_start":
@@ -2243,9 +2253,19 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "walk_did_it":
     case "walk_delete":
     case "walk_ask":
-      return handleWalks(db.walks, a.projectId ? hereOf(knownBranches(db.branches, String(a.projectId))) ?? "main" : "main", db.isWaiting, cmd, a);
-    case "request_understand":
-      return understand(String(a.request), String(a.correction), knownBranches(db.branches, String(a.projectId)).map((k) => k.name));
+      return handleWalks(db.walks, {
+        here: a.projectId ? hereOf(knownBranches(db.branches, String(a.projectId))) ?? "main" : "main",
+        isWaiting: db.isWaiting,
+        idOf: (name) => db.projects.find((r) => r.project.name === name)?.project.id,
+        saveDocument: (projectId, path, text) => handleDocs(db.docs, "doc_list", { projectId }) && db.docs.get(projectId)?.set(path, { text, at: Date.now() }),
+      }, cmd, a);
+    case "request_detect":
+      return detect(aroundOf(db, String(a.workspaceId)), (a.projectId as string | null) ?? null, String(a.text));
+    case "request_understand": {
+      const id = String(a.projectId);
+      const { others } = detect(aroundOf(db, findProject(db, id).project.workspace_id), id, String(a.request));
+      return understand(String(a.request), String(a.correction), knownBranches(db.branches, id).map((k) => k.name), others.filter((o) => o.is_on));
+    }
     case "branch_suggest":
     case "branch_name":
     case "branch_list":

@@ -12,6 +12,7 @@ import { readStored, writeStored } from "@/lib/storage";
 import { useLate } from "@/lib/useLate";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { useOpenWalks } from "@/queries/walks";
+import { requestPath, titleOf, walkStatus } from "@/lib/walks";
 import { needsWords, waitingIn, whoNeedsYou } from "@/lib/waiting";
 import { useInbox } from "@/queries/inbox";
 import { isOpen, useMessages } from "@/queries/messages";
@@ -153,6 +154,30 @@ function SectionShapes() {
   return isLate ? <RowShapes rows={sections.length} /> : <div className="flex-1" />;
 }
 
+/** Most open requests in the sidebar. The others are under Requests. */
+const MOST_OPEN = 5;
+
+/** The requests that are not over, so that one that was closed is found again on every screen. */
+function OpenOnes({ workspaceId }: { workspaceId: string }) {
+  const open = (useOpenWalks(workspaceId).data ?? []).slice(0, MOST_OPEN);
+  if (open.length === 0) return null;
+  return (
+    <>
+      <div className="fade px-2 pt-4 pb-1 text-xs whitespace-nowrap text-fg3">Open requests</div>
+      {open.map((view) => {
+        const { status, word } = walkStatus[view.walk.state];
+        const title = titleOf(view.walk.request);
+        return (
+          <NavItem key={view.walk.id} to={requestPath(view)} title={`Request, ${word}: ${title}`}>
+            <StatusDot status={status} />
+            <span dir="auto" className="block min-w-0 truncate">{title}</span>
+          </NavItem>
+        );
+      })}
+    </>
+  );
+}
+
 /** The workspace's projects, each with its status glyph. */
 function ProjectList({ workspaceId }: { workspaceId: string }) {
   const projects = useProjects(workspaceId);
@@ -170,8 +195,10 @@ function ProjectList({ workspaceId }: { workspaceId: string }) {
   if (!projects.data?.length) return <div className="flex-1" />;
   return (
     <>
-      <div className="fade px-2 pt-4 pb-1 text-xs whitespace-nowrap text-fg3">Projects</div>
+      {/* The headings scroll too: the smallest window has no room for more that stands still. */}
       <div ref={list} className="scroll flex-1 overflow-x-hidden">
+        <OpenOnes workspaceId={workspaceId} />
+        <div className="fade px-2 pt-4 pb-1 text-xs whitespace-nowrap text-fg3">Projects</div>
         {projects.data.map(({ project: p }) => (
           <NavItem key={p.id} {...menu(p)} to={`/p/${p.id}`} title={[p.name, p.status.replace("_", " "), needOf(p.id) > 0 && needsWords(needOf(p.id))].filter(Boolean).join(", ")}>
             <StatusDot status={p.status} />

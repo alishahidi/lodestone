@@ -12,11 +12,12 @@ use lodestone_app_lib::active_runs::Job;
 use lodestone_app_lib::closing::{self, AtWork, CloseAnswer, Closing, Window};
 use lodestone_app_lib::commands::ended::WhatNext;
 use lodestone_app_lib::commands::{
-    approval, branches, budget, changes, docs, documents, folder, health, inbox, library, links,
-    merges, messages, notification, plan, project, report, research, settings, source, task,
+    approval, branches, budget, changes, detect, docs, documents, folder, health, inbox, library,
+    links, merges, messages, notification, plan, project, report, research, settings, source, task,
     understand, walks, workspace,
 };
 use lodestone_app_lib::error::AppError;
+use lodestone_app_lib::link_watch;
 use lodestone_app_lib::notifications::{Desktop, Note, SharedDesktop};
 use lodestone_app_lib::state::AppState;
 use lodestone_domain::changes::together::TogetherOutcome;
@@ -576,6 +577,108 @@ async fn links_are_found_in_the_files_and_stay_decided() {
     assert_eq!(links::link_list(t.state(), ws).await.unwrap(), [link]);
     let twice = links::link_dismiss(t.state(), dismissed).await.unwrap_err();
     assert_eq!(twice.message, "That suggestion no longer exists.");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_message_finds_its_config_server_without_anybody_opening_links() {
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let write = |folder: &std::path::Path, path: &str, text: &str| {
+        let path = folder.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    let (api, config) = (t.folder("billing-api"), t.folder("billing-config"));
+    write(
+        &api,
+        "src/main/resources/application.yml",
+        "spring:\n  application:\n    name: billing-api\n  config:\n    import: configserver:http://localhost:8888\n",
+    );
+    write(
+        &config,
+        "billing-api.yml",
+        "rate:\n  api-url: ${RATE_API_URL}\n",
+    );
+    for name in ["main", "staging", "fix/currency-rate"] {
+        if name == "main" {
+            git(&api, &["init", "--quiet", "--initial-branch=main"]);
+            git(&api, &["config", "user.name", "Acme Developer"]);
+            git(&api, &["config", "user.email", "dev@acme.example"]);
+            git(&api, &["add", "."]);
+            git(&api, &["commit", "--quiet", "-m", "First"]);
+        } else {
+            git(&api, &["switch", "--quiet", "-c", name]);
+        }
+    }
+    let api = t.add(&ws, "billing-api", &api).await.unwrap();
+    let words = "merge staging into this, tell me what changed, test it and create a document";
+    let state = t.state();
+    let related = || detect::related(&state, &ws, Some(&api.id), words);
+    assert_eq!(related().await.unwrap().others, []);
+
+    let mut marks = link_watch::Marks::default();
+    let never = std::time::Duration::from_secs(3600);
+    assert_eq!(
+        link_watch::look_again(&state, &mut marks, never)
+            .await
+            .unwrap(),
+        0,
+        "one project alone"
+    );
+    let config_id = t.add(&ws, "billing-config", &config).await.unwrap().id;
+    assert_eq!(
+        link_watch::look_again(&state, &mut marks, never)
+            .await
+            .unwrap(),
+        1,
+        "a project came"
+    );
+    assert_eq!(
+        link_watch::look_again(&state, &mut marks, never)
+            .await
+            .unwrap(),
+        0,
+        "nothing changed"
+    );
+    let now = std::time::Duration::ZERO;
+    let again = link_watch::look_again(&state, &mut marks, now);
+    assert_eq!(again.await.unwrap(), 0, "the files are the same");
+
+    let found = related().await.unwrap();
+    assert_eq!(found.project.unwrap().id, api.id);
+    let config = &found.others[0];
+    assert_eq!((&config.id, config.is_linked), (&config_id, true));
+    assert!(
+        config.is_on && config.why.contains("billing-api"),
+        "{config:?}"
+    );
+    let branches: Vec<_> = found.branches.iter().map(|b| b.name.as_str()).collect();
+    assert_eq!(branches, ["fix/currency-rate", "staging"]);
+    assert_eq!(found.document.as_deref(), Some("create a document"));
+    // It is still only a suggestion.
+    assert_eq!(links::link_list(t.state(), ws.clone()).await.unwrap(), []);
+
+    // Claude Code is told of it, and what it makes up beside that is left out.
+    let project =
+        |name: &str| format!(r#"{{"name":"{name}","changes":false,"why":"It has the settings."}}"#);
+    let answer = format!(
+        r#"{{"kind":"report","steps":[{{"step":"answer","words":"Say what changed","quote":"tell me what changed","branch":null}}],"place":"current","branch":null,"gives":"An answer.","question":null,"projects":[{},{}],"uses":["magic"],"document":{{"title":"Currency rate","quote":"create a document"}}}}"#,
+        project("billing-config"),
+        project("billing-secrets")
+    );
+    claude_answering(&t, &[&answer]).await;
+    let understood = understand::understand_request(&state, &api.id, [words, "", ""], None, |_| {});
+    let understood = understood.await.unwrap();
+    let names: Vec<_> = understood.projects.iter().map(|p| &p.name).collect();
+    assert_eq!(names, ["billing-config"]);
+    assert!(understood.uses.is_empty() && understood.document.is_some());
+    let told = std::fs::read_to_string(t.dir.path().join("prompt1")).unwrap();
+    assert!(told.contains("- billing-config: linked."), "{told}");
+    // A workspace without projects has nothing to find.
+    let empty = t.workspace("Empty").await;
+    let nothing = detect::related(&state, &empty, None, words).await;
+    assert_eq!(nothing.unwrap().project, None);
 }
 
 #[tokio::test]
@@ -4924,7 +5027,7 @@ async fn a_request_is_understood_before_anything_happens() {
     claude_answering(&t, &answers.each_ref().map(String::as_str)).await;
     let state = t.state();
     let mut heard = Vec::new();
-    let ask = [["  ", ""], ["Only commit what is there", ""]];
+    let ask = [["  ", "", ""], ["Only commit what is there", "", ""]];
     let nothing = understand::understand_request(&state, &p.id, ask[0], None, |_| {}).await;
     assert_eq!(nothing.unwrap_err().code, "invalid");
     let on_progress = |progress| heard.push(progress);
@@ -4994,6 +5097,10 @@ async fn a_merge_to_ask_for(
         branch: None,
         gives: "It is merged and tested.".into(),
         question: None,
+        projects: Vec::new(),
+        uses: Vec::new(),
+        document: None,
+        brief: Default::default(),
     };
     (p, root, understood)
 }
@@ -5057,6 +5164,75 @@ async fn a_merge_is_explained_and_tested_before_the_branch_gets_it() {
     assert_eq!(list[0].walk.id, walk.id);
     walks::walk_delete(t.state(), walk.id).await.unwrap();
     assert!(walks::walk_list(t.state(), p.id).await.unwrap().is_empty());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_setting_that_the_config_server_lacks_holds_the_merge_back() {
+    let t = TestApp::new().await;
+    let app = "spring:\n  application:\n    name: billing-api\nrate:\n  api-url: ${RATE_API_URL}\n";
+    let (p, root, mut asked) = a_merge_to_ask_for(&t, ("application.yml", app), "true").await;
+    let config = t.folder("billing-config");
+    std::fs::write(config.join("billing-api.yml"), "key: PRETEND-SECRET-1234\n").unwrap();
+    let has = "rate:\n  api-url: https://rates.example\n";
+    std::fs::write(config.join("billing-api-dev.yml"), has).unwrap();
+    git(&config, &["init", "--quiet", "--initial-branch=main"]);
+    git(&config, &["config", "user.name", "Acme Developer"]);
+    git(&config, &["config", "user.email", "dev@acme.example"]);
+    git(&config, &["add", "."]);
+    git(&config, &["commit", "--quiet", "-m", "First"]);
+    let config = t.add(&p.workspace_id, "billing-config", &config).await;
+    let config = config.unwrap();
+    asked.projects = vec![lodestone_domain::understand::AskedProject {
+        name: "billing-config".into(),
+        changes: false,
+        why: "It has the settings.".into(),
+    }];
+    claude_answering(&t, &[NO_RISK]).await;
+    let way = lodestone_domain::TaskWay::Normal;
+    let made = walks::add(&t.state(), &p.id, "merge staging", &asked, way, None).await;
+    let made = made.unwrap();
+    assert_eq!(made.linked[0].id, config.id);
+    let before = git(&root, &["rev-parse", "fix/access"]);
+
+    let walk = go_through_walk(&t, &made.id, false).await;
+    assert_eq!(walk.state, WalkState::NeedsYou, "{walk:#?}");
+    let missing = "billing-config has RATE_API_URL for dev, but not for staging.";
+    let expected = Some((Verdict::Look, vec![missing.to_owned()]));
+    assert_eq!(walk.verdict(), expected, "{walk:#?}");
+    assert_eq!(walk.steps[2].kind, StepKind::Fits);
+    assert!(walk.steps[2].fits[0].place.ends_with("application.yml:5"));
+    assert_eq!(git(&root, &["rev-parse", "fix/access"]), before);
+    // The look hears what the rules found. No value of a setting goes anywhere.
+    let told = std::fs::read_to_string(t.dir.path().join("prompt1")).unwrap();
+    assert!(told.contains(missing), "{told}");
+    let kept = format!("{walk:?}{told}");
+    assert!(!kept.contains("PRETEND-SECRET") && !kept.contains("rates.example"));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_talk_answers_and_is_found_again() {
+    let t = TestApp::new().await;
+    let (p, _, _) = a_merge_to_ask_for(&t, ("fee.txt", "2\n"), "true").await;
+    let empty = walks::walk_talk(t.state(), p.id.clone(), " ".into()).await;
+    assert_eq!(empty.unwrap_err().code, "invalid");
+    let words = "Hello, what is this project?";
+    let talk = walks::walk_talk(t.state(), p.id.clone(), words.into()).await;
+    let talk = talk.unwrap().walk;
+    assert_eq!((talk.state, talk.steps.len()), (WalkState::Done, 0));
+    claude_answering(
+        &t,
+        &[r#"{"text":"It writes bills.","summary":"It bills."}"#],
+    )
+    .await;
+    let said = walks::walk_ask(t.state(), talk.id.clone(), words.into()).await;
+    assert_eq!(said.unwrap().walk.talk[0].answer, "It writes bills.");
+    // It is over, so only the list of all of them has it.
+    let open = walks::walk_open(t.state(), p.workspace_id.clone()).await;
+    assert!(open.unwrap().is_empty());
+    let all = walks::walk_recent(t.state(), p.workspace_id).await.unwrap();
+    assert_eq!(all[0].walk.id, talk.id);
 }
 
 #[cfg(unix)]

@@ -6,6 +6,7 @@
 
 mod comments;
 mod compare;
+mod fits;
 mod flat;
 mod lines;
 mod manifest;
@@ -16,8 +17,9 @@ mod source;
 mod spec;
 mod walk;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+pub use fits::{compare as compare_sides, is_of_use, is_settings, FileText, Sides};
 pub use lodestone_domain::FoundDraft;
 use lodestone_domain::Id;
 
@@ -35,6 +37,12 @@ pub struct BranchFile {
 /// Whether a file of a project says which packages it uses. Only such files of other branches are of use.
 pub fn is_build_file(path: &str) -> bool {
     manifest::is_manifest(path) && walk::is_read(path)
+}
+
+/// A number that is another one when a file changed that says how a project is built or set up. As long as it stays the same,
+/// looking for links again finds nothing new. It opens no file.
+pub fn mark(root: &Path) -> u64 {
+    walk::mark(root)
 }
 
 /// A project to look at.

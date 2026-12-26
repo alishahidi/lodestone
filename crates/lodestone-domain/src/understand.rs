@@ -93,6 +93,64 @@ pub struct Asked {
     pub branch: Option<String>,
 }
 
+/// Another project that a request needs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct AskedProject {
+    /// Its name, as it stands in the list of other projects.
+    pub name: String,
+    /// The request wants files changed there. False when it is only read.
+    pub changes: bool,
+    /// Why the request needs it, in one short sentence in the language of the request.
+    pub why: String,
+}
+
+/// A document that a request asks for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct AskedDocument {
+    /// Its title, in the language of the request.
+    pub title: String,
+    /// The words of the request that ask for it, copied exactly.
+    pub quote: String,
+}
+
+/// What makes a good prompt of rough words. Nothing here is a fact that nobody said: what was filled in is `assumed`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Brief {
+    /// What somebody can check when the work is over, at most six short points in the language of the request. Empty for a
+    /// question.
+    #[serde(default)]
+    pub done_when: Vec<String>,
+    /// What a session could easily add and nobody asked for, at most three short points. Often empty.
+    #[serde(default)]
+    pub not_in_it: Vec<String>,
+    /// What the request does not say and you filled in, at most three short points. Often empty.
+    #[serde(default)]
+    pub assumed: Vec<String>,
+}
+
+/// Most points of one part of a brief.
+const MAX_POINTS: usize = 6;
+
+/// What there is to choose from. A name that is not here was made up.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Given {
+    /// The branches of the project.
+    pub branches: Vec<String>,
+    /// The other projects, by name.
+    pub projects: Vec<String>,
+    /// What the library has for the project, by name.
+    pub items: Vec<String>,
+}
+
 /// What a request asks for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
@@ -111,9 +169,38 @@ pub struct Understood {
     pub gives: String,
     /// One short question, only when it is unclear what is wanted and the answer changes the steps. Else null.
     pub question: Option<String>,
+    /// Other projects that the request needs. Empty when it is only about this one.
+    #[serde(default)]
+    pub projects: Vec<AskedProject>,
+    /// Names of the skills, agents, commands and servers of the list that fit this request. Empty when none does.
+    #[serde(default)]
+    pub uses: Vec<String>,
+    /// The document that the request asks for. Null when it asks for none.
+    #[serde(default)]
+    pub document: Option<AskedDocument>,
+    /// What makes a good prompt of the request.
+    #[serde(default)]
+    pub brief: Brief,
 }
 
 impl Understood {
+    /// The same without projects and items that were not `given`. They only help, so one that was made up is no reason to ask
+    /// again.
+    pub fn only(mut self, given: &Given) -> Self {
+        self.projects.retain(|p| given.projects.contains(&p.name));
+        self.uses.retain(|name| given.items.contains(name));
+        let brief = &mut self.brief;
+        for part in [
+            &mut brief.done_when,
+            &mut brief.not_in_it,
+            &mut brief.assumed,
+        ] {
+            part.retain(|point| !point.trim().is_empty());
+            part.truncate(MAX_POINTS);
+        }
+        self
+    }
+
     /// The same answer in the one form that Lodestone uses. A model says the same thing in several ways.
     pub fn tidy(mut self) -> Self {
         let has = |all: &[Asked], step: AskedStep| all.iter().any(|s| s.step == step);
@@ -176,16 +263,16 @@ pub fn forbids_change(request: &str) -> bool {
 }
 
 /// What is wrong with such an answer. `correction` is what the user said about the one before, and counts more than the
-/// `request`. `branches` are those that are there. Empty when the answer can be used.
+/// `request`. `given` is what there is to choose from. Empty when the answer can be used.
 pub fn check_understood(
     answer: &Understood,
     request: &str,
     correction: &str,
-    branches: &[String],
+    given: &Given,
 ) -> Vec<String> {
     let mut problems = Vec::new();
     let asks = answer.question.is_some();
-    if answer.steps.is_empty() && !asks {
+    if answer.steps.is_empty() && !asks && answer.document.is_none() {
         problems.push("There is no step and no question.".to_owned());
     }
     if answer
@@ -216,9 +303,21 @@ pub fn check_understood(
             problems.push(format!("The step {step} has no words."));
         }
     }
+    if let Some(document) = &answer.document {
+        let quote = plain(&document.quote);
+        if quote.is_empty() || !said.contains(&quote) {
+            problems.push(format!(
+                "The quote of the document is not in the request: \"{}\". Copy words of the request, or use null.",
+                document.quote
+            ));
+        }
+        if document.title.trim().is_empty() {
+            problems.push("The document has no title.".to_owned());
+        }
+    }
     let named = answer.steps.iter().filter_map(|s| s.branch.as_ref());
     for name in named.chain(&answer.branch) {
-        if !branches.contains(name) {
+        if !given.branches.contains(name) {
             problems.push(format!(
                 "There is no branch \"{name}\". Use one of the branches that were given, or ask."
             ));
@@ -231,13 +330,14 @@ pub fn check_understood(
     if has(AskedStep::Change) && (answer.kind.is_only_words() || forbids_change(last)) {
         problems.push("This request changes no files, so it has no step change.".to_owned());
     }
-    if answer.kind.is_only_words() && !has(AskedStep::Answer) && !asks {
+    let writes = answer.document.is_some();
+    if answer.kind.is_only_words() && !has(AskedStep::Answer) && !asks && !writes {
         problems.push(format!(
             "Work of the kind {} needs the step answer.",
             answer.kind
         ));
     }
-    if answer.kind.is_change() && !has(AskedStep::Change) && !asks {
+    if answer.kind.is_change() && !has(AskedStep::Change) && !asks && !writes {
         problems.push(format!(
             "Work of the kind {} needs the step change.",
             answer.kind
@@ -263,6 +363,10 @@ mod tests {
             branch: None,
             gives: "A result".into(),
             question: None,
+            projects: Vec::new(),
+            uses: Vec::new(),
+            document: None,
+            brief: Brief::default(),
         }
     }
 
@@ -300,8 +404,11 @@ mod tests {
 
     #[test]
     fn an_answer_that_the_request_does_not_carry_is_refused() {
-        let branches = ["staging".to_owned()];
-        let problems = |a: &Understood, said: &str| check_understood(a, said, "", &branches).len();
+        let given = Given {
+            branches: vec!["staging".into()],
+            ..Given::default()
+        };
+        let problems = |a: &Understood, said: &str| check_understood(a, said, "", &given).len();
         let fine = answer(WorkKind::Fix, AskedStep::Change, "Fix  the total");
         assert_eq!(problems(&fine, "please fix the total"), 0);
         // Nobody asked for a push.
@@ -315,5 +422,40 @@ mod tests {
         assert!(problems(&fine, forbidden) > 0);
         let words = answer(WorkKind::Review, AskedStep::Change, "review");
         assert!(problems(&words, "review it") > 0);
+        // A document needs words that ask for it.
+        let mut written = fine.clone();
+        written.document = Some(AskedDocument {
+            title: "The total".into(),
+            quote: "and write it down".into(),
+        });
+        assert_eq!(problems(&written, "Fix the total and write it down"), 0);
+        assert_eq!(problems(&written, "Fix the total"), 1);
+    }
+
+    #[test]
+    fn a_project_or_skill_that_was_made_up_is_left_out() {
+        let mut found = answer(WorkKind::Fix, AskedStep::Change, "fix");
+        let project = |name: &str| AskedProject {
+            name: name.into(),
+            changes: false,
+            why: "It has the settings.".into(),
+        };
+        found.projects = vec![project("billing-config"), project("billing-secrets")];
+        found.uses = vec!["reviewer".into(), "magic".into()];
+        let given = Given {
+            branches: Vec::new(),
+            projects: vec!["billing-config".into()],
+            items: vec!["reviewer".into()],
+        };
+        let only = found.only(&given);
+        assert_eq!(only.projects, [project("billing-config")]);
+        assert_eq!(only.uses, ["reviewer"]);
+    }
+
+    #[test]
+    fn an_answer_from_before_other_projects_were_known_is_still_read() {
+        let old = r#"{"kind":"fix","steps":[],"place":"current","branch":null,"gives":"It works.","question":"What?"}"#;
+        let read: Understood = serde_json::from_str(old).unwrap();
+        assert!(read.projects.is_empty() && read.document.is_none());
     }
 }

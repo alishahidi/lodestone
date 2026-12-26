@@ -40,3 +40,18 @@ Copy a file and change it. Lodestone takes the first one it finds:
 
 Every placeholder in the table must stay in the file. When one is missing or misspelled, Lodestone says so before the
 run starts. The form of the answer is fixed and checked, whatever the prompt says.
+
+## Is a new prompt better?
+
+`node scripts/try-prompts.mjs` tries `understand.md` with ten invented messages, the old prompt against the new one, and says what was wrong, how many tokens
+it took and how long. It uses your own Claude plan, so it only says what it would do until you add `--yes`. It never runs on GitHub.
+
+26 December 2026, with Sonnet, ten messages twice each:
+
+| Prompt | Right | Tokens in | Tokens out | Time for one |
+| --- | --- | --- | --- | --- |
+| of `0.1.0-alpha.6` | 12 of 20 | 133k | 8.0k | 4.2 s |
+| new | 20 of 20 | 144k | 12.4k | 5.7 s |
+
+All 8 mistakes of the old prompt are about documents and other projects, which it did not know yet. Both were right in the other 12. So the new one can do more, costs a
+little more, and got nothing worse. Ten messages are few, and two of them stand almost word for word in the prompt.

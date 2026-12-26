@@ -881,7 +881,7 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **A contract note holds no secret.** One that can be told by its form is refused, as in the library.
 
 ## D74. How links are found
-- **Only files are read, and only when the user asks.** No program starts but git (D127), no link on the disk is followed, and nothing goes over the network. The crate is
+- **Only files are read.** Since D136 also without a click. No program starts but git (D127), no link on the disk is followed, and nothing goes over the network. The crate is
   `lodestone-links`.
 - **What counts:** a package that one project gives and another one uses (npm, Cargo, Python, Go, Maven, Gradle); paths, the address or the file of an OpenAPI spec; an event that one
   sends and another one listens for, in code or in an AsyncAPI spec; and a path from one project into the folder of another one.
@@ -1370,7 +1370,7 @@ An AppImage points `PYTHONHOME`, `LD_LIBRARY_PATH`, `GTK_PATH` and more at its o
 ## D127. More links are found, each with its line and how sure it is
 Links that were really there were missed. In one case the project used the library only on a branch that the team shares, and not yet on the one that was checked out. In the other the two projects knew each other only by the name of a service. This changes D74.
 - **Build files of shared branches are read too:** the main branch and names such as `develop` and `staging`, here and at the remote, as far as they are on this computer. Git reads them, without a checkout, a hook or the network. The branch of one person can hold anything, so it is not read. At most four branches and 500 files, and only what they use.
-- **Spring Cloud Config:** a project says its `spring.application.name` and uses a config server, and another project has a file with that name. The name alone is not enough.
+- **Spring Cloud Config:** a project says its `spring.application.name` and uses a config server, and another project has a file with that name. The name alone is not enough. The link is called "Shared settings", because D138 made it one case of many.
 - **Services called by name:** a Feign client, `lb://name`, or `http://name:port`, when exactly one project has that name, from Spring or from a compose file that builds it. Names such as `app` and `gateway` belong to nobody. A call in the settings of a service is a call of that service, not of who keeps the file.
 - **Properties in a Maven name** are read from the same file.
 - **Each reason names the file and the line,** and says how sure it is: "sure" when the files name the other project's thing itself, "likely" when only a name or another branch speaks for it. A suggestion stays one until the user keeps it.
@@ -1429,3 +1429,51 @@ A desktop can ask for less motion without its user knowing it. Then the spinner 
 - **Rules without an AI find what a reader stumbles over:** no title, places that are not filled in, links that lead nowhere.
 - **PDF comes from the print dialog of the desktop.** It needs no new dependency and makes every script right, Persian too.
 - **A project has eight tabs now** (D111 had fewer): requests and documents belong under none of the others.
+
+## D136. What belongs to a message is found, and says why
+Somebody who writes "merge staging into this and tell me if it is safe" should not have to know that the settings are in another project.
+- **Rules first, then Claude Code.** `detect.rs` finds the project, its links, branches, items of the library and the wish for a document while the user writes. It costs no
+  tokens. What it found is told to Claude Code with the request, and the answer can only choose from that list. A project or an item that was made up is left out. A branch that was
+  made up is asked again, because it changes what happens.
+- **A name that is an everyday word needs words around it.** "test it" is no branch, although many projects have one called `test`. A name with a sign or a number in it counts everywhere.
+- **Doubt is offered and not used.** A link that is only likely is there, but off.
+- **Links are looked for by themselves** (`link_watch.rs`), when a project came or a build or settings file changed, at most every five minutes. This changes "only when the user asks"
+  of D74. It still reads only files of this computer, and a link that was found stays a suggestion: it may be read, but only a kept link gets messages (D76).
+- **One step far.** The projects of the linked projects are not looked at.
+- **No new placeholder.** The lists are part of `state`, so a user's own `understand.md` keeps working.
+
+## D137. What is asked about a merge stays with the merge
+- "Merge staging, tell me if it is safe, test it, and write a document" lost its look at what can go wrong, because one step that changes files took every question away from the merge.
+- **A question or a test belongs to the merge unless files are changed between the two.** A test after a change and before the merge is about the change. And whoever asks for words always gets the look before the merge lands, wherever they stand.
+- The verdict only counts steps of the merge. A test of the work before it says nothing about it.
+
+## D138. Lodestone is for every kind of project
+The first example of a linked project was a config server of Spring. A user of Node, Python, Go, Rust, PHP, Ruby or .NET has the same question with other files.
+- **The question is general, and each tool is one line of a table.** `fits.rs` asks which names the change needs from outside, and whether the other project sets them. How a language
+  reads a name and how a tool sets one are patterns there. A new one is a pattern and a row in its test.
+- **What it does not know, it does not say.** A tool without a pattern gives no result, and never a wrong "missing". For a route, no match is always "unclear".
+- **A folder or a file with the name of a project, such as `k8s/billing-api.yaml`, is a likely link.** Only the name speaks for it, so it is offered and off.
+- **Words for people name no product:** "Shared settings", not the tool that reads them. Examples in prompts, tests and texts come from several languages.
+
+## D139. A merge is compared with the linked projects, by rules
+- **It has a step of its own, right after what changes.** The look at what can go wrong comes later, so Claude Code is told what the rules found and can say what breaks without it.
+- **Only names, files and lines are kept.** A value is never stored, shown or sent, also not one of a file with an environment. An example file (`.env.example`) sets nothing.
+- **The place counts.** What comes from `staging` is looked up in the files for staging, and one that is there only for another place is missing.
+- **No session gets the folder of a project that keeps settings.** Rules read it, and other linked projects are read with their secret files closed.
+- **"Add it" makes a task in the other project** that writes the name and leaves the value to the user.
+
+## D140. A document is a step, and a talk is a request without steps
+- **Whoever asks for a document gets it as the last step before the clicks of the user,** written from what the other steps found. Its path is chosen by Lodestone, in `docs/releases` or
+  `docs`, and never one that is taken. Before, it was a change among others, and nobody knew where it was.
+- **A talk is kept like a request.** It has a page, stands in the list and can be asked further. That needs no new table, and nothing that was said is lost when a window closes.
+- **"Do this" puts an answer into the box and starts nothing.** The words can be changed, and Claude Code is told what was said before.
+
+## D141. One box, and everything else stays
+- **Home and a project have the same box.** Every other screen, tab and button is still there: the box is a shorter way and not the only one. It only took the place of the small box on
+  Home, which had led to the project first.
+- **The window decides by plain rules what a message can be** (`intent.ts`): work, a plan, status, cost, a rule, stop, go on. This is in the window and not in Rust because it only
+  chooses which card is offered. It runs nothing, costs no tokens, and "I mean something else" gives the words to Claude Code. In doubt it is work.
+- **Four ways, chosen once and kept:** Ask first, Just do it, Only answer, Just talk. "Just do it" still stops at a question, and at everything that only the user clicks (D133).
+- **What was found stands below the words, with its reason.** Taking a project away counts for the next message too.
+- **The whole prompt can be read, changed and copied** before the start. The page shows the user's own words, and the prompt below them.
+- **Requests has a screen for all projects,** with the words that were never sent. Open requests are in the sidebar on every screen.

@@ -45,6 +45,21 @@ Rules:
   test. "Make sure that nothing is broken" is answer and test. The same in Persian: "استیجینگ رو توی این برنچ مرج کن، بگو چی عوض شد و تستش
   کن" is get, answer and test.
 - Names of branches only as they stand in the list. When a name is a little wrong and only one fits, use that one.
+- `projects`: other projects of the list that this request needs, by their names there. A linked project counts when its files can answer
+  a part of the request: for "is it safe" and for new settings, that is the project with the configuration. `changes` is true only
+  when the request wants something changed there. Leave the list empty for work that stays in this project.
+- `uses`: names from the library of the list that fit what is asked for. None is the usual answer. Never one that only sounds alike.
+- `document`: only when the request asks for a document, a report as a file, or to write something down. `title` is short, `quote` as for
+  a step. Lodestone writes it as a step of its own, so it is never a step change: when nothing else is asked for, `steps` is empty and
+  `kind` is report. "Tell me" and "explain" are answers and no document. "Merge staging into this, tell me what changed, test it and
+  create a document" is get, answer and test, with a document. The same in Persian: "مرجش کن، تست کن و یه مستند هم بنویس" is get and test,
+  with a document.
+- `brief` makes a good prompt of rough words. `done_when`: 2 to 6 points that somebody can check afterwards, for a fix also the test that
+  failed before. `not_in_it`: only what a session could easily add although nobody asked. `assumed`: only what you filled in because the
+  request does not say it. Each is a list of short points, and an empty list when there is nothing: always for a question, a merge or a
+  step of git, and mostly for a job of one clear sentence. Never write a guess as a fact.
+- "What the message belongs to" in the state says what "it" and "this" mean, and what the user chose. Follow it. When it names a document
+  that should be different ("make it shorter"), that is change, and no new document.
 - `quote`: words of the request, or of the correction, copied letter by letter. Leave a step out when no words ask for it.
 - `question`: null, unless you cannot tell what to do. Ask when nothing says what should change ("make it better", "fix it" without a
   hint), or when it is open whether files may change. Then `steps` can be empty. Do not ask about details of the code: the

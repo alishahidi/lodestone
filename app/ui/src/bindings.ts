@@ -140,11 +140,13 @@ export const commands = {
 	mergeDrop: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("merge_drop", { projectId }, options),
 	/** Undoes the last merge into the branch that is checked out. The merge is kept under another name. */
 	gitUndoMerge: (projectId: string, commit: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_undo_merge", { projectId, commit }, options),
+	/** Finds what belongs to a message. `project_id` is the project that is open, when one is. */
+	requestDetect: (workspaceId: string, projectId: string | null, text: string, options?: InvokeOptions) => __TAURI_INVOKE<Related>("request_detect", { workspaceId, projectId, text }, options),
 	/**
 	 * Says which steps a request asks for. `correction` is what the user said about `before`, the answer until now. How it goes
-	 * is sent as `plan:progress`.
+	 * is sent as `plan:progress`. `about` is what the message belongs to, such as the request before it, and what the user chose.
 	 */
-	requestUnderstand: (projectId: string, request: string, correction: string, before: Understood | null, options?: InvokeOptions) => __TAURI_INVOKE<Understood>("request_understand", { projectId, request, correction, before }, options),
+	requestUnderstand: (projectId: string, request: string, correction: string, before: Understood | null, about: string, options?: InvokeOptions) => __TAURI_INVOKE<Understood>("request_understand", { projectId, request, correction, before, about }, options),
 	/** Stops the reading of a request. Does nothing when none is read. */
 	requestStopReading: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("request_stop_reading", { projectId }, options),
 	/** Every Markdown file of a project that git does not ignore, and those of Lodestone, by path. */
@@ -161,6 +163,10 @@ export const commands = {
 	walkList: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<WalkView[]>("walk_list", { projectId }, options),
 	/** The requests of a whole workspace that are not over, the last touched first. */
 	walkOpen: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<WalkView[]>("walk_open", { workspaceId }, options),
+	/** The requests of a whole workspace, also those that are over, the last touched first. */
+	walkRecent: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<WalkView[]>("walk_recent", { workspaceId }, options),
+	/** Begins a talk: a request without steps. Nothing of it changes a file. [`walk_ask`] gets the answer. */
+	walkTalk: (projectId: string, words: string, options?: InvokeOptions) => __TAURI_INVOKE<WalkView>("walk_talk", { projectId, words }, options),
 	/** One request. */
 	walkGet: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<WalkView>("walk_get", { id }, options),
 	/** Makes a request of what was understood, and begins with it. `way` and `branch` are for the step that changes files. */
@@ -772,6 +778,14 @@ export type Asked = {
 	branch?: string | null,
 };
 
+/**  A document that a request asks for. */
+export type AskedDocument = {
+	/**  Its title, in the language of the request. */
+	title: string,
+	/**  The words of the request that ask for it, copied exactly. */
+	quote: string,
+};
+
 /**  Where the work of a request goes. */
 export type AskedPlace = 
 /**  The branch that is checked out. */
@@ -780,6 +794,16 @@ export type AskedPlace =
 "new" | 
 /**  Another branch that the request names. */
 "named";
+
+/**  Another project that a request needs. */
+export type AskedProject = {
+	/**  Its name, as it stands in the list of other projects. */
+	name: string,
+	/**  The request wants files changed there. False when it is only read. */
+	changes: boolean,
+	/**  Why the request needs it, in one short sentence in the language of the request. */
+	why: string,
+};
 
 /**  A question about the request, and what the user chose. */
 export type AskedQuestion = {
@@ -953,6 +977,19 @@ export type BranchTask = {
 	title: string,
 	/**  How it is. */
 	status: TaskStatus,
+};
+
+/**  What makes a good prompt of rough words. Nothing here is a fact that nobody said: what was filled in is `assumed`. */
+export type Brief = {
+	/**
+	 *  What somebody can check when the work is over, at most six short points in the language of the request. Empty for a
+	 *  question.
+	 */
+	done_when?: string[],
+	/**  What a session could easily add and nobody asked for, at most three short points. Often empty. */
+	not_in_it?: string[],
+	/**  What the request does not say and you filled in, at most three short points. Often empty. */
+	assumed?: string[],
 };
 
 /**  One file that a merge changes. */
@@ -1534,6 +1571,33 @@ export type Finish =
 "pull_request" | 
 /**  It stays as it is. */
 "keep";
+
+/**  A setting or a route that a merge needs from a linked project. It never holds a value. */
+export type Fit = {
+	/**  The linked project. */
+	project_id: string,
+	/**  Its name. */
+	project: string,
+	/**  The setting or the route, as the project writes it. */
+	name: string,
+	/**  Whether it is there. */
+	state: FitState,
+	/**  Where the project needs it: a file with its line. */
+	place: string,
+	/**  Where the linked project has it. */
+	there?: string | null,
+	/**  The same as a sentence for the user. */
+	words: string,
+};
+
+/**  Whether another project has what a merge needs. */
+export type FitState = 
+/**  It is there. */
+"has" | 
+/**  It is not there. */
+"missing" | 
+/**  The files do not say it for sure. */
+"unclear";
 
 /**  Whose folder is opened. */
 export type FolderOf = 
@@ -2128,6 +2192,18 @@ export type LinkKind =
 "events" | 
 /**  Both read the same configuration. */
 "shared_config";
+
+/**  A project that is read for a request. */
+export type LinkedProject = {
+	/**  Its id. */
+	id: string,
+	/**  Its name. */
+	name: string,
+	/**  Why it is read. */
+	why: string,
+	/**  It keeps settings for this project. Its files can hold secrets, so only rules read them, and no session does. */
+	keeps_settings?: boolean,
+};
 
 /**  A task that touches a link, as far as a list shows it. */
 export type LinkedTask = {
@@ -3035,6 +3111,54 @@ export type QuotedRule = {
 	file: string,
 };
 
+/**  What belongs to a message. */
+export type Related = {
+	/**  The project that it is sent to. `None` when there is none at all. */
+	project?: RelatedProject | null,
+	/**  Other projects, those that are used first. */
+	others: RelatedProject[],
+	/**  The branch that is checked out, and those that the message names. */
+	branches: RelatedBranch[],
+	/**  Items of the library that the message names. */
+	uses: RelatedItem[],
+	/**  The words that ask for a document. `None` when none is wanted. */
+	document?: string | null,
+};
+
+/**  A branch that belongs to a message. */
+export type RelatedBranch = {
+	/**  Its name. */
+	name: string,
+	/**  It is the one that is checked out. */
+	is_here: boolean,
+	/**  The message names it. */
+	is_named: boolean,
+};
+
+/**  An item of the library that a message asks for. */
+export type RelatedItem = {
+	/**  Its id. */
+	id: string,
+	/**  Its name. */
+	name: string,
+	/**  What it is. */
+	kind: LibraryKind,
+};
+
+/**  A project that belongs to a message. */
+export type RelatedProject = {
+	/**  Its id. */
+	id: string,
+	/**  Its name. */
+	name: string,
+	/**  It is used. Else it is only offered. */
+	is_on: boolean,
+	/**  It comes from a link and not from the words. */
+	is_linked: boolean,
+	/**  Why it is here, as a sentence for the user. */
+	why: string,
+};
+
 /**  A published Lodestone. */
 export type Release = {
 	/**  Its version, such as `0.1.0-alpha.4`. */
@@ -3410,6 +3534,8 @@ export type StepKind =
 "changes" | 
 /**  Claude Code looks for what can go wrong, and answers. */
 "safe" | 
+/**  Rules compare what the merge needs with what linked projects have. */
+"fits" | 
 /**  The project's own commands run. */
 "test" | 
 /**  The branch gets the merge. */
@@ -3418,6 +3544,8 @@ export type StepKind =
 "answer" | 
 /**  Claude Code changes files. */
 "change" | 
+/**  Claude Code writes a document about it. */
+"document" | 
 /**  The user commits. */
 "commit" | 
 /**  The user pushes. */
@@ -3872,6 +4000,14 @@ export type Understood = {
 	gives: string,
 	/**  One short question, only when it is unclear what is wanted and the answer changes the steps. Else null. */
 	question?: string | null,
+	/**  Other projects that the request needs. Empty when it is only about this one. */
+	projects?: AskedProject[],
+	/**  Names of the skills, agents, commands and servers of the list that fit this request. Empty when none does. */
+	uses?: string[],
+	/**  The document that the request asks for. Null when it asks for none. */
+	document?: AskedDocument | null,
+	/**  What makes a good prompt of the request. */
+	brief?: Brief,
 };
 
 /**  What is known about a newer version. */
@@ -3976,6 +4112,8 @@ export type Walk = {
 	branch?: BranchChoice | null,
 	/**  What the user asked about it since. */
 	talk: WalkTalk[],
+	/**  The projects that are read for it too. */
+	linked?: LinkedProject[],
 	/**  When it was made. */
 	created_at: number,
 	/**  When something last happened. */
@@ -4035,6 +4173,10 @@ export type WalkStep = {
 	commits: number,
 	/**  What Claude Code said about it. */
 	safety?: SafetyAnswer | null,
+	/**  What linked projects have of what the merge needs, what is missing first. */
+	fits?: Fit[],
+	/**  The document that it writes, as a path of the project. */
+	document?: string | null,
 };
 
 /**  A question about a request, and its answer. */

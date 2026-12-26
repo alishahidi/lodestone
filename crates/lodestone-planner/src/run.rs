@@ -13,7 +13,7 @@ use lodestone_domain::inbox::answer::{AlignmentAnswer, ProposalsAnswer};
 use lodestone_domain::plan::{DocumentsAnswer, QuestionsAnswer, Roadmap, SizeAnswer};
 use lodestone_domain::purposes::PurposesAnswer;
 use lodestone_domain::research::{ReplyAnswer, ResearchAnswer, ResearchNote};
-use lodestone_domain::understand::Understood;
+use lodestone_domain::understand::{Given, Understood};
 use lodestone_domain::verify::ReviewAnswer;
 use lodestone_domain::walk::{BroughtFile, SafetyAnswer};
 use lodestone_domain::watch::WatchAnswer;
@@ -596,7 +596,7 @@ impl<R: AgentRunner> Planner<R> {
         request: &str,
         correction: &str,
         state: &str,
-        branches: &[String],
+        given: &Given,
         on_event: impl FnMut(PlanningEvent) + Send,
     ) -> Result<Understood, PlanningError> {
         let job = Job {
@@ -614,7 +614,7 @@ impl<R: AgentRunner> Planner<R> {
             ("correction", correction),
             ("state", state),
         ];
-        let read = |json: &str| read_understood(json, request, correction, branches);
+        let read = |json: &str| read_understood(json, request, correction, given);
         self.ask(Asker::Project(project), &job, &values, read, on_event)
             .await
     }
@@ -652,23 +652,29 @@ impl<R: AgentRunner> Planner<R> {
     }
 
     /// Looks at a prepared merge in `folder`, which holds the project after it. `about` is the request, the merge, the rules and
-    /// the change as text; `files` are those it changes. `on_event` as in [`Planner::size`].
+    /// the change as text; `files` are those it changes. `others` are folders of linked projects, each with the files in it that must
+    /// not be read. `on_event` as in [`Planner::size`].
     pub async fn look_at_merge(
         &self,
         project: &Project,
         folder: &Path,
+        others: &[(PathBuf, Vec<String>)],
         [request, merge, rules, change]: [&str; 4],
         files: &[BroughtFile],
         on_event: impl FnMut(PlanningEvent) + Send,
     ) -> Result<SafetyAnswer, PlanningError> {
         let turns = project.settings.max_turns_for(TaskSize::M);
-        let job = Job::new(
-            folder,
-            RunKind::Research,
-            turns,
-            Template::Safety,
-            safety_schema(),
-        );
+        let job = Job {
+            others: others.iter().map(|(folder, _)| folder.clone()).collect(),
+            closed: others.to_vec(),
+            ..Job::new(
+                folder,
+                RunKind::Research,
+                turns,
+                Template::Safety,
+                safety_schema(),
+            )
+        };
         let values = [
             ("request", request),
             ("merge", merge),

@@ -21,7 +21,7 @@ const mocks = vi.hoisted(() => ({
   budgetSetLimit: vi.fn(), budgetSetRules: vi.fn(), workspaceList: vi.fn(), workspaceGet: vi.fn(),
   projectList: vi.fn(), workNow: vi.fn(), taskBoard: vi.fn(), projectUpdate: vi.fn(),
 }));
-vi.mock("@/bindings", () => ({ commands: mocks, events: {} }));
+vi.mock("@/bindings", () => ({ commands: mocks, events: {}, tauriEvents: { dragEnter: { listen: () => Promise.resolve(() => undefined) }, dragLeave: { listen: () => Promise.resolve(() => undefined) }, dragDrop: { listen: () => Promise.resolve(() => undefined) } } }));
 
 let client: QueryClient;
 /** The rules as the backend has them. */

@@ -72,6 +72,29 @@ impl Git {
         });
         Ok(files.collect())
     }
+
+    /// The files that `is_wanted` chooses by their path, as a commit or a branch has them. Nothing is checked out.
+    pub async fn files_at(
+        &self,
+        root: &Path,
+        commit: &str,
+        is_wanted: impl Fn(&str) -> bool,
+    ) -> Result<Vec<SharedFile>, GitError> {
+        let mut files = files_of(root, commit).await?;
+        files.retain(|(path, _)| is_wanted(path));
+        files.truncate(MAX_FILES);
+        let ids: Vec<&str> = files.iter().map(|(_, blob)| blob.as_str()).collect();
+        let texts = texts_of(root, &ids).await?;
+        let files = files.into_iter().zip(texts);
+        let files = files.filter_map(|((path, _), text)| {
+            Some(SharedFile {
+                branch: commit.to_owned(),
+                path,
+                text: text?,
+            })
+        });
+        Ok(files.collect())
+    }
 }
 
 /// The shared branches that have a commit which the folder has not, each with its last commit.

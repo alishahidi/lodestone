@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::branches::BranchChoice;
-use crate::entities::Timestamp;
+use crate::entities::{Id, Timestamp};
 use crate::enums::{ParseEnumError, TaskWay};
 use crate::understand::{AskedStep, Understood};
 use crate::verify::{Check, CheckStatus};
@@ -18,6 +18,8 @@ string_enum! {
         Changes => "changes",
         /// Claude Code looks for what can go wrong, and answers.
         Safe => "safe",
+        /// Rules compare what the merge needs with what linked projects have.
+        Fits => "fits",
         /// The project's own commands run.
         Test => "test",
         /// The branch gets the merge.
@@ -26,6 +28,8 @@ string_enum! {
         Answer => "answer",
         /// Claude Code changes files.
         Change => "change",
+        /// Claude Code writes a document about it.
+        Document => "document",
         /// The user commits.
         Commit => "commit",
         /// The user pushes.
@@ -86,6 +90,53 @@ string_enum! {
         /// Something is wrong.
         NotReady => "not_ready",
     }
+}
+
+string_enum! {
+    /// Whether another project has what a merge needs.
+    pub enum FitState {
+        /// It is there.
+        Has => "has",
+        /// It is not there.
+        Missing => "missing",
+        /// The files do not say it for sure.
+        Unclear => "unclear",
+    }
+}
+
+/// A setting or a route that a merge needs from a linked project. It never holds a value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct Fit {
+    /// The linked project.
+    pub project_id: Id,
+    /// Its name.
+    pub project: String,
+    /// The setting or the route, as the project writes it.
+    pub name: String,
+    /// Whether it is there.
+    pub state: FitState,
+    /// Where the project needs it: a file with its line.
+    pub place: String,
+    /// Where the linked project has it.
+    pub there: Option<String>,
+    /// The same as a sentence for the user.
+    pub words: String,
+}
+
+/// A project that is read for a request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct LinkedProject {
+    /// Its id.
+    pub id: Id,
+    /// Its name.
+    pub name: String,
+    /// Why it is read.
+    pub why: String,
+    /// It keeps settings for this project. Its files can hold secrets, so only rules read them, and no session does.
+    #[serde(default)]
+    pub keeps_settings: bool,
 }
 
 /// Something that can go wrong with a merge.
@@ -165,6 +216,12 @@ pub struct WalkStep {
     pub commits: u32,
     /// What Claude Code said about it.
     pub safety: Option<SafetyAnswer>,
+    /// What linked projects have of what the merge needs, what is missing first.
+    #[serde(default)]
+    pub fits: Vec<Fit>,
+    /// The document that it writes, as a path of the project.
+    #[serde(default)]
+    pub document: Option<String>,
 }
 
 impl WalkStep {
@@ -181,6 +238,8 @@ impl WalkStep {
             files: Vec::new(),
             commits: 0,
             safety: None,
+            fits: Vec::new(),
+            document: None,
         }
     }
 
@@ -242,6 +301,9 @@ pub struct Walk {
     pub branch: Option<BranchChoice>,
     /// What the user asked about it since.
     pub talk: Vec<WalkTalk>,
+    /// The projects that are read for it too.
+    #[serde(default)]
+    pub linked: Vec<LinkedProject>,
     /// When it was made.
     pub created_at: Timestamp,
     /// When something last happened.
@@ -259,32 +321,42 @@ pub fn steps_of(
     if asked.steps.iter().filter(|s| joins(s.step)).count() > 1 {
         return Err("One request can do one merge. Ask for the other one after it.".into());
     }
-    let merges = asked.steps.iter().any(|s| joins(s.step));
-    // Questions and tests are about the merge, unless files are changed after it.
-    let is_about_merge = merges && !has(AskedStep::Change);
+    let joined = asked.steps.iter().position(|s| joins(s.step));
+    // A question or a test is about the merge, unless files are changed between the two. What comes before the merge is about a
+    // change that stands before it.
+    let is_about_merge = |at: usize| {
+        joined.is_some_and(|merge| {
+            let from = if at < merge { 0 } else { merge };
+            let between = &asked.steps[from..at.max(merge)];
+            !between.iter().any(|s| s.step == AskedStep::Change)
+        })
+    };
     let words_of = |step: AskedStep| {
-        let found = asked.steps.iter().find(|s| s.step == step);
-        found.map_or("", |s| s.words.as_str())
+        let mut all = asked.steps.iter().enumerate();
+        let found = all.find(|(at, s)| s.step == step && is_about_merge(*at));
+        found.map_or("", |(_, s)| s.words.as_str())
     };
     let (mut steps, mut merge) = (Vec::new(), None);
-    for one in &asked.steps {
+    for (at, one) in asked.steps.iter().enumerate() {
         match one.step {
             AskedStep::Get | AskedStep::Merge => {
                 merge = Some(merge_of(asked, one.step, one.branch.as_deref(), here)?);
                 steps.push(WalkStep::new(StepKind::Prepare, &one.words));
                 steps.push(WalkStep::new(StepKind::Changes, ""));
-                if is_about_merge && has(AskedStep::Answer) {
+                // Before the look, which is told what the rules found.
+                if !asked.projects.is_empty() {
+                    steps.push(WalkStep::new(StepKind::Fits, ""));
+                }
+                // Who asks for words gets the look, wherever they stand: a merge must not land without it by accident.
+                if has(AskedStep::Answer) {
                     let words = words_of(AskedStep::Answer);
                     steps.push(WalkStep::new(StepKind::Safe, words));
                 }
-                let words = match is_about_merge {
-                    true => words_of(AskedStep::Test),
-                    false => "",
-                };
+                let words = words_of(AskedStep::Test);
                 steps.push(WalkStep::new(StepKind::Test, words));
                 steps.push(WalkStep::new(StepKind::Land, ""));
             }
-            AskedStep::Answer | AskedStep::Test if is_about_merge => {}
+            AskedStep::Answer | AskedStep::Test if is_about_merge(at) => {}
             AskedStep::Answer => steps.push(WalkStep::new(StepKind::Answer, &one.words)),
             AskedStep::Test => steps.push(WalkStep::new(StepKind::Test, &one.words)),
             AskedStep::Change => steps.push(WalkStep::new(StepKind::Change, &one.words)),
@@ -294,6 +366,12 @@ pub fn steps_of(
                 steps.push(WalkStep::new(StepKind::PullRequest, &one.words));
             }
         }
+    }
+    if let Some(document) = &asked.document {
+        // It tells how everything else ended. Only what the user clicks comes after it.
+        let last = steps.iter().rposition(|s| !s.kind.is_users());
+        let at = last.map_or(0, |at| at + 1);
+        steps.insert(at, WalkStep::new(StepKind::Document, &document.title));
     }
     match steps.is_empty() {
         true => Err("Nothing is asked for yet.".into()),
@@ -367,7 +445,12 @@ impl Walk {
             verdict = verdict.max(how);
             why.push(words);
         };
-        let find = |kind: StepKind| self.steps.iter().find(|s| s.kind == kind);
+        // A test of a change before or after the merge says nothing about the merge.
+        let find = |kind: StepKind| {
+            let mut all = self.steps.iter().enumerate();
+            all.find(|(at, s)| s.kind == kind && self.is_in_merge(*at))
+                .map(|(_, s)| s)
+        };
         if let Some(test) = find(StepKind::Test) {
             let failed = test
                 .checks
@@ -388,6 +471,10 @@ impl Walk {
                 };
                 say(how, risk.words.clone());
             }
+        }
+        let fits = find(StepKind::Fits).map_or(&[][..], |s| s.fits.as_slice());
+        for fit in fits.iter().filter(|f| f.state == FitState::Missing) {
+            say(Verdict::Look, fit.words.clone());
         }
         let files = find(StepKind::Changes).map_or(&[][..], |s| s.files.as_slice());
         let count = files
@@ -536,6 +623,10 @@ mod tests {
             branch: branch.map(str::to_owned),
             gives: "It is merged.".into(),
             question: None,
+            projects: Vec::new(),
+            uses: Vec::new(),
+            document: None,
+            brief: Default::default(),
         }
     }
 
@@ -545,7 +636,7 @@ mod tests {
 
     #[test]
     fn a_merge_is_looked_at_and_tested_before_its_branch_gets_it() {
-        use StepKind::{Change, Changes, Land, Prepare, Push, Safe, Test};
+        use StepKind::{Answer, Change, Changes, Land, Prepare, Push, Safe, Test};
         let get = (AskedStep::Get, Some("staging"));
         let all = [get, (AskedStep::Answer, None), (AskedStep::Test, None)];
         let (steps, merge) = steps_of(&asked(&all, Some("fix/x")), Some("main")).unwrap();
@@ -567,6 +658,31 @@ mod tests {
             kinds(&steps),
             [Prepare, Changes, Test, Land, Change, Test, Push]
         );
+        // What is asked about the merge stays with it, also when something is written after it.
+        let all = [
+            get,
+            (AskedStep::Answer, None),
+            (AskedStep::Test, None),
+            (AskedStep::Change, None),
+        ];
+        let (steps, _) = steps_of(&asked(&all, None), Some("fix/x")).unwrap();
+        assert_eq!(kinds(&steps), [Prepare, Changes, Safe, Test, Land, Change]);
+        assert_eq!((&*steps[2].words, &*steps[3].words), ("answer", "test"));
+        // An answer that was asked for never takes the look away from the merge, wherever it stands.
+        let all = [get, (AskedStep::Change, None), (AskedStep::Answer, None)];
+        let (steps, _) = steps_of(&asked(&all, None), Some("fix/x")).unwrap();
+        assert_eq!(
+            kinds(&steps),
+            [Prepare, Changes, Safe, Test, Land, Change, Answer]
+        );
+        // Tests between a change and the merge after it are about the change.
+        let all = [
+            (AskedStep::Change, None),
+            (AskedStep::Test, None),
+            (AskedStep::Merge, Some("main")),
+        ];
+        let (steps, _) = steps_of(&asked(&all, None), Some("fix/x")).unwrap();
+        assert_eq!(kinds(&steps), [Change, Test, Prepare, Changes, Test, Land]);
         // The other way round.
         let (_, merge) = steps_of(
             &asked(&[(AskedStep::Merge, Some("main"))], None),
@@ -579,6 +695,64 @@ mod tests {
         );
         assert!(steps_of(&asked(&[get], None), None).is_err());
         assert!(steps_of(&asked(&[get, get], None), Some("x")).is_err());
+    }
+
+    #[test]
+    fn a_linked_project_and_a_document_have_their_own_steps() {
+        use StepKind::{Changes, Document, Fits, Land, Prepare, Push, Safe, Test};
+        let get = (AskedStep::Get, Some("staging"));
+        let all = [get, (AskedStep::Answer, None), (AskedStep::Push, None)];
+        let mut both = asked(&all, None);
+        both.projects = vec![crate::understand::AskedProject {
+            name: "billing-config".into(),
+            changes: false,
+            why: "It has the settings.".into(),
+        }];
+        both.document = Some(crate::understand::AskedDocument {
+            title: "Currency rate".into(),
+            quote: "x".into(),
+        });
+        let (steps, merge) = steps_of(&both, Some("fix/x")).unwrap();
+        let order = [Prepare, Changes, Fits, Safe, Test, Land, Document, Push];
+        assert_eq!(kinds(&steps), order);
+        assert_eq!(steps[6].words, "Currency rate");
+        // A document alone is a request too.
+        let mut alone = asked(&[], None);
+        alone.document = both.document.clone();
+        let (steps, _) = steps_of(&alone, Some("fix/x")).unwrap();
+        assert_eq!(kinds(&steps), [Document]);
+        // A setting that is missing has to be looked at, and one that is there says nothing.
+        let (steps, _) = steps_of(&both, Some("fix/x")).unwrap();
+        let mut walk = Walk {
+            id: "w".into(),
+            project_id: "p".into(),
+            request: "merge staging".into(),
+            state: WalkState::Running,
+            steps,
+            merge,
+            way: TaskWay::Normal,
+            branch: None,
+            talk: Vec::new(),
+            linked: Vec::new(),
+            created_at: 0,
+            updated_at: 0,
+        };
+        walk.merge.as_mut().unwrap().commit = "abc".into();
+        let fit = |state, words: &str| Fit {
+            project_id: "c".into(),
+            project: "billing-config".into(),
+            name: "RATE_API_URL".into(),
+            state,
+            place: "application.yml:4".into(),
+            there: None,
+            words: words.into(),
+        };
+        let states = [FitState::Missing, FitState::Unclear, FitState::Has];
+        walk.steps[2].fits = states.map(|s| fit(s, s.as_str())).to_vec();
+        assert_eq!(
+            walk.verdict(),
+            Some((Verdict::Look, vec!["missing".to_owned()]))
+        );
     }
 
     #[test]
@@ -595,6 +769,7 @@ mod tests {
             way: TaskWay::Normal,
             branch: None,
             talk: Vec::new(),
+            linked: Vec::new(),
             created_at: 0,
             updated_at: 0,
         };
@@ -617,6 +792,16 @@ mod tests {
         assert_eq!(verdict(&walk), Some(Verdict::NotReady));
         walk.leave_out_merge();
         assert_eq!(walk.current(), None);
+        // A test of the work before the merge is not a test of the merge.
+        let mut before = WalkStep::new(StepKind::Test, "");
+        before.state = StepState::Done;
+        before.checks = vec![check(CheckStatus::Passed)];
+        walk.steps = vec![before];
+        walk.steps.extend(
+            [StepKind::Prepare, StepKind::Test, StepKind::Land].map(|k| WalkStep::new(k, "")),
+        );
+        walk.steps[2].state = StepState::Done;
+        assert_eq!(verdict(&walk), Some(Verdict::Look));
     }
 
     #[test]

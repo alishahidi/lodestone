@@ -8,7 +8,7 @@ import { useTaskRuns } from "@/stores/tasks";
 import { HomeScreen, homeSummary } from "./HomeScreen";
 
 const mocks = vi.hoisted(() => ({ workspaceGet: vi.fn(), projectList: vi.fn(), projectCreate: vi.fn(), workNow: vi.fn(), budgetWorkspace: vi.fn(), changeList: vi.fn() }));
-vi.mock("@/bindings", () => ({ commands: mocks, events: {} }));
+vi.mock("@/bindings", () => ({ commands: mocks, events: {}, tauriEvents: { dragEnter: { listen: () => Promise.resolve(() => undefined) }, dragLeave: { listen: () => Promise.resolve(() => undefined) }, dragDrop: { listen: () => Promise.resolve(() => undefined) } } }));
 
 const billing = aSummary(aProject("p1", "w1", "billing-api", "running"), {
   tasks_done: 31,

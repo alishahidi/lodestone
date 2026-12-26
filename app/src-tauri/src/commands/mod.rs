@@ -9,6 +9,7 @@ pub mod by_hand;
 pub mod changes;
 pub mod closing;
 pub mod debug;
+pub mod detect;
 pub mod docs;
 pub mod documents;
 pub mod edit;

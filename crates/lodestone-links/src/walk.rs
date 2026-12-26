@@ -1,12 +1,14 @@
 //! Goes through the files of a project that people wrote.
 
+use std::collections::hash_map::DefaultHasher;
 use std::fs;
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 use lodestone_context::secrets::is_secret;
 use lodestone_files::{read, FileError};
 
-use crate::manifest::is_requirements;
+use crate::manifest::{is_manifest, is_requirements};
 
 /// Most files and folders that are looked at in one project.
 const MAX_ENTRIES: usize = 60_000;
@@ -101,6 +103,46 @@ fn is_test(name: &str) -> bool {
         || stem.ends_with("_test")
         || stem.ends_with("Test")
         || stem.ends_with("Tests")
+}
+
+/// A number that is another one when a file changed that says how a project is built or set up. No file is opened.
+pub(crate) fn mark(root: &Path) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    let mut entries = 0;
+    let mut open = vec![(String::new(), 0)];
+    while let Some((path, depth)) = open.pop() {
+        let Ok(found) = fs::read_dir(root.join(&path)) else {
+            continue;
+        };
+        let mut found: Vec<_> = found.flatten().collect();
+        entries += found.len();
+        if entries > MAX_ENTRIES {
+            break;
+        }
+        found.sort_by_key(fs::DirEntry::file_name);
+        for entry in found {
+            let (Ok(kind), Ok(name)) = (entry.file_type(), entry.file_name().into_string()) else {
+                continue;
+            };
+            let below = match path.as_str() {
+                "" => name.clone(),
+                _ => format!("{path}/{name}"),
+            };
+            if kind.is_dir() && is_own(&name) && depth < MAX_DEPTH {
+                open.push((below, depth + 1));
+            } else if kind.is_file() && is_set_up(&below, &name) {
+                let about = entry.metadata().ok();
+                let time = about.as_ref().and_then(|m| m.modified().ok());
+                (below, about.map(|m| m.len()), time).hash(&mut hasher);
+            }
+        }
+    }
+    hasher.finish()
+}
+
+/// Whether a file says how a project is built or set up.
+fn is_set_up(path: &str, name: &str) -> bool {
+    is_wanted(path, name) && (is_manifest(path) || CONFIG.contains(&ending(name)))
 }
 
 struct Walk<'a> {

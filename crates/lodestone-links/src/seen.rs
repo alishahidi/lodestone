@@ -6,6 +6,7 @@ use std::path::{Component, Path, PathBuf};
 use lodestone_domain::Id;
 
 use crate::comments::without_comments;
+use crate::fits::is_settings;
 use crate::lines::Lines;
 use crate::manifest::{self, is_manifest, Package};
 use crate::service;
@@ -53,6 +54,8 @@ pub(crate) struct Seen {
     pub(crate) asks: BTreeMap<String, Vec<String>>,
     /// Files that can be the settings of a service.
     pub(crate) settings: Vec<String>,
+    /// Files that say how something is set or run, for every tool.
+    pub(crate) runs: Vec<String>,
     /// Whether a Spring Cloud Config server gives it settings.
     pub(crate) has_config_server: bool,
 }
@@ -140,6 +143,10 @@ impl Seen {
     }
 
     fn read_services(&mut self, path: &str, text: &str) {
+        // What a package is built from says nothing about how it runs.
+        if is_settings(path) && !is_manifest(path) && self.runs.len() < MAX_KEPT {
+            self.runs.push(path.to_owned());
+        }
         let found = service::read(path, text);
         let mut lines = Lines::new(path, text);
         for name in found.own {

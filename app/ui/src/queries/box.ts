@@ -1,0 +1,44 @@
+import { useEffect, useState } from "react";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { commands } from "@/bindings";
+import { qk } from "./keys";
+
+/** Words that stood still for this long are looked at. */
+const STILL = 250;
+
+/** What belongs to a message, found by rules while the user writes. Nothing for an empty one. */
+export function useRelated(workspaceId: string, projectId: string | null, text: string) {
+  const [still, setStill] = useState(text);
+  useEffect(() => {
+    const later = setTimeout(() => setStill(text), STILL);
+    return () => clearTimeout(later);
+  }, [text]);
+  const isAsked = text.trim() !== "" && still.trim() !== "";
+  const found = useQuery({
+    queryKey: qk.related(workspaceId, projectId, still),
+    queryFn: () => commands.requestDetect(workspaceId, projectId, still),
+    enabled: isAsked && workspaceId !== "",
+    placeholderData: keepPreviousData,
+    // The words are the key, so it is kept only for a moment.
+    gcTime: 10_000,
+    retry: false,
+  });
+  return isAsked ? found.data : undefined;
+}
+
+/** Begins a talk. Its page gets the answer. */
+export function useStartTalk(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (words: string) => commands.walkTalk(projectId, words),
+    onSuccess: (view) => {
+      qc.setQueryData(qk.walk(view.walk.id), view);
+      return qc.invalidateQueries({ queryKey: ["walks"] });
+    },
+  });
+}
+
+/** Every request and talk of a workspace, the last touched first. */
+export function useRecentWalks(workspaceId: string) {
+  return useQuery({ queryKey: qk.recentWalks(workspaceId), queryFn: () => commands.walkRecent(workspaceId), enabled: workspaceId !== "" });
+}

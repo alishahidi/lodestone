@@ -9,6 +9,7 @@ use lodestone_domain::{Confidence, FoundDraft, LinkKind};
 use crate::manifest::{is_manifest, Package};
 use crate::named::Named;
 use crate::seen::Seen;
+use crate::service::is_named_after;
 use crate::source::{place_of, Paths};
 use crate::spec::Api;
 use crate::walk::{ending, CONFIG, SOURCE};
@@ -46,6 +47,7 @@ pub(crate) fn links(all: &[Seen]) -> Vec<FoundDraft> {
             found.addresses(all);
             found.events();
             found.settings(&named);
+            found.kept_for();
             found.services(&named);
             links.append(&mut found.links);
         }
@@ -63,6 +65,9 @@ pub(crate) fn links(all: &[Seen]) -> Vec<FoundDraft> {
     });
     links
 }
+
+/// What a link is called when one project keeps settings of another one, whatever tool reads them.
+const SHARED_SETTINGS: &str = "Shared settings";
 
 /// The links from one project to another.
 struct Found<'a> {
@@ -287,11 +292,41 @@ impl<'a> Found<'a> {
             "{} is \"{}\" in {}, and {} has {} for it.{more}",
             first.user.name, first.service, first.said_in, first.giver.name, first.file
         );
+        // Three things say so: the name that only this project has, that it asks a config server, and the file with that name.
+        self.add(
+            Confidence::High,
+            LinkKind::SharedConfig,
+            "",
+            SHARED_SETTINGS,
+            &why,
+        );
+    }
+
+    /// Files with the name of this project where another one says how things run, such as `billing-api/values.yaml` and
+    /// `k8s/billing-api.yaml`. That is the same for every language and tool.
+    fn kept_for(&mut self) {
+        let (giver, user) = (self.giver, self.user);
+        // An everyday word, such as "web", is a folder in many projects.
+        let is_inside = user.root.starts_with(&giver.root);
+        if is_inside || !user.name.contains(['-', '_']) {
+            return;
+        }
+        let is_about = |path: &&String| {
+            is_named_after(path, &user.name)
+                || path.split('/').rev().skip(1).any(|f| f == user.name)
+        };
+        let Some(file) = giver.runs.iter().find(is_about) else {
+            return;
+        };
+        let why = format!(
+            "{} has {file}, which has the name of {}.",
+            giver.name, user.name
+        );
         self.add(
             Confidence::Medium,
             LinkKind::SharedConfig,
             "",
-            "Spring Cloud Config",
+            SHARED_SETTINGS,
             &why,
         );
     }

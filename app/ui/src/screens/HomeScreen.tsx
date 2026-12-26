@@ -1,6 +1,6 @@
-import { useState, type CSSProperties } from "react";
-import { Link, useParams } from "react-router";
-import type { BudgetRules, BudgetScope, LimitRow, ProjectSummary, WorkNow } from "@/bindings";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { Link, useLocation, useParams } from "react-router";
+import type { BudgetRules, BudgetScope, LimitRow, Project, ProjectSummary, WorkNow } from "@/bindings";
 import { Button, LinkButton } from "@/components/Button";
 import { EmptyState, ErrorState, LoadingState, Skeleton } from "@/components/Feedback";
 import { Waits } from "@/components/Loading";
@@ -14,7 +14,9 @@ import { StatusLabel } from "@/components/Status";
 import { percent, plural } from "@/lib/format";
 import { useProjects, useWorkNow, useWorkspace, useWorkspaceBudget } from "@/queries/hooks";
 import { useOpenWalks } from "@/queries/walks";
-import { RequestFromHome } from "./RequestFromHome";
+import { homeKey } from "@/stores/box";
+import { usePlanning } from "@/stores/planning";
+import { OneBox } from "./box/OneBox";
 import { RequestRow } from "./project/request/Requests";
 import { useEverywhere } from "./budget/everywhere";
 import { ChangeList } from "./changes/ChangeList";
@@ -124,6 +126,26 @@ function ProjectTiles({ projects }: { projects: ProjectSummary[] }) {
   );
 }
 
+/** The box in the middle, where every message begins. Whoever comes to write finds the keyboard in it. */
+function HomeBox({ workspaceId, projects }: { workspaceId: string; projects: ProjectSummary[] }) {
+  const box = useRef<HTMLTextAreaElement>(null);
+  const { state, key } = useLocation();
+  const { write: writes = false, text } = (state as { write?: boolean; text?: string } | null) ?? {};
+  useEffect(() => {
+    if (!writes) return;
+    const { texts, setText } = usePlanning.getState();
+    if (text && !texts[homeKey(workspaceId)]?.trim()) setText(homeKey(workspaceId), text);
+    box.current?.focus();
+  }, [writes, text, key, workspaceId]);
+  const [first, ...others] = projects.toSorted((a, b) => (b.last_activity ?? 0) - (a.last_activity ?? 0)).map((p): Project => p.project);
+  if (!first) return null;
+  return (
+    <div className="mx-auto w-full max-w-[760px] min-w-0">
+      <OneBox projects={[first, ...others]} open={null} workspaceId={workspaceId} textKey={homeKey(workspaceId)} inputRef={box} />
+    </div>
+  );
+}
+
 function HomeContent({ workspaceId, projects }: { workspaceId: string; projects: ProjectSummary[] }) {
   const [view, setView] = useState<View>("table");
   const work = useWorkNow(workspaceId);
@@ -134,9 +156,9 @@ function HomeContent({ workspaceId, projects }: { workspaceId: string; projects:
   const running = [...(work.data?.running ?? []), ...(work.data?.paused ?? [])];
   return (
     <>
-      <RequestFromHome projects={projects} />
+      <HomeBox workspaceId={workspaceId} projects={projects} />
       {working.length > 0 && (
-        <Section title="Requests" note={working.length}>
+        <Section title="Requests" note={working.length} action={<LinkButton variant="quiet" to={`/w/${workspaceId}/requests`}>All requests</LinkButton>}>
           <ul>{working.slice(0, 5).map((v) => <RequestRow key={v.walk.id} view={v} />)}</ul>
         </Section>
       )}

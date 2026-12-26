@@ -4,7 +4,7 @@ mod common;
 
 use common::{short, write, Projects};
 use lodestone_domain::LinkKind;
-use lodestone_links::find;
+use lodestone_links::{find, mark};
 
 #[test]
 fn a_package_of_one_project_that_another_one_uses_is_a_library() {
@@ -473,4 +473,23 @@ fn hostile_files_end_soon() {
         );
     find(&projects.places);
     assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
+}
+
+#[test]
+fn the_mark_of_a_project_changes_with_its_settings_and_not_with_its_code() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(&root.join("package.json"), "{}");
+    write(&root.join("src/main.ts"), "start()");
+    let before = mark(root);
+    assert_eq!(mark(root), before);
+    write(&root.join("src/main.ts"), "start(now)");
+    write(&root.join("node_modules/other/package.json"), "{}");
+    assert_eq!(mark(root), before, "no link is written there");
+    write(&root.join("config/application.yml"), "a: 1");
+    let with_settings = mark(root);
+    assert_ne!(with_settings, before);
+    write(&root.join("package.json"), r#"{"name": "@acme/web"}"#);
+    assert_ne!(mark(root), with_settings);
+    assert_eq!(mark(&root.join("gone")), mark(&root.join("gone too")));
 }

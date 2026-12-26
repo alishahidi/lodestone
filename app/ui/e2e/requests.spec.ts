@@ -20,7 +20,7 @@ test("one request merges, says what changed, looks for trouble and tests, with o
   await open(page, "/p/pr0004");
   await ask(page, EXAMPLE);
   const card = page.getByRole("region", { name: "What Claude Code understood" });
-  await expect(card.getByRole("listitem")).toHaveCount(3);
+  await expect(card.getByRole("list", { name: "What it asks for" }).getByRole("listitem")).toHaveCount(3);
   await expect(card).toContainText("Your branch gets it last");
   await start(page);
 
@@ -42,7 +42,7 @@ test("one request merges, says what changed, looks for trouble and tests, with o
 
   await page.getByRole("button", { name: /^Merge into/ }).click();
   await expect(result).toContainText("Merged");
-  await expect(page.getByText("5 of 5 steps over")).toBeVisible();
+  await expect(page.getByText("6 of 6 steps over")).toBeVisible();
   await page.getByRole("link", { name: "All requests" }).click();
   await expect(page.getByRole("region", { name: "Done" })).toContainText("merge develop into this branch");
 });
@@ -82,13 +82,62 @@ test("a request begins on Home, and waits there when it needs you", async ({ pag
   await page.getByRole("textbox", { name: "What do you want to do?" }).fill("merge develop into this branch, breaks, and test it");
   await page.getByRole("combobox", { name: "Project" }).click();
   await page.getByRole("option", { name: "billing-api" }).click();
-  await page.getByRole("button", { name: "Go on" }).click();
-  await expect(page.getByRole("textbox", { name: /What do you want to build/ })).toHaveValue(/merge develop/);
   await page.getByRole("button", { name: "Continue" }).click();
-  await page.getByRole("button", { name: "Start", exact: true }).click();
-  await page.getByRole("button", { name: "Trust and run" }).click();
+  await start(page);
   await expect(page.getByText("Not ready")).toBeVisible();
   await page.getByRole("link", { name: "Home" }).first().click();
+  // The words were used, so the box is free for the next ones.
+  await expect(page.getByRole("textbox", { name: "What do you want to do?" })).toHaveValue("");
   await page.getByRole("link", { name: /^Open the request: merge develop/ }).click();
   await expect(page.getByText("Not ready")).toBeVisible();
+});
+
+test("one message finds the linked project, compares it, merges, tests and writes a document", async ({ page }) => {
+  await open(page, "/p/pr0004");
+  await page.getByRole("textbox", { name: /What do you want to build/ }).fill("merge develop into this branch, tell me what changed and if it is safe, test it, and create a document");
+  await expect(page.getByRole("list", { name: "Found for this" })).toContainText("Document");
+  expect(await cut(page)).toEqual([]);
+  expect(await barriers(page)).toEqual([]);
+  await page.getByRole("button", { name: "Continue" }).click();
+  const card = page.getByRole("region", { name: "What Claude Code understood" });
+  await expect(card.getByRole("list", { name: "Also used" })).toContainText("Document: What comes with this");
+  await expect(card.getByRole("list", { name: "Done when" })).toBeVisible();
+  await start(page);
+  await expect(step(page, "Does it fit the linked projects")).toContainText("RATE_API_URL is not set in");
+  await expect(page.getByRole("region", { name: "The result" })).toContainText("RATE_API_URL");
+  expect(await cut(page)).toEqual([]);
+  expect(await barriers(page)).toEqual([]);
+  await page.getByRole("button", { name: /^Merge into/ }).click();
+  await page.getByRole("link", { name: "Open the document" }).click();
+  await expect(page).toHaveURL(/\/docs\?doc=/);
+  await expect(page.getByRole("heading", { name: "What comes with this" }).first()).toBeVisible();
+});
+
+test("a talk answers, is found again, and becomes a request", async ({ page }) => {
+  await open(page, "/p/pr0004");
+  await page.getByRole("combobox", { name: "How it works" }).click();
+  await page.getByRole("option", { name: "Just talk" }).click();
+  await page.getByRole("textbox", { name: /What do you want to build/ }).fill("Is a table for the rates a good idea?");
+  await page.getByRole("button", { name: "Talk", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Trust and run" }).click();
+  await expect(page.getByText("It adds a table with one rate")).toBeVisible();
+  await expect(page.getByText("Nothing is changed")).toBeVisible();
+  expect(await cut(page)).toEqual([]);
+  expect(await barriers(page)).toEqual([]);
+
+  await page.getByRole("navigation").getByRole("link", { name: "Requests" }).first().click();
+  await page.getByRole("region", { name: "Talks" }).getByRole("link", { name: /Is a table/ }).click();
+  await page.getByRole("button", { name: "Do this" }).click();
+  await expect(page.getByRole("textbox", { name: /What do you want to build/ })).toHaveValue(/^Do what you answered to/);
+  await expect(page.getByRole("list", { name: "Found for this" })).toContainText("Is a table for the rates");
+  await expect(page.getByRole("combobox", { name: "How it works" })).toContainText("Ask first");
+  await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled();
+});
+
+test("words that were not sent are found again under Requests", async ({ page }) => {
+  await open(page, "/w/ws0001");
+  await page.getByRole("textbox", { name: "What do you want to do?" }).fill("Half of an idea");
+  await page.getByRole("navigation").getByRole("link", { name: "Requests" }).first().click();
+  await page.getByRole("region", { name: "Drafts" }).getByRole("link", { name: /Half of an idea/ }).click();
+  await expect(page.getByRole("textbox", { name: "What do you want to do?" })).toHaveValue("Half of an idea");
 });
