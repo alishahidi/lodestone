@@ -14,6 +14,7 @@ What changed for people who use Lodestone. The versions follow [Semantic Version
 - Links finds the project that says how another one runs, such as a folder `k8s/billing-api`. It only offers it.
 - Lodestone finds by itself which other projects belong to a request, such as the one with its settings, and which skill or document you mean. The steps say what else is read, and why. It looks
   for links between your projects in the background, only in the files on this computer.
+- A task is not called "open in a terminal" any more when another program only started at the same moment.
 - A merge that you ask for together with a change, such as "and write a document", is looked at for what can go wrong again. Before, it only got the tests.
 
 ## [0.1.0-alpha.6] - 2026-12-26
