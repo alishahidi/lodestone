@@ -113,6 +113,20 @@ impl Git {
         self.let_go_merge(root, commit).await
     }
 
+    /// The Markdown files of a project: those that git has, and new ones that it does not ignore.
+    pub async fn texts(&self, root: &Path) -> Result<Vec<String>, GitError> {
+        let args = [
+            "ls-files",
+            "-z",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "--",
+            "*.md",
+        ];
+        Ok(git(root, &args).await?.parts())
+    }
+
     /// What differs between two commits, as a patch.
     pub async fn change_between(
         &self,

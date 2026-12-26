@@ -152,6 +152,16 @@ impl From<TaskError> for AppError {
     }
 }
 
+impl From<FileError> for AppError {
+    fn from(e: FileError) -> Self {
+        match e {
+            FileError::Io { .. } => AppError::new("file", "The file could not be read or written.")
+                .with_details(e.to_string()),
+            other => AppError::new("invalid", other.to_string()),
+        }
+    }
+}
+
 impl From<DocumentError> for AppError {
     fn from(e: DocumentError) -> Self {
         match e {

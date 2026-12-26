@@ -12,9 +12,9 @@ use lodestone_app_lib::active_runs::Job;
 use lodestone_app_lib::closing::{self, AtWork, CloseAnswer, Closing, Window};
 use lodestone_app_lib::commands::ended::WhatNext;
 use lodestone_app_lib::commands::{
-    approval, branches, budget, changes, documents, folder, health, inbox, library, links, merges,
-    messages, notification, plan, project, report, research, settings, source, task, understand,
-    walks, workspace,
+    approval, branches, budget, changes, docs, documents, folder, health, inbox, library, links,
+    merges, messages, notification, plan, project, report, research, settings, source, task,
+    understand, walks, workspace,
 };
 use lodestone_app_lib::error::AppError;
 use lodestone_app_lib::notifications::{Desktop, Note, SharedDesktop};
@@ -4951,27 +4951,32 @@ async fn a_merge_to_ask_for(
     git(&root, &["init", "--quiet", "--initial-branch=main"]);
     git(&root, &["config", "user.name", "Acme Developer"]);
     git(&root, &["config", "user.email", "dev@acme.example"]);
-    std::fs::write(root.join("rate.txt"), "1\n").unwrap();
+    std::fs::write(root.join("rate.txt"), "1\n").expect("the test can be set up");
     git(&root, &["add", "."]);
     git(&root, &["commit", "--quiet", "-m", "First"]);
     git(&root, &["switch", "--quiet", "-c", "staging"]);
-    std::fs::create_dir(root.join("migrations")).unwrap();
-    std::fs::write(root.join(staging.0), staging.1).unwrap();
+    std::fs::create_dir(root.join("migrations")).expect("the test can be set up");
+    std::fs::write(root.join(staging.0), staging.1).expect("the test can be set up");
     git(&root, &["add", "."]);
     git(&root, &["commit", "--quiet", "-m", "From staging"]);
     git(&root, &["switch", "--quiet", "-c", "fix/access", "main"]);
-    std::fs::write(root.join("access.txt"), "parents\n").unwrap();
+    std::fs::write(root.join("access.txt"), "parents\n").expect("the test can be set up");
     git(&root, &["add", "."]);
     git(&root, &["commit", "--quiet", "-m", "Access"]);
-    let p = t.add(&ws, "billing-api", &root).await.unwrap();
+    let p = t
+        .add(&ws, "billing-api", &root)
+        .await
+        .expect("the test can be set up");
     let mut settings = p.settings.clone();
     settings.verify.test = Some(test.into());
     let store = &t.state().store;
     store
         .update_project_settings(&p.id, &settings)
         .await
-        .unwrap();
-    let p = task::project_trust(t.state(), p.id.clone()).await.unwrap();
+        .expect("the test can be set up");
+    let p = task::project_trust(t.state(), p.id.clone())
+        .await
+        .expect("the test can be set up");
     let step = |step, branch: Option<&str>| Asked {
         step,
         words: "Do it".into(),
@@ -5187,4 +5192,75 @@ async fn a_request_that_was_stopped_can_go_on() {
     let walk = go_through_walk(&t, &made.id, false).await;
     assert_eq!(walk.state, WalkState::Done, "{walk:#?}");
     assert!(root.join("fee.txt").exists());
+}
+
+#[tokio::test]
+async fn the_documents_of_a_project_are_listed_read_and_saved() {
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let root = t.folder("billing-api");
+    git(&root, &["init", "--quiet"]);
+    std::fs::write(root.join("README.md"), "# Billing\n\nInvoices.\n").unwrap();
+    std::fs::write(root.join(".gitignore"), "ignored\n.lodestone\n").unwrap();
+    std::fs::create_dir_all(root.join("ignored")).unwrap();
+    std::fs::write(root.join("ignored/x.md"), "no").unwrap();
+    std::fs::create_dir_all(root.join(".lodestone/docs")).unwrap();
+    std::fs::write(root.join(".lodestone/docs/STYLE.md"), "Short.\n").unwrap();
+    let id = t.add(&ws, "", &root).await.unwrap().id;
+    let list = || docs::doc_list(t.state(), id.clone());
+    let paths = |all: Vec<docs::DocFile>| all.into_iter().map(|d| d.path).collect::<Vec<_>>();
+    let all = list().await.unwrap();
+    assert_eq!(
+        all.iter().find(|d| d.path == "README.md").unwrap().title,
+        "Billing"
+    );
+    assert_eq!(paths(all), [".lodestone/docs/STYLE.md", "README.md"]);
+
+    let save = |path: &str, text: &str, stamp: Option<String>| {
+        docs::doc_save(t.state(), id.clone(), path.into(), text.into(), stamp)
+    };
+    let made = save("docs/how-to/pay.md", "# Pay\n", None).await.unwrap();
+    assert_eq!(
+        std::fs::read_to_string(root.join("docs/how-to/pay.md")).unwrap(),
+        "# Pay\n"
+    );
+    // A new one never takes the place of another, and nobody's change is lost.
+    assert_eq!(
+        save("docs/how-to/pay.md", "x", None)
+            .await
+            .unwrap_err()
+            .code,
+        "changed"
+    );
+    std::fs::write(root.join("docs/how-to/pay.md"), "# Paid\n").unwrap();
+    let late = save("docs/how-to/pay.md", "x", Some(made.stamp)).await;
+    assert_eq!(late.unwrap_err().code, "changed");
+    let now = docs::doc_read(t.state(), id.clone(), "docs/how-to/pay.md".into())
+        .await
+        .unwrap();
+    assert_eq!(now.text, "# Paid\n");
+    save("docs/how-to/pay.md", "# Pay it\n", Some(now.stamp))
+        .await
+        .unwrap();
+    for bad in [
+        "../out.md",
+        "/tmp/out.md",
+        "a/../../out.md",
+        "run.sh",
+        ".git/x.md",
+        "",
+    ] {
+        assert_eq!(
+            save(bad, "x", None).await.unwrap_err().code,
+            "invalid",
+            "{bad}"
+        );
+    }
+    // A copy to give away never takes the place of another file.
+    let out = t.folder("downloads");
+    for name in ["pay.html", "pay (2).html"] {
+        let made = docs::export_to(&out, "pay.html", "<p>").unwrap();
+        assert_eq!(made, out.join(name));
+    }
+    assert!(docs::export_to(&out, "../pay.html", "x").is_err());
 }

@@ -147,6 +147,16 @@ export const commands = {
 	requestUnderstand: (projectId: string, request: string, correction: string, before: Understood | null, options?: InvokeOptions) => __TAURI_INVOKE<Understood>("request_understand", { projectId, request, correction, before }, options),
 	/** Stops the reading of a request. Does nothing when none is read. */
 	requestStopReading: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("request_stop_reading", { projectId }, options),
+	/** Every Markdown file of a project that git does not ignore, and those of Lodestone, by path. */
+	docList: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<DocFile[]>("doc_list", { projectId }, options),
+	/** The text of a document. */
+	docRead: (projectId: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<DocText>("doc_read", { projectId, path }, options),
+	/** Saves a document. `stamp` is of the text that the user began with, and `None` for a new one. */
+	docSave: (projectId: string, path: string, text: string, stamp: string | null, options?: InvokeOptions) => __TAURI_INVOKE<DocText>("doc_save", { projectId, path, text, stamp }, options),
+	/** Writes a copy of a document into the user's folder for downloads, and says where it is. */
+	docExport: (name: string, text: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("doc_export", { name, text }, options),
+	/** Opens the print dialog of the desktop for what the window shows for paper. "Print to file" makes a PDF there. */
+	docPrint: (options?: InvokeOptions) => __TAURI_INVOKE<null>("doc_print", undefined, options),
 	/** The requests of a project, the newest first. */
 	walkList: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<WalkView[]>("walk_list", { projectId }, options),
 	/** One request. */
@@ -1312,6 +1322,26 @@ export type Detected = {
 	found: FoundLink[],
 	/**  What was left out, in words for the user. */
 	notes: string[],
+};
+
+/**  One document of a project. */
+export type DocFile = {
+	/**  Its path in the project, with `/` between the folders. */
+	path: string,
+	/**  Its first heading, or the name of the file. */
+	title: string,
+	/**  When it was changed, in milliseconds. `None` when the computer does not say. */
+	changed_at: number | null,
+};
+
+/**  A document with its text. */
+export type DocText = {
+	/**  Its path in the project. */
+	path: string,
+	/**  The text. */
+	text: string,
+	/**  Says which text this is, so that saving never takes the place of a newer one. */
+	stamp: string,
 };
 
 /**  Kind of a project document under `.lodestone/docs/`. */

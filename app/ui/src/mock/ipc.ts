@@ -106,6 +106,7 @@ import { MAX_NAME_LENGTH, MAX_PREFIX_LENGTH } from "@/lib/names";
 import { folderName } from "@/lib/path";
 import { handleGit, type MockGit } from "./git";
 import { understand } from "./understand";
+import { handleDocs, type DocDb } from "./docs";
 import { handleWalks, walkDb, type WalkDb } from "./walks";
 import { handleBranches, hereOf, knownBranches, switchTo, takeBranch, type MockBranches } from "./branches";
 import { handleChanges, seedChanges, type MockChanges } from "./changes";
@@ -149,6 +150,7 @@ interface Db {
   branches: MockBranches;
   git: MockGit;
   walks: WalkDb;
+  docs: DocDb;
   /** Requests with steps stay at their first step. */
   isWaiting: boolean;
   library: MockLibrary;
@@ -331,6 +333,7 @@ function seed(mode: string | null): Db {
     branches: new Map(),
     git: new Map(),
     walks: walkDb(),
+    docs: new Map(),
     isWaiting: mode === "wait",
     changes: seedChanges(reading.tries, reading.stuck ?? null),
     told: [],
@@ -2224,6 +2227,12 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "merge_finish":
     case "merge_drop":
       return handleGit(db.git, knownBranches(db.branches, String(a.projectId)), findProject(db, a.projectId).project, cmd, a);
+    case "doc_list":
+    case "doc_read":
+    case "doc_save":
+    case "doc_export":
+    case "doc_print":
+      return handleDocs(db.docs, cmd, a);
     case "walk_list":
     case "walk_get":
     case "walk_start":

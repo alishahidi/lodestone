@@ -1568,3 +1568,32 @@
     }
   }
 }
+
+/* A document on paper: only it, in black on white. On the screen it is not there. */
+.paper {
+  display: none;
+}
+@media print {
+  body:has(> .paper) > :not(.paper) {
+    display: none !important;
+  }
+  .paper {
+    display: block;
+    color: black;
+    background: white;
+  }
+  .paper * {
+    color: inherit !important;
+    background: none !important;
+  }
+  .paper article {
+    max-width: none;
+  }
+  .paper :is(h2, h3, h4) {
+    break-after: avoid;
+  }
+  .paper :is(pre, tr) {
+    break-inside: avoid;
+    white-space: pre-wrap;
+  }
+}

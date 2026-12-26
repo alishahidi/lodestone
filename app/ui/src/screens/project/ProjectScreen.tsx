@@ -19,6 +19,7 @@ import { NeedsBand } from "@/screens/needs/NeedsBand";
 import { ProjectReports } from "@/screens/reports/ProjectReports";
 import { Budget } from "./Budget";
 import { Board } from "./board/Board";
+import { Docs } from "./docs/Docs";
 import { Branches } from "./branches/Branches";
 import { Code } from "./git/Code";
 import { GitBar, GitBarShape } from "./git/GitBar";
@@ -37,6 +38,7 @@ const tabs: { name: string; label: string; views: string[] }[] = [
   { name: "code", label: "Code", views: ["code", "branches"] },
   { name: "plan", label: "Plan", views: ["plan", "roadmap"] },
   { name: "board", label: "Board", views: ["board", "graph"] },
+  { name: "docs", label: "Documents", views: ["docs"] },
   { name: "usage", label: "Usage", views: ["budget", "reports"] },
   { name: "settings", label: "Settings", views: ["settings", "library"] },
 ];
@@ -107,6 +109,7 @@ function Needs({ project, tab }: { project: Project; tab: string }) {
 function TabContent({ tab, walk, project }: { tab: string; walk: string | undefined; project: Project }) {
   if (tab === "overview") return <Overview key={project.id} project={project} />;
   if (tab === "requests") return walk ? <RequestPage key={walk} project={project} /> : <Requests key={project.id} project={project} />;
+  if (tab === "docs") return <Docs key={project.id} project={project} />;
   if (tab === "plan") return <Plan key={project.id} project={project} />;
   if (tab === "roadmap") return <Roadmap key={project.id} project={project} />;
   if (tab === "board") return <Board key={project.id} project={project} />;
@@ -119,7 +122,7 @@ function TabContent({ tab, walk, project }: { tab: string; walk: string | undefi
   return <ProjectReports key={project.id} project={project} />;
 }
 
-const tabShapes: Record<string, Shape> = { requests: "list", code: "split", branches: "list", board: "board", graph: "map", budget: "chart", reports: "table", roadmap: "list", settings: "form", library: "split" };
+const tabShapes: Record<string, Shape> = { requests: "list", docs: "split", code: "split", branches: "list", board: "board", graph: "map", budget: "chart", reports: "table", roadmap: "list", settings: "form", library: "split" };
 
 /** A project in grey: its header, the line about git, the tabs, and the open tab. */
 function ProjectShape({ tab }: { tab: string }) {
