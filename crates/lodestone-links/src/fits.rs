@@ -513,7 +513,7 @@ mod tests {
         let dev = file("billing-api-dev.yml", has);
         let missing = |words: &str| vec![(FitState::Missing, words.to_owned())];
         let nowhere = missing("RATE_API_URL is new, and billing-config does not have it.");
-        assert_eq!(said(&[base.clone()], "staging"), nowhere);
+        assert_eq!(said(std::slice::from_ref(&base), "staging"), nowhere);
         let only_dev = missing("billing-config has RATE_API_URL for dev, but not for staging.");
         assert_eq!(said(&[base.clone(), dev.clone()], "staging"), only_dev);
         let state = |files: &[FileText], branch: &str| said(files, branch)[0].0;

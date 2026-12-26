@@ -22,6 +22,9 @@ import { useTrustFirst } from "./plan/useTrustFirst";
 import { requestPath } from "@/lib/walks";
 import { UnderstoodCard } from "./Understood";
 
+/** The same button, whether the user or Claude Code said that only an answer is wanted. */
+const ANSWER = "Get the answer";
+
 /** While Claude Code reads the request: what it does now, for how long, and the way to stop it. */
 function ReadingRequest({ projectId }: { projectId: string }) {
   const run = usePlanning((s) => s.runs[projectId]);
@@ -155,7 +158,7 @@ export function Ways({ project, text, mode = "ask", related, planLabel, planNote
             disabled={off}
             onClick={() => (main ? main.onSelect() : mode === "answer" ? start("answer") : mode === "go" ? goNow() : understand.mutate({ request: text, correction: "", before: null, related }))}
           >
-            {main?.label ?? (mode === "go" ? "Do it" : mode === "answer" ? "Get the answer" : "Continue")}
+            {main?.label ?? (mode === "go" ? "Do it" : mode === "answer" ? ANSWER : "Continue")}
           </Button>
           <Menu
             label="Other ways"
@@ -207,7 +210,7 @@ export function Ways({ project, text, mode = "ask", related, planLabel, planNote
               <span className="ml-auto flex items-center gap-2">
                 <SendKey />
                 <Button variant="primary" data-send busy={isBusy} disabled={off} onClick={() => start("answer")}>
-                  Get the answer
+                  {ANSWER}
                 </Button>
               </span>
             </div>
