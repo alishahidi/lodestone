@@ -56,6 +56,8 @@ pub(crate) fn without_comments(path: &str, text: &str) -> String {
         }
         if let Some(end) = end {
             kept.push(' ');
+            // What comes after it stays on its line.
+            kept.extend(rest[..end].chars().filter(|c| *c == '\n'));
             before = ' ';
             at += end;
             continue;
@@ -78,7 +80,7 @@ mod tests {
     fn comments_go_and_what_stands_in_quotes_stays() {
         let slashes = [
             ("a // b\nc", "a  \nc"),
-            ("a /* b\n */ c", "a   c"),
+            ("a /* b\n */ c", "a  \n c"),
             (
                 "get('https://acme.example/x') // y",
                 "get('https://acme.example/x')  ",

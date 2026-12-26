@@ -1,5 +1,6 @@
 //! The packages that a project gives and uses, from the files of its build tools.
 
+use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use quick_xml::events::Event;
@@ -273,6 +274,7 @@ fn maven(text: &str) -> Result<Manifest, ()> {
     let (mut own, mut parent) = ((None, None), (None, None));
     let mut used = (None, None);
     let mut all_used = vec![];
+    let mut properties: HashMap<String, String> = HashMap::new();
     loop {
         match reader.read_event().map_err(drop)? {
             Event::Start(tag) => {
@@ -283,14 +285,18 @@ fn maven(text: &str) -> Result<Manifest, ()> {
             }
             Event::Text(text) => {
                 let text = text.xml10_content().trim().to_owned();
-                // `${project.groupId}` says nothing here.
-                let text = (!text.is_empty() && !text.contains('$')).then_some(text);
+                let text = (!text.is_empty()).then_some(text);
                 let path: Vec<&str> = above.iter().map(String::as_str).collect();
                 let slot = match path.as_slice() {
                     ["project", "groupId"] => &mut own.0,
                     ["project", "artifactId"] => &mut own.1,
                     ["project", "parent", "groupId"] => &mut parent.0,
                     ["project", "parent", "artifactId"] => &mut parent.1,
+                    ["project", "properties", name] => {
+                        let name = (*name).to_owned();
+                        properties.extend(text.map(|text| (name, text)));
+                        continue;
+                    }
                     [.., "dependencies", "dependency", "groupId"] => &mut used.0,
                     [.., "dependencies", "dependency", "artifactId"] => &mut used.1,
                     _ => continue,
@@ -308,13 +314,27 @@ fn maven(text: &str) -> Result<Manifest, ()> {
             _ => {}
         }
     }
+    // A name can be a property of the same file. `${project.groupId}` is none of them, and says nothing here.
+    let known = |text: Option<String>| {
+        let text = text?;
+        let name = text.strip_prefix("${").and_then(|t| t.strip_suffix('}'));
+        let text = name.map_or(Some(&text), |name| properties.get(name))?;
+        (!text.contains('$')).then(|| text.clone())
+    };
+    let own = (known(own.0), known(own.1));
+    let parent = (known(parent.0), known(parent.1));
     let own_group = own.0.or(parent.0.clone());
     if let (Some(name), Some(_)) = (own.1, &own_group) {
         found.gives.push(Package::java(own_group.clone(), name));
     }
     // One without a group that is known is a part of the project itself, such as `${project.groupId}`.
     let used = all_used.into_iter();
-    let used = used.map(|(group, name)| Package::java(group.or(own_group.clone()), name));
+    let used = used.filter_map(|(group, name)| {
+        Some(Package::java(
+            known(group).or(own_group.clone()),
+            known(Some(name))?,
+        ))
+    });
     found.uses.extend(used);
     if let (Some(group), Some(name)) = parent {
         found.uses.push(Package::java(Some(group), name));

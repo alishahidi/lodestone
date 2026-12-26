@@ -2,6 +2,11 @@
 
 What changed for people who use Lodestone. The versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+- Links finds more: a library that a project uses only on a shared branch such as `develop`, the files of a Spring Cloud Config server, services that are called by their name, and Maven names from properties.
+- Each link that is found says the file and the line, and whether it is sure or only likely. Many packages of one library are one suggestion.
+
 ## [0.1.0-alpha.4] - 2026-12-26
 
 - Lodestone can tell you when a newer version is out: a line in the sidebar, with what is new and the command to update. It asks you first whether it may look. Then it asks GitHub once a day, sends nothing about you, and never installs anything by itself.

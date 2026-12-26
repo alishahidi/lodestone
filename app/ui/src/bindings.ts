@@ -434,7 +434,10 @@ export const commands = {
 	linkDelete: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("link_delete", { id }, options),
 	/** The links that were found and that wait for the user. */
 	linkFound: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<FoundLink[]>("link_found", { workspaceId }, options),
-	/** Looks through the files of every project of a workspace for links. It only reads, and starts no program. */
+	/**
+	 * Looks through the files of every project of a workspace for links, also through the build files on its shared
+	 * branches. It only reads. The only program that it starts is git.
+	 */
 	linkDetect: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<Detected>("link_detect", { workspaceId }, options),
 	/** Makes a link of one that was found. */
 	linkKeep: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectLink>("link_keep", { id }, options),
@@ -1452,6 +1455,8 @@ export type FoundLink = {
 	title: string,
 	/**  What speaks for it, as a sentence for the user. */
 	why: string,
+	/**  How sure it is. */
+	confidence: Confidence,
 	/**  When it was found first. */
 	created_at: number,
 };

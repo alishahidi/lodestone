@@ -12,6 +12,7 @@ mod folder;
 mod land;
 mod merge;
 mod repo;
+mod shared;
 mod snapshot;
 
 pub use branches::{LocalBranch, Standing};
@@ -23,6 +24,7 @@ pub use folder::{Folder, FolderLook};
 pub use land::InFolder;
 pub use merge::{Clash, MergeTry, Source};
 pub use repo::Git;
+pub use shared::SharedFile;
 
 use std::future::Future;
 use std::path::{Path, PathBuf};

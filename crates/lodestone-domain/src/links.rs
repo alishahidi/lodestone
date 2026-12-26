@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::entities::{Id, Timestamp};
-use crate::inbox::{LinkKind, MAX_TITLE};
+use crate::inbox::{Confidence, LinkKind, MAX_TITLE};
 use crate::text::one_line;
 
 /// Longest contract note, in characters. It is for people and for the context of a task, so it stays short.
@@ -106,6 +106,8 @@ pub struct FoundDraft {
     pub title: String,
     /// What speaks for it, as a sentence for the user.
     pub why: String,
+    /// How sure it is.
+    pub confidence: Confidence,
 }
 
 impl FoundDraft {
@@ -160,6 +162,8 @@ pub struct FoundLink {
     pub title: String,
     /// What speaks for it, as a sentence for the user.
     pub why: String,
+    /// How sure it is.
+    pub confidence: Confidence,
     /// When it was found first.
     pub created_at: Timestamp,
 }

@@ -1,68 +1,10 @@
 //! Projects on disk, and the links that are found between them.
 
-use std::fs;
-use std::path::{Path, PathBuf};
+mod common;
 
+use common::{short, write, Projects};
 use lodestone_domain::LinkKind;
-use lodestone_links::{find, FoundDraft, Place};
-
-struct Projects {
-    dir: tempfile::TempDir,
-    places: Vec<Place>,
-}
-
-impl Projects {
-    fn new() -> Self {
-        Self {
-            dir: tempfile::tempdir().expect("the test can be set up"),
-            places: vec![],
-        }
-    }
-
-    /// A project with these files. Its id is its name.
-    fn with(mut self, name: &str, files: &[(&str, &str)]) -> Self {
-        let root = self.dir.path().join(name);
-        fs::create_dir_all(&root).expect("the test can be set up");
-        for (path, text) in files {
-            write(&root.join(path), text);
-        }
-        self.places.push(Place {
-            id: name.into(),
-            name: name
-                .rsplit('/')
-                .next()
-                .expect("the test can be set up")
-                .into(),
-            root,
-        });
-        self
-    }
-
-    fn links(&self) -> Vec<FoundDraft> {
-        let found = find(&self.places);
-        assert_eq!(found.notes, Vec::<String>::new());
-        found.links
-    }
-
-    fn root(&self, name: &str) -> PathBuf {
-        self.dir.path().join(name)
-    }
-}
-
-fn write(path: &Path, text: &str) {
-    fs::create_dir_all(path.parent().expect("the test can be set up"))
-        .expect("the test can be set up");
-    fs::write(path, text).expect("the test can be set up");
-}
-
-/// From, to, kind and title.
-fn short(links: &[FoundDraft]) -> Vec<(&str, &str, LinkKind, &str)> {
-    let short = |l| {
-        let l: &FoundDraft = l;
-        (&*l.from_id, &*l.to_id, l.kind, &*l.title)
-    };
-    links.iter().map(short).collect()
-}
+use lodestone_links::find;
 
 #[test]
 fn a_package_of_one_project_that_another_one_uses_is_a_library() {
@@ -82,7 +24,9 @@ fn a_package_of_one_project_that_another_one_uses_is_a_library() {
             "com.acme:money",
         ),
     ];
-    for (what, gives_path, gives, uses_path, uses, title) in used {
+    // The line that names it. Nothing for a name that is written in another way there.
+    let lines = [":1", ":1", ":2", ":2", "", ":2", ":3", ":3", ":2", ":1"];
+    for ((what, gives_path, gives, uses_path, uses, title), line) in used.into_iter().zip(lines) {
         let projects = Projects::new()
             .with("shared-lib", &[(gives_path, gives)])
             .with("web-app", &[(uses_path, uses)]);
@@ -94,7 +38,8 @@ fn a_package_of_one_project_that_another_one_uses_is_a_library() {
         );
         assert_eq!(
             links[0].why,
-            format!("web-app uses {title} in {uses_path}.")
+            format!("web-app uses {title} in {uses_path}{line}."),
+            "{what}"
         );
     }
 }
@@ -212,7 +157,7 @@ fn an_api_is_found_by_the_paths_that_are_called() {
     );
     assert_eq!(
         links[0].why,
-        "web-app calls /invoices and /invoices/{id}/lines in src/api.ts."
+        "web-app calls /invoices and /invoices/{id}/lines in src/api.ts:1."
     );
 
     // One path alone can be anything, and so can paths that the project serves itself.
@@ -227,7 +172,7 @@ fn an_api_is_found_by_the_paths_that_are_called() {
         .with("web-app", &[("src/a.ts", gateway)]);
     assert_eq!(
         gateway.links()[0].why,
-        "web-app calls /invoices/{id} and /invoices/{id}/lines in src/a.ts."
+        "web-app calls /invoices/{id} and /invoices/{id}/lines in src/a.ts:2."
     );
     // The address of the API itself is no stranger.
     let calls = calls.replace("/v2", "https://billing.acme.example/v2");
@@ -263,7 +208,7 @@ fn an_api_is_found_by_its_address_and_by_its_file() {
     );
     assert_eq!(
         links[0].why,
-        "web-app uses the address rates.acme.example in src/config.py."
+        "web-app uses the address rates.acme.example in src/config.py:1."
     );
 
     let scripts = r#"{"scripts": {"types": "openapi-typescript ../billing-api/openapi.yaml -o src/api.d.ts"}}"#;
@@ -277,7 +222,7 @@ fn an_api_is_found_by_its_address_and_by_its_file() {
     );
     assert_eq!(
         links[0].why,
-        "web-app reads openapi.yaml of billing-api in package.json."
+        "web-app reads openapi.yaml of billing-api in package.json:1."
     );
 }
 
@@ -298,7 +243,7 @@ fn events_need_one_who_sends_and_one_who_listens() {
     assert_eq!(short(&links), expected);
     assert_eq!(
         links[0].why,
-        "billing-api sends invoice.paid and invoice.voided in src/Events.java, and mobile listens in app/Events.kt."
+        "billing-api sends invoice.paid and invoice.voided in src/Events.java:1, and mobile listens in app/Events.kt:1."
     );
     // A new event between the two is the same link.
     assert_eq!(links[0].key, "");
@@ -348,11 +293,11 @@ fn a_file_of_another_project_is_code_or_configuration() {
     assert_eq!(short(&links), expected);
     assert_eq!(
         links[0].why,
-        "billing-api reads config/.env of infra in deploy/compose.yaml."
+        "billing-api reads config/.env of infra in deploy/compose.yaml:1."
     );
     assert_eq!(
         links[2].why,
-        "web-app imports src/money.ts of shared-lib in src/a/total.ts."
+        "web-app imports src/money.ts of shared-lib in src/a/total.ts:1."
     );
 }
 

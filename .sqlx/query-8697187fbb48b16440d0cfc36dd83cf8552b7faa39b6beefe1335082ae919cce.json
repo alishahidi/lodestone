@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT f.id, f.from_id, f.to_id, f.kind, f.key, f.title, f.why FROM found_links f\n         JOIN projects p ON p.id = f.from_id WHERE p.workspace_id = ? AND f.state = 'open'",
+  "query": "SELECT f.id, f.from_id, f.to_id, f.kind, f.key, f.title, f.why, f.confidence FROM found_links f\n         JOIN projects p ON p.id = f.from_id WHERE p.workspace_id = ? AND f.state = 'open'",
   "describe": {
     "columns": [
       {
@@ -79,6 +79,17 @@
             "name": "why"
           }
         }
+      },
+      {
+        "name": "confidence",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "found_links",
+            "name": "confidence"
+          }
+        }
       }
     ],
     "parameters": {
@@ -91,8 +102,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "c51fdb301f27fb6488e9f5076d5abaec3394895d1f7c48f0bf4bb5050b5b3dc6"
+  "hash": "8697187fbb48b16440d0cfc36dd83cf8552b7faa39b6beefe1335082ae919cce"
 }

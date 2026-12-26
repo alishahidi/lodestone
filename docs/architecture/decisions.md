@@ -881,7 +881,7 @@ Two fresh reviewers tried to break the library and its screens. What they proved
 - **A contract note holds no secret.** One that can be told by its form is refused, as in the library.
 
 ## D74. How links are found
-- **Only files are read, and only when the user asks.** No program starts, not even git, no link on the disk is followed, and nothing goes over the network. The crate is
+- **Only files are read, and only when the user asks.** No program starts but git (D127), no link on the disk is followed, and nothing goes over the network. The crate is
   `lodestone-links`.
 - **What counts:** a package that one project gives and another one uses (npm, Cargo, Python, Go, Maven, Gradle); paths, the address or the file of an OpenAPI spec; an event that one
   sends and another one listens for, in code or in an AsyncAPI spec; and a path from one project into the folder of another one.
@@ -1366,3 +1366,12 @@ An AppImage points `PYTHONHOME`, `LD_LIBRARY_PATH`, `GTK_PATH` and more at its o
 - **It names the version that `install.sh` takes:** the newest final one, or the newest pre-release while there is no final one. The link is built from the version and not taken from the answer.
 - **The user runs the update.** The dialog has the command for the kind that is installed. A package needs root, and an app that replaces itself is a risk that an alpha does not need. A program is from an AppImage when it lies inside `APPDIR`: that is also right when it runs unpacked, and for a package that was started from a terminal that is an AppImage.
 - **Quiet:** one line in the sidebar. "Skip this version" hides it until the next one.
+
+## D127. More links are found, each with its line and how sure it is
+Links that were really there were missed. In one case the project used the library only on a branch that the team shares, and not yet on the one that was checked out. In the other the two projects knew each other only by the name of a service. This changes D74.
+- **Build files of shared branches are read too:** the main branch and names such as `develop` and `staging`, here and at the remote, as far as they are on this computer. Git reads them, without a checkout, a hook or the network. The branch of one person can hold anything, so it is not read. At most four branches and 500 files, and only what they use.
+- **Spring Cloud Config:** a project says its `spring.application.name` and uses a config server, and another project has a file with that name. The name alone is not enough.
+- **Services called by name:** a Feign client, `lb://name`, or `http://name:port`, when exactly one project has that name, from Spring or from a compose file that builds it. Names such as `app` and `gateway` belong to nobody. A call in the settings of a service is a call of that service, not of who keeps the file.
+- **Properties in a Maven name** are read from the same file.
+- **Each reason names the file and the line,** and says how sure it is: "sure" when the files name the other project's thing itself, "likely" when only a name or another branch speaks for it. A suggestion stays one until the user keeps it.
+- **More than three packages of one project are one suggestion.** Nobody wants to decide about each part of a library that comes as a whole.

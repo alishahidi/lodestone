@@ -1,13 +1,17 @@
 //! Finds how the projects of a workspace depend on each other, from their manifests, API specs and source files.
 //!
-//! It only reads. No program is started, not even git, no link on the disk is followed, and nothing goes over
-//! the network. What it finds is a suggestion: a person says whether it is true.
+//! It only reads. No program is started, no link on the disk is followed, and nothing goes over
+//! the network. What it finds is a suggestion: a person says whether it is true. What other
+//! branches say comes from the caller, who asks git.
 
 mod comments;
 mod compare;
 mod flat;
+mod lines;
 mod manifest;
+mod named;
 mod seen;
+mod service;
 mod source;
 mod spec;
 mod walk;
@@ -16,6 +20,22 @@ use std::path::PathBuf;
 
 pub use lodestone_domain::FoundDraft;
 use lodestone_domain::Id;
+
+/// A build file as another branch of a project has it.
+#[derive(Debug, Clone)]
+pub struct BranchFile {
+    /// The branch, such as `origin/develop`.
+    pub branch: String,
+    /// The path from the folder of the project.
+    pub path: String,
+    /// What it says there.
+    pub text: String,
+}
+
+/// Whether a file of a project says which packages it uses. Only such files of other branches are of use.
+pub fn is_build_file(path: &str) -> bool {
+    manifest::is_manifest(path) && walk::is_read(path)
+}
 
 /// A project to look at.
 #[derive(Debug, Clone)]
@@ -26,6 +46,8 @@ pub struct Place {
     pub name: String,
     /// Its folder.
     pub root: PathBuf,
+    /// The build files of the branches that its people share, as far as they differ from what is in the folder.
+    pub branches: Vec<BranchFile>,
 }
 
 /// What was found between some projects.

@@ -1,5 +1,5 @@
 /** The links between projects in the browser's stand-in. */
-import type { Detected, FoundLink, LinkDraft, LinkKind, Project, ProjectLink, Task } from "@/bindings";
+import type { Confidence, Detected, FoundLink, LinkDraft, LinkKind, Project, ProjectLink, Task } from "@/bindings";
 import { err, secret } from "./library";
 
 type Args = Record<string, unknown>;
@@ -40,10 +40,10 @@ const examples: [string, string, LinkKind, string, string, string[]][] = [
   ["billing-api", "mobile", "events", "invoice.paid, invoice.voided", "", []],
 ];
 
-/** [from, to, how, what it is about, what speaks for it] */
-const suggested: [string, string, LinkKind, string, string][] = [
-  ["billing-api", "mobile", "api", "Invoices REST", "mobile calls /invoices and /invoices/{id} in app/src/main/kotlin/InvoiceApi.kt."],
-  ["infra", "web-app", "shared_config", "config/origins.yaml", "web-app reads config/origins.yaml of infra in vite.config.ts."],
+/** [from, to, how, what it is about, how sure it is, what speaks for it] */
+const suggested: [string, string, LinkKind, string, Confidence, string][] = [
+  ["billing-api", "mobile", "api", "Invoices REST", "medium", "mobile calls /invoices and /invoices/{id} in app/src/main/kotlin/InvoiceApi.kt:18."],
+  ["infra", "web-app", "shared_config", "config/origins.yaml", "high", "web-app reads config/origins.yaml of infra in vite.config.ts:9."],
 ];
 
 /** The links of the design. */
@@ -53,9 +53,9 @@ export function seedLinks(projects: Project[]): MockLinks {
     const [from_id, to_id] = [named(from), named(to)];
     return from_id && to_id ? [{ id: `ln${i + 1}`, from_id, to_id, kind, title, note, task_ids, created_at: Date.now() }] : [];
   });
-  const suggestions = suggested.flatMap(([from, to, kind, title, why], i): FoundLink[] => {
+  const suggestions = suggested.flatMap(([from, to, kind, title, confidence, why], i): FoundLink[] => {
     const [from_id, to_id] = [named(from), named(to)];
-    return from_id && to_id ? [{ id: `fl${i + 1}`, from_id, to_id, kind, title, why, created_at: Date.now() }] : [];
+    return from_id && to_id ? [{ id: `fl${i + 1}`, from_id, to_id, kind, title, why, confidence, created_at: Date.now() }] : [];
   });
   return { links, found: suggestions.slice(0, 1), hidden: suggestions.slice(1), seq: links.length };
 }

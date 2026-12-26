@@ -21,6 +21,7 @@ fn found(projects: &[(&str, &[(&str, &str)])]) -> Vec<FoundDraft> {
             id: (*name).into(),
             name: (*name).into(),
             root,
+            branches: vec![],
         });
     }
     find(&places).links

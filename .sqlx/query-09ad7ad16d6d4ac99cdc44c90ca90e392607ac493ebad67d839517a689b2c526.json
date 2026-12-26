@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO found_links (id, from_id, to_id, kind, key, title, why, confidence, created_at)\n                 SELECT ?, f.id, t.id, ?, ?, ?, ?, ?, ? FROM projects f JOIN projects t ON t.workspace_id = f.workspace_id\n                 WHERE f.id = ? AND t.id = ? AND f.workspace_id = ?\n                 ON CONFLICT (from_id, to_id, kind, key) DO UPDATE SET title = excluded.title, why = excluded.why,\n                    confidence = excluded.confidence",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 10
+    },
+    "nullable": []
+  },
+  "hash": "09ad7ad16d6d4ac99cdc44c90ca90e392607ac493ebad67d839517a689b2c526"
+}

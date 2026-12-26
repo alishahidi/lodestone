@@ -560,7 +560,7 @@ async fn links_are_found_in_the_files_and_stay_decided() {
     let of_mobile = |f: &&lodestone_domain::FoundLink| f.to_id == mobile_id;
     let dismissed = seen.found.iter().find(of_mobile).unwrap().id.clone();
     let kept = seen.found.iter().find(|f| f.id != dismissed).unwrap();
-    assert_eq!(kept.why, "web-app uses @acme/money in package.json.");
+    assert_eq!(kept.why, "web-app uses @acme/money in package.json:1.");
     links::link_dismiss(t.state(), dismissed.clone())
         .await
         .unwrap();

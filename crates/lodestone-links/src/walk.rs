@@ -71,6 +71,18 @@ pub(crate) fn ending(path: &str) -> &str {
     name.rsplit_once('.').map_or("", |(_, ending)| ending)
 }
 
+/// Whether the walk through a project would read the file at this path.
+pub(crate) fn is_read(path: &str) -> bool {
+    let (folders, name) = path.rsplit_once('/').unwrap_or(("", path));
+    let mut folders = folders.split('/').filter(|f| !f.is_empty());
+    folders.all(is_own) && is_wanted(path, name)
+}
+
+/// Whether people wrote what is in a folder of this name.
+fn is_own(folder: &str) -> bool {
+    !folder.starts_with('.') && !SKIPPED.contains(&folder)
+}
+
 fn is_wanted(path: &str, name: &str) -> bool {
     let end = ending(name);
     let is_text = SOURCE.contains(&end)
@@ -175,9 +187,7 @@ impl Walk<'_> {
 
     /// Whether a folder is looked into.
     fn is_open(&self, path: &str, name: &str) -> bool {
-        !name.starts_with('.')
-            && !SKIPPED.contains(&name)
-            && !self.others.contains(&self.root.join(path).as_path())
+        is_own(name) && !self.others.contains(&self.root.join(path).as_path())
     }
 
     fn file(&mut self, path: &str, visit: &mut dyn FnMut(&str, &str)) -> bool {
