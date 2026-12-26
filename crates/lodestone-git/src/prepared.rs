@@ -114,7 +114,7 @@ impl Git {
     }
 
     /// The Markdown files of a project: those that git has, and new ones that it does not ignore.
-    pub async fn texts(&self, root: &Path) -> Result<Vec<String>, GitError> {
+    pub async fn markdown_files(&self, root: &Path) -> Result<Vec<String>, GitError> {
         let args = [
             "ls-files",
             "-z",

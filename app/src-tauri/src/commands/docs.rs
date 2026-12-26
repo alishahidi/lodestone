@@ -64,7 +64,7 @@ pub async fn doc_list(state: State<'_, AppState>, project_id: String) -> AppResu
     let project = state.store.get_project(&project_id).await?;
     let root = Path::new(&project.root_path);
     let mut places = OWN.to_vec();
-    let mut paths = match Git.texts(root).await {
+    let mut paths = match Git.markdown_files(root).await {
         Ok(paths) => paths,
         Err(e) => {
             // Without git there is still what stands at the top of the folder.
