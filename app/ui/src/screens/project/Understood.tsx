@@ -85,7 +85,7 @@ export function UnderstoodCard({ project, answer, isAsking, error, isStarted, on
   return (
     <section aria-label="What Claude Code understood" className="-mx-3 flex min-w-0 basis-full flex-col gap-3 border-t border-line px-3 pt-3">
       <div role="status">
-        <h3 className="font-bold">{answer.steps.length > 0 ? kinds[answer.kind] : "One question first"}</h3>
+        <h3 className="font-bold">{answer.steps.length === 0 ? "One question first" : isStarted && answer.steps.length > 1 ? "This happens, in this order" : kinds[answer.kind]}</h3>
         {/* The numbers are text: WebKit draws the marker of a list in the middle of words from right to left. */}
         <ol className="flex min-w-0 list-none flex-col gap-2">
           {answer.steps.map((asked, i) => (
@@ -104,6 +104,8 @@ export function UnderstoodCard({ project, answer, isAsking, error, isStarted, on
         </ol>
         {!isAnswer && <p dir="auto" className="text-fg2 wrap-anywhere">{answer.gives}</p>}
       </div>
+      {/* What starts it all stands right below the steps, where the eye is. */}
+      {isStarted && children}
       {answer.question && <p dir="auto" className="text-human wrap-anywhere">{answer.question}</p>}
       <Field label={answer.question ? "Your answer" : "Is something different? Say it here."} error={error ? errorMessage(error) : null}>
         {({ id, describedBy }) => (
@@ -114,7 +116,7 @@ export function UnderstoodCard({ project, answer, isAsking, error, isStarted, on
           </WriteBox>
         )}
       </Field>
-      {children}
+      {!isStarted && children}
     </section>
   );
 }
