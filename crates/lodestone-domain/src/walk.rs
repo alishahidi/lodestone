@@ -322,10 +322,12 @@ pub fn steps_of(
         return Err("One request can do one merge. Ask for the other one after it.".into());
     }
     let joined = asked.steps.iter().position(|s| joins(s.step));
-    // A question or a test is about the merge, unless files are changed between the two.
+    // A question or a test is about the merge, unless files are changed between the two. What comes before the merge is about a
+    // change that stands before it.
     let is_about_merge = |at: usize| {
         joined.is_some_and(|merge| {
-            let between = &asked.steps[at.min(merge)..at.max(merge)];
+            let from = if at < merge { 0 } else { merge };
+            let between = &asked.steps[from..at.max(merge)];
             !between.iter().any(|s| s.step == AskedStep::Change)
         })
     };

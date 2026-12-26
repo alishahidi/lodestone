@@ -1444,7 +1444,7 @@ Somebody who writes "merge staging into this and tell me if it is safe" should n
 
 ## D137. What is asked about a merge stays with the merge
 - "Merge staging, tell me if it is safe, test it, and write a document" lost its look at what can go wrong, because one step that changes files took every question away from the merge.
-- **A question or a test belongs to the merge unless files are changed between the two.** And whoever asks for words always gets the look before the merge lands, wherever they stand.
+- **A question or a test belongs to the merge unless files are changed between the two.** A test after a change and before the merge is about the change. And whoever asks for words always gets the look before the merge lands, wherever they stand.
 - The verdict only counts steps of the merge. A test of the work before it says nothing about it.
 
 ## D138. Lodestone is for every kind of project

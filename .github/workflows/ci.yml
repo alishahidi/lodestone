@@ -118,7 +118,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Build UI (Tauri embeds the dist folder)
         run: pnpm build
-      - run: bash scripts/ci-run.sh cargo test --workspace
+      - run: bash scripts/ci-run.sh cargo test --workspace --no-fail-fast
       - name: TypeScript bindings are up to date
         run: bash scripts/ci-run.sh git diff --exit-code app/ui/src/bindings.ts
       - name: Query data is up to date

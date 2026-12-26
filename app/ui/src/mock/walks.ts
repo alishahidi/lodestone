@@ -27,7 +27,7 @@ const files: BroughtFile[] = [
 /** The same order as `steps_of` in Rust: what is asked about the merge stays with it, unless files are changed between the two. */
 function stepsOf({ steps, projects = [], document }: Understood): WalkStep[] {
   const merge = steps.findIndex((a) => a.step === "get" || a.step === "merge");
-  const isAboutMerge = (at: number) => merge >= 0 && !steps.slice(Math.min(at, merge), Math.max(at, merge)).some((a) => a.step === "change");
+  const isAboutMerge = (at: number) => merge >= 0 && !steps.slice(at < merge ? 0 : merge, Math.max(at, merge)).some((a) => a.step === "change");
   const words = (s: AskedStep) => steps.find((a, at) => a.step === s && isAboutMerge(at))?.words ?? "";
   const isAsked = steps.some((a) => a.step === "answer");
   const own: string[] = ["commit", "push", "pull_request"];
