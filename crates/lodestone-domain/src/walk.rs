@@ -545,7 +545,7 @@ mod tests {
 
     #[test]
     fn a_merge_is_looked_at_and_tested_before_its_branch_gets_it() {
-        use StepKind::{Change, Changes, Land, Prepare, Push, Safe, Test};
+        use StepKind::{Answer, Change, Changes, Land, Prepare, Push, Safe, Test};
         let get = (AskedStep::Get, Some("staging"));
         let all = [get, (AskedStep::Answer, None), (AskedStep::Test, None)];
         let (steps, merge) = steps_of(&asked(&all, Some("fix/x")), Some("main")).unwrap();
@@ -567,6 +567,31 @@ mod tests {
             kinds(&steps),
             [Prepare, Changes, Test, Land, Change, Test, Push]
         );
+        // What is asked about the merge stays with it, also when something is written after it.
+        let all = [
+            get,
+            (AskedStep::Answer, None),
+            (AskedStep::Test, None),
+            (AskedStep::Change, None),
+        ];
+        let (steps, _) = steps_of(&asked(&all, None), Some("fix/x")).unwrap();
+        assert_eq!(kinds(&steps), [Prepare, Changes, Safe, Test, Land, Change]);
+        assert_eq!((&*steps[2].words, &*steps[3].words), ("answer", "test"));
+        // An answer that was asked for never takes the look away from the merge, wherever it stands.
+        let all = [get, (AskedStep::Change, None), (AskedStep::Answer, None)];
+        let (steps, _) = steps_of(&asked(&all, None), Some("fix/x")).unwrap();
+        assert_eq!(
+            kinds(&steps),
+            [Prepare, Changes, Safe, Test, Land, Change, Answer]
+        );
+        // Tests between a change and the merge after it are about the change.
+        let all = [
+            (AskedStep::Change, None),
+            (AskedStep::Test, None),
+            (AskedStep::Merge, Some("main")),
+        ];
+        let (steps, _) = steps_of(&asked(&all, None), Some("fix/x")).unwrap();
+        assert_eq!(kinds(&steps), [Change, Test, Prepare, Changes, Test, Land]);
         // The other way round.
         let (_, merge) = steps_of(
             &asked(&[(AskedStep::Merge, Some("main"))], None),
