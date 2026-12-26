@@ -162,6 +162,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::budget::budget_check,
             commands::budget::budget_set_limit,
             commands::budget::budget_set_rules,
+            commands::edit::text_edit,
             commands::library::library_items,
             commands::library::library_create,
             commands::library::library_update,

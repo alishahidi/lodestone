@@ -17,7 +17,7 @@ import { CancelTask } from "./CancelTask";
 import { Changes } from "./Changes";
 import { CheckpointsInHistory } from "./Checkpoints";
 import { Decide, InFolder } from "./Decide";
-import { useEditTask } from "./EditTask";
+import { EditDialog, edits, type Edit } from "./EditTask";
 import { History } from "./History";
 import { PacketView } from "./PacketView";
 import { PauseTask } from "./PauseTask";
@@ -138,7 +138,7 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
   const cancelling = detail.data?.cancelling ?? false;
   const research = isResearch(task);
   const ends = useGoesBack(task.id) || cancelling;
-  const edit = useEditTask(task, onClose);
+  const [editing, setEditing] = useState<Edit | null>(null);
   const body = useRef<HTMLDivElement>(null);
   /** The button that opened another tab went away with its own, so the keyboard goes on from the tab that opened. */
   const fromHistory = useRef(false);
@@ -218,8 +218,8 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
       footer={isOver(task) ? (task.commit_sha && !research ? <InFolder task={task} /> : undefined) : (
           <>
             {hasSession(task) && <PauseTask task={task} pausing={detail.data?.pausing ?? false} ends={ends} />}
-            {task.status === "with_you" ? places : <Decide task={task} isMain more={edit.items} busy={edit.isBusy}>{places}</Decide>}
-            {edit.parts}
+            {task.status === "with_you" ? places : <Decide task={task} isMain more={edits(task, setEditing)}>{places}</Decide>}
+            {editing && <EditDialog task={task} about={editing} onClose={() => setEditing(null)} onGone={onClose} />}
             {hasSession(task) && <CancelTask task={task} cancelling={cancelling} ends={ends} />}
           </>
         )}

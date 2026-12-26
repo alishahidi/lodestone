@@ -5,6 +5,7 @@ import { StatusLabel } from "@/components/Status";
 import { formatAge, formatMillions, formatUsd } from "@/lib/format";
 import { shortPath } from "@/lib/path";
 import { useHomeDir } from "@/queries/hooks";
+import { useProjectMenu } from "./projectMenu";
 
 /** Widths of the eight columns, in order. They differ a little between Home and Projects. */
 type Widths = [string, string, string, string, string, string, string, string];
@@ -60,5 +61,6 @@ function columns(home: string | null, w: Widths): Column<ProjectSummary>[] {
 /** Projects with their folder, status, progress, usage and last activity. */
 export function ProjectsTable({ projects, widths = defaultWidths }: { projects: ProjectSummary[]; widths?: Widths }) {
   const home = useHomeDir();
-  return <DataTable label="Projects" columns={columns(home, widths)} rows={projects} rowKey={(s) => s.project.id} />;
+  const menu = useProjectMenu();
+  return <DataTable label="Projects" rowProps={(s) => menu(s.project)} columns={columns(home, widths)} rows={projects} rowKey={(s) => s.project.id} />;
 }

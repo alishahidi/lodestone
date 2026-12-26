@@ -6,6 +6,7 @@ import { formatAge, plural } from "@/lib/format";
 import { inFolder, isActive, isAnswer, needsPerson } from "@/lib/tasks";
 import { useTaskRuns } from "@/stores/tasks";
 import { Elapsed } from "../plan/Progress";
+import { useTaskMenu } from "../task/taskMenu";
 
 /** "M, api, db". */
 const kind = (task: Task) => [task.size.toUpperCase(), ...task.tags].join(", ");
@@ -51,8 +52,9 @@ interface Props {
 export function TaskCard({ task, to, overEstimate, describedBy }: Props) {
   // "**" is every file, as in a request: that tells the reader nothing.
   const scope = task.scope_paths.filter((p) => p !== "**").join(", ");
+  const menu = useTaskMenu();
   return (
-    <Link className="task" to={to} aria-describedby={describedBy} aria-keyshortcuts={describedBy && "Alt+ArrowUp Alt+ArrowDown"}>
+    <Link {...menu(task, to)} className="task" to={to} aria-describedby={describedBy} aria-keyshortcuts={describedBy && "Alt+ArrowUp Alt+ArrowDown"}>
       <span className="flex min-w-0 items-center gap-2">
         <b className="shrink-0">{task.key}</b>
         <span dir="auto" className="ml-auto truncate text-xs text-fg3">{kind(task)}</span>

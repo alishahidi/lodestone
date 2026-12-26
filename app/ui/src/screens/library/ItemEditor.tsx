@@ -61,7 +61,8 @@ export function UsedBy({ value, projects, onChange }: {
   );
 }
 
-function DeleteItem({ item, shelf, onClose, onDeleted }: {
+/** Asks before an item goes. */
+export function DeleteItem({ item, shelf, onClose, onDeleted }: {
   item: LibraryItem;
   shelf: Shelf;
   onClose: () => void;

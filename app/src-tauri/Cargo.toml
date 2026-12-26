@@ -49,6 +49,8 @@ chrono.workspace = true
 # The desktop shows notifications. Both are here through Tauri already.
 gio = "0.22"
 gtk = "0.19"
+# The menu of a text does what the menu of the webview would do.
+webkit2gtk = "3"
 
 [dev-dependencies]
 tauri = { version = "2.13", features = ["test"] }

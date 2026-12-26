@@ -86,6 +86,7 @@ import type {
   TaskTimes,
   Updates,
   TaskWay,
+  TextEdit,
   Theme,
   Usage,
   WhatNext,
@@ -2340,6 +2341,8 @@ function handle(db: Db, cmd: string, a: Args): unknown {
 
     case "plugin:path|resolve_directory":
       return "/home/you";
+    case "text_edit":
+      return editText(a.edit as TextEdit);
     case "plugin:dialog|open":
       return (a.options as { multiple?: boolean }).multiple ? ["/home/you/notes/thursday.md"] : "/home/you/code/new-project";
 
@@ -2369,6 +2372,14 @@ function handle(db: Db, cmd: string, a: Args): unknown {
       }
       throw err("unknown_command", `Mock IPC has no handler for \`${cmd}\`.`);
   }
+}
+
+/** What the webview does with a text. A browser has a command for each, and asks before it lets a page read the clipboard. */
+async function editText(edit: TextEdit): Promise<null> {
+  const run = (command: string, text?: string) => void document.execCommand(command, false, text);
+  if (edit === "paste") run("insertText", await navigator.clipboard.readText());
+  else run(edit);
+  return null;
 }
 
 /** What the frame around every screen needs. The modes "slow" and "fail" leave it alone. */

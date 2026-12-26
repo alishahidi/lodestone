@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useParams } from "react-router";
 import type { FoundLink, Project, ProjectLink, ProjectSummary } from "@/bindings";
 import { Button, LinkButton } from "@/components/Button";
+import { contextMenu } from "@/components/ContextMenu";
 import { EmptyState, ErrorState, LoadingState, OldData } from "@/components/Feedback";
 import { Icon } from "@/components/Icon";
 import { PageHeader } from "@/components/PageHeader";
@@ -11,7 +12,7 @@ import { plural } from "@/lib/format";
 import { useProjects } from "@/queries/hooks";
 import { useDetectLinks, useFoundLinks, useIsDetecting, useLinks } from "@/queries/links";
 import { FoundLinks } from "./FoundLinks";
-import { LinkDetails } from "./LinkDetails";
+import { LinkDetails, type LinkDialogName } from "./LinkDetails";
 import { AddLinkDialog } from "./LinkDialog";
 import { LinkMapView } from "./LinkMapView";
 import { useInSight } from "./useInSight";
@@ -37,12 +38,14 @@ function shownProject(projects: ProjectSummary[], counts: Map<string, number>, p
 }
 
 /** The links of one project, as buttons. */
-function OwnLinks({ project, projects, links, chosen, onChoose }: {
+function OwnLinks({ project, projects, links, chosen, onChoose, onOpen }: {
   project: Project;
   projects: Project[];
   links: ProjectLink[];
   chosen: string | undefined;
   onChoose: (link: ProjectLink) => void;
+  /** Shows a link, and opens one of its dialogs. */
+  onOpen: (link: ProjectLink, what: LinkDialogName) => void;
 }) {
   const box = useInSight<HTMLUListElement>(`${project.id} ${chosen}`);
   return (
@@ -57,6 +60,12 @@ function OwnLinks({ project, projects, links, chosen, onChoose }: {
               className={cn("rowbtn min-h-13 min-w-0 px-2! py-2!", l.id === chosen && "on")}
               aria-pressed={l.id === chosen}
               onClick={() => onChoose(l)}
+              {...contextMenu(l.title, () => [
+                { label: "Show", icon: "links", onSelect: () => onChoose(l) },
+                { label: "Change link", icon: "edit", onSelect: () => onOpen(l, "edit") },
+                { label: "Choose tasks", icon: "task", onSelect: () => onOpen(l, "tasks") },
+                { label: "Delete link", icon: "trash", danger: true, onSelect: () => onOpen(l, "delete") },
+              ])}
             >
               <span className="min-w-0 flex-1">
                 <span dir="auto" className="block truncate" title={`${other} ${words}`}><b>{other}</b> {words}</span>
@@ -86,6 +95,8 @@ function Loaded({ workspaceId, projects, links, found, counts, project, picked, 
   const all = projects.map((p) => p.project);
   const own = links.filter((l) => l.from_id === project.id || l.to_id === project.id);
   const link = own.find((l) => l.id === picked.link) ?? own[0];
+  const [open, setOpen] = useState<{ link: string; what: LinkDialogName } | null>(null);
+  const choose = (l: ProjectLink) => onPick({ project: project.id, link: l.id });
   const show = (l: ProjectLink) => onPick({ project: l.from_id === project.id ? l.from_id : l.to_id, link: l.id });
   return (
     <div className="cols linkcols items-start">
@@ -96,7 +107,7 @@ function Loaded({ workspaceId, projects, links, found, counts, project, picked, 
       <div className="flex min-w-0 flex-col gap-6">
         <Section title={project.name} action={<LinkButton variant="quiet" to={`/p/${project.id}`} aria-label={`Open ${project.name}`}>Open</LinkButton>}>
           {own.length === 0 && <SectionEmpty>No links yet.</SectionEmpty>}
-          <OwnLinks project={project} projects={all} links={own} chosen={link?.id} onChoose={(l) => onPick({ project: project.id, link: l.id })} />
+          <OwnLinks project={project} projects={all} links={own} chosen={link?.id} onChoose={choose} onOpen={(l, what) => (choose(l), setOpen({ link: l.id, what }))} />
         </Section>
         {link && (
           <LinkDetails
@@ -104,6 +115,8 @@ function Loaded({ workspaceId, projects, links, found, counts, project, picked, 
             workspaceId={workspaceId}
             projects={all}
             link={link}
+            open={open?.link === link.id ? open.what : null}
+            onOpen={(what) => setOpen(what && { link: link.id, what })}
             onSaved={show}
           />
         )}

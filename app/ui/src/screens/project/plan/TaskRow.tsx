@@ -7,6 +7,7 @@ import { StatusLabel } from "@/components/Status";
 import { inFolder, isActive, isResearch, needsPerson, taskPath } from "@/lib/tasks";
 import { useRetryTask } from "@/queries/hooks";
 import { useTaskRuns, type TaskRun } from "@/stores/tasks";
+import { useTaskMenu } from "../task/taskMenu";
 import { Elapsed, useFocusAfterRun } from "./Progress";
 
 const doing: Record<TaskRun["step"], string> = {
@@ -54,8 +55,9 @@ export function TaskRow({ task }: { task: Task }) {
   const stuck = needsPerson(task);
   useFocusAfterRun(stuck, row);
   const working = isActive(task);
+  const menu = useTaskMenu();
   return (
-    <li ref={row} tabIndex={-1} className="li flex-col items-stretch!">
+    <li {...menu(task)} ref={row} tabIndex={-1} className="li flex-col items-stretch!">
       <div className="flex min-w-0 items-center gap-2">
         <Link className="lk min-w-16 shrink-0 font-bold" to={taskPath(task)}>
           {task.key}

@@ -5,7 +5,8 @@ import { Menu } from "@/components/Menu";
 import { errorMessage } from "@/lib/errors";
 import { useOpenFolder } from "@/queries/byHand";
 
-const programs: { with: OpenWith; label: string }[] = [
+/** The user's own programs that can open a folder. */
+export const programs: { with: OpenWith; label: string }[] = [
   { with: "editor", label: "In the editor" },
   { with: "terminal", label: "In a terminal" },
   { with: "files", label: "In the file manager" },

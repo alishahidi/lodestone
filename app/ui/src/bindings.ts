@@ -320,6 +320,11 @@ export const commands = {
 	budgetSetLimit: (scope: BudgetScope, scopeId: string | null, tokens: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("budget_set_limit", { scope, scopeId, tokens }, options),
 	/** Changes what happens near a limit. */
 	budgetSetRules: (rules: BudgetRules, options?: InvokeOptions) => __TAURI_INVOKE<null>("budget_set_rules", { rules }, options),
+	/**
+	 * Does it as the menu of the webview would. A page may not read the clipboard by itself, so this asks the webview. Pasted
+	 * pictures and "undo" work as with the keyboard.
+	 */
+	textEdit: (edit: TextEdit, options?: InvokeOptions) => __TAURI_INVOKE<null>("text_edit", { edit }, options),
 	/** Every item of a workspace, also those that only one project has. */
 	libraryItems: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<LibraryItem[]>("library_items", { workspaceId }, options),
 	/** Adds an item to a workspace, or to one project only. */
@@ -3581,6 +3586,15 @@ export type TaskWay =
 "quick_checked" | 
 /**  A request that changes nothing: one session reads and answers. */
 "answer";
+
+/**  What somebody does with the text that is chosen, or with the field that has the keyboard. */
+export type TextEdit = 
+/**  Takes it out and keeps it in the clipboard. */
+"cut" | 
+/**  Keeps it in the clipboard. */
+"copy" | 
+/**  Writes what is in the clipboard. */
+"paste";
 
 /**  UI theme. */
 export type Theme = 

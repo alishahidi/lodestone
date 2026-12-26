@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from "react";
 import { cn } from "@/lib/cn";
 import { Icon } from "./Icon";
 
@@ -49,12 +49,15 @@ export function DataTable<T>({
   rowKey,
   label,
   footer,
+  rowProps,
 }: {
   columns: Column<T>[];
   rows: T[];
   rowKey: (row: T) => string;
   label: string;
   footer?: ReactNode[];
+  /** More for a row, such as its own menu. */
+  rowProps?: (row: T) => ComponentProps<"tr">;
 }) {
   const [by, setBy] = useState<SortBy | null>(null);
   const sorted = useMemo(() => {
@@ -93,7 +96,7 @@ export function DataTable<T>({
       </thead>
       <tbody>
         {sorted.map((r) => (
-          <tr key={rowKey(r)}>
+          <tr key={rowKey(r)} {...rowProps?.(r)}>
             {columns.map((c, i) => {
               const cls = columnClass(c);
               return i === 0 ? (

@@ -13,6 +13,7 @@ import { waitingIn } from "@/lib/waiting";
 import { useTaskRuns } from "@/stores/tasks";
 import { Elapsed } from "../project/plan/Progress";
 import { tokensOf } from "../project/task/runs";
+import { useTaskMenu } from "@/screens/project/task/taskMenu";
 
 /** "attempt 2, checking". */
 export function useStepText(task: Task): string {
@@ -28,9 +29,10 @@ export function RunningRow({ item: { task, project, run } }: { item: WorkItem })
   // How it went before the pause is over.
   const progress = task.status === "paused" ? undefined : latest;
   const step = useStepText(task);
+  const menu = useTaskMenu();
   return (
     <li data-move={task.id}>
-      <Link className="li rowbtn gap-4" to={taskPath(task)}>
+      <Link {...menu(task)} className="li rowbtn gap-4" to={taskPath(task)}>
         <b dir="auto" className="w-20 shrink-0 truncate">{task.key}</b>
         <span className="min-w-0 flex-1">
           <span dir="auto" className="block truncate">
@@ -137,6 +139,7 @@ export function NeedsYou({ work, isFailed }: { work: WorkNow | undefined; isFail
 
 /** The work that came into the folders of all projects last. */
 export function RecentWork({ items, isFailed }: { items: WorkItem[] | undefined; isFailed: boolean }) {
+  const menu = useTaskMenu();
   return (
     <Section title="Finished lately">
       {items?.length === 0 && <SectionEmpty>The work of finished tasks will be listed here.</SectionEmpty>}
@@ -144,7 +147,7 @@ export function RecentWork({ items, isFailed }: { items: WorkItem[] | undefined;
       <MovingList ids={(items ?? []).map((i) => i.task.id)}>
         {items?.map(({ task, project }) => (
           <li key={task.id} data-move={task.id}>
-            <Link className="li rowbtn" to={taskPath(task)} title={`${task.key} in ${project}`}>
+            <Link {...menu(task)} className="li rowbtn" to={taskPath(task)} title={`${task.key} in ${project}`}>
               <span className="shrink-0 text-accent">{task.key}</span>
               <span className="min-w-0 flex-1 truncate">
                 <MarkdownLine text={task.title} />

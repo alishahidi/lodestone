@@ -1,6 +1,6 @@
-import { useState } from "react";
 import type { Project, ProjectLink } from "@/bindings";
 import { Button } from "@/components/Button";
+import { Dialog } from "@/components/Dialog";
 import { Field, Textarea } from "@/components/Field";
 import { Section, SectionEmpty } from "@/components/Section";
 import { StatusLabel } from "@/components/Status";
@@ -59,20 +59,24 @@ function ContractNote({ workspaceId, link }: { workspaceId: string; link: Projec
   );
 }
 
+/** What the user opens to change something about a link. */
+export type LinkDialogName = "edit" | "tasks" | "delete";
+
 /** Everything about one link: its contract note, its tasks, and the ways to change or delete it. */
-export function LinkDetails({ workspaceId, projects, link, onSaved }: {
+export function LinkDetails({ workspaceId, projects, link, open, onOpen, onSaved }: {
   workspaceId: string;
   projects: Project[];
   link: ProjectLink;
+  open: LinkDialogName | null;
+  onOpen: (what: LinkDialogName | null) => void;
   onSaved: (link: ProjectLink) => void;
 }) {
-  const [open, setOpen] = useState<"edit" | "tasks" | null>(null);
   const remove = useDeleteLink();
-  const close = () => setOpen(null);
+  const close = () => onOpen(null);
   return (
     <>
       <ContractNote key={link.id} workspaceId={workspaceId} link={link} />
-      <Section title="Tasks that touch it" action={<Button variant="quiet" aria-label="Choose tasks" onClick={() => setOpen("tasks")}>Choose</Button>}>
+      <Section title="Tasks that touch it" action={<Button variant="quiet" aria-label="Choose tasks" onClick={() => onOpen("tasks")}>Choose</Button>}>
         {link.tasks.length === 0 && <SectionEmpty>No task is chosen yet.</SectionEmpty>}
         <ul>
           {link.tasks.map((task) => (
@@ -85,7 +89,7 @@ export function LinkDetails({ workspaceId, projects, link, onSaved }: {
         </ul>
       </Section>
       <div className="flex flex-wrap gap-2">
-        <Button onClick={() => setOpen("edit")}>Change link</Button>
+        <Button onClick={() => onOpen("edit")}>Change link</Button>
         <SureButton
           sure="Delete it now"
           label={`Delete the link about ${link.title}`}
@@ -95,6 +99,21 @@ export function LinkDetails({ workspaceId, projects, link, onSaved }: {
           Delete link
         </SureButton>
       </div>
+      {open === "delete" && (
+        <Dialog
+          open
+          busy={remove.isPending}
+          onOpenChange={(is) => !is && close()}
+          title="Delete this link?"
+          description={`It is about ${link.title}. Its contract note goes too. The projects and their tasks stay as they are.`}
+          footer={
+            <>
+              <Button variant="quiet" disabled={remove.isPending} onClick={close}>Keep it</Button>
+              <Button variant="danger" busy={remove.isPending} onClick={() => remove.mutate(link, { onSettled: close })}>Delete it now</Button>
+            </>
+          }
+        />
+      )}
       {open === "tasks" && <TasksDialog workspaceId={workspaceId} projects={projects} link={link} onClose={close} />}
       {open === "edit" && <ChangeLinkDialog workspaceId={workspaceId} projects={projects} link={link} onClose={close} onSaved={onSaved} />}
     </>

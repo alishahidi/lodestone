@@ -6,6 +6,7 @@ What changed for people who use Lodestone. The versions follow [Semantic Version
 
 - Links finds more: a library that a project uses only on a shared branch such as `develop`, the files of a Spring Cloud Config server, services that are called by their name, and Maven names from properties.
 - Each link that is found says the file and the line, and whether it is sure or only likely. Many packages of one library are one suggestion.
+- The right mouse button opens a menu of Lodestone and not the one of a browser: cut, copy, paste and select all for texts, and the actions of a project, a task, a link or a library item. The Menu key and Shift+F10 open it too.
 
 ## [0.1.0-alpha.4] - 2026-12-26
 

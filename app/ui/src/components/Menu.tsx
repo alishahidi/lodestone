@@ -19,6 +19,61 @@ export interface MenuItem {
   onSelect: () => void;
 }
 
+/** The entries of a menu. What was chosen is given to `onClosed`, so that it begins when the keyboard is back where it was. */
+export function MenuList({ items, label, align = "end", className, onClosed }: {
+  items: MenuItem[];
+  label: string;
+  align?: "start" | "end";
+  className?: string;
+  onClosed: (e: Event, run: (() => void) | undefined) => void;
+}) {
+  const list = useRef<HTMLDivElement>(null);
+  const chosen = useRef<() => void>(undefined);
+  return (
+    <M.Portal container={document.querySelector<HTMLElement>(".app")}>
+      <M.Content
+        ref={list}
+        align={align}
+        sideOffset={4}
+        collisionPadding={8}
+        aria-label={label}
+        onCloseAutoFocus={(e) => {
+          const run = chosen.current;
+          chosen.current = undefined;
+          onClosed(e, run);
+        }}
+        className={cn("dlg scroll z-50 max-h-(--radix-dropdown-menu-content-available-height) max-w-[min(360px,90vw)] min-w-[200px] p-1", className)}
+      >
+        <Leaves of={list} />
+        {items.map((i) => {
+          const note = i.why ?? i.note;
+          return (
+            <M.Item
+              key={i.label}
+              // Not `disabled`: then the keyboard would go past it, and nobody would hear why.
+              aria-disabled={i.why ? true : undefined}
+              onSelect={(e) => (i.why ? e.preventDefault() : (chosen.current = i.onSelect))}
+              className={cn(
+                "nav h-auto! min-h-8 py-1.5 outline-none data-[highlighted]:bg-sel data-[highlighted]:text-fg",
+                i.danger && "text-failed!",
+                i.current && "font-bold text-fg",
+                i.why && "cursor-not-allowed",
+              )}
+            >
+              {i.icon && <Icon name={i.icon} className={cn(note && "self-start mt-0.5", i.why && "opacity-55")} />}
+              <span className="min-w-0 flex-1">
+                <span className={cn("block truncate", note && "text-fg", i.why && "opacity-55")}>{i.label}</span>
+                {note && <span className="block text-xs whitespace-normal text-fg2">{note}</span>}
+              </span>
+              {i.current && <Icon name="check" label="current" />}
+            </M.Item>
+          );
+        })}
+      </M.Content>
+    </M.Portal>
+  );
+}
+
 /** A dropdown menu opened by `trigger`; arrow keys move, Enter picks. */
 export function Menu({
   trigger,
@@ -36,58 +91,24 @@ export function Menu({
   blocked?: boolean;
   className?: string;
 }) {
-  const list = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
-  const chosen = useRef<() => void>(undefined);
   const [isOpen, setOpen] = useState(false);
   return (
     <M.Root open={isOpen} onOpenChange={(to) => setOpen(to && !blocked)}>
       <M.Trigger ref={button} asChild>{trigger}</M.Trigger>
-      <M.Portal container={document.querySelector<HTMLElement>(".app")}>
-        <M.Content
-          ref={list}
-          align={align}
-          sideOffset={4}
-          collisionPadding={8}
-          aria-label={label}
-          // What was chosen begins when the keyboard is back on the button. So a dialog that it opens can give it back too.
-          onCloseAutoFocus={(e) => {
-            const run = chosen.current;
-            if (!run) return;
-            e.preventDefault();
-            chosen.current = undefined;
-            button.current?.focus();
-            run();
-          }}
-          className={cn("dlg scroll z-50 max-h-(--radix-dropdown-menu-content-available-height) max-w-[min(360px,90vw)] min-w-[200px] p-1", className)}
-        >
-          <Leaves of={list} />
-          {items.map((i) => {
-            const note = i.why ?? i.note;
-            return (
-              <M.Item
-                key={i.label}
-                // Not `disabled`: then the keyboard would go past it, and nobody would hear why.
-                aria-disabled={i.why ? true : undefined}
-                onSelect={(e) => (i.why ? e.preventDefault() : (chosen.current = i.onSelect))}
-                className={cn(
-                  "nav h-auto! min-h-8 py-1.5 outline-none data-[highlighted]:bg-sel data-[highlighted]:text-fg",
-                  i.danger && "text-failed!",
-                  i.current && "font-bold text-fg",
-                  i.why && "cursor-not-allowed",
-                )}
-              >
-                {i.icon && <Icon name={i.icon} className={cn(note && "self-start mt-0.5", i.why && "opacity-55")} />}
-                <span className="min-w-0 flex-1">
-                  <span className={cn("block truncate", note && "text-fg", i.why && "opacity-55")}>{i.label}</span>
-                  {note && <span className="block text-xs whitespace-normal text-fg2">{note}</span>}
-                </span>
-                {i.current && <Icon name="check" label="current" />}
-              </M.Item>
-            );
-          })}
-        </M.Content>
-      </M.Portal>
+      <MenuList
+        label={label}
+        items={items}
+        align={align}
+        className={className}
+        // With the keyboard on the button, a dialog that opens now can give it back too.
+        onClosed={(e, run) => {
+          if (!run) return;
+          e.preventDefault();
+          button.current?.focus();
+          run();
+        }}
+      />
     </M.Root>
   );
 }

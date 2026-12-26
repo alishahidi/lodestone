@@ -1375,3 +1375,9 @@ Links that were really there were missed. In one case the project used the libra
 - **Properties in a Maven name** are read from the same file.
 - **Each reason names the file and the line,** and says how sure it is: "sure" when the files name the other project's thing itself, "likely" when only a name or another branch speaks for it. A suggestion stays one until the user keeps it.
 - **More than three packages of one project are one suggestion.** Nobody wants to decide about each part of a library that comes as a whole.
+
+## D128. The app has its own menu for the right mouse button
+- **The menu of the webview never comes.** "Reload" and "Back" mean nothing in a desktop app. Where nothing can be done, nothing opens.
+- **One menu for the whole window** (`ContextMenu.tsx`), with the look of the "..." menus. The Menu key and Shift+F10 open it at what has the keyboard.
+- **A row offers what its "..." button or its screen offers.** Both are made from the same list, so they cannot differ. The dialogs of a task are not in its row, because rows move while the work goes on.
+- **The webview itself cuts, copies and pastes** (`text_edit`). A page may not read the clipboard without a question. This uses `webkit2gtk`, which Tauri brings along already.
