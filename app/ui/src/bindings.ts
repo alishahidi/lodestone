@@ -147,31 +147,26 @@ export const commands = {
 	requestUnderstand: (projectId: string, request: string, correction: string, before: Understood | null, options?: InvokeOptions) => __TAURI_INVOKE<Understood>("request_understand", { projectId, request, correction, before }, options),
 	/** Stops the reading of a request. Does nothing when none is read. */
 	requestStopReading: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("request_stop_reading", { projectId }, options),
+	/** The requests of a project, the newest first. */
+	walkList: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<WalkView[]>("walk_list", { projectId }, options),
+	/** One request. */
+	walkGet: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<WalkView>("walk_get", { id }, options),
+	/** Makes a request of what was understood, and begins with it. `way` and `branch` are for the step that changes files. */
+	walkStart: (projectId: string, request: string, understood: Understood, way: TaskWay, branch: BranchChoice | null, options?: InvokeOptions) => __TAURI_INVOKE<WalkView>("walk_start", { projectId, request, understood, way, branch }, options),
 	/**
-	 * How often a task of a request is looked at, and whether the user stopped a request.
-	 * Most characters of a change that Claude Code is told. It reads the rest in the files.
-	 * A request with what to make of it.
-	 * The request.
-	 * What to make of its merge. `None` without one, and before something is known.
-	 * Why, the reasons one by one.
-	 * Who hears how a request goes on.
-	 * Something of the request changed.
-	 * Something happens in a task of it.
-	 * Its id in [`crate::active_runs::ActiveRuns`].
-	 * A request as it is now. One that nobody works on any more was left behind when Lodestone was closed.
-	 * The requests of a project, the newest first.
-	 * One request.
-	 * Makes a request of what was understood, and begins with it. `way` and `branch` are for the step that changes files.
-	 * [`walk_start`] without beginning.
 	 * Goes on with a request where it stands: tries a step again, or goes on after the user did theirs. `is_sure` gives the
 	 * branch its merge also when something speaks against it.
-	 * Stops a request, with the task that works on it. It can go on later.
-	 * Leaves out the step where a request stands. For a merge that is every step of it: its branch stays as it is.
-	 * [`walk_leave_out`] without going on.
-	 * The user did the step that only they do: a commit, a push or a pull request.
-	 * Forgets a request. What it did stays, also in git.
-	 * Answers a question about a request. Nothing changes.
 	 */
+	walkGoOn: (id: string, isSure: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("walk_go_on", { id, isSure }, options),
+	/** Stops a request, with the task that works on it. It can go on later. */
+	walkStop: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("walk_stop", { id }, options),
+	/** Leaves out the step where a request stands. For a merge that is every step of it: its branch stays as it is. */
+	walkLeaveOut: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("walk_leave_out", { id }, options),
+	/** The user did the step that only they do: a commit, a push or a pull request. */
+	walkDidIt: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("walk_did_it", { id }, options),
+	/** Forgets a request. What it did stays, also in git. */
+	walkDelete: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("walk_delete", { id }, options),
+	/** Answers a question about a request. Nothing changes. */
 	walkAsk: (id: string, question: string, options?: InvokeOptions) => __TAURI_INVOKE<WalkView>("walk_ask", { id, question }, options),
 	/** What is known about a newer version. GitHub is asked first when the user allowed it and it is time, or when they want it now. */
 	updatesLook: (nowPlease: boolean, options?: InvokeOptions) => __TAURI_INVOKE<Updates>("updates_look", { nowPlease }, options),

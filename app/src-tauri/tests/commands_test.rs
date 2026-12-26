@@ -5021,7 +5021,15 @@ async fn a_merge_is_explained_and_tested_before_the_branch_gets_it() {
         a_merge_to_ask_for(&t, ("fee.txt", "2\n"), "cat fee.txt access.txt").await;
     claude_answering(&t, &[NO_RISK]).await;
     let words = "merge staging into this, tell me what changed and is it safe, and test it";
-    let made = walks::add(&t.state(), &p.id, words, &asked, TaskWay::Normal, None).await;
+    let made = walks::add(
+        &t.state(),
+        &p.id,
+        words,
+        &asked,
+        lodestone_domain::TaskWay::Normal,
+        None,
+    )
+    .await;
     let made = made.unwrap();
     let before = git(&root, &["rev-parse", "fix/access"]);
 
@@ -5057,9 +5065,16 @@ async fn a_merge_that_breaks_the_tests_waits_for_the_user() {
     // Two times the same: the first is left out, the second is merged anyway.
     let first = {
         let state = t.state();
-        walks::add(&state, &p.id, "merge it", &asked, TaskWay::Normal, None)
-            .await
-            .unwrap()
+        walks::add(
+            &state,
+            &p.id,
+            "merge it",
+            &asked,
+            lodestone_domain::TaskWay::Normal,
+            None,
+        )
+        .await
+        .unwrap()
     };
     let walk = go_through_walk(&t, &first.id, false).await;
     assert_eq!(walk.state, WalkState::NeedsYou, "{walk:#?}");
@@ -5079,7 +5094,15 @@ async fn a_merge_that_breaks_the_tests_waits_for_the_user() {
     assert_eq!(git(&root, &["rev-parse", "fix/access"]), before);
 
     let state = t.state();
-    let second = walks::add(&state, &p.id, "merge it", &asked, TaskWay::Normal, None).await;
+    let second = walks::add(
+        &state,
+        &p.id,
+        "merge it",
+        &asked,
+        lodestone_domain::TaskWay::Normal,
+        None,
+    )
+    .await;
     let second = second.unwrap();
     go_through_walk(&t, &second.id, false).await;
     let sure = go_through_walk(&t, &second.id, true).await;
@@ -5099,7 +5122,7 @@ async fn a_request_with_a_conflict_goes_on_with_what_the_user_decided() {
         &p.id,
         "merge staging",
         &asked,
-        TaskWay::Normal,
+        lodestone_domain::TaskWay::Normal,
         None,
     )
     .await;
@@ -5108,10 +5131,10 @@ async fn a_request_with_a_conflict_goes_on_with_what_the_user_decided() {
     assert_eq!((walk.state, walk.current()), (WalkState::NeedsYou, Some(0)));
     let draft = merges::merge_draft(t.state(), p.id.clone()).await.unwrap();
     let file = draft.expect("it waits for the user").files[0].path.clone();
-    let decision = Decision {
+    let decision = lodestone_domain::conflicts::Decision {
         path: file,
         number: 0,
-        pick: Pick::Theirs,
+        pick: lodestone_domain::conflicts::Pick::Theirs,
     };
     merges::merge_decide(t.state(), p.id.clone(), vec![decision])
         .await
@@ -5140,7 +5163,7 @@ async fn a_request_that_was_stopped_can_go_on() {
         &p.id,
         "merge staging",
         &asked,
-        TaskWay::Normal,
+        lodestone_domain::TaskWay::Normal,
         None,
     )
     .await;
