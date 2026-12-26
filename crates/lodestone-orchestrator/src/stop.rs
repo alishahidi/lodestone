@@ -115,6 +115,7 @@ impl Stop {
         let PlanningEvent::Started {
             canceller,
             steering,
+            ..
         } = event
         else {
             return;

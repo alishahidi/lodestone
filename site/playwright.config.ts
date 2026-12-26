@@ -13,8 +13,16 @@ export default defineConfig({
   timeout: 30_000,
   reporter: process.env["CI"] ? "github" : "line",
   webServer: { command: "node tests/support/serve.ts", url: "http://localhost:4331/", reuseExistingServer: false },
-  projects: Object.entries(widths).map(([name, [width, height]]) => ({
-    name,
-    use: { browserName: "chromium", viewport: { width, height } },
-  })),
+  projects: [
+    ...Object.entries(widths).map(([name, [width, height]]) => ({
+      name,
+      use: { browserName: "chromium" as const, viewport: { width, height } },
+    })),
+    // What moves is drawn by scripts, so it is looked at in another browser too.
+    {
+      name: "firefox",
+      testMatch: "motion.spec.ts",
+      use: { browserName: "firefox" as const, viewport: { width: 1280, height: 800 } },
+    },
+  ],
 });

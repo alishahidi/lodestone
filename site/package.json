@@ -18,7 +18,7 @@
     "check": "astro check",
     "test": "vitest run",
     "test:browser": "node tests/support/build.ts && PLAYWRIGHT_BROWSERS_PATH=0 playwright test",
-    "browser:install": "PLAYWRIGHT_BROWSERS_PATH=0 playwright install chromium"
+    "browser:install": "PLAYWRIGHT_BROWSERS_PATH=0 playwright install chromium firefox"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",

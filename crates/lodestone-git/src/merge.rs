@@ -94,15 +94,15 @@ struct Version {
 
 /// A path that git could not join, with the version both sides began with, and those of the two sides.
 #[derive(Debug, Default)]
-struct Unjoined {
+pub(crate) struct Unjoined {
     path: String,
     versions: [Option<Version>; 3],
 }
 
 /// The tree that git made of two commits, and what it could not join.
-struct Joined {
-    tree: String,
-    open: Vec<Unjoined>,
+pub(crate) struct Joined {
+    pub(crate) tree: String,
+    pub(crate) open: Vec<Unjoined>,
 }
 
 impl Git {
@@ -276,7 +276,7 @@ impl Git {
 }
 
 /// Where the two sides of a merge end now.
-async fn ends(
+pub(crate) async fn ends(
     root: &Path,
     source: &Source,
     base: &PlanBranch,
@@ -306,7 +306,7 @@ async fn is_checked_out(root: &Path, branch: &PlanBranch) -> Result<bool, GitErr
     }
 }
 
-async fn require_ready(root: &Path, base: &PlanBranch) -> Result<(), GitError> {
+pub(crate) async fn require_ready(root: &Path, base: &PlanBranch) -> Result<(), GitError> {
     match is_checked_out(root, base).await? {
         true => require_clean(root, base).await,
         false => Ok(()),
@@ -379,7 +379,12 @@ async fn require_free(root: &Path, from: &str, to: &str) -> Result<(), GitError>
 }
 
 /// Moves a branch on to a commit that has all of it, and the files with it when it is checked out. Notes the way back.
-async fn advance(root: &Path, base: &PlanBranch, old: &str, new: &str) -> Result<(), GitError> {
+pub(crate) async fn advance(
+    root: &Path,
+    base: &PlanBranch,
+    old: &str,
+    new: &str,
+) -> Result<(), GitError> {
     let name = base.full_name();
     if is_checked_out(root, base).await? {
         // Refuses when a file of the user is in the way, also one that git ignores.
@@ -412,7 +417,7 @@ async fn advance(root: &Path, base: &PlanBranch, old: &str, new: &str) -> Result
     Ok(())
 }
 
-async fn commit(
+pub(crate) async fn commit(
     root: &Path,
     tree: &str,
     source: &Source,
@@ -434,7 +439,7 @@ async fn commit(
 }
 
 /// Lets git join two commits, without a folder and without moving a branch.
-async fn join(root: &Path, ours: &str, theirs: &str) -> Result<Joined, GitError> {
+pub(crate) async fn join(root: &Path, ours: &str, theirs: &str) -> Result<Joined, GitError> {
     let args = [
         "merge-tree",
         "--write-tree",
@@ -485,7 +490,7 @@ fn unknown(said: &str) -> GitError {
 }
 
 /// Reads what is open in every file.
-async fn read_all(root: &Path, open: &[Unjoined]) -> Result<Vec<Conflict>, GitError> {
+pub(crate) async fn read_all(root: &Path, open: &[Unjoined]) -> Result<Vec<Conflict>, GitError> {
     let mut files = Vec::with_capacity(open.len());
     for file in open {
         files.push(read(root, file).await?);

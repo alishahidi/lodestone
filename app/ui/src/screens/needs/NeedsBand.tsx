@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
-import type { WaitingPlan, WorkItem } from "@/bindings";
+import type { WaitingPlan, WalkView, WorkItem } from "@/bindings";
 import { Button, LinkButton } from "@/components/Button";
 import { MarkdownLine } from "@/components/Markdown";
 import { Moves } from "@/components/Moves";
@@ -10,6 +10,7 @@ import { taskPath } from "@/lib/tasks";
 import { useHoldFocus } from "@/lib/useHoldFocus";
 import { useSettled } from "@/lib/useSettled";
 import type { Waiting } from "@/lib/waiting";
+import { progressOf, requestPath, titleOf } from "@/lib/walks";
 import { Asks } from "../project/task/Asks";
 import { Decide } from "../project/task/Decide";
 import { RollBackSteps } from "../project/task/RollBackSteps";
@@ -77,9 +78,22 @@ function NeedsApproval({ plan }: { plan: WaitingPlan }) {
   );
 }
 
+/** A request that goes on only when the user looks at it. */
+function NeedsWalk({ view }: { view: WalkView }) {
+  const title = titleOf(view.walk.request);
+  return (
+    <Row label={`The request "${title}" needs you`} status="needs_human" title={<b><bdi>{title}</bdi></b>} text={view.walk.steps.find((s) => s.state === "needs_you")?.note ?? progressOf(view)}>
+      <LinkButton to={requestPath(view)} aria-label={`Open the request: ${title}`}>
+        Open
+      </LinkButton>
+    </Row>
+  );
+}
+
 function One({ waiting, isNamed }: { waiting: Waiting; isNamed: boolean }) {
   if (waiting.kind === "ask") return <Asks asks={[waiting.ask]} className="rounded" named />;
   if (waiting.kind === "task") return <NeedsTask item={waiting.item} isNamed={isNamed} />;
+  if (waiting.kind === "walk") return <NeedsWalk view={waiting.view} />;
   return <NeedsApproval plan={waiting.plan} />;
 }
 

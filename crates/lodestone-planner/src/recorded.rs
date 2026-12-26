@@ -18,6 +18,8 @@ use crate::run::PlanningError;
 pub enum PlanningEvent {
     /// A run started. There is a second one when the first answer is refused.
     Started {
+        /// Its id. Its log is found by it.
+        run_id: String,
         /// The way to stop it.
         canceller: Canceller,
         /// The way to talk to it, when it takes messages.
@@ -204,6 +206,7 @@ pub async fn run_recorded<R: AgentRunner>(
         }
     };
     on_event(PlanningEvent::Started {
+        run_id: run.id.clone(),
         canceller: handle.canceller.clone(),
         steering: handle.steering.clone(),
     });

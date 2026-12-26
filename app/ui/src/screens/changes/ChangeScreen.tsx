@@ -10,6 +10,7 @@ import { plural } from "@/lib/format";
 import { useChange, useChangePlanning, useDeleteChange, useStopChange } from "@/queries/changes";
 import { useProjects } from "@/queries/hooks";
 import { useLinks } from "@/queries/links";
+import { WhatItDoes } from "@/components/WhatItDoes";
 import { Elapsed, progressText } from "@/screens/project/plan/Progress";
 import { listenForChanges, useChangeStore } from "@/stores/changes";
 import { Describe } from "./Describe";
@@ -43,6 +44,7 @@ function Planning({ entry: { change } }: { entry: ChangeEntry }) {
         </div>
         <Elapsed run={run} />
       </div>
+      <WhatItDoes runId={run?.run_id} isLive className="max-w-[800px]" />
       <p className="max-w-[640px] whitespace-pre-wrap [overflow-wrap:anywhere]">{change.request}</p>
       <p className="text-fg2">You can go on with something else. The plan waits for you on Home.</p>
     </>

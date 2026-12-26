@@ -48,7 +48,7 @@ let listening: Promise<unknown> | null = null;
 /** Follows every planning from the first one on: the user can be on another screen meanwhile. */
 export function listenForChanges(): Promise<unknown> {
   listening ??= events.changeProgress
-    .listen(({ payload: { change_id, attempt, activity } }) => useChangeStore.getState().setProgress(change_id, { attempt, activity }))
+    .listen(({ payload: { change_id, ...progress } }) => useChangeStore.getState().setProgress(change_id, progress))
     .catch((error: unknown) => {
       listening = null; // so the next one tries again
       throw error;

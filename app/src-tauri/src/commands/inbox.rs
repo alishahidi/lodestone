@@ -138,9 +138,15 @@ pub async fn inbox_read(
     drop_id: String,
 ) -> AppResult<InboxDrop> {
     let id = drop_id.clone();
-    let on_progress = move |Progress { attempt, activity }| {
+    let on_progress = move |progress: Progress| {
+        let Progress {
+            run_id,
+            attempt,
+            activity,
+        } = progress;
         let event = InboxProgressEvent {
             drop_id: id.clone(),
+            run_id,
             attempt,
             activity,
         };

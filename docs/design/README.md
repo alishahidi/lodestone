@@ -48,8 +48,8 @@ SVG, for dark and light, and the opening animation as GIFs.
   when the window is too low. The safe choice comes first in the footer.
 - **Loading** (`components/Loading.tsx`): grey shapes in the form of what comes, seen only after 150 ms. Their room is
   there at once, so nothing jumps.
-- **Motion** (`--quick`, `--calm`, `lib/motion.ts`, `components/Moves.tsx`): 120 to 220 ms, and none at all when the
-  computer asks for less motion.
+- **Motion** (`--quick`, `--calm`, `lib/motion.ts`, `components/Moves.tsx`): 120 to 220 ms, and nothing changes
+  its place when the user or the computer asks for less motion. A sign of work never stands still (D131).
 - **Numbers** are never cut off. A name that is cut shows itself whole under the pointer.
 - **Text in both directions:** what people write takes its own direction, so Persian or Arabic reads right.
 - **Sizes:** a screen works from 960 × 600 up, and with 200 % zoom. Under 800 px the sidebar is a strip of icons, and

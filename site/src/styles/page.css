@@ -238,12 +238,13 @@
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    html {
+    /* The visitor's own choice counts more: see scripts/motion.ts. */
+    :root:not([data-moves]) {
       scroll-behavior: auto;
     }
-    *,
-    *::before,
-    *::after {
+    :root:not([data-moves]) *,
+    :root:not([data-moves]) *::before,
+    :root:not([data-moves]) *::after {
       animation: none;
       transition: none;
     }

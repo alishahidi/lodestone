@@ -10,6 +10,25 @@ const gitWords: [AskedStep, WorkKind, RegExp, string][] = [
   ["pull_request", "pull_request", /\b(pull request|pr)\b/i, "Ask others to take it in"],
 ];
 
+/** "Merge staging into this, tell me what changed, and test it": one branch comes into another one, with what goes with it. */
+function gets(said: string, branches: string[]): Understood | null {
+  const quote = /\bmerge (\S+) into (this branch|this|\S+)/i.exec(said);
+  const from = branches.find((b) => b === quote?.[1]);
+  if (!quote || !from) return null;
+  const into = branches.find((b) => quote[2] === b) ?? null;
+  const more: [AskedStep, RegExp, string][] = [
+    ["answer", /\b(tell me|what (this )?changed|safe|explain)\b/i, "Say what changes and what can go wrong"],
+    ["test", /\b(test|works?)\b/i, "Run the tests"],
+    ["push", /\bpush\b/i, "Push the branch"],
+  ];
+  const others = more.flatMap(([step, sign, words]): Asked[] => {
+    const found = sign.exec(said)?.[0];
+    return found ? [{ step, words, quote: found, branch: null }] : [];
+  });
+  const first: Asked = { step: "get", words: `Bring ${from} into ${into ?? "this branch"}`, quote: quote[0], branch: from };
+  return { kind: "pull", steps: [first, ...others], place: into ? "named" : "current", branch: into, gives: "The merge is looked at, tested, and then in your branch.", question: null };
+}
+
 const words: [WorkKind, RegExp][] = [
   ["review", /\breview\b/i],
   ["investigate", /\bwhy\b|\bfind out\b/i],
@@ -18,6 +37,8 @@ const words: [WorkKind, RegExp][] = [
 
 export function understand(request: string, correction: string, branches: string[]): Understood {
   const said = correction || request;
+  const merge = gets(said, branches);
+  if (merge) return merge;
   const git = gitWords.flatMap(([step, kind, sign, text]) => {
     const quote = sign.exec(said)?.[0];
     const branch = step === "commit" || step === "push" ? null : (branches.find((b) => said.includes(` ${b}`)) ?? null);

@@ -76,6 +76,8 @@ export const commands = {
 	planAnswerOwn: (projectId: string, index: number, words: string, options?: InvokeOptions) => __TAURI_INVOKE<PlanDraft>("plan_answer_own", { projectId, index, words }, options),
 	/** Keeps what the user wants to say besides the questions. The next runs are told it word for word. */
 	planSetNotes: (projectId: string, notes: string, options?: InvokeOptions) => __TAURI_INVOKE<PlanDraft>("plan_set_notes", { projectId, notes }, options),
+	/** The last run that looked into a request or planned it, so that its log can be read after it. `None` when there is none. */
+	planLastRun: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<Run | null>("plan_last_run", { projectId }, options),
 	/** Stops the planning run of a project. Does nothing when there is none. */
 	planCancel: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("plan_cancel", { projectId }, options),
 	/** Writes `RULES.md`, `PRD.md` and `ARCHITECTURE.md` for the sized request. */
@@ -138,8 +140,46 @@ export const commands = {
 	mergeDrop: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("merge_drop", { projectId }, options),
 	/** Undoes the last merge into the branch that is checked out. The merge is kept under another name. */
 	gitUndoMerge: (projectId: string, commit: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_undo_merge", { projectId, commit }, options),
-	/** Says which steps a request asks for. `correction` is what the user said about `before`, the answer until now. */
+	/**
+	 * Says which steps a request asks for. `correction` is what the user said about `before`, the answer until now. How it goes
+	 * is sent as `plan:progress`.
+	 */
 	requestUnderstand: (projectId: string, request: string, correction: string, before: Understood | null, options?: InvokeOptions) => __TAURI_INVOKE<Understood>("request_understand", { projectId, request, correction, before }, options),
+	/** Stops the reading of a request. Does nothing when none is read. */
+	requestStopReading: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("request_stop_reading", { projectId }, options),
+	/** Every Markdown file of a project that git does not ignore, and those of Lodestone, by path. */
+	docList: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<DocFile[]>("doc_list", { projectId }, options),
+	/** The text of a document. */
+	docRead: (projectId: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<DocText>("doc_read", { projectId, path }, options),
+	/** Saves a document. `stamp` is of the text that the user began with, and `None` for a new one. */
+	docSave: (projectId: string, path: string, text: string, stamp: string | null, options?: InvokeOptions) => __TAURI_INVOKE<DocText>("doc_save", { projectId, path, text, stamp }, options),
+	/** Writes a copy of a document into the user's folder for downloads, and says where it is. */
+	docExport: (name: string, text: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("doc_export", { name, text }, options),
+	/** Opens the print dialog of the desktop for what the window shows for paper. "Print to file" makes a PDF there. */
+	docPrint: (options?: InvokeOptions) => __TAURI_INVOKE<null>("doc_print", undefined, options),
+	/** The requests of a project, the newest first. */
+	walkList: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<WalkView[]>("walk_list", { projectId }, options),
+	/** The requests of a whole workspace that are not over, the last touched first. */
+	walkOpen: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<WalkView[]>("walk_open", { workspaceId }, options),
+	/** One request. */
+	walkGet: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<WalkView>("walk_get", { id }, options),
+	/** Makes a request of what was understood, and begins with it. `way` and `branch` are for the step that changes files. */
+	walkStart: (projectId: string, request: string, understood: Understood, way: TaskWay, branch: BranchChoice | null, options?: InvokeOptions) => __TAURI_INVOKE<WalkView>("walk_start", { projectId, request, understood, way, branch }, options),
+	/**
+	 * Goes on with a request where it stands: tries a step again, or goes on after the user did theirs. `is_sure` gives the
+	 * branch its merge also when something speaks against it.
+	 */
+	walkGoOn: (id: string, isSure: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("walk_go_on", { id, isSure }, options),
+	/** Stops a request, with the task that works on it. It can go on later. */
+	walkStop: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("walk_stop", { id }, options),
+	/** Leaves out the step where a request stands. For a merge that is every step of it: its branch stays as it is. */
+	walkLeaveOut: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("walk_leave_out", { id }, options),
+	/** The user did the step that only they do: a commit, a push or a pull request. */
+	walkDidIt: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("walk_did_it", { id }, options),
+	/** Forgets a request. What it did stays, also in git. */
+	walkDelete: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("walk_delete", { id }, options),
+	/** Answers a question about a request. Nothing changes. */
+	walkAsk: (id: string, question: string, options?: InvokeOptions) => __TAURI_INVOKE<WalkView>("walk_ask", { id, question }, options),
 	/** What is known about a newer version. GitHub is asked first when the user allowed it and it is time, or when they want it now. */
 	updatesLook: (nowPlease: boolean, options?: InvokeOptions) => __TAURI_INVOKE<Updates>("updates_look", { nowPlease }, options),
 	/** Lets Lodestone ask by itself once a day, or not. */
@@ -554,6 +594,7 @@ export const events = {
 	runOutput: makeEvent<RunOutputEvent, RunOutputEvent>("run:output"),
 	runUsage: makeEvent<RunUsageEvent, RunUsageEvent>("run:usage"),
 	taskProgress: makeEvent<TaskProgressEvent, TaskProgressEvent>("task:progress"),
+	walkChanged: makeEvent<WalkChangedEvent, WalkChangedEvent>("walk:changed"),
 	workChanged: makeEvent<WorkChangedEvent, WorkChangedEvent>("work:changed"),
 };
 
@@ -758,6 +799,8 @@ export type AskedStep =
 "get" | 
 /**  A branch is merged into another one. */
 "merge" | 
+/**  The project's own commands check it. Nothing changes. */
+"test" | 
 /**  The changes are committed. */
 "commit" | 
 /**  The branch is pushed. */
@@ -912,6 +955,20 @@ export type BranchTask = {
 	status: TaskStatus,
 };
 
+/**  One file that a merge changes. */
+export type BroughtFile = {
+	/**  Its path in the project. */
+	path: string,
+	/**  What happened to it. */
+	change: FileChange,
+	/**  What sort of file it is. */
+	sort: FileSort,
+	/**  Lines that came. */
+	added: number,
+	/**  Lines that went. */
+	removed: number,
+};
+
 /**  What happens near a limit, the same for every budget. Percentages of the limit. */
 export type BudgetRules = {
 	/**  From here on the user is warned, and new runs use a cheaper model. */
@@ -975,6 +1032,8 @@ export type ChangePart = {
 export type ChangeProgressEvent = {
 	/**  The change set that is planned. */
 	change_id: string,
+	/**  The run. Its log is found by it. */
+	run_id: string,
 	/**  1, or 2 when Claude Code is asked again after a wrong answer. */
 	attempt: number,
 	/**  What it is doing now. */
@@ -1267,6 +1326,26 @@ export type Detected = {
 	notes: string[],
 };
 
+/**  One document of a project. */
+export type DocFile = {
+	/**  Its path in the project, with `/` between the folders. */
+	path: string,
+	/**  Its first heading, or the name of the file. */
+	title: string,
+	/**  When it was changed, in milliseconds. `None` when the computer does not say. */
+	changed_at?: number | null,
+};
+
+/**  A document with its text. */
+export type DocText = {
+	/**  Its path in the project. */
+	path: string,
+	/**  The text. */
+	text: string,
+	/**  Says which text this is, so that saving never takes the place of a newer one. */
+	stamp: string,
+};
+
 /**  Kind of a project document under `.lodestone/docs/`. */
 export type DocumentKind = 
 /**  Stack, conventions, forbidden actions, testing policy. */
@@ -1380,6 +1459,30 @@ export type Failure = {
 	/**  What became of the task until now. */
 	status: TaskStatus,
 };
+
+/**  What happened to a file. */
+export type FileChange = 
+/**  It was not there before. */
+"new" | 
+/**  It is different. */
+"changed" | 
+/**  It is gone. */
+"deleted";
+
+/**  What sort of file it is, by its name. */
+export type FileSort = 
+/**  It changes a database. */
+"migration" | 
+/**  It says how the program runs. */
+"config" | 
+/**  It names the libraries that are used. */
+"dependencies" | 
+/**  It tests something. */
+"test" | 
+/**  It is written for people. */
+"text" | 
+/**  Everything else. */
+"code";
 
 /**  What applying the library does to a file. */
 export type FileState = 
@@ -1633,6 +1736,8 @@ export type InboxKind =
 export type InboxProgressEvent = {
 	/**  The drop that is read. */
 	drop_id: string,
+	/**  The run. Its log is found by it. */
+	run_id: string,
 	/**  1, or 2 when Claude Code is asked again after a wrong answer. */
 	attempt: number,
 	/**  What it is doing now. */
@@ -2530,6 +2635,8 @@ export type PlanDraft = {
 export type PlanProgressEvent = {
 	/**  The project being planned. */
 	project_id: string,
+	/**  The run. Its log is found by it. */
+	run_id: string,
 	/**  1, or 2 when Claude Code is asked again after a wrong answer. */
 	attempt: number,
 	/**  What it is doing now. */
@@ -3039,6 +3146,16 @@ export type ReviewedWork = {
 	commit: string,
 };
 
+/**  Something that can go wrong with a merge. */
+export type Risk = {
+	/**  It must be put right before the merge. */
+	is_serious: boolean,
+	/**  What goes wrong and for whom, in one or two short sentences in the language of the request. */
+	words: string,
+	/**  The file it is about, as it stands in the change. Null when it is about none. */
+	file?: string | null,
+};
+
 /**  Milestones and tasks for a request. */
 export type Roadmap = {
 	/**  The sum of the milestones' estimates. */
@@ -3214,6 +3331,16 @@ message: string } |
 /**  The outcome. */
 outcome: RunOutcome };
 
+/**  What Claude Code says about a prepared merge. */
+export type SafetyAnswer = {
+	/**  The answer to the request as Markdown, in its language: what the merge changes, for people. At most 24,000 characters. */
+	text: string,
+	/**  What can go wrong, the worst first. Empty when nothing was found. */
+	risks: Risk[],
+	/**  What was not looked at or cannot be known from the files, each in one short sentence. */
+	not_checked: string[],
+};
+
 /**  One part of every day. */
 export type Series = {
 	/**  The model, the project, or "other". */
@@ -3274,6 +3401,44 @@ export type SourceReview = {
 	/**  Names what was compared. Only what was seen is taken. */
 	stamp: string,
 };
+
+/**  What a step of a request does. */
+export type StepKind = 
+/**  A merge is made on no branch. */
+"prepare" | 
+/**  Git counts what the merge brings. */
+"changes" | 
+/**  Claude Code looks for what can go wrong, and answers. */
+"safe" | 
+/**  The project's own commands run. */
+"test" | 
+/**  The branch gets the merge. */
+"land" | 
+/**  Claude Code reads and answers. */
+"answer" | 
+/**  Claude Code changes files. */
+"change" | 
+/**  The user commits. */
+"commit" | 
+/**  The user pushes. */
+"push" | 
+/**  The user asks others to take the branch in. */
+"pull_request";
+
+/**  How far a step is. */
+export type StepState = 
+/**  It comes later. */
+"waiting" | 
+/**  It goes on now. */
+"running" | 
+/**  The user has to do or decide something. */
+"needs_you" | 
+/**  It ended well. */
+"done" | 
+/**  It found something wrong, or could not be done. */
+"failed" | 
+/**  It was left out. */
+"skipped";
 
 /**  One typed event from the stream. */
 export type StreamEvent = 
@@ -3749,6 +3914,15 @@ export type UsageChart = {
 
 export type Value = null | boolean | number | string | Value[] | { [key in string]: Value };
 
+/**  What to make of a merge. */
+export type Verdict = 
+/**  Nothing speaks against it. */
+"ready" | 
+/**  Somebody should look at something first. */
+"look" | 
+/**  Something is wrong. */
+"not_ready";
+
 /**
  *  Commands the verifier runs. `None` means that Lodestone finds the command, an empty text that
  *  there is nothing to run.
@@ -3780,6 +3954,105 @@ export type WaitingPlan = {
 	name: string,
 	/**  When the plan was written. */
 	since: number,
+};
+
+/**  A request that is worked through step by step. */
+export type Walk = {
+	/**  Its id. */
+	id: string,
+	/**  The project. */
+	project_id: string,
+	/**  The words of the user. */
+	request: string,
+	/**  How far it is. */
+	state: WalkState,
+	/**  Its steps, in order. */
+	steps: WalkStep[],
+	/**  The merge, when it has one. */
+	merge?: WalkMerge | null,
+	/**  How the step works that changes files. */
+	way: TaskWay,
+	/**  The branch that the user chose for it, until it begins. */
+	branch?: BranchChoice | null,
+	/**  What the user asked about it since. */
+	talk: WalkTalk[],
+	/**  When it was made. */
+	created_at: number,
+	/**  When something last happened. */
+	updated_at: number,
+};
+
+/**  Something of a request changed that is worked through step by step. */
+export type WalkChangedEvent = {
+	/**  The request as it is now. */
+	view: WalkView,
+};
+
+/**  The merge of a request. */
+export type WalkMerge = {
+	/**  The branch that is brought in. */
+	from: string,
+	/**  The remote that has it newest. `None` for the branch of this computer. */
+	remote?: string | null,
+	/**  The branch that gets it. */
+	into: string,
+	/**  Where that one ended when the merge was made. Empty until then. */
+	ours: string,
+	/**  The merge itself, on no branch. Empty until it is made, and when there is nothing to bring in. */
+	commit: string,
+};
+
+/**  How far a request is. */
+export type WalkState = 
+/**  Lodestone works on it. */
+"running" | 
+/**  It waits for the user. */
+"needs_you" | 
+/**  The user stopped it, or Lodestone was closed. It can go on. */
+"stopped" | 
+/**  Every step is over. */
+"done";
+
+/**  One step of a request. */
+export type WalkStep = {
+	/**  What it does. */
+	kind: StepKind,
+	/**  How far it is. */
+	state: StepState,
+	/**  The words of the request for it. Empty for a step that Lodestone added. */
+	words: string,
+	/**  What came of it, or what the user has to do, in one or two sentences. */
+	note?: string | null,
+	/**  The run of Claude Code. Its log is found by it. */
+	run_id?: string | null,
+	/**  The task that does it. */
+	task_id?: string | null,
+	/**  What the project's commands said. */
+	checks: Check[],
+	/**  What the merge changes. */
+	files: BroughtFile[],
+	/**  How many commits it brings. */
+	commits: number,
+	/**  What Claude Code said about it. */
+	safety?: SafetyAnswer | null,
+};
+
+/**  A question about a request, and its answer. */
+export type WalkTalk = {
+	/**  What the user asked. */
+	question: string,
+	/**  The answer as Markdown. */
+	answer: string,
+};
+
+/**  A request with what to make of it. */
+export type WalkView = {
+	/**  The request. */
+	walk: Walk,
+	/**  What to make of its merge. `None` without one, and before something is known. */
+	verdict?: Verdict | null,
+	/**  Why, the reasons one by one. */
+	why: string[],
 };
 
 /**  What comes after a task. */

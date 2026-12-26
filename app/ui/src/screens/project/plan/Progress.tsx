@@ -3,10 +3,11 @@ import type { Activity } from "@/bindings";
 import { Button } from "@/components/Button";
 import { ErrorState } from "@/components/Feedback";
 import { StatusLabel } from "@/components/Status";
+import { WhatItDoes } from "@/components/WhatItDoes";
 import { cn } from "@/lib/cn";
 import { isAppError } from "@/lib/errors";
 import { formatDuration } from "@/lib/format";
-import { planningFailures, useCancelPlanning, usePlanningRun, type PlanningStep } from "@/queries/hooks";
+import { planningFailures, useCancelPlanning, useLastPlanRun, usePlanningRun, type PlanningStep } from "@/queries/hooks";
 import { usePlanning, type RunProgress } from "@/stores/planning";
 
 const doing: Record<PlanningStep, string> = {
@@ -88,11 +89,20 @@ export function Progress({ projectId, step }: { projectId: string; step: Plannin
         </StatusLabel>
         <Elapsed run={run} />
       </div>
-      <Button className="ml-auto" busy={stopping} onClick={() => cancel.mutate()}>
+      <Button className="ml-auto self-start" busy={stopping} onClick={() => cancel.mutate()}>
         Cancel
       </Button>
+      <WhatItDoes key={run?.run_id} runId={run?.run_id} isLive className="basis-full pl-5" />
     </>
   );
+}
+
+/** The log of the last planning, for after it: also when it failed, and after the window was loaded again. */
+export function LastLog({ projectId }: { projectId: string }) {
+  const isRunning = usePlanningRun(projectId)?.status === "pending";
+  const last = useLastPlanRun(projectId, isRunning).data;
+  if (isRunning || !last) return null;
+  return <WhatItDoes key={last.id} runId={last.id} isLive={false} />;
 }
 
 /** Moves the focus to an element that stays, when the button that had it goes as a run starts or ends. */

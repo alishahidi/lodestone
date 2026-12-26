@@ -1,60 +1,66 @@
 import { find } from "./dom";
 
 const KEPT = "lodestone-still";
-const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const system = matchMedia("(prefers-reduced-motion: reduce)");
 const listeners = new Set<() => void>();
-let isStopped = false;
 
-/** The visitor's system asks for less motion: everything is shown at its end. */
-export const isCalm = (): boolean => calm.matches;
+/** What the visitor chose with the button. Without a choice the system decides. */
+type Choice = "still" | "moving" | null;
+let choice: Choice = null;
+
+/** The system asks for less motion, and the visitor did not ask for it here: everything is shown at its end. */
+export const isCalm = (): boolean => system.matches && choice !== "moving";
 
 /** Nothing moves by itself: the system asks for it, or the visitor pressed "Stop motion". */
-export const isStill = (): boolean => calm.matches || isStopped;
+export const isStill = (): boolean => isCalm() || choice === "still";
 
 /** Calls back when motion is stopped, started, or no longer wanted by the system. */
 export function onMotionChange(listener: () => void): void {
   listeners.add(listener);
 }
 
-function recall(): boolean {
+function recall(): Choice {
   try {
-    return localStorage.getItem(KEPT) === "1";
+    const kept = localStorage.getItem(KEPT);
+    if (kept === "1") return "still";
+    return kept === "0" ? "moving" : null;
   } catch {
-    return false; // A private window keeps nothing.
+    return null; // A private window keeps nothing.
   }
 }
 
 function keep(): void {
   try {
-    localStorage.setItem(KEPT, isStopped ? "1" : "");
+    localStorage.setItem(KEPT, choice === "still" ? "1" : "0");
   } catch {
     // A private window keeps nothing.
   }
 }
 
+/** The button is always there: a desktop can ask for less motion without its user knowing it. */
 export function startMotionButton(): void {
   const button = find("[data-motion]");
   const word = find("[data-motion-word]");
   if (!button || !word) return;
   const show = () => {
-    button.hidden = calm.matches;
-    button.classList.toggle("stopped", isStopped);
-    word.textContent = isStopped ? "Start motion" : "Stop motion";
+    // The styles read it here.
+    if (choice === "moving") document.documentElement.dataset["moves"] = "";
+    else delete document.documentElement.dataset["moves"];
+    button.classList.toggle("stopped", isStill());
+    word.textContent = isStill() ? "Start motion" : "Stop motion";
   };
-  isStopped = recall();
+  const tell = () => {
+    show();
+    listeners.forEach((listener) => {
+      listener();
+    });
+  };
+  choice = recall();
   show();
   button.addEventListener("click", () => {
-    isStopped = !isStopped;
+    choice = isStill() ? "moving" : "still";
     keep();
-    show();
-    listeners.forEach((listener) => {
-      listener();
-    });
+    tell();
   });
-  calm.addEventListener("change", () => {
-    show();
-    listeners.forEach((listener) => {
-      listener();
-    });
-  });
+  system.addEventListener("change", tell);
 }

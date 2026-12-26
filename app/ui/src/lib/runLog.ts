@@ -50,6 +50,29 @@ function inGroups(lines: RawLine[]): number[] {
   return order;
 }
 
+/** What each tool does, in words. */
+const doing: Record<string, string> = {
+  Read: "Reads",
+  Glob: "Looks for files",
+  Grep: "Searches for",
+  Bash: "Runs",
+  Edit: "Changes",
+  Write: "Writes",
+  WebSearch: "Searches the web for",
+  WebFetch: "Opens",
+  Agent: "Sends a helper to",
+  Task: "Sends a helper to",
+  StructuredOutput: "Hands in its answer",
+};
+
+/** A line of a log as a sentence, for who does not know the names of the tools. */
+export function told({ kind, text }: Pick<LogLine, "kind" | "text">): string {
+  if (kind === "StructuredOutput") return "Hands in its answer";
+  if (kind === "failed") return `It did not work: ${text}`;
+  const does = doing[kind];
+  return does ? `${does} ${text}`.trim() : text || `Uses ${kind}`;
+}
+
 /** What a run wrote, as lines for people. `dropped` is how many older lines are not kept any more. */
 export function readable(lines: RawLine[], dropped = 0): LogLine[] {
   const tools = new Map(lines.flatMap((l) => (l.kind === "tool" && l.call ? [[l.call, l.tool ?? ""]] : [])));

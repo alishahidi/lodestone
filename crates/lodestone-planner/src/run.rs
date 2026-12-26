@@ -15,11 +15,12 @@ use lodestone_domain::purposes::PurposesAnswer;
 use lodestone_domain::research::{ReplyAnswer, ResearchAnswer, ResearchNote};
 use lodestone_domain::understand::Understood;
 use lodestone_domain::verify::ReviewAnswer;
+use lodestone_domain::walk::{BroughtFile, SafetyAnswer};
 use lodestone_domain::watch::WatchAnswer;
 use lodestone_domain::GitWords;
 use lodestone_domain::{
-    AttachedTo, JobSize, Project, ProjectSettings, RunExitStatus, RunKind, Task, Timestamp,
-    Workspace,
+    AttachedTo, JobSize, Project, ProjectSettings, RunExitStatus, RunKind, Task, TaskSize,
+    Timestamp, Workspace,
 };
 use lodestone_git::{copied, values_in_files};
 use lodestone_library::SessionLibrary;
@@ -31,9 +32,9 @@ use crate::answer::{
     git_words_schema, proposals_schema, purposes_schema, questions_schema, read_alignment,
     read_change_set, read_design, read_documents, read_explained, read_git_words, read_proposals,
     read_purposes, read_questions, read_reply, read_research, read_review, read_roadmap,
-    read_rules, read_size, read_understood, read_watch, reply_schema, research_schema,
-    review_schema, roadmap_schema, rules_schema, size_schema, understood_schema, watch_schema,
-    Rejected,
+    read_rules, read_safety, read_size, read_understood, read_watch, reply_schema, research_schema,
+    review_schema, roadmap_schema, rules_schema, safety_schema, size_schema, understood_schema,
+    watch_schema, Rejected,
 };
 use crate::attached::{for_a_plan, with_files, Told};
 use crate::documents::DocumentError;
@@ -646,6 +647,55 @@ impl<R: AgentRunner> Planner<R> {
             )
         };
         let values = [("task", text.as_str()), ("rules", rules), ("state", state)];
+        self.ask(Asker::Project(project), &job, &values, read_reply, on_event)
+            .await
+    }
+
+    /// Looks at a prepared merge in `folder`, which holds the project after it. `about` is the request, the merge, the rules and
+    /// the change as text; `files` are those it changes. `on_event` as in [`Planner::size`].
+    pub async fn look_at_merge(
+        &self,
+        project: &Project,
+        folder: &Path,
+        [request, merge, rules, change]: [&str; 4],
+        files: &[BroughtFile],
+        on_event: impl FnMut(PlanningEvent) + Send,
+    ) -> Result<SafetyAnswer, PlanningError> {
+        let turns = project.settings.max_turns_for(TaskSize::M);
+        let job = Job::new(
+            folder,
+            RunKind::Research,
+            turns,
+            Template::Safety,
+            safety_schema(),
+        );
+        let values = [
+            ("request", request),
+            ("merge", merge),
+            ("rules", rules),
+            ("change", change),
+        ];
+        let read = |json: &str| read_safety(json, files);
+        self.ask(Asker::Project(project), &job, &values, read, on_event)
+            .await
+    }
+
+    /// Answers a question that belongs to no task, by reading in `folder`. `on_event` as in [`Planner::size`].
+    pub async fn answer_about(
+        &self,
+        project: &Project,
+        folder: &Path,
+        [question, rules, state]: [&str; 3],
+        on_event: impl FnMut(PlanningEvent) + Send,
+    ) -> Result<ReplyAnswer, PlanningError> {
+        let job = Job::new(
+            folder,
+            RunKind::Research,
+            project.settings.max_turns_for(TaskSize::S),
+            Template::Answer,
+            reply_schema(),
+        );
+        let values = [("task", question), ("rules", rules), ("state", state)];
         self.ask(Asker::Project(project), &job, &values, read_reply, on_event)
             .await
     }

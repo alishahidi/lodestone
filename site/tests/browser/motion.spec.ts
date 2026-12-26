@@ -38,7 +38,7 @@ test.describe("with less motion", () => {
 
   test("every picture is there at once, also after a new size", async ({ page, visit }) => {
     await visit();
-    await expect(page.locator("[data-motion]")).toBeHidden();
+    await expect(page.locator("[data-motion]")).toHaveText("Start motion");
     const size = page.viewportSize() ?? { width: 1280, height: 800 };
     await page.setViewportSize({ ...size, width: size.width - 40 });
     await page.waitForTimeout(300);
@@ -49,5 +49,20 @@ test.describe("with less motion", () => {
     const before = await picture(page, "end");
     await page.waitForTimeout(200);
     expect(await picture(page, "end")).toBe(before);
+  });
+
+  test("the visitor can start the motion, and the choice is kept", async ({ page, visit }) => {
+    await visit();
+    await page.click("[data-motion]");
+    await expect(page.locator("[data-motion]")).toHaveText("Stop motion");
+    const checks = page.locator("[data-scene=checks]");
+    await checks.scrollIntoViewIfNeeded();
+    const first = await picture(page, "checks");
+    await expect.poll(() => picture(page, "checks")).not.toBe(first);
+    await page.reload();
+    await expect(page.locator("[data-motion]")).toHaveText("Stop motion");
+    await checks.scrollIntoViewIfNeeded();
+    const second = await picture(page, "checks");
+    await expect.poll(() => picture(page, "checks")).not.toBe(second);
   });
 });

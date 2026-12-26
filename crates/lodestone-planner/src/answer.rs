@@ -15,6 +15,7 @@ use lodestone_domain::purposes::PurposesAnswer;
 use lodestone_domain::research::{check_reply, check_research, ReplyAnswer, ResearchAnswer};
 use lodestone_domain::understand::{check_understood, Understood};
 use lodestone_domain::verify::{check_review, ReviewAnswer};
+use lodestone_domain::walk::{check_safety, BroughtFile, SafetyAnswer};
 use lodestone_domain::watch::WatchAnswer;
 use lodestone_domain::GitWords;
 use lodestone_domain::JobSize;
@@ -104,6 +105,16 @@ pub fn reply_schema() -> String {
 /// Reads and checks the answer to a request that changes nothing.
 pub fn read_reply(json: &str) -> Result<ReplyAnswer, Rejected> {
     read(json, check_reply)
+}
+
+/// JSON Schema of [`SafetyAnswer`].
+pub fn safety_schema() -> String {
+    schema_of::<SafetyAnswer>()
+}
+
+/// Reads and checks what was said about a merge that changes `files`.
+pub fn read_safety(json: &str, files: &[BroughtFile]) -> Result<SafetyAnswer, Rejected> {
+    read(json, |answer| check_safety(answer, files))
 }
 
 /// JSON Schema of [`ExplainedAnswer`].

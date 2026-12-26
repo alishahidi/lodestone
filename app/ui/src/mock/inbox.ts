@@ -334,7 +334,7 @@ async function read(around: Around, drop: Drop): Promise<InboxDrop> {
   const cancelled = new Promise<never>((_, reject) => inbox.reading.set(drop.id, () => reject(err("cancelled", "The run was cancelled."))));
   try {
     for (let attempt = 1; attempt <= inbox.tries; attempt += 1) {
-      await events.inboxProgress.emit({ drop_id: drop.id, attempt, activity: inbox.stuck ?? { kind: "thinking" } });
+      await events.inboxProgress.emit({ drop_id: drop.id, run_id: "planning-run", attempt, activity: inbox.stuck ?? { kind: "thinking" } });
       await Promise.race([cancelled, new Promise((resolve) => !inbox.stuck && setTimeout(resolve, 1200))]);
     }
   } finally {

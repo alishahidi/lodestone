@@ -51,6 +51,8 @@ pub enum Template {
     Understand,
     /// A request that changes nothing.
     Answer,
+    /// What a prepared merge changes, and what can go wrong with it.
+    Safety,
     /// The places of a merge that do not fit.
     Resolve,
     /// The rules for git that stand in a project's files.
@@ -59,7 +61,7 @@ pub enum Template {
 
 impl Template {
     /// Every template.
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 25] = [
         Self::Size,
         Self::Questions,
         Self::Documents,
@@ -82,6 +84,7 @@ impl Template {
         Self::DesignReview,
         Self::Understand,
         Self::Answer,
+        Self::Safety,
         Self::Resolve,
         Self::Facts,
     ];
@@ -111,6 +114,7 @@ impl Template {
             Self::DesignReview => "design_review.md",
             Self::Understand => "understand.md",
             Self::Answer => "answer.md",
+            Self::Safety => "safety.md",
             Self::Resolve => "resolve.md",
             Self::Facts => "facts.md",
         }
@@ -163,6 +167,7 @@ impl Template {
             Self::DesignReview => &["task", "rules", "scope", "pictures", "change"],
             Self::Understand => &["request", "correction", "state"],
             Self::Answer => &["task", "rules", "state"],
+            Self::Safety => &["request", "merge", "rules", "change"],
             Self::Resolve => &["ours", "theirs", "places"],
             Self::Facts => &["files"],
         }
@@ -192,6 +197,7 @@ impl Template {
             Self::DesignReview => include_str!("../../../prompts/design_review.md"),
             Self::Understand => include_str!("../../../prompts/understand.md"),
             Self::Answer => include_str!("../../../prompts/answer.md"),
+            Self::Safety => include_str!("../../../prompts/safety.md"),
             Self::Resolve => include_str!("../../../prompts/resolve.md"),
             Self::Facts => include_str!("../../../prompts/facts.md"),
         }

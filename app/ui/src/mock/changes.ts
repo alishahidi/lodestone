@@ -76,7 +76,7 @@ async function planIt(around: AroundChanges, set: ChangeSet): Promise<ChangeSet>
   const cancelled = new Promise<never>((_, reject) => changes.planning.set(set.id, () => reject(err("cancelled", "The run was cancelled."))));
   try {
     for (let attempt = 1; attempt <= changes.tries; attempt += 1) {
-      await events.changeProgress.emit({ change_id: set.id, attempt, activity: changes.stuck ?? { kind: "reading", file: "invoice.ts" } });
+      await events.changeProgress.emit({ change_id: set.id, run_id: "planning-run", attempt, activity: changes.stuck ?? { kind: "reading", file: "invoice.ts" } });
       await Promise.race([cancelled, new Promise((resolve) => !changes.stuck && setTimeout(resolve, 1200))]);
     }
   } finally {

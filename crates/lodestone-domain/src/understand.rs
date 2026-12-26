@@ -54,6 +54,8 @@ string_enum! {
         Get => "get",
         /// A branch is merged into another one.
         Merge => "merge",
+        /// The project's own commands check it. Nothing changes.
+        Test => "test",
         /// The changes are committed.
         Commit => "commit",
         /// The branch is pushed.
@@ -131,7 +133,11 @@ impl Understood {
             }
         }
         self.steps = steps;
-        if !has(&self.steps, AskedStep::Change) && !self.steps.is_empty() {
+        // "Merge staging into fix/x" works on fix/x, also when another branch is checked out.
+        let gets_elsewhere = has(&self.steps, AskedStep::Get)
+            && self.branch.is_some()
+            && !self.steps.iter().any(|s| s.branch == self.branch);
+        if !has(&self.steps, AskedStep::Change) && !gets_elsewhere && !self.steps.is_empty() {
             // Nothing is worked on, so there is no place for it. A step names its own branch.
             self.place = AskedPlace::Current;
             self.branch = None;
@@ -277,6 +283,15 @@ mod tests {
         change.step = AskedStep::Change;
         clash.steps.push(change);
         assert_eq!(clash.tidy(), right);
+        // So does a branch that gets another one.
+        let mut into = answer(
+            WorkKind::Pull,
+            AskedStep::Get,
+            "merge staging into fix/rounding",
+        );
+        into.steps[0].branch = Some("staging".into());
+        (into.place, into.branch) = (AskedPlace::Named, Some("fix/rounding".into()));
+        assert_eq!(into.clone().tidy(), into);
         // Work on another branch keeps its place.
         let mut there = answer(WorkKind::Fix, AskedStep::Change, "round");
         (there.place, there.branch) = (AskedPlace::Named, Some("fix/rounding".into()));

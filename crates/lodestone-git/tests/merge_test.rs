@@ -4,7 +4,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use lodestone_domain::conflicts::{Decision, Pick};
-use lodestone_git::{Clash, Git, GitError, MergeTry, Merged, PlanBranch, Source, Vcs, Worktree};
+use lodestone_domain::walk::FileSort;
+use lodestone_git::{
+    Clash, Git, GitError, MergeTry, Merged, PlanBranch, Prepared, Source, Vcs, Worktree,
+};
 
 fn run(folder: &Path, args: &[&str]) -> String {
     let output = Command::new("git").args(args).current_dir(folder).output();
@@ -356,4 +359,62 @@ async fn a_conflict_in_a_name_that_is_no_text_is_refused() {
         .await
         .is_err());
     assert_eq!(std::fs::read(root.join(name)).unwrap(), b"3\n");
+}
+
+#[tokio::test]
+async fn a_prepared_merge_reaches_its_branch_only_when_it_lands() {
+    let (_dir, root) = small();
+    run(&root, &["switch", "--quiet", "--create", "fix/rounding"]);
+    write(&root, "round.py", "round\n");
+    commit(&root, "Round");
+    run(&root, &["switch", "--quiet", "main"]);
+    std::fs::create_dir(root.join("migrations")).unwrap();
+    write(&root, "migrations/2.sql", "one\ntwo\n");
+    commit(&root, "A migration");
+    let (source, base) = (Source::branch(&named("main")), named("fix/rounding"));
+    let ours = run(&root, &["rev-parse", "fix/rounding"]);
+
+    let Ok(Prepared::Ready(merge)) = Git.prepare_merge(&root, &source, &base).await else {
+        panic!("nothing is in the way");
+    };
+    assert_eq!(merge.ours, ours);
+    assert_eq!(run(&root, &["rev-parse", "fix/rounding"]), ours);
+    let files = Git
+        .brought_files(&root, &ours, &merge.commit)
+        .await
+        .unwrap();
+    assert_eq!(files.len(), 1);
+    assert_eq!((files[0].sort, files[0].added), (FileSort::Migration, 2));
+
+    for _ in 0..2 {
+        // The second time, such as after a crash, changes nothing.
+        let landed = Git.land_merge(&root, &base, &ours, &merge.commit).await;
+        landed.expect("it lands");
+        assert_eq!(run(&root, &["rev-parse", "fix/rounding"]), merge.commit);
+    }
+    let again = Git.prepare_merge(&root, &source, &base).await.unwrap();
+    assert_eq!(again, Prepared::Nothing);
+    assert_eq!(run(&root, &["for-each-ref", "refs/lodestone/prepared"]), "");
+}
+
+#[tokio::test]
+async fn a_prepared_merge_does_not_land_on_newer_commits() {
+    let (_dir, root) = small();
+    run(&root, &["branch", "fix/rounding"]);
+    write(&root, "new.py", "new\n");
+    commit(&root, "New");
+    let (source, base) = (Source::branch(&named("main")), named("fix/rounding"));
+    let Ok(Prepared::Ready(merge)) = Git.prepare_merge(&root, &source, &base).await else {
+        panic!("nothing is in the way");
+    };
+    run(&root, &["switch", "--quiet", "fix/rounding"]);
+    write(&root, "other.py", "other\n");
+    commit(&root, "Other");
+    let landed = Git
+        .land_merge(&root, &base, &merge.ours, &merge.commit)
+        .await;
+    assert!(
+        matches!(landed, Err(GitError::MovedOn { .. })),
+        "{landed:?}"
+    );
 }

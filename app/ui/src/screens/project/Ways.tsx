@@ -1,19 +1,44 @@
 import { useNavigate } from "react-router";
-import type { Project, TaskWay } from "@/bindings";
+import type { Project, TaskWay, Understood } from "@/bindings";
 import { Button } from "@/components/Button";
 import { Icon } from "@/components/Icon";
 import { Menu } from "@/components/Menu";
-import { Working } from "@/components/Working";
+import { StatusLabel } from "@/components/Status";
 import { SendKey } from "@/components/WriteBox";
-import { errorMessage } from "@/lib/errors";
+import { errorMessage, isAppError } from "@/lib/errors";
 import { taskPath } from "@/lib/tasks";
 import { wholeRequest } from "@/lib/request";
+import { isWalk } from "@/lib/walks";
 import { suggestWay, taskWay, ways, type Way } from "@/lib/ways";
 import { useDoRequest, useHealth } from "@/queries/hooks";
-import { useUnderstand } from "@/queries/understand";
+import { useStopReadingRequest, useUnderstand } from "@/queries/understand";
+import { useStartWalk } from "@/queries/walks";
+import { usePlanning } from "@/stores/planning";
 import { useUnderstood } from "@/stores/understood";
+import { Elapsed, progressText } from "./plan/Progress";
 import { useTrustFirst } from "./plan/useTrustFirst";
+import { requestPath } from "@/lib/walks";
 import { UnderstoodCard } from "./Understood";
+
+/** While Claude Code reads the request: what it does now, for how long, and the way to stop it. */
+function ReadingRequest({ projectId }: { projectId: string }) {
+  const run = usePlanning((s) => s.runs[projectId]);
+  const stop = useStopReadingRequest(projectId);
+  return (
+    <span className="flex min-w-0 flex-wrap items-center gap-x-2">
+      <StatusLabel status="in_progress" className="whitespace-normal">{progressText(run, "Claude Code reads your request")}</StatusLabel>
+      <Elapsed run={run} className="text-fg2 wrap-anywhere" />
+      <Button variant="quiet" busy={stop.isPending || stop.isSuccess} onClick={() => stop.mutate()}>Stop</Button>
+    </span>
+  );
+}
+
+/** What pressing Start means, before it is pressed. */
+function promise({ steps }: Understood): string {
+  const has = (...all: string[]) => steps.some((s) => all.includes(s.step));
+  const first = has("get", "merge") ? "The merge is made in a copy and tested. Your branch gets it last, and only when nothing speaks against it." : "All steps run one after the other.";
+  return has("push", "pull_request", "commit") ? `${first} You click yourself to commit, to push, and for a pull request.` : `${first} Nothing is pushed.`;
+}
 
 /**
  * How a request goes on. Claude Code first says what it understood, and the user corrects it or starts it. Who knows the way
@@ -43,10 +68,20 @@ export function Ways({ project, text, planLabel, planNote, disabled, onPlan }: {
   const said = answer ? (known?.said ?? []) : [];
   const whole = wholeRequest(text, answer, said);
   const has = (step: "change" | "answer") => answer?.steps.some((s) => s.step === step) ?? false;
-  const isBusy = run.isPending || understand.isPending;
+  const walks = answer !== undefined && isWalk(answer);
+  const startWalk = useStartWalk(project.id);
+  const isBusy = run.isPending || understand.isPending || startWalk.isPending;
   const off = disabled || claudeMissing || isEmpty;
   const start = (way: TaskWay) =>
     withTrust(() => run.mutate({ request: whole, typed: text, way }, { onSuccess: (task) => (keep(project.id, undefined), navigate(taskPath(task))) }));
+  /** Works through all steps. How a change is done fits its size, and a plan is for a request of its own. */
+  const begin = (understood: Understood) =>
+    withTrust(() =>
+      startWalk.mutate(
+        { request: whole, typed: text, understood, way: suggestWay(whole) === "quick" ? taskWay("quick", true) : taskWay("normal", false) },
+        { onSuccess: (view) => (keep(project.id, undefined), navigate(requestPath(view))) },
+      ),
+    );
   // The plan is first: it changes nothing, whoever presses Enter too early.
   const all: { way: Way | "checked"; label: string; note: string; onSelect: () => void }[] = [
     { way: "plan", label: planLabel, note: ways.plan.what, onSelect: () => (keep(project.id, undefined), onPlan(whole)) },
@@ -66,7 +101,7 @@ export function Ways({ project, text, planLabel, planNote, disabled, onPlan }: {
         : "Claude Code first says what it understood. It changes nothing.";
   const direct = (
     <div className="flex min-w-0 basis-full flex-wrap items-center gap-2">
-      <span className="min-w-0 flex-1 basis-60 text-xs text-fg2">{understand.isPending ? <Working of={understand}>reads your request</Working> : note}</span>
+      <span className="min-w-0 flex-1 basis-60 text-xs text-fg2">{understand.isPending ? <ReadingRequest projectId={project.id} /> : note}</span>
       <span className="ml-auto flex items-center gap-2">
         <SendKey />
         <span className="flex">
@@ -103,13 +138,23 @@ export function Ways({ project, text, planLabel, planNote, disabled, onPlan }: {
           key={JSON.stringify(answer)}
           project={project}
           answer={answer}
+          isStarted={walks}
           isAsking={understand.isPending}
           error={understand.error}
           onCorrect={(correction) => understand.mutate({ request: text, correction, before: answer })}
         >
           {/* Without steps something is unclear. Who does not want to answer can still choose a way. */}
-          {(has("change") || answer.steps.length === 0) && direct}
-          {!has("change") && has("answer") && (
+          {!walks && (has("change") || answer.steps.length === 0) && direct}
+          {walks && (
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <span className="min-w-0 flex-1 basis-60 text-fg2">{promise(answer)}</span>
+              <span className="ml-auto flex items-center gap-2">
+                <SendKey />
+                <Button variant="primary" data-send busy={isBusy} disabled={off} onClick={() => begin(answer)}>Start</Button>
+              </span>
+            </div>
+          )}
+          {!walks && !has("change") && has("answer") && (
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               <span className="min-w-0 flex-1 basis-60 text-fg2">One session reads and answers. No file is changed.</span>
               <span className="ml-auto flex items-center gap-2">
@@ -124,12 +169,17 @@ export function Ways({ project, text, planLabel, planNote, disabled, onPlan }: {
       ) : (
         <>
           {direct}
-          {understand.error && (
+          {understand.error && !(isAppError(understand.error) && understand.error.code === "cancelled") && (
             <p role="alert" className="wrap-anywhere text-failed">
               It was not understood. {errorMessage(understand.error)} You can still choose a way yourself.
             </p>
           )}
         </>
+      )}
+      {startWalk.error && (
+        <p role="alert" className="wrap-anywhere text-failed">
+          It did not start. {errorMessage(startWalk.error)}
+        </p>
       )}
       {run.error && (
         <p role="alert" className="wrap-anywhere text-failed">

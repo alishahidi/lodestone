@@ -36,6 +36,14 @@ impl Store {
         Ok(id)
     }
 
+    /// Where the log of a run of a workspace is. `None` when it has none.
+    pub async fn workspace_run_log(&self, id: &str) -> StoreResult<Option<String>> {
+        let found = sqlx::query_scalar!("SELECT log_path FROM workspace_runs WHERE id = ?", id)
+            .fetch_optional(&self.pool)
+            .await?;
+        found.ok_or_else(|| StoreError::not_found("run", id))
+    }
+
     /// Overwrites the usage of a run of a workspace with the latest totals.
     pub async fn set_workspace_run_usage(&self, id: &str, usage: &Usage) -> StoreResult<()> {
         sqlx::query!(
@@ -109,6 +117,8 @@ mod tests {
             log_path: None,
         };
         let id = store.create_workspace_run(&new).await.unwrap();
+        assert_eq!(store.workspace_run_log(&id).await.unwrap(), None);
+        assert!(store.workspace_run_log("gone").await.is_err());
         let usage = Usage {
             input_tokens: 50,
             output_tokens: 30,

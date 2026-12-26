@@ -11,6 +11,7 @@ import { cn } from "@/lib/cn";
 import { readStored, writeStored } from "@/lib/storage";
 import { useLate } from "@/lib/useLate";
 import { useMediaQuery } from "@/lib/useMediaQuery";
+import { useOpenWalks } from "@/queries/walks";
 import { needsWords, waitingIn, whoNeedsYou } from "@/lib/waiting";
 import { useInbox } from "@/queries/inbox";
 import { isOpen, useMessages } from "@/queries/messages";
@@ -85,7 +86,8 @@ function WorkspaceSwitcher({ workspaceId, isFinding }: { workspaceId: string | n
 /** Everything in a workspace that needs the user now. */
 function useWaiting(workspaceId: string) {
   const work = useWorkNow(workspaceId).data;
-  return work ? waitingIn(work) : [];
+  const walks = useOpenWalks(workspaceId).data;
+  return work ? waitingIn(work, walks) : [];
 }
 
 /** How many things need the user, as a number to see and in words to hear. Nothing when none does. */

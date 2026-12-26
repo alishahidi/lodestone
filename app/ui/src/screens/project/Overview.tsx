@@ -17,6 +17,7 @@ import { describeActivity } from "./activity";
 import { ReadyCheck } from "./ReadyCheck";
 import { RequestBox } from "./RequestBox";
 import { Ways } from "./Ways";
+import { OpenRequests } from "./request/Requests";
 import { ResearchSection } from "./research/ResearchView";
 import { useTaskMenu } from "./task/taskMenu";
 
@@ -204,14 +205,19 @@ export function Overview({ project }: { project: Project }) {
   const box = useRef<HTMLTextAreaElement>(null);
   const { state, key } = useLocation();
   // The shortcut for a new request leads here.
-  const writes = Boolean((state as { write?: boolean } | null)?.write);
+  const { write: writes = false, text } = (state as { write?: boolean; text?: string } | null) ?? {};
   useEffect(() => {
-    if (writes) box.current?.focus();
-  }, [writes, key]);
+    if (!writes) return;
+    // An example never takes the place of what the user typed.
+    const { texts, setText } = usePlanning.getState();
+    if (text && !texts[project.id]?.trim()) setText(project.id, text);
+    box.current?.focus();
+  }, [writes, text, key, project.id]);
   return (
     <div className="cols grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] gap-10">
       <div className="flex min-w-0 flex-col gap-6">
         <Composer project={project} box={box} />
+        <OpenRequests projectId={project.id} />
         <ReadyCheck project={project} canSkip />
         <FromInbox projectId={project.id} box={box} />
         <Section title="Activity">

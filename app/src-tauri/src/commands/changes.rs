@@ -148,9 +148,15 @@ pub async fn change_edit_part(
 /// Sends how the planning goes as `change:progress`.
 fn tell_progress(app: AppHandle, change_id: &str) -> impl FnMut(Progress) + Send {
     let id = change_id.to_owned();
-    move |Progress { attempt, activity }| {
+    move |progress: Progress| {
+        let Progress {
+            run_id,
+            attempt,
+            activity,
+        } = progress;
         let event = ChangeProgressEvent {
             change_id: id.clone(),
+            run_id,
             attempt,
             activity,
         };

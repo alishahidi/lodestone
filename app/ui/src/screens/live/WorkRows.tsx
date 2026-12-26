@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router";
-import type { Task, WorkItem, WorkNow } from "@/bindings";
+import type { Task, WalkView, WorkItem, WorkNow } from "@/bindings";
 import { LinkButton } from "@/components/Button";
 import { LoadingState } from "@/components/Feedback";
 import { MarkdownLine } from "@/components/Markdown";
@@ -9,7 +9,8 @@ import { Section, SectionEmpty } from "@/components/Section";
 import { StatusDot, StatusLabel, type Status } from "@/components/Status";
 import { formatAge, formatTokens } from "@/lib/format";
 import { taskPath } from "@/lib/tasks";
-import { waitingIn } from "@/lib/waiting";
+import { waitingIn, walksWaiting } from "@/lib/waiting";
+import { progressOf, requestPath, titleOf } from "@/lib/walks";
 import { useTaskRuns } from "@/stores/tasks";
 import { Elapsed } from "../project/plan/Progress";
 import { tokensOf } from "../project/task/runs";
@@ -72,12 +73,13 @@ function Awaited({ isFailed, label }: { isFailed: boolean; label: string }) {
 }
 
 /** Commands that wait to be allowed, plans that wait for approval, and tasks that go on only when the user decides. `work` is missing until it is read. */
-export function NeedsYou({ work, isFailed }: { work: WorkNow | undefined; isFailed: boolean }) {
+export function NeedsYou({ work, walks = [], isFailed }: { work: WorkNow | undefined; /** Requests that are not over. */ walks?: WalkView[]; isFailed: boolean }) {
+  const waiting = walksWaiting(walks);
   const items = work?.needs_you;
   const plans = work?.plans ?? [];
   const asks = work?.asks ?? [];
-  const count = work ? waitingIn(work).length : 0;
-  const ids = [...asks.map((a) => a.id), ...plans.map((p) => p.id), ...(items ?? []).map((i) => i.task.id)];
+  const count = work ? waitingIn(work, walks).length : 0;
+  const ids = [...asks.map((a) => a.id), ...plans.map((p) => p.id), ...waiting.map((v) => v.walk.id), ...(items ?? []).map((i) => i.task.id)];
   return (
     <Section title="Needs you" note={count || undefined}>
       {items && count === 0 && <SectionEmpty>Approvals and tasks that got stuck will wait for you here.</SectionEmpty>}
@@ -107,6 +109,20 @@ export function NeedsYou({ work, isFailed }: { work: WorkNow | undefined; isFail
             action={
               <LinkButton to={`/p/${p.id}/plan`} aria-label={`Review the plan of ${p.name}`}>
                 Review
+              </LinkButton>
+            }
+          />
+        ))}
+        {waiting.map((view) => (
+          <Need
+            key={view.walk.id}
+            id={view.walk.id}
+            status="needs_human"
+            title={<bdi>{titleOf(view.walk.request)}</bdi>}
+            note={`${progressOf(view)}. ${view.walk.steps.find((s) => s.state === "needs_you")?.note ?? ""}`}
+            action={
+              <LinkButton to={requestPath(view)} aria-label={`Open the request: ${titleOf(view.walk.request)}`}>
+                Open
               </LinkButton>
             }
           />

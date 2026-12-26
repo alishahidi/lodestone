@@ -11,6 +11,7 @@ mod discard;
 mod folder;
 mod land;
 mod merge;
+mod prepared;
 mod repo;
 mod shared;
 mod snapshot;
@@ -23,6 +24,7 @@ pub use discard::remove_folder;
 pub use folder::{Folder, FolderLook};
 pub use land::InFolder;
 pub use merge::{Clash, MergeTry, Source};
+pub use prepared::{Prepared, PreparedMerge};
 pub use repo::Git;
 pub use shared::SharedFile;
 

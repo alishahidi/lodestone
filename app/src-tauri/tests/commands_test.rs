@@ -12,14 +12,16 @@ use lodestone_app_lib::active_runs::Job;
 use lodestone_app_lib::closing::{self, AtWork, CloseAnswer, Closing, Window};
 use lodestone_app_lib::commands::ended::WhatNext;
 use lodestone_app_lib::commands::{
-    approval, branches, budget, changes, documents, folder, health, inbox, library, links, merges,
-    messages, notification, plan, project, report, research, settings, source, task, understand,
-    workspace,
+    approval, branches, budget, changes, docs, documents, folder, health, inbox, library, links,
+    merges, messages, notification, plan, project, report, research, settings, source, task,
+    understand, walks, workspace,
 };
 use lodestone_app_lib::error::AppError;
 use lodestone_app_lib::notifications::{Desktop, Note, SharedDesktop};
 use lodestone_app_lib::state::AppState;
 use lodestone_domain::changes::together::TogetherOutcome;
+use lodestone_domain::understand::{Asked, AskedPlace, AskedStep, Understood, WorkKind};
+use lodestone_domain::walk::{StepKind, StepState, Verdict, Walk, WalkState, WalkStep};
 use lodestone_domain::{
     BudgetRules, BudgetScope, ChangeSetState, Checkpoint, CheckpointKind, DocumentKind, GoBack,
     InboxState, ItemBody, JobSize, LibraryKind, LinkDraft, LinkKind, MessageState, Project,
@@ -766,7 +768,14 @@ async fn a_lost_connection_is_passed_on_while_claude_code_tries_again() {
     let mut heard = Vec::new();
     let sizing = plan::size_request(&t.state(), &p.id, "Add a dark theme", |p| heard.push(p)).await;
     assert_eq!(sizing.unwrap_err().code, "run_failed");
+    // The window reads the log of the run by its id.
+    let run_id = heard[0].run_id.clone();
+    let run = t.state().store.get_run(&run_id).await.unwrap();
+    assert!(run.log_path.is_some());
+    let last = plan::plan_last_run(t.state(), p.id.clone()).await.unwrap();
+    assert_eq!(last.map(|r| r.id), Some(run_id.clone()));
     let progress = |activity| plan::Progress {
+        run_id: run_id.clone(),
         attempt: 1,
         activity,
     };
@@ -4913,13 +4922,345 @@ async fn a_request_is_understood_before_anything_happens() {
     // The first answer has a step that nobody asked for.
     let answers = [commit("and push"), commit("commit")];
     claude_answering(&t, &answers.each_ref().map(String::as_str)).await;
-    let ask = |words: &str| {
-        let (id, words) = (p.id.clone(), words.to_owned());
-        understand::request_understand(t.state(), id, words, String::new(), None)
-    };
-    assert_eq!(ask("  ").await.unwrap_err().code, "invalid");
-    let found = ask("Only commit what is there").await.unwrap();
+    let state = t.state();
+    let mut heard = Vec::new();
+    let ask = [["  ", ""], ["Only commit what is there", ""]];
+    let nothing = understand::understand_request(&state, &p.id, ask[0], None, |_| {}).await;
+    assert_eq!(nothing.unwrap_err().code, "invalid");
+    let on_progress = |progress| heard.push(progress);
+    let found = understand::understand_request(&state, &p.id, ask[1], None, on_progress).await;
+    let found = found.unwrap();
+    // The window hears of both tries, and finds the log of each.
+    assert_eq!(heard.last().map(|p| p.attempt), Some(2));
+    assert!(heard.iter().all(|p| !p.run_id.is_empty()));
     assert_eq!(found.steps[0].quote, "commit");
     assert_eq!(git(&root, &["for-each-ref"]), before);
     assert_eq!(git(&root, &["status", "--porcelain"]), "");
+}
+
+/// A project with `staging` and `fix/access`, which is checked out, and what a request to merge the first into the second is
+/// understood as.
+#[cfg(unix)]
+async fn a_merge_to_ask_for(
+    t: &TestApp,
+    staging: (&str, &str),
+    test: &str,
+) -> (Project, std::path::PathBuf, Understood) {
+    let ws = t.workspace("Acme").await;
+    let root = t.folder("billing-api");
+    git(&root, &["init", "--quiet", "--initial-branch=main"]);
+    git(&root, &["config", "user.name", "Acme Developer"]);
+    git(&root, &["config", "user.email", "dev@acme.example"]);
+    std::fs::write(root.join("rate.txt"), "1\n").expect("the test can be set up");
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "--quiet", "-m", "First"]);
+    git(&root, &["switch", "--quiet", "-c", "staging"]);
+    std::fs::create_dir(root.join("migrations")).expect("the test can be set up");
+    std::fs::write(root.join(staging.0), staging.1).expect("the test can be set up");
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "--quiet", "-m", "From staging"]);
+    git(&root, &["switch", "--quiet", "-c", "fix/access", "main"]);
+    std::fs::write(root.join("access.txt"), "parents\n").expect("the test can be set up");
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "--quiet", "-m", "Access"]);
+    let p = t
+        .add(&ws, "billing-api", &root)
+        .await
+        .expect("the test can be set up");
+    let mut settings = p.settings.clone();
+    settings.verify.test = Some(test.into());
+    let store = &t.state().store;
+    store
+        .update_project_settings(&p.id, &settings)
+        .await
+        .expect("the test can be set up");
+    let p = task::project_trust(t.state(), p.id.clone())
+        .await
+        .expect("the test can be set up");
+    let step = |step, branch: Option<&str>| Asked {
+        step,
+        words: "Do it".into(),
+        quote: "merge".into(),
+        branch: branch.map(str::to_owned),
+    };
+    let understood = Understood {
+        kind: WorkKind::Pull,
+        steps: vec![
+            step(AskedStep::Get, Some("staging")),
+            step(AskedStep::Answer, None),
+            step(AskedStep::Test, None),
+        ],
+        place: AskedPlace::Current,
+        branch: None,
+        gives: "It is merged and tested.".into(),
+        question: None,
+    };
+    (p, root, understood)
+}
+
+/// Works through a request until it stops by itself.
+#[cfg(unix)]
+async fn go_through_walk(t: &TestApp, id: &str, is_sure: bool) -> Walk {
+    let hears = walks::Hears {
+        walk: std::sync::Arc::new(|_| {}),
+        work: std::sync::Arc::new(|_| {}),
+    };
+    let ticket = t
+        .state()
+        .runs
+        .reserve_for(&format!("walk-{id}"), Job::Walking);
+    let ticket = ticket.expect("nobody else works on it");
+    walks::work_through(&t.state(), id, ticket, is_sure, &hears)
+        .await
+        .expect("it is kept")
+}
+
+#[cfg(unix)]
+const NO_RISK: &str = r#"{"text":"It adds a rate.","risks":[],"not_checked":["The real bank."]}"#;
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_merge_is_explained_and_tested_before_the_branch_gets_it() {
+    let t = TestApp::new().await;
+    let (p, root, asked) =
+        a_merge_to_ask_for(&t, ("fee.txt", "2\n"), "cat fee.txt access.txt").await;
+    claude_answering(&t, &[NO_RISK]).await;
+    let words = "merge staging into this, tell me what changed and is it safe, and test it";
+    let made = walks::add(
+        &t.state(),
+        &p.id,
+        words,
+        &asked,
+        lodestone_domain::TaskWay::Normal,
+        None,
+    )
+    .await;
+    let made = made.unwrap();
+    let before = git(&root, &["rev-parse", "fix/access"]);
+
+    let walk = go_through_walk(&t, &made.id, false).await;
+    assert_eq!(walk.state, WalkState::Done, "{walk:#?}");
+    assert_eq!(walk.verdict(), Some((Verdict::Ready, vec![])));
+    assert_ne!(git(&root, &["rev-parse", "fix/access"]), before);
+    // Also the files of the folder.
+    assert!(root.join("fee.txt").exists());
+    let look = &walk.steps[2];
+    assert!(look.run_id.is_some(), "its log can be read");
+    let told = std::fs::read_to_string(t.dir.path().join("prompt1")).unwrap();
+    assert!(
+        told.contains("is it safe") && told.contains("fee.txt"),
+        "{told}"
+    );
+    assert_eq!(git(&root, &["for-each-ref", "refs/lodestone/prepared"]), "");
+    // The list has it too, and it can be forgotten.
+    let list = walks::walk_list(t.state(), p.id.clone()).await.unwrap();
+    assert_eq!(list[0].walk.id, walk.id);
+    walks::walk_delete(t.state(), walk.id).await.unwrap();
+    assert!(walks::walk_list(t.state(), p.id).await.unwrap().is_empty());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_merge_that_breaks_the_tests_waits_for_the_user() {
+    let t = TestApp::new().await;
+    let staging = ("migrations/2.sql", "drop table rates;\n");
+    let (p, root, mut asked) = a_merge_to_ask_for(&t, staging, "test ! -e migrations/2.sql").await;
+    asked.steps.remove(1);
+    let before = git(&root, &["rev-parse", "fix/access"]);
+    // Two times the same: the first is left out, the second is merged anyway.
+    let first = {
+        let state = t.state();
+        walks::add(
+            &state,
+            &p.id,
+            "merge it",
+            &asked,
+            lodestone_domain::TaskWay::Normal,
+            None,
+        )
+        .await
+        .unwrap()
+    };
+    let walk = go_through_walk(&t, &first.id, false).await;
+    assert_eq!(walk.state, WalkState::NeedsYou, "{walk:#?}");
+    assert_eq!(walk.verdict().map(|(v, _)| v), Some(Verdict::NotReady));
+    let tested = walk
+        .steps
+        .iter()
+        .find(|s| s.kind == StepKind::Test)
+        .unwrap();
+    assert_eq!(tested.state, StepState::Failed);
+    let note = tested.note.clone().unwrap();
+    assert!(note.contains("it passed before"), "{note}");
+    assert_eq!(git(&root, &["rev-parse", "fix/access"]), before);
+    walks::leave_out(&t.state(), &walk.id).await.unwrap();
+    let left = go_through_walk(&t, &walk.id, false).await;
+    assert_eq!(left.state, WalkState::Done);
+    assert_eq!(git(&root, &["rev-parse", "fix/access"]), before);
+
+    let state = t.state();
+    let second = walks::add(
+        &state,
+        &p.id,
+        "merge it",
+        &asked,
+        lodestone_domain::TaskWay::Normal,
+        None,
+    )
+    .await;
+    let second = second.unwrap();
+    go_through_walk(&t, &second.id, false).await;
+    let sure = go_through_walk(&t, &second.id, true).await;
+    assert_eq!(sure.state, WalkState::Done, "{sure:#?}");
+    assert!(root.join("migrations/2.sql").exists());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_request_with_a_conflict_goes_on_with_what_the_user_decided() {
+    let t = TestApp::new().await;
+    let (p, root, mut asked) = a_merge_to_ask_for(&t, ("access.txt", "teachers\n"), "true").await;
+    asked.steps.truncate(1);
+    let state = t.state();
+    let made = walks::add(
+        &state,
+        &p.id,
+        "merge staging",
+        &asked,
+        lodestone_domain::TaskWay::Normal,
+        None,
+    )
+    .await;
+    let made = made.unwrap();
+    let walk = go_through_walk(&t, &made.id, false).await;
+    assert_eq!((walk.state, walk.current()), (WalkState::NeedsYou, Some(0)));
+    let draft = merges::merge_draft(t.state(), p.id.clone()).await.unwrap();
+    let file = draft.expect("it waits for the user").files[0].path.clone();
+    let decision = lodestone_domain::conflicts::Decision {
+        path: file,
+        number: 0,
+        pick: lodestone_domain::conflicts::Pick::Theirs,
+    };
+    merges::merge_decide(t.state(), p.id.clone(), vec![decision])
+        .await
+        .unwrap();
+    let walk = go_through_walk(&t, &made.id, false).await;
+    assert_eq!(walk.state, WalkState::Done, "{walk:#?}");
+    assert_eq!(
+        std::fs::read_to_string(root.join("access.txt")).unwrap(),
+        "teachers\n"
+    );
+    let draft = merges::merge_draft(t.state(), p.id).await.unwrap();
+    assert_eq!(draft, None);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_request_that_was_stopped_can_go_on() {
+    let t = TestApp::new().await;
+    let gate = t.dir.path().join("gate");
+    let wait = format!("while ! test -e '{}'; do sleep 0.1; done", gate.display());
+    let (p, root, mut asked) = a_merge_to_ask_for(&t, ("fee.txt", "2\n"), &wait).await;
+    asked.steps.truncate(1);
+    let state = t.state();
+    let made = walks::add(
+        &state,
+        &p.id,
+        "merge staging",
+        &asked,
+        lodestone_domain::TaskWay::Normal,
+        None,
+    )
+    .await;
+    let made = made.unwrap();
+    let stop = async {
+        loop {
+            let walk = t.state().store.get_walk(&made.id).await.unwrap();
+            let is_testing =
+                |s: &WalkStep| s.kind == StepKind::Test && s.state == StepState::Running;
+            if walk.steps.iter().any(is_testing) {
+                return walks::walk_stop(t.state(), made.id.clone()).await.unwrap();
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let both = async { tokio::join!(go_through_walk(&t, &made.id, false), stop).0 };
+    let walk = tokio::time::timeout(Duration::from_secs(30), both).await;
+    assert_eq!(walk.expect("it stops").state, WalkState::Stopped);
+    assert!(!root.join("fee.txt").exists());
+    std::fs::write(&gate, "").unwrap();
+    let walk = go_through_walk(&t, &made.id, false).await;
+    assert_eq!(walk.state, WalkState::Done, "{walk:#?}");
+    assert!(root.join("fee.txt").exists());
+}
+
+#[tokio::test]
+async fn the_documents_of_a_project_are_listed_read_and_saved() {
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let root = t.folder("billing-api");
+    git(&root, &["init", "--quiet"]);
+    std::fs::write(root.join("README.md"), "# Billing\n\nInvoices.\n").unwrap();
+    std::fs::write(root.join(".gitignore"), "ignored\n.lodestone\n").unwrap();
+    std::fs::create_dir_all(root.join("ignored")).unwrap();
+    std::fs::write(root.join("ignored/x.md"), "no").unwrap();
+    std::fs::create_dir_all(root.join(".lodestone/docs")).unwrap();
+    std::fs::write(root.join(".lodestone/docs/STYLE.md"), "Short.\n").unwrap();
+    let id = t.add(&ws, "", &root).await.unwrap().id;
+    let list = || docs::doc_list(t.state(), id.clone());
+    let paths = |all: Vec<docs::DocFile>| all.into_iter().map(|d| d.path).collect::<Vec<_>>();
+    let all = list().await.unwrap();
+    assert_eq!(
+        all.iter().find(|d| d.path == "README.md").unwrap().title,
+        "Billing"
+    );
+    assert_eq!(paths(all), [".lodestone/docs/STYLE.md", "README.md"]);
+
+    let save = |path: &str, text: &str, stamp: Option<String>| {
+        docs::doc_save(t.state(), id.clone(), path.into(), text.into(), stamp)
+    };
+    let made = save("docs/how-to/pay.md", "# Pay\n", None).await.unwrap();
+    assert_eq!(
+        std::fs::read_to_string(root.join("docs/how-to/pay.md")).unwrap(),
+        "# Pay\n"
+    );
+    // A new one never takes the place of another, and nobody's change is lost.
+    assert_eq!(
+        save("docs/how-to/pay.md", "x", None)
+            .await
+            .unwrap_err()
+            .code,
+        "changed"
+    );
+    std::fs::write(root.join("docs/how-to/pay.md"), "# Paid\n").unwrap();
+    let late = save("docs/how-to/pay.md", "x", Some(made.stamp)).await;
+    assert_eq!(late.unwrap_err().code, "changed");
+    let now = docs::doc_read(t.state(), id.clone(), "docs/how-to/pay.md".into())
+        .await
+        .unwrap();
+    assert_eq!(now.text, "# Paid\n");
+    save("docs/how-to/pay.md", "# Pay it\n", Some(now.stamp))
+        .await
+        .unwrap();
+    for bad in [
+        "../out.md",
+        "/tmp/out.md",
+        "a/../../out.md",
+        "run.sh",
+        ".git/x.md",
+        "",
+    ] {
+        assert_eq!(
+            save(bad, "x", None).await.unwrap_err().code,
+            "invalid",
+            "{bad}"
+        );
+    }
+    // A copy to give away never takes the place of another file.
+    let out = t.folder("downloads");
+    for name in ["pay.html", "pay (2).html"] {
+        let made = docs::export_to(&out, "pay.html", "<p>").unwrap();
+        assert_eq!(made, out.join(name));
+    }
+    assert!(docs::export_to(&out, "../pay.html", "x").is_err());
 }

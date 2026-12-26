@@ -20,7 +20,7 @@ The preview works only on this computer, says that it is one, and is never publi
 ```bash
 pnpm format:check && pnpm lint && pnpm check
 pnpm test                # units, everything taken from the app, and install.sh in a temporary home
-pnpm browser:install     # once: Chromium, inside node_modules
+pnpm browser:install     # once: Chromium and Firefox, inside node_modules
 pnpm test:browser        # every state of the page in a real browser, at four widths
 ```
 

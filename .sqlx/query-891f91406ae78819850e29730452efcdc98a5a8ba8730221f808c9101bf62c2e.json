@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT walk FROM walks WHERE project_id = ? ORDER BY created_at DESC, id DESC LIMIT 200",
+  "describe": {
+    "columns": [
+      {
+        "name": "walk",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "walks",
+            "name": "walk"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "891f91406ae78819850e29730452efcdc98a5a8ba8730221f808c9101bf62c2e"
+}

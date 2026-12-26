@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { isLessMotion } from "@/lib/motionChoice";
 import { logoFrame, WORD_WIDTH } from "./logoFrame";
 
 const OPENING_MS = 760;
@@ -10,8 +11,7 @@ function useProgress(goal: 0 | 1): number {
   useEffect(() => {
     const from = current.current;
     if (from === goal) return;
-    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    const duration = still ? 0 : OPENING_MS * Math.abs(goal - from);
+    const duration = isLessMotion() ? 0 : OPENING_MS * Math.abs(goal - from);
     const start = performance.now();
     let request = 0;
     const step = (now: number) => {

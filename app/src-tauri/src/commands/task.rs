@@ -23,6 +23,7 @@ use lodestone_orchestrator::schedule::WorkEvent;
 use lodestone_planner::run::Planner;
 use lodestone_planner::templates::Template;
 use lodestone_runner::{read_log, ClaudeRunner, LogPage, CANCEL_GRACE};
+use lodestone_store::StoreError;
 use serde::Serialize;
 use tauri::{AppHandle, State};
 use tauri_specta::Event;
@@ -486,9 +487,13 @@ pub async fn run_log(
     run_id: String,
     from: Option<i64>,
 ) -> AppResult<LogPage> {
-    let run = state.store.get_run(&run_id).await?;
+    let path = match state.store.get_run(&run_id).await {
+        Ok(run) => run.log_path,
+        Err(StoreError::NotFound { .. }) => state.store.workspace_run_log(&run_id).await?,
+        Err(e) => return Err(e.into()),
+    };
     let from = from.and_then(|at| u64::try_from(at).ok());
-    let page = match &run.log_path {
+    let page = match &path {
         Some(path) => read_log(Path::new(path), from).await,
         None => Ok(LogPage::default()),
     };

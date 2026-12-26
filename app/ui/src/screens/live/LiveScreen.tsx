@@ -13,6 +13,7 @@ import { endedPanes, endOf, placePanes } from "@/lib/live";
 import { isOver, taskPath } from "@/lib/tasks";
 import { shortPath } from "@/lib/path";
 import { waitingIn } from "@/lib/waiting";
+import { useOpenWalks } from "@/queries/walks";
 import { useOwnSessions } from "@/queries/byHand";
 import { useHeldPanes, useHomeDir, useWorkNow } from "@/queries/hooks";
 import { useDrafts } from "@/stores/drafts";
@@ -63,7 +64,8 @@ function LiveContent({ work, workspaceId }: { work: WorkNow; workspaceId: string
   const { running, paused, asks } = work;
   // A question is answered in the pane of its task.
   const isInPane = (taskId: string) => panes.some(({ item }) => item.task.id === taskId);
-  const waiting = waitingIn({ ...work, asks: asks.filter((a) => !isInPane(a.task_id)) });
+  const walks = useOpenWalks(workspaceId).data;
+  const waiting = waitingIn({ ...work, asks: asks.filter((a) => !isInPane(a.task_id)) }, walks);
   const projects = new Set(running.map((i) => i.task.project_id)).size;
   const runs = running.length > 0 ? `${plural(running.length, "task")} in ${plural(projects, "project")}` : "Nothing runs";
   const waits = paused.length > 0 && `${plural(paused.length, "task")} ${paused.length === 1 ? "is" : "are"} paused`;

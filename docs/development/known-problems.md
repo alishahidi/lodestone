@@ -120,6 +120,10 @@ Surprises that cost time once. Add one when it happens; remove it when it is gon
 - `git rebase` drops a commit that became empty, and `HEAD` is then the commit below it. Use `--empty=keep` where the commit itself is needed.
 - `git add` on a copy of the index skips files with `skip-worktree` or `assume-unchanged`, so an edit in them is not seen. `git ls-files -v` tells which these are.
 - `inbox.spec.ts` "keyboard alone" can fail on a busy computer after "Read and propose": it waits a fixed 400 ms for the next screen. Alone it passed 16 of 16.
+- GNOME with `enable-animations` off tells every program to use less motion, browsers too. Look there first when "nothing moves" on one computer only.
+- The logs of GitHub Actions come from another host that some networks block. `scripts/ci-run.sh` repeats the end of a failed Rust check as annotations, which `gh api repos/OWNER/REPO/check-runs/ID/annotations` can read.
+- A method on `Git` itself hides one with the same name of the trait `Vcs`, and its callers then fail far away. Look for the name in the whole repository first.
+- `Git.as_shared` gives the name of a branch and not its commit. Comparing the two made every prepared merge look out of date.
 
 ## Dependencies
 

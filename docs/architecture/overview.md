@@ -37,3 +37,10 @@ for each session that works on a task, and `bins/lodestone`, with which the user
 4. **Into a session:** MCP servers, and skills whose tags the task has, go to the session directly and not through the project's folder (`session.rs`, D62).
 5. **Out:** `source/export.rs` writes a pack, after `source/scan.rs` has looked for what is private (D64).
 
+## The way of a request
+
+1. **Understood:** `prompts/understand.md` turns the user's words into steps, and the user corrects them (`understand.rs`).
+2. **Steps:** `steps_of` in `lodestone-domain/src/walk.rs` makes the list. `commands/walks.rs` works through it and tells the window after each step (`walk:changed`).
+3. **A merge** is prepared, counted, read by Claude Code and tested on no branch, and lands last (`lodestone-git/src/prepared.rs`, D134).
+4. **A change or an answer** is an ordinary task, and the request waits for its end.
+5. **Kept** as one JSON row in `walks`, so a request goes on after a restart.

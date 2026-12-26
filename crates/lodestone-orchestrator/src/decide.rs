@@ -11,6 +11,7 @@ use lodestone_store::Store;
 
 use crate::by_hand::hold;
 use crate::commands::{copy_files, environment};
+use crate::context::documents;
 use crate::run::research::publish;
 use crate::run::{
     branch_of, message, same_lines, waits_for_folder, worktree_of, worktrees_of, TaskError,
@@ -447,6 +448,34 @@ impl Scheduler {
             tracing::warn!(error = %e, "a worktree was not removed");
         }
         checks
+    }
+
+    /// Opens a commit that is on no branch in a folder of its own, to read it there.
+    pub async fn open_commit(
+        &self,
+        vcs: &impl Vcs,
+        data_dir: &Path,
+        project: &Project,
+        commit: &str,
+    ) -> Result<Worktree, TaskError> {
+        let folder = worktrees_of(data_dir, project).join("look");
+        let _changing = self.repository.lock().await;
+        let root = Path::new(&project.root_path);
+        Ok(vcs.add_worktree(root, &folder, commit).await?)
+    }
+
+    /// Removes such a folder.
+    pub async fn close_commit(&self, vcs: &impl Vcs, project: &Project, tree: &Worktree) {
+        let _changing = self.repository.lock().await;
+        let root = Path::new(&project.root_path);
+        if let Err(e) = vcs.remove_worktree(root, &tree.path).await {
+            tracing::warn!(error = %e, "a worktree was not removed");
+        }
+    }
+
+    /// The rules of a project, as a session is told them.
+    pub async fn rules_text(&self, project: &Project) -> Result<String, TaskError> {
+        Ok(documents(&self.store, project).await?.0.text)
     }
 
     /// Removes the task's folder. What was in it is kept in git.
