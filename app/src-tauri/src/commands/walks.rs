@@ -150,7 +150,8 @@ pub async fn walk_get(state: State<'_, AppState>, id: String) -> AppResult<WalkV
     Ok(as_it_is(&state, walk).into())
 }
 
-/// Makes a request of what was understood, and begins with it. `way` and `branch` are for the step that changes files.
+/// Makes a request of what was understood, and begins with it. `way` is for the step that changes files. `branch` is
+/// the one that the user chose: a merge without a name comes into it, and changes are made on it.
 #[tauri::command]
 pub async fn walk_start(
     app: AppHandle,
@@ -180,7 +181,15 @@ pub async fn add(
     if understood.place == AskedPlace::New && branch.is_none() {
         return Err(invalid("Choose the name of the new branch first."));
     }
-    let here = Git.folder(Path::new(&project.root_path)).await?.branch;
+    // The branch that the user chose counts more than the one that is checked out.
+    let chosen = branch
+        .as_ref()
+        .filter(|b| !b.is_new)
+        .map(|b| b.name.clone());
+    let here = match chosen {
+        Some(name) => Some(name),
+        None => Git.folder(Path::new(&project.root_path)).await?.branch,
+    };
     let (steps, merge) = steps_of(understood, here.as_deref()).map_err(invalid)?;
     let made = state.store.add_walk(project_id, request, steps, merge);
     let mut walk = made.await?;

@@ -2,6 +2,12 @@
 
 What changed for people who use Lodestone. The versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+- The branch that you choose in the box is the one that "this branch" means. Before, a merge used the branch that was checked out, and Claude Code asked which one you mean.
+- When a request wants the same merge in a linked project, such as the one with the settings, you choose its branch on the card, and one Start begins both. Each is tested and lands on its own.
+- The card does not say any more that another project is changed when it is not.
+
 ## [0.1.0-alpha.7] - 2026-12-26
 
 - One box for everything, the same on Home and in a project. Write what you want in your own words: do, plan, fix, ask, "what is running?", "stop BIL-12", or a rule for later. All screens and buttons are still there.

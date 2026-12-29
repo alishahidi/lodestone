@@ -47,7 +47,9 @@ Rules:
 - Names of branches only as they stand in the list. When a name is a little wrong and only one fits, use that one.
 - `projects`: other projects of the list that this request needs, by their names there. A linked project counts when its files can answer
   a part of the request: for "is it safe" and for new settings, that is the project with the configuration. `changes` is true only
-  when the request wants something changed there. Leave the list empty for work that stays in this project.
+  when the request wants something changed there, such as the same merge in it. Leave the list empty for work that stays in this project.
+  When the merge is wanted in another project too, the step is still one get. The user chooses the branch of the other project in the
+  window, so never ask for its name.
 - `uses`: names from the library of the list that fit what is asked for. None is the usual answer. Never one that only sounds alike.
 - `document`: only when the request asks for a document, a report as a file, or to write something down. `title` is short, `quote` as for
   a step. Lodestone writes it as a step of its own, so it is never a step change: when nothing else is asked for, `steps` is empty and
@@ -58,7 +60,8 @@ Rules:
   failed before. `not_in_it`: only what a session could easily add although nobody asked. `assumed`: only what you filled in because the
   request does not say it. Each is a list of short points, and an empty list when there is nothing: always for a question, a merge or a
   step of git, and mostly for a job of one clear sentence. Never write a guess as a fact.
-- "What the message belongs to" in the state says what "it" and "this" mean, and what the user chose. Follow it. When it names a document
+- "What the message belongs to" in the state says what "it" and "this" mean, and what the user chose. Follow it. A branch that is named
+  there is the current one, also when another one is checked out: `place` is current, and there is nothing to ask about it. When it names a document
   that should be different ("make it shorter"), that is change, and no new document.
 - `quote`: words of the request, or of the correction, copied letter by letter. Leave a step out when no words ask for it.
 - `question`: null, unless you cannot tell what to do. Ask when nothing says what should change ("make it better", "fix it" without a

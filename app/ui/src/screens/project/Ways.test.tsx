@@ -6,11 +6,11 @@ import { useBox } from "@/stores/box";
 import { useBranches } from "@/stores/branches";
 import { usePlanning } from "@/stores/planning";
 import { useUnderstood } from "@/stores/understood";
-import { aProject, aTask, healthy } from "@/test/data";
+import { aProject, aSummary, aTask, healthy } from "@/test/data";
 import { renderWithProviders } from "@/test/render";
 import { Ways } from "./Ways";
 
-const { commands } = vi.hoisted(() => ({ commands: { requestUnderstand: vi.fn(), requestDo: vi.fn(), branchSuggest: vi.fn(), gitNow: vi.fn(), healthCheck: vi.fn() } }));
+const { commands } = vi.hoisted(() => ({ commands: { requestUnderstand: vi.fn(), walkStart: vi.fn(), projectList: vi.fn(), requestDo: vi.fn(), branchSuggest: vi.fn(), gitNow: vi.fn(), healthCheck: vi.fn() } }));
 vi.mock("@/bindings", () => ({ commands, events: {} }));
 
 const text = "Look at the login";
@@ -23,6 +23,7 @@ beforeEach(() => {
   useBox.setState({ mode: "ask", picked: {}, about: {} });
   useBranches.setState({ chosen: {}, named: {} });
   commands.healthCheck.mockResolvedValue(healthy);
+  commands.projectList.mockResolvedValue([]);
   commands.branchSuggest.mockResolvedValue({ choice: { name: "main", base: "main", finish: "merge", is_new: false }, new: { name: "feat/login", base: "main", finish: "merge", is_new: true }, options: [] });
 });
 
@@ -149,4 +150,39 @@ it("gives the work the prompt as the user changed it, and leaves out a project t
   await userEvent.type(prompt, " Say it in the log.");
   await userEvent.click(screen.getByRole("button", { name: "Do it now" }));
   await waitFor(() => expect(commands.requestDo.mock.calls[0]?.[1]).toMatch(/Only on the server\. Say it in the log\.$/));
+});
+
+it("merges into the chosen branch, and into one of another project that the user chooses", async () => {
+  const api = { ...aProject("p1", "w1", "billing-api"), trusted_at: 1 };
+  const config = { ...aProject("p2", "w1", "billing-config"), trusted_at: 1 };
+  const feature = { name: "feat/push", base: "feat/push", finish: "merge" as const, is_new: false };
+  const option = (name: string) => ({ name, tasks: 0, why_not: null });
+  const idea = (names: string[]) => ({ choice: { ...feature, name: "staging", base: "staging" }, new: { ...feature, is_new: true }, options: names.map(option) });
+  commands.projectList.mockResolvedValue([aSummary(api), aSummary(config)]);
+  commands.branchSuggest.mockImplementation((id: string) => Promise.resolve(id === "p1" ? idea(["staging", "feat/push"]) : idea(["staging", "feature/push-settings"])));
+  const words = "merge staging into this branch, also in the config project";
+  const heard: Understood = { kind: "pull", steps: [{ step: "get", words: "Bring staging in", quote: "merge staging", branch: "staging" }, { step: "test", words: "Test it", quote: "merge", branch: null }], place: "current", branch: null, gives: "Merged.", question: null, projects: [{ name: "billing-config", changes: true, why: "It gets the merge too." }] };
+  commands.requestUnderstand.mockResolvedValue(heard);
+  commands.walkStart.mockResolvedValue({ walk: { id: "w1", project_id: "p1", request: words, state: "running", steps: [], talk: [] }, verdict: null, why: [] });
+  useBranches.setState({ chosen: { p1: feature }, named: {} });
+  renderWithProviders(<Ways project={api} text={words} planLabel="Plan it" disabled={false} onPlan={vi.fn()} />);
+  await userEvent.click(await screen.findByRole("button", { name: "Continue" }));
+  // Claude Code is told which branch "this branch" is.
+  expect(commands.requestUnderstand.mock.calls[0]?.[4]).toContain('"This branch", "my branch" and "here" mean feat/push');
+
+  // No branch there has the same name, so nothing starts before the user chose one.
+  const branch = await screen.findByRole("combobox", { name: "Branch of billing-config" });
+  await userEvent.click(screen.getByRole("button", { name: "Start" }));
+  expect(commands.walkStart).not.toHaveBeenCalled();
+  await userEvent.click(branch);
+  await userEvent.click(await screen.findByRole("option", { name: /feature\/push-settings/ }));
+  await userEvent.click(screen.getByRole("button", { name: "Start" }));
+  await waitFor(() => expect(commands.walkStart).toHaveBeenCalledTimes(2));
+  const [other, own] = commands.walkStart.mock.calls;
+  expect(other?.[0]).toBe("p2");
+  expect(other?.[2]).toMatchObject({ place: "named", branch: "feature/push-settings", document: null, projects: [] });
+  // No session reads the project with the settings.
+  expect((other?.[2] as Understood).steps.map((s) => s.step)).toEqual(["get"]);
+  expect(own?.[0]).toBe("p1");
+  expect(own?.[4]).toEqual(feature);
 });

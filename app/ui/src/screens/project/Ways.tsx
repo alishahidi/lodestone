@@ -18,6 +18,7 @@ import { useStartWalk } from "@/queries/walks";
 import { usePlanning } from "@/stores/planning";
 import { useUnderstood } from "@/stores/understood";
 import { Elapsed, progressText } from "./plan/Progress";
+import { isReady, mergedToo, useOtherMerges } from "./OtherMerges";
 import { useTrustFirst } from "./plan/useTrustFirst";
 import { requestPath } from "@/lib/walks";
 import { UnderstoodCard } from "./Understood";
@@ -92,6 +93,10 @@ export function Ways({ project, text, mode = "ask", related, planLabel, planNote
   const has = (step: "change" | "answer") => answer?.steps.some((s) => s.step === step) ?? false;
   const walks = answer !== undefined && isWalk(answer);
   const startWalk = useStartWalk(project.id);
+  /** The branches that the user chose in other projects, by the name of the project. */
+  const [into, setInto] = useState<Record<string, string>>({});
+  const others = useOtherMerges(project, answer, into);
+  const isOpen = !others.every(isReady);
   const isBusy = run.isPending || understand.isPending || startWalk.isPending;
   const off = disabled || claudeMissing || isEmpty;
   const start = (way: TaskWay, request = whole) =>
@@ -100,7 +105,7 @@ export function Ways({ project, text, mode = "ask", related, planLabel, planNote
   const begin = (understood: Understood, request = whole) =>
     withTrust(() =>
       startWalk.mutate(
-        { request, typed: text, understood, way: suggestWay(text) === "quick" ? taskWay("quick", true) : taskWay("normal", false) },
+        { request, typed: text, understood, way: suggestWay(text) === "quick" ? taskWay("quick", true) : taskWay("normal", false), others },
         { onSuccess: (view) => (isOver(), navigate(requestPath(view))) },
       ),
     );
@@ -112,7 +117,8 @@ export function Ways({ project, text, mode = "ask", related, planLabel, planNote
         onSuccess: ({ answer: heard }) => {
           const request = wholeRequest(text, heard, [], about);
           const does = (step: "change" | "answer") => heard.steps.some((s) => s.step === step);
-          if (heard.question) return;
+          // Which branch of another project gets a merge is seen first.
+          if (heard.question || mergedToo(heard)) return;
           if (isWalk(heard)) return begin(heard, request);
           if (does("answer")) return start("answer", request);
           if (!does("change") || heard.steps.length > 1) return;
@@ -188,6 +194,8 @@ export function Ways({ project, text, mode = "ask", related, planLabel, planNote
           onCorrect={(correction) => understand.mutate({ request: text, correction, before: answer, related })}
           prompt={whole}
           onPrompt={(words) => setEdited({ of: written, text: words })}
+          others={others}
+          onInto={(name, branch) => setInto({ ...into, [name]: branch })}
           onWithout={(name) => {
             useBox.getState().pick(project.id, name, false);
             keep(project.id, { request: text, said, answer: { ...answer, projects: answer.projects?.filter((p) => p.name !== name) } });
@@ -200,7 +208,7 @@ export function Ways({ project, text, mode = "ask", related, planLabel, planNote
               <span className="min-w-0 flex-1 basis-60 text-fg2">{promise(answer)}</span>
               <span className="ml-auto flex items-center gap-2">
                 <SendKey />
-                <Button variant="primary" data-send busy={isBusy} disabled={off} onClick={() => begin(answer)}>Start</Button>
+                <Button variant="primary" data-send busy={isBusy} disabled={off || isOpen} why={isOpen ? "Choose the branch of each project first, and trust it" : undefined} onClick={() => begin(answer)}>Start</Button>
               </span>
             </div>
           )}

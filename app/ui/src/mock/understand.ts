@@ -48,7 +48,7 @@ export function understand(request: string, correction: string, branches: string
     ...answer,
     ...(isOnlyDocument ? { steps: [], kind: "report" as const, gives: "A document that you can read and share." } : {}),
     document: quote ? { title: hasMerge ? "What comes with this" : "What was found", quote } : null,
-    projects: hasMerge ? projects.map((p) => ({ ...p, changes: false })) : [],
+    projects: hasMerge ? projects.map(({ name, why }) => ({ name, why, changes: new RegExp(`\\balso in ${name}\\b`, "i").test(said) })) : [],
     uses: [],
     brief: hasMerge ? { done_when: ["The tests passed on the merged files."], not_in_it: [], assumed: [`It is merged into the branch you are on.`] } : { done_when: [], not_in_it: [], assumed: [] },
   };

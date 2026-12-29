@@ -1,5 +1,5 @@
 /** Requests with steps, in the browser's stand-in. Each step takes a moment, so its page can be seen at work. */
-import { events, type AskedStep, type BroughtFile, type Check, type LinkedProject, type StepKind, type Understood, type Verdict, type WalkStep, type WalkView } from "@/bindings";
+import { events, type AskedStep, type BranchChoice, type BroughtFile, type Check, type LinkedProject, type StepKind, type Understood, type Verdict, type WalkStep, type WalkView } from "@/bindings";
 
 const WAIT_MS = 350;
 export interface WalkDb { all: WalkView[]; running: Set<string> }
@@ -155,8 +155,9 @@ export function handleWalks(db: WalkDb, around: WalkAround, cmd: string, a: Reco
   if (cmd === "walk_get") return structuredClone(found());
   if (cmd === "walk_start") {
     const understood = a.understood as Understood;
+    const chosen = a.branch as BranchChoice | null;
     const join = understood.steps.find((s) => s.step === "get" || s.step === "merge");
-    const own = understood.branch ?? around.here;
+    const own = understood.branch ?? (chosen && !chosen.is_new ? chosen.name : around.here);
     const ends = join?.step === "merge" ? { from: own, into: join.branch ?? "main" } : { from: join?.branch ?? own, into: own };
     const linked = (understood.projects ?? []).flatMap(({ name, why }): LinkedProject[] => {
       const id = around.idOf(name);
