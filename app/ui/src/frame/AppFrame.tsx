@@ -5,7 +5,8 @@ import { OfflineBand } from "@/components/Feedback";
 import { useHealth } from "@/queries/hooks";
 import { Shortcuts } from "./ShortcutList";
 import { Sidebar } from "./Sidebar";
-import { TopBar } from "./TopBar";
+import { SlimBox } from "./SlimBox";
+import { StatusLine } from "./StatusLine";
 import { useCurrentWorkspace } from "./useCurrentWorkspace";
 
 /** Shows the offline band on every screen except Setup, which explains the problem itself. */
@@ -30,12 +31,13 @@ export function AppFrame() {
       <Shortcuts workspaceId={workspaceId} />
       <Sidebar workspaceId={workspaceId} isFinding={isFinding} />
       <div className="main">
-        <TopBar workspaceId={workspaceId} isFinding={isFinding} />
         <Offline />
         <main ref={view} id="main" tabIndex={-1} className="view outline-none flex min-w-0 flex-col gap-6">
           <Outlet />
         </main>
+        {workspaceId && <SlimBox workspaceId={workspaceId} />}
       </div>
+      <StatusLine workspaceId={workspaceId} />
     </div>
   );
 }

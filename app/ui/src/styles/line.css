@@ -190,6 +190,17 @@
     border-color: var(--acc);
   }
 
+  /* The line has the sign already, so what waits needs no colour of its own. */
+  .pt .band {
+    padding: 0;
+    background: none;
+    line-height: 20px;
+  }
+  .pt.ends.aside > .g .k {
+    bottom: auto;
+    height: 10px;
+  }
+
   /* What the talk is about, beside it. */
   .stage {
     position: relative;

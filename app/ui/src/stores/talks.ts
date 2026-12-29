@@ -13,6 +13,11 @@ interface Talks {
   queued: Record<string, Queued[] | undefined>;
   queue: (talkId: string, words: string) => void;
   unqueue: (talkId: string, id: string) => void;
+  /** Things that wait for the user and that they put aside on the first page, with the time. */
+  later: Record<string, number>;
+  putAside: (id: string) => void;
+  /** Shows everything again that was put aside. */
+  bringBack: () => void;
   /** How much of the window the part beside the talk takes, in percent. */
   stageWidth: number;
   setStageWidth: (percent: number) => void;
@@ -23,6 +28,9 @@ interface Talks {
 
 /** The narrowest and the widest that the part beside a talk can be, in percent. */
 export const STAGE = { least: 28, most: 66, usual: 46 };
+
+/** So long something stays aside. Then it is shown again, because it still waits. */
+export const ASIDE = 12 * 60 * 60 * 1000;
 
 let next = 0;
 
@@ -37,6 +45,9 @@ export const useTalks = create<Talks>()(
           const left = s.queued[talkId]?.filter((q) => q.id !== id);
           return { queued: { ...s.queued, [talkId]: left?.length ? left : undefined } };
         }),
+      later: {},
+      putAside: (id) => set((s) => ({ later: { ...Object.fromEntries(Object.entries(s.later).filter(([, at]) => Date.now() - at < ASIDE)), [id]: Date.now() } })),
+      bringBack: () => set({ later: {} }),
       stageWidth: STAGE.usual,
       setStageWidth: (percent) => set({ stageWidth: Math.round(Math.min(STAGE.most, Math.max(STAGE.least, percent))) }),
       another: {},

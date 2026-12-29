@@ -12,7 +12,6 @@ import { useBox, type About, type Mode } from "@/stores/box";
 import { usePlanWalk } from "@/queries/walks";
 import { requestPath } from "@/lib/walks";
 import { usePlanning } from "@/stores/planning";
-import { askSoon } from "@/stores/talks";
 import { RequestBox } from "../project/RequestBox";
 import { useTrustFirst } from "../project/plan/useTrustFirst";
 import { Ways } from "../project/Ways";
@@ -32,7 +31,7 @@ const modes: { value: Mode; label: string }[] = [
  * The one box for every message, the same on Home and in a project. Without an `open` project, the words, the user or the last work say
  * which one is meant. The words are kept under `textKey` until something is made of them.
  */
-export function OneBox({ projects, open, workspaceId, textKey, inputRef, talk: inTalk }: {
+export function OneBox({ projects, open, workspaceId, textKey, inputRef, talk: inTalk, isCompact = inTalk !== undefined, sendNow = null, first = null }: {
   /** The one that was worked on last stands first. */
   projects: [Project, ...Project[]];
   open: Project | null;
@@ -40,14 +39,20 @@ export function OneBox({ projects, open, workspaceId, textKey, inputRef, talk: i
   textKey: string;
   inputRef?: Ref<HTMLTextAreaElement>;
   /** The talk that it stands in. */
-  talk?: { place: TalkPlace; about: About | undefined; sendNow: string | null; onBegun: (view: WalkView) => void };
+  talk?: { place: TalkPlace; about: About | undefined; onBegun: (view: WalkView) => void };
+  /** It stands below something else, and takes little room. */
+  isCompact?: boolean;
+  /** These words were sent already, and begin as soon as they stand here. */
+  sendNow?: string | null;
+  /** The project that is meant until the user chooses another one. */
+  first?: string | null;
 }) {
   const navigate = useNavigate();
   const text = usePlanning((s) => s.texts[textKey] ?? "");
   const setText = usePlanning((s) => s.setText);
   const mode = useBox((s) => s.mode);
   const setMode = useBox((s) => s.setMode);
-  const [chosen, setChosen] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<string | null>(first);
   /** Words that the user wants Claude Code to read, although their sort is known. */
   const [instead, setInstead] = useState<string | null>(null);
   const related = useRelated(workspaceId, open?.id ?? chosen, text);
@@ -79,7 +84,6 @@ export function OneBox({ projects, open, workspaceId, textKey, inputRef, talk: i
     withTrust(() =>
       talk.mutate(words, {
         onSuccess: (view) => {
-          askSoon(view.walk.id);
           isDone();
           goTo(view);
         },
@@ -96,7 +100,7 @@ export function OneBox({ projects, open, workspaceId, textKey, inputRef, talk: i
       text={text}
       onChange={write}
       readOnly={running}
-      isInTalk={inTalk !== undefined}
+      isInTalk={isCompact}
       inputRef={inputRef}
       title={open ? undefined : "What do you want to do?"}
       lead={lead}
@@ -136,7 +140,7 @@ export function OneBox({ projects, open, workspaceId, textKey, inputRef, talk: i
           related={related}
           about={inTalk?.about}
           place={inTalk?.place}
-          sendNow={inTalk?.sendNow}
+          sendNow={sendNow}
           onBegun={goTo}
           planLabel="Plan it"
           planNote={draft && !draft.approved_at ? "A plan replaces the request you are planning. Its documents stay." : undefined}

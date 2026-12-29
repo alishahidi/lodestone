@@ -34,8 +34,8 @@ const patches: Record<string, string> = {
 const part = (before: string, ours: string, theirs: string, after: string) => [{ same: before }, { place: { base: "", ours, theirs, ours_is_there: true, theirs_is_there: true } }, { same: after }];
 
 /** What comes from another branch does not fit here, so that the places to decide can be seen. */
-const clash = (from: string): MergeDraft => ({
-  from, remote: "origin", into: branch, ours: "a11ce00", theirs: "b0b0000", decisions: [], explained: [],
+export const clash = (from: string, into = branch): MergeDraft => ({
+  from, remote: "origin", into, ours: "a11ce00", theirs: "b0b0000", decisions: [], explained: [],
   files: [
     { path: "src/user/name.ts", is_whole: false, parts: part("export const rename = (user, name) => {\n", "  user.name = name.trim();\n", "  user.name = name.normalize();\n", "};\n") },
     { path: "src/user/old.ts", is_whole: true, parts: [{ place: { base: "export {};\n", ours: "", theirs: "export const old = 1;\n", ours_is_there: false, theirs_is_there: true } }] },

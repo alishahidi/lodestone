@@ -37,7 +37,7 @@ it("finds everything again: what waits, what is done, talks and words that were 
   expect(await group("Drafts").findByRole("link", { name: /Another half/ })).toHaveAttribute("href", "/p/p1");
 
   // It also looks into the answers.
-  const find = screen.getByRole("searchbox", { name: "Find a request" });
+  const find = screen.getByRole("searchbox", { name: "Find in your work" });
   await userEvent.type(find, "table is enough");
   expect(await screen.findByRole("region", { name: "Talks" })).toBeVisible();
   expect(screen.queryByRole("region", { name: "Done" })).toBeNull();

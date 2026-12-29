@@ -6,11 +6,11 @@ import type { ReactElement } from "react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { BudgetRules, LimitRow, LimitUse } from "@/bindings";
-import { TopBar } from "@/frame/TopBar";
+import { StatusLine } from "@/frame/StatusLine";
 import { qk } from "@/queries/keys";
 import { useUpdateProject } from "@/queries/hooks";
 import { BudgetScreen } from "@/screens/budget/BudgetScreen";
-import { HomeScreen } from "@/screens/HomeScreen";
+import { OverviewScreen } from "@/screens/OverviewScreen";
 import { Board } from "@/screens/project/board/Board";
 import { Budget } from "@/screens/project/Budget";
 import { PlanBudget } from "@/screens/project/plan/PlanBudget";
@@ -209,7 +209,7 @@ describe("words", () => {
   it("W3 Home says that Today is everywhere when there are more workspaces", async () => {
     mocks.workspaceList.mockResolvedValue([aWorkspace("w1", "Acme"), aWorkspace("w2", "Side")]);
     mocks.projectList.mockResolvedValue([aSummary(aProject("p1", "w1", "billing-api"))]);
-    show(<HomeScreen />, "/w/w1", "/w/:ws");
+    show(<OverviewScreen />, "/w/w1", "/w/:ws");
     const box = await screen.findByRole("region", { name: "Budget" });
     await within(box).findByText(/150k/); // the whole computer; the workspace used 100k
     expect(box).toHaveTextContent(/Today, everywhere/);
@@ -227,7 +227,7 @@ describe("rest", () => {
 
   it("R1 the top bar does not show an empty gauge when the budget cannot be read", async () => {
     mocks.budgetToday.mockRejectedValue({ code: "storage", message: "locked" });
-    show(<TopBar workspaceId="w1" isFinding={false} />);
+    show(<StatusLine workspaceId="w1" />);
     await waitFor(() => expect(mocks.budgetToday).toHaveBeenCalled());
     await act(async () => {});
     expect(screen.queryByRole("meter", { name: "Daily budget used" })).toBeNull();
@@ -235,7 +235,7 @@ describe("rest", () => {
 
   it("R2 a meter is not above its own maximum", async () => {
     mocks.budgetToday.mockResolvedValue({ used: 250_000, limit: limitOf("daily", 250, "stop"), rules: aBudget().rules });
-    show(<TopBar workspaceId="w1" isFinding={false} />);
+    show(<StatusLine workspaceId="w1" />);
     await screen.findByText("250%");
     const meter = screen.getByRole("meter");
     expect(Number(meter.getAttribute("aria-valuenow"))).toBeLessThanOrEqual(Number(meter.getAttribute("aria-valuemax")));

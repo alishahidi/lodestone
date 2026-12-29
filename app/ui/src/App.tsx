@@ -15,7 +15,8 @@ import { BoardScreen } from "@/screens/board/BoardScreen";
 import { BudgetScreen } from "@/screens/budget/BudgetScreen";
 import { DebugScreen } from "@/screens/DebugScreen";
 import { ChangeScreen, NewChangeScreen } from "@/screens/changes/ChangeScreen";
-import { HomeScreen } from "@/screens/HomeScreen";
+import { NewScreen } from "@/screens/NewScreen";
+import { OverviewScreen } from "@/screens/OverviewScreen";
 import { ApplyDrop } from "@/screens/inbox/ApplyDrop";
 import { DropScreen } from "@/screens/inbox/DropScreen";
 import { InboxScreen } from "@/screens/inbox/InboxScreen";
@@ -77,7 +78,8 @@ export function App() {
     <Routes>
       <Route index element={<Start />} />
       <Route element={<AppFrame />}>
-        <Route path="w/:ws" element={<HomeScreen />} />
+        <Route path="w/:ws" element={<NewScreen />} />
+        <Route path="w/:ws/overview" element={<OverviewScreen />} />
         <Route path="w/:ws/changes/new" element={<NewChangeScreen />} />
         <Route path="w/:ws/changes/:change" element={<ChangeScreen />} />
         <Route path="w/:ws/requests" element={<RequestsScreen />} />

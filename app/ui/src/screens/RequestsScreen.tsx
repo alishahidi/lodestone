@@ -6,11 +6,14 @@ import { ErrorState, LoadingState, OldData } from "@/components/Feedback";
 import { Input } from "@/components/Field";
 import { PageHeader } from "@/components/PageHeader";
 import { Section, SectionEmpty } from "@/components/Section";
-import { isTalk, titleOf } from "@/lib/walks";
+import { slimKey } from "@/frame/SlimBox";
+import { talksOf } from "@/lib/talk";
+import { isTalk, requestPath, titleOf } from "@/lib/walks";
 import { useRecentWalks } from "@/queries/box";
 import { useProjects } from "@/queries/hooks";
 import { homeKey } from "@/stores/box";
 import { usePlanning } from "@/stores/planning";
+import { talkKey } from "./talk/TalkBox";
 import { RequestRow } from "./project/request/Requests";
 
 const groups: { title: string; has: (v: WalkView) => boolean }[] = [
@@ -30,8 +33,11 @@ export function RequestsScreen() {
   const word = useDeferredValue(find).trim().toLowerCase();
   const nameOf = (id: string) => projects.find((p) => p.project.id === id)?.project.name ?? "";
   const drafts = [
-    { id: homeKey(workspaceId), name: "Home", to: `/w/${workspaceId}` },
+    { id: homeKey(workspaceId), name: "First page", to: `/w/${workspaceId}` },
     ...projects.map(({ project: p }) => ({ id: p.id, name: p.name, to: `/p/${p.id}` })),
+    // What was typed below a talk, and below a place.
+    ...talksOf(walks.data ?? []).map((t) => ({ id: talkKey(t.id), name: titleOf(t.first.walk.request), to: requestPath(t.first) })),
+    { id: slimKey(workspaceId), name: "Below a page", to: `/w/${workspaceId}/live` },
   ].filter((d) => texts[d.id]?.trim());
   const fits = (...words: string[]) => word === "" || words.some((w) => w.toLowerCase().includes(word));
   const shown = (walks.data ?? []).filter(({ walk }) => fits(walk.request, nameOf(walk.project_id), ...walk.talk.flatMap((t) => [t.question, t.answer])));
@@ -39,16 +45,16 @@ export function RequestsScreen() {
   const isEmpty = walks.data?.length === 0 && drafts.length === 0;
   return (
     <>
-      <PageHeader title="Requests">
-        <LinkButton variant="primary" to={`/w/${workspaceId}`} state={{ write: true }}>New request</LinkButton>
+      <PageHeader title="All my work">
+        <LinkButton variant="primary" to={`/w/${workspaceId}`} state={{ write: true }}>New</LinkButton>
       </PageHeader>
-      {walks.isError && !walks.data && <ErrorState title="Could not load the requests" error={walks.error} onRetry={() => void walks.refetch()} />}
-      {walks.isPending && <LoadingState as="list" label="Loading the requests" rows={6} />}
+      {walks.isError && !walks.data && <ErrorState title="Could not load your work" error={walks.error} onRetry={() => void walks.refetch()} />}
+      {walks.isPending && <LoadingState as="list" label="Loading your work" rows={6} />}
       {walks.data && <OldData title="Could not load them again" query={walks} />}
       {isEmpty && <SectionEmpty>Everything that you ask for is found here, also when it is done.</SectionEmpty>}
       {!isEmpty && walks.data && (
         <div className="flex min-w-0 flex-col gap-6">
-          <Input type="search" aria-label="Find a request" placeholder="Find by words, answers or project" className="max-w-[420px]" value={find} onChange={(e) => setFind(e.target.value)} />
+          <Input type="search" aria-label="Find in your work" placeholder="Find by words, answers or project" className="max-w-[420px]" value={find} onChange={(e) => setFind(e.target.value)} />
           {open.length > 0 && (
             <Section title="Drafts" note={open.length}>
               <ul>

@@ -54,7 +54,7 @@ export function Safety({ safety }: { safety: SafetyAnswer }) {
       )}
       {safety.not_checked.length > 0 && (
         <div>
-          <h4 className="text-xs text-fg2">Not looked at</h4>
+          <p className="text-xs text-fg2">Not looked at</p>
           <ul className="list-disc pl-5">{safety.not_checked.map((n) => <li key={n} dir="auto" className="wrap-anywhere">{n}</li>)}</ul>
         </div>
       )}

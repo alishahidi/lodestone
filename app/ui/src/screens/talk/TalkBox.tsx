@@ -127,7 +127,7 @@ export function TalkBox({ project, talkId, views, isWorking, inputRef }: { proje
               <Button variant="quiet" onClick={() => setAnother(talkId, undefined)}>Go on here instead</Button>
             </p>
           )}
-          <OneBox key={another?.after ?? "here"} projects={[project]} open={project} workspaceId={project.workspace_id} textKey={key} inputRef={inputRef} talk={{ place, about, sendNow, onBegun: begun }} />
+          <OneBox key={another?.after ?? "here"} projects={[project]} open={project} workspaceId={project.workspace_id} textKey={key} inputRef={inputRef} sendNow={sendNow} talk={{ place, about, onBegun: begun }} />
         </>
       )}
     </div>

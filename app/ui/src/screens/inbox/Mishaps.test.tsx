@@ -183,8 +183,7 @@ it("a project that could not be written is told to somebody who left the screen"
   await screen.findByLabelText("Or paste text");
   apply.free();
   await waitFor(() => expect(commands.libraryApply).toHaveBeenCalled());
-  await wait(400);
-  expect(document.body.textContent).toContain("The disk is full.");
+  await waitFor(() => expect(document.body.textContent).toContain("The disk is full."), { timeout: 3000 });
 });
 
 it("a change that was refused is told to somebody who left the screen", async () => {

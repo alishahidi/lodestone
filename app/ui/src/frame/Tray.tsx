@@ -51,7 +51,7 @@ export function Tray({ workspaceId }: { workspaceId: string | null }) {
         </Button>
       </D.Trigger>
       <D.Portal container={document.querySelector<HTMLElement>(".app")}>
-        <D.Content data-tray className="dlg fixed top-11 right-4 z-40 flex max-h-[calc(100vh-60px)] w-100 max-w-[calc(100vw-32px)] flex-col px-4 py-2 outline-none">
+        <D.Content data-tray className="dlg fixed right-2 bottom-9 z-40 flex max-h-[calc(100vh-60px)] w-100 max-w-[calc(100vw-32px)] flex-col px-4 py-2 outline-none">
           <Leaves />
           <div className="flex min-h-8 shrink-0 items-center gap-2">
             <D.Title className="font-bold">Notifications</D.Title>

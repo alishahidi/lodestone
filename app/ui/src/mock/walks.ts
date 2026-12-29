@@ -22,6 +22,10 @@ export interface WalkAround {
   resumeTask: (id: string) => void;
   isTrusted: (projectId: string) => boolean;
   saveDocument: (projectId: string, path: string, text: string) => void;
+  /** Keeps a merge that does not fit, for the user to decide. */
+  keepClash: (projectId: string, ends: Pick<WalkEnds, "from" | "into">) => void;
+  /** Whether that merge still has places that nobody decided. When none is left, it is used. */
+  isClashLeft: (projectId: string) => boolean;
 }
 
 const step = (kind: StepKind, words = ""): WalkStep => ({ kind, state: "waiting", words, note: null, run_id: null, task_id: null, checks: [], files: [], commits: 0, safety: null, fits: [], document: null });
@@ -71,7 +75,10 @@ function find(view: WalkView, s: WalkStep, isSure: boolean, around: WalkAround):
   // Words that let the stand-in fail in the ways of the real app.
   const says = (word: RegExp) => word.test(request) && !around.once.has(`${view.walk.id} ${word.source}`) && Boolean(around.once.add(`${view.walk.id} ${word.source}`));
   if (s.kind === "prepare" && says(/\bno network\b/i)) return "The remote cannot be reached. Nothing was merged.";
-  if (s.kind === "prepare" && says(/\bconflict\b/i)) return "One file was changed on both sides. Decide which lines stay, then go on.";
+  if (s.kind === "prepare" && merge && /\bconflict\b/i.test(request)) {
+    if (says(/\bconflict\b/i)) around.keepClash(view.walk.project_id, merge);
+    if (around.isClashLeft(view.walk.project_id)) return "One file was changed on both sides. Decide which lines stay, then go on.";
+  }
   if (s.kind === "safe" && says(/\blimit\b/i)) return "Claude Code is at its limit until 18:00.";
   if (s.kind === "land" && isSure && says(/\bnot committed\b/i)) return `Your folder has changes in ${merge?.into} that are not committed. Commit them, then try again. Nothing changed.`;
   const breaks = /\bbreaks\b/i.test(request);

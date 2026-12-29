@@ -5,7 +5,7 @@ import type { Task } from "@/bindings";
 import { aBudget, anAsk, aProject, aRun, aSummary, aTask, aWorkspace } from "@/test/data";
 import { renderWithProviders } from "@/test/render";
 import { useTaskRuns } from "@/stores/tasks";
-import { HomeScreen, homeSummary } from "./HomeScreen";
+import { OverviewScreen, homeSummary } from "./OverviewScreen";
 
 const mocks = vi.hoisted(() => ({ workspaceGet: vi.fn(), projectList: vi.fn(), projectCreate: vi.fn(), workNow: vi.fn(), budgetWorkspace: vi.fn(), changeList: vi.fn() }));
 vi.mock("@/bindings", () => ({ commands: mocks, events: {}, tauriEvents: { dragEnter: { listen: () => Promise.resolve(() => undefined) }, dragLeave: { listen: () => Promise.resolve(() => undefined) }, dragDrop: { listen: () => Promise.resolve(() => undefined) } } }));
@@ -16,9 +16,9 @@ const billing = aSummary(aProject("p1", "w1", "billing-api", "running"), {
   weighted_tokens: 4_820_000,
 });
 const web = aSummary(aProject("p2", "w1", "web-app", "draft"), { weighted_tokens: 180_000 });
-const show = () => renderWithProviders(<HomeScreen />, { route: "/w/w1", path: "/w/:ws" });
+const show = () => renderWithProviders(<OverviewScreen />, { route: "/w/w1", path: "/w/:ws" });
 
-describe("HomeScreen", () => {
+describe("OverviewScreen", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     mocks.workspaceGet.mockResolvedValue(aWorkspace("w1", "Acme Platform"));

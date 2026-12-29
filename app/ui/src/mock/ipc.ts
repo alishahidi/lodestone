@@ -104,7 +104,7 @@ import type {
 } from "@/bindings";
 import { MAX_NAME_LENGTH, MAX_PREFIX_LENGTH } from "@/lib/names";
 import { folderName } from "@/lib/path";
-import { handleGit, type MockGit } from "./git";
+import { clash, handleGit, type MockGit } from "./git";
 import { detect } from "./detect";
 import { understand } from "./understand";
 import { handleDocs, type DocDb } from "./docs";
@@ -2279,6 +2279,17 @@ function handle(db: Db, cmd: string, a: Args): unknown {
         pauseTask: (id) => void pauseTask(db, id),
         resumeTask: (id) => findTask(db, id).status === "paused" && void resumeTask(db, id),
         isTrusted: (id) => Boolean(findProject(db, id).project.trusted_at),
+        keepClash: (id, { from, into }) => {
+          handleGit(db.git, knownBranches(db.branches, id), findProject(db, id).project, "merge_draft", {});
+          db.git.get(id)!.merge = clash(from, into);
+        },
+        isClashLeft: (id) => {
+          const f = db.git.get(id);
+          if (!f?.merge) return false;
+          if (f.merge.decisions.length < 2) return true;
+          f.merge = null;
+          return false;
+        },
         saveDocument: (projectId, path, text) => handleDocs(db.docs, "doc_list", { projectId }) && db.docs.get(projectId)?.set(path, { text, at: Date.now() }),
       }, cmd, a);
     }

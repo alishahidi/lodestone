@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { commands, type TalkPlace } from "@/bindings";
+import { askSoon } from "@/stores/talks";
 import { qk } from "./keys";
 
 /** Words that stood still for this long are looked at. */
@@ -32,6 +33,8 @@ export function useStartTalk(projectId: string, place: TalkPlace = {}) {
   return useMutation({
     mutationFn: (words: string) => commands.walkTalk(projectId, words, place),
     onSuccess: (view) => {
+      // Before any page can show it: the page asks when it sees the talk for the first time.
+      askSoon(view.walk.id);
       qc.setQueryData(qk.walk(view.walk.id), view);
       void qc.invalidateQueries({ queryKey: ["walk-thread"] });
       return qc.invalidateQueries({ queryKey: ["walks"] });

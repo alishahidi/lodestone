@@ -6,8 +6,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readLastWorkspace, writeLastWorkspace } from "@/lib/lastWorkspace";
 import { toast } from "sonner";
 import { aBudget, anAsk, aProject, aSummary, aTask, aWorkspace, healthy } from "@/test/data";
+import { useBox } from "@/stores/box";
+import { usePlanning } from "@/stores/planning";
 import { AppFrame } from "./AppFrame";
-import { healthLine } from "./Sidebar";
+import { healthLine } from "./StatusLine";
 
 const mocks = vi.hoisted(() => ({
   workspaceList: vi.fn(),
@@ -19,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   messageList: vi.fn(),
   budgetToday: vi.fn(),
   workAll: vi.fn(),
+  walkRecent: vi.fn(),
   workPauseAll: vi.fn(),
   workResumeAll: vi.fn(),
 }));
@@ -60,24 +63,27 @@ describe("AppFrame", () => {
     mocks.workAll.mockResolvedValue({ running: 0, paused: 0 });
     mocks.inboxList.mockResolvedValue([{ dropped: { state: "to_review" }, reading: false }, { dropped: { state: "done" }, reading: false }]);
     mocks.messageList.mockResolvedValue([]);
+    mocks.walkRecent.mockResolvedValue([]);
+    usePlanning.setState({ texts: {} });
     mocks.workNow.mockResolvedValue({ running: [{}, {}], paused: [], with_you: [], plans: [], needs_you: [], commits: [], ended: [], asks: [] });
   });
 
-  it("shows the workspace, its built sections and its projects with status words", async () => {
+  it("shows the places of the workspace and of the project that was worked on last", async () => {
     renderAt("/w/w1");
     const nav = screen.getByRole("navigation", { name: "Main" });
-    expect(await within(nav).findByText("Acme Platform")).toBeInTheDocument();
-    expect(within(nav).getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
+    expect(await within(nav).findByRole("button", { name: /^Workspace: Acme Platform/ })).toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: "New" })).toHaveAttribute("aria-current", "page");
     expect(await within(nav).findByRole("link", { name: /^Projects\s*2$/ })).toHaveAttribute("href", "/w/w1/projects");
     expect(await within(nav).findByRole("link", { name: /^Live\s*2$/ })).toHaveAttribute("href", "/w/w1/live");
     // What is done does not count.
     expect(await within(nav).findByRole("link", { name: /^Inbox\s*1$/ })).toHaveAttribute("href", "/w/w1/inbox");
     expect(screen.getByRole("link", { name: "2 running" })).toHaveAttribute("href", "/w/w1/live");
 
-    const billingLink = await within(nav).findByRole("link", { name: /billing-api/ });
-    expect(billingLink).toHaveAttribute("href", "/p/p1");
-    expect(billingLink).toHaveTextContent("running");
-    expect(within(nav).getByRole("link", { name: /mobile/ })).toHaveTextContent("planning");
+    expect(within(nav).getByRole("link", { name: "Code" })).toHaveAttribute("href", "/p/p1/code");
+    await userEvent.click(within(nav).getByRole("combobox", { name: "Project" }));
+    await userEvent.click(await screen.findByRole("option", { name: "mobile" }));
+    expect(await screen.findByText("project screen")).toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: "Code" })).toHaveAttribute("href", "/p/p2/code");
     expect(mocks.projectList).toHaveBeenCalledWith("w1");
   });
 
@@ -85,10 +91,10 @@ describe("AppFrame", () => {
     const task = aTask(9, { status: "needs_human" });
     mocks.workNow.mockResolvedValue({ running: [], paused: [], with_you: [], plans: [], needs_you: [{ task }], commits: [], ended: [], asks: [anAsk()] });
     renderAt("/w/w1");
-    const live = await screen.findByRole("link", { name: /^Live\s*2 things need you$/ });
-    expect(live).toHaveAttribute("title", "Live, 2 things need you");
-    expect(await screen.findByRole("link", { name: /billing-api\s*2 things need you$/ })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /mobile/ })).not.toHaveTextContent("need");
+    const first = await screen.findByRole("link", { name: /^New\s*2 things need you$/ });
+    expect(first).toHaveAttribute("title", "New, 2 things need you");
+    expect(await screen.findByRole("link", { name: /^Board\s*2 things need you$/ })).toHaveAttribute("href", "/p/p1/board");
+    expect(screen.getByRole("link", { name: "2 need you" })).toHaveAttribute("href", "/w/w1");
     expect(screen.getByText("2 things need you: BIL-1, BIL-9")).toHaveAttribute("role", "status");
   });
 
@@ -157,12 +163,25 @@ describe("AppFrame", () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(words, { description: "The database is locked." }));
   });
 
-  it("builds the breadcrumb from the route", async () => {
+  it("finds a talk again on every screen, once, and first the one that needs the user", async () => {
+    const step = { kind: "land", state: "needs_you", words: "", note: null, run_id: null, task_id: null, checks: [], files: [], commits: 0, safety: null };
+    const view = (id: string, request: string, state: string, more: object = {}) => ({ walk: { id, project_id: "p1", request, state, steps: [step], talk: [], way: "normal", created_at: 1, updated_at: 1, ...more }, verdict: null, why: [] });
+    mocks.walkRecent.mockResolvedValue([view("b", "How are totals rounded?", "done", { updated_at: 9 }), view("c", "And test it", "needs_you", { thread: "a", created_at: 2 }), view("a", "Merge develop", "done")]);
     renderAt("/p/p1/board");
-    const crumb = screen.getByRole("navigation", { name: "Breadcrumb" });
-    expect(await within(crumb).findByRole("link", { name: "Acme Platform" })).toHaveAttribute("href", "/workspaces");
-    expect(await within(crumb).findByRole("link", { name: "billing-api" })).toHaveAttribute("href", "/p/p1");
-    expect(within(crumb).getByText("Board")).toHaveAttribute("aria-current", "page");
+    const talk = await screen.findByRole("link", { name: /Merge develop/ });
+    expect(talk).toHaveAttribute("href", "/p/p1/request/a");
+    expect(talk).toHaveAttribute("title", "Merge develop, needs you");
+    expect(talk.compareDocumentPosition(screen.getByRole("link", { name: /How are totals/ }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(screen.queryByRole("link", { name: /And test it/ })).toBeNull();
+    expect(screen.getByRole("link", { name: "All my work" })).toHaveAttribute("href", "/w/w1/requests");
+  });
+
+  it("sends words from a place to the first page, with the place", async () => {
+    renderAt("/p/p1/branches");
+    await userEvent.type(await screen.findByRole("textbox", { name: "Ask, or say what to change here" }), "Which one is old?{Enter}");
+    expect(await screen.findByText("home screen")).toBeInTheDocument();
+    expect(usePlanning.getState().texts["home-w1"]).toBe("Which one is old?");
+    expect(useBox.getState().about.p1?.label).toBe("Branches of billing-api");
   });
 
   it("remembers the open project's workspace and keeps it on app pages", async () => {
@@ -172,15 +191,15 @@ describe("AppFrame", () => {
 
     renderAt("/settings");
     const nav = screen.getByRole("navigation", { name: "Main" });
-    expect(await within(nav).findByText("Acme Platform")).toBeInTheDocument();
-    expect(within(nav).getByRole("link", { name: "Home" })).toHaveAttribute("href", "/w/w1");
+    expect(await within(nav).findByRole("button", { name: /^Workspace: Acme Platform/ })).toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: "New" })).toHaveAttribute("href", "/w/w1");
   });
 
   it("forgets a remembered workspace that was deleted", async () => {
     writeLastWorkspace("gone");
     renderAt("/workspaces");
     const nav = screen.getByRole("navigation", { name: "Main" });
-    await waitFor(() => expect(within(nav).queryByRole("link", { name: "Home" })).toBeNull());
+    await waitFor(() => expect(within(nav).queryByRole("link", { name: "New" })).toBeNull());
   });
 
   it("switches workspace from the menu", async () => {
@@ -198,8 +217,8 @@ describe("AppFrame", () => {
     await userEvent.click(within(nav).getByRole("button", { name: "Collapse" }));
     expect(nav).toHaveClass("mini");
     expect(within(nav).getByRole("button", { name: "Expand" })).toHaveAttribute("aria-expanded", "false");
-    expect(within(nav).getByRole("link", { name: "Home" })).toHaveAttribute("title", "Home");
-    expect(await within(nav).findByRole("link", { name: /billing-api/ })).toHaveTextContent("running");
+    expect(within(nav).getByRole("link", { name: "New" })).toHaveAttribute("title", "New");
+    expect(await within(nav).findByRole("link", { name: "Code" })).toHaveAttribute("title", "Code of billing-api");
     unmount();
 
     renderAt("/w/w1");
@@ -234,7 +253,7 @@ describe("AppFrame", () => {
     unmount();
 
     renderAt("/setup");
-    expect(await screen.findAllByText("Claude Code not found")).toHaveLength(1); // the sidebar's health line only
+    expect(await screen.findAllByText("Claude Code not found")).toHaveLength(1); // the health line below only
     expect(screen.queryByRole("link", { name: "Open Setup" })).toBeNull();
   });
 });

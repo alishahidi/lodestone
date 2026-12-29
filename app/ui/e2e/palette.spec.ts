@@ -96,7 +96,7 @@ for (const theme of ["dark", "light"] as const) {
 }
 
 test("with 126 projects every screen stays quick, and the filter is still there after a look at a project", async ({ page }) => {
-  await page.goto("/?mock=many#/w/ws0001");
+  await page.goto("/?mock=many#/w/ws0001/overview");
   await expect(page.getByText("20 last active of 126")).toBeVisible();
   await page.getByRole("link", { name: "Show all 126 projects" }).click();
   await expect(page.getByText("126 projects", { exact: true })).toBeVisible();
@@ -106,8 +106,8 @@ test("with 126 projects every screen stays quick, and the filter is still there 
   await expect(page.getByText("10 of 126 projects")).toBeVisible();
   expect(Date.now() - began).toBeLessThan(3000);
   await page.getByRole("table").getByRole("link", { name: "service-118" }).click();
-  // Far down in the sidebar, and still seen.
-  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "service-118" })).toBeInViewport();
+  // The sidebar follows, however many there are.
+  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("combobox", { name: "Project" })).toHaveText("service-118");
   await page.goBack();
   await expect(filter).toHaveValue("service-11");
   await page.keyboard.press("Control+k");
@@ -127,7 +127,7 @@ test("the palette does not cover a dialog with something typed in it", async ({ 
 });
 
 test("Enter right after quick typing opens what was typed, also when the tasks come late", async ({ page }) => {
-  await page.goto("/?mock=many#/w/ws0001");
+  await page.goto("/?mock=many#/w/ws0001/overview");
   await expect(page.getByText("20 last active of 126")).toBeVisible();
   await spoil(page, { task_board: { wait: 600 } });
   await page.keyboard.press("Control+k");
@@ -166,7 +166,7 @@ test("the filter of the projects and the address always say the same", async ({ 
 
 test("in a small window the bell and the search are there without scrolling", async ({ page }) => {
   await open(page, "/p/pr0004/roadmap", { width: 640, height: 410 });
-  for (const name of [/^Notifications/, "Search or run", "Pause all"]) {
+  for (const name of [/^Notifications/, "Find anything", "Pause all"]) {
     await expect(page.getByRole("button", { name })).toBeInViewport({ ratio: 1 });
   }
 });

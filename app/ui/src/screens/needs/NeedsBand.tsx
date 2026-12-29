@@ -90,7 +90,8 @@ function NeedsWalk({ view }: { view: WalkView }) {
   );
 }
 
-function One({ waiting, isNamed }: { waiting: Waiting; isNamed: boolean }) {
+/** One thing that waits, with everything that can be done about it. */
+export function One({ waiting, isNamed }: { waiting: Waiting; isNamed: boolean }) {
   if (waiting.kind === "ask") return <Asks asks={[waiting.ask]} className="rounded" named />;
   if (waiting.kind === "task") return <NeedsTask item={waiting.item} isNamed={isNamed} />;
   if (waiting.kind === "walk") return <NeedsWalk view={waiting.view} />;
