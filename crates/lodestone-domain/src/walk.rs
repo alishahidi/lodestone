@@ -878,6 +878,9 @@ mod tests {
         assert_eq!(verdict(&walk), Some(Verdict::NotReady));
         // The tests can run again, and the merge then waits for what they say. After it landed they cannot.
         let mut again = walk.clone();
+        for before in &mut again.steps[..3] {
+            before.state = StepState::Done;
+        }
         assert!(!again.repeat(0), "the merge is not made again this way");
         assert!(again.repeat(3) && again.current() == Some(3));
         assert_eq!(
