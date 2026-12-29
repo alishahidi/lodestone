@@ -85,6 +85,9 @@ export function progressOf({ walk }: WalkView): string {
 /** Git steps that only the user does. Alone they need no page of their own. */
 const isUsers = ({ step }: Asked) => step === "commit" || step === "push" || step === "pull_request";
 
+/** Whether a task does the step. */
+export const hasTask = ({ kind }: Pick<WalkStep, "kind">) => kind === "change" || kind === "document" || kind === "answer";
+
 /** Whether one branch gets another one. */
 export const hasMerge = ({ steps }: Understood) => steps.some((s) => s.step === "get" || s.step === "merge");
 

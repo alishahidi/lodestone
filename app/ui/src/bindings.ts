@@ -191,6 +191,11 @@ export const commands = {
 	walkStop: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("walk_stop", { id }, options),
 	/** Leaves out the step where a request stands. For a merge that is every step of it: its branch stays as it is. */
 	walkLeaveOut: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("walk_leave_out", { id }, options),
+	/**
+	 * Goes on without the look at a merge that cannot be done now, such as when Claude Code is at its limit. The merge itself stays,
+	 * and then waits for a click.
+	 */
+	walkSkipLook: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("walk_skip_look", { id }, options),
 	/** The user did the step that only they do: a commit, a push or a pull request. */
 	walkDidIt: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("walk_did_it", { id }, options),
 	/** Forgets a request. What it did stays, also in git. */

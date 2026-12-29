@@ -448,6 +448,19 @@ impl Walk {
         self.steps.iter().filter(|s| s.is_over()).count()
     }
 
+    /// Leaves out one look at the merge that cannot be done now, and nothing else. The merge then waits for the user. Says whether
+    /// it stands at such a step.
+    pub fn skip_look(&mut self) -> bool {
+        let looks = [StepKind::Fits, StepKind::Safe, StepKind::Test];
+        let at = self.current().filter(|at| self.is_in_merge(*at));
+        let Some(at) = at.filter(|at| looks.contains(&self.steps[*at].kind)) else {
+            return false;
+        };
+        self.steps[at].state = StepState::Skipped;
+        self.steps[at].note = Some("You went on without it.".into());
+        true
+    }
+
     /// Lets a step that is over run once more, with what comes after it in the merge. The merge itself stays as it was made. Says
     /// whether that step can run again now.
     pub fn repeat(&mut self, at: usize) -> bool {
@@ -523,6 +536,17 @@ impl Walk {
                     false => Verdict::Look,
                 };
                 say(how, risk.words.clone());
+            }
+        }
+        for (kind, words) in [
+            (StepKind::Safe, "Nobody looked for what can go wrong."),
+            (
+                StepKind::Fits,
+                "It was not compared with the linked projects.",
+            ),
+        ] {
+            if find(kind).is_some_and(|s| s.state == StepState::Skipped) {
+                say(Verdict::Look, words.into());
             }
         }
         let fits = find(StepKind::Fits).map_or(&[][..], |s| s.fits.as_slice());
@@ -861,6 +885,12 @@ mod tests {
             Some(Verdict::Look),
             "the migration is still known"
         );
+        // Without the tests the merge can go on, but never by itself.
+        let mut without = again.clone();
+        assert!(without.skip_look() && without.current() == Some(4));
+        let (_, why) = without.verdict().expect("the merge is made");
+        assert!(why.iter().any(|w| w == "It was not tested."), "{why:?}");
+        assert!(!without.skip_look(), "the merge itself is no look");
         again.steps[4].state = StepState::Done;
         assert!(!again.repeat(3));
         walk.leave_out_merge();

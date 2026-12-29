@@ -137,7 +137,13 @@ function Place({ open, count, draft, said, decided, onDecide }: {
 }
 
 /** A merge in which both branches changed the same lines: the user decides each place, then it is merged. */
-export function MergeToDecide({ project, draft }: { project: Project; draft: MergeDraft }) {
+export function MergeToDecide({ project, draft, onDecided, isGoing = false }: {
+  project: Project;
+  draft: MergeDraft;
+  /** The merge belongs to a request, which looks at it and tests it before the branch gets it. So nothing is merged here. */
+  onDecided?: () => void;
+  isGoing?: boolean;
+}) {
   const decide = useDecide(project.id);
   const explain = useExplainMerge(project.id);
   const attempt = useTryMerge(project.id);
@@ -193,15 +199,16 @@ export function MergeToDecide({ project, draft }: { project: Project; draft: Mer
           ))}
         {error && <p role="alert" className="text-failed wrap-anywhere">{errorMessage(error)}</p>}
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <SureButton variant="primary" sure="Merge it now" busy={isBusy} off={cannot} title={why} onConfirm={() => finish.mutate(undefined)}>
+          {onDecided && <Button variant="primary" busy={isGoing} disabled={cannot} title={why} onClick={onDecided}>Go on with these lines</Button>}
+          {!onDecided && <SureButton variant="primary" sure="Merge it now" busy={isBusy} off={cannot} title={why} onConfirm={() => finish.mutate(undefined)}>
             Finish the merge
-          </SureButton>
+          </SureButton>}
           <Button busy={attempt.isPending} aria-disabled={cannot || isBusy} title={why ?? "Runs your build and tests on the merged files, in a folder of its own"} onClick={() => cannot || isBusy || withTrust(() => attempt.mutate())}>
             Try it with my checks
           </Button>
-          <SureButton sure="Forget this merge" busy={isBusy} onConfirm={() => drop.mutate(undefined)}>
+          {!onDecided && <SureButton sure="Forget this merge" busy={isBusy} onConfirm={() => drop.mutate(undefined)}>
             Do not merge
-          </SureButton>
+          </SureButton>}
           {left > 0 && <span className="text-fg2">{`${plural(left, "place")} left to decide`}</span>}
         </div>
       </div>

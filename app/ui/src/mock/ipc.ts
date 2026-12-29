@@ -2248,6 +2248,7 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "walk_plan":
     case "walk_thread":
     case "walk_repeat":
+    case "walk_skip_look":
     case "walk_list":
     case "walk_get":
     case "walk_start":
@@ -2268,7 +2269,16 @@ function handle(db: Db, cmd: string, a: Args): unknown {
           known.push({ name, base, finish: "merge", is_users: false });
         },
         isWaiting: db.isWaiting,
+        once: db.walks.once,
         idOf: (name) => db.projects.find((r) => r.project.name === name)?.project.id,
+        makeTask: (id, words, way, branch) => doRequest(db, id, words, way, branch).id,
+        taskOf: (id) => {
+          const task = findTask(db, id);
+          return { status: task.status, why: task.status_reason ?? null };
+        },
+        pauseTask: (id) => void pauseTask(db, id),
+        resumeTask: (id) => findTask(db, id).status === "paused" && void resumeTask(db, id),
+        isTrusted: (id) => Boolean(findProject(db, id).project.trusted_at),
         saveDocument: (projectId, path, text) => handleDocs(db.docs, "doc_list", { projectId }) && db.docs.get(projectId)?.set(path, { text, at: Date.now() }),
       }, cmd, a);
     }

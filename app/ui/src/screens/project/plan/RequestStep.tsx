@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
-import { useLocation } from "react-router";
+import { useLocation, useNavigate } from "react-router";
+import { requestPath } from "@/lib/walks";
 import type { JobSize, PlanDraft, Project } from "@/bindings";
 import { Button } from "@/components/Button";
 import { Section } from "@/components/Section";
@@ -156,6 +157,7 @@ export function RequestStep({ project, draft: last }: { project: Project; draft:
   const approved = Boolean(last?.approved_at);
   const draft = approved ? null : last;
   const box = useRef<HTMLTextAreaElement>(null);
+  const navigate = useNavigate();
   const cameFromComposer = (useLocation().state as { sizing?: boolean } | null)?.sizing === true;
   const run = usePlanningRun(project.id);
   const sizeRequest = useSizeRequest(project.id);
@@ -193,6 +195,7 @@ export function RequestStep({ project, draft: last }: { project: Project; draft:
               planNote={draft ? "The request changed after it was sized." : undefined}
               disabled={false}
               onPlan={start}
+              onBegun={(view) => void navigate(requestPath(view))}
               onText={(t) => setText(project.id, t)}
             />
           )}

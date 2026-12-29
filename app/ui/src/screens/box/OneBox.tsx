@@ -1,6 +1,6 @@
 import { useState, type Ref } from "react";
 import { useNavigate } from "react-router";
-import type { Project } from "@/bindings";
+import type { Project, TalkPlace, WalkView } from "@/bindings";
 import { LinkButton } from "@/components/Button";
 import { Select } from "@/components/Select";
 import { StatusLabel } from "@/components/Status";
@@ -8,18 +8,22 @@ import { errorMessage } from "@/lib/errors";
 import { intentOf, type Intent } from "@/lib/intent";
 import { useRelated, useStartTalk } from "@/queries/box";
 import { usePlanDraft, usePlanningRun, useSizeRequest } from "@/queries/hooks";
-import { useBox, type Mode } from "@/stores/box";
+import { useBox, type About, type Mode } from "@/stores/box";
+import { usePlanWalk } from "@/queries/walks";
+import { requestPath } from "@/lib/walks";
 import { usePlanning } from "@/stores/planning";
+import { askSoon } from "@/stores/talks";
 import { RequestBox } from "../project/RequestBox";
 import { useTrustFirst } from "../project/plan/useTrustFirst";
 import { Ways } from "../project/Ways";
 import { Chips } from "./Chips";
+import { Earlier } from "./Earlier";
 import { MeantCard } from "./MeantCard";
 import { Plus } from "./Plus";
 
 const modes: { value: Mode; label: string }[] = [
+  { value: "go", label: "Do what is clear" },
   { value: "ask", label: "Ask first" },
-  { value: "go", label: "Just do it" },
   { value: "answer", label: "Only answer" },
   { value: "talk", label: "Just talk" },
 ];
@@ -28,13 +32,15 @@ const modes: { value: Mode; label: string }[] = [
  * The one box for every message, the same on Home and in a project. Without an `open` project, the words, the user or the last work say
  * which one is meant. The words are kept under `textKey` until something is made of them.
  */
-export function OneBox({ projects, open, workspaceId, textKey, inputRef }: {
+export function OneBox({ projects, open, workspaceId, textKey, inputRef, talk: inTalk }: {
   /** The one that was worked on last stands first. */
   projects: [Project, ...Project[]];
   open: Project | null;
   workspaceId: string;
   textKey: string;
   inputRef?: Ref<HTMLTextAreaElement>;
+  /** The talk that it stands in. */
+  talk?: { place: TalkPlace; about: About | undefined; sendNow: string | null; onBegun: (view: WalkView) => void };
 }) {
   const navigate = useNavigate();
   const text = usePlanning((s) => s.texts[textKey] ?? "");
@@ -49,24 +55,33 @@ export function OneBox({ projects, open, workspaceId, textKey, inputRef }: {
   const sizeRequest = useSizeRequest(project.id);
   const running = usePlanningRun(project.id)?.status === "pending";
   const draft = usePlanDraft(project.id).data;
-  const talk = useStartTalk(project.id);
+  const talk = useStartTalk(project.id, inTalk?.place);
+  const planWalk = usePlanWalk(project.id, inTalk?.place);
   const { withTrust, dialog } = useTrustFirst(project);
   const write = (words: string) => setText(textKey, words);
   const isDone = () => {
     write("");
     setChosen(null);
   };
-  const plan = (request: string) => {
-    sizeRequest.mutate(request);
-    if (textKey !== project.id) isDone();
-    void navigate(`/p/${project.id}/plan`, { state: { sizing: true } });
-  };
+  const goTo = (view: WalkView) => (inTalk ? inTalk.onBegun(view) : void navigate(requestPath(view)));
+  const plan = (request: string) =>
+    withTrust(() =>
+      planWalk.mutate(request, {
+        onSuccess: (view) => {
+          sizeRequest.mutate(request);
+          // The plan keeps the words of its project until it is sized.
+          if (textKey !== project.id) isDone();
+          goTo(view);
+        },
+      }),
+    );
   const start = (words: string) =>
     withTrust(() =>
       talk.mutate(words, {
-        onSuccess: ({ walk }) => {
+        onSuccess: (view) => {
+          askSoon(view.walk.id);
           isDone();
-          void navigate(`/p/${walk.project_id}/request/${walk.id}`, { state: { ask: words } });
+          goTo(view);
         },
       }),
     );
@@ -81,12 +96,14 @@ export function OneBox({ projects, open, workspaceId, textKey, inputRef }: {
       text={text}
       onChange={write}
       readOnly={running}
+      isInTalk={inTalk !== undefined}
       inputRef={inputRef}
       title={open ? undefined : "What do you want to do?"}
       lead={lead}
       tools={
         <>
           <Plus project={project} text={text} onChange={write} />
+          <Earlier workspaceId={workspaceId} onChoose={write} />
           <Select aria-label="How it works" look="plain" className="ml-auto w-auto!" value={mode} onChange={setMode} options={modes} />
         </>
       }
@@ -106,7 +123,7 @@ export function OneBox({ projects, open, workspaceId, textKey, inputRef }: {
           disabled={talk.isPending}
           onPlan={plan}
           onTalk={start}
-          onInstead={() => (setInstead(text), mode === "talk" && setMode("ask"))}
+          onInstead={() => (setInstead(text), mode === "talk" && setMode("go"))}
           onDone={isDone}
         />
       )}
@@ -117,6 +134,10 @@ export function OneBox({ projects, open, workspaceId, textKey, inputRef }: {
           text={text}
           mode={mode}
           related={related}
+          about={inTalk?.about}
+          place={inTalk?.place}
+          sendNow={inTalk?.sendNow}
+          onBegun={goTo}
           planLabel="Plan it"
           planNote={draft && !draft.approved_at ? "A plan replaces the request you are planning. Its documents stay." : undefined}
           disabled={running}
@@ -125,7 +146,7 @@ export function OneBox({ projects, open, workspaceId, textKey, inputRef }: {
           onStarted={textKey === project.id ? undefined : isDone}
         />
       )}
-      {talk.error && <p role="alert" className="text-failed wrap-anywhere">{errorMessage(talk.error)}</p>}
+      {(talk.error ?? planWalk.error) && <p role="alert" className="text-failed wrap-anywhere">{errorMessage(talk.error ?? planWalk.error)}</p>}
       {dialog}
     </RequestBox>
   );

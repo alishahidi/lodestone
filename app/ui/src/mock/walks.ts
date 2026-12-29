@@ -1,9 +1,9 @@
 /** Requests with steps, in the browser's stand-in. Each step takes a moment, so its page can be seen at work. */
-import { events, type AskedStep, type BranchChoice, type BroughtFile, type Check, type LinkedProject, type NewWalk, type StepKind, type TalkPlace, type Understood, type Verdict, type WalkEnds, type WalkStep, type WalkView } from "@/bindings";
+import { events, type AskedStep, type BranchChoice, type BroughtFile, type Check, type LinkedProject, type NewWalk, type StepKind, type TalkPlace, type TaskStatus, type TaskWay, type Understood, type Verdict, type WalkEnds, type WalkStep, type WalkView } from "@/bindings";
 
 const WAIT_MS = 350;
-export interface WalkDb { all: WalkView[]; running: Set<string> }
-export const walkDb = (): WalkDb => ({ all: [], running: new Set() });
+export interface WalkDb { all: WalkView[]; running: Set<string>; once: Set<string> }
+export const walkDb = (): WalkDb => ({ all: [], running: new Set(), once: new Set() });
 const err = (code: string, message: string) => ({ code, message, details: null });
 
 /** What the stand-in of requests has to know of the others. */
@@ -11,8 +11,16 @@ export interface WalkAround {
   here: string;
   makeBranch: (projectId: string, name: string, base: string) => void;
   isWaiting: boolean;
+  /** Problems that happened already: each happens once, so that trying again helps. */
+  once: Set<string>;
   /** The id of a project by its name. */
   idOf: (name: string) => string | undefined;
+  /** Makes the task of a step, as `do_request` does. */
+  makeTask: (projectId: string, words: string, way: TaskWay, branch: BranchChoice | null) => string;
+  taskOf: (id: string) => { status: TaskStatus; why: string | null };
+  pauseTask: (id: string) => void;
+  resumeTask: (id: string) => void;
+  isTrusted: (projectId: string) => boolean;
   saveDocument: (projectId: string, path: string, text: string) => void;
 }
 
@@ -60,6 +68,12 @@ function endsOf(asked: Understood, chosen: BranchChoice | null | undefined, arou
 /** What each step finds. A request with the word "breaks" has a test that fails. */
 function find(view: WalkView, s: WalkStep, isSure: boolean, around: WalkAround): string | null {
   const { merge, request } = view.walk;
+  // Words that let the stand-in fail in the ways of the real app.
+  const says = (word: RegExp) => word.test(request) && !around.once.has(`${view.walk.id} ${word.source}`) && Boolean(around.once.add(`${view.walk.id} ${word.source}`));
+  if (s.kind === "prepare" && says(/\bno network\b/i)) return "The remote cannot be reached. Nothing was merged.";
+  if (s.kind === "prepare" && says(/\bconflict\b/i)) return "One file was changed on both sides. Decide which lines stay, then go on.";
+  if (s.kind === "safe" && says(/\blimit\b/i)) return "Claude Code is at its limit until 18:00.";
+  if (s.kind === "land" && isSure && says(/\bnot committed\b/i)) return `Your folder has changes in ${merge?.into} that are not committed. Commit them, then try again. Nothing changed.`;
   const breaks = /\bbreaks\b/i.test(request);
   if (s.kind === "prepare" && merge && view.walk.branch?.is_new && view.walk.branch.name === merge.into) {
     around.makeBranch(view.walk.project_id, merge.into, view.walk.branch.base);
@@ -99,7 +113,7 @@ function find(view: WalkView, s: WalkStep, isSure: boolean, around: WalkAround):
     if (!isSure) return breaks ? "Something is wrong. Look at it before you merge." : view.verdict === "look" ? "Look at the points first. Merge when they are fine." : view.walk.waits ? "This is another project of your request, so its merge waits for your click." : null;
     s.note = `${merge?.into} has it now. You can undo the merge on the Code tab.`;
   }
-  if (s.kind === "answer") s.note = "Two commits are only here: the new rate, and its test.";
+
   if (s.kind === "commit") return "Look at your changes and commit them.";
   if (s.kind === "push") return "Push the branch when you want.";
   if (s.kind === "pull_request") return "Open the pull request when you want.";
@@ -113,11 +127,43 @@ function judge(view: WalkView) {
   const points = all.flatMap((s) => s.safety?.risks ?? []).map((r) => r.words);
   const migrations = all.flatMap((s) => s.files).some((f) => f.sort === "migration") ? ["It changes a database: look at the migration."] : [];
   const missing = all.flatMap((s) => s.fits ?? []).filter((f) => f.state === "missing").map((f) => f.words);
+  const skipped = (kind: StepKind, words: string) => (all.some((s) => s.kind === kind && s.state === "skipped") ? [words] : []);
+  points.push(...skipped("safe", "Nobody looked for what can go wrong."), ...skipped("fits", "It was not compared with the linked projects."), ...skipped("test", "It was not tested."));
   view.why = [...failed, ...missing, ...points, ...migrations];
   view.verdict = (failed.length > 0 ? "not_ready" : view.why.length > 0 ? "look" : "ready") satisfies Verdict;
 }
 
 const isOver = (s: WalkStep) => s.state === "done" || s.state === "skipped" || (s.state === "failed" && s.checks.length > 0);
+
+/** Lets a task do a step, and waits for its end, as `task_with` in Rust. Says why it needs the user. */
+async function withTask(db: WalkDb, { walk }: WalkView, now: WalkStep, around: WalkAround, tell: () => Promise<unknown>): Promise<string | null> {
+  if (now.kind !== "change" && now.kind !== "answer") return null;
+  try {
+    if (now.task_id) around.resumeTask(now.task_id);
+    else {
+      now.task_id = around.makeTask(walk.project_id, now.words && walk.steps.length > 1 ? now.words : walk.request, now.kind === "answer" ? "answer" : walk.way, walk.branch ?? null);
+      walk.branch = null;
+      await tell();
+    }
+  } catch (e) {
+    return (e as { message: string }).message;
+  }
+  while (db.running.has(walk.id)) {
+    const { status, why } = around.taskOf(now.task_id);
+    if (status === "done") {
+      now.note = now.kind === "change" ? "The total adds up all lines now, and a test shows it." : "Two commits are only here: the new rate, and its test.";
+      return null;
+    }
+    if (status === "skipped") {
+      now.state = "skipped";
+      return null;
+    }
+    if (["needs_human", "failed", "blocked"].includes(status)) return `The task needs you. ${why ?? ""}`;
+    if (status === "with_you") return "You work on the task by hand.";
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  return null;
+}
 
 async function work(db: WalkDb, view: WalkView, isSure: boolean, around: WalkAround) {
   const wait = around.isWaiting ? 600_000 : WAIT_MS;
@@ -134,13 +180,14 @@ async function work(db: WalkDb, view: WalkView, isSure: boolean, around: WalkAro
     Object.assign(now, { state: "running", note: null });
     await tell();
     await new Promise((r) => setTimeout(r, wait));
+    const byTask = await withTask(db, view, now, around, tell);
     if (!db.running.has(walk.id)) {
       now.state = "waiting";
       walk.state = "stopped";
       return tell();
     }
-    const why = find(view, now, isSure, around);
-    now.state = why ? "needs_you" : now.checks.some((c) => c.status === "failed") ? "failed" : "done";
+    const why = byTask ?? (now.state === "skipped" ? null : find(view, now, isSure, around));
+    now.state = why ? "needs_you" : now.state === "skipped" ? "skipped" : now.checks.some((c) => c.status === "failed") ? "failed" : "done";
     judge(view);
     if (why) {
       now.note = why;
@@ -174,6 +221,9 @@ export function handleWalks(db: WalkDb, around: WalkAround, cmd: string, a: Reco
   // The stand-in keeps requests of one workspace only.
   if (cmd === "walk_open") return structuredClone(db.all.filter((v) => v.walk.state !== "done"));
   if (cmd === "walk_recent") return structuredClone(db.all.toSorted((x, y) => y.walk.updated_at - x.walk.updated_at));
+  const trust = (id: string) => {
+    if (!around.isTrusted(id)) throw err("not_trusted", "Lodestone needs your trust in this project before it runs anything of it.");
+  };
   const byId = (id: string) => {
     const one = db.all.find((v) => v.walk.id === id);
     if (!one) throw err("not_found", "request not found");
@@ -207,6 +257,7 @@ export function handleWalks(db: WalkDb, around: WalkAround, cmd: string, a: Reco
   };
   if (cmd === "walk_talk" || cmd === "walk_plan") {
     if (!String(a.words).trim()) throw err("invalid", "Write something first.");
+    trust(String(a.projectId));
     const place = placeOf(a.place as TalkPlace);
     const isPlan = cmd === "walk_plan";
     if (isPlan) endPlans(db, String(a.projectId), true);
@@ -218,6 +269,7 @@ export function handleWalks(db: WalkDb, around: WalkAround, cmd: string, a: Reco
   if (cmd === "walk_ends") return endsOf(a.understood as Understood, a.branch as BranchChoice | null, around);
   if (cmd === "walk_start") {
     const { project_id: projectId, request, understood, branch, ends: seen, waits, place } = a.walk as NewWalk;
+    trust(projectId);
     const ends = endsOf(understood, branch, around);
     if (seen && ends && (seen.from !== ends.from || seen.into !== ends.into || seen.is_new !== ends.is_new)) throw err("invalid", `Another branch is checked out now: ${ends.from} would go into ${ends.into}. Look at it, then start again.`);
     const where = placeOf(place);
@@ -246,8 +298,15 @@ export function handleWalks(db: WalkDb, around: WalkAround, cmd: string, a: Reco
       void work(db, view, false, around);
       return null;
     }
+    case "walk_skip_look":
+      if (!now || !["fits", "safe", "test"].includes(now.kind)) throw err("invalid", "There is nothing to look at now.");
+      Object.assign(now, { state: "skipped", note: "You went on without it." });
+      judge(view);
+      void work(db, view, false, around);
+      return null;
     case "walk_stop":
       db.running.delete(view.walk.id);
+      if (now?.state === "running" && now.task_id) around.pauseTask(now.task_id);
       if (now) now.state = "waiting";
       view.walk.state = "stopped";
       return null;

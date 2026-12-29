@@ -118,6 +118,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::walks::walk_repeat,
             commands::walks::walk_stop,
             commands::walks::walk_leave_out,
+            commands::walks::walk_skip_look,
             commands::walks::walk_did_it,
             commands::walks::walk_delete,
             commands::walks::walk_ask,

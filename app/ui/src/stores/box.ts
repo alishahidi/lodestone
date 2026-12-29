@@ -27,14 +27,19 @@ interface BoxStore {
 export const useBox = create<BoxStore>()(
   persist(
     (set) => ({
-      mode: "ask",
+      mode: "go",
       setMode: (mode) => set({ mode }),
       picked: {},
       pick: (projectId, name, isOn) => set((s) => ({ picked: { ...s.picked, [projectId]: { ...s.picked[projectId], [name]: isOn } } })),
       about: {},
       setAbout: (projectId, about) => set((s) => ({ about: { ...s.about, [projectId]: about } })),
     }),
-    { name: "lodestone.box", storage: createJSONStorage(() => ({ getItem: readStored, setItem: writeStored, removeItem: () => {} })) },
+    {
+      name: "lodestone.box",
+      version: 1,
+      // "Ask first" was the usual one before, and nobody had to choose it. It can be chosen again.
+      migrate: (kept) => ({ ...(kept as BoxStore), mode: (kept as BoxStore).mode === "ask" ? "go" : (kept as BoxStore).mode }),
+       storage: createJSONStorage(() => ({ getItem: readStored, setItem: writeStored, removeItem: () => {} })) },
   ),
 );
 

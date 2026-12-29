@@ -15,6 +15,7 @@ export function RequestBox({
   readOnly,
   inputRef,
   title = "What do you want to build or change?",
+  isInTalk = false,
   lead,
   tools,
   chips,
@@ -27,6 +28,8 @@ export function RequestBox({
   readOnly: boolean;
   inputRef?: Ref<HTMLTextAreaElement>;
   title?: string;
+  /** It stands below a talk, where everybody knows what it is for. */
+  isInTalk?: boolean;
   /** Stands first above the words, such as the choice of the project. */
   lead?: ReactNode;
   /** Stands last above the words. */
@@ -45,35 +48,35 @@ export function RequestBox({
   const files = useAtFiles({ projects: [{ id: project.id, name: "" }], text, onChange, around: all, label: "Files of the project" });
   return (
     <section className="flex min-w-0 flex-col gap-2" aria-labelledby={id}>
-      <h2 id={id} className="flex min-h-8 items-center text-base font-bold">
+      <h2 id={id} className={isInTalk ? "sr-only" : "flex min-h-8 items-center text-base font-bold"}>
         {title}
       </h2>
       <div ref={all} className="askbox">
-        {/* Above the words: Tab goes from the box to what sends them. */}
-        <div className="flex min-w-0 flex-wrap items-center gap-2 border-b border-line p-1">
-          {!readOnly && lead}
-          {!readOnly && <BranchPicker project={project} request={text} />}
-          <AttachButton busy={readOnly} add={add} isOver={isOver} />
-          {!readOnly && tools}
-          {!readOnly && <NewBranchFields project={project} request={text} />}
-        </div>
         <WriteBox
           inputRef={inputRef}
-          rows={isUnderstood ? 1 : 4}
+          rows={isUnderstood ? 1 : isInTalk ? 2 : 4}
           className="bare"
           value={text}
           readOnly={readOnly}
           onChange={(words) => (slash.write(words), files.write(words))}
           onPaste={paste}
           aria-labelledby={id}
-          placeholder="Send customers a reminder three days before an invoice is due"
+          placeholder={isInTalk ? "Fix, plan, merge, ask, write: just say it" : "Send customers a reminder three days before an invoice is due"}
         >
           <div className="flex min-w-0 flex-col gap-2 px-3 pb-2 empty:hidden">
             {!readOnly && files.list}
             {!readOnly && slash.list}
             {!readOnly && chips}
             <Attachments to={to} busy={readOnly} add={add} />
-            <div className="flex min-w-0 flex-wrap items-center gap-2 empty:hidden">{children}</div>
+            {/* One row for all: what belongs to the words, and what sends them. */}
+            <div className="flex min-w-0 flex-wrap items-center gap-1">
+              {!readOnly && lead}
+              {!readOnly && <BranchPicker project={project} request={text} />}
+              <AttachButton busy={readOnly} add={add} isOver={isOver} />
+              {!readOnly && tools}
+              {!readOnly && <NewBranchFields project={project} request={text} />}
+              {children}
+            </div>
           </div>
         </WriteBox>
       </div>

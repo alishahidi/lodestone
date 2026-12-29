@@ -483,6 +483,25 @@ pub async fn leave_out(state: &AppState, id: &str) -> AppResult<()> {
     Ok(state.store.keep_walk(&mut walk).await?)
 }
 
+/// Goes on without the look at a merge that cannot be done now, such as when Claude Code is at its limit. The merge itself stays,
+/// and then waits for a click.
+#[tauri::command]
+pub async fn walk_skip_look(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> AppResult<()> {
+    {
+        let _ticket = reserve(&state, &id)?;
+        let mut walk = state.store.get_walk(&id).await?;
+        if !walk.skip_look() {
+            return Err(invalid("There is nothing to look at now."));
+        }
+        state.store.keep_walk(&mut walk).await?;
+    }
+    begin(&app, &state, &id, false)
+}
+
 /// The user did the step that only they do: a commit, a push or a pull request.
 #[tauri::command]
 pub async fn walk_did_it(app: AppHandle, state: State<'_, AppState>, id: String) -> AppResult<()> {

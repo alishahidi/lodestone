@@ -122,9 +122,12 @@ export function useStartWalk(projectId: string, place: TalkPlace = {}) {
       useBranches.getState().choose(projectId, undefined);
       if (usePlanning.getState().texts[projectId] === typed) usePlanning.getState().clearText(projectId);
       keep(qc, view);
+      void qc.invalidateQueries({ queryKey: qk.allAttached });
       void qc.invalidateQueries({ queryKey: ["walks", "open"] });
+      void qc.invalidateQueries({ queryKey: ["walks", "recent"] });
       void qc.invalidateQueries({ queryKey: ["walk-thread"] });
     },
+    onSettled: () => refreshWork(qc, projectId),
   });
 }
 
@@ -132,8 +135,9 @@ export function useStartWalk(projectId: string, place: TalkPlace = {}) {
 export function useWalkAction(id: string, projectId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (act: "go on" | "sure" | "stop" | "leave out" | "did it") => {
+    mutationFn: (act: "without the look" | "go on" | "sure" | "stop" | "leave out" | "did it") => {
       if (act === "stop") return commands.walkStop(id);
+      if (act === "without the look") return commands.walkSkipLook(id);
       if (act === "leave out") return commands.walkLeaveOut(id);
       if (act === "did it") return commands.walkDidIt(id);
       return commands.walkGoOn(id, act === "sure");

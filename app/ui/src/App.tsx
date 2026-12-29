@@ -27,6 +27,7 @@ import { ProjectScreen } from "@/screens/project/ProjectScreen";
 import { RequestsScreen } from "@/screens/RequestsScreen";
 import { ReportsScreen } from "./screens/reports/ReportsScreen";
 import { TaskDialogs } from "@/screens/project/task/taskMenu";
+import { TalkScreen } from "@/screens/talk/TalkScreen";
 import { SetupScreen } from "@/screens/SetupScreen";
 import { WorkspacesScreen } from "@/screens/WorkspacesScreen";
 
@@ -90,7 +91,7 @@ export function App() {
         <Route path="w/:ws/links" element={<LinksScreen />} />
         <Route path="w/:ws/budget" element={<BudgetScreen />} />
         <Route path="w/:ws/reports" element={<ReportsScreen />} />
-        <Route path="p/:id/request/:walk" element={<ProjectScreen />} />
+        <Route path="p/:id/request/:walk" element={<TalkScreen />} />
         <Route path="p/:id/:tab?" element={<ProjectScreen />} />
         <Route path="workspaces" element={<WorkspacesScreen />} />
         <Route path="setup" element={<SetupRoute />} />

@@ -123,7 +123,8 @@ function OpenDoc({ project, doc, files }: { project: Project; doc: DocText; file
   );
 }
 
-function Reader({ project, path, files }: { project: Project; path: string; files: DocFile[] }) {
+/** One document by its path. */
+export function Reader({ project, path, files }: { project: Project; path: string; files: DocFile[] }) {
   const doc = useDoc(project.id, path);
   if (doc.isError && !doc.data) {
     if (isAppError(doc.error) && doc.error.code === "not_found") return <SectionEmpty>This document is not there any more.</SectionEmpty>;
