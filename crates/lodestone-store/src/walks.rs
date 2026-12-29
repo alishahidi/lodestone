@@ -1,7 +1,7 @@
 //! Requests that are worked through step by step.
 
 use lodestone_domain::walk::{Walk, WalkMerge, WalkState, WalkStep};
-use lodestone_domain::TaskWay;
+use lodestone_domain::{Id, TaskWay};
 
 use crate::rows::{from_json, to_json};
 use crate::{new_id, now_ms, Store, StoreError, StoreResult};
@@ -15,8 +15,20 @@ impl Store {
         steps: Vec<WalkStep>,
         merge: Option<WalkMerge>,
     ) -> StoreResult<Walk> {
+        let mut walk = Self::new_walk(project_id, request, steps, merge);
+        self.keep_walk(&mut walk).await?;
+        Ok(walk)
+    }
+
+    /// A new request that is not kept yet.
+    pub fn new_walk(
+        project_id: &str,
+        request: &str,
+        steps: Vec<WalkStep>,
+        merge: Option<WalkMerge>,
+    ) -> Walk {
         let now = now_ms();
-        let mut walk = Walk {
+        Walk {
             id: new_id(),
             project_id: project_id.to_owned(),
             request: request.trim().to_owned(),
@@ -28,11 +40,11 @@ impl Store {
             talk: Vec::new(),
             linked: Vec::new(),
             waits: false,
+            thread: None,
+            after: None,
             created_at: now,
             updated_at: now,
-        };
-        self.keep_walk(&mut walk).await?;
-        Ok(walk)
+        }
     }
 
     /// Keeps how far a request is, and notes the time.
@@ -71,6 +83,29 @@ impl Store {
         let rows = rows.fetch_all(&self.pool).await?;
         rows.iter()
             .map(|json| from_json("walks.walk", json))
+            .collect()
+    }
+
+    /// Every message of one talk in its order. `first` is the id of the first one.
+    pub async fn list_thread(&self, first: &str) -> StoreResult<Vec<Walk>> {
+        let rows = sqlx::query_scalar!(
+            "SELECT walk FROM walks WHERE id = ? OR thread = ? ORDER BY created_at, rowid",
+            first,
+            first
+        );
+        let rows = rows.fetch_all(&self.pool).await?;
+        rows.iter()
+            .map(|json| from_json("walks.walk", json))
+            .collect()
+    }
+
+    /// The requests of all workspaces that go on only when the user does something, each with its workspace.
+    pub async fn waiting_walks(&self) -> StoreResult<Vec<(Id, Walk)>> {
+        let rows = sqlx::query!(
+            "SELECT w.walk, p.workspace_id FROM walks w JOIN projects p ON p.id = w.project_id WHERE w.state = 'needs_you'"
+        );
+        let rows = rows.fetch_all(&self.pool).await?.into_iter();
+        rows.map(|r| Ok((r.workspace_id, from_json("walks.walk", &r.walk)?)))
             .collect()
     }
 

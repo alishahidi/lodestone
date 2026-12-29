@@ -73,7 +73,7 @@ it("only talks when the user wants only that", async () => {
   show();
   await userEvent.type(box(), "Is a queue better here?");
   await userEvent.click(screen.getByRole("button", { name: "Talk" }));
-  await waitFor(() => expect(commands.walkTalk).toHaveBeenCalledWith("p1", "Is a queue better here?"));
+  await waitFor(() => expect(commands.walkTalk).toHaveBeenCalledWith("p1", "Is a queue better here?", {}));
 });
 
 it("offers commands after a slash", async () => {

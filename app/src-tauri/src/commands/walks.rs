@@ -19,6 +19,7 @@ use lodestone_orchestrator::commands::COMMAND_LIMIT;
 use lodestone_orchestrator::facts::{without_secrets, Facts};
 use lodestone_orchestrator::schedule::WorkEvent;
 use lodestone_planner::run::PlanningEvent;
+use lodestone_store::Store;
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 use tauri_specta::Event;
@@ -124,23 +125,139 @@ pub async fn walk_recent(
         .collect())
 }
 
+/// Where a message stands: at the end of a talk, or as the beginning of another way. Without either it begins a new talk.
+#[derive(Debug, Clone, Default, serde::Deserialize, specta::Type)]
+pub struct TalkPlace {
+    /// Any message of the talk that it goes on with.
+    pub thread: Option<String>,
+    /// The last message that belongs to both ways. What came after it stays in the other talk only.
+    pub after: Option<String>,
+}
+
+/// Puts a message where it belongs. One that was deleted meanwhile is refused, and nothing is kept.
+async fn put(state: &AppState, walk: &mut Walk, place: &TalkPlace) -> AppResult<()> {
+    (walk.thread, walk.after) = match (&place.thread, &place.after) {
+        (Some(id), _) => {
+            let other = state.store.get_walk(id).await?;
+            (Some(other.thread.unwrap_or(other.id)), None)
+        }
+        (None, Some(id)) => (None, Some(state.store.get_walk(id).await?.id)),
+        (None, None) => (None, None),
+    };
+    Ok(())
+}
+
+/// Every message of the talk that this one belongs to, in its order, with what came before the talk took another way.
+async fn whole_talk(state: &AppState, id: &str) -> AppResult<Vec<Walk>> {
+    let walk = state.store.get_walk(id).await?;
+    let first = walk.thread.unwrap_or(walk.id);
+    let mut all = state.store.list_thread(&first).await?;
+    // Every way began after an earlier one, so this ends.
+    while let Some(after) = all.first().and_then(|w| w.after.clone()) {
+        let Ok(last) = state.store.get_walk(&after).await else {
+            // It was deleted. What is left can still be read.
+            break;
+        };
+        let first = last.thread.unwrap_or(last.id);
+        let mut before = state.store.list_thread(&first).await?;
+        let end = before.iter().position(|w| w.id == after);
+        before.truncate(end.map_or(0, |at| at + 1));
+        if before.is_empty() {
+            break;
+        }
+        before.append(&mut all);
+        all = before;
+    }
+    Ok(all)
+}
+
+/// Every message of the talk that this one belongs to, in its order.
+#[tauri::command]
+pub async fn walk_thread(state: State<'_, AppState>, id: String) -> AppResult<Vec<WalkView>> {
+    let all = whole_talk(&state, &id).await?.into_iter();
+    Ok(all.map(|w| as_it_is(&state, w).into()).collect())
+}
+
 /// Begins a talk: a request without steps. Nothing of it changes a file. [`walk_ask`] gets the answer.
 #[tauri::command]
 pub async fn walk_talk(
     state: State<'_, AppState>,
     project_id: String,
     words: String,
+    place: TalkPlace,
 ) -> AppResult<WalkView> {
-    if words.trim().is_empty() {
-        return Err(invalid("Write something first."));
-    }
-    let project = state.store.get_project(&project_id).await?;
-    require_trust(&project)?;
-    let made = state.store.add_walk(&project_id, &words, Vec::new(), None);
-    let mut walk = made.await?;
+    let mut walk = say(&state, &project_id, &words, Vec::new(), &place).await?;
     walk.state = WalkState::Done;
     state.store.keep_walk(&mut walk).await?;
     Ok(walk.into())
+}
+
+/// Keeps the plan of a request in its talk. The plan is written and approved as always, and this message is over after that.
+/// A project has one plan at a time, so one that still waits is left out.
+#[tauri::command]
+pub async fn walk_plan(
+    state: State<'_, AppState>,
+    project_id: String,
+    words: String,
+    place: TalkPlace,
+) -> AppResult<WalkView> {
+    let steps = vec![WalkStep::new(StepKind::Plan, "")];
+    let mut walk = say(&state, &project_id, &words, steps, &place).await?;
+    end_plans(&state, &project_id, Some(&walk.id)).await?;
+    walk.steps[0].state = StepState::NeedsYou;
+    walk.steps[0].note = Some("Nothing starts before you approve it.".into());
+    walk.state = WalkState::NeedsYou;
+    state.store.keep_walk(&mut walk).await?;
+    Ok(walk.into())
+}
+
+/// Ends the messages of a project that wait for its plan: it was approved, or the message `newer` has the plan now.
+pub(super) async fn end_plans(
+    state: &AppState,
+    project_id: &str,
+    newer: Option<&str>,
+) -> AppResult<()> {
+    for mut walk in state.store.list_walks(project_id).await? {
+        let mut steps = walk.steps.iter_mut();
+        let Some(step) = steps.find(|s| s.kind == StepKind::Plan && !s.is_over()) else {
+            continue;
+        };
+        if newer == Some(walk.id.as_str()) {
+            continue;
+        }
+        (step.state, step.note) = match newer {
+            Some(_) => (
+                StepState::Skipped,
+                Some("Another plan took its place.".into()),
+            ),
+            None => (
+                StepState::Done,
+                Some("You approved it. Its tasks are on the Board.".into()),
+            ),
+        };
+        walk.state = WalkState::Done;
+        state.store.keep_walk(&mut walk).await?;
+    }
+    Ok(())
+}
+
+async fn say(
+    state: &AppState,
+    project_id: &str,
+    words: &str,
+    steps: Vec<WalkStep>,
+    place: &TalkPlace,
+) -> AppResult<Walk> {
+    if words.trim().is_empty() {
+        return Err(invalid("Write something first."));
+    }
+    let project = state.store.get_project(project_id).await?;
+    require_trust(&project)?;
+    // Looked for before anything is kept.
+    let mut there = Store::new_walk(project_id, words, steps, None);
+    put(state, &mut there, place).await?;
+    state.store.keep_walk(&mut there).await?;
+    Ok(there)
 }
 
 /// One request.
@@ -178,6 +295,9 @@ pub struct NewWalk {
     pub ends: Option<WalkEnds>,
     /// Its merge waits for a click of its own, because the user asked for it in another project.
     pub waits: bool,
+    /// Where it stands.
+    #[serde(default)]
+    pub place: TalkPlace,
 }
 
 /// The steps of a request, and its merge. The branch that the user chose counts more than the one that is checked out. What
@@ -269,10 +389,8 @@ pub async fn add(state: &AppState, new: NewWalk) -> AppResult<Walk> {
             )));
         }
     }
-    let made = state
-        .store
-        .add_walk(&project.id, &new.request, steps, merge);
-    let mut walk = made.await?;
+    let mut walk = Store::new_walk(&project.id, &new.request, steps, merge);
+    put(state, &mut walk, &new.place).await?;
     (walk.way, walk.branch, walk.waits) = (new.way, new.branch.clone(), new.waits);
     let others = state.store.list_projects(&project.workspace_id).await?;
     let others = others.into_iter().filter(|p| p.id != project.id);
@@ -301,6 +419,28 @@ pub async fn walk_go_on(
     is_sure: bool,
 ) -> AppResult<()> {
     begin(&app, &state, &id, is_sure)
+}
+
+/// Looks once more at something that was looked at already: the tests run again, or Claude Code reads the merge again.
+#[tauri::command]
+pub async fn walk_repeat(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    step: u32,
+) -> AppResult<()> {
+    repeat(&state, &id, step).await?;
+    begin(&app, &state, &id, false)
+}
+
+/// [`walk_repeat`] without beginning.
+pub async fn repeat(state: &AppState, id: &str, step: u32) -> AppResult<()> {
+    let _ticket = reserve(state, id)?;
+    let mut walk = state.store.get_walk(id).await?;
+    if !walk.repeat(step as usize) {
+        return Err(invalid("This cannot be done again any more."));
+    }
+    Ok(state.store.keep_walk(&mut walk).await?)
 }
 
 /// Stops a request, with the task that works on it. It can go on later.
@@ -384,7 +524,7 @@ pub async fn walk_ask(
     require_trust(&project)?;
     let root = Path::new(&project.root_path);
     let rules = state.work.rules_text(&project).await?;
-    let told = told_so_far(&walk);
+    let told = told_in_talk(&state, &walk).await?;
     let planner = planner(&state).await?;
     let hear = |event: PlanningEvent| {
         if let PlanningEvent::Started { canceller, .. } = event {
@@ -396,9 +536,33 @@ pub async fn walk_ask(
     walk.talk.push(WalkTalk {
         question: question.to_owned(),
         answer: answer.text,
+        at: u32::try_from(walk.steps_over()).ok(),
     });
     state.store.keep_walk(&mut walk).await?;
     Ok(walk.into())
+}
+
+/// Most characters that a question is told of the messages before.
+const MAX_TOLD: usize = 24_000;
+
+/// What the talk found until now, for a question at its end. What is too long loses its beginning.
+async fn told_in_talk(state: &AppState, walk: &Walk) -> AppResult<String> {
+    let mut before = String::new();
+    for earlier in whole_talk(state, &walk.id).await? {
+        if earlier.id == walk.id {
+            break;
+        }
+        before += &format!("{}\n\n", told_so_far(&earlier));
+    }
+    let too_many = before.chars().count().saturating_sub(MAX_TOLD);
+    let before: String = before.chars().skip(too_many).collect();
+    Ok(match before.is_empty() {
+        true => told_so_far(walk),
+        false => format!(
+            "Earlier in this talk:\n{before}\nNow:\n{}",
+            told_so_far(walk)
+        ),
+    })
 }
 
 /// What a request found until now, for a question about it.
@@ -593,6 +757,9 @@ impl Going<'_> {
                 let way = walk.way;
                 self.task(walk, at, way).await
             }
+            StepKind::Plan => Ok(Ended::NeedsYou(
+                "Nothing starts before you approve it.".into(),
+            )),
             StepKind::Commit => Ok(Ended::NeedsYou(
                 "Look at your changes and commit them.".into(),
             )),

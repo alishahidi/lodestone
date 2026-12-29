@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT walk FROM walks WHERE id = ? OR thread = ? ORDER BY created_at, rowid",
+  "describe": {
+    "columns": [
+      {
+        "name": "walk",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "walks",
+            "name": "walk"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "49f87850c45f936f557fe372f054a717a7b7d02b330d4dad23f73f2bcbb67dbd"
+}

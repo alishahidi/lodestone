@@ -108,7 +108,7 @@ import { handleGit, type MockGit } from "./git";
 import { detect } from "./detect";
 import { understand } from "./understand";
 import { handleDocs, type DocDb } from "./docs";
-import { handleWalks, walkDb, type WalkDb } from "./walks";
+import { endPlans, handleWalks, walkDb, type WalkDb } from "./walks";
 import { handleBranches, hereOf, knownBranches, switchTo, takeBranch, type MockBranches } from "./branches";
 import { handleChanges, seedChanges, type MockChanges } from "./changes";
 import { forgetPlanned, handleInbox, seedInbox, type MockInbox } from "./inbox";
@@ -1026,6 +1026,7 @@ function approvePlan(db: Db, projectId: string, version: number, chosen?: Branch
   const branch = !plan || plan.approved_at ? "" : takeBranch(db.branches, row.project, plan.request, branchNames(db, projectId), chosen);
   const t = now();
   const draft = changePlan(db, projectId, { approved_at: t });
+  endPlans(db.walks, projectId, false);
   forgetPlanned(db.inbox, projectId, draft.request);
   const times = { created_at: t, updated_at: t };
   const first = row.tasks_total;
@@ -2244,6 +2245,9 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "walk_open":
     case "walk_recent":
     case "walk_talk":
+    case "walk_plan":
+    case "walk_thread":
+    case "walk_repeat":
     case "walk_list":
     case "walk_get":
     case "walk_start":

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { commands } from "@/bindings";
+import { commands, type TalkPlace } from "@/bindings";
 import { qk } from "./keys";
 
 /** Words that stood still for this long are looked at. */
@@ -27,12 +27,13 @@ export function useRelated(workspaceId: string, projectId: string | null, text: 
 }
 
 /** Begins a talk. Its page gets the answer. */
-export function useStartTalk(projectId: string) {
+export function useStartTalk(projectId: string, place: TalkPlace = {}) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (words: string) => commands.walkTalk(projectId, words),
+    mutationFn: (words: string) => commands.walkTalk(projectId, words, place),
     onSuccess: (view) => {
       qc.setQueryData(qk.walk(view.walk.id), view);
+      void qc.invalidateQueries({ queryKey: ["walk-thread"] });
       return qc.invalidateQueries({ queryKey: ["walks"] });
     },
   });
