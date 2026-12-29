@@ -118,7 +118,7 @@ function Uses({ answer, onWithout }: { answer: Understood; onWithout: (project: 
 }
 
 /** What Claude Code understood of a request, before anything starts: the user corrects it, or starts it. */
-export function UnderstoodCard({ project, answer, isAsking, error, isStarted, onCorrect, prompt, onPrompt, others, onInto, onWithout, children }: {
+export function UnderstoodCard({ project, answer, isAsking, error, isStarted, onCorrect, prompt, onPrompt, merge, others, onInto, onWithout, children }: {
   project: Project;
   answer: Understood;
   /** Claude Code is asked again. */
@@ -128,6 +128,8 @@ export function UnderstoodCard({ project, answer, isAsking, error, isStarted, on
   /** Everything that the work is told. */
   prompt: string;
   onPrompt: (text: string) => void;
+  /** Which branch gets which one. */
+  merge: ReactNode;
   /** Other projects that get the same merge. */
   others: OtherMerge[];
   onInto: (project: string, branch: string) => void;
@@ -165,6 +167,7 @@ export function UnderstoodCard({ project, answer, isAsking, error, isStarted, on
           ))}
         </ol>
         {!isAnswer && <p dir="auto" className="text-fg2 wrap-anywhere">{answer.gives}</p>}
+        {merge}
         {others.length > 0 && (
           <div className="pt-2">
             <h4 className="text-xs text-fg2">The same merge in other projects. Each is a request of its own, under Requests.</h4>

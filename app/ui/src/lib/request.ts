@@ -26,10 +26,11 @@ export function wholeRequest(request: string, answer: Understood | undefined, sa
   const talk = said.map(({ question, words }) => (question ? `The user was asked: ${question}\nThe user answered: ${words}` : `The user then said: ${words}`));
   const brief = parts.flatMap(([part, title]) => {
     const points = answer?.brief?.[part] ?? [];
-    return points.length > 0 ? [`${title}\n${points.map((p) => `- ${p}`).join("\n")}`] : [];
+    // Words that the user changed as a whole can have this part already.
+    return points.length > 0 && !request.includes(`\n${title}\n`) ? [`${title}\n${points.map((p) => `- ${p}`).join("\n")}`] : [];
   });
-  const uses = answer?.uses?.length ? [`${LIBRARY} ${answer.uses.join(", ")}`] : [];
-  const rest = [...talk, ...brief, ...uses, ...(about ? [`${ABOUT}\n${about.text}`] : [])];
+  const uses = answer?.uses?.length && !request.includes(`\n${LIBRARY}`) ? [`${LIBRARY} ${answer.uses.join(", ")}`] : [];
+  const rest = [...talk, ...brief, ...uses, ...(about && !request.includes(`\n${ABOUT}\n`) ? [`${ABOUT}\n${about.text}`] : [])];
   if (rest.length === 0) return request;
   const agreed = said.length === 0 ? [] : (answer?.steps ?? []).filter((s) => s.step === "change" || s.step === "answer").map((s) => s.words.trim());
   const first = agreed.length > 0 ? [agreed.join("\n"), `${OWN}${request.trim()}`] : [request.trim()];
@@ -47,8 +48,8 @@ export function ownWords(whole: string): string {
 /** What Claude Code is told beside the words: what the message belongs to, and which projects the user chose. */
 export function aboutText(about: About | undefined, picked: Record<string, boolean> = {}, branch?: BranchChoice): string {
   const chosen = Object.entries(picked).map(([name, isOn]) => (isOn ? `The user wants the project ${name} to be read too.` : `The user does not want the project ${name} to be used.`));
-  // A new branch has no work yet that "this branch" could mean.
-  const here = branch && !branch.is_new && `The user chose the branch ${branch.name} for this request. "This branch", "my branch" and "here" mean ${branch.name}, and not the branch that is checked out.`;
+  const what = branch?.is_new ? `a new branch for this request, ${branch.name}, which begins where ${branch.base} ends` : `the branch ${branch?.name} for this request`;
+  const here = branch && `The user chose ${what}. "This branch", "my branch" and "here" mean ${branch.name}, and not the branch that is checked out.`;
   return [here, about?.text, ...chosen].filter(Boolean).join("\n");
 }
 

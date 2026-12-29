@@ -7,7 +7,7 @@ use crate::branches::BranchChoice;
 use crate::entities::{Id, Timestamp};
 use crate::enums::{ParseEnumError, TaskWay};
 use crate::understand::{AskedStep, Understood};
-use crate::verify::{Check, CheckStatus};
+use crate::verify::{Check, CheckKind, CheckStatus};
 
 string_enum! {
     /// What a step of a request does.
@@ -304,6 +304,9 @@ pub struct Walk {
     /// The projects that are read for it too.
     #[serde(default)]
     pub linked: Vec<LinkedProject>,
+    /// Its merge always waits for a click of its own, also when nothing speaks against it.
+    #[serde(default)]
+    pub waits: bool,
     /// When it was made.
     pub created_at: Timestamp,
     /// When something last happened.
@@ -459,8 +462,18 @@ impl Walk {
             for check in failed {
                 say(Verdict::NotReady, check.detail.clone());
             }
-            if test.is_over() && !test.checks.iter().any(|c| c.status == CheckStatus::Passed) {
-                say(Verdict::Look, "It was not tested.".into());
+            // Who installs and builds a program did not test it yet.
+            let is_tested = |c: &Check| {
+                c.kind == CheckKind::Test
+                    && matches!(c.status, CheckStatus::Passed | CheckStatus::Failed)
+            };
+            if test.is_over() && !test.checks.iter().any(is_tested) {
+                let is_built = test.checks.iter().any(|c| c.status == CheckStatus::Passed);
+                let words = match is_built {
+                    true => "It was built, but not tested.",
+                    false => "It was not tested.",
+                };
+                say(Verdict::Look, words.into());
             }
         }
         if let Some(safety) = find(StepKind::Safe).and_then(|s| s.safety.as_ref()) {
@@ -607,7 +620,6 @@ impl BroughtFile {
 mod tests {
     use super::*;
     use crate::understand::{Asked, AskedPlace, WorkKind};
-    use crate::verify::CheckKind;
 
     fn asked(steps: &[(AskedStep, Option<&str>)], branch: Option<&str>) -> Understood {
         let step = |(step, branch): &(AskedStep, Option<&str>)| Asked {
@@ -734,6 +746,7 @@ mod tests {
             branch: None,
             talk: Vec::new(),
             linked: Vec::new(),
+            waits: false,
             created_at: 0,
             updated_at: 0,
         };
@@ -770,6 +783,7 @@ mod tests {
             branch: None,
             talk: Vec::new(),
             linked: Vec::new(),
+            waits: false,
             created_at: 0,
             updated_at: 0,
         };
@@ -779,7 +793,11 @@ mod tests {
         let verdict = |walk: &Walk| walk.verdict().map(|(v, _)| v);
         assert_eq!(verdict(&walk), Some(Verdict::Look), "no command ran");
         let check = |status| Check::new(CheckKind::Test, status, "The tests");
-        walk.steps[3].checks = vec![check(CheckStatus::Passed)];
+        let built = Check::new(CheckKind::Build, CheckStatus::Passed, "It builds");
+        walk.steps[3].checks = vec![built];
+        let why = vec!["It was built, but not tested.".to_owned()];
+        assert_eq!(walk.verdict(), Some((Verdict::Look, why)));
+        walk.steps[3].checks.push(check(CheckStatus::Passed));
         assert_eq!(verdict(&walk), Some(Verdict::Ready));
         walk.steps[1].files = vec![BroughtFile::new(
             "db/migration/V2.sql",

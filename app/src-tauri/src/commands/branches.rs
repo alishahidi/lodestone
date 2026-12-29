@@ -334,7 +334,7 @@ pub(super) async fn prepare(
 }
 
 /// Refuses to make a branch with a name that teams share, such as `develop`.
-fn require_own_name(name: &PlanBranch) -> AppResult<()> {
+pub(super) fn require_own_name(name: &PlanBranch) -> AppResult<()> {
     match is_shared(name.name()) {
         true => Err(invalid(format!(
             "{} is a name for a branch that a team shares. Choose another name.",

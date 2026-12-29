@@ -1,5 +1,5 @@
 /** Requests with steps, in the browser's stand-in. Each step takes a moment, so its page can be seen at work. */
-import { events, type AskedStep, type BranchChoice, type BroughtFile, type Check, type LinkedProject, type StepKind, type Understood, type Verdict, type WalkStep, type WalkView } from "@/bindings";
+import { events, type AskedStep, type BranchChoice, type BroughtFile, type Check, type LinkedProject, type NewWalk, type StepKind, type Understood, type Verdict, type WalkEnds, type WalkStep, type WalkView } from "@/bindings";
 
 const WAIT_MS = 350;
 export interface WalkDb { all: WalkView[]; running: Set<string> }
@@ -9,6 +9,7 @@ const err = (code: string, message: string) => ({ code, message, details: null }
 /** What the stand-in of requests has to know of the others. */
 export interface WalkAround {
   here: string;
+  makeBranch: (projectId: string, name: string, base: string) => void;
   isWaiting: boolean;
   /** The id of a project by its name. */
   idOf: (name: string) => string | undefined;
@@ -39,10 +40,31 @@ function stepsOf({ steps, projects = [], document }: Understood): WalkStep[] {
   return all;
 }
 
+/** The same rules as `steps_for` in Rust: the branch that the user chose counts more than the one that is checked out. */
+function endsOf(asked: Understood, chosen: BranchChoice | null | undefined, around: WalkAround): WalkEnds | null {
+  const refuse = (message: string) => err("invalid", message);
+  if (asked.place === "new" && !chosen) throw refuse("Choose the name of the new branch first.");
+  const at = asked.steps.findIndex((s) => s.step === "get" || s.step === "merge");
+  const join = asked.steps[at];
+  if (!join) return null;
+  const own = (asked.place === "new" ? null : asked.branch) ?? chosen?.name ?? around.here;
+  if (join.step === "merge" && !join.branch) throw refuse("Say which branch gets the merge.");
+  const [from, into] = join.step === "merge" ? [own, join.branch!] : [join.branch ?? own, own];
+  if (from === into && join.step === "merge") throw refuse("A branch cannot be merged into itself.");
+  const isChanged = (steps: Understood["steps"]) => steps.some((s) => s.step === "change");
+  if (chosen?.is_new && from === chosen.name && !isChanged(asked.steps.slice(0, at))) throw refuse(`The new branch ${chosen.name} has nothing to merge yet. Choose the branch that has the work.`);
+  if (chosen?.is_new && ![from, into].includes(chosen.name) && !isChanged(asked.steps)) throw refuse(`You chose the new branch ${chosen.name}, but the request merges into ${into}. Choose ${into} above, or write that the new branch gets the merge.`);
+  return { from, into, is_new: Boolean(chosen?.is_new) && into === chosen?.name };
+}
+
 /** What each step finds. A request with the word "breaks" has a test that fails. */
 function find(view: WalkView, s: WalkStep, isSure: boolean, around: WalkAround): string | null {
   const { merge, request } = view.walk;
   const breaks = /\bbreaks\b/i.test(request);
+  if (s.kind === "prepare" && merge && view.walk.branch?.is_new && view.walk.branch.name === merge.into) {
+    around.makeBranch(view.walk.project_id, merge.into, view.walk.branch.base);
+    view.walk.branch = { ...view.walk.branch, base: merge.into, is_new: false };
+  }
   if (s.kind === "prepare") s.note = `${merge?.from} is merged into a copy of ${merge?.into}. Your branch is as it was.`;
   if (s.kind === "changes") Object.assign(s, { files, commits: 3, note: "3 commits, 4 changed files. 1 database migration. 1 settings file." });
   if (s.kind === "fits") {
@@ -71,10 +93,10 @@ function find(view: WalkView, s: WalkStep, isSure: boolean, around: WalkAround):
   if (s.kind === "test") {
     const check: Check = { kind: "test", status: breaks ? "failed" : "passed", detail: breaks ? "mvn test ended with 1" : "mvn test, 12.4 s", output: breaks ? "RateServiceTest.rounds: expected 1.00 but was 0.99" : null };
     s.checks = [check];
-    s.note = breaks ? `1 command failed. On ${merge?.into} it passed before the merge.` : "The project's own commands passed.";
+    s.note = breaks ? `1 command failed. On ${merge?.into} it passed before the merge.` : `The project's own commands passed. They ran on ${merge ? "the merge" : "your folder as it is now"}.`;
   }
   if (s.kind === "land") {
-    if (!isSure) return breaks ? "Something is wrong. Look at it before you merge." : view.verdict === "look" ? "Look at the points first. Merge when they are fine." : null;
+    if (!isSure) return breaks ? "Something is wrong. Look at it before you merge." : view.verdict === "look" ? "Look at the points first. Merge when they are fine." : view.walk.waits ? "This is another project of your request, so its merge waits for your click." : null;
     s.note = `${merge?.into} has it now. You can undo the merge on the Code tab.`;
   }
   if (s.kind === "answer") s.note = "Two commits are only here: the new rate, and its test.";
@@ -142,28 +164,28 @@ export function handleWalks(db: WalkDb, around: WalkAround, cmd: string, a: Reco
   // The stand-in keeps requests of one workspace only.
   if (cmd === "walk_open") return structuredClone(db.all.filter((v) => v.walk.state !== "done"));
   if (cmd === "walk_recent") return structuredClone(db.all.toSorted((x, y) => y.walk.updated_at - x.walk.updated_at));
-  const add = (steps: WalkStep[], request: string, merge: WalkView["walk"]["merge"], linked: LinkedProject[]) => {
+  const add = (projectId: string, steps: WalkStep[], request: string, merge: WalkView["walk"]["merge"], linked: LinkedProject[]) => {
     const now = Date.now();
     const view: WalkView = {
-      walk: { id: `walk${db.all.length + 1}`, project_id: String(a.projectId), request, state: steps.length > 0 ? "running" : "done", steps, merge, way: "normal", branch: null, talk: [], linked, created_at: now, updated_at: now },
+      walk: { id: `walk${db.all.length + 1}`, project_id: projectId, request, state: steps.length > 0 ? "running" : "done", steps, merge, way: "normal", branch: null, talk: [], linked, waits: false, created_at: now, updated_at: now },
       verdict: null, why: [],
     };
     db.all.unshift(view);
     return view;
   };
-  if (cmd === "walk_talk") return structuredClone(add([], String(a.words), null, []));
+  if (cmd === "walk_talk") return structuredClone(add(String(a.projectId), [], String(a.words), null, []));
   if (cmd === "walk_get") return structuredClone(found());
+  if (cmd === "walk_ends") return endsOf(a.understood as Understood, a.branch as BranchChoice | null, around);
   if (cmd === "walk_start") {
-    const understood = a.understood as Understood;
-    const chosen = a.branch as BranchChoice | null;
-    const join = understood.steps.find((s) => s.step === "get" || s.step === "merge");
-    const own = understood.branch ?? (chosen && !chosen.is_new ? chosen.name : around.here);
-    const ends = join?.step === "merge" ? { from: own, into: join.branch ?? "main" } : { from: join?.branch ?? own, into: own };
+    const { project_id: projectId, request, understood, branch, ends: seen, waits } = a.walk as NewWalk;
+    const ends = endsOf(understood, branch, around);
+    if (seen && ends && (seen.from !== ends.from || seen.into !== ends.into || seen.is_new !== ends.is_new)) throw err("invalid", `Another branch is checked out now: ${ends.from} would go into ${ends.into}. Look at it, then start again.`);
     const linked = (understood.projects ?? []).flatMap(({ name, why }): LinkedProject[] => {
       const id = around.idOf(name);
       return id ? [{ id, name, why, keeps_settings: true }] : [];
     });
-    const view = add(stepsOf(understood), String(a.request), join ? { ...ends, remote: null, ours: "", commit: "" } : null, linked);
+    const view = add(projectId, stepsOf(understood), request, ends ? { from: ends.from, into: ends.into, remote: null, ours: "", commit: "" } : null, linked);
+    Object.assign(view.walk, { branch, waits });
     void work(db, view, false, around);
     return structuredClone(view);
   }

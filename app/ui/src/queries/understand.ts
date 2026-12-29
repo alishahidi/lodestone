@@ -9,8 +9,11 @@ import { qk } from "./keys";
 
 /** Fills in the branch that a request asks for. The user can still change it. */
 async function chooseBranch(projectId: string, request: string, { place, branch, steps }: Understood, before: Understood | null) {
-  if (!steps.some((s) => s.step === "change")) return;
+  // A merge alone names its branch itself, unless it wants a new one.
+  if (!steps.some((s) => s.step === "change" || (s.step === "get" && place === "new"))) return;
   const { choose } = useBranches.getState();
+  // A new branch that the user chose already keeps its name.
+  if (place === "new" && useBranches.getState().chosen[projectId]?.is_new) return;
   if (place === "current") {
     // What the user chose by hand stays, but not what the answer before chose.
     if (before && before.place !== "current") choose(projectId, undefined);

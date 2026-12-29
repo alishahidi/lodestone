@@ -141,3 +141,21 @@ test("words that were not sent are found again under Requests", async ({ page })
   await page.getByRole("region", { name: "Drafts" }).getByRole("link", { name: /Half of an idea/ }).click();
   await expect(page.getByRole("textbox", { name: "What do you want to do?" })).toHaveValue("Half of an idea");
 });
+
+test("a merge goes into the new branch that was chosen, and the page begins at its top", async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 600 });
+  await open(page, "/p/pr0004");
+  await page.getByRole("textbox", { name: /What do you want to build/ }).fill("merge develop into this branch and test it");
+  await page.getByRole("combobox", { name: "Work on" }).click();
+  await page.getByRole("option", { name: "A new branch" }).click();
+  const name = await page.getByRole("textbox", { name: "Name of the branch" }).inputValue();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByLabel("The merge")).toContainText(name);
+  // The branch is kept with the words when the window is closed.
+  await page.reload();
+  await expect(page.getByRole("textbox", { name: "Name of the branch" })).toHaveValue(name);
+  await expect(page.getByLabel("The merge")).toContainText(name);
+  await start(page);
+  await expect(page.getByText(`develop into ${name}`)).toBeVisible();
+  expect(await page.locator("#main").evaluate((view) => view.scrollTop)).toBe(0);
+});

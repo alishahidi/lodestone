@@ -129,7 +129,7 @@ describe("The branch of a request", () => {
     await choose(on, "feat/words");
     expect(chosen()).toMatchObject({ name: "feat/words", is_new: false });
     expect(screen.queryByLabelText("Name of the branch")).toBeNull();
-    expect(screen.getByText("Your folder switches to it")).toBeInTheDocument();
+    expect(screen.getByText("For changes, your folder switches to it")).toBeInTheDocument();
     await choose(on, "feat/mine");
     expect(chosen()).toBeUndefined();
   });

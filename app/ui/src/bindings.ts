@@ -169,11 +169,10 @@ export const commands = {
 	walkTalk: (projectId: string, words: string, options?: InvokeOptions) => __TAURI_INVOKE<WalkView>("walk_talk", { projectId, words }, options),
 	/** One request. */
 	walkGet: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<WalkView>("walk_get", { id }, options),
-	/**
-	 * Makes a request of what was understood, and begins with it. `way` is for the step that changes files. `branch` is
-	 * the one that the user chose: a merge without a name comes into it, and changes are made on it.
-	 */
-	walkStart: (projectId: string, request: string, understood: Understood, way: TaskWay, branch: BranchChoice | null, options?: InvokeOptions) => __TAURI_INVOKE<WalkView>("walk_start", { projectId, request, understood, way, branch }, options),
+	/** Which branch gets which one, when this request begins now. `None` when it has no merge. Nothing changes. */
+	walkEnds: (projectId: string, understood: Understood, branch: BranchChoice | null, options?: InvokeOptions) => __TAURI_INVOKE<WalkEnds | null>("walk_ends", { projectId, understood, branch }, options),
+	/** Makes a request of what was understood, and begins with it. */
+	walkStart: (walk: NewWalk, options?: InvokeOptions) => __TAURI_INVOKE<WalkView>("walk_start", { walk }, options),
 	/**
 	 * Goes on with a request where it stands: tries a step again, or goes on after the user did theirs. `is_sure` gives the
 	 * branch its merge also when something speaks against it.
@@ -2391,6 +2390,24 @@ export type MilestoneStatus =
 /**  Every task finished. */
 "done";
 
+/**  A request to begin with. */
+export type NewWalk = {
+	/**  The project. */
+	project_id: string,
+	/**  The words of the user, with everything that they said about it. */
+	request: string,
+	/**  What was understood of it. */
+	understood: Understood,
+	/**  How the step works that changes files. */
+	way: TaskWay,
+	/**  The branch that the user chose: a merge without a name comes into it, and changes are made on it. */
+	branch?: BranchChoice | null,
+	/**  What the user saw of its merge. When it would go somewhere else now, nothing begins. */
+	ends?: WalkEnds | null,
+	/**  Its merge waits for a click of its own, because the user asked for it in another project. */
+	waits: boolean,
+};
+
 /**  What fits next in git. Nothing of it happens without a click. */
 export type NextStep = 
 /**  Git is in the middle of something that the user began. */
@@ -4117,6 +4134,8 @@ export type Walk = {
 	talk: WalkTalk[],
 	/**  The projects that are read for it too. */
 	linked?: LinkedProject[],
+	/**  Its merge always waits for a click of its own, also when nothing speaks against it. */
+	waits?: boolean,
 	/**  When it was made. */
 	created_at: number,
 	/**  When something last happened. */
@@ -4127,6 +4146,16 @@ export type Walk = {
 export type WalkChangedEvent = {
 	/**  The request as it is now. */
 	view: WalkView,
+};
+
+/**  Which branch a merge brings, and which one gets it. The card shows it, and [`walk_start`] keeps to it. */
+export type WalkEnds = {
+	/**  The branch that is brought in. */
+	from: string,
+	/**  The branch that gets it. */
+	into: string,
+	/**  That one is made first. */
+	is_new: boolean,
 };
 
 /**  The merge of a request. */

@@ -1485,3 +1485,15 @@ Somebody stood on `staging`, chose `feat/push` in the box and asked to merge sta
 - **The user chooses the branch there.** One with the same name is chosen already. It is never guessed, and Claude Code does not ask for it.
 - **In the other project it is only merged and tested, and no session reads it,** because it often keeps settings (D139).
 - **What Lodestone does not do is not promised:** another change in another project is a workspace task, and the card says so.
+
+## D143. A merge does what its line says, and lands by itself only when nothing speaks against it
+A review found that a merge could go into a branch nobody chose, and could land although something had been found.
+- **One line says "develop → feat/login" before the start.** Rust makes it with the same rules as the merge, and the window sends it back at the start. When another branch was checked out
+  meanwhile, nothing begins. A merge always shows its line first, also with "Just do it".
+- **A new branch that was chosen is made for the merge,** without a checkout. When the words name another branch, or the new one has nothing to merge, a sentence says so before the start.
+- **Everything that was found waits for a click,** also a missing setting, a migration or no test, and also when nobody asked "is it safe?". Before, only an asked opinion was waited for.
+- **In a second project a merge always waits,** because nothing there was looked at but the tests.
+- **"Tested" needs a test command.** Installing and building alone is "built, but not tested".
+- **A test without a merge is about the folder as it is,** with what is not committed: a commit on no branch holds it for the test. A test of the last commit would miss the correction
+  that was just made. Each request has a test folder of its own, because two can test at once.
+- **A changed prompt is read again before the start,** because the steps come from the words that were read. The changed words come into the box, so they are not lost.

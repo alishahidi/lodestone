@@ -2247,18 +2247,27 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "walk_list":
     case "walk_get":
     case "walk_start":
+    case "walk_ends":
     case "walk_go_on":
     case "walk_stop":
     case "walk_leave_out":
     case "walk_did_it":
     case "walk_delete":
     case "walk_ask":
+    {
+      const projectId = a.projectId ?? (a.walk as { project_id: string } | undefined)?.project_id;
       return handleWalks(db.walks, {
-        here: a.projectId ? hereOf(knownBranches(db.branches, String(a.projectId))) ?? "main" : "main",
+        here: projectId ? hereOf(knownBranches(db.branches, String(projectId))) : "main",
+        makeBranch: (id, name, base) => {
+          const known = knownBranches(db.branches, id);
+          if (known.some((k) => k.name === name && !k.gone)) throw { code: "git", message: `There is a branch ${name} already.`, details: null };
+          known.push({ name, base, finish: "merge", is_users: false });
+        },
         isWaiting: db.isWaiting,
         idOf: (name) => db.projects.find((r) => r.project.name === name)?.project.id,
         saveDocument: (projectId, path, text) => handleDocs(db.docs, "doc_list", { projectId }) && db.docs.get(projectId)?.set(path, { text, at: Date.now() }),
       }, cmd, a);
+    }
     case "request_detect":
       return detect(aroundOf(db, String(a.workspaceId)), (a.projectId as string | null) ?? null, String(a.text));
     case "request_understand": {

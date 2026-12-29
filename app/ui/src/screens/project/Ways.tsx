@@ -10,16 +10,17 @@ import { errorMessage, isAppError } from "@/lib/errors";
 import { taskPath } from "@/lib/tasks";
 import { wholeRequest } from "@/lib/request";
 import { useBox, type Mode } from "@/stores/box";
-import { isWalk } from "@/lib/walks";
+import { hasMerge, isWalk } from "@/lib/walks";
 import { suggestWay, taskWay, ways, type Way } from "@/lib/ways";
 import { useDoRequest, useHealth } from "@/queries/hooks";
 import { useStopReadingRequest, useUnderstand } from "@/queries/understand";
-import { useStartWalk } from "@/queries/walks";
+import { useStartWalk, useWalkEnds } from "@/queries/walks";
 import { usePlanning } from "@/stores/planning";
 import { useUnderstood } from "@/stores/understood";
 import { Elapsed, progressText } from "./plan/Progress";
-import { isReady, mergedToo, useOtherMerges } from "./OtherMerges";
+import { isReady, useOtherMerges } from "./OtherMerges";
 import { useTrustFirst } from "./plan/useTrustFirst";
+import { MergeLine } from "./MergeLine";
 import { requestPath } from "@/lib/walks";
 import { UnderstoodCard } from "./Understood";
 
@@ -51,9 +52,11 @@ function promise({ steps }: Understood): string {
  * How a request goes on. Claude Code first says what it understood, and the user corrects it or starts it. Who knows the way
  * already takes it at once: quick, as one task, or with a plan.
  */
-export function Ways({ project, text, mode = "ask", related, planLabel, planNote, disabled, onPlan, onStarted }: {
+export function Ways({ project, text, mode = "ask", related, planLabel, planNote, disabled, onPlan, onStarted, onText }: {
   project: Project;
   text: string;
+  /** Other words come into the box: the whole prompt, as the user changed it. */
+  onText: (text: string) => void;
   /** Whether it is shown first what happens. */
   mode?: Mode;
   /** What was found for the words by rules. */
@@ -81,18 +84,23 @@ export function Ways({ project, text, mode = "ask", related, planLabel, planNote
   const said = answer ? (known?.said ?? []) : [];
   const about = useBox((s) => s.about[project.id]);
   const setAbout = useBox((s) => s.setAbout);
-  /** The prompt as the user changed it, as long as it is about the same answer. */
-  const [edited, setEdited] = useState<{ of: string; text: string } | null>(null);
+  const edited = useUnderstood((s) => s.edited[project.id]);
+  const edit = useUnderstood((s) => s.edit);
   const written = wholeRequest(text, answer, said, about);
+  /** The prompt as the user changed it, as long as it is about the same answer. */
   const whole = edited?.of === written ? edited.text : written;
+  const isChanged = whole !== written;
   const isOver = () => {
     keep(project.id, undefined);
+    edit(project.id, undefined);
     setAbout(project.id, undefined);
     onStarted?.();
   };
   const has = (step: "change" | "answer") => answer?.steps.some((s) => s.step === step) ?? false;
   const walks = answer !== undefined && isWalk(answer);
   const startWalk = useStartWalk(project.id);
+  const ends = useWalkEnds(project.id, walks ? answer : undefined);
+  const isMerge = walks && hasMerge(answer);
   /** The branches that the user chose in other projects, by the name of the project. */
   const [into, setInto] = useState<Record<string, string>>({});
   const others = useOtherMerges(project, answer, into);
@@ -105,7 +113,7 @@ export function Ways({ project, text, mode = "ask", related, planLabel, planNote
   const begin = (understood: Understood, request = whole) =>
     withTrust(() =>
       startWalk.mutate(
-        { request, typed: text, understood, way: suggestWay(text) === "quick" ? taskWay("quick", true) : taskWay("normal", false), others },
+        { request, typed: text, understood, way: suggestWay(text) === "quick" ? taskWay("quick", true) : taskWay("normal", false), ends: isMerge ? (ends.data ?? null) : null, others },
         { onSuccess: (view) => (isOver(), navigate(requestPath(view))) },
       ),
     );
@@ -117,8 +125,8 @@ export function Ways({ project, text, mode = "ask", related, planLabel, planNote
         onSuccess: ({ answer: heard }) => {
           const request = wholeRequest(text, heard, [], about);
           const does = (step: "change" | "answer") => heard.steps.some((s) => s.step === step);
-          // Which branch of another project gets a merge is seen first.
-          if (heard.question || mergedToo(heard)) return;
+          // Which branch gets a merge is always seen first.
+          if (heard.question || hasMerge(heard)) return;
           if (isWalk(heard)) return begin(heard, request);
           if (does("answer")) return start("answer", request);
           if (!does("change") || heard.steps.length > 1) return;
@@ -149,6 +157,14 @@ export function Ways({ project, text, mode = "ask", related, planLabel, planNote
           : mode === "answer"
             ? "One session reads and answers. No file is changed."
             : "Claude Code first says what it understood. It changes nothing.";
+  /** The steps were understood of other words, so the changed ones are read first. */
+  const readAgain = () => {
+    const request = whole.trim();
+    if (!request) return;
+    onText(request);
+    understand.mutate({ request, correction: "", before: null, related });
+  };
+  const why = isOpen ? "Choose the branch of each project first, and trust it" : isMerge && !ends.data ? "Lodestone must know which branch gets the merge" : undefined;
   const direct = (
     <div className="flex min-w-0 basis-full flex-wrap items-center gap-2">
       <span className="min-w-0 flex-1 basis-60 text-xs text-fg2">{understand.isPending ? <ReadingRequest projectId={project.id} /> : note}</span>
@@ -193,7 +209,8 @@ export function Ways({ project, text, mode = "ask", related, planLabel, planNote
           error={understand.error}
           onCorrect={(correction) => understand.mutate({ request: text, correction, before: answer, related })}
           prompt={whole}
-          onPrompt={(words) => setEdited({ of: written, text: words })}
+          onPrompt={(words) => edit(project.id, { of: written, text: words })}
+          merge={isMerge && <MergeLine ends={ends.data ?? null} error={ends.error} />}
           others={others}
           onInto={(name, branch) => setInto({ ...into, [name]: branch })}
           onWithout={(name) => {
@@ -205,10 +222,14 @@ export function Ways({ project, text, mode = "ask", related, planLabel, planNote
           {!walks && (has("change") || answer.steps.length === 0) && direct}
           {walks && (
             <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <span className="min-w-0 flex-1 basis-60 text-fg2">{promise(answer)}</span>
+              <span className="min-w-0 flex-1 basis-60 text-fg2">{isChanged ? "You changed the prompt. Claude Code reads it again, and you see the new steps before anything starts." : promise(answer)}</span>
               <span className="ml-auto flex items-center gap-2">
                 <SendKey />
-                <Button variant="primary" data-send busy={isBusy} disabled={off || isOpen} why={isOpen ? "Choose the branch of each project first, and trust it" : undefined} onClick={() => begin(answer)}>Start</Button>
+                {isChanged ? (
+                  <Button variant="primary" data-send busy={isBusy} disabled={off || !whole.trim()} onClick={readAgain}>Read it again</Button>
+                ) : (
+                  <Button variant="primary" data-send busy={isBusy} disabled={off || why !== undefined} why={why} onClick={() => begin(answer)}>Start</Button>
+                )}
               </span>
             </div>
           )}
