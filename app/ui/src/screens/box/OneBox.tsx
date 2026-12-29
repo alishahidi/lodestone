@@ -121,6 +121,7 @@ export function OneBox({ projects, open, workspaceId, textKey, inputRef }: {
           planNote={draft && !draft.approved_at ? "A plan replaces the request you are planning. Its documents stay." : undefined}
           disabled={running}
           onPlan={plan}
+          onText={write}
           onStarted={textKey === project.id ? undefined : isDone}
         />
       )}

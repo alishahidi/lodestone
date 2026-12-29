@@ -27,6 +27,7 @@ impl Store {
             branch: None,
             talk: Vec::new(),
             linked: Vec::new(),
+            waits: false,
             created_at: now,
             updated_at: now,
         };

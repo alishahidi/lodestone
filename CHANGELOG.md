@@ -7,6 +7,14 @@ What changed for people who use Lodestone. The versions follow [Semantic Version
 - The branch that you choose in the box is the one that "this branch" means. Before, a merge used the branch that was checked out, and Claude Code asked which one you mean.
 - When a request wants the same merge in a linked project, such as the one with the settings, you choose its branch on the card, and one Start begins both. Each is tested and lands on its own.
 - The card does not say any more that another project is changed when it is not.
+- The card says in one line which branch goes into which one, such as "develop → feat/login", and it changes when you choose or check out another branch. If the branch changed before you press Start, nothing begins.
+- A new branch that you choose in the box is made for the merge. Before, the merge went into the branch that was checked out.
+- A merge waits for your click whenever something was found: a missing setting, a database migration, or no test. In a second project it always waits.
+- "Fix it, then test it" tests the files in your folder, and not your last commit. Two requests can test at the same time.
+- "Built, but not tested" is said when only the build ran.
+- When you change the whole prompt, Claude Code reads it again before anything starts.
+- The branch you chose, a changed prompt and what was understood are still there after a restart.
+- A new page begins at its top.
 
 ## [0.1.0-alpha.7] - 2026-12-26
 

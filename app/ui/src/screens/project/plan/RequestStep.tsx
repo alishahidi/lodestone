@@ -193,6 +193,7 @@ export function RequestStep({ project, draft: last }: { project: Project; draft:
               planNote={draft ? "The request changed after it was sized." : undefined}
               disabled={false}
               onPlan={start}
+              onText={(t) => setText(project.id, t)}
             />
           )}
         </RequestBox>

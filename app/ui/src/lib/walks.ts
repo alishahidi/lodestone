@@ -83,6 +83,9 @@ export function progressOf({ walk }: WalkView): string {
 /** Git steps that only the user does. Alone they need no page of their own. */
 const isUsers = ({ step }: Asked) => step === "commit" || step === "push" || step === "pull_request";
 
+/** Whether one branch gets another one. */
+export const hasMerge = ({ steps }: Understood) => steps.some((s) => s.step === "get" || s.step === "merge");
+
 /** Whether Lodestone works through the steps of an answer by itself. One change, or one step of git, has its own button. */
 export function isWalk({ steps, question, document }: Understood): boolean {
   if (document && !(question && steps.length === 0)) return true;

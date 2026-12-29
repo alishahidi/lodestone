@@ -420,17 +420,18 @@ impl Scheduler {
         Err(TaskError::NotReady(why.into()))
     }
 
-    /// Runs the project's own commands on a commit that is on no branch, in a folder of its own.
+    /// Runs the project's own commands on a commit that is on no branch, in a folder of its own. `name` is that of the folder:
+    /// two that run at the same time need two names, because each begins with an empty folder.
     pub async fn try_commit(
         &self,
         vcs: &impl Vcs,
         data_dir: &Path,
         project: &Project,
-        commit: &str,
+        (name, commit): (&str, &str),
         limit: Duration,
     ) -> Result<Vec<Check>, TaskError> {
         let root = Path::new(&project.root_path);
-        let folder = worktrees_of(data_dir, project).join("merge");
+        let folder = worktrees_of(data_dir, project).join(name);
         let changing = self.repository.lock().await;
         let tree = vcs.add_worktree(root, &folder, commit).await?;
         let remotes = vcs.push_addresses(root).await?;
@@ -450,15 +451,15 @@ impl Scheduler {
         checks
     }
 
-    /// Opens a commit that is on no branch in a folder of its own, to read it there.
+    /// Opens a commit that is on no branch in a folder of its own with this name, to read it there.
     pub async fn open_commit(
         &self,
         vcs: &impl Vcs,
         data_dir: &Path,
         project: &Project,
-        commit: &str,
+        (name, commit): (&str, &str),
     ) -> Result<Worktree, TaskError> {
-        let folder = worktrees_of(data_dir, project).join("look");
+        let folder = worktrees_of(data_dir, project).join(name);
         let _changing = self.repository.lock().await;
         let root = Path::new(&project.root_path);
         Ok(vcs.add_worktree(root, &folder, commit).await?)

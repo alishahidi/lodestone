@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useIsMutating, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { commands, events, type TaskWay, type Understood, type WalkView } from "@/bindings";
+import { commands, events, type TaskWay, type Understood, type WalkEnds, type WalkView } from "@/bindings";
+import { hasMerge } from "@/lib/walks";
 import { useBranches } from "@/stores/branches";
 import { usePlanning } from "@/stores/planning";
 import { refreshWork } from "./hooks";
@@ -53,17 +54,36 @@ export function useWalk(id: string) {
   });
 }
 
+/** The user can check out another branch in a terminal while the card is there. */
+const AGAIN_MS = 4000;
+
+/** Which branch gets which one when this starts now, as the backend says it. `null` without a merge. */
+export function useWalkEnds(projectId: string, understood: Understood | undefined) {
+  const branch = useBranches((s) => s.chosen[projectId]) ?? null;
+  const isMerge = understood !== undefined && hasMerge(understood);
+  return useQuery({
+    queryKey: qk.walkEnds(projectId, { steps: understood?.steps, place: understood?.place, named: understood?.branch, branch }),
+    queryFn: () => (understood ? commands.walkEnds(projectId, understood, branch) : null),
+    enabled: isMerge,
+    staleTime: 0,
+    refetchInterval: AGAIN_MS,
+    refetchOnWindowFocus: true,
+  });
+}
+
 /** Starts a request with all its steps. `typed` is what stands in the box. */
 export function useStartWalk(projectId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ request, understood, way, others = [] }: { request: string; typed: string; understood: Understood; way: TaskWay; others?: OtherMerge[] }) => {
+    mutationFn: async ({ request, understood, way, ends, others = [] }: { request: string; typed: string; understood: Understood; way: TaskWay; ends: WalkEnds | null; others?: OtherMerge[] }) => {
       // Each project has its own merge, with its own tests and its own click. They begin first, so that a problem is seen here.
       const steps = understood.steps.filter((s) => s.step === "get");
-      for (const { project, into } of others) {
-        if (into) await commands.walkStart(project.id, request, { ...understood, kind: "pull", steps, place: "named", branch: into, projects: [], uses: [], document: null, question: null }, way, null);
+      for (const { project, from, into } of others) {
+        if (!into) continue;
+        const only: Understood = { ...understood, kind: "pull", steps, place: "named", branch: into, projects: [], uses: [], document: null, question: null };
+        await commands.walkStart({ project_id: project.id, request, understood: only, way, branch: null, ends: { from, into, is_new: false }, waits: true });
       }
-      return commands.walkStart(projectId, request, understood, way, useBranches.getState().chosen[projectId] ?? null);
+      return commands.walkStart({ project_id: projectId, request, understood, way, branch: useBranches.getState().chosen[projectId] ?? null, ends, waits: false });
     },
     onSuccess: (view, { typed }) => {
       useBranches.getState().choose(projectId, undefined);

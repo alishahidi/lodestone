@@ -5105,6 +5105,24 @@ async fn a_merge_to_ask_for(
     (p, root, understood)
 }
 
+#[cfg(unix)]
+fn new_walk(
+    project: &Project,
+    request: &str,
+    understood: &Understood,
+    branch: Option<lodestone_domain::BranchChoice>,
+) -> walks::NewWalk {
+    walks::NewWalk {
+        project_id: project.id.clone(),
+        request: request.into(),
+        understood: understood.clone(),
+        way: lodestone_domain::TaskWay::Normal,
+        branch,
+        ends: None,
+        waits: false,
+    }
+}
+
 /// Works through a request until it stops by itself.
 #[cfg(unix)]
 async fn go_through_walk(t: &TestApp, id: &str, is_sure: bool) -> Walk {
@@ -5133,15 +5151,7 @@ async fn a_merge_is_explained_and_tested_before_the_branch_gets_it() {
         a_merge_to_ask_for(&t, ("fee.txt", "2\n"), "cat fee.txt access.txt").await;
     claude_answering(&t, &[NO_RISK]).await;
     let words = "merge staging into this, tell me what changed and is it safe, and test it";
-    let made = walks::add(
-        &t.state(),
-        &p.id,
-        words,
-        &asked,
-        lodestone_domain::TaskWay::Normal,
-        None,
-    )
-    .await;
+    let made = walks::add(&t.state(), new_walk(&p, words, &asked, None)).await;
     let made = made.unwrap();
     let before = git(&root, &["rev-parse", "fix/access"]);
 
@@ -5189,8 +5199,7 @@ async fn a_setting_that_the_config_server_lacks_holds_the_merge_back() {
         why: "It has the settings.".into(),
     }];
     claude_answering(&t, &[NO_RISK]).await;
-    let way = lodestone_domain::TaskWay::Normal;
-    let made = walks::add(&t.state(), &p.id, "merge staging", &asked, way, None).await;
+    let made = walks::add(&t.state(), new_walk(&p, "merge staging", &asked, None)).await;
     let made = made.unwrap();
     assert_eq!(made.linked[0].id, config.id);
     let before = git(&root, &["rev-parse", "fix/access"]);
@@ -5238,7 +5247,7 @@ async fn a_talk_answers_and_is_found_again() {
 #[cfg(unix)]
 #[tokio::test]
 async fn a_merge_comes_into_the_branch_that_the_user_chose() {
-    use lodestone_domain::{BranchChoice, Finish, TaskWay};
+    use lodestone_domain::{BranchChoice, Finish};
     let t = TestApp::new().await;
     let change = ("migrations/V2__rate.sql", "alter table rate;\n");
     let (p, root, asked) = a_merge_to_ask_for(&t, change, "true").await;
@@ -5252,17 +5261,147 @@ async fn a_merge_comes_into_the_branch_that_the_user_chose() {
             is_new,
         })
     };
-    let way = TaskWay::Normal;
     let chosen = choice("fix/access", false);
-    let made = walks::add(&t.state(), &p.id, "merge staging", &asked, way, chosen).await;
+    let made = walks::add(&t.state(), new_walk(&p, "merge staging", &asked, chosen)).await;
     let merge = made.unwrap().merge.unwrap();
     assert_eq!((&*merge.from, &*merge.into), ("staging", "fix/access"));
     // A branch that the words name counts more.
     let mut named = asked.clone();
     (named.place, named.branch) = (AskedPlace::Named, Some("main".into()));
     let chosen = choice("fix/access", false);
-    let made = walks::add(&t.state(), &p.id, "merge into main", &named, way, chosen).await;
+    let made = walks::add(&t.state(), new_walk(&p, "merge into main", &named, chosen)).await;
     assert_eq!(made.unwrap().merge.unwrap().into, "main");
+
+    // Nothing was asked but the merge, and a migration still waits for a click.
+    let mut only = asked.clone();
+    only.steps.truncate(1);
+    let chosen = choice("fix/access", false);
+    let before = git(&root, &["rev-parse", "fix/access"]);
+    let made = walks::add(&t.state(), new_walk(&p, "merge staging", &only, chosen)).await;
+    let walk = go_through_walk(&t, &made.unwrap().id, false).await;
+    assert_eq!(walk.state, WalkState::NeedsYou, "{walk:#?}");
+    assert_eq!(git(&root, &["rev-parse", "fix/access"]), before);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_merge_goes_where_the_card_said_or_nowhere() {
+    use lodestone_domain::{BranchChoice, Finish};
+    let t = TestApp::new().await;
+    let (p, root, mut asked) = a_merge_to_ask_for(&t, ("fee.txt", "2\n"), "true").await;
+    asked.steps.truncate(1);
+    let ends = |branch| walks::walk_ends(t.state(), p.id.clone(), asked.clone(), branch);
+    let seen = ends(None).await.unwrap().unwrap();
+    assert_eq!((&*seen.from, &*seen.into), ("staging", "fix/access"));
+
+    // Another branch is checked out in a terminal before the click.
+    git(&root, &["switch", "--quiet", "main"]);
+    let mut late = new_walk(&p, "merge staging", &asked, None);
+    late.ends = Some(seen);
+    let late = walks::add(&t.state(), late).await.unwrap_err();
+    assert!(
+        late.message.contains("staging would go into main"),
+        "{late:?}"
+    );
+    assert!(t.state().store.list_walks(&p.id).await.unwrap().is_empty());
+
+    // A new branch is made for the merge, and nothing else moves.
+    let new = |name: &str| {
+        Some(BranchChoice {
+            name: name.into(),
+            base: "fix/access".into(),
+            finish: Finish::Merge,
+            is_new: true,
+        })
+    };
+    let seen = ends(new("test/both")).await.unwrap().unwrap();
+    assert!(seen.is_new && seen.into == "test/both");
+    let before = git(&root, &["rev-parse", "main", "fix/access"]);
+    let made = walks::add(
+        &t.state(),
+        new_walk(&p, "merge it", &asked, new("test/both")),
+    )
+    .await;
+    let walk = go_through_walk(&t, &made.unwrap().id, false).await;
+    assert_eq!(walk.state, WalkState::Done, "{walk:#?}");
+    assert_eq!(git(&root, &["show", "test/both:fee.txt"]), "2");
+    assert_eq!(git(&root, &["show", "test/both:access.txt"]), "parents");
+    assert_eq!(git(&root, &["rev-parse", "main", "fix/access"]), before);
+    assert_eq!(git(&root, &["branch", "--show-current"]), "main");
+
+    // A name that the request says itself speaks against the new branch.
+    let mut named = asked.clone();
+    (named.place, named.branch) = (AskedPlace::Named, Some("fix/access".into()));
+    let refused = walks::walk_ends(t.state(), p.id.clone(), named, new("test/other")).await;
+    let refused = refused.unwrap_err().message;
+    assert!(refused.contains("merges into fix/access"), "{refused}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_merge_in_another_project_waits_for_its_own_click() {
+    let t = TestApp::new().await;
+    let (p, root, mut asked) = a_merge_to_ask_for(&t, ("fee.txt", "2\n"), "true").await;
+    asked.steps.truncate(1);
+    let before = git(&root, &["rev-parse", "fix/access"]);
+    let mut new = new_walk(&p, "merge staging", &asked, None);
+    new.waits = true;
+    let made = walks::add(&t.state(), new).await.unwrap();
+    let walk = go_through_walk(&t, &made.id, false).await;
+    assert_eq!(walk.state, WalkState::NeedsYou, "{walk:#?}");
+    assert_eq!(walk.verdict(), Some((Verdict::Ready, vec![])));
+    assert_eq!(git(&root, &["rev-parse", "fix/access"]), before);
+    let walk = go_through_walk(&t, &made.id, true).await;
+    assert_eq!(walk.state, WalkState::Done, "{walk:#?}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_test_is_about_the_files_in_the_folder() {
+    let t = TestApp::new().await;
+    let test = "test \"$(cat rate.txt)\" = 2 && test -e new.txt";
+    let (p, root, mut asked) = a_merge_to_ask_for(&t, ("fee.txt", "2\n"), test).await;
+    asked.steps = asked.steps.split_off(2);
+    // Corrected, but not committed.
+    std::fs::write(root.join("rate.txt"), "2\n").unwrap();
+    std::fs::write(root.join("new.txt"), "").unwrap();
+    let before = git(&root, &["status", "--porcelain"]);
+    let made = walks::add(&t.state(), new_walk(&p, "test it", &asked, None)).await;
+    let walk = go_through_walk(&t, &made.unwrap().id, false).await;
+    assert_eq!(walk.steps[0].state, StepState::Done, "{walk:#?}");
+    let note = walk.steps[0].note.clone().unwrap();
+    assert!(note.contains("your folder as it is now"), "{note}");
+    assert_eq!(git(&root, &["status", "--porcelain"]), before);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn two_requests_test_at_the_same_time() {
+    let t = TestApp::new().await;
+    let together = t.dir.path().join("together");
+    std::fs::create_dir(&together).unwrap();
+    // Each waits until both are here, and then still needs its own files.
+    let test = format!(
+        "touch '{0}'/$$ && while test $(ls '{0}' | wc -l) -lt 2; do sleep 0.1; done; sleep 0.3; test -e rate.txt",
+        together.display()
+    );
+    let (p, _, mut asked) = a_merge_to_ask_for(&t, ("fee.txt", "2\n"), &test).await;
+    asked.steps = asked.steps.split_off(2);
+    let one = walks::add(&t.state(), new_walk(&p, "test it", &asked, None)).await;
+    let two = walks::add(&t.state(), new_walk(&p, "test it too", &asked, None)).await;
+    let (one, two) = (one.unwrap(), two.unwrap());
+    let both = async {
+        tokio::join!(
+            go_through_walk(&t, &one.id, false),
+            go_through_walk(&t, &two.id, false)
+        )
+    };
+    let (one, two) = tokio::time::timeout(Duration::from_secs(60), both)
+        .await
+        .expect("neither waits for the other");
+    for walk in [one, two] {
+        assert_eq!(walk.steps[0].state, StepState::Done, "{walk:#?}");
+    }
 }
 
 #[cfg(unix)]
@@ -5276,16 +5415,9 @@ async fn a_merge_that_breaks_the_tests_waits_for_the_user() {
     // Two times the same: the first is left out, the second is merged anyway.
     let first = {
         let state = t.state();
-        walks::add(
-            &state,
-            &p.id,
-            "merge it",
-            &asked,
-            lodestone_domain::TaskWay::Normal,
-            None,
-        )
-        .await
-        .unwrap()
+        walks::add(&state, new_walk(&p, "merge it", &asked, None))
+            .await
+            .unwrap()
     };
     let walk = go_through_walk(&t, &first.id, false).await;
     assert_eq!(walk.state, WalkState::NeedsYou, "{walk:#?}");
@@ -5305,15 +5437,7 @@ async fn a_merge_that_breaks_the_tests_waits_for_the_user() {
     assert_eq!(git(&root, &["rev-parse", "fix/access"]), before);
 
     let state = t.state();
-    let second = walks::add(
-        &state,
-        &p.id,
-        "merge it",
-        &asked,
-        lodestone_domain::TaskWay::Normal,
-        None,
-    )
-    .await;
+    let second = walks::add(&state, new_walk(&p, "merge it", &asked, None)).await;
     let second = second.unwrap();
     go_through_walk(&t, &second.id, false).await;
     let sure = go_through_walk(&t, &second.id, true).await;
@@ -5328,15 +5452,7 @@ async fn a_request_with_a_conflict_goes_on_with_what_the_user_decided() {
     let (p, root, mut asked) = a_merge_to_ask_for(&t, ("access.txt", "teachers\n"), "true").await;
     asked.steps.truncate(1);
     let state = t.state();
-    let made = walks::add(
-        &state,
-        &p.id,
-        "merge staging",
-        &asked,
-        lodestone_domain::TaskWay::Normal,
-        None,
-    )
-    .await;
+    let made = walks::add(&state, new_walk(&p, "merge staging", &asked, None)).await;
     let made = made.unwrap();
     let walk = go_through_walk(&t, &made.id, false).await;
     assert_eq!((walk.state, walk.current()), (WalkState::NeedsYou, Some(0)));
@@ -5369,15 +5485,7 @@ async fn a_request_that_was_stopped_can_go_on() {
     let (p, root, mut asked) = a_merge_to_ask_for(&t, ("fee.txt", "2\n"), &wait).await;
     asked.steps.truncate(1);
     let state = t.state();
-    let made = walks::add(
-        &state,
-        &p.id,
-        "merge staging",
-        &asked,
-        lodestone_domain::TaskWay::Normal,
-        None,
-    )
-    .await;
+    let made = walks::add(&state, new_walk(&p, "merge staging", &asked, None)).await;
     let made = made.unwrap();
     let stop = async {
         loop {

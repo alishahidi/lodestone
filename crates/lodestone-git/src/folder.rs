@@ -119,6 +119,22 @@ impl Git {
         })
     }
 
+    /// What the user's folder holds now, as a commit on no branch: with new files, but without ignored ones. It is the last commit
+    /// itself when nothing was changed. The folder and its index stay as they are.
+    pub async fn commit_of_folder(&self, root: &Path) -> Result<String, GitError> {
+        let tree = as_tree(root).await?;
+        let look = Look::at(&tree).await?;
+        add(root, &look.env()).await?;
+        let state = look.tree(&tree).await?;
+        let last = format!("{}^{{tree}}", tree.base);
+        if git(root, &["rev-parse", &last]).await?.line() == state {
+            return Ok(tree.base);
+        }
+        let message = "The files of the folder, to test them";
+        let args = ["commit-tree", &state, "-p", &tree.base, "-m", message];
+        Ok(git(root, &args).await?.line())
+    }
+
     /// Commits these files of the user's folder as they were in the look with this `stamp`, and gives the commit. What the user
     /// staged besides them stays staged. When it fails, for example by the user's own hook, nothing is committed.
     pub async fn commit_files(

@@ -110,6 +110,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::walks::walk_recent,
             commands::walks::walk_talk,
             commands::walks::walk_get,
+            commands::walks::walk_ends,
             commands::walks::walk_start,
             commands::walks::walk_go_on,
             commands::walks::walk_stop,

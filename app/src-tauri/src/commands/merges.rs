@@ -355,9 +355,10 @@ pub async fn merge_check(state: State<'_, AppState>, project_id: String) -> AppR
     let commit = Git
         .merge_to_try(root, &source, seen, &draft.decisions)
         .await?;
+    let what = ("merge", commit.as_str());
     let checks = state
         .work
-        .try_commit(&Git, state.data_dir(), &project, &commit, COMMAND_LIMIT);
+        .try_commit(&Git, state.data_dir(), &project, what, COMMAND_LIMIT);
     Ok(checks.await?)
 }
 

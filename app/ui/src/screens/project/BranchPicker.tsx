@@ -64,7 +64,7 @@ export function BranchPicker({ project, request }: { project: Project; request: 
         options={[{ value: NEW, label: "A new branch" }, ...branchOptions(names, { here, shared, tasks: Object.fromEntries(options.map((o) => [o.name, o.tasks])) })]}
         onChange={workOn}
       />
-      {switches && <span className="text-xs">Your folder switches to it</span>}
+      {switches && <span className="text-xs">For changes, your folder switches to it</span>}
     </span>
   );
 }
