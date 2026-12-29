@@ -10,10 +10,10 @@ use lodestone_domain::understand::{AskedPlace, Understood};
 use lodestone_domain::verify::{Check, CheckKind, CheckStatus};
 use lodestone_domain::walk::{
     steps_of, FileSort, FitState, LinkedProject, StepKind, StepState, Verdict, Walk, WalkMerge,
-    WalkState, WalkTalk,
+    WalkState, WalkStep, WalkTalk,
 };
 use lodestone_domain::{BranchChoice, Project, TaskStatus, TaskWay};
-use lodestone_git::{Git, GitError, PlanBranch, Prepared, SharedFile, Source, Vcs};
+use lodestone_git::{Git, GitError, PlanBranch, Prepared, SharedFile, Source};
 use lodestone_links::{compare_sides, is_of_use, is_settings, FileText, Sides};
 use lodestone_orchestrator::commands::COMMAND_LIMIT;
 use lodestone_orchestrator::facts::{without_secrets, Facts};
