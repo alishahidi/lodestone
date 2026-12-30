@@ -2229,13 +2229,23 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "git_undo_merge":
     case "git_facts":
     case "git_rules":
+    case "git_history":
+    case "code_files":
+    case "code_read":
+    case "code_save":
+    case "code_take_out":
+    case "code_put_back":
+    case "code_open":
+    case "code_stop":
+    case "code_change":
+    case "code_review":
     case "merge_draft":
     case "merge_decide":
     case "merge_explain":
     case "merge_check":
     case "merge_finish":
     case "merge_drop":
-      return handleGit(db.git, knownBranches(db.branches, String(a.projectId)), findProject(db, a.projectId).project, cmd, a);
+      return handleGit(db.git, knownBranches(db.branches, String(a.projectId)), findProject(db, a.projectId).project, { isWaiting: db.isWaiting, isMany: db.crowded }, cmd, a);
     case "doc_list":
     case "doc_read":
     case "doc_save":
@@ -2280,7 +2290,7 @@ function handle(db: Db, cmd: string, a: Args): unknown {
         resumeTask: (id) => findTask(db, id).status === "paused" && void resumeTask(db, id),
         isTrusted: (id) => Boolean(findProject(db, id).project.trusted_at),
         keepClash: (id, { from, into }) => {
-          handleGit(db.git, knownBranches(db.branches, id), findProject(db, id).project, "merge_draft", {});
+          handleGit(db.git, knownBranches(db.branches, id), findProject(db, id).project, { isWaiting: db.isWaiting, isMany: db.crowded }, "merge_draft", {});
           db.git.get(id)!.merge = clash(from, into);
         },
         isClashLeft: (id) => {

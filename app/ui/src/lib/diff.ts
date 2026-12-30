@@ -15,7 +15,7 @@ function commonLines(a: string[], b: string[]): Uint32Array[] {
 }
 
 /** Every line with its sign: `-` only before, `+` only after, a space in both. */
-function signedLines(before: string[], after: string[]): string[] {
+export function signedLines(before: string[], after: string[]): string[] {
   let start = 0;
   while (start < before.length && start < after.length && before[start] === after[start]) start += 1;
   let end = 0;

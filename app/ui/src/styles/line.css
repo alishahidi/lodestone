@@ -1,6 +1,7 @@
 /* The living line: a talk as one line, with a second one beside it while the work is in a safe copy. */
 @layer components {
-  .view:has(> .talk) {
+  .view:has(> .talk),
+  .view:has(> .place) {
     /* The page is a column with gaps for every other screen, and its utilities count more than these. */
     flex-direction: row !important;
     gap: 0 !important;
@@ -277,5 +278,329 @@
   .branchmap .l {
     fill: none;
     stroke-width: 2.5;
+  }
+
+  /* A place that fills the page: a line with its name, and up to three parts beside each other. */
+  .place {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .placehead {
+    min-height: 44px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 4px 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  .gitline {
+    min-height: 40px;
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 16px;
+    padding: 4px 16px;
+    border-bottom: 1px solid var(--line);
+    background: var(--sunk);
+  }
+  .gitline > :last-child {
+    padding-left: 0;
+  }
+  .gitline > :nth-child(2) {
+    order: 3;
+    margin-left: auto;
+  }
+  .panes {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    position: relative;
+  }
+  .paneside {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    border-right: 1px solid var(--line);
+  }
+  .paneside.main {
+    flex: 1;
+    border-right: 0;
+  }
+  .paneside.right {
+    border-right: 0;
+    border-left: 1px solid var(--line);
+  }
+  .paneside.covers {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: min(100%, 360px);
+    z-index: 10;
+    background: var(--bg);
+    box-shadow: var(--shadow);
+  }
+  .grip.after {
+    left: auto;
+    right: -4px;
+  }
+
+  .filerow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    min-height: 28px;
+    padding-right: 12px;
+    border: 0;
+    background: none;
+    text-align: left;
+  }
+  button.filerow {
+    cursor: pointer;
+  }
+  .filerow > button {
+    flex: 1;
+    min-width: 0;
+    min-height: 28px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0;
+    border: 0;
+    background: none;
+    text-align: left;
+    cursor: pointer;
+  }
+  .filerow:hover {
+    background: var(--soft);
+  }
+  .filerow.on {
+    background: var(--sel);
+  }
+  .filetabs {
+    flex: none;
+    display: flex;
+    overflow-x: auto;
+    border-bottom: 1px solid var(--line);
+    background: var(--sunk);
+    scrollbar-width: none;
+  }
+  .filetabs > span {
+    flex: none;
+    display: flex;
+    align-items: center;
+    border-right: 1px solid var(--line);
+    border-top: 2px solid transparent;
+    color: var(--fg2);
+  }
+  .filetabs > .on {
+    border-top-color: var(--acc);
+    background: var(--bg);
+    color: var(--fg);
+  }
+  .filetabs button {
+    height: 32px;
+    padding: 0 8px 0 12px;
+    border: 0;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+  }
+  .filetabs button + button {
+    padding: 0 8px;
+  }
+  .filetabs button:focus-visible {
+    outline-offset: -2px;
+  }
+
+  /* What is below the files. In a low window the files keep some rows. */
+  .commitbox {
+    flex: none;
+    max-height: 60%;
+    border-top: 1px solid var(--line);
+    padding: 12px;
+  }
+  @media (max-height: 700px) {
+    .commitbox {
+      max-height: 45%;
+      padding: 8px 12px;
+    }
+    .commitbox textarea {
+      min-height: 36px;
+      height: 36px;
+    }
+  }
+
+  /* Lines of code. Long ones break, so nothing is hidden at the right. */
+  .codeview {
+    padding-bottom: 24px;
+    font-size: 13px;
+    line-height: 20px;
+  }
+  .codeline {
+    position: relative;
+    display: grid;
+    grid-template-columns: 44px 44px 16px minmax(0, 1fr);
+    min-height: 20px;
+  }
+  .codeline.two {
+    grid-template-columns: 44px minmax(0, 1fr) 44px minmax(0, 1fr);
+  }
+  .codeline .tx {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    tab-size: 4;
+    padding-right: 12px;
+  }
+  .codeline.two .tx {
+    padding-left: 16px;
+  }
+  .codeline.two .sg {
+    position: absolute;
+    margin-left: -14px;
+  }
+  .codeline .sg {
+    color: var(--fg2);
+    user-select: none;
+  }
+  .codeline .no {
+    min-width: 44px;
+    height: 20px;
+    padding: 0 8px 0 0;
+    border: 0;
+    background: none;
+    color: var(--fg2);
+    font-size: 12px;
+    line-height: 20px;
+    text-align: right;
+    user-select: none;
+  }
+  .codeline button.no {
+    cursor: pointer;
+  }
+  .codeline button.no:hover {
+    color: var(--fg);
+    text-decoration: underline;
+  }
+  .codeline button.no:focus-visible {
+    outline-offset: -2px;
+  }
+  .codeline.ad,
+  .codeline .ad {
+    background: var(--add);
+  }
+  .codeline.de,
+  .codeline .de {
+    background: var(--del);
+  }
+  .codeline .none {
+    background: var(--sunk);
+  }
+  .codeline.picked,
+  .codeline .picked > * {
+    background: var(--sel);
+  }
+  .codeline .takeout {
+    position: absolute;
+    right: 8px;
+    top: 0;
+    height: 24px;
+    z-index: 2;
+    opacity: 0;
+  }
+  .codeline:hover .takeout,
+  .codeview:not(:hover) .codeline:focus-within .takeout,
+  .takeout:focus-visible {
+    opacity: 1;
+  }
+  .cw {
+    color: var(--acc);
+  }
+  .ct {
+    color: var(--done);
+  }
+  .cn {
+    color: var(--fg2);
+    font-style: italic;
+  }
+  .cm {
+    color: var(--human);
+  }
+  .fold {
+    display: block;
+    width: 100%;
+    min-height: 24px;
+    margin: 0;
+    padding: 2px 16px 2px 88px;
+    border: 0;
+    background: var(--soft);
+    color: var(--fg2);
+    font-size: 12px;
+    text-align: left;
+  }
+  button.fold {
+    cursor: pointer;
+  }
+  button.fold:hover {
+    color: var(--fg);
+  }
+  .notecard {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-width: 640px;
+    margin: 6px 16px 10px 60px;
+    padding: 10px 12px;
+    border-left: 3px solid var(--acc);
+    background: var(--raise);
+    font-size: 14px;
+  }
+  .notecard.claude {
+    border-left-color: var(--human);
+  }
+  .editor {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-content: start;
+    font-size: 13px;
+    line-height: 20px;
+    scrollbar-width: thin;
+  }
+  .editor > * {
+    margin: 0;
+    padding: 8px 12px;
+    font: inherit;
+    line-height: 20px;
+  }
+  .editor pre {
+    color: var(--fg2);
+    text-align: right;
+    user-select: none;
+  }
+  .editor textarea {
+    border: 0;
+    background: none;
+    color: var(--fg);
+    resize: none;
+    white-space: pre;
+    overflow: auto hidden;
+    tab-size: 4;
+  }
+  @media (max-width: 700px) {
+    .placehead {
+      flex-wrap: wrap;
+    }
+    .notecard {
+      margin-left: 16px;
+    }
   }
 }
