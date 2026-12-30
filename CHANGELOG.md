@@ -24,6 +24,12 @@ What changed for people who use Lodestone. The versions follow [Semantic Version
 - The page Code does not finish a merge that a request waits for: it leads you back, so that the look and the tests are not left out.
 - When everything is merged already, your question is still answered: what came with that merge is looked at and tested.
 - "I did it" after "push" is checked in git.
+- Links show what stands behind them: every use with its file and line, and whether it fits. What does not fit is red on the map, and "Fix it" begins a talk in the right project. What is not certain says "not sure".
+- Before a commit you see what it breaks in a linked project. You can commit all the same.
+- "What would break?" asks Claude Code about a link before you change it. "Every use" lists the uses of all projects.
+- A setting that has a default, or that a tool gives by itself, is not called missing any more. An empty one is.
+- The Inbox shows what waits and what is open beside each other. A message of another project has a button that lets your project act on it now.
+- The Library has clearer names: "What Claude reads" for a file, "Who wins" when two rules disagree, "Who gets what", and "Files in projects". The box below changes the library in your own words.
 - "Home" is called "Overview" now, and "Requests" is "All my work".
 - The branch that you choose in the box is the one that "this branch" means. Before, a merge used the branch that was checked out, and Claude Code asked which one you mean.
 - When a request wants the same merge in a linked project, such as the one with the settings, you choose its branch on the card, and one Start begins both. Each is tested and lands on its own.
