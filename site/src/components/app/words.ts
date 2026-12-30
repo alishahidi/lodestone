@@ -48,7 +48,6 @@ const borrowed = [
   // A request, and what was understood
   { text: "What do you want to build or change?", file: `${project}/RequestBox.tsx` },
   { text: "Attach", file: `${ui}/components/Attachments.tsx` },
-  { text: "Work on", source: '<span className="sr-only">Work on</span>', file: `${project}/BranchPicker.tsx` },
   { text: "Something new", file: `${project}/Understood.tsx` },
   { text: "One question first", file: `${project}/Understood.tsx` },
   { text: "Only an answer", file: `${project}/Understood.tsx` },
@@ -176,7 +175,7 @@ const borrowed = [
   { text: "Links", file: `${ui}/frame/sections.ts` },
   { text: "Budget", file: `${ui}/frame/sections.ts` },
   { text: "Reports", file: `${ui}/frame/sections.ts` },
-  { text: "Find anything", behind: "<Icon name=\"search\" />", file: `${ui}/frame/SearchButton.tsx` },
+  { text: "Find anything", behind: '<Icon name="search" />', file: `${ui}/frame/SearchButton.tsx` },
   { text: "3 running", source: "{`${count} running`}", file: `${ui}/frame/StatusLine.tsx` },
   { text: "Pause all", file: `${ui}/frame/StatusLine.tsx` },
   { text: "Running now", file: `${ui}/screens/OverviewScreen.tsx` },
