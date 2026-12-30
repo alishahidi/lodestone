@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { StepKind, StepState, WalkStep, WalkView } from "@/bindings";
-import { pointsOf, talksOf } from "./talk";
+import { aboutTalk, pointsOf, talksOf } from "./talk";
 
 const step = (kind: StepKind, state: StepState, more: Partial<WalkStep> = {}): WalkStep => ({ kind, state, words: "", note: null, run_id: null, task_id: null, checks: [], files: [], commits: 0, safety: null, ...more });
 const aView = (id: string, more: Partial<WalkView["walk"]> = {}): WalkView => ({
@@ -45,4 +45,19 @@ it("makes one talk of the messages that belong together, and says what is most u
   expect(talks.map((t) => [t.id, t.first.walk.id, t.now.walk.id])).toEqual([["c", "c", "c"], ["a", "a", "b"]]);
   // The first message was deleted: what is left is still found.
   expect(talksOf(views.slice(0, 2)).map((t) => t.first.walk.id)).toEqual(["c", "b"]);
+});
+
+it("tells the next message what was said and done, the newest when it is too much", () => {
+  expect(aboutTalk([])).toBeUndefined();
+  const first = aView("a", { request: "Merge develop", steps: [step("test", "done", { note: "All passed." }), step("land", "needs_you", { note: "Not yet." })] });
+  const next = aView("b", { request: "Is it safe?", talk: [{ question: "Is it safe?", answer: "Yes.", at: 0 }] });
+  const about = aboutTalk([first, next]);
+  expect(about?.label).toBe("Merge develop");
+  expect(about?.text).toContain("The user: Merge develop");
+  expect(about?.text).toContain("All passed.");
+  expect(about?.text).not.toContain("Not yet.");
+  expect(about?.text.match(/Is it safe\?/g)).toHaveLength(1);
+  const long = aboutTalk([first, aView("c", { request: "Go on", talk: [{ question: "Go on", answer: `${"x".repeat(9000)}END`, at: 0 }] })]);
+  expect(long!.text.length).toBeLessThan(6100);
+  expect(long!.text).toMatch(/END$/);
 });

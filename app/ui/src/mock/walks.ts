@@ -77,7 +77,7 @@ function find(view: WalkView, s: WalkStep, isSure: boolean, around: WalkAround):
   if (s.kind === "prepare" && says(/\bno network\b/i)) return "The remote cannot be reached. Nothing was merged.";
   if (s.kind === "prepare" && merge && /\bconflict\b/i.test(request)) {
     if (says(/\bconflict\b/i)) around.keepClash(view.walk.project_id, merge);
-    if (around.isClashLeft(view.walk.project_id)) return "One file was changed on both sides. Decide which lines stay, then go on.";
+    if (around.isClashLeft(view.walk.project_id)) return "2 files were changed on both sides. Decide which lines stay, then go on.";
   }
   if (s.kind === "safe" && says(/\blimit\b/i)) return "Claude Code is at its limit until 18:00.";
   if (s.kind === "land" && isSure && says(/\bnot committed\b/i)) return `Your folder has changes in ${merge?.into} that are not committed. Commit them, then try again. Nothing changed.`;

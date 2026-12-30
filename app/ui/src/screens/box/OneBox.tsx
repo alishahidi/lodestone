@@ -28,11 +28,10 @@ const modes: { value: Mode; label: string }[] = [
 ];
 
 /**
- * The one box for every message, the same on the first page and in a project. Without an `open` project, the words, the user or the last work say
- * which one is meant. The words are kept under `textKey` until something is made of them.
+ * The one box for every message, the same on the first page and in a project. Without an `open` project, the words or the user say which one is meant. The words are kept under `textKey` until something is made of them.
  */
 export function OneBox({ projects, open, workspaceId, textKey, inputRef, talk: inTalk, isCompact = inTalk !== undefined, sendNow = null, first = null }: {
-  /** The one that was worked on last stands first. */
+  /** The one that is meant when the words name none stands first. */
   projects: [Project, ...Project[]];
   open: Project | null;
   workspaceId: string;
@@ -55,8 +54,13 @@ export function OneBox({ projects, open, workspaceId, textKey, inputRef, talk: i
   const [chosen, setChosen] = useState<string | null>(first);
   /** Words that the user wants Claude Code to read, although their sort is known. */
   const [instead, setInstead] = useState<string | null>(null);
-  const related = useRelated(workspaceId, open?.id ?? chosen, text);
-  const project = open ?? projects.find((p) => p.id === (chosen ?? related?.project?.id)) ?? projects[0];
+  const fixed = open?.id ?? chosen;
+  const here = useRelated(workspaceId, fixed ?? projects[0].id, text);
+  // Only words that name another project lead away from the first one. Then the one that is named first is meant.
+  const isNamed = !fixed && here?.others.some((p) => p.is_on && !p.is_linked);
+  const byName = useRelated(workspaceId, null, isNamed ? text : "");
+  const related = isNamed ? byName : here;
+  const project = open ?? projects.find((p) => p.id === (chosen ?? (isNamed ? byName?.project?.id : undefined))) ?? projects[0];
   const sizeRequest = useSizeRequest(project.id);
   const running = usePlanningRun(project.id)?.status === "pending";
   const draft = usePlanDraft(project.id).data;

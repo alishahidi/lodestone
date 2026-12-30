@@ -39,12 +39,13 @@ for each session that works on a task, and `bins/lodestone`, with which the user
 
 ## The way of a request
 
-1. **Written** in the one box (`app/ui/src/screens/box`), the same on Home and in a project (D141).
+1. **Written** in the one box (`app/ui/src/screens/box`), the same on the first page, in a project and in a talk (D141, D144). Below every other screen stands a slim one (`frame/SlimBox.tsx`).
 2. **Found:** `detect.rs` in `lodestone-domain` finds by rules which projects, branches, items and document belong to it (D136).
 3. **Understood:** `prompts/understand.md` turns the user's words into steps, and the user corrects them (`understand.rs`).
 4. **Steps:** `steps_of` in `lodestone-domain/src/walk.rs` makes the list. `commands/walks.rs` works through it and tells the window after each step (`walk:changed`).
 5. **A merge** is prepared, counted, read by Claude Code and tested on no branch, and lands last (`lodestone-git/src/prepared.rs`, D134).
 6. **The linked projects** are compared with the merge by rules only (`lodestone-links/src/fits.rs`, D139).
 7. **A change or an answer** is an ordinary task, and the request waits for its end. **A document** is written last, from what the steps found (D140).
-8. **A talk** is a request without steps. Its page asks and answers.
+8. **A talk** is a request without steps, and every message that follows another one belongs to its talk (`thread`). `lib/talk.ts` makes one line of points of them, and `screens/talk` shows it with
+   what it is about beside it (D144).
 9. **Kept** as one JSON row in `walks`, so a request goes on after a restart.

@@ -84,11 +84,20 @@ it("offers commands after a slash", async () => {
 });
 
 it("takes the project that the words are about when none is open, until the user chooses", async () => {
-  commands.requestDetect.mockResolvedValue({ ...nothing, project: { id: "p2", name: "web-app", is_on: true, is_linked: false, why: "You name it." } });
+  const web2 = { id: "p2", name: "web-app", is_on: true, is_linked: false, why: "You name it." };
+  // Without a project it answers with the one that is named, or with the last one that was worked on.
+  commands.requestDetect.mockImplementation(async (_: string, project: string | null, words: string) => {
+    if (project) return { ...nothing, project: { ...web2, id: project }, others: words.includes("web-app") ? [web2] : [] };
+    return { ...nothing, project: web2 };
+  });
   renderWithProviders(<OneBox projects={[api, web]} open={null} workspaceId="w1" textKey="home-w1" />);
   const project = screen.getByRole("combobox", { name: "Project" });
   expect(project).toHaveTextContent("billing-api");
-  await userEvent.type(box(), "Fix the header of web-app");
+  // The project that the user looks at stays, whatever was worked on last.
+  await userEvent.type(box(), "Fix the header");
+  await waitFor(() => expect(commands.requestDetect).toHaveBeenLastCalledWith("w1", "p1", "Fix the header"));
+  expect(project).toHaveTextContent("billing-api");
+  await userEvent.type(box(), " of web-app");
   await waitFor(() => expect(project).toHaveTextContent("web-app"));
   expect(usePlanning.getState().texts["home-w1"]).toBe("Fix the header of web-app");
 });
