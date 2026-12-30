@@ -129,9 +129,8 @@ test("a talk answers, goes on, and takes another way that leaves the first one a
   await box(page).fill("Which file?");
   await page.getByRole("button", { name: "Talk", exact: true }).click();
   await expect(page.locator(".said").last()).toHaveText("Which file?");
-  // The way before is still there, also when this one is deleted.
-  await page.getByRole("button", { name: "Delete", exact: true }).click();
-  await page.getByRole("button", { name: "Delete it now" }).click();
+  // The way before is still there, also when this one is in the bin.
+  await page.getByRole("button", { name: "Put this talk into the bin" }).click();
   await expect(page).toHaveURL(/\/requests$/);
   await page.goto(first);
   await expect(page.locator(".said")).toHaveText(["Is a table for the rates a good idea?", "And without a table?"]);
@@ -229,7 +228,7 @@ test("words that were not sent are found again in All my work, wherever they wer
   await page.reload();
   // The box on a place keeps its words too.
   await expect(page.getByRole("textbox", { name: /^Ask, or say/ })).toHaveValue("Another half");
-  await page.getByRole("region", { name: "Drafts" }).getByRole("link", { name: /Half of an idea/ }).click();
+  await page.getByRole("list", { name: "All" }).getByRole("link", { name: /Half of an idea/ }).click();
   await expect(box(page)).toHaveValue("Half of an idea");
 });
 

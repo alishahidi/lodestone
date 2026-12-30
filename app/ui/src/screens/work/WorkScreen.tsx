@@ -162,7 +162,7 @@ export function WorkScreen() {
   return (
     <div className="place">
       <div className="placehead">
-        <h1 className="font-bold">All my work</h1>
+        <h1 className="shrink-0 font-bold">All my work</h1>
         <span className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
           <Input type="search" aria-label="Find in your work" placeholder="Find any word" className="w-48" value={find} onChange={(e) => setFind(e.target.value)} />
           <Segmented label="What is shown" value={view} onChange={setView} options={(Object.entries(views) as [View, string][]).map(([value, label]) => ({ value, label }))} />

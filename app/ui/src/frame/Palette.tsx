@@ -8,16 +8,19 @@ import { Leaves } from "@/components/Moves";
 import { cn } from "@/lib/cn";
 import { errorMessage } from "@/lib/errors";
 import { search, type Findable } from "@/lib/search";
-import { isOver, taskPath } from "@/lib/tasks";
-import { useAllWork, useAppSettings, useBoards, useChangeAllWork, useProjects, useSetTheme, useWorkspaces } from "@/queries/hooks";
+import { useAllWork, useAppSettings, useChangeAllWork, useProjects, useSetTheme, useWorkspaces } from "@/queries/hooks";
+import { useCodeFiles } from "@/queries/code";
 import { useLibraryItems } from "@/queries/library";
 import { toast } from "sonner";
+import { useMyWork, type Work } from "@/screens/work/useMyWork";
 import { showShortcuts } from "./shortcuts";
 import { own, sections } from "./sections";
 
 interface Entry extends Findable {
   id: string;
   icon: IconName;
+  /** Where it belongs. */
+  about?: string;
   run: () => void;
 }
 
@@ -26,8 +29,9 @@ const MOST = 50;
 /** From so many letters on, tasks are looked through. Before that there would be too many. */
 const FROM = 2;
 
-const projectTabs = ["plan", "roadmap", "board", "graph", "budget", "library", "reports", "settings"];
-const upper = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
+/** Every page of a project, by its own name. */
+const pages: [name: string, tab: string][] = [["Project", "overview"], ["Code", "code"], ["Branches", "branches"], ["Board", "board"], ["Documents", "docs"], ["Plan", "plan"], ["Roadmap", "roadmap"], ["Graph", "graph"], ["Requests", "requests"], ["Budget", "budget"], ["Library", "library"], ["Reports", "reports"], ["Project settings", "settings"]];
+const icons: Record<Work["kind"], IconName> = { Talk: "note", Task: "task", "Several projects": "links", Document: "file", "Not sent": "edit" };
 
 /** Everything that can be opened or done from here. Tasks are read only when somebody looks for one. */
 function useEntries(workspaceId: string | null, projectId: string | null, typed: string): { entries: Entry[]; isReading: boolean; isPart: boolean } {
@@ -42,7 +46,8 @@ function useEntries(workspaceId: string | null, projectId: string | null, typed:
   const theme = useAppSettings().data?.theme;
   const setTheme = useSetTheme();
   const wantsTasks = typed.trim().length >= FROM;
-  const boards = useBoards(wantsTasks ? (projects ?? []).map((p) => p.project.id) : []);
+  const mine = useMyWork(workspaceId ?? "", wantsTasks);
+  const files = useCodeFiles(projectId ?? "", wantsTasks && projectId !== null);
 
   const go = (label: string, kind: string, icon: IconName, to: string): Entry => ({ id: `${kind} ${to}`, label, kind, icon, run: () => void navigate(to) });
   const act = (label: string, icon: IconName, run: () => void): Entry => ({ id: `action ${label}`, label, kind: "action", icon, run });
@@ -57,19 +62,20 @@ function useEntries(workspaceId: string | null, projectId: string | null, typed:
     ...(workspaceId ? [go("Write the library as files into projects", "action", "library", `/w/${workspaceId}/library/apply`)] : []),
     ...(theme ? [act(`Use the ${next} theme`, "sun", () => setTheme.mutate(next, say))] : []),
     ...(workspaceId ? [...own, ...sections].map((s) => go(s.label, "page", s.icon, s.path(workspaceId))) : []),
-    ...(open ? projectTabs.map((tab) => go(`${open.name}: ${upper(tab)}`, "page", "file", `/p/${open.id}/${tab}`)) : []),
+    ...(open ? pages.map(([name, tab]) => go(`${open.name}: ${name}`, "page", "file", `/p/${open.id}/${tab}`)) : []),
     act("Show the shortcuts", "search", showShortcuts),
     go("Settings", "page", "settings", "/settings"),
     go("Setup", "page", "wrench", "/setup"),
     go("Debug", "page", "wrench", "/debug"),
     ...(projects ?? []).map(({ project: p }) => go(p.name, "project", "folder", `/p/${p.id}`)),
     // What is still to do comes before what is over.
-    ...boards.flatMap((b) => b.data?.tasks ?? []).toSorted((a, b) => Number(isOver(a)) - Number(isOver(b))).map((t) => go(`${t.key} ${t.title.replaceAll("`", "")}`, "task", "task", taskPath(t))),
+    ...(wantsTasks ? mine.items : []).map((w) => ({ ...go(w.title, w.kind.toLowerCase(), icons[w.kind], w.to), id: w.id, words: `${w.place}\n${w.words}`, about: w.place })),
     ...(workspaces ?? []).filter((w) => w.id !== workspaceId).map((w) => go(w.name, "workspace", "home", `/w/${w.id}`)),
     ...(items ?? []).map((i) => go(i.name, i.body.kind.replaceAll("_", " "), "library", `/w/${workspaceId}/library?item=${i.id}`)),
+    ...(open && wantsTasks ? (files.data?.paths ?? []).map((path) => go(path, `file of ${open.name}`, "file", `/p/${open.id}/code?file=${encodeURIComponent(path)}`)) : []),
   ];
-  const isPart = [ofProjects, library, ...boards].some((q) => q.isError && !q.data);
-  return { entries, isReading: boards.some((b) => b.isPending), isPart };
+  const isPart = [ofProjects, library].some((q) => q.isError && !q.data) || (wantsTasks && Boolean(mine.failed));
+  return { entries, isReading: wantsTasks && mine.isReading, isPart };
 }
 
 function Content({ workspaceId, projectId, onClose }: { workspaceId: string | null; projectId: string | null; onClose: () => void }) {
@@ -103,7 +109,7 @@ function Content({ workspaceId, projectId, onClose }: { workspaceId: string | nu
   // By what it is: a screen reader says it again only when this changes.
   const idOf = (entry: Entry) => `${id}-${entry.id.replace(/\W/g, "_")}`;
   const move = (by: number) => shown.length > 0 && setPicked(shown[(at + by + shown.length) % shown.length]!.id);
-  const count = isReading ? "Looking through the tasks" : found.length > MOST ? `The best ${MOST} of ${found.length}. Type more to find less.` : `${found.length} found`;
+  const count = isReading ? "Looking through your work" : found.length > MOST ? `The best ${MOST} of ${found.length}. Type more to find less.` : `${found.length} found`;
   return (
     <>
       <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line2 px-4">
@@ -117,7 +123,7 @@ function Content({ workspaceId, projectId, onClose }: { workspaceId: string | nu
           aria-controls={id}
           aria-activedescendant={shown[at] && idOf(shown[at])}
           className="h-8 min-w-0 flex-1 bg-transparent outline-none placeholder:text-fg3"
-          placeholder="Jump to a project, task or rule, or run an action"
+          placeholder="Find a talk, task, document, file or page, or run an action"
           spellCheck={false}
           autoComplete="off"
           value={typed}
@@ -154,6 +160,7 @@ function Content({ workspaceId, projectId, onClose }: { workspaceId: string | nu
             <span className="min-w-0 flex-1 truncate" title={entry.label}>
               {entry.label}
             </span>
+            {entry.about && <span className="max-w-40 truncate text-xs text-fg3">{entry.about}</span>}
             <span className="n">{entry.kind}</span>
           </li>
         ))}
@@ -186,7 +193,7 @@ export function Palette({ open, onOpenChange, ...where }: { open: boolean; onOpe
         <D.Content {...keyboard} className="dlg fixed top-(--top) inset-x-0 z-50 mx-auto flex max-h-[min(484px,calc(100vh-var(--top)-16px))] w-[600px] max-w-[90vw] flex-col [--top:min(96px,12vh)]">
           <Leaves of={keyboard.ref} />
           <D.Title className="sr-only">Search or run</D.Title>
-          <D.Description className="sr-only">Type to find a project, a task, a page or an action.</D.Description>
+          <D.Description className="sr-only">Type to find a talk, a task, a document, a file, a page or an action.</D.Description>
           <Content {...where} onClose={() => onOpenChange(false)} />
         </D.Content>
       </D.Portal>
