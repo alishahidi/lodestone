@@ -5264,14 +5264,8 @@ async fn a_talk_goes_on_and_can_take_another_way() {
     let mut new = new_walk(&p, "Merge staging", &asked, None);
     new.place = on(&first);
     let second = walks::add(&t.state(), new).await.unwrap().id;
-    let ws = t.state().store.get_project(&p.id).await.unwrap();
-    let ws = t
-        .state()
-        .store
-        .get_workspace(&ws.workspace_id)
-        .await
-        .unwrap();
-    let (elsewhere, _) = a_finished_plan(&t, &ws, "elsewhere").await;
+    let ws = &p.workspace_id;
+    let (elsewhere, _) = a_finished_plan(&t, ws, "elsewhere").await;
     t.state().store.trust_project(&elsewhere.id).await.unwrap();
     let words = "In another project".to_owned();
     let mixed = walks::walk_talk(t.state(), elsewhere.id, words, on(&first)).await;
