@@ -58,17 +58,16 @@ describe("App", () => {
   it("opens the workspace without waiting for the tool check", async () => {
     vi.spyOn(commands, "healthCheck").mockReturnValue(new Promise(() => undefined));
     open("/");
-    expect(await screen.findByRole("heading", { name: "Acme Platform" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "This waits for you" })).toBeInTheDocument();
   });
 
   it("opens an added project and lists it in the sidebar", async () => {
     open("/w/ws0001/projects");
-    expect(await sidebar().findByRole("link", { name: /billing-api/ })).toBeInTheDocument();
     await userEvent.click(await screen.findByRole("button", { name: "Add project" }));
     await userEvent.type(screen.getByLabelText("Folder"), "/srv/ledger");
     await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add project" }));
     expect(await screen.findByRole("heading", { name: "ledger" })).toBeInTheDocument();
-    expect(sidebar().getByRole("link", { name: /ledger/ })).toBeInTheDocument();
+    await waitFor(() => expect(sidebar().getByRole("combobox", { name: "Project" })).toHaveTextContent("ledger"));
   });
 
   it("shows a workspace's new name everywhere after a rename", async () => {
@@ -100,13 +99,14 @@ describe("App", () => {
 
   it("goes home after deleting a project, and never lists it again", async () => {
     open("/p/pr0004/settings");
-    await sidebar().findByRole("link", { name: /billing-api/ });
+    await waitFor(() => expect(sidebar().getByRole("combobox", { name: "Project" })).toHaveTextContent("billing-api"));
     await userEvent.click(await screen.findByRole("button", { name: "Delete project" }));
     // Home opens at once, so a list that was not refreshed before would still show the project.
     vi.spyOn(commands, "workspaceGet").mockResolvedValue(await commands.workspaceGet("ws0001"));
     await userEvent.type(screen.getByLabelText("Type billing-api to confirm"), "billing-api{Enter}");
-    expect(await screen.findByRole("heading", { name: "Acme Platform" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /billing-api/ })).toBeNull();
+    await waitFor(() => expect(sidebar().getByRole("combobox", { name: "Project" })).not.toHaveTextContent("billing-api"));
+    await userEvent.click(sidebar().getByRole("combobox", { name: "Project" }));
+    expect(screen.queryByRole("option", { name: "billing-api" })).toBeNull();
   });
 
   it("checks Claude Code again after its path changed", async () => {
@@ -115,10 +115,10 @@ describe("App", () => {
     installMockIpc();
     window.history.replaceState(null, "", "?");
     open("/settings");
-    expect(await sidebar().findByText("Claude Code not found")).toBeInTheDocument();
+    expect(await within(screen.getByRole("contentinfo")).findByText("Claude Code not found")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("button", { name: "Check" })).toBeEnabled());
     await userEvent.type(screen.getByLabelText("Path to claude"), "/opt/tools/bin/claude{Enter}");
-    expect(await sidebar().findByText("Claude Code 2.1 · ready")).toBeInTheDocument();
+    expect(await within(screen.getByRole("contentinfo")).findByText("Claude Code 2.1 · ready")).toBeInTheDocument();
   });
 
   it("applies the theme the user picks", async () => {

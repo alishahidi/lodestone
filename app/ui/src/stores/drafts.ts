@@ -1,6 +1,6 @@
 import { create } from "zustand";
-import { createJSONStorage, persist } from "zustand/middleware";
-import { readStored, writeStored } from "@/lib/storage";
+import { persist } from "zustand/middleware";
+import { onDisk } from "@/lib/storage";
 
 /** What the user writes about a task and did not send yet. */
 interface Draft {
@@ -34,6 +34,6 @@ export const useDrafts = create<Drafts>()(persist((set) => ({
     ),
 }), {
   name: "lodestone.drafts",
-  storage: createJSONStorage(() => ({ getItem: readStored, setItem: writeStored, removeItem: () => {} })),
+  storage: onDisk(),
   partialize: ({ drafts }) => ({ drafts }),
 }));

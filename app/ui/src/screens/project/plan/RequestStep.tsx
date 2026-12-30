@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
-import { useLocation } from "react-router";
+import { useLocation, useNavigate } from "react-router";
+import { requestPath } from "@/lib/walks";
 import type { JobSize, PlanDraft, Project } from "@/bindings";
 import { Button } from "@/components/Button";
 import { Section } from "@/components/Section";
@@ -156,12 +157,15 @@ export function RequestStep({ project, draft: last }: { project: Project; draft:
   const approved = Boolean(last?.approved_at);
   const draft = approved ? null : last;
   const box = useRef<HTMLTextAreaElement>(null);
+  const navigate = useNavigate();
   const cameFromComposer = (useLocation().state as { sizing?: boolean } | null)?.sizing === true;
   const run = usePlanningRun(project.id);
   const sizeRequest = useSizeRequest(project.id);
   const written = usePlanning((s) => s.texts[project.id]);
   const setText = usePlanning((s) => s.setText);
   const showView = usePlanning((s) => s.showView);
+  // "Back" on the next step opened this one, and is gone now.
+  const cameBack = usePlanning((s) => s.views[project.id] === "request");
 
   const running = run?.status === "pending";
   const sizing = running && run.step === "size";
@@ -172,8 +176,8 @@ export function RequestStep({ project, draft: last }: { project: Project; draft:
 
   // The button that had the focus is gone once a run starts or stops. The box is always there.
   useEffect(() => {
-    if (cameFromComposer) box.current?.focus();
-  }, [cameFromComposer]);
+    if (cameFromComposer || cameBack) box.current?.focus();
+  }, [cameFromComposer, cameBack]);
   const start = (request: string) => {
     box.current?.focus();
     sizeRequest.mutate(request);
@@ -193,6 +197,7 @@ export function RequestStep({ project, draft: last }: { project: Project; draft:
               planNote={draft ? "The request changed after it was sized." : undefined}
               disabled={false}
               onPlan={start}
+              onBegun={(view) => void navigate(requestPath(view))}
               onText={(t) => setText(project.id, t)}
             />
           )}

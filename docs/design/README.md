@@ -34,6 +34,8 @@ SVG, for dark and light, and the opening animation as GIFs.
   switches at once when the user has turned motion off.
 - The sidebar uses it: a click on the logo, or on Collapse at the bottom, switches between the full sidebar and a
   48 px strip of icons. The app remembers the choice.
+- The sidebar has three groups: the last talks, the places of one chosen project, and the places of the workspace. A group closes with a click on its name. In a low window the foot is one row of signs.
+- The line below every screen says where you are and what works: project, branch, files that are not committed, what runs, what needs you, the budget, the bell and Claude Code.
 - App icons come from `app/src-tauri/icons/lodestone.svg`: run `pnpm tauri icon app/src-tauri/icons/lodestone.svg`,
   then delete the `android` and `ios` folders it makes.
 

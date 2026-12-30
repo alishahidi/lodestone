@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { Link, useLocation, useParams } from "react-router";
-import type { BudgetRules, BudgetScope, LimitRow, Project, ProjectSummary, WorkNow } from "@/bindings";
+import { useState, type CSSProperties } from "react";
+import { Link, useParams } from "react-router";
+import type { BudgetRules, BudgetScope, LimitRow, ProjectSummary, WorkNow } from "@/bindings";
 import { Button, LinkButton } from "@/components/Button";
 import { EmptyState, ErrorState, LoadingState, Skeleton } from "@/components/Feedback";
 import { Waits } from "@/components/Loading";
@@ -14,9 +14,6 @@ import { StatusLabel } from "@/components/Status";
 import { percent, plural } from "@/lib/format";
 import { useProjects, useWorkNow, useWorkspace, useWorkspaceBudget } from "@/queries/hooks";
 import { useOpenWalks } from "@/queries/walks";
-import { homeKey } from "@/stores/box";
-import { usePlanning } from "@/stores/planning";
-import { OneBox } from "./box/OneBox";
 import { RequestRow } from "./project/request/Requests";
 import { useEverywhere } from "./budget/everywhere";
 import { ChangeList } from "./changes/ChangeList";
@@ -97,7 +94,7 @@ function Usage({ workspaceId }: { workspaceId: string }) {
   );
 }
 
-/** Most projects on Home. The others are on their own screen, which has a filter. */
+/** Most projects on the overview. The others are on their own screen, which has a filter. */
 const MOST_PROJECTS = 20;
 
 const quietBar = { "--b": "var(--fg3)" } as CSSProperties;
@@ -126,27 +123,7 @@ function ProjectTiles({ projects }: { projects: ProjectSummary[] }) {
   );
 }
 
-/** The box in the middle, where every message begins. Whoever comes to write finds the keyboard in it. */
-function HomeBox({ workspaceId, projects }: { workspaceId: string; projects: ProjectSummary[] }) {
-  const box = useRef<HTMLTextAreaElement>(null);
-  const { state, key } = useLocation();
-  const { write: writes = false, text } = (state as { write?: boolean; text?: string } | null) ?? {};
-  useEffect(() => {
-    if (!writes) return;
-    const { texts, setText } = usePlanning.getState();
-    if (text && !texts[homeKey(workspaceId)]?.trim()) setText(homeKey(workspaceId), text);
-    box.current?.focus();
-  }, [writes, text, key, workspaceId]);
-  const [first, ...others] = projects.toSorted((a, b) => (b.last_activity ?? 0) - (a.last_activity ?? 0)).map((p): Project => p.project);
-  if (!first) return null;
-  return (
-    <div className="mx-auto w-full max-w-[760px] min-w-0">
-      <OneBox projects={[first, ...others]} open={null} workspaceId={workspaceId} textKey={homeKey(workspaceId)} inputRef={box} />
-    </div>
-  );
-}
-
-function HomeContent({ workspaceId, projects }: { workspaceId: string; projects: ProjectSummary[] }) {
+function OverviewContent({ workspaceId, projects }: { workspaceId: string; projects: ProjectSummary[] }) {
   const [view, setView] = useState<View>("table");
   const work = useWorkNow(workspaceId);
   const walks = useOpenWalks(workspaceId).data ?? [];
@@ -156,9 +133,8 @@ function HomeContent({ workspaceId, projects }: { workspaceId: string; projects:
   const running = [...(work.data?.running ?? []), ...(work.data?.paused ?? [])];
   return (
     <>
-      <HomeBox workspaceId={workspaceId} projects={projects} />
       {working.length > 0 && (
-        <Section title="Requests" note={working.length} action={<LinkButton variant="quiet" to={`/w/${workspaceId}/requests`}>All requests</LinkButton>}>
+        <Section title="Talks at work" note={working.length} action={<LinkButton variant="quiet" to={`/w/${workspaceId}/requests`}>All my work</LinkButton>}>
           <ul>{working.slice(0, 5).map((v) => <RequestRow key={v.walk.id} view={v} />)}</ul>
         </Section>
       )}
@@ -211,7 +187,7 @@ function HomeContent({ workspaceId, projects }: { workspaceId: string; projects:
 }
 
 /** Home in grey: its title, what runs, three columns, and the projects. */
-function HomeShape() {
+function OverviewShape() {
   const part = (rows: number) => (
     <div>
       <div className="flex h-8 items-center border-b border-line"><Skeleton width="96px" /></div>
@@ -219,7 +195,7 @@ function HomeShape() {
     </div>
   );
   return (
-    <Waits label="Loading workspace home">
+    <Waits label="Loading the overview">
       <div className="flex h-8 items-center justify-between"><Skeleton width="160px" height={20} /><Skeleton width="240px" height={32} /></div>
       {part(2)}
       <div className={three}>{part(3)}{part(3)}{part(3)}</div>
@@ -228,8 +204,8 @@ function HomeShape() {
   );
 }
 
-/** Workspace home: what runs, what needs the user, usage, and every project. */
-export function HomeScreen() {
+/** The whole workspace on one page: what runs, what needs the user, usage, and every project. */
+export function OverviewScreen() {
   const { ws: workspaceId = "" } = useParams();
   const workspace = useWorkspace(workspaceId);
   const projects = useProjects(workspaceId);
@@ -240,7 +216,7 @@ export function HomeScreen() {
   if (failed) {
     return <ErrorState title="Could not load this workspace" error={failed.error} onRetry={() => failed.refetch()} />;
   }
-  if (!workspace.data || !projects.data) return <HomeShape />;
+  if (!workspace.data || !projects.data) return <OverviewShape />;
 
   const { name } = workspace.data;
   const severalProjects = projects.data.length > 1;
@@ -269,7 +245,7 @@ export function HomeScreen() {
               </LinkButton>
             )}
           </PageHeader>
-          <HomeContent workspaceId={workspaceId} projects={projects.data} />
+          <OverviewContent workspaceId={workspaceId} projects={projects.data} />
         </>
       )}
       {adding && <AddProjectDialog workspaceId={workspaceId} onClose={() => setAdding(false)} />}

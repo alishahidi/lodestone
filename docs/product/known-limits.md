@@ -45,4 +45,5 @@ What Lodestone does not do yet, or not well. The [roadmap](roadmap.md) says what
 ## Text that is not saved
 
 
-- What you type in the Inbox, and in a library item or a document without "Save", is lost when the app closes.
+- What you type in the Inbox, the wish above the Library, and items of the library that have fields for keys (hooks, MCP servers and the like) are lost when the app closes: they can hold a secret,
+  and Lodestone writes none to the disk. Everything else that you typed is there again.

@@ -3,6 +3,7 @@
 
 use std::collections::HashSet;
 
+use lodestone_domain::walk::{StepKind, Walk};
 use lodestone_domain::{Id, ProjectStatus};
 use lodestone_store::{EndedProject, Store, StoreError, WaitingTask};
 
@@ -31,6 +32,13 @@ pub enum Happened {
         task_id: Id,
         /// Its key, such as `BIL-5`.
         key: String,
+    },
+    /// A request goes on only when the user looks at it.
+    RequestNeedsYou {
+        /// Its project.
+        project_id: Id,
+        /// The request.
+        walk_id: Id,
     },
     /// Every task of a project is over.
     Finished {
@@ -65,6 +73,8 @@ pub async fn news(store: &Store) -> Result<Vec<News>, StoreError> {
     for project in store.ended_projects().await? {
         all.extend(of_project(store, project).await?);
     }
+    let requests = store.waiting_walks().await?.into_iter();
+    all.extend(requests.filter_map(|(workspace, walk)| of_request(workspace, &walk)));
     // The projects of one change set end together.
     let mut seen = HashSet::new();
     all.retain(|n| seen.insert(n.id.clone()));
@@ -82,6 +92,22 @@ fn of_task(task: WaitingTask) -> Option<News> {
             project_id: task.project_id,
             task_id: task.id,
             key: task.key,
+        },
+    })
+}
+
+/// A step that waits for a task or for a plan is told by those.
+fn of_request(workspace_id: Id, walk: &Walk) -> Option<News> {
+    let step = &walk.steps[walk.current()?];
+    if step.task_id.is_some() || step.kind == StepKind::Plan {
+        return None;
+    }
+    Some(News {
+        id: format!("request {} {}", walk.id, step.kind),
+        workspace_id,
+        what: Happened::RequestNeedsYou {
+            project_id: walk.project_id.clone(),
+            walk_id: walk.id.clone(),
         },
     })
 }

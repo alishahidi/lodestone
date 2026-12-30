@@ -9,7 +9,7 @@ import type { Task } from "@/bindings";
 import { aProject, aRun, aSummary, aTask, aWorkspace, missing } from "@/test/data";
 import { Board } from "@/screens/project/board/Board";
 import { LiveScreen } from "@/screens/live/LiveScreen";
-import { HomeScreen } from "@/screens/HomeScreen";
+import { OverviewScreen } from "@/screens/OverviewScreen";
 import { TaskDrawer } from "@/screens/project/task/TaskDrawer";
 import { ApprovedStep } from "@/screens/project/plan/ApprovedStep";
 import { SortableList } from "@/components/SortableList";
@@ -54,7 +54,7 @@ it("Home does not say nothing runs while a task runs (project was paused, its ta
   c.workspaceGet!.mockResolvedValue(aWorkspace("w1", "Acme"));
   c.projectList!.mockResolvedValue([aSummary(p)]);
   c.workNow!.mockResolvedValue({ running: [{ task: aTask(1, { status: "in_progress" }), project: "billing-api", run: null, reviews: [], unread: [], pausing: false }], paused: [], with_you: [], plans: [], needs_you: [], commits: [], ended: [], asks: [] });
-  show(<HomeScreen />, "/w/w1", "/w/:ws");
+  show(<OverviewScreen />, "/w/w1", "/w/:ws");
   await screen.findByText("BIL-1");
   expect(screen.queryByText("Nothing running")).toBeNull();
 });

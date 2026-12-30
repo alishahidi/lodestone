@@ -51,8 +51,8 @@ export function BranchPicker({ project, request }: { project: Project; request: 
   };
   const switches = !choice.is_new && choice.name !== here;
   return (
-    <span className="flex min-w-0 flex-1 basis-60 flex-wrap items-center gap-x-1 text-fg2">
-      <span className="px-2">Work on</span>
+    <span className="flex min-w-0 flex-wrap items-center gap-x-1 text-fg2">
+      <span className="sr-only">Work on</span>
       <Select
         look="plain"
         icon="git"

@@ -30,6 +30,7 @@ export const qk = {
   gitFacts: (projectId: string) => ["branches", projectId, "facts"] as const,
   branchList: (projectId: string) => ["branches", projectId, "list"] as const,
   /** Below the branches, because another one can be checked out before the start. */
+  thread: (id: string) => ["walk-thread", id] as const,
   walkEnds: (projectId: string, asked: unknown) => ["branches", projectId, "ends", asked] as const,
   pullDraft: (projectId: string, name: string, into: string) => ["branches", projectId, "pull", name, into] as const,
   look: (projectId: string) => ["look", projectId] as const,

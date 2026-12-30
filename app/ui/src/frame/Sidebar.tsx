@@ -1,31 +1,38 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { NavLink, useMatch, useNavigate } from "react-router";
-import type { HealthReport } from "@/bindings";
-import type { contextMenu } from "@/components/ContextMenu";
+import { toast } from "sonner";
+import type { Project } from "@/bindings";
 import { Skeleton } from "@/components/Feedback";
 import { Icon } from "@/components/Icon";
 import { Logo } from "@/components/Logo";
 import { Menu } from "@/components/Menu";
+import { Select } from "@/components/Select";
 import { StatusDot, StatusLabel } from "@/components/Status";
 import { cn } from "@/lib/cn";
 import { readStored, writeStored } from "@/lib/storage";
 import { useLate } from "@/lib/useLate";
 import { useMediaQuery } from "@/lib/useMediaQuery";
+import { errorMessage } from "@/lib/errors";
+import { plural } from "@/lib/format";
+import { talksOf, type Talk } from "@/lib/talk";
+import { useRecentWalks } from "@/queries/box";
+import { useGitNow } from "@/queries/git";
 import { useOpenWalks } from "@/queries/walks";
 import { requestPath, titleOf, walkStatus } from "@/lib/walks";
 import { needsWords, waitingIn, whoNeedsYou } from "@/lib/waiting";
 import { useInbox } from "@/queries/inbox";
 import { isOpen, useMessages } from "@/queries/messages";
-import { useHealth, useProjects, useWorkNow, useWorkspaces } from "@/queries/hooks";
-import { useProjectMenu } from "@/screens/projects/projectMenu";
+import { useAppSettings, useProjects, useSetTheme, useWorkNow, useWorkspaces } from "@/queries/hooks";
 import { Early } from "./Early";
-import { sections } from "./sections";
+import { SearchButton } from "./SearchButton";
+import { places, sections } from "./sections";
+import { useChosenProject } from "./useChosenProject";
 import { MayLookForUpdates, UpdateLine } from "./Updates";
 
 /** `isOn` marks it also on a screen that is not below its address. */
-function NavItem({ to, end, title, isOn, children, ...menu }: { to: string; end?: boolean; title?: string; isOn?: boolean; children: ReactNode } & Partial<ReturnType<typeof contextMenu>>) {
+function NavItem({ to, end, title, isOn, children }: { to: string; end?: boolean; title?: string; isOn?: boolean; children: ReactNode }) {
   return (
-    <NavLink {...menu} to={to} end={end} title={title} className={({ isActive }) => cn("nav", (isActive || isOn) && "on")}>
+    <NavLink to={to} end={end} title={title} className={({ isActive }) => cn("nav", (isActive || isOn) && "on")}>
       {children}
     </NavLink>
   );
@@ -104,38 +111,162 @@ function NeedsCount({ count, isLast }: { count: number; isLast: boolean }) {
   );
 }
 
-/** Links to the workspace's sections, with a count where it helps. */
+/** Heading of a group. A click hides what is below it, and the app remembers that. */
+function Group({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  const key = `lodestone.group.${id}`;
+  const [isShut, setShut] = useState(() => readStored(key) === "1");
+  const toggle = () => {
+    writeStored(key, isShut ? "0" : "1");
+    setShut(!isShut);
+  };
+  return (
+    <>
+      <button type="button" className="fade grouphead" aria-expanded={!isShut} onClick={toggle}>
+        <Icon name={isShut ? "chev" : "chevd"} />
+        <span dir="auto" className="min-w-0 truncate">{title}</span>
+      </button>
+      {!isShut && children}
+    </>
+  );
+}
+
+/** Most talks in the sidebar. The others are in All my work. */
+const MOST_TALKS = 5;
+
+/** The last talks, so that one that was left is found again on every screen. Those that need the user stand first. */
+function Talks({ workspaceId }: { workspaceId: string }) {
+  const recent = useRecentWalks(workspaceId).data;
+  const here = useMatch("/p/:id/request/:walk")?.params.walk;
+  const talks = useMemo(() => {
+    const all = talksOf(recent ?? []);
+    const isUrgent = (t: Talk) => Number(t.now.walk.state === "needs_you" || t.now.walk.state === "running");
+    return all.toSorted((a, b) => isUrgent(b) - isUrgent(a)).slice(0, MOST_TALKS);
+  }, [recent]);
+  return (
+    <Group id="talks" title="Talks">
+      {talks.map((talk) => {
+        const { status, word } = walkStatus[talk.now.walk.state];
+        const title = titleOf(talk.first.walk.request);
+        const isHere = recent?.some((v) => v.walk.id === here && (v.walk.thread ?? v.walk.id) === talk.id);
+        return (
+          <NavItem key={talk.id} to={requestPath(talk.first)} isOn={isHere} title={`${title}, ${word}`}>
+            <StatusDot status={status} />
+            <span dir="auto" className="block min-w-0 truncate">{title}</span>
+          </NavItem>
+        );
+      })}
+      <NavItem to={`/w/${workspaceId}/requests`} title="All my work">
+        <Icon name="task" />
+        All my work
+      </NavItem>
+    </Group>
+  );
+}
+
+/** Chooses the project whose places stand below. */
+function ProjectChooser({ projects, project }: { projects: Project[]; project: Project }) {
+  const navigate = useNavigate();
+  const here = useMatch("/p/:id/:tab?")?.params.tab;
+  return (
+    <Select
+      aria-label="Project"
+      title="The places below belong to this project"
+      icon="folder"
+      find="Find a project"
+      className="projectnav"
+      value={project.id}
+      options={projects.map((p) => ({ value: p.id, label: p.name }))}
+      // Whoever looks at the branches of one project sees the branches of the next one.
+      onChange={(id) => void navigate(`/p/${id}${here ? `/${here}` : ""}`)}
+    />
+  );
+}
+
+/** The places of the chosen project. */
+function ProjectPlaces({ workspaceId, projects }: { workspaceId: string; projects: Project[] }) {
+  const { project, tab } = useChosenProject(workspaceId);
+  const needs = useWaiting(workspaceId);
+  const changed = useGitNow(project?.id ?? "").data?.changed ?? 0;
+  if (!project) return null;
+  const count = needs.filter((w) => w.projectId === project.id && w.kind !== "walk").length;
+  return (
+    <>
+      <ProjectChooser projects={projects} project={project} />
+      {places.map((p) => (
+        <NavItem key={p.tab} to={`/p/${project.id}${p.tab === "overview" ? "" : `/${p.tab}`}`} end isOn={tab !== undefined && p.also.includes(tab)} title={`${p.label} of ${project.name}`}>
+          <Icon name={p.icon} />
+          {p.label}
+          {p.tab === "code" && changed > 0 && <span className="n" title={`${plural(changed, "file")} not committed`}>{changed}</span>}
+          {p.tab === "board" && <NeedsCount count={count} isLast />}
+        </NavItem>
+      ))}
+    </>
+  );
+}
+
+/** What everybody needs first: a new message, and the search. */
+function First({ workspaceId }: { workspaceId: string }) {
+  const needs = useWaiting(workspaceId);
+  return (
+    <>
+      <NavItem to={`/w/${workspaceId}`} end title={needs.length > 0 ? `New, ${needsWords(needs.length)}` : "New"}>
+        <Icon name="edit" />
+        New
+        <NeedsCount count={needs.length} isLast />
+      </NavItem>
+      {/* On every screen, and there before the first of them, so that a screen reader hears of it. */}
+      <p role="status" className="sr-only">
+        {whoNeedsYou(needs)}
+      </p>
+    </>
+  );
+}
+
+/** The places of the workspace, with a count where it helps. */
 function Sections({ workspaceId }: { workspaceId: string }) {
-  // A workspace task is opened from Home.
+  // A workspace task is opened from the overview.
   const isChange = useMatch("/w/:ws/changes/*") !== null;
   const work = useWorkNow(workspaceId).data;
-  const needs = useWaiting(workspaceId);
   const drops = useInbox(workspaceId).data?.filter((e) => e.dropped.state !== "done").length ?? 0;
   const waiting = drops + (useMessages(workspaceId).data?.filter(isOpen).length ?? 0);
+  const name = useWorkspaces().data?.find((w) => w.id === workspaceId)?.name ?? "Workspace";
   const counts = {
     projects: useProjects(workspaceId).data?.length,
     // Nothing is nothing to look at.
     running: work?.running.length || undefined,
     inbox: waiting || undefined,
   };
-  const links = sections.map((s) => (
-    <NavItem key={s.label} to={s.path(workspaceId)} end={s.label === "Home"} isOn={s.label === "Home" && isChange} title={s.count === "running" && needs.length > 0 ? `${s.label}, ${needsWords(needs.length)}` : s.label}>
-      <Icon name={s.icon} />
-      {s.label}
-      {s.count && counts[s.count] !== undefined && (
-        <span className={cn("n", s.count === "running" && "text-run!")}>{counts[s.count]}</span>
-      )}
-      {s.count === "running" && <NeedsCount count={needs.length} isLast={!counts.running} />}
-    </NavItem>
-  ));
   return (
-    <>
-      {links}
-      {/* On every screen, and there before the first of them, so that a screen reader hears of it. */}
-      <p role="status" className="sr-only">
-        {whoNeedsYou(needs)}
-      </p>
-    </>
+    <Group id="workspace" title={name}>
+      {sections.map((s) => (
+        <NavItem key={s.label} to={s.path(workspaceId)} isOn={s.label === "Overview" && isChange} title={s.label}>
+          <Icon name={s.icon} />
+          {s.label}
+          {s.count && counts[s.count] !== undefined && (
+            <span className={cn("n", s.count === "running" && "text-run!")}>{counts[s.count]}</span>
+          )}
+        </NavItem>
+      ))}
+    </Group>
+  );
+}
+
+/** What belongs to the workspace: talks, the chosen project, and the places. All of it scrolls. */
+function Middle({ workspaceId }: { workspaceId: string }) {
+  const projects = useProjects(workspaceId);
+  const list = useMemo(() => projects.data?.map((p) => p.project) ?? [], [projects.data]);
+  const isLate = useLate(projects.isPending);
+  return (
+    <div className="scroll flex-1 overflow-x-hidden">
+      <Talks workspaceId={workspaceId} />
+      {projects.isError && !projects.data ? (
+        <button type="button" className="nav text-failed!" title="Try again" onClick={() => void projects.refetch()}>
+          <Icon name="retry" />
+          Projects could not be read
+        </button>
+      ) : isLate ? <RowShapes rows={4} /> : <ProjectPlaces workspaceId={workspaceId} projects={list} />}
+      <Sections workspaceId={workspaceId} />
+    </div>
   );
 }
 
@@ -148,93 +279,27 @@ function RowShapes({ rows }: { rows: number }) {
   );
 }
 
-/** The sections in grey, until it is known to which workspace the open project belongs. */
+/** The places in grey, until it is known to which workspace the open project belongs. */
 function SectionShapes() {
   const isLate = useLate();
   return isLate ? <RowShapes rows={sections.length} /> : <div className="flex-1" />;
 }
 
-/** Most open requests in the sidebar. The others are under Requests. */
-const MOST_OPEN = 5;
-
-/** The requests that are not over, so that one that was closed is found again on every screen. */
-function OpenOnes({ workspaceId }: { workspaceId: string }) {
-  const open = (useOpenWalks(workspaceId).data ?? []).slice(0, MOST_OPEN);
-  if (open.length === 0) return null;
+/** Light or dark, with one click. "As the computer has it" is in Settings. */
+function ThemeButton() {
+  const theme = useAppSettings().data?.theme;
+  const setTheme = useSetTheme();
+  const isLight = theme === "light" || (theme === "system" && document.documentElement.classList.contains("light"));
+  const next = isLight ? "dark" : "light";
   return (
-    <>
-      <div className="fade px-2 pt-4 pb-1 text-xs whitespace-nowrap text-fg3">Open requests</div>
-      {open.map((view) => {
-        const { status, word } = walkStatus[view.walk.state];
-        const title = titleOf(view.walk.request);
-        return (
-          <NavItem key={view.walk.id} to={requestPath(view)} title={`Request, ${word}: ${title}`}>
-            <StatusDot status={status} />
-            <span dir="auto" className="block min-w-0 truncate">{title}</span>
-          </NavItem>
-        );
-      })}
-    </>
+    <button type="button" className="nav" aria-label="Light or dark" title={`Use the ${next} theme`} onClick={() => setTheme.mutate(next, { onError: (e) => void toast.error(errorMessage(e)) })}>
+      <Icon name={isLight ? "moon" : "sun"} />
+      {next === "light" ? "Light" : "Dark"}
+    </button>
   );
 }
 
-/** The workspace's projects, each with its status glyph. */
-function ProjectList({ workspaceId }: { workspaceId: string }) {
-  const projects = useProjects(workspaceId);
-  const needs = useWaiting(workspaceId);
-  const menu = useProjectMenu();
-  const needOf = (id: string) => needs.filter((w) => w.projectId === id).length;
-  const open = useMatch("/p/:id/*")?.params.id;
-  const list = useRef<HTMLDivElement>(null);
-  const isThere = projects.data?.some((p) => p.project.id === open);
-  useEffect(() => {
-    if (isThere) list.current?.querySelector(".on")?.scrollIntoView?.({ block: "nearest" });
-  }, [open, isThere]);
-  const isLate = useLate(projects.isPending);
-  if (isLate) return <><div className="fade px-2 pt-4 pb-1 text-xs whitespace-nowrap text-fg3">Projects</div><RowShapes rows={4} /></>;
-  if (!projects.data?.length) return <div className="flex-1" />;
-  return (
-    <>
-      {/* The headings scroll too: the smallest window has no room for more that stands still. */}
-      <div ref={list} className="scroll flex-1 overflow-x-hidden">
-        <OpenOnes workspaceId={workspaceId} />
-        <div className="fade px-2 pt-4 pb-1 text-xs whitespace-nowrap text-fg3">Projects</div>
-        {projects.data.map(({ project: p }) => (
-          <NavItem key={p.id} {...menu(p)} to={`/p/${p.id}`} title={[p.name, p.status.replace("_", " "), needOf(p.id) > 0 && needsWords(needOf(p.id))].filter(Boolean).join(", ")}>
-            <StatusDot status={p.status} />
-            <span dir="auto" className="block min-w-0 truncate">{p.name}</span>
-            <NeedsCount count={needOf(p.id)} isLast />
-          </NavItem>
-        ))}
-      </div>
-    </>
-  );
-}
-
-/** One line about Claude Code, linking to the Debug screen. */
-export function healthLine(h: HealthReport | undefined): { status: "done" | "failed" | "todo"; text: string } {
-  if (!h) return { status: "todo", text: "Checking Claude Code" };
-  if (!h.claude.found) return { status: "failed", text: "Claude Code not found" };
-  // Major and minor only, so the state after it still fits; Debug shows the whole version.
-  const version = h.claude.version ? ` ${h.claude.version.split(".").slice(0, 2).join(".")}` : "";
-  return h.ready
-    ? { status: "done", text: `Claude Code${version} · ready` }
-    : { status: "failed", text: `Claude Code${version} · setup needed` };
-}
-
-function HealthLine() {
-  const line = healthLine(useHealth().data);
-  return (
-    <NavLink to="/debug" title={line.text} className={({ isActive }) => cn("nav text-xs", isActive && "on")}>
-      <span aria-hidden className="flex">
-        <StatusDot status={line.status} />
-      </span>
-      <span dir="auto" className="block min-w-0 truncate">{line.text}</span>
-    </NavLink>
-  );
-}
-
-/** The left column: workspace switcher, sections, projects, settings and health. */
+/** The left column: a new message, the search, the talks, the places of a project and of the workspace, and the settings. */
 export function Sidebar({ workspaceId, isFinding }: { workspaceId: string | null; isFinding: boolean }) {
   const [collapsed, toggle] = useCollapsed();
   const action = collapsed ? "Expand" : "Collapse";
@@ -255,10 +320,12 @@ export function Sidebar({ workspaceId, isFinding }: { workspaceId: string | null
         </Early>
       </div>
       <WorkspaceSwitcher workspaceId={workspaceId} isFinding={isFinding} />
-      {workspaceId && <Sections workspaceId={workspaceId} />}
-      {workspaceId ? <ProjectList workspaceId={workspaceId} /> : isFinding ? <SectionShapes /> : <div className="flex-1" />}
+      {workspaceId && <First workspaceId={workspaceId} />}
+      <SearchButton workspaceId={workspaceId} />
+      {workspaceId ? <Middle workspaceId={workspaceId} /> : isFinding ? <SectionShapes /> : <div className="flex-1" />}
       <div className="my-2 border-t border-line" />
       <UpdateLine />
+      <div className="sidefoot">
       <NavItem to="/settings" title="Settings">
         <Icon name="settings" />
         Settings
@@ -267,11 +334,12 @@ export function Sidebar({ workspaceId, isFinding }: { workspaceId: string | null
         <Icon name="wrench" />
         Setup
       </NavItem>
-      <HealthLine />
+      <ThemeButton />
       <button type="button" className="nav" onClick={toggle} aria-expanded={!collapsed} title={`${action} sidebar`}>
         <Icon name={collapsed ? "expand" : "collapse"} />
         {action}
       </button>
+      </div>
     </nav>
   );
 }

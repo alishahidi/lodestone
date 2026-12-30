@@ -46,7 +46,7 @@ function Planning({ entry: { change } }: { entry: ChangeEntry }) {
       </div>
       <WhatItDoes runId={run?.run_id} isLive className="max-w-[800px]" />
       <p className="max-w-[640px] whitespace-pre-wrap [overflow-wrap:anywhere]">{change.request}</p>
-      <p className="text-fg2">You can go on with something else. The plan waits for you on Home.</p>
+      <p className="text-fg2">You can go on with something else. The plan waits for you on the Overview.</p>
     </>
   );
 }
@@ -76,7 +76,7 @@ function Content({ entry, projects, links, home }: { entry: ChangeEntry; project
     return (
       <>
         <Steps at={isReviewed(change) ? 4 : isFinished(change) ? 3 : 2} shown={shown}>
-          <LinkButton to={home}>Back to Home</LinkButton>
+          <LinkButton to={home}>Back to the overview</LinkButton>
         </Steps>
         {shown === "live" && <LiveView change={change} projects={projects} />}
         {shown === "plan" && <PlanView change={change} projects={projects} />}
@@ -135,7 +135,7 @@ export function ChangeScreen() {
     setOpen(id);
     return () => setOpen(null);
   }, [id, setOpen]);
-  const home = `/w/${ws}`;
+  const home = `/w/${ws}/overview`;
   if (found.data && projects.data) {
     return (
       <>
@@ -150,7 +150,7 @@ export function ChangeScreen() {
     <>
       <ErrorState title="Could not load this workspace task" error={failed.error} onRetry={() => void failed.refetch()} />
       <Link className="lk self-start" to={home}>
-        Back to Home
+        Back to the overview
       </Link>
     </>
   );

@@ -1,8 +1,8 @@
 import { create } from "zustand";
-import { createJSONStorage, persist } from "zustand/middleware";
+import { persist } from "zustand/middleware";
 import type { Understood } from "@/bindings";
 import type { Said } from "@/lib/request";
-import { readStored, writeStored } from "@/lib/storage";
+import { onDisk } from "@/lib/storage";
 
 interface Known {
   /** The words that it was said about. */
@@ -26,4 +26,4 @@ export const useUnderstood = create<UnderstoodStore>()(persist((set) => ({
   keep: (projectId, known) => set((s) => ({ known: { ...s.known, [projectId]: known } })),
   edited: {},
   edit: (projectId, edited) => set((s) => ({ edited: { ...s.edited, [projectId]: edited } })),
-}), { name: "lodestone.understood", storage: createJSONStorage(() => ({ getItem: readStored, setItem: writeStored, removeItem: () => {} })) }));
+}), { name: "lodestone.understood", storage: onDisk() }));

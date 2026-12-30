@@ -165,8 +165,15 @@ export const commands = {
 	walkOpen: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<WalkView[]>("walk_open", { workspaceId }, options),
 	/** The requests of a whole workspace, also those that are over, the last touched first. */
 	walkRecent: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<WalkView[]>("walk_recent", { workspaceId }, options),
+	/** Every message of the talk that this one belongs to, in its order. */
+	walkThread: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<WalkView[]>("walk_thread", { id }, options),
 	/** Begins a talk: a request without steps. Nothing of it changes a file. [`walk_ask`] gets the answer. */
-	walkTalk: (projectId: string, words: string, options?: InvokeOptions) => __TAURI_INVOKE<WalkView>("walk_talk", { projectId, words }, options),
+	walkTalk: (projectId: string, words: string, place: TalkPlace, options?: InvokeOptions) => __TAURI_INVOKE<WalkView>("walk_talk", { projectId, words, place }, options),
+	/**
+	 * Keeps the plan of a request in its talk. The plan is written and approved as always, and this message is over after that.
+	 * A project has one plan at a time, so one that still waits is left out.
+	 */
+	walkPlan: (projectId: string, words: string, place: TalkPlace, options?: InvokeOptions) => __TAURI_INVOKE<WalkView>("walk_plan", { projectId, words, place }, options),
 	/** One request. */
 	walkGet: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<WalkView>("walk_get", { id }, options),
 	/** Which branch gets which one, when this request begins now. `None` when it has no merge. Nothing changes. */
@@ -178,10 +185,17 @@ export const commands = {
 	 * branch its merge also when something speaks against it.
 	 */
 	walkGoOn: (id: string, isSure: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("walk_go_on", { id, isSure }, options),
+	/** Looks once more at something that was looked at already: the tests run again, or Claude Code reads the merge again. */
+	walkRepeat: (id: string, step: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("walk_repeat", { id, step }, options),
 	/** Stops a request, with the task that works on it. It can go on later. */
 	walkStop: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("walk_stop", { id }, options),
 	/** Leaves out the step where a request stands. For a merge that is every step of it: its branch stays as it is. */
 	walkLeaveOut: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("walk_leave_out", { id }, options),
+	/**
+	 * Goes on without the look at a merge that cannot be done now, such as when Claude Code is at its limit. The merge itself stays,
+	 * and then waits for a click.
+	 */
+	walkSkipLook: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("walk_skip_look", { id }, options),
 	/** The user did the step that only they do: a commit, a push or a pull request. */
 	walkDidIt: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("walk_did_it", { id }, options),
 	/** Forgets a request. What it did stays, also in git. */
@@ -2406,6 +2420,8 @@ export type NewWalk = {
 	ends?: WalkEnds | null,
 	/**  Its merge waits for a click of its own, because the user asked for it in another project. */
 	waits: boolean,
+	/**  Where it stands. */
+	place?: TalkPlace,
 };
 
 /**  What fits next in git. Nothing of it happens without a click. */
@@ -3564,6 +3580,8 @@ export type StepKind =
 "answer" | 
 /**  Claude Code changes files. */
 "change" | 
+/**  A plan is written, and the user approves it. */
+"plan" | 
 /**  Claude Code writes a document about it. */
 "document" | 
 /**  The user commits. */
@@ -3678,6 +3696,14 @@ until?: number | null }) & { attempt?: never; call?: never; content?: never; err
 ({ type: "other"; 
 /**  The `type` (and `subtype`, if any) of the raw event. */
 kind: string }) & { attempt?: never; call?: never; content?: never; error?: never; id?: never; input?: never; is_error?: never; max?: never; message_id?: never; model?: never; name?: never; parent_tool_use_id?: never; running?: never; session_id?: never; status?: never; text?: never; tool_use_id?: never; tools?: never; until?: never; usage?: never; uuid?: never };
+
+/**  Where a message stands: at the end of a talk, or as the beginning of another way. Without either it begins a new talk. */
+export type TalkPlace = {
+	/**  Any message of the talk that it goes on with. */
+	thread?: string | null,
+	/**  The last message that belongs to both ways. What came after it stays in the other talk only. */
+	after?: string | null,
+};
 
 /**  One unit of work for one fresh Claude Code session. */
 export type Task = {
@@ -4136,6 +4162,16 @@ export type Walk = {
 	linked?: LinkedProject[],
 	/**  Its merge always waits for a click of its own, also when nothing speaks against it. */
 	waits?: boolean,
+	/**
+	 *  The first message of the talk that it belongs to. `None` when it is that one itself. Those of one talk follow each other in
+	 *  the order in which they were made.
+	 */
+	thread?: string | null,
+	/**
+	 *  The message after which this talk took another way. What came before it belongs to this talk too, and the other talk stays
+	 *  as it is. Only the first message of a talk has it.
+	 */
+	after?: string | null,
 	/**  When it was made. */
 	created_at: number,
 	/**  When something last happened. */
@@ -4217,6 +4253,8 @@ export type WalkTalk = {
 	question: string,
 	/**  The answer as Markdown. */
 	answer: string,
+	/**  How many steps were over when it was asked. It stands after them. `None` for one that was asked before this was noted. */
+	at?: number | null,
 };
 
 /**  A request with what to make of it. */

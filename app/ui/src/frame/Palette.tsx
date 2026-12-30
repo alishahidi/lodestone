@@ -13,7 +13,7 @@ import { useAllWork, useAppSettings, useBoards, useChangeAllWork, useProjects, u
 import { useLibraryItems } from "@/queries/library";
 import { toast } from "sonner";
 import { showShortcuts } from "./shortcuts";
-import { sections } from "./sections";
+import { own, sections } from "./sections";
 
 interface Entry extends Findable {
   id: string;
@@ -56,7 +56,7 @@ function useEntries(workspaceId: string | null, projectId: string | null, typed:
     ...(running > 0 ? [act("Pause all", "pause", () => change.mutate("pause", say))] : (work?.paused ?? 0) > 0 ? [act("Resume all", "play", () => change.mutate("resume", say))] : []),
     ...(workspaceId ? [go("Write the library as files into projects", "action", "library", `/w/${workspaceId}/library/apply`)] : []),
     ...(theme ? [act(`Use the ${next} theme`, "sun", () => setTheme.mutate(next, say))] : []),
-    ...(workspaceId ? sections.map((s) => go(s.label, "page", s.icon, s.path(workspaceId))) : []),
+    ...(workspaceId ? [...own, ...sections].map((s) => go(s.label, "page", s.icon, s.path(workspaceId))) : []),
     ...(open ? projectTabs.map((tab) => go(`${open.name}: ${upper(tab)}`, "page", "file", `/p/${open.id}/${tab}`)) : []),
     act("Show the shortcuts", "search", showShortcuts),
     go("Settings", "page", "settings", "/settings"),

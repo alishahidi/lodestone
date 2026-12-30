@@ -579,6 +579,7 @@ for (const { suffix, theme, width, height } of looks) {
   test(`git and what a request asks for${suffix}`, async ({ page }) => {
     await open(page, "/p/pr0004");
     const box = page.getByRole("textbox", { name: /What do you want to build/ });
+    await choose(page, page.getByRole("combobox", { name: "How it works" }), "Ask first");
     await box.fill("Fix the rounding and push it");
     await page.getByRole("button", { name: "Continue" }).click();
     await expect(page.getByRole("heading", { name: "A bug fix" })).toBeVisible();

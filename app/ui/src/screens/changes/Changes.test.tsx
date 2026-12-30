@@ -230,7 +230,7 @@ it("goes on when the user leaves, and keeps what is written", async () => {
   await click("Plan the workspace task");
   await screen.findByText(/looks into 3 projects/);
   await click("Leave");
-  expect(await screen.findByText("Rename amount to amountMinor: the plan waits for you on Home.", {}, { timeout: 4000 })).toBeVisible();
+  expect(await screen.findByText("Rename amount to amountMinor: the plan waits for you on the Overview.", {}, { timeout: 4000 })).toBeVisible();
 });
 
 it("keeps what is written when it cannot be saved", async () => {
@@ -245,7 +245,7 @@ it("keeps what is written when it cannot be saved", async () => {
 it("says when it cannot be loaded or is gone", async () => {
   show(`/w/${WS}/changes/none`);
   expect(await screen.findByRole("alert")).toHaveTextContent("That change set no longer exists.");
-  expect(screen.getByRole("link", { name: "Back to Home" })).toHaveAttribute("href", `/w/${WS}`);
+  expect(screen.getByRole("link", { name: "Back to the overview" })).toHaveAttribute("href", `/w/${WS}/overview`);
 });
 
 it("plans nothing without Claude Code", async () => {

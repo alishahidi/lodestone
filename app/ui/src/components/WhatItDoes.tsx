@@ -28,10 +28,10 @@ function Quiet() {
  * What Claude Code says and does in a run that belongs to no task, as it happens: the newest lines, and all of them on request.
  * After the run it is closed at first, and the whole log can still be read.
  */
-export function WhatItDoes({ runId, isLive, className }: { runId: string | null | undefined; isLive: boolean; className?: string }) {
+export function WhatItDoes({ taskId = "no-task", runId, isLive, className }: { /** The task of the run, when it has one. */ taskId?: string; runId: string | null | undefined; isLive: boolean; className?: string }) {
   const [isAll, setAll] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
-  const log = useRunLog("no-task", runId ?? "", isLive, Boolean(runId));
+  const log = useRunLog(taskId, runId ?? "", isLive, Boolean(runId));
   const lines = useMemo(() => readable(log.data?.lines ?? [], log.data?.dropped), [log.data]);
   if (!runId) return null;
   if (!isLive && lines.length === 0) return null;

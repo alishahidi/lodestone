@@ -1,0 +1,281 @@
+/* The living line: a talk as one line, with a second one beside it while the work is in a safe copy. */
+@layer components {
+  .view:has(> .talk) {
+    /* The page is a column with gaps for every other screen, and its utilities count more than these. */
+    flex-direction: row !important;
+    gap: 0 !important;
+    padding: 0;
+    overflow: hidden;
+    position: relative;
+  }
+  .talk {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .flow {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 24px 24px 8px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line2) transparent;
+  }
+  .flow > *,
+  .dock > * {
+    max-width: 720px;
+    margin-inline: auto;
+  }
+  .dock {
+    flex: none;
+    max-height: 70%;
+    overflow: auto;
+    padding: 8px 24px 16px;
+    scrollbar-width: thin;
+  }
+
+  /* One point, and what was said or done there. */
+  .pt {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr);
+    position: relative;
+  }
+  .pt > .c {
+    padding-bottom: 20px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    line-height: 22px;
+  }
+  .g {
+    position: relative;
+  }
+  .g i {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: var(--line2);
+  }
+  .g .m {
+    left: 9px;
+  }
+  .g .k {
+    left: 25px;
+    background: var(--verify);
+  }
+  .g .dot {
+    position: absolute;
+    top: 5px;
+    left: 4px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    border: 2px solid var(--fg3);
+    background: var(--bg);
+    z-index: 1;
+  }
+  .aside > .g .dot {
+    left: 20px;
+    border-color: var(--verify);
+  }
+  .g .dot.you {
+    background: var(--acc);
+    border-color: var(--acc);
+  }
+  .g .dot.full {
+    background: var(--verify);
+    border-color: var(--verify);
+  }
+  .g .dot.bad {
+    background: var(--failed);
+    border-color: var(--failed);
+  }
+  .g .dot.ask {
+    border-color: var(--human);
+    background: var(--human);
+    border-radius: 1px;
+    transform: rotate(45deg) scale(0.85);
+  }
+  .g .dot.now {
+    animation: halo 1.3s ease-in-out infinite;
+  }
+  @keyframes halo {
+    50% {
+      box-shadow: 0 0 0 5px color-mix(in srgb, var(--verify) 25%, transparent);
+    }
+  }
+  .g svg {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 44px;
+    height: 28px;
+    overflow: visible;
+  }
+  .g path {
+    fill: none;
+    stroke: var(--verify);
+    stroke-width: 2;
+    stroke-dasharray: 60;
+    animation: draw 0.7s ease-out;
+  }
+  @keyframes draw {
+    from {
+      stroke-dashoffset: 60;
+    }
+  }
+  /* The second line begins below the bend. */
+  .pt.leaves > .g .k {
+    top: 27px;
+  }
+  .pt.leaves > .c {
+    padding-top: 12px;
+  }
+  .pt.returns > .g .dot {
+    top: 22px;
+  }
+  .pt.returns > .c {
+    padding-top: 17px;
+  }
+  .pt.ends > .g .m {
+    bottom: auto;
+    height: 10px;
+  }
+  .pt.ends.returns > .g .m {
+    height: 28px;
+  }
+  .pt.begins > .g .m {
+    top: 10px;
+  }
+  .where {
+    font-size: 12px;
+    color: var(--verify);
+  }
+  .said {
+    display: inline-block;
+    max-width: 100%;
+    padding: 8px 12px;
+    border-radius: 5px;
+    background: var(--sel);
+    white-space: pre-wrap;
+  }
+  /* Seen when somebody points at the words, or comes with the keyboard. */
+  .pt .back {
+    position: absolute;
+    right: 0;
+    top: 2px;
+    opacity: 0;
+    transition: opacity var(--quick) var(--ease);
+  }
+  .pt:hover .back,
+  .back:focus-visible {
+    opacity: 1;
+  }
+  .piece {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    width: 100%;
+    padding: 8px 12px;
+    border: 1px solid var(--line2);
+    border-radius: 5px;
+    background: var(--raise);
+    text-align: left;
+    line-height: 18px;
+    cursor: pointer;
+  }
+  .piece:hover {
+    border-color: var(--acc);
+  }
+
+  /* The line has the sign already, so what waits needs no colour of its own. */
+  .pt .band {
+    padding: 0;
+    background: none;
+    line-height: 20px;
+  }
+  .pt.ends.aside > .g .k {
+    bottom: auto;
+    height: 10px;
+  }
+
+  /* What the talk is about, beside it. */
+  .stage {
+    position: relative;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    border-left: 1px solid var(--line);
+    background: var(--sunk);
+  }
+  .stagehead {
+    height: 44px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 8px 0 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  .stagebody {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 16px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line2) transparent;
+  }
+  /* The border between two parts, which can be moved. */
+  .grip {
+    position: absolute;
+    z-index: 5;
+    left: -4px;
+    top: 0;
+    bottom: 0;
+    width: 8px;
+    cursor: col-resize;
+    touch-action: none;
+  }
+  .grip:hover,
+  .grip:focus-visible,
+  .grip.moves {
+    background: var(--acc);
+    opacity: 0.6;
+  }
+  @media (max-width: 1099px) {
+    .stage {
+      position: absolute;
+      inset: 0;
+      width: auto !important;
+      z-index: 10;
+      border-left: 0;
+    }
+    .stage .grip {
+      display: none;
+    }
+    .flow {
+      padding: 16px 16px 4px;
+    }
+    .dock {
+      padding: 8px 16px 12px;
+    }
+  }
+
+  /* Two branches, and the copy between them. */
+  .branchmap {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+  .branchmap text {
+    font: 13px "Fantasque Sans Mono", monospace;
+    fill: var(--fg2);
+  }
+  .branchmap .l {
+    fill: none;
+    stroke-width: 2.5;
+  }
+}

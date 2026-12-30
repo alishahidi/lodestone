@@ -5120,6 +5120,7 @@ fn new_walk(
         branch,
         ends: None,
         waits: false,
+        place: Default::default(),
     }
 }
 
@@ -5224,10 +5225,10 @@ async fn a_setting_that_the_config_server_lacks_holds_the_merge_back() {
 async fn a_talk_answers_and_is_found_again() {
     let t = TestApp::new().await;
     let (p, _, _) = a_merge_to_ask_for(&t, ("fee.txt", "2\n"), "true").await;
-    let empty = walks::walk_talk(t.state(), p.id.clone(), " ".into()).await;
+    let empty = walks::walk_talk(t.state(), p.id.clone(), " ".into(), Default::default()).await;
     assert_eq!(empty.unwrap_err().code, "invalid");
     let words = "Hello, what is this project?";
-    let talk = walks::walk_talk(t.state(), p.id.clone(), words.into()).await;
+    let talk = walks::walk_talk(t.state(), p.id.clone(), words.into(), Default::default()).await;
     let talk = talk.unwrap().walk;
     assert_eq!((talk.state, talk.steps.len()), (WalkState::Done, 0));
     claude_answering(
@@ -5242,6 +5243,113 @@ async fn a_talk_answers_and_is_found_again() {
     assert!(open.unwrap().is_empty());
     let all = walks::walk_recent(t.state(), p.workspace_id).await.unwrap();
     assert_eq!(all[0].walk.id, talk.id);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_talk_goes_on_and_can_take_another_way() {
+    let t = TestApp::new().await;
+    let (p, _, asked) = a_merge_to_ask_for(&t, ("fee.txt", "2\n"), "true").await;
+    let on = |id: &str| walks::TalkPlace {
+        thread: Some(id.into()),
+        after: None,
+    };
+    let after = |id: &str| walks::TalkPlace {
+        thread: None,
+        after: Some(id.into()),
+    };
+    let say = |words: &str, place| walks::walk_talk(t.state(), p.id.clone(), words.into(), place);
+    let first = say("What is a fee?", Default::default()).await.unwrap();
+    let first = first.walk.id;
+    let mut new = new_walk(&p, "Merge staging", &asked, None);
+    new.place = on(&first);
+    let second = walks::add(&t.state(), new).await.unwrap().id;
+    let ws = &p.workspace_id;
+    let (elsewhere, _) = a_finished_plan(&t, ws, "elsewhere").await;
+    t.state().store.trust_project(&elsewhere.id).await.unwrap();
+    let words = "In another project".to_owned();
+    let mixed = walks::walk_talk(t.state(), elsewhere.id, words, on(&first)).await;
+    assert_eq!(mixed.unwrap_err().code, "invalid");
+    // Whichever message of it is named, it is the same talk.
+    let third = say("And a tax?", on(&second)).await.unwrap().walk.id;
+    let other = say("And a rate?", after(&second)).await.unwrap().walk.id;
+    let last = say("Which one?", on(&other)).await.unwrap().walk.id;
+    let ids = |id: &str| {
+        let all = walks::walk_thread(t.state(), id.into());
+        async {
+            all.await
+                .unwrap()
+                .into_iter()
+                .map(|v| v.walk.id)
+                .collect::<Vec<_>>()
+        }
+    };
+    let whole = [first.clone(), second.clone(), third.clone()];
+    assert_eq!(ids(&first).await, whole);
+    assert_eq!(ids(&third).await, whole);
+    let way = [first, second.clone(), other.clone(), last.clone()];
+    assert_eq!(ids(&last).await, way);
+    // A question at its end hears of what came before, and not of the other way.
+    claude_answering(&t, &[r#"{"text":"The rate.","summary":"The rate."}"#]).await;
+    let said = walks::walk_ask(t.state(), last.clone(), "Which one?".into()).await;
+    assert_eq!(said.unwrap().walk.talk[0].at, Some(0));
+    let told = std::fs::read_to_string(t.dir.path().join("prompt1")).unwrap();
+    assert!(told.contains("What is a fee?") && told.contains("And a rate?"));
+    assert!(!told.contains("And a tax?"), "{told}");
+    // What is left of a talk can be read when its beginning is gone, and nothing is said at a place that is not there.
+    walks::walk_delete(t.state(), second.clone()).await.unwrap();
+    assert_eq!(ids(&last).await, [other, last]);
+    let nowhere = say("More", on(&second)).await.unwrap_err();
+    assert_eq!(nowhere.code, "not_found");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_plan_of_a_talk_is_over_when_it_is_approved_or_replaced() {
+    let t = TestApp::new().await;
+    let (p, _, _) = a_merge_to_ask_for(&t, ("fee.txt", "2\n"), "true").await;
+    let plan =
+        |words: &str| walks::walk_plan(t.state(), p.id.clone(), words.into(), Default::default());
+    let one = plan("Plan the fees").await.unwrap().walk;
+    assert_eq!(one.state, WalkState::NeedsYou);
+    let two = plan("Plan the rates").await.unwrap().walk;
+    assert_eq!(two.state, WalkState::NeedsYou);
+    let one = t.state().store.get_walk(&one.id).await.unwrap();
+    assert_eq!(one.state, WalkState::Done);
+    assert_eq!(one.steps[0].state, StepState::Skipped);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_test_of_a_merge_can_run_again() {
+    let t = TestApp::new().await;
+    let ok = t.dir.path().join("ok");
+    let test = format!("test -e '{}'", ok.display());
+    let (p, root, mut asked) = a_merge_to_ask_for(&t, ("fee.txt", "2\n"), &test).await;
+    asked.steps.truncate(1);
+    let made = walks::add(&t.state(), new_walk(&p, "merge staging", &asked, None)).await;
+    let walk = go_through_walk(&t, &made.unwrap().id, false).await;
+    assert_eq!(walk.verdict().unwrap().0, Verdict::NotReady, "{walk:#?}");
+    let before = git(&root, &["rev-parse", "HEAD"]);
+    // What was missing is there now, and was no part of the project.
+    std::fs::write(&ok, "").unwrap();
+    let at = walk.steps.iter().position(|s| s.kind == StepKind::Test);
+    let at = u32::try_from(at.unwrap()).unwrap();
+    // One that was stopped goes on only with "Go on", or all of it would run and end with the merge.
+    let store = &t.state().store;
+    let mut stopped = walk.clone();
+    stopped.state = WalkState::Running;
+    store.keep_walk(&mut stopped).await.unwrap();
+    let still = walks::repeat(&t.state(), &walk.id, at).await;
+    assert_eq!(still.unwrap_err().code, "invalid");
+    store.keep_walk(&mut walk.clone()).await.unwrap();
+    walks::repeat(&t.state(), &walk.id, at).await.unwrap();
+    let walk = go_through_walk(&t, &walk.id, false).await;
+    assert_eq!(walk.state, WalkState::Done, "{walk:#?}");
+    assert_ne!(git(&root, &["rev-parse", "HEAD"]), before);
+    // It is in the branch, so it is not looked at again.
+    let late = walks::repeat(&t.state(), &walk.id, at).await;
+    assert_eq!(late.unwrap_err().code, "invalid");
 }
 
 #[cfg(unix)]

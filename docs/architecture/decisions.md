@@ -1497,3 +1497,16 @@ A review found that a merge could go into a branch nobody chose, and could land 
 - **A test without a merge is about the folder as it is,** with what is not committed: a commit on no branch holds it for the test. A test of the last commit would miss the correction
   that was just made. Each request has a test folder of its own, because two can test at once.
 - **A changed prompt is read again before the start,** because the steps come from the words that were read. The changed words come into the box, so they are not lost.
+
+## D144. The talk is the place where work happens
+The user chose the design "the living line": a request had been a page with steps, and what came after it began somewhere else.
+- **Every message that follows another belongs to the same talk.** It knows what was said and done before, up to 6000 characters. A talk is one line of points: it leaves the branch for a safe copy, and comes
+  back only when the branch has the work. The picture says what is true: before the click the line does not return.
+- **"Another way from here" leaves the first way as it is.** It is a new message after an earlier one, and nothing is thrown away.
+- **What the talk is about stands beside it:** the branches, the change, a conflict, the plan or the document. In a window under 1100 px it covers the talk, and only when the user opens it.
+- **A clear small change begins without a card,** with Stop and "Take it out again". A merge, several projects and a real question still show the card first.
+- **Words that are written while it works wait,** and are sent by themselves only when the page saw the work end. After a restart they stand there, and the user sends them.
+- **The first page says what waits,** and then what could be next: new commits of the target, and files that are not committed. "Later" puts one aside for twelve hours. It is a note in this window only.
+- **The old Home is now "Overview",** until its parts have a better place. No screen went away.
+- **Half written words are kept on the disk,** also of documents, links, rules and workspace tasks. Not kept is what can hold a secret: the Inbox, and items of the library with fields for keys.
+- **A merge into the branch that is checked out says before the start that files are not committed.** Before, that came after the look and the tests, which then ran twice.

@@ -12,6 +12,7 @@ import { FinishBranch } from "./branches/FinishBranch";
 import { TargetSelect } from "./git/TargetSelect";
 import { mergedToo, OtherMergeRow, type OtherMerge } from "./OtherMerges";
 import { useTrustFirst } from "./plan/useTrustFirst";
+import { useKeptText } from "@/stores/planning";
 
 /** What sort of work it is, in words. */
 const kinds: Record<WorkKind, string> = {
@@ -140,7 +141,7 @@ export function UnderstoodCard({ project, answer, isAsking, error, isStarted, on
   /** The buttons that start it. */
   children: ReactNode;
 }) {
-  const [words, setWords] = useState("");
+  const [words, setWords] = useKeptText(project.id, "correction");
   const changes = answer.steps.some((s) => s.step === "change");
   // The only step of a question says already what the user gets.
   const isAnswer = answer.steps.length === 1 && answer.steps[0]?.step === "answer";

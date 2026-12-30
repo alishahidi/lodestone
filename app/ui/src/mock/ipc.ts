@@ -104,11 +104,11 @@ import type {
 } from "@/bindings";
 import { MAX_NAME_LENGTH, MAX_PREFIX_LENGTH } from "@/lib/names";
 import { folderName } from "@/lib/path";
-import { handleGit, type MockGit } from "./git";
+import { clash, handleGit, type MockGit } from "./git";
 import { detect } from "./detect";
 import { understand } from "./understand";
 import { handleDocs, type DocDb } from "./docs";
-import { handleWalks, walkDb, type WalkDb } from "./walks";
+import { endPlans, handleWalks, walkDb, type WalkDb } from "./walks";
 import { handleBranches, hereOf, knownBranches, switchTo, takeBranch, type MockBranches } from "./branches";
 import { handleChanges, seedChanges, type MockChanges } from "./changes";
 import { forgetPlanned, handleInbox, seedInbox, type MockInbox } from "./inbox";
@@ -1026,6 +1026,7 @@ function approvePlan(db: Db, projectId: string, version: number, chosen?: Branch
   const branch = !plan || plan.approved_at ? "" : takeBranch(db.branches, row.project, plan.request, branchNames(db, projectId), chosen);
   const t = now();
   const draft = changePlan(db, projectId, { approved_at: t });
+  endPlans(db.walks, projectId, false);
   forgetPlanned(db.inbox, projectId, draft.request);
   const times = { created_at: t, updated_at: t };
   const first = row.tasks_total;
@@ -2244,6 +2245,10 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "walk_open":
     case "walk_recent":
     case "walk_talk":
+    case "walk_plan":
+    case "walk_thread":
+    case "walk_repeat":
+    case "walk_skip_look":
     case "walk_list":
     case "walk_get":
     case "walk_start":
@@ -2264,7 +2269,27 @@ function handle(db: Db, cmd: string, a: Args): unknown {
           known.push({ name, base, finish: "merge", is_users: false });
         },
         isWaiting: db.isWaiting,
+        once: db.walks.once,
         idOf: (name) => db.projects.find((r) => r.project.name === name)?.project.id,
+        makeTask: (id, words, way, branch) => doRequest(db, id, words, way, branch).id,
+        taskOf: (id) => {
+          const task = findTask(db, id);
+          return { status: task.status, why: task.status_reason ?? null };
+        },
+        pauseTask: (id) => void pauseTask(db, id),
+        resumeTask: (id) => findTask(db, id).status === "paused" && void resumeTask(db, id),
+        isTrusted: (id) => Boolean(findProject(db, id).project.trusted_at),
+        keepClash: (id, { from, into }) => {
+          handleGit(db.git, knownBranches(db.branches, id), findProject(db, id).project, "merge_draft", {});
+          db.git.get(id)!.merge = clash(from, into);
+        },
+        isClashLeft: (id) => {
+          const f = db.git.get(id);
+          if (!f?.merge) return false;
+          if (f.merge.decisions.length < 2) return true;
+          f.merge = null;
+          return false;
+        },
         saveDocument: (projectId, path, text) => handleDocs(db.docs, "doc_list", { projectId }) && db.docs.get(projectId)?.set(path, { text, at: Date.now() }),
       }, cmd, a);
     }

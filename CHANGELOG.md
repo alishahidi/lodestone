@@ -4,6 +4,17 @@ What changed for people who use Lodestone. The versions follow [Semantic Version
 
 ## [Unreleased]
 
+- A request is now a talk: one line from your words to the result. It leaves your branch for a safe copy, and comes back when you say so. What it is about stands beside it: the branches, the change, the plan, a conflict or the document.
+- You can go on writing in a talk, and "this" means what came before. "Another way from here" tries something else and leaves the first way as it is. While it works you can stop it, say something now, or write what comes next.
+- The first page says what waits for you, with the buttons to answer. "Later" puts something aside. Below it is the box.
+- There is a box on every page. Your words begin a talk that knows which page you looked at.
+- The sidebar shows your last talks, the places of the project that you chose, and those of the workspace. The line below every screen says your branch, what is not committed, what runs and what needs you.
+- A clear small change begins at once, with "Stop" and "Take it out again". A merge always shows first which branch goes into which one.
+- After a failed test you can test again, and when Claude Code cannot look now, you can go on without the look. The merge then waits for you.
+- Files that are not committed are named before a merge starts, and not after its tests.
+- The bell and a desktop message tell you when a talk waits for you.
+- What you typed and did not send or save is there again after you close the app, also a commit message, a document, a rule or a note of a link.
+- "Home" is called "Overview" now, and "Requests" is "All my work".
 - The branch that you choose in the box is the one that "this branch" means. Before, a merge used the branch that was checked out, and Claude Code asked which one you mean.
 - When a request wants the same merge in a linked project, such as the one with the settings, you choose its branch on the card, and one Start begins both. Each is tested and lands on its own.
 - The card does not say any more that another project is changed when it is not.

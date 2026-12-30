@@ -13,6 +13,7 @@ export const stepNames: Record<StepKind, string> = {
   land: "Merge it",
   answer: "Answer",
   change: "Change the files",
+  plan: "Write a plan",
   document: "Write the document",
   commit: "Commit",
   push: "Push",
@@ -29,6 +30,7 @@ export const stepNotes: Record<StepKind, string> = {
   land: "Only when nothing speaks against it. It can be undone.",
   answer: "One session reads and answers. No file is changed.",
   change: "One session does it, with your checks.",
+  plan: "Nothing starts before you approve it.",
   document: "One session writes it with what the other steps found.",
   commit: "You look at it and commit.",
   push: "You click when you want it.",
@@ -82,6 +84,9 @@ export function progressOf({ walk }: WalkView): string {
 
 /** Git steps that only the user does. Alone they need no page of their own. */
 const isUsers = ({ step }: Asked) => step === "commit" || step === "push" || step === "pull_request";
+
+/** Whether a task does the step. */
+export const hasTask = ({ kind }: Pick<WalkStep, "kind">) => kind === "change" || kind === "document" || kind === "answer";
 
 /** Whether one branch gets another one. */
 export const hasMerge = ({ steps }: Understood) => steps.some((s) => s.step === "get" || s.step === "merge");
