@@ -22,8 +22,8 @@ test("the keyboard alone changes a limit and a command, and both are still there
   await page.keyboard.type("make test");
   await page.keyboard.press("Enter");
   await expect(page.getByText("Saved.")).toBeVisible();
-  await page.getByRole("tab", { name: "Board" }).click();
-  await page.getByRole("tab", { name: "Settings" }).click();
+  await page.getByRole("link", { name: /^Board/ }).click();
+  await page.goBack();
   await expect(turns).toHaveValue("75");
   await expect(page.getByLabel("Test: my own command")).toHaveValue("make test");
 });
@@ -74,8 +74,8 @@ test("a setting that is changed again while it is saved ends as the user left it
   await expect(turns).toHaveValue("60");
   await expect(planning).toContainText("haiku");
   await expect(web).toHaveAttribute("aria-pressed", "true");
-  await page.getByRole("tab", { name: "Board" }).click();
-  await page.getByRole("tab", { name: "Settings" }).click();
+  await page.getByRole("link", { name: /^Board/ }).click();
+  await page.goBack();
   await expect(planning).toContainText("haiku");
   await expect(turns).toHaveValue("60");
 });
@@ -93,7 +93,7 @@ test("a setting that could not be saved is said, also on another tab, and Escape
   await expect(turns).toHaveValue("60");
   await expect(page.getByText("The disk is full.")).toHaveCount(0);
   await turns.fill("75");
-  await page.getByRole("tab", { name: "Board" }).click();
+  await page.getByRole("link", { name: /^Board/ }).click();
   await expect(page.getByText("A setting was not changed. The disk is full.")).toBeVisible();
 });
 
@@ -104,6 +104,6 @@ test("a setting that fails while the next screen opens is said there too", async
   await spoil(page, { project_update_settings: { fail: "The disk is full." } });
   await slowDown(page, 10);
   await turns.fill("75");
-  await page.getByRole("tab", { name: "Board" }).click();
+  await page.getByRole("link", { name: /^Board/ }).click();
   await expect(page.getByText("A setting was not changed. The disk is full.")).toBeVisible({ timeout: 20_000 });
 });

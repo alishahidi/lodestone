@@ -120,7 +120,7 @@ it("has a tab or a place for every address of a project from before", async () =
     expect(all.getByRole("tab", { name: tab })).toHaveAttribute("aria-selected", "true");
     unmount();
   }
-  const places = { docs: "Documents", code: "Code", branches: "Branches", roadmap: "Board", board: "Board", graph: "Board", settings: "Settings" };
+  const places = { docs: "Documents", roadmap: "Board", board: "Board", graph: "Board", settings: "Settings" };
   for (const [view, place] of Object.entries(places)) {
     const { unmount } = renderWithProviders(<ProjectScreen />, { route: `/p/p1/${view}`, path: "/p/:id/:tab?" });
     expect(await screen.findByRole("heading", { level: 1, name: place }), view).toBeInTheDocument();

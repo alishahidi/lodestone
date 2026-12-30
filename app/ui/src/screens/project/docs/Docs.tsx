@@ -36,7 +36,7 @@ function Tree({ files, open, onOpen }: { files: DocFile[]; open: string | null; 
     <div className="flex min-w-0 flex-col gap-4">
       {folders.map((folder) => (
         <div key={folder} className="min-w-0">
-          <h3 className="px-2 pb-1 text-xs text-fg2 wrap-anywhere">{folder}</h3>
+          <h2 className="px-2 pb-1 text-xs text-fg2 wrap-anywhere">{folder}</h2>
           <ul>
             {files.filter((f) => folderOf(f.path) === folder).map((f) => (
               <li key={f.path}>

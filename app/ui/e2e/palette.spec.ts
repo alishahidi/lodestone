@@ -20,9 +20,13 @@ test("the keyboard alone finds a task, a page and an action from any screen", as
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/p\/pr0004\/board\?task=/);
   await expect(page.getByRole("dialog")).toContainText("BIL-34");
-  // Another dialog is open: the palette does not cover it.
+  // The task stands beside the board and blocks nothing: the search opens above it, and Escape closes one after the other.
   await page.keyboard.press("Control+k");
+  await expect(box).toBeFocused();
+  await page.keyboard.press("Escape");
   await expect(box).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toContainText("BIL-34");
+  await expect.poll(() => focused(page)).not.toContain("BODY");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
 

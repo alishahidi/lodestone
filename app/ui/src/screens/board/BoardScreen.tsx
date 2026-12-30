@@ -167,7 +167,7 @@ export function BoardPlace({ workspaceId, project, view = "board" }: { workspace
     <div className="place">
       <div className="placehead">
         <h1 className="shrink-0 font-bold">Board</h1>
-        {!isWaiting && countTasks(boards) > 0 && <span role="status" className="min-w-0 shrink-[999] truncate text-fg2 max-[1100px]:sr-only">{noteOf(boards, shown)}</span>}
+        {!isWaiting && countTasks(boards) > 0 && <span role="status" className="min-w-0 shrink-[999] truncate text-fg2 min-[701px]:max-[1100px]:sr-only">{noteOf(boards, shown)}</span>}
         <span className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
           {canFilter && <Input className="w-40" type="search" aria-label="Filter tasks" placeholder="Find a task" value={text} onChange={(e) => setText(e.target.value)} />}
           {every.length > 0 && <Select className="w-38" aria-label="Project" value={project?.id ?? only} options={[{ value: "all", label: "All projects" }, ...every.map((p) => ({ value: p.id, label: p.name }))]} onChange={choose} />}

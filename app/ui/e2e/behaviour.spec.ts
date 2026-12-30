@@ -109,7 +109,10 @@ test("a new task prefix shows in the activity", async ({ page }) => {
   // Both in the activity and among the tasks that run.
   await expect(page.getByText("BIL-32")).toHaveCount(2);
   const opener = page.getByRole("button", { name: "Edit project" });
-  const tab = (name: string) => page.getByRole("tab", { name }).click();
+  const tab = async (name: string) => {
+    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Project", exact: true }).click();
+    await page.getByRole("tab", { name }).click();
+  };
   await tab("Settings");
   await opener.click();
   await page.getByLabel("Task prefix").fill("web");
@@ -814,7 +817,7 @@ for (const [width, height] of [[1024, 700], [1280, 820]] as const)
     await page.getByRole("option", { name: "shared-lib" }).click();
     await expect(rows).toHaveCount(1);
     await expect(rows).toHaveAccessibleName("SHA-8 needs you");
-    await page.getByRole("tab", { name: "Board" }).click();
+    await page.getByRole("tab", { name: "Plan" }).click();
     await expect(rows).toHaveCount(1);
     await expect(rows.getByRole("button", { name: "More for SHA-8" })).not.toHaveAttribute("aria-disabled", "true");
     await take(page, "More for SHA-8", /^Skip/, "Enter");
@@ -1015,10 +1018,9 @@ test("the library fits into the smallest window and a very narrow one", async ({
 });
 
 test("the user's change goes from the folder to a pull request, one click after the other", async ({ page }) => {
-  await page.goto("/#/p/pr0004");
+  await page.goto("/#/p/pr0004/code");
   const git = page.getByRole("region", { name: "Git" });
   await expect(git).toContainText("feat/login");
-  await git.getByRole("link", { name: "Look at the code" }).click();
   await page.getByLabel("Message").fill("fix(user): trim a name");
   await page.getByRole("button", { name: "Commit 2 files" }).click();
   // Its own hooks may run, so an untrusted project is asked about once.
