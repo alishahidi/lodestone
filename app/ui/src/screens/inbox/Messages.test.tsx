@@ -1,6 +1,6 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { Toaster, toast } from "sonner";
@@ -17,9 +17,11 @@ function Follow() {
   useFollowWork();
   return null;
 }
-const show = () =>
+let client: QueryClient;
+const show = () => {
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[`/w/${WS}/inbox`]}>
         <main id="main" tabIndex={-1}>
           <Routes>
@@ -31,6 +33,7 @@ const show = () =>
       <Follow />
     </QueryClientProvider>,
   );
+};
 const button = (name: string | RegExp) => screen.findByRole("button", { name });
 const click = async (name: string | RegExp) => userEvent.click(await button(name));
 const waiting = () => screen.findByRole("region", { name: "Waiting" });
@@ -64,6 +67,20 @@ it("lists what projects told each other, with a word for how far each one is", a
   expect(screen.queryByRole("button", { name: "Dismiss" })).not.toBeInTheDocument();
   await click("Tell the next task");
   expect(await screen.findByText(/^The next task of billing-api that starts is told this, as information/)).toBeInTheDocument();
+});
+
+it("keeps the message open that is read, also when a newer one arrives", async () => {
+  const all = await commands.messageList(WS);
+  const list = vi.spyOn(commands, "messageList").mockResolvedValue(all);
+  show();
+  const [open] = await screen.findAllByRole("region", { name: /^Message from (?!another)/ });
+  const name = open?.getAttribute("aria-label") ?? "";
+  const newer: ProjectMessage = { ...(await amounts()), id: "newer", text: "Something else changed.", sent_at: Date.now() + 1000 };
+  list.mockResolvedValue([...all, newer]);
+  await act(() => client.invalidateQueries());
+  expect(await screen.findByText(/Something else changed/)).toBeInTheDocument();
+  expect(screen.getByRole("region", { name })).toBeInTheDocument();
+  expect(within(screen.getByRole("region", { name })).queryByText(/Something else changed/)).not.toBeInTheDocument();
 });
 
 it("dismisses a message, and brings it back", async () => {

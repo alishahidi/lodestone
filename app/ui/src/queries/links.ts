@@ -1,4 +1,5 @@
-import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { toast } from "sonner";
 import { commands, type FoundLink, type LinkDraft, type Project, type ProjectLink } from "@/bindings";
 import { errorMessage } from "@/lib/errors";
@@ -22,13 +23,40 @@ export function useLinkCalls(workspaceId: string) {
   return useQuery({ queryKey: qk.linkCalls(workspaceId), queryFn: () => commands.linkCalls(workspaceId) });
 }
 
+/** After the files were read anew, the uses are shown anew, also in the warning before a commit. */
+const usesAgain = (qc: QueryClient, workspaceId: string) => Promise.all([qc.invalidateQueries({ queryKey: qk.linkCalls(workspaceId) }), qc.invalidateQueries({ queryKey: ["link-breaks"] })]);
+
 /** Looks again at what stands behind the links of a project. */
 export function useLookAtLinks(workspaceId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (projectId: string) => commands.linkLook(projectId),
-    onSettled: () => qc.invalidateQueries({ queryKey: qk.linkCalls(workspaceId) }),
+    onSettled: () => usesAgain(qc, workspaceId),
   });
+}
+
+/** Links that were looked at for the first time since the app began, with the projects that they had then. */
+const looked = new Set<string>();
+
+/**
+ * Looks once at every link that nobody looked at yet. Only what was there at an earlier look can be said to be gone, so
+ * the first look must not wait until something is changed.
+ */
+export function useFirstLook(workspaceId: string) {
+  const qc = useQueryClient();
+  const links = useLinks(workspaceId).data;
+  const calls = useLinkCalls(workspaceId).data;
+  useEffect(() => {
+    if (!links || !calls) return;
+    const fresh = links.filter((l) => !calls.some((c) => c.link_id === l.id)).map((l) => ({ project: l.from_id, key: `${l.id} ${l.from_id} ${l.to_id} ${l.kind}` })).filter(({ key }) => !looked.has(key));
+    if (fresh.length === 0) return;
+    for (const { key } of fresh) looked.add(key);
+    void (async () => {
+      // One after the other: it reads files, and nobody waits for it. What cannot be read is said on the page Links.
+      for (const project of new Set(fresh.map((f) => f.project))) await commands.linkLook(project).catch(() => undefined);
+      await qc.invalidateQueries({ queryKey: qk.linkCalls(workspaceId) });
+    })();
+  }, [links, calls, qc, workspaceId]);
 }
 
 /** What does not fit any more between a project and the ones it is linked with, as its files are now. `stamp` says which files. */
@@ -41,7 +69,9 @@ export function useBreaks(project: Project, stamp: string) {
       void qc.invalidateQueries({ queryKey: qk.linkCalls(project.workspace_id) });
       return looked.flatMap(({ link_id, calls }) => calls.filter((c) => c.state === "missing").map((call) => ({ link_id, call })));
     },
-    staleTime: Infinity,
+    // The other project can change too, and `stamp` knows nothing of it.
+    staleTime: 0,
+    refetchOnWindowFocus: true,
     retry: false,
     placeholderData: (before) => before,
   });
@@ -122,6 +152,7 @@ export function useDetectLinks(workspaceId: string) {
       qc.setQueryData(qk.linkFound(workspaceId), found);
       if (!isHere.current && found.length > 0) toast(`${plural(found.length, "link")} found between your projects. Look at them on Links.`);
     },
+    onSettled: () => usesAgain(qc, workspaceId),
     onError: (e) => {
       if (!isHere.current) toast.error(`The projects could not be looked through. ${errorMessage(e)}`);
     },

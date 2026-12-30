@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use lodestone_domain::{FoundLink, Id, LinkCall, LinkCalls, LinkDraft, Project, ProjectLink};
+use lodestone_domain::{FoundLink, LinkCall, LinkCalls, LinkDraft, Project, ProjectLink};
 use lodestone_git::{Git, GitError};
 use lodestone_library::holds_secret;
 use lodestone_links::{is_build_file, look, Between, BranchFile, Found, Place};
@@ -169,8 +169,15 @@ async fn read(
     for (_, calls) in &mut seen.calls {
         calls.retain(is_open);
     }
-    let calls: &[(Id, Vec<LinkCall>)] = &seen.calls;
-    state.store.save_link_calls(calls).await?;
+    let looked: Vec<(&ProjectLink, &[LinkCall])> = seen
+        .calls
+        .iter()
+        .filter_map(|(id, calls)| {
+            let link = links.iter().find(|l| l.id == *id)?;
+            Some((link, calls.as_slice()))
+        })
+        .collect();
+    state.store.save_link_calls(&looked).await?;
     Ok(seen)
 }
 

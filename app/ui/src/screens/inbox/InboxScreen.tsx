@@ -1,4 +1,4 @@
-import { useEffect, useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import type { InboxEntry, ProjectMessage } from "@/bindings";
 import { EmptyState, ErrorState, LoadingState, OldData } from "@/components/Feedback";
@@ -198,7 +198,12 @@ export function InboxScreen() {
   const entries = useInbox(ws).data;
   const projects = useProjects(ws).data;
   const all = useMemo(() => (projects ?? []).map((p) => p.project), [projects]);
-  const open = messages?.find((m) => m.id === wanted) ?? messages?.filter(isOpen).sort((a, b) => b.sent_at - a.sent_at)[0];
+  // Without a choice the newest one is open. It stays open when a newer one arrives: a click must not land on another.
+  const [first, setFirst] = useState<{ ws: string; id: string } | null>(null);
+  const newest = messages?.filter(isOpen).sort((a, b) => b.sent_at - a.sent_at)[0];
+  const kept = first?.ws === ws ? messages?.find((m) => m.id === first.id) : undefined;
+  if (!kept && newest && (first?.ws !== ws || first.id !== newest.id)) setFirst({ ws, id: newest.id });
+  const open = wanted ? messages?.find((m) => m.id === wanted) : (kept ?? newest);
   useEffect(() => {
     // What led here can be gone with its part of the screen.
     if (document.activeElement === document.body) document.getElementById("main")?.focus();
@@ -209,7 +214,9 @@ export function InboxScreen() {
       {drop ? (
         <DropScreen key={drop} drop={drop} home={`/w/${ws}/inbox`} />
       ) : open ? (
-        <MessageView key={open.id} workspaceId={ws} message={open} projects={all} onDone={() => void navigate(`/w/${ws}/inbox`, { replace: true })} />
+        <MessageView key={open.id} workspaceId={ws} message={open} projects={all} onDone={() => (setFirst(null), void navigate(`/w/${ws}/inbox`, { replace: true }))} />
+      ) : wanted && messages ? (
+        <EmptyState text="This message is gone. The others are in the list." />
       ) : (
         <EmptyState text="Nothing is open. What you drop and what your projects tell each other opens here." />
       )}

@@ -22,7 +22,7 @@ import { requestPath, titleOf, walkStatus } from "@/lib/walks";
 import { needsWords, waitingIn, whoNeedsYou } from "@/lib/waiting";
 import { brokenIn } from "@/screens/links/words";
 import { useInbox } from "@/queries/inbox";
-import { useLinkCalls } from "@/queries/links";
+import { useFirstLook, useLinkCalls } from "@/queries/links";
 import { isOpen, useMessages } from "@/queries/messages";
 import { useAppSettings, useProjects, useSetTheme, useWorkNow, useWorkspaces } from "@/queries/hooks";
 import { Early } from "./Early";
@@ -230,6 +230,7 @@ function Sections({ workspaceId }: { workspaceId: string }) {
   const isChange = useMatch("/w/:ws/changes/*") !== null;
   const work = useWorkNow(workspaceId).data;
   const drops = useInbox(workspaceId).data?.filter((e) => e.dropped.state !== "done").length ?? 0;
+  useFirstLook(workspaceId);
   const broken = [...brokenIn(useLinkCalls(workspaceId).data).values()].reduce((a, b) => a + b, 0);
   const waiting = drops + (useMessages(workspaceId).data?.filter(isOpen).length ?? 0);
   const name = useWorkspaces().data?.find((w) => w.id === workspaceId)?.name ?? "Workspace";

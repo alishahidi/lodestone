@@ -118,15 +118,17 @@ pub fn look(places: &[Place], links: &[Between]) -> Found {
         let is_asked = |l: &Between| {
             l.kind == LinkKind::SharedConfig && [&l.from_id, &l.to_id].contains(&&place.id)
         };
-        let (seen, notes) = seen::look(place, &roots, links.iter().any(is_asked));
+        let (mut seen, notes) = seen::look(place, &roots, links.iter().any(is_asked));
+        seen.is_whole = notes.is_empty();
         found.notes.extend(notes);
         all.push(seen);
     }
     found.links = compare::links(&all);
+    let others: Vec<&seen::Seen> = all.iter().collect();
     let by_id = |id: &Id| all.iter().find(|p| p.id == *id);
     let calls = links.iter().filter_map(|link| {
         let (giver, user) = (by_id(&link.from_id)?, by_id(&link.to_id)?);
-        let calls = calls::between(giver, user, link.kind, &link.known);
+        let calls = calls::between(giver, user, link.kind, &link.known, &others);
         Some((link.link_id.clone(), calls))
     });
     found.calls = calls.collect();

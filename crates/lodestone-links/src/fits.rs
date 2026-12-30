@@ -182,7 +182,7 @@ fn is_environment(name: &str) -> bool {
 }
 
 /// The same name for every way to write it: `rate.api-url`, `RATE_API_URL` and `rateApiUrl` are one setting.
-fn plain(name: &str) -> String {
+pub(crate) fn plain(name: &str) -> String {
     let kept = name.chars().filter(|c| c.is_alphanumeric());
     kept.flat_map(char::to_lowercase).collect()
 }
@@ -527,6 +527,11 @@ fn lets_through(gate: &str, route: &str) -> bool {
     let ends_like = fixed.rsplit('/').next() == Some(first);
     let is_below = route == fixed || (is_open && route.starts_with(&format!("{fixed}/")));
     is_below || (is_open && ends_like)
+}
+
+/// The names that these files want, as [`plain`] writes them.
+pub(crate) fn names_wanted(files: &[FileText]) -> BTreeSet<String> {
+    wanted(files).into_keys().collect()
 }
 
 /// Compares what a change needs with what another project has. `None` when the other project keeps nothing for this one.

@@ -38,6 +38,10 @@ impl Store {
             return Err(other_workspace());
         }
         let kind = draft.kind.as_str();
+        // Between other projects, or of another kind, nothing is known about it yet.
+        sqlx::query!("DELETE FROM link_calls WHERE link_id = ? AND NOT EXISTS (SELECT 1 FROM project_links l WHERE l.id = link_calls.link_id AND l.from_id = ? AND l.to_id = ? AND l.kind = ?)", id, draft.from_id, draft.to_id, kind)
+        .execute(&mut *tx)
+        .await?;
         sqlx::query!(
             "UPDATE project_links SET from_id = ?, to_id = ?, kind = ?, title = ?, note = ? WHERE id = ?",
             draft.from_id,

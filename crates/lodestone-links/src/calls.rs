@@ -24,11 +24,16 @@ pub(crate) fn between(
     user: &Seen,
     kind: LinkKind,
     known: &[LinkCall],
+    others: &[&Seen],
 ) -> Vec<LinkCall> {
-    let known = known.iter().filter(|c| c.state != FitState::Unclear);
+    // What has a place was there once, also when it could not be looked up the last time.
+    let known = known
+        .iter()
+        .filter(|c| c.state != FitState::Unclear || c.there.is_some());
     let mut look = Look {
         giver,
         user,
+        others,
         known: known.map(|c| (c.name.as_str(), c)).collect(),
         found: BTreeMap::new(),
     };
@@ -55,6 +60,8 @@ pub(crate) fn between(
 struct Look<'a> {
     giver: &'a Seen,
     user: &'a Seen,
+    /// The other projects of this look.
+    others: &'a [&'a Seen],
     /// What was there at the last look, or is missing since then.
     known: BTreeMap<&'a str, &'a LinkCall>,
     found: BTreeMap<String, LinkCall>,
@@ -88,6 +95,15 @@ impl Look<'_> {
     fn has_not(&mut self, name: &str, place: &str, unsure: Option<String>) {
         if let Some(before) = self.known.get(name) {
             let there = before.there.clone();
+            if !self.giver.is_whole {
+                // It can be in the part that was not read. The place is kept for the next look.
+                let words = format!(
+                    "Not all of {} could be read, so it is not sure that it still has {name}.",
+                    self.giver.name
+                );
+                self.add(name, place, FitState::Unclear, there.as_deref(), words);
+                return;
+            }
             let words = format!(
                 "{} uses {name}, and {} does not have it any more.",
                 self.user.name, self.giver.name
@@ -163,7 +179,21 @@ impl Look<'_> {
             if let Some(route) = now.of(path) {
                 self.has(route, place, routes.get(route).copied().unwrap_or_default());
             } else if let Some(route) = before.of(path) {
-                self.has_not(route, place, None);
+                let by_other = self
+                    .others
+                    .iter()
+                    .find(|o| o.id != giver.id && o.id != user.id && serves(o, path));
+                match by_other {
+                    // Then the call can be meant for that one, and was never one of this project.
+                    Some(other) => {
+                        let words = format!(
+                            "{} calls {path}. {} has such a route, and {} does not any more.",
+                            user.name, other.name, giver.name
+                        );
+                        self.add(route, place, FitState::Unclear, None, words);
+                    }
+                    None => self.has_not(route, place, None),
+                }
             } else if routes.keys().any(|route| is_near(route, path)) {
                 let words = format!(
                     "{} calls {path}. No such route was found in {}.",
@@ -213,7 +243,18 @@ impl Look<'_> {
             // Every place counts.
             branch: "",
         };
-        for fit in fits::compare(&giver.id, &giver.name, &sides).unwrap_or_default() {
+        let Some(fits) = fits::compare(&giver.id, &giver.name, &sides) else {
+            // It keeps nothing for this project any more. What it had is gone, if it is still wanted.
+            let wanted = fits::names_wanted(&user.texts);
+            let known: Vec<&LinkCall> = self.known.values().copied().collect();
+            for call in known {
+                if wanted.contains(&fits::plain(&call.name)) {
+                    self.has_not(&call.name, &call.place, None);
+                }
+            }
+            return;
+        };
+        for fit in fits {
             match (fit.state, fit.there) {
                 (FitState::Has, there) => {
                     let there = there.unwrap_or_default();
@@ -233,6 +274,10 @@ impl Look<'_> {
                     Some(&there),
                     fit.words,
                 ),
+                // A gateway can let a route through under another name, so a route is never missing here.
+                (_, None) if fit.name.starts_with('/') => {
+                    self.add(&fit.name, &fit.place, FitState::Unclear, None, fit.words);
+                }
                 (_, None) => {
                     let words = format!("{} was not found in {}.", fit.name, giver.name);
                     self.has_not(&fit.name, &fit.place, Some(words));
@@ -240,6 +285,13 @@ impl Look<'_> {
             }
         }
     }
+}
+
+/// Whether a project answers this path.
+fn serves(project: &Seen, path: &str) -> bool {
+    let described = project.apis.iter().flat_map(|api| &api.paths);
+    let all = described.chain(project.serves.keys()).map(String::as_str);
+    Paths::new(all).of(path).is_some()
 }
 
 /// Whether two paths begin with the same word, behind parts that many have, such as `/api/v2`.

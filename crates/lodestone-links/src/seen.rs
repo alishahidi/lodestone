@@ -36,6 +36,8 @@ pub(crate) struct Seen {
     pub(crate) id: Id,
     pub(crate) name: String,
     pub(crate) root: PathBuf,
+    /// Whether every file of it could be read. Only then can it be said that something is gone.
+    pub(crate) is_whole: bool,
     pub(crate) gives: Vec<Stated>,
     pub(crate) uses: Vec<Stated>,
     /// What it uses only on another branch that its people share.

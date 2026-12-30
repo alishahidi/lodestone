@@ -115,3 +115,79 @@ fn a_setting_is_looked_up_for_every_place_and_its_value_stays_where_it_is() {
         ("RATE_URL", FitState::Missing, "main.py:1")
     );
 }
+
+#[test]
+fn what_could_not_be_read_is_not_gone() {
+    let projects = Projects::new()
+        .with(
+            "shared-lib",
+            &[("package.json", r#"{"name": "@acme/money"}"#)],
+        )
+        .with(
+            "web-app",
+            &[("package.json", r#"{"dependencies": {"@acme/money": "1"}}"#)],
+        );
+    let seen = behind(&projects, LinkKind::Library, &[]);
+    // In the middle of a merge.
+    let file = projects.root("shared-lib").join("package.json");
+    write(&file, "<<<<<<< HEAD\n{");
+    let broken = behind(&projects, LinkKind::Library, &seen);
+    assert_eq!(broken[0].state, FitState::Unclear, "{broken:?}");
+    // It is remembered through that, so that it can be said when it is really gone.
+    write(&file, r#"{"name": "@acme/cash"}"#);
+    let gone = behind(&projects, LinkKind::Library, &broken);
+    assert_eq!(gone[0].state, FitState::Missing);
+}
+
+#[test]
+fn a_route_of_a_gateway_is_never_missing_and_a_whole_file_of_settings_is() {
+    let projects = Projects::new()
+        .with(
+            "gateway",
+            &[("routes.yml", "predicates:\n  - Path=/rates/**\n")],
+        )
+        .with(
+            "billing-api",
+            &[(
+                "main.py",
+                "@app.get(\"/rates/today\")\ndef a(): pass\nb = os.environ[\"RATE_URL\"]\n",
+            )],
+        );
+    let seen = behind(&projects, LinkKind::SharedConfig, &[]);
+    let file = projects.root("gateway").join("routes.yml");
+    write(&file, "predicates:\n  - Path=/api/**\n");
+    let calls = behind(&projects, LinkKind::SharedConfig, &seen);
+    assert!(
+        calls.iter().all(|c| c.state != FitState::Missing),
+        "{calls:?}"
+    );
+
+    let kept = projects.root("gateway").join("billing-api.yml");
+    std::fs::remove_file(&file).expect("the test can be set up");
+    write(&kept, "rate:\n  url: here\n");
+    let seen = behind(&projects, LinkKind::SharedConfig, &[]);
+    assert_eq!(short(&seen)[0].1, FitState::Has, "{seen:?}");
+    std::fs::remove_file(&kept).expect("the test can be set up");
+    let calls = behind(&projects, LinkKind::SharedConfig, &seen);
+    assert_eq!(
+        short(&calls)[0],
+        ("RATE_URL", FitState::Missing, "main.py:3")
+    );
+}
+
+#[test]
+fn a_route_that_another_project_answers_is_not_called_broken() {
+    let route = "app.get('/users/:id', show)";
+    let projects = Projects::new()
+        .with("billing-api", &[("a.js", route)])
+        .with("web-app", &[("b.ts", "fetch('/users/7')")])
+        .with("users-api", &[("c.js", route)]);
+    let seen = behind(&projects, LinkKind::Api, &[]);
+    assert_eq!(seen[0].state, FitState::Has, "{seen:?}");
+    write(
+        &projects.root("billing-api").join("a.js"),
+        "app.get('/bills', all)",
+    );
+    let calls = behind(&projects, LinkKind::Api, &seen);
+    assert_eq!(calls[0].state, FitState::Unclear, "{calls:?}");
+}
