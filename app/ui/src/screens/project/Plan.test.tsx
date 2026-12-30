@@ -202,7 +202,7 @@ describe("Plan tab", () => {
       expect(screen.getByRole("status")).toHaveTextContent("Reading the project to size this");
 
       // Another tab does not start the clock again.
-      await userEvent.click(screen.getByRole("tab", { name: "Board" }));
+      await userEvent.click(screen.getByRole("tab", { name: "Requests" }));
       await userEvent.click(screen.getByRole("tab", { name: "Plan" }));
       expect(await screen.findByText(/^1 min 2\d s, thinking$/)).toBeInTheDocument();
     } finally {
@@ -244,11 +244,11 @@ describe("Plan tab", () => {
     pendingSizing();
     show();
     await userEvent.type(await request(), "Dark theme");
-    await userEvent.click(screen.getByRole("tab", { name: "Board" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Requests" }));
     await userEvent.click(screen.getByRole("tab", { name: "Plan" }));
     expect(await request()).toHaveValue("Dark theme");
     await take("Other ways", /^Size this request/);
-    await userEvent.click(screen.getByRole("tab", { name: "Board" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Requests" }));
     await userEvent.click(screen.getByRole("tab", { name: "Plan" }));
     expect(await screen.findByRole("button", { name: "Cancel" })).toBeInTheDocument();
     expect(await request()).toHaveValue("Dark theme");
