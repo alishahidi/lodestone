@@ -58,8 +58,8 @@ it("offers nothing to do with a message that was taken back", async () => {
   show();
   await userEvent.click(await screen.findByText(/^\d+ done$/));
   await userEvent.click(await screen.findByRole("button", { name: /, taken back, / }));
-  const buttons = within(await screen.findByRole("dialog")).getAllByRole("button");
-  expect(buttons.map((b) => b.textContent)).toEqual(["Close"]);
+  const open = await screen.findByRole("region", { name: /^Message from .* to / });
+  expect(within(open).queryAllByRole("button")).toEqual([]);
 });
 
 it("does not say that nothing waits when the messages could not be read", async () => {

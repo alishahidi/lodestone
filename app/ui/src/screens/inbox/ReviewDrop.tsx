@@ -165,7 +165,7 @@ function Content({ open, home, deleteIt, items, projects }: Props & { items: Lib
         }}
       />
       <Notes notes={open.entry.dropped.notes} />
-      <div className="grid grid-cols-[minmax(232px,288px)_minmax(0,1fr)] items-start gap-8 max-[760px]:grid-cols-1">
+      <div className="grid grid-cols-[minmax(232px,288px)_minmax(0,1fr)] items-start gap-6 @max-[720px]:grid-cols-1">
         <ul className="beside border-t border-line" aria-label="Proposals">
           {all.map((look) => (
             <Row key={look.proposal.id} look={look} open={look === shown} onOpen={() => show(look.proposal.id)} />

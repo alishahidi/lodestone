@@ -69,11 +69,11 @@ it("lists what projects told each other, with a word for how far each one is", a
 it("dismisses a message, and brings it back", async () => {
   show();
   await click(/^Message from shared-lib, waits for a task/);
-  const dialog = await screen.findByRole("dialog", { name: "Message from shared-lib to billing-api" });
+  const dialog = await screen.findByRole("region", { name: "Message from shared-lib to billing-api" });
   expect(within(dialog).getByRole("region", { name: "The message" })).toHaveTextContent("Money.fromMajor() still takes the old numbers.");
   expect(dialog).toHaveTextContent("SHA-9, Count money in minor units");
   await click("Dismiss");
-  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Message from shared-lib to billing-api" })).not.toBeInTheDocument());
   await userEvent.click(await screen.findByText("3 done"));
   expect((await amounts()).state).toBe("dismissed");
   await click(/^Message from shared-lib, dismissed/);
