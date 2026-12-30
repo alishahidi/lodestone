@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.walk, w.binned_at AS \"binned_at!\" FROM walks w JOIN projects p ON p.id = w.project_id WHERE p.workspace_id = ? AND w.binned_at IS NOT NULL ORDER BY w.binned_at DESC, w.created_at",
+  "describe": {
+    "columns": [
+      {
+        "name": "walk",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "walks",
+            "name": "walk"
+          }
+        }
+      },
+      {
+        "name": "binned_at!",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "walks",
+            "name": "binned_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "ec61b6168c4f6d916540c743abeaf13441316d1445eafed49526c77e5204e00c"
+}

@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS(SELECT 1 FROM walks WHERE binned_at IS NULL AND json_extract(walk, '$.after') = ?) AS \"is_needed!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "is_needed!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "24a09bfc0d88f07d053182fd970955cc03a359ec9ee707a4c8d506fb919bec88"
+}

@@ -1,10 +1,15 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { commands } from "@/bindings";
 import { qk } from "./keys";
 
 /** Every document of a project. Editors and tasks change files too, so it is read again when the window is looked at. */
 export function useDocs(projectId: string) {
   return useQuery({ queryKey: qk.docs(projectId), queryFn: () => commands.docList(projectId), refetchOnWindowFocus: true, staleTime: 0 });
+}
+
+/** The documents of several projects, in the order of the ids. */
+export function useDocsOf(projectIds: string[]) {
+  return useQueries({ queries: projectIds.map((id) => ({ queryKey: qk.docs(id), queryFn: () => commands.docList(id) })) });
 }
 
 export function useDoc(projectId: string, path: string | null) {

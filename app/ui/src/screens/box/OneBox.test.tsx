@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { Related } from "@/bindings";
@@ -51,6 +51,9 @@ it("shows what belongs to the words with its reason, and remembers what was take
 it("answers what runs by itself, and gives the words to Claude Code when they mean something else", async () => {
   show();
   await userEvent.type(box(), "what is running?");
+  // The words are a guess, so the usual way stays the main one.
+  expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
+  await userEvent.click(screen.getByRole("button", { name: "See what runs now" }));
   expect(await screen.findByText("Nothing runs, and nothing waits for you.")).toBeVisible();
   expect(commands.requestUnderstand).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole("button", { name: "I mean something else" }));
@@ -61,7 +64,8 @@ it("pauses the task that is named, after a click", async () => {
   commands.taskBoard.mockResolvedValue({ milestones: [], tasks: [aTask(1, { status: "in_progress" })], over_estimate: [] });
   show();
   await userEvent.type(box(), "stop BIL-1");
-  const pause = await screen.findByRole("button", { name: "Pause BIL-1" });
+  await userEvent.click(screen.getByRole("button", { name: "Pause BIL-1" }));
+  const pause = await within(await screen.findByRole("region", { name: "This pauses a task" })).findByRole("button", { name: "Pause BIL-1" });
   expect(commands.taskPause).not.toHaveBeenCalled();
   await userEvent.click(pause);
   await waitFor(() => expect(commands.taskPause).toHaveBeenCalledTimes(1));

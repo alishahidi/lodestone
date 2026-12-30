@@ -1,6 +1,8 @@
 import { useEffect } from "react";
 import { useIsMutating, useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { commands, events, type TalkPlace, type TaskWay, type Understood, type WalkEnds, type WalkView } from "@/bindings";
+import { errorMessage } from "@/lib/errors";
 import { hasMerge } from "@/lib/walks";
 import { useBranches } from "@/stores/branches";
 import { usePlanning } from "@/stores/planning";
@@ -116,14 +118,23 @@ export function useStartWalk(projectId: string, place: TalkPlace = {}) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({ request, understood, way, ends, others = [] }: { request: string; typed: string; understood: Understood; way: TaskWay; ends: WalkEnds | null; others?: OtherMerge[] }) => {
-      // Each project has its own merge, with its own tests, its own click and its own talk. They begin first, so that a problem is seen here.
       const steps = understood.steps.filter((s) => s.step === "get");
+      // The own one begins first: when it is refused, nothing began anywhere, and Start can be pressed again.
+      const own = await commands.walkStart({ project_id: projectId, request, understood, way, branch: useBranches.getState().chosen[projectId] ?? null, ends, waits: false, place });
+      // Each project has its own merge, with its own tests, its own click and its own talk.
       for (const { project, from, into } of others) {
         if (!into) continue;
         const only: Understood = { ...understood, kind: "pull", steps, place: "named", branch: into, projects: [], uses: [], document: null, question: null };
-        await commands.walkStart({ project_id: project.id, request, understood: only, way, branch: null, ends: { from, into, is_new: false }, waits: true, place: {} });
+        try {
+          await commands.walkStart({ project_id: project.id, request, understood: only, way, branch: null, ends: { from, into, is_new: false }, waits: true, place: {} });
+        } catch (e) {
+          // The words wait there, so that it can be begun again without the first one.
+          const { texts, setText } = usePlanning.getState();
+          if (!texts[project.id]?.trim()) setText(project.id, `Merge ${from} into ${into}`);
+          toast.error(`${project.name} did not begin: ${errorMessage(e)} The words wait in its box.`, { duration: Infinity, closeButton: true });
+        }
       }
-      return commands.walkStart({ project_id: projectId, request, understood, way, branch: useBranches.getState().chosen[projectId] ?? null, ends, waits: false, place });
+      return own;
     },
     onSuccess: (view, { typed }) => {
       useBranches.getState().choose(projectId, undefined);
@@ -154,17 +165,38 @@ export function useWalkAction(id: string, projectId: string) {
   });
 }
 
-/** Forgets a request. What it did stays. */
-export function useDeleteWalk(projectId: string) {
+/** After a talk went into the bin, came back or was deleted, every list is read again. */
+const listsAgain = (qc: QueryClient) => Promise.all([qc.invalidateQueries({ queryKey: ["walks"] }), qc.invalidateQueries({ queryKey: ["walk-thread"] })]);
+
+/** What is in the bin of a workspace, the last thing first. */
+export function useBinned(workspaceId: string) {
+  return useQuery({ queryKey: qk.binnedWalks(workspaceId), queryFn: () => commands.walkBinned(workspaceId), enabled: workspaceId !== "" });
+}
+
+/** Takes a talk out of the bin. */
+export function usePutBackWalk() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (id: string) => commands.walkPutBack(id), onSettled: () => listsAgain(qc) });
+}
+
+/** Puts a whole talk into the bin, and says how to take it out again. */
+export function useBinWalk() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => commands.walkDelete(id),
+    mutationFn: (id: string) => commands.walkBin(id),
     onSuccess: (_, id) => {
-      qc.setQueryData<WalkView[]>(qk.walks(projectId), (all) => all?.filter((v) => v.walk.id !== id));
-      void qc.invalidateQueries({ queryKey: ["walks", "recent"] });
-      return qc.invalidateQueries({ queryKey: ["walks", "open"] });
+      const undo = () => void commands.walkPutBack(id).catch((e: unknown) => toast.error(errorMessage(e))).finally(() => void listsAgain(qc));
+      toast("Put into the bin.", { action: { label: "Undo", onClick: undo } });
     },
+    onError: (e) => toast.error(errorMessage(e)),
+    onSettled: () => listsAgain(qc),
   });
+}
+
+/** Forgets a talk for good. What it did stays. */
+export function useDeleteWalk() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (id: string) => commands.walkDelete(id), onSettled: () => listsAgain(qc) });
 }
 
 /** Asks something about a request. Nothing changes. */

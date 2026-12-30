@@ -12,14 +12,14 @@ use lodestone_domain::walk::{
     steps_of, FileSort, FitState, LinkedProject, StepKind, StepState, Verdict, Walk, WalkMerge,
     WalkState, WalkStep, WalkTalk,
 };
-use lodestone_domain::{BranchChoice, Project, TaskStatus, TaskWay};
+use lodestone_domain::{BranchChoice, Id, Project, TaskStatus, TaskWay};
 use lodestone_git::{Git, GitError, PlanBranch, Prepared, SharedFile, Source};
 use lodestone_links::{compare_sides, is_of_use, is_settings, FileText, Sides};
 use lodestone_orchestrator::commands::COMMAND_LIMIT;
 use lodestone_orchestrator::facts::{without_secrets, Facts};
 use lodestone_orchestrator::schedule::WorkEvent;
 use lodestone_planner::run::PlanningEvent;
-use lodestone_store::Store;
+use lodestone_store::{now_ms, Store};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 use tauri_specta::Event;
@@ -149,7 +149,10 @@ async fn put(state: &AppState, walk: &mut Walk, place: &TalkPlace) -> AppResult<
     (walk.thread, walk.after) = match (&place.thread, &place.after) {
         (Some(id), _) => {
             let other = of_project(state, walk, id).await?;
-            (Some(other.thread.unwrap_or(other.id)), None)
+            let first = other.thread.unwrap_or(other.id);
+            // Who writes in a talk wants to have it.
+            state.store.bin_talk(&first, None).await?;
+            (Some(first), None)
         }
         (None, Some(id)) => (None, Some(of_project(state, walk, id).await?.id)),
         (None, None) => (None, None),
@@ -592,13 +595,102 @@ pub async fn use_here(state: &AppState, id: &str) -> AppResult<()> {
     Ok(state.store.keep_walk(&mut walk).await?)
 }
 
-/// Forgets a request. What it did stays, also in git.
+/// So long a talk stays in the bin.
+const KEPT_MS: i64 = 30 * 24 * 60 * 60 * 1000;
+
+/// A message in the bin.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize, specta::Type)]
+pub struct BinnedWalk {
+    /// The message.
+    pub view: WalkView,
+    /// When its talk came into the bin.
+    pub binned_at: i64,
+}
+
+/// The messages of one talk only, without the part that another one shares with it.
+async fn own_messages(state: &AppState, id: &str) -> AppResult<(Id, Vec<Walk>)> {
+    let walk = state.store.get_walk(id).await?;
+    let first = walk.thread.unwrap_or(walk.id);
+    let all = state.store.list_thread(&first).await?;
+    Ok((first, all))
+}
+
+/// Puts a whole talk into the bin. What it did stays, also in git, and it can be taken out again for 30 days.
+#[tauri::command]
+pub async fn walk_bin(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    empty_bin(&state, now_ms() - KEPT_MS).await?;
+    let (first, all) = own_messages(&state, &id).await?;
+    // Nothing of it may go on while it is thrown away.
+    let _tickets: Vec<RunTicket> = all
+        .iter()
+        .map(|w| reserve(&state, &w.id))
+        .collect::<AppResult<_>>()?;
+    Ok(state.store.bin_talk(&first, Some(now_ms())).await?)
+}
+
+/// Takes a talk out of the bin again.
+#[tauri::command]
+pub async fn walk_put_back(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    let (first, _) = own_messages(&state, &id).await?;
+    Ok(state.store.bin_talk(&first, None).await?)
+}
+
+/// What is in the bin of a workspace.
+#[tauri::command]
+pub async fn walk_binned(
+    state: State<'_, AppState>,
+    workspace_id: String,
+) -> AppResult<Vec<BinnedWalk>> {
+    empty_bin(&state, now_ms() - KEPT_MS).await?;
+    let all = state.store.list_binned(&workspace_id).await?.into_iter();
+    Ok(all
+        .map(|(binned_at, walk)| BinnedWalk {
+            view: as_it_is(&state, walk).into(),
+            binned_at,
+        })
+        .collect())
+}
+
+/// Forgets the talks that came into the bin before this time. One that another talk goes on from stays, because its words belong to that one too.
+pub async fn empty_bin(state: &AppState, before: i64) -> AppResult<()> {
+    let mut talks: std::collections::BTreeMap<Id, Vec<Walk>> = Default::default();
+    for walk in state.store.list_binned_before(before).await? {
+        let first = walk.thread.clone().unwrap_or_else(|| walk.id.clone());
+        talks.entry(first).or_default().push(walk);
+    }
+    for talk in talks.into_values() {
+        let mut is_needed = false;
+        for walk in &talk {
+            is_needed |= state.store.is_walk_followed(&walk.id).await?;
+        }
+        if !is_needed {
+            forget(state, &talk).await?;
+        }
+    }
+    Ok(())
+}
+
+/// Forgets these messages, and the merges of them that no branch got.
+async fn forget(state: &AppState, talk: &[Walk]) -> AppResult<()> {
+    for walk in talk {
+        if let Err(e) = let_go(state, walk).await {
+            // The folder of the project can be gone. Its words go all the same.
+            tracing::warn!(error = %e.message, "the merge of a request was not put away");
+        }
+        state.store.delete_walk(&walk.id).await?;
+    }
+    Ok(())
+}
+
+/// Forgets a talk for good. What it did stays, also in git.
 #[tauri::command]
 pub async fn walk_delete(state: State<'_, AppState>, id: String) -> AppResult<()> {
-    let _ticket = reserve(&state, &id)?;
-    let walk = state.store.get_walk(&id).await?;
-    let_go(&state, &walk).await?;
-    Ok(state.store.delete_walk(&id).await?)
+    let (_, all) = own_messages(&state, &id).await?;
+    let _tickets: Vec<RunTicket> = all
+        .iter()
+        .map(|w| reserve(&state, &w.id))
+        .collect::<AppResult<_>>()?;
+    forget(&state, &all).await
 }
 
 /// Answers a question about a request. Nothing changes.

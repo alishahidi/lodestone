@@ -24,11 +24,11 @@ import { LinksScreen } from "@/screens/links/LinksScreen";
 import { LiveScreen } from "@/screens/live/LiveScreen";
 import { ProjectsScreen } from "@/screens/ProjectsScreen";
 import { ProjectScreen } from "@/screens/project/ProjectScreen";
-import { RequestsScreen } from "@/screens/RequestsScreen";
 import { ReportsScreen } from "./screens/reports/ReportsScreen";
 import { TaskDialogs } from "@/screens/project/task/taskMenu";
 import { TalkScreen } from "@/screens/talk/TalkScreen";
 import { SetupScreen } from "@/screens/SetupScreen";
+import { WorkScreen } from "@/screens/work/WorkScreen";
 import { WorkspacesScreen } from "@/screens/WorkspacesScreen";
 
 /**
@@ -81,7 +81,7 @@ export function App() {
         <Route path="w/:ws/overview" element={<OverviewScreen />} />
         <Route path="w/:ws/changes/new" element={<NewChangeScreen />} />
         <Route path="w/:ws/changes/:change" element={<ChangeScreen />} />
-        <Route path="w/:ws/requests" element={<RequestsScreen />} />
+        <Route path="w/:ws/requests" element={<WorkScreen />} />
         <Route path="w/:ws/projects" element={<ProjectsScreen />} />
         <Route path="w/:ws/live" element={<LiveScreen />} />
         <Route path="w/:ws/board" element={<BoardScreen />} />

@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { act, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { BranchChoice, NewWalk, Understood } from "@/bindings";
@@ -9,6 +10,8 @@ import { usePlanning } from "@/stores/planning";
 import { useUnderstood } from "@/stores/understood";
 import { aProject, aSummary, healthy } from "@/test/data";
 import { renderWithProviders } from "@/test/render";
+import { useStartWalk } from "@/queries/walks";
+import type { OtherMerge } from "./OtherMerges";
 import { Ways } from "./Ways";
 
 const { commands } = vi.hoisted(() => ({ commands: { requestUnderstand: vi.fn(), walkStart: vi.fn(), walkEnds: vi.fn(), projectList: vi.fn(), branchSuggest: vi.fn(), gitNow: vi.fn(), healthCheck: vi.fn() } }));
@@ -156,6 +159,23 @@ it("gives the work the prompt as the user changed it, and leaves out a project t
   await waitFor(() => expect((commands.walkStart.mock.calls[0]?.[0] as NewWalk | undefined)?.request).toMatch(/Only on the server\. Say it in the log\.$/));
 });
 
+it("begins nothing elsewhere when the own merge is refused, and keeps the words of one that did not begin", async () => {
+  const api = { ...aProject("p1", "w1", "billing-api"), trusted_at: 1 };
+  const config = { ...aProject("p2", "w1", "billing-config"), trusted_at: 1 };
+  const others = [{ project: config, from: "staging", into: "develop", why: "" }] as unknown as OtherMerge[];
+  const understood = { kind: "pull", steps: [], place: "current", branch: null, gives: "", question: null } as unknown as Understood;
+  const client = new QueryClient();
+  const { result } = renderHook(() => useStartWalk(api.id), { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+  const go = () => result.current.mutateAsync({ request: "merge", typed: "", understood, way: "normal", ends: null, others });
+  commands.walkStart.mockRejectedValueOnce({ code: "invalid", message: "Another branch is checked out now.", details: null });
+  await expect(go()).rejects.toMatchObject({ code: "invalid" });
+  expect(commands.walkStart).toHaveBeenCalledTimes(1);
+  commands.walkStart.mockResolvedValueOnce({ walk: { id: "w1", project_id: "p1", request: "merge", state: "running", steps: [], talk: [] }, verdict: null, why: [] });
+  commands.walkStart.mockRejectedValueOnce({ code: "invalid", message: "No such branch.", details: null });
+  await go();
+  expect(usePlanning.getState().texts["p2"]).toBe("Merge staging into develop");
+});
+
 it("merges into the chosen branch, and into one of another project that the user chooses", async () => {
   const api = { ...aProject("p1", "w1", "billing-api"), trusted_at: 1 };
   const config = { ...aProject("p2", "w1", "billing-config"), trusted_at: 1 };
@@ -183,7 +203,7 @@ it("merges into the chosen branch, and into one of another project that the user
   await userEvent.click(await screen.findByRole("option", { name: /feature\/push-settings/ }));
   await userEvent.click(screen.getByRole("button", { name: "Start" }));
   await waitFor(() => expect(commands.walkStart).toHaveBeenCalledTimes(2));
-  const [other, own] = commands.walkStart.mock.calls.map(([walk]) => walk as NewWalk);
+  const [own, other] = commands.walkStart.mock.calls.map(([walk]) => walk as NewWalk);
   expect(other).toMatchObject({ project_id: "p2", waits: true, ends: { from: "staging", into: "feature/push-settings" } });
   expect(other?.understood).toMatchObject({ place: "named", branch: "feature/push-settings", document: null, projects: [] });
   // No session reads the project with the settings.

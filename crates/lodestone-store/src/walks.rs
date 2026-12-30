@@ -74,10 +74,10 @@ impl Store {
         from_json("walks.walk", &json)
     }
 
-    /// The requests of a project, the newest first.
+    /// The requests of a project that are not in the bin, the newest first.
     pub async fn list_walks(&self, project_id: &str) -> StoreResult<Vec<Walk>> {
         let rows = sqlx::query_scalar!(
-            "SELECT walk FROM walks WHERE project_id = ? ORDER BY created_at DESC, id DESC LIMIT 200",
+            "SELECT walk FROM walks WHERE project_id = ? AND binned_at IS NULL ORDER BY created_at DESC, id DESC LIMIT 200",
             project_id
         );
         let rows = rows.fetch_all(&self.pool).await?;
@@ -102,11 +102,56 @@ impl Store {
     /// The requests of all workspaces that go on only when the user does something, each with its workspace.
     pub async fn waiting_walks(&self) -> StoreResult<Vec<(Id, Walk)>> {
         let rows = sqlx::query!(
-            "SELECT w.walk, p.workspace_id FROM walks w JOIN projects p ON p.id = w.project_id WHERE w.state = 'needs_you'"
+            "SELECT w.walk, p.workspace_id FROM walks w JOIN projects p ON p.id = w.project_id WHERE w.state = 'needs_you' AND w.binned_at IS NULL"
         );
         let rows = rows.fetch_all(&self.pool).await?.into_iter();
         rows.map(|r| Ok((r.workspace_id, from_json("walks.walk", &r.walk)?)))
             .collect()
+    }
+
+    /// Puts a whole talk into the bin, or takes it out again. `first` is the id of its first message.
+    pub async fn bin_talk(&self, first: &str, at: Option<i64>) -> StoreResult<()> {
+        sqlx::query!(
+            "UPDATE walks SET binned_at = ? WHERE id = ? OR thread = ?",
+            at,
+            first,
+            first
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Every message that is in the bin of a workspace, with the time when it came there. The last talk stands first.
+    pub async fn list_binned(&self, workspace_id: &str) -> StoreResult<Vec<(i64, Walk)>> {
+        let rows = sqlx::query!(
+            r#"SELECT w.walk, w.binned_at AS "binned_at!" FROM walks w JOIN projects p ON p.id = w.project_id WHERE p.workspace_id = ? AND w.binned_at IS NOT NULL ORDER BY w.binned_at DESC, w.created_at"#,
+            workspace_id
+        );
+        let rows = rows.fetch_all(&self.pool).await?.into_iter();
+        rows.map(|r| Ok((r.binned_at, from_json("walks.walk", &r.walk)?)))
+            .collect()
+    }
+
+    /// The messages that came into the bin before this time.
+    pub async fn list_binned_before(&self, before: i64) -> StoreResult<Vec<Walk>> {
+        let rows = sqlx::query_scalar!(
+            "SELECT walk FROM walks WHERE binned_at < ? ORDER BY created_at",
+            before
+        );
+        let rows = rows.fetch_all(&self.pool).await?;
+        rows.iter()
+            .map(|json| from_json("walks.walk", json))
+            .collect()
+    }
+
+    /// Whether another talk, that is not in the bin, goes on after this message.
+    pub async fn is_walk_followed(&self, id: &str) -> StoreResult<bool> {
+        let found = sqlx::query_scalar!(
+            r#"SELECT EXISTS(SELECT 1 FROM walks WHERE binned_at IS NULL AND json_extract(walk, '$.after') = ?) AS "is_needed!: bool""#,
+            id
+        );
+        Ok(found.fetch_one(&self.pool).await?)
     }
 
     /// Forgets a request. What it did stays.

@@ -2269,6 +2269,9 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "walk_leave_out":
     case "walk_did_it":
     case "walk_delete":
+    case "walk_bin":
+    case "walk_put_back":
+    case "walk_binned":
     case "walk_ask":
     {
       const projectId = a.projectId ?? (a.walk as { project_id: string } | undefined)?.project_id;

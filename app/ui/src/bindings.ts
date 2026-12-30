@@ -204,6 +204,12 @@ export const commands = {
 	walkUseHere: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("walk_use_here", { id }, options),
 	/** The user did the step that only they do: a commit, a push or a pull request. */
 	walkDidIt: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("walk_did_it", { id }, options),
+	/** Puts a whole talk into the bin. What it did stays, also in git, and it can be taken out again for 30 days. */
+	walkBin: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("walk_bin", { id }, options),
+	/** Takes a talk out of the bin again. */
+	walkPutBack: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("walk_put_back", { id }, options),
+	/** What is in the bin of a workspace. */
+	walkBinned: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<BinnedWalk[]>("walk_binned", { workspaceId }, options),
 	/** Forgets a request. What it did stays, also in git. */
 	walkDelete: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("walk_delete", { id }, options),
 	/** Answers a question about a request. Nothing changes. */
@@ -926,6 +932,14 @@ export type AuthStatus = {
 	auth_method?: string | null,
 	/**  Plan type, when reported. */
 	subscription_type?: string | null,
+};
+
+/**  A message in the bin. */
+export type BinnedWalk = {
+	/**  The message. */
+	view: WalkView,
+	/**  When its talk came into the bin. */
+	binned_at: number,
 };
 
 /**  Every task of a project, for its board. */
