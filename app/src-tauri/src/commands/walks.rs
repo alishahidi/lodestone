@@ -273,13 +273,6 @@ async fn say(
     Ok(there)
 }
 
-/// One request.
-#[tauri::command]
-pub async fn walk_get(state: State<'_, AppState>, id: String) -> AppResult<WalkView> {
-    let walk = state.store.get_walk(&id).await?;
-    Ok(as_it_is(&state, walk).into())
-}
-
 /// Which branch a merge brings, and which one gets it. The card shows it, and [`walk_start`] keeps to it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize, specta::Type)]
 pub struct WalkEnds {

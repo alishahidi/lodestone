@@ -35,7 +35,6 @@ export function useStartTalk(projectId: string, place: TalkPlace = {}) {
     onSuccess: (view) => {
       // Before any page can show it: the page asks when it sees the talk for the first time.
       askSoon(view.walk.id);
-      qc.setQueryData(qk.walk(view.walk.id), view);
       void qc.invalidateQueries({ queryKey: ["walk-thread"] });
       return qc.invalidateQueries({ queryKey: ["walks"] });
     },

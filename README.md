@@ -37,7 +37,7 @@ curl -fsSL https://raw.githubusercontent.com/alishahidi/lodestone/main/install.s
   <img src="docs/images/understood-dark.png" alt="A talk: what can go wrong with a merge, the tests that passed, and what to look at before it lands">
 </picture>
 
-**One line from your words to the result**<br>It works in a safe copy, tests it, and says what to look at. A merge lands when you click.
+**One line from your words to the result**<br>It works in a safe copy, tests it, and says what to look at. A merge waits for your click when something was found, or when your team shares the branch.
 
 </td>
 <td width="50%" valign="top">

@@ -58,7 +58,8 @@ repositories without watching a terminal all day, and without losing control of 
   day, and only after a yes, whether GitHub has a newer version. Nothing about the user is sent. Secrets never go into the database, logs,
   packs or context.
 - **Never destroy the user's work.**
-  - Lodestone commits, pushes and merges only after a click, and never force-pushes.
+  - Lodestone commits and pushes only after a click, and never force-pushes. A merge that you asked for lands by itself only when
+    its tests passed, nothing was found and your team does not share the branch.
   - Work that would write over a changed file waits, and says why.
   - Deleting in Lodestone removes only its own records.
   - Files it writes into a project (`.claude/` and instruction files) are merged and backed up, never blindly

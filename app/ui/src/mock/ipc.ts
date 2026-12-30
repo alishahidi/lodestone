@@ -2261,7 +2261,6 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "walk_skip_look":
     case "walk_use_here":
     case "walk_list":
-    case "walk_get":
     case "walk_start":
     case "walk_ends":
     case "walk_go_on":
