@@ -1,7 +1,6 @@
 //! Reads a folder that can be a stranger's: no links, no devices, and never more than a library needs.
 
 use std::fs;
-use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use lodestone_context::secrets::is_secret;
@@ -172,9 +171,7 @@ fn left_out(path: &str, error: &FileError) -> String {
     let why = match error {
         FileError::NotPlain(_) => "it is a link, or no ordinary file",
         FileError::TooLarge(_) => "it is larger than 1 MB",
-        FileError::Io { source, .. } if source.kind() == ErrorKind::InvalidData => {
-            "it is not a text"
-        }
+        FileError::NotText(_) => "it is not a text",
         FileError::Io { .. } => "it cannot be read",
     };
     format!("{path} was left out: {why}.")
