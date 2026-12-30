@@ -13,7 +13,7 @@ use crate::comments::without_comments;
 use crate::flat;
 use crate::lines::Lines;
 use crate::service::{self, is_named_after, PROFILES};
-use crate::source::pattern;
+use crate::source::{is_client, pattern};
 use crate::walk::{ending, is_read, SOURCE};
 
 /// Keys below keys that are followed in a file with settings. More than six are rare.
@@ -459,11 +459,31 @@ fn wanted(files: &[FileText]) -> BTreeMap<String, Wanted> {
     all
 }
 
+/// Whether a file names settings or keeps them.
+pub(crate) fn says_settings(path: &str, text: &str) -> bool {
+    let signs = [&DOTTED, &CALLED, &VALUE, &GROUP, &SERVED, &ROUTED];
+    is_settings(path) || (is_of_use(path) && signs.iter().any(|sign| sign.is_match(text)))
+}
+
 /// The routes that some files serve, each with its place.
 fn served(files: &[FileText]) -> BTreeMap<String, String> {
     let mut all = BTreeMap::new();
     for FileText { path, text } in files.iter().filter(|f| !is_settings(&f.path)) {
-        let text = &without_comments(path, text);
+        for (route, place) in routes_in(path, &without_comments(path, text)) {
+            all.entry(route).or_insert(place);
+        }
+    }
+    all
+}
+
+/// The routes that a file without its comments serves, each with its place.
+pub(crate) fn routes_in(path: &str, text: &str) -> BTreeMap<String, String> {
+    let mut all = BTreeMap::new();
+    // A Java interface that calls another project has the same words as a server.
+    if is_client(text) {
+        return all;
+    }
+    {
         let mut lines = Lines::new(path, text);
         let above = ABOVE.captures(text).map(|c| c[1].to_owned());
         for route in SERVED.captures_iter(text) {
@@ -640,7 +660,8 @@ fn judge(
     let places = places_of(branch);
     let is_here = |g: &&&Given| {
         let profile = g.profile.as_deref();
-        profile.is_none_or(|p| places.contains(&p))
+        // Without a branch every place counts.
+        branch.is_empty() || profile.is_none_or(|p| places.contains(&p))
     };
     // What is said for this place counts more than what is said for all, also when it says less.
     let here: Vec<_> = found.iter().filter(is_here).collect();

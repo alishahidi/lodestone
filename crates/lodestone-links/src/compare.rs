@@ -8,7 +8,7 @@ use lodestone_domain::{Confidence, FoundDraft, LinkKind};
 
 use crate::manifest::{is_manifest, Package};
 use crate::named::Named;
-use crate::seen::Seen;
+use crate::seen::{Seen, Stated};
 use crate::service::is_named_after;
 use crate::source::{place_of, Paths};
 use crate::spec::Api;
@@ -26,7 +26,7 @@ const EVERYWHERE: [&str; 12] = [
     "livez", "info", "login",
 ];
 
-fn says_nothing(path: &str) -> bool {
+pub(crate) fn says_nothing(path: &str) -> bool {
     EVERYWHERE.contains(&path.trim_matches('/').to_lowercase().as_str())
 }
 
@@ -108,7 +108,7 @@ impl<'a> Found<'a> {
             let (Some(first), None) = (givers.next(), givers.next()) else {
                 continue;
             };
-            let Some(package) = gives(self.giver, used) else {
+            let Some((package, _)) = gives(self.giver, used) else {
                 continue;
             };
             if first.id == self.giver.id {
@@ -356,12 +356,13 @@ impl<'a> Found<'a> {
     }
 }
 
-fn gives<'a>(project: &'a Seen, used: &Package) -> Option<&'a Package> {
-    let mut given = project.gives.iter().map(|(package, _)| package);
-    given.find(|package| *package == used)
+/// The package of a project that another one uses, with the file that says so.
+pub(crate) fn gives<'a>(project: &'a Seen, used: &Package) -> Option<&'a Stated> {
+    let mut given = project.gives.iter();
+    given.find(|(package, _)| package == used)
 }
 
-fn is_code(path: &str) -> bool {
+pub(crate) fn is_code(path: &str) -> bool {
     SOURCE.contains(&ending(path))
 }
 
@@ -401,7 +402,7 @@ const LEFT_OUT: [&str; 9] = [
 
 /// The path of a file or folder that is there, below `root`, and whether it is a folder. A path that names a file
 /// without its ending is taken for the file.
-fn on_disk(root: &Path, target: &Path) -> Option<(String, bool)> {
+pub(crate) fn on_disk(root: &Path, target: &Path) -> Option<(String, bool)> {
     let path = target.strip_prefix(root).ok()?.to_str()?.replace('\\', "/");
     let kind = |path: &str| fs::symlink_metadata(root.join(path)).ok();
     let is_file = |path: &str| kind(path).is_some_and(|m| m.is_file());
