@@ -76,9 +76,7 @@ impl Look<'_> {
             state,
             words,
         };
-        if !self.found.contains_key(name) {
-            self.found.insert(name.to_owned(), new());
-        }
+        self.found.entry(name.to_owned()).or_insert_with(new);
     }
 
     fn has(&mut self, name: &str, place: &str, there: &str) {
@@ -122,7 +120,7 @@ impl Look<'_> {
             let name = if path.is_empty() {
                 giver.name.as_str()
             } else {
-                &path
+                &*path
             };
             match on_disk(&giver.root, &out.target) {
                 Some((there, is_folder)) => {

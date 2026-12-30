@@ -2,7 +2,8 @@
 
 use lodestone_domain::{Id, LinkCall, LinkCalls};
 
-use crate::{now_ms, Store, StoreError, StoreResult};
+use crate::rows::{from_json, to_json};
+use crate::{now_ms, Store, StoreResult};
 
 impl Store {
     /// What stands behind each link of a workspace. A link that nobody looked at yet is not here.
@@ -17,7 +18,7 @@ impl Store {
         // What cannot be read is as if nobody had looked: the next look writes it anew.
         let all = rows.into_iter().filter_map(|r| {
             Some(LinkCalls {
-                calls: serde_json::from_str::<Vec<LinkCall>>(&r.calls).ok()?,
+                calls: from_json::<Vec<LinkCall>>("calls", &r.calls).ok()?,
                 link_id: r.link_id,
                 looked_at: r.looked_at,
             })
@@ -29,8 +30,7 @@ impl Store {
     pub async fn save_link_calls(&self, looked: &[(Id, Vec<LinkCall>)]) -> StoreResult<()> {
         let mut tx = self.begin_write().await?;
         for (id, calls) in looked {
-            let calls = serde_json::to_string(calls)
-                .map_err(|e| StoreError::Invalid(format!("The uses of a link: {e}")))?;
+            let calls = to_json("calls", calls)?;
             let now = now_ms();
             sqlx::query!(
                 "INSERT INTO link_calls (link_id, calls, looked_at) SELECT id, ?, ? FROM project_links WHERE id = ?
@@ -75,6 +75,11 @@ mod tests {
         assert_eq!(all.len(), 1);
         assert_eq!((&all[0].link_id, &all[0].calls), (&link.id, &vec![call]));
         s.store.delete_link(&link.id).await.unwrap();
-        assert!(s.store.list_link_calls(&s.workspace).await.unwrap().is_empty());
+        assert!(s
+            .store
+            .list_link_calls(&s.workspace)
+            .await
+            .unwrap()
+            .is_empty());
     }
 }

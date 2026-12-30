@@ -483,20 +483,18 @@ pub(crate) fn routes_in(path: &str, text: &str) -> BTreeMap<String, String> {
     if is_client(text) {
         return all;
     }
-    {
-        let mut lines = Lines::new(path, text);
-        let above = ABOVE.captures(text).map(|c| c[1].to_owned());
-        for route in SERVED.captures_iter(text) {
-            let parts = [above.as_deref().unwrap_or_default(), &route[1]];
-            let parts = parts.iter().flat_map(|p| p.split('/'));
-            let parts: Vec<_> = parts.filter(|p| !p.is_empty()).collect();
-            let place = lines.place(&route[1]);
-            all.entry(format!("/{}", parts.join("/"))).or_insert(place);
-        }
-        for route in ROUTED.captures_iter(text) {
-            let place = lines.place(&route[1]);
-            all.entry(route[1].to_owned()).or_insert(place);
-        }
+    let mut lines = Lines::new(path, text);
+    let above = ABOVE.captures(text).map(|c| c[1].to_owned());
+    for route in SERVED.captures_iter(text) {
+        let parts = [above.as_deref().unwrap_or_default(), &route[1]];
+        let parts = parts.iter().flat_map(|p| p.split('/'));
+        let parts: Vec<_> = parts.filter(|p| !p.is_empty()).collect();
+        let place = lines.place(&route[1]);
+        all.entry(format!("/{}", parts.join("/"))).or_insert(place);
+    }
+    for route in ROUTED.captures_iter(text) {
+        let place = lines.place(&route[1]);
+        all.entry(route[1].to_owned()).or_insert(place);
     }
     all
 }

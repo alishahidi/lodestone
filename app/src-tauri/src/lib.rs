@@ -251,6 +251,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::links::link_delete,
             commands::links::link_found,
             commands::links::link_detect,
+            commands::links::link_calls,
+            commands::links::link_look,
             commands::links::link_keep,
             commands::links::link_dismiss,
             commands::changes::change_list,

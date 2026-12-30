@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO link_calls (link_id, calls, looked_at) SELECT id, ?, ? FROM project_links WHERE id = ?\n                 ON CONFLICT (link_id) DO UPDATE SET calls = excluded.calls, looked_at = excluded.looked_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "1bad7e038d6d3c6a73e20450cf1aec04dbc677bce2e63adef730513508b2ad4b"
+}
