@@ -116,5 +116,11 @@ export function withGaps(lines: Line[], text: string[] | null, isOpen: (from: nu
   return all;
 }
 
+/** Whether a change is one of this text. They are read one after the other, so for a moment one can be newer. */
+export function fits(lines: Line[], text: string[]): boolean {
+  const bare = (line: string | undefined) => line?.replace(/\r$/, "");
+  return lines.every((l) => l.now === null || bare(text[l.now - 1]) === bare(l.text));
+}
+
 /** The lines of a text, without the empty one after its last end of line. */
 export const linesIn = (text: string): string[] => (text === "" ? [] : text.replace(/\n$/, "").split("\n"));

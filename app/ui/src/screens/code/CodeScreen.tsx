@@ -11,7 +11,7 @@ import { cn } from "@/lib/cn";
 import { errorMessage, isAppError } from "@/lib/errors";
 import { nameOf } from "@/lib/fileTree";
 import { plural } from "@/lib/format";
-import { filesOf, linesIn, readPatch, type FilePatch } from "@/lib/patch";
+import { filesOf, fits, linesIn, readPatch, type FilePatch } from "@/lib/patch";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { useCodeFiles, useCodeText, useIsReviewing, useOpenCode, usePutBack, useReview, useStopCode, useTakeOut } from "@/queries/code";
 import { useGitLook, useGitNow, useMergeDraft } from "@/queries/git";
@@ -88,6 +88,8 @@ export function CodeScreen({ project }: { project: Project }) {
   const text = useCodeText(id, at !== null && !isGone && !file?.is_repository ? at : null, look?.stamp ?? "");
   const lines = useMemo(() => (text.data ? linesIn(text.data.text) : null), [text.data]);
   const read = useMemo(() => (patch && !/^(Binary|old mode|new mode|new file|deleted file)/.test(patch.lines[0] ?? "") ? readPatch(patch) : { lines: [], parts: [] }), [patch]);
+  // Lines of an old text around a new change would stand there twice, with wrong numbers.
+  const isBetween = (query.isFetching || text.isFetching) && lines !== null && !fits(read.lines, lines);
   useEffect(() => {
     setLooking(id, at ?? undefined);
     return () => setLooking(id, undefined);
@@ -258,7 +260,7 @@ export function CodeScreen({ project }: { project: Project }) {
                 path={at}
                 lines={read.lines}
                 parts={read.parts}
-                text={lines}
+                text={isBetween ? null : lines}
                 isTogether={isOne}
                 chosen={ask}
                 onChoose={choose}
