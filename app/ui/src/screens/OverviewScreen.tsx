@@ -7,7 +7,7 @@ import { Waits } from "@/components/Loading";
 import { Icon } from "@/components/Icon";
 import { Gauge, ProgressBar } from "@/components/Meters";
 import { MovingList } from "@/components/MovingList";
-import { PageHeader } from "@/components/PageHeader";
+import { Place } from "@/components/Place";
 import { Section, SectionEmpty } from "@/components/Section";
 import { Segmented, type Segment } from "@/components/Segmented";
 import { StatusLabel } from "@/components/Status";
@@ -233,7 +233,7 @@ export function OverviewScreen() {
         />
       ) : (
         <>
-          <PageHeader title={name} note={homeSummary(projects.data, work.data)}>
+          <Place title={name} note={homeSummary(projects.data, work.data)} actions={<>
             <Button variant={severalProjects ? "default" : "primary"} onClick={() => setAdding(true)}>
               <Icon name="plus" />
               Add project
@@ -244,8 +244,9 @@ export function OverviewScreen() {
                 New workspace task
               </LinkButton>
             )}
-          </PageHeader>
+          </>}>
           <OverviewContent workspaceId={workspaceId} projects={projects.data} />
+          </Place>
         </>
       )}
       {adding && <AddProjectDialog workspaceId={workspaceId} onClose={() => setAdding(false)} />}

@@ -5,7 +5,6 @@ import { Button } from "@/components/Button";
 import { CopyButton } from "@/components/CopyButton";
 import { ErrorState, LoadingState } from "@/components/Feedback";
 import { Input, Switch } from "@/components/Field";
-import { PageHeader } from "@/components/PageHeader";
 import { Section } from "@/components/Section";
 import { Segmented, type Segment } from "@/components/Segmented";
 import { reportAddress, reportFacts } from "@/lib/about";
@@ -17,6 +16,7 @@ import { readTextScale, setTextScale, type TextScale } from "@/lib/textScale";
 import { showShortcuts } from "@/frame/shortcuts";
 import { UpdateDialog } from "@/frame/Updates";
 import { useAbout, useAppSettings, useHealth, useHomeDir, useSetClaudePath, useSetGoOnAfterLimit, useSetTheme } from "@/queries/hooks";
+import { SettingsPlace, usePart } from "./settings/SettingsPlace";
 import { useSetOpenWith } from "@/queries/byHand";
 import { openLink } from "@/queries/links";
 import { useNotificationSettings, useSetNotifications, useTryNotification } from "@/queries/notifications";
@@ -274,9 +274,10 @@ function SettingsContent({ settings }: { settings: AppSettings }) {
   const setTheme = useSetTheme();
   const setGoOn = useSetGoOnAfterLimit();
   const home = useHomeDir();
+  const isShown = usePart();
   return (
     <div className="flex max-w-[800px] min-w-0 flex-col gap-6">
-      <Section title="Appearance">
+      {isShown("look") && <Section title="Appearance">
         <SettingRow label="Theme" error={setTheme.error}>
           <Segmented
             options={themes}
@@ -286,12 +287,12 @@ function SettingsContent({ settings }: { settings: AppSettings }) {
           />
         </SettingRow>
         <Motion />
-      </Section>
-      <TextSize />
-      <Section title="Notifications">
+      </Section>}
+      {isShown("keys") && <TextSize />}
+      {isShown("notifications") && <Section title="Notifications">
         <Notifications />
-      </Section>
-      <Section title="Claude Code">
+      </Section>}
+      {isShown("claude") && <Section title="Claude Code">
         <ClaudePath key={settings.claude_path ?? ""} saved={settings.claude_path ?? ""} />
         <SettingRow error={setGoOn.error} label="Go on after a limit" hint="When the limit of your Claude plan is reached, wait until it ends and go on by itself. Lodestone's own budgets still count.">
           <Switch
@@ -300,11 +301,11 @@ function SettingsContent({ settings }: { settings: AppSettings }) {
             onChange={(on) => setGoOn.mutate(on)}
           />
         </SettingRow>
-      </Section>
-      <Section title="Open folders in">
+      </Section>}
+      {isShown("programs") && <Section title="Open folders in">
         <Programs key={JSON.stringify(settings.open_with)} saved={settings.open_with} />
-      </Section>
-      <Section title="This app">
+      </Section>}
+      {isShown("app") && <Section title="This app">
         <Version />
         <LookForUpdates />
         <SettingRow label="Data folder" hint="Database, logs and daily backups">
@@ -316,7 +317,7 @@ function SettingsContent({ settings }: { settings: AppSettings }) {
         <SettingRow label="Telemetry" hint="Lodestone collects nothing">
           <span className="text-fg2">Off</span>
         </SettingRow>
-      </Section>
+      </Section>}
     </div>
   );
 }
@@ -324,16 +325,11 @@ function SettingsContent({ settings }: { settings: AppSettings }) {
 /** Settings for the whole app. More rows join as their features are built. */
 export function AppSettingsScreen() {
   const settings = useAppSettings();
-  if (settings.isError) {
-    return (
-      <ErrorState title="Could not load settings" error={settings.error} onRetry={() => settings.refetch()} />
-    );
-  }
-  if (!settings.data) return <LoadingState page as="form" label="Loading settings" rows={6} />;
   return (
-    <>
-      <PageHeader title="Settings" />
-      <SettingsContent settings={settings.data} />
-    </>
+    <SettingsPlace>
+      {settings.data ? <SettingsContent settings={settings.data} />
+        : settings.isError ? <ErrorState title="Could not load settings" error={settings.error} onRetry={() => settings.refetch()} />
+        : <LoadingState as="form" label="Loading settings" rows={6} />}
+    </SettingsPlace>
   );
 }

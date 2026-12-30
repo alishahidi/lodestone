@@ -6,6 +6,7 @@ import { ErrorState, OldData, Skeleton } from "@/components/Feedback";
 import { shapes, Waits, type Shape } from "@/components/Loading";
 import { Icon } from "@/components/Icon";
 import { OpenIn } from "@/components/OpenIn";
+import { Place } from "@/components/Place";
 import { Segmented } from "@/components/Segmented";
 import { StatusLabel } from "@/components/Status";
 import { Tabs } from "@/components/Tabs";
@@ -14,7 +15,6 @@ import { shortPath } from "@/lib/path";
 import { waitingIn, type Waiting } from "@/lib/waiting";
 import { useHealth, useHomeDir, usePauseProject, useProject, useStartProject, useWorkNow } from "@/queries/hooks";
 import { ProjectLibrary } from "@/screens/library/LibraryScreen";
-import { OfferRulesAbove } from "@/screens/library/RulesAbove";
 import { NeedsBand } from "@/screens/needs/NeedsBand";
 import { ProjectReports } from "@/screens/reports/ProjectReports";
 import { Budget } from "./Budget";
@@ -22,22 +22,19 @@ import { Board } from "../board/BoardScreen";
 import { Docs } from "./docs/Docs";
 import { BranchesScreen } from "../code/BranchesScreen";
 import { CodeScreen } from "../code/CodeScreen";
-import { GitBar, GitBarShape } from "./git/GitBar";
 import { Overview } from "./Overview";
 import { Plan } from "./Plan";
 import { Requests } from "./request/Requests";
 import { Settings } from "./Settings";
 
-/** Tabs of the project screen, in order. Each has one view or two, and each view has its own address. */
+/** Tabs of the project screen, in order. Its code, branches, board and documents are places in the sidebar. Each has one view or two, and each view has its own address. */
 const tabs: { name: string; label: string; views: string[] }[] = [
   { name: "overview", label: "Overview", views: ["overview"] },
   { name: "requests", label: "Requests", views: ["requests"] },
-  { name: "code", label: "Code", views: ["code", "branches"] },
   { name: "plan", label: "Plan", views: ["plan"] },
-  { name: "board", label: "Board", views: ["board", "graph", "roadmap"] },
-  { name: "docs", label: "Documents", views: ["docs"] },
   { name: "usage", label: "Usage", views: ["budget", "reports"] },
-  { name: "settings", label: "Settings", views: ["settings", "library"] },
+  { name: "library", label: "Library", views: ["library"] },
+  { name: "settings", label: "Settings", views: ["settings"] },
 ];
 
 const upper = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
@@ -70,25 +67,6 @@ function PauseOrResume({ project: { id, status } }: { project: Project }) {
   );
 }
 
-function Header({ project: p }: { project: Project }) {
-  const home = useHomeDir();
-  return (
-    <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 min-[900px]:flex-nowrap">
-      <h1 dir="auto" className="truncate text-xl font-bold min-[900px]:max-w-1/2 min-[900px]:shrink-0">{p.name}</h1>
-      <StatusLabel status={p.status} className="shrink-0" />
-      {p.stack_hint && <span className="min-w-0 truncate text-fg2" title={p.stack_hint}>{p.stack_hint}</span>}
-      <span className="path min-w-0 shrink-[8] truncate" title={p.root_path}>
-        {shortPath(p.root_path, home)}
-      </span>
-      <CopyButton iconOnly text={p.root_path} what="the path" />
-      <span className="ml-auto flex min-w-0 flex-wrap items-center gap-2 min-[900px]:shrink-0">
-        <OpenIn of={{ kind: "project", id: p.id }} name={p.name} />
-        <PauseOrResume project={p} />
-      </span>
-    </div>
-  );
-}
-
 /** What needs the user in this project, on every tab. */
 function Needs({ project, tab }: { project: Project; tab: string }) {
   const work = useWorkNow(project.workspace_id);
@@ -98,7 +76,7 @@ function Needs({ project, tab }: { project: Project; tab: string }) {
   return (
     <>
       <OldData title="Could not read what needs you" query={work} />
-      <NeedsBand key={project.id} waiting={waiting} />
+      <NeedsBand key={project.id} waiting={waiting} isLine />
     </>
   );
 }
@@ -106,15 +84,13 @@ function Needs({ project, tab }: { project: Project; tab: string }) {
 function TabContent({ tab, project }: { tab: string; project: Project }) {
   if (tab === "overview") return <Overview key={project.id} project={project} />;
   if (tab === "requests") return <Requests key={project.id} project={project} />;
-  if (tab === "docs") return <Docs key={project.id} project={project} />;
   if (tab === "plan") return <Plan key={project.id} project={project} />;
   if (tab === "budget") return <Budget key={project.id} project={project} />;
   if (tab === "library") return <ProjectLibrary key={project.id} project={project} />;
-  if (tab === "settings") return <Settings key={project.id} project={project} />;
   return <ProjectReports key={project.id} project={project} />;
 }
 
-const tabShapes: Record<string, Shape> = { requests: "list", docs: "split", code: "split", branches: "list", board: "board", graph: "map", budget: "chart", reports: "table", roadmap: "list", settings: "form", library: "split" };
+const tabShapes: Record<string, Shape> = { requests: "list", docs: "split", code: "split", branches: "list", board: "board", graph: "map", roadmap: "list", budget: "chart", reports: "table", settings: "form", library: "split" };
 
 /** A project in grey: its header, the line about git, the tabs, and the open tab. */
 function ProjectShape({ tab }: { tab: string }) {
@@ -122,7 +98,6 @@ function ProjectShape({ tab }: { tab: string }) {
     <Waits label="Loading project">
       <div className="flex min-w-0 flex-col gap-2">
         <div className="flex h-8 items-center justify-between gap-4"><Skeleton width="280px" height={20} /><Skeleton width="260px" height={32} /></div>
-        <GitBarShape />
         <div className="flex h-9 items-center gap-4 border-b border-line">{tabs.map((t) => <Skeleton key={t.name} width="64px" />)}</div>
         {tab === "overview" ? (
           <div className="cols grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] gap-10 pt-6">
@@ -143,6 +118,7 @@ export function ProjectScreen() {
   const navigate = useNavigate();
   const project = useProject(id);
   const work = useWorkNow(project.data?.workspace_id ?? "");
+  const home = useHomeDir();
 
   if (project.isError && !project.data) {
     return (
@@ -151,20 +127,30 @@ export function ProjectScreen() {
   }
   // What needs the user stands above the tabs. When it came later, it would push down what the user is about to click.
   if (!project.data || (work.isPending && work.failureCount + work.errorUpdateCount === 0)) return <ProjectShape tab={tab} />;
-  const open = tabs.find((t) => t.views.includes(tab));
-  if (!open) return <Navigate to={`/p/${id}`} replace />;
-
   const p = project.data;
   // These fill the whole page, with parts beside each other.
   if (tab === "code") return <CodeScreen key={p.id} project={p} />;
   if (tab === "branches") return <BranchesScreen key={p.id} project={p} />;
-  if (open.name === "board") return <Board key={p.id} project={p} tab={tab} />;
+  if (["board", "graph", "roadmap"].includes(tab)) return <Board key={p.id} project={p} tab={tab} />;
+  if (tab === "docs") return <Docs key={p.id} project={p} />;
+  if (tab === "settings") return <Settings key={p.id} project={p} />;
+  const open = tabs.find((t) => t.views.includes(tab));
+  if (!open) return <Navigate to={`/p/${id}`} replace />;
   return (
-    <div className="flex min-w-0 flex-col gap-2">
-      <Header project={p} />
-      <GitBar key={p.id} project={p} isCode={tab === "code"} />
+    <Place
+      title={p.name}
+      className="gap-2"
+      note={
+        <span className="flex min-w-0 items-center gap-3">
+          <StatusLabel status={p.status} className="shrink-0" />
+          {p.stack_hint && <span className="min-w-0 truncate max-[1100px]:hidden" title={p.stack_hint}>{p.stack_hint}</span>}
+          <span className="path min-w-0 truncate" title={p.root_path}>{shortPath(p.root_path, home)}</span>
+          <CopyButton iconOnly text={p.root_path} what="the path" />
+        </span>
+      }
+      actions={<><OpenIn of={{ kind: "project", id: p.id }} name={p.name} /><PauseOrResume project={p} /></>}
+    >
       <Needs project={p} tab={tab} />
-      <OfferRulesAbove key={`above ${p.id}`} project={p} />
       <Tabs
         label={p.name}
         value={open.name}
@@ -189,6 +175,6 @@ export function ProjectScreen() {
           ),
         }))}
       />
-    </div>
+    </Place>
   );
 }

@@ -3,6 +3,7 @@ import { Field, Input, Textarea } from "@/components/Field";
 import { Section } from "@/components/Section";
 import { useProjectSettings } from "@/queries/hooks";
 import { usePlanning } from "@/stores/planning";
+import { SettingsPlace, usePart } from "../settings/SettingsPlace";
 import { ReadyCheck } from "./ReadyCheck";
 import { HowItWorks } from "./settings/HowItWorks";
 import { CheckCommands } from "./settings/CheckCommands";
@@ -109,13 +110,16 @@ function LookAndFeel({ project }: { project: Project }) {
 
 /** How Lodestone works on this project. */
 export function Settings({ project }: { project: Project }) {
+  const isShown = usePart();
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <p className="text-fg2">What you change here counts for the next session that starts.</p>
-      <div className="cols grid-cols-[repeat(2,minmax(0,1fr))] gap-10">
-        <div className="flex min-w-0 flex-col gap-6">
-          <Models project={project} />
-          <Limits project={project} />
+    <SettingsPlace project={project}>
+      <div className="flex max-w-[800px] min-w-0 flex-col gap-6">
+        {isShown("models") && <><Models project={project} /><Limits project={project} /></>}
+        {isShown("checks") && <><CheckCommands project={project} /><TaskFolder project={project} /><ReadyCheck project={project} /></>}
+        {isShown("git") && <HowItWorks project={project} />}
+        {isShown("permissions") && <><Permissions project={project} /><Autonomy project={project} /></>}
+        {isShown("design") && <LookAndFeel project={project} />}
+        {isShown("research") && (
           <Section title="Research">
             <Toggle
               project={project}
@@ -124,18 +128,9 @@ export function Settings({ project }: { project: Project }) {
               text="A task with the tag research may search and open pages. Its searches leave this computer. When this is off, it reads only the files of the project."
             />
           </Section>
-          <LookAndFeel project={project} />
-          <CheckCommands project={project} />
-          <TaskFolder project={project} />
-        </div>
-        <div className="flex min-w-0 flex-col gap-6">
-          <ReadyCheck project={project} />
-          <HowItWorks project={project} />
-          <Permissions project={project} />
-          <Autonomy project={project} />
-          <ProjectItself project={project} />
-        </div>
+        )}
+        {isShown("project") && <ProjectItself project={project} />}
       </div>
-    </div>
+    </SettingsPlace>
   );
 }
