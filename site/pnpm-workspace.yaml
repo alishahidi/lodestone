@@ -2,3 +2,8 @@
 # this one.
 packages:
   - .
+# svgo 4.1 still asks for versions with known problems. Take this away when it does not any more.
+overrides:
+  css-select: ^7.0.0
+  css-what: ^8.1.0
+  domutils: ^4.1.0
