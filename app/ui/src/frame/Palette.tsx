@@ -75,7 +75,7 @@ function useEntries(workspaceId: string | null, projectId: string | null, typed:
     ...(open && wantsTasks ? (files.data?.paths ?? []).map((path) => go(path, `file of ${open.name}`, "file", `/p/${open.id}/code?file=${encodeURIComponent(path)}`)) : []),
   ];
   const isPart = [ofProjects, library].some((q) => q.isError && !q.data) || (wantsTasks && Boolean(mine.failed));
-  return { entries, isReading: wantsTasks && mine.isReading, isPart };
+  return { entries, isReading: wantsTasks && (mine.isReading || (open !== undefined && files.isPending)), isPart };
 }
 
 function Content({ workspaceId, projectId, onClose }: { workspaceId: string | null; projectId: string | null; onClose: () => void }) {

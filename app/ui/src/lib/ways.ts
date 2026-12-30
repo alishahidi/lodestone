@@ -11,7 +11,7 @@ export const ways: Record<Way, { button: string; what: string }> = {
 };
 
 /** Something large is made or turned over. One word such as "dashboard" says nothing: it can be the title where a letter is wrong. */
-const large = /\b(from scratch|redesign|rewrite|migrate)\b|\b(build|create|make|write|develop|design|introduce|set up|add)\b.{0,30}\b(module|system|architecture|integration|dashboard|authentication|support for|(new|whole) (app|service|project))\b(?!\s+(tests?|titles?|names?|page|button|time|text|faster|smaller|shorter))/i;
+const large = /\b(from scratch|redesign|rewrite|migrate|integrate)\b|\b(build|implement|create|make|write|develop|design|introduce|set up|add)\b.{0,30}\b(module|system|architecture|integration|dashboard|authentication|support for|(new|whole) (app|service|project))\b(?!\s+(tests?|titles?|names?|page|button|time|text|faster|smaller|shorter))/i;
 /** It begins with the word for a small thing. */
 const small = /^\W*(please\s+)?(fix|correct|rename|move|remove|delete|explain|find|show|why|what|where|how)\b/i;
 

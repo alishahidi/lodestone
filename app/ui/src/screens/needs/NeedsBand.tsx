@@ -105,6 +105,8 @@ export function One({ waiting, isNamed }: { waiting: Waiting; isNamed: boolean }
 export function NeedsBand({ waiting, isNamed = false, isLine = false }: { waiting: Waiting[]; isNamed?: boolean; isLine?: boolean }) {
   const [isAll, setAll] = useState(false);
   const [isOpen, setOpen] = useState(false);
+  // What stood here alone stays open when more comes: the user can be in the middle of it.
+  if (isLine && waiting.length === 1 && !isOpen) setOpen(true);
   const canFold = isLine && waiting.length > 1;
   const isFolded = canFold && !isOpen;
   const band = useRef<HTMLDivElement>(null);

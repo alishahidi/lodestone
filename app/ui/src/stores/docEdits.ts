@@ -27,3 +27,6 @@ export function useDocEdit(projectId: string, path: string) {
   const setEdit = useDocEdits((s) => s.setEdit);
   return [edit, (next: DocEdit | null) => setEdit(projectId, path, next)] as const;
 }
+
+/** What is typed at this moment, for what comes back later. */
+export const editOf = (projectId: string, path: string) => useDocEdits.getState().edits[keyOf(projectId, path)];

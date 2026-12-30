@@ -174,6 +174,12 @@ it("begins nothing elsewhere when the own merge is refused, and keeps the words 
   commands.walkStart.mockRejectedValueOnce({ code: "invalid", message: "No such branch.", details: null });
   await go();
   expect(usePlanning.getState().texts["p2"]).toBe("Merge staging into develop");
+  // What stands there already stays, and nothing of the new words is lost.
+  usePlanning.setState({ texts: { p2: "Something else" } });
+  commands.walkStart.mockResolvedValueOnce({ walk: { id: "w1", project_id: "p1", request: "merge", state: "running", steps: [], talk: [] }, verdict: null, why: [] });
+  commands.walkStart.mockRejectedValueOnce({ code: "invalid", message: "No such branch.", details: null });
+  await go();
+  expect(usePlanning.getState().texts["p2"]).toBe("Something else\n\nMerge staging into develop");
 });
 
 it("merges into the chosen branch, and into one of another project that the user chooses", async () => {

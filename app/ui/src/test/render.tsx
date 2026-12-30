@@ -6,7 +6,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 /** Renders `ui` at `path` (matching `route`) with a fresh query client. */
 export function renderWithProviders(ui: ReactElement, { route = "/", path = "/" }: { route?: string; path?: string } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  return render(
+  const rendered = render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[route]}>
         <Routes>
@@ -15,4 +15,5 @@ export function renderWithProviders(ui: ReactElement, { route = "/", path = "/" 
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return { ...rendered, client };
 }

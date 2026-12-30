@@ -170,8 +170,8 @@ export function OneBox({ projects, open, workspaceId, textKey, inputRef, talk: i
           related={related}
           about={inTalk?.about}
           place={inTalk?.place}
-          // First it must be known which project they are about.
-          sendNow={isRead && isNameRead ? sendNow : null}
+          // First it must be known which project they are about. With another way to do it the user chooses.
+          sendNow={isRead && isNameRead && !shortcut ? sendNow : null}
           onSent={onSent}
           onBegun={goTo}
           planLabel="Plan it"

@@ -66,6 +66,18 @@ describe("ProjectScreen", () => {
     expect(band.getAllByText("Tests: 1 failed")).toHaveLength(3);
   });
 
+  it("does not fold what the user looks at when more comes", async () => {
+    const item = (n: number) => ({ task: aTask(n, { project_id: "p1", status: "needs_human", status_reason: "Tests: 1 failed" }), project: "x", circles: null });
+    mocks.workNow.mockResolvedValue({ ...nothing, needs_you: [item(1)] });
+    const { client } = show("/p/p1");
+    const band = within(await screen.findByRole("region", { name: "Needs you" }));
+    const row = band.getByText("Tests: 1 failed");
+    mocks.workNow.mockResolvedValue({ ...nothing, needs_you: [item(1), item(2)] });
+    await client.invalidateQueries();
+    await waitFor(() => expect(band.getAllByText("Tests: 1 failed")).toHaveLength(2));
+    expect(row).toBeInTheDocument();
+  });
+
   it("says when it cannot be read what needs the user", async () => {
     mocks.workNow.mockRejectedValue({ code: "storage", message: "The database is locked.", details: null });
     show("/p/p1");

@@ -16,7 +16,7 @@ import { cn } from "@/lib/cn";
 import { LAYOUTS, problemsOf, STYLE, toHtml } from "@/lib/docs";
 import { errorMessage, isAppError } from "@/lib/errors";
 import { formatRelative } from "@/lib/format";
-import { useDocEdit } from "@/stores/docEdits";
+import { editOf, useDocEdit } from "@/stores/docEdits";
 import { useDoc, useDocs, useExportDoc, useSaveDoc } from "@/queries/docs";
 import { NewDocs } from "./NewDocs";
 
@@ -72,7 +72,11 @@ function OpenDoc({ project, doc, files }: { project: Project; doc: DocText; file
   const isChanged = edit !== null && edit.text !== doc.text;
   const isOld = edit !== null && edit.stamp !== doc.stamp;
   const name = doc.path.split("/").at(-1) ?? "document.md";
-  const keep = (stamp: string) => saving.mutate({ path: doc.path, text, stamp }, { onSuccess: () => setEdit(null) });
+  const keep = (stamp: string) => saving.mutate({ path: doc.path, text, stamp }, { onSuccess: (kept) => {
+    // What was typed while it was saved is not in the file yet.
+    const now = editOf(project.id, doc.path);
+    setEdit(now && now.text !== text ? { ...now, stamp: kept.stamp } : null);
+  } });
   useEffect(() => {
     // The paper is in the page now. It stays there, unseen: not every window says when its dialog is closed.
     if (prints > 0) commands.docPrint().catch(setPrintError);

@@ -230,7 +230,7 @@ pub(super) async fn end_plans(
     project_id: &str,
     newer: Option<&str>,
 ) -> AppResult<()> {
-    for mut walk in state.store.list_walks(project_id).await? {
+    for mut walk in state.store.open_walks(project_id).await? {
         let mut steps = walk.steps.iter_mut();
         let Some(step) = steps.find(|s| s.kind == StepKind::Plan && !s.is_over()) else {
             continue;
@@ -803,7 +803,14 @@ fn begin(app: &AppHandle, state: &AppState, id: &str, is_sure: bool) -> AppResul
     tauri::async_runtime::spawn(async move {
         let state = app.state::<AppState>();
         let project_id = match state.store.get_walk(&id).await {
-            Ok(walk) => walk.project_id,
+            Ok(walk) => {
+                // Who lets it go on wants to have it.
+                let first = walk.thread.as_ref().unwrap_or(&walk.id);
+                if let Err(e) = state.store.bin_talk(first, None).await {
+                    tracing::warn!(error = %e, "a talk stays in the bin");
+                }
+                walk.project_id
+            }
             Err(e) => {
                 tracing::warn!(error = %e, "a request cannot be read");
                 return;

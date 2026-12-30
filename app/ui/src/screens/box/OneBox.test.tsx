@@ -121,3 +121,20 @@ it("begins nothing when the words are changed while they are read", async () => 
   expect(box()).toHaveValue("Fix the total, but not the tests");
   expect(commands.walkStart).not.toHaveBeenCalled();
 });
+
+it("does not send words by itself when they can mean something without Claude Code", async () => {
+  useBox.setState({ mode: "go" });
+  commands.requestUnderstand.mockResolvedValue(null);
+  const send = async (words: string) => {
+    usePlanning.setState({ texts: { p1: words } });
+    const { unmount } = renderWithProviders(<OneBox projects={[api]} open={api} workspaceId="w1" textKey="p1" sendNow={words} />);
+    await screen.findByRole("button", { name: /Do it|Continue/ });
+    await new Promise((done) => setTimeout(done, 700));
+    unmount();
+  };
+  await send("Why is the total wrong in the list?");
+  const sent = commands.requestUnderstand.mock.calls.length + commands.requestDo.mock.calls.length;
+  expect(sent).toBeGreaterThan(0);
+  await send("stop BIL-1");
+  expect(commands.requestUnderstand.mock.calls.length + commands.requestDo.mock.calls.length).toBe(sent);
+});

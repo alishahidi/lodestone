@@ -3,7 +3,7 @@ import { Field, Input, Textarea } from "@/components/Field";
 import { Section } from "@/components/Section";
 import { useProjectSettings } from "@/queries/hooks";
 import { usePlanning } from "@/stores/planning";
-import { SettingsPlace, usePart } from "../settings/SettingsPlace";
+import { Part, SettingsPlace } from "../settings/SettingsPlace";
 import { ReadyCheck } from "./ReadyCheck";
 import { HowItWorks } from "./settings/HowItWorks";
 import { CheckCommands } from "./settings/CheckCommands";
@@ -110,16 +110,15 @@ function LookAndFeel({ project }: { project: Project }) {
 
 /** How Lodestone works on this project. */
 export function Settings({ project }: { project: Project }) {
-  const isShown = usePart();
   return (
     <SettingsPlace project={project}>
       <div className="flex max-w-[800px] min-w-0 flex-col gap-6">
-        {isShown("models") && <><Models project={project} /><Limits project={project} /></>}
-        {isShown("checks") && <><CheckCommands project={project} /><TaskFolder project={project} /><ReadyCheck project={project} /></>}
-        {isShown("git") && <HowItWorks project={project} />}
-        {isShown("permissions") && <><Permissions project={project} /><Autonomy project={project} /></>}
-        {isShown("design") && <LookAndFeel project={project} />}
-        {isShown("research") && (
+        <Part name="models"><Models project={project} /><Limits project={project} /></Part>
+        <Part name="checks"><CheckCommands project={project} /><TaskFolder project={project} /><ReadyCheck project={project} /></Part>
+        <Part name="git"><HowItWorks project={project} /></Part>
+        <Part name="permissions"><Permissions project={project} /><Autonomy project={project} /></Part>
+        <Part name="design"><LookAndFeel project={project} /></Part>
+        <Part name="research">
           <Section title="Research">
             <Toggle
               project={project}
@@ -128,8 +127,8 @@ export function Settings({ project }: { project: Project }) {
               text="A task with the tag research may search and open pages. Its searches leave this computer. When this is off, it reads only the files of the project."
             />
           </Section>
-        )}
-        {isShown("project") && <ProjectItself project={project} />}
+        </Part>
+        <Part name="project"><ProjectItself project={project} /></Part>
       </div>
     </SettingsPlace>
   );

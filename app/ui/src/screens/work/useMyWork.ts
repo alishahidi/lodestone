@@ -45,9 +45,8 @@ const rank: Record<Stand, number> = { needs: 0, working: 1, draft: 2, open: 3, d
 
 const wordsOf = (views: WalkView[]) => views.flatMap(({ walk }) => [walk.request, ...walk.talk.flatMap((t) => [t.question, t.answer]), ...walk.steps.map((s) => s.words)]).join("\n");
 
-/** The words that were typed in this workspace and never sent, with the place where they wait. */
-export function useUnsent(workspaceId: string) {
-  const texts = usePlanning((s) => s.texts);
+/** Every box of a workspace in which words can wait, by its key. */
+export function useBoxes(workspaceId: string) {
   const projects = useProjects(workspaceId).data;
   const walks = useRecentWalks(workspaceId).data;
   return useMemo(
@@ -57,9 +56,16 @@ export function useUnsent(workspaceId: string) {
         ...(projects ?? []).map(({ project: p }) => ({ key: p.id, name: p.name, to: `/p/${p.id}` })),
         ...talksOf(walks ?? []).map((t) => ({ key: talkKey(t.id), name: titleOf(t.first.walk.request), to: requestPath(t.first) })),
         { key: slimKey(workspaceId), name: "Below a page", to: `/w/${workspaceId}/live` },
-      ].flatMap((d) => (texts[d.key]?.trim() ? [{ ...d, text: texts[d.key]!.trim() }] : [])),
-    [texts, projects, walks, workspaceId],
+      ],
+    [projects, walks, workspaceId],
   );
+}
+
+/** The words that were typed in this workspace and never sent, with the place where they wait. */
+export function useUnsent(workspaceId: string) {
+  const texts = usePlanning((s) => s.texts);
+  const boxes = useBoxes(workspaceId);
+  return useMemo(() => boxes.flatMap((d) => (texts[d.key]?.trim() ? [{ ...d, text: texts[d.key]!.trim() }] : [])), [texts, boxes]);
 }
 
 /** Everything that the user asked for, wrote or made in a workspace, what needs them first. */

@@ -1549,7 +1549,8 @@ The pages of a project were eight tabs below a git line, a title and up to four 
   stands under "Instructions in effect".
 - **A task opens beside the board and blocks nothing.** Boards of one project and of all are the same page, as columns, list, order or time.
 - **"All my work" has everything: talks, requests, tasks and what was typed and not sent.** A talk that is put away stays in a bin for 30 days. Only the user empties it earlier. A talk whose work goes on cannot be put away.
+  Who writes in a talk that is in the bin, or lets it go on, takes it out. Its first part stays as long as another talk goes on from it. Unsent words of a talk that is deleted go into the bin of their own.
 - **The one search looks into the words of talks, documents, files and drafts too.** A person remembers what they wrote, not where.
-- **A guess is offered and never taken.** When the words are not clear, the usual button reads them, and the guess is a second, quiet one beside it.
+- **A guess is offered and never taken.** Words that are sent from the box below a page wait too when there is a guess. When the words are not clear, the usual button reads them, and the guess is a second, quiet one beside it.
 - **Settings of the app and of the project are one page** with its parts at the left. Without a chosen part all of them stand below each other, so that a person can look through them.
 - **A line of code is 24 px high.** Its number is a button, and a smaller one is hard to hit.

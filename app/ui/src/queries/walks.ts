@@ -130,8 +130,10 @@ export function useStartWalk(projectId: string, place: TalkPlace = {}) {
         } catch (e) {
           // The words wait there, so that it can be begun again without the first one.
           const { texts, setText } = usePlanning.getState();
-          if (!texts[project.id]?.trim()) setText(project.id, `Merge ${from} into ${into}`);
-          toast.error(`${project.name} did not begin: ${errorMessage(e)} The words wait in its box.`, { duration: Infinity, closeButton: true });
+          const words = `Merge ${from} into ${into}`;
+          const there = texts[project.id]?.trim();
+          if (!there?.includes(words)) setText(project.id, there ? `${there}\n\n${words}` : words);
+          toast.error(`${project.name} did not begin: ${errorMessage(e)} "${words}" waits in its box.`, { duration: Infinity, closeButton: true });
         }
       }
       return own;

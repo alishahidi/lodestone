@@ -22,8 +22,8 @@ interface Bin {
   drafts: BinnedDraft[];
   /** Takes words out of their box, and keeps them here. */
   putIn: (key: string, name: string) => string | null;
-  /** Puts them where they were, below what stands there now. */
-  takeOut: (id: string) => void;
+  /** Puts them where they were, below what stands there now. `to` is another box, for when that one is gone. */
+  takeOut: (id: string, to?: string) => void;
   forget: (id: string) => void;
 }
 
@@ -40,12 +40,13 @@ export const useBin = create<Bin>()(
         usePlanning.getState().setText(key, "");
         return id;
       },
-      takeOut: (id) => {
+      takeOut: (id, to) => {
         const draft = get().drafts.find((d) => d.id === id);
         if (!draft) return;
         const { texts, setText } = usePlanning.getState();
-        const there = texts[draft.key]?.trim();
-        setText(draft.key, there ? `${there}\n\n${draft.text}` : draft.text);
+        const key = to ?? draft.key;
+        const there = texts[key]?.trim();
+        setText(key, there ? `${there}\n\n${draft.text}` : draft.text);
         get().forget(id);
       },
       forget: (id) => set((s) => ({ drafts: s.drafts.filter((d) => d.id !== id && isKept(d)) })),

@@ -86,6 +86,18 @@ impl Store {
             .collect()
     }
 
+    /// The requests of a project that are not over, also those in the bin.
+    pub async fn open_walks(&self, project_id: &str) -> StoreResult<Vec<Walk>> {
+        let rows = sqlx::query_scalar!(
+            "SELECT walk FROM walks WHERE project_id = ? AND state != 'done'",
+            project_id
+        );
+        let rows = rows.fetch_all(&self.pool).await?;
+        rows.iter()
+            .map(|json| from_json("walks.walk", json))
+            .collect()
+    }
+
     /// Every message of one talk in its order. `first` is the id of the first one.
     pub async fn list_thread(&self, first: &str) -> StoreResult<Vec<Walk>> {
         let rows = sqlx::query_scalar!(
@@ -145,10 +157,10 @@ impl Store {
             .collect()
     }
 
-    /// Whether another talk, that is not in the bin, goes on after this message.
+    /// Whether another talk goes on after this message. One in the bin counts too: it can come back.
     pub async fn is_walk_followed(&self, id: &str) -> StoreResult<bool> {
         let found = sqlx::query_scalar!(
-            r#"SELECT EXISTS(SELECT 1 FROM walks WHERE binned_at IS NULL AND json_extract(walk, '$.after') = ?) AS "is_needed!: bool""#,
+            r#"SELECT EXISTS(SELECT 1 FROM walks WHERE json_extract(walk, '$.after') = ?) AS "is_needed!: bool""#,
             id
         );
         Ok(found.fetch_one(&self.pool).await?)

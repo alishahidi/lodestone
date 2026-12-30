@@ -14,8 +14,10 @@ import { formatWhen, plural } from "@/lib/format";
 import { titleOf } from "@/lib/walks";
 import { useProjects } from "@/queries/hooks";
 import { useBinned, useBinWalk, useDeleteWalk, usePutBackWalk } from "@/queries/walks";
-import { BIN_DAYS, useBin } from "@/stores/bin";
-import { foundIn, hasWords, useMyWork, type Work } from "./useMyWork";
+import { BIN_DAYS, useBin, type BinnedDraft } from "@/stores/bin";
+import { homeKey } from "@/stores/box";
+import { talkKey } from "../talk/TalkBox";
+import { foundIn, hasWords, useBoxes, useMyWork, type Work } from "./useMyWork";
 
 const views = { all: "All", needs: "Needs you", working: "Working", done: "Done", draft: "Not sent", bin: "Bin" } as const;
 type View = keyof typeof views;
@@ -72,7 +74,14 @@ function Binned({ workspaceId, typed }: { workspaceId: string; typed: string }) 
   const binned = useBinned(workspaceId);
   const putBack = usePutBackWalk();
   const remove = useDeleteWalk();
-  const { drafts, takeOut, forget } = useBin();
+  const { drafts, putIn, takeOut, forget } = useBin();
+  const boxes = useBoxes(workspaceId);
+  const back = (d: BinnedDraft) => {
+    // Its box can be gone, or stand in another workspace. Then the words come to the first page here, where they are seen.
+    const isHere = boxes.some((b) => b.key === d.key);
+    takeOut(d.id, isHere ? undefined : homeKey(workspaceId));
+    if (!isHere) toast("Its place is not here any more. The words stand in the box of the first page.");
+  };
   const projects = useProjects(workspaceId).data;
   if (binned.isError && !binned.data) return <div className="p-4"><ErrorState title="Could not load the bin" error={binned.error} onRetry={() => void binned.refetch()} /></div>;
   if (!binned.data) return <div className="p-4"><LoadingState as="list" label="Loading the bin" rows={4} /></div>;
@@ -92,7 +101,7 @@ function Binned({ workspaceId, typed }: { workspaceId: string; typed: string }) 
         {words.map((d) => (
           <Line key={d.id} dot={<Icon name="edit" />} title={titleOf(d.text)} about={`Not sent · ${d.name}`} right={timeOf(d.at)} act={
             <span className="flex shrink-0 gap-1">
-              <Button aria-label={`Put back ${titleOf(d.text)}`} onClick={() => takeOut(d.id)}>Put back</Button>
+              <Button aria-label={`Put back ${titleOf(d.text)}`} onClick={() => back(d)}>Put back</Button>
               <SureButton sure="Delete it now" label={`Delete ${titleOf(d.text)}`} onConfirm={() => forget(d.id)}>Delete</SureButton>
             </span>
           } />
@@ -103,7 +112,7 @@ function Binned({ workspaceId, typed }: { workspaceId: string; typed: string }) 
             <Line key={walk.id} dot={<Icon name="note" />} title={title} about={["Talk", plural(count, "message"), projects?.find((p) => p.project.id === walk.project_id)?.project.name].filter(Boolean).join(" · ")} right={timeOf(binned_at)} act={
               <span className="flex shrink-0 gap-1">
                 <Button aria-label={`Put back ${title}`} busy={putBack.isPending && putBack.variables === walk.id} onClick={() => putBack.mutate(walk.id)}>Put back</Button>
-                <SureButton sure="Delete it now" label={`Delete ${title}`} busy={remove.isPending && remove.variables === walk.id} onConfirm={() => remove.mutate(walk.id)}>Delete</SureButton>
+                <SureButton sure="Delete it now" label={`Delete ${title}`} busy={remove.isPending && remove.variables === walk.id} onConfirm={() => remove.mutate(walk.id, { onSuccess: () => void putIn(talkKey(walk.thread ?? walk.id), title) })}>Delete</SureButton>
               </span>
             } />
           );

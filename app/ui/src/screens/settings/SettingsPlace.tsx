@@ -10,10 +10,10 @@ import { useCurrentWorkspace } from "@/frame/useCurrentWorkspace";
 export const appParts = { look: "Look", keys: "Reading and keys", notifications: "Notifications", claude: "Claude Code", programs: "Open folders in", app: "This app" } as const;
 export const projectParts = { models: "Models and limits", checks: "Checks", git: "Git", permissions: "Permissions", design: "Look and feel", research: "Research", project: "The project itself" } as const;
 
-/** The part that the address names. Without one, all of them stand below each other. */
-export function usePart(): (name: string) => boolean {
+/** One part. Without one in the address all of them stand below each other. The others are only hidden, so what was typed there stays. */
+export function Part({ name, children }: { name: string; children: ReactNode }) {
   const at = useSearchParams()[0].get("part");
-  return (name) => at === null || at === name;
+  return <div className="flex min-w-0 flex-col gap-6" hidden={at !== null && at !== name}>{children}</div>;
 }
 
 function List({ title, home, parts, isOpen, more }: { title: string; home: string; parts: Record<string, string>; isOpen: boolean; more?: ReactNode }) {
@@ -55,7 +55,7 @@ export function SettingsPlace({ project, children }: { /** Whose settings are op
         <h1 className="shrink-0 font-bold">Settings</h1>
         <span dir="auto" className="min-w-0 truncate text-fg2">{project ? `of ${project.name}. They count for the next session that starts` : "of the app"}</span>
       </div>
-      <Panes name="settings" left={left} leftLabel="Parts" leftWidth={220} main={<div className="scroll flex flex-1 flex-col p-4">{children}</div>} mainLabel={project ? project.name : "The app"} isMainOpen={params.get("part") !== null || project !== undefined || !params.has("list")} onBack={() => void navigate(`${home}?list`)} />
+      <Panes name="settings" left={left} leftLabel="Parts" leftWidth={220} main={<div className="scroll flex flex-1 flex-col p-4">{children}</div>} mainLabel={project ? project.name : "The app"} isMainOpen={params.get("part") !== null || !params.has("list")} onBack={() => void navigate(`${home}?list`)} />
     </div>
   );
 }

@@ -16,7 +16,7 @@ import { readTextScale, setTextScale, type TextScale } from "@/lib/textScale";
 import { showShortcuts } from "@/frame/shortcuts";
 import { UpdateDialog } from "@/frame/Updates";
 import { useAbout, useAppSettings, useHealth, useHomeDir, useSetClaudePath, useSetGoOnAfterLimit, useSetTheme } from "@/queries/hooks";
-import { SettingsPlace, usePart } from "./settings/SettingsPlace";
+import { Part, SettingsPlace } from "./settings/SettingsPlace";
 import { useSetOpenWith } from "@/queries/byHand";
 import { openLink } from "@/queries/links";
 import { useNotificationSettings, useSetNotifications, useTryNotification } from "@/queries/notifications";
@@ -274,10 +274,9 @@ function SettingsContent({ settings }: { settings: AppSettings }) {
   const setTheme = useSetTheme();
   const setGoOn = useSetGoOnAfterLimit();
   const home = useHomeDir();
-  const isShown = usePart();
   return (
     <div className="flex max-w-[800px] min-w-0 flex-col gap-6">
-      {isShown("look") && <Section title="Appearance">
+      <Part name="look"><Section title="Appearance">
         <SettingRow label="Theme" error={setTheme.error}>
           <Segmented
             options={themes}
@@ -287,12 +286,12 @@ function SettingsContent({ settings }: { settings: AppSettings }) {
           />
         </SettingRow>
         <Motion />
-      </Section>}
-      {isShown("keys") && <TextSize />}
-      {isShown("notifications") && <Section title="Notifications">
+      </Section></Part>
+      <Part name="keys"><TextSize /></Part>
+      <Part name="notifications"><Section title="Notifications">
         <Notifications />
-      </Section>}
-      {isShown("claude") && <Section title="Claude Code">
+      </Section></Part>
+      <Part name="claude"><Section title="Claude Code">
         <ClaudePath key={settings.claude_path ?? ""} saved={settings.claude_path ?? ""} />
         <SettingRow error={setGoOn.error} label="Go on after a limit" hint="When the limit of your Claude plan is reached, wait until it ends and go on by itself. Lodestone's own budgets still count.">
           <Switch
@@ -301,11 +300,11 @@ function SettingsContent({ settings }: { settings: AppSettings }) {
             onChange={(on) => setGoOn.mutate(on)}
           />
         </SettingRow>
-      </Section>}
-      {isShown("programs") && <Section title="Open folders in">
+      </Section></Part>
+      <Part name="programs"><Section title="Open folders in">
         <Programs key={JSON.stringify(settings.open_with)} saved={settings.open_with} />
-      </Section>}
-      {isShown("app") && <Section title="This app">
+      </Section></Part>
+      <Part name="app"><Section title="This app">
         <Version />
         <LookForUpdates />
         <SettingRow label="Data folder" hint="Database, logs and daily backups">
@@ -317,7 +316,7 @@ function SettingsContent({ settings }: { settings: AppSettings }) {
         <SettingRow label="Telemetry" hint="Lodestone collects nothing">
           <span className="text-fg2">Off</span>
         </SettingRow>
-      </Section>}
+      </Section></Part>
     </div>
   );
 }

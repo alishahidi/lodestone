@@ -210,7 +210,7 @@ export const commands = {
 	walkPutBack: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("walk_put_back", { id }, options),
 	/** What is in the bin of a workspace. */
 	walkBinned: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<BinnedWalk[]>("walk_binned", { workspaceId }, options),
-	/** Forgets a request. What it did stays, also in git. */
+	/** Forgets a talk for good. What it did stays, also in git. */
 	walkDelete: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("walk_delete", { id }, options),
 	/** Answers a question about a request. Nothing changes. */
 	walkAsk: (id: string, question: string, options?: InvokeOptions) => __TAURI_INVOKE<WalkView>("walk_ask", { id, question }, options),

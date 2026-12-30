@@ -73,3 +73,18 @@ it("says what failed, and shows the rest", async () => {
   expect(await screen.findByText(/The database is locked/)).toBeVisible();
   expect(await screen.findByRole("link", { name: /BIL-32/ })).toBeVisible();
 });
+
+it("keeps the unsent words of a talk that is deleted for good, and gives them back where they are seen", async () => {
+  const id = await talk("Is a queue better here?");
+  usePlanning.setState({ texts: { [`talk-${id}`]: "And with retries?" } });
+  await commands.walkBin(id);
+  show();
+  await click("Bin");
+  await click("Delete Is a queue better here?");
+  await click("Delete Is a queue better here?: Delete it now");
+  await waitFor(() => expect(useBin.getState().drafts.map((d) => d.text)).toEqual(["And with retries?"]));
+  await click("Put back And with retries?");
+  // The talk is gone, so its box is too.
+  expect(usePlanning.getState().texts[`home-${WS}`]).toBe("And with retries?");
+  expect(await screen.findByText(/^Its place is not here any more/)).toBeVisible();
+});

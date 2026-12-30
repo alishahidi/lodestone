@@ -5478,6 +5478,10 @@ async fn a_talk_waits_in_the_bin_for_thirty_days_and_can_be_taken_out() {
     let other = say("Another way", other).await.unwrap().walk.id;
     walks::empty_bin(&t.state(), now + DAY).await.unwrap();
     assert_eq!(count().await, (1, 3));
+    // Also when that one is in the bin: it can come back.
+    let its = first_binned(&t, &ws, &other).await;
+    walks::empty_bin(&t.state(), its).await.unwrap();
+    assert_eq!(count().await, (0, 4));
     walks::walk_delete(t.state(), other).await.unwrap();
     walks::empty_bin(&t.state(), now + DAY).await.unwrap();
     assert_eq!(count().await, (0, 0));
@@ -5504,6 +5508,11 @@ async fn a_plan_of_a_talk_is_over_when_it_is_approved_or_replaced() {
     let one = t.state().store.get_walk(&one.id).await.unwrap();
     assert_eq!(one.state, WalkState::Done);
     assert_eq!(one.steps[0].state, StepState::Skipped);
+    // One in the bin does not come back as a plan that still waits.
+    walks::walk_bin(t.state(), two.id.clone()).await.unwrap();
+    plan("Plan the taxes").await.unwrap();
+    let two = t.state().store.get_walk(&two.id).await.unwrap();
+    assert_eq!(two.state, WalkState::Done);
 }
 
 #[cfg(unix)]
