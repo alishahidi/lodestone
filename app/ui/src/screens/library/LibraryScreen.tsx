@@ -3,11 +3,10 @@ import { Navigate, useNavigate, useParams } from "react-router";
 import type { Project, ProjectLibraryState } from "@/bindings";
 import { LinkButton } from "@/components/Button";
 import { EmptyState, ErrorState, LoadingState, OldData } from "@/components/Feedback";
-import { PageHeader } from "@/components/PageHeader";
+import { Segmented } from "@/components/Segmented";
 import { Tabs } from "@/components/Tabs";
 import { useProjects, useWorkspaces } from "@/queries/hooks";
 import { useLibraryItems, useLibraryProjects } from "@/queries/library";
-import { AlignButton } from "@/screens/inbox/AlignButton";
 import { Apply } from "./Apply";
 import { Drift } from "./Drift";
 import { Effective } from "./Effective";
@@ -16,14 +15,14 @@ import { Packs } from "./Packs";
 import { Precedence } from "./Precedence";
 import { Who } from "./Who";
 
+/** Every tab with the views behind it. The first one opens with the tab, and the address names the view. */
 const tabs = [
-  { value: "items", label: "Items" },
-  { value: "projects", label: "Projects" },
-  { value: "precedence", label: "Precedence" },
-  { value: "apply", label: "Apply (optional)" },
-  { value: "drift", label: "Drift" },
-  { value: "effective", label: "Effective instructions" },
-  { value: "packs", label: "Packs" },
+  { value: "items", label: "Everything", views: ["items"] },
+  { value: "effective", label: "What Claude reads", views: ["effective"] },
+  { value: "precedence", label: "Who wins", views: ["precedence"] },
+  { value: "projects", label: "Who gets what", views: ["projects"] },
+  { value: "apply", label: "Files in projects", views: ["apply", "drift"] },
+  { value: "packs", label: "Packs", views: ["packs"] },
 ];
 
 /** Reads every project of the workspace beside the library, for the tabs that need it. */
@@ -102,36 +101,46 @@ function TabContent({ tab, workspaceId }: { tab: string; workspaceId: string }) 
       );
     case "effective":
       return <EffectiveTab workspaceId={workspaceId} />;
-    case "packs":
-      return <PacksTab workspaceId={workspaceId} />;
     default:
-      return <Items shelf={{ workspaceId, project: null }} />;
+      return <PacksTab workspaceId={workspaceId} />;
   }
 }
 
-/** Everything that guides the agents of a workspace. The open tab is in the route. */
+/** Everything that guides the agents of a workspace. The open view is in the route. */
 export function LibraryScreen() {
   const { ws = "", tab = "items" } = useParams();
   const navigate = useNavigate();
-  const name = useWorkspaces().data?.find((w) => w.id === ws)?.name;
   const home = `/w/${ws}/library`;
-  if (!tabs.some((t) => t.value === tab)) return <Navigate to={home} replace />;
+  const open = tabs.find((t) => t.views.includes(tab));
+  if (!open) return <Navigate to={home} replace />;
+  const show = (view: string) => navigate(view === "items" ? home : `${home}/${view}`);
   return (
-    <div className="flex min-w-0 flex-col gap-2">
-      <PageHeader title="Library" note={name && `All rules and everything else that guides the agents in ${name}. Read, add and change them here.`}>
-        {tab === "items" && (
-          <>
-            <AlignButton key={ws} workspaceId={ws} />
-          </>
-        )}
-      </PageHeader>
-      <Tabs
-        label="Library"
-        value={tab}
-        onValueChange={(t) => navigate(t === "items" ? home : `${home}/${t}`)}
-        items={tabs.map((t) => ({ ...t, content: <TabContent key={ws} tab={t.value} workspaceId={ws} /> }))}
-      />
-    </div>
+    <Tabs
+      title="Library"
+      label="Library"
+      value={open.value}
+      onValueChange={show}
+      items={tabs.map((t) => ({
+        value: t.value,
+        label: t.label,
+        content:
+          t.value === "items" ? (
+            <Items key={ws} shelf={{ workspaceId: ws, project: null }} />
+          ) : (
+            <div className="scroll flex flex-1 flex-col gap-4 p-4">
+              {t.views.length > 1 && (
+                <Segmented
+                  label="Files in projects"
+                  value={tab}
+                  onChange={show}
+                  options={[{ value: "apply", label: "Write them" }, { value: "drift", label: "What differs" }]}
+                />
+              )}
+              <TabContent key={`${ws} ${tab}`} tab={t.views.includes(tab) ? tab : t.value} workspaceId={ws} />
+            </div>
+          ),
+      }))}
+    />
   );
 }
 
@@ -146,7 +155,9 @@ export function ProjectLibrary({ project }: { project: Project }) {
         </p>
         <LinkButton to={`/w/${project.workspace_id}/library/apply?project=${project.id}`}>Write it as files (optional)</LinkButton>
       </div>
-      <Items shelf={{ workspaceId: project.workspace_id, project: { id: project.id, name: project.name } }} />
+      <div className="flex h-[max(420px,calc(100vh-320px))] min-w-0 flex-col border border-line">
+        <Items shelf={{ workspaceId: project.workspace_id, project: { id: project.id, name: project.name } }} />
+      </div>
     </div>
   );
 }

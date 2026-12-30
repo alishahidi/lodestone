@@ -6,6 +6,8 @@ import { EmptyState, ErrorState, LoadingState, OldData } from "@/components/Feed
 import { contextMenu } from "@/components/ContextMenu";
 import { Icon } from "@/components/Icon";
 import type { MenuItem } from "@/components/Menu";
+import { Panes } from "@/components/Panes";
+import { Select } from "@/components/Select";
 import { cn } from "@/lib/cn";
 import { useProjects } from "@/queries/hooks";
 import { useLibraryItems, useSwitchItem } from "@/queries/library";
@@ -98,81 +100,77 @@ function Content({ all, shelf, projects }: { all: LibraryItem[]; shelf: Shelf; p
   const [deleting, setDeleting] = useState<LibraryItem | null>(null);
   const versions = all.filter((i) => item && !item.project_id && i.overrides_id === item.id).map((i) => i.project_id);
 
+  const left = (
+    <>
+      <div className="flex shrink-0 items-center gap-2 p-2">
+        <Select
+          aria-label="Kind"
+          className="min-w-0 flex-1"
+          value={kind}
+          options={kinds.map((k) => ({ value: k.kind, label: k.title, note: String(items.filter((i) => i.body.kind === k.kind).length) }))}
+          onChange={openKind}
+        />
+        <Button aria-label={`New ${one}`} onClick={openNew}><Icon name="plus" />New</Button>
+      </div>
+      <ul className="scroll flex-1">
+        {hasNew && (
+          <li>
+            <button type="button" className={cn("rowbtn block px-3 py-2", isNew && "on")} aria-current={isNew || undefined} onClick={openNew}>
+              <span dir="auto" className="block truncate">{`New ${one}`}</span>
+              <span dir="auto" className="block truncate text-xs text-fg3">not saved</span>
+            </button>
+          </li>
+        )}
+        {own.map((i) => (
+          <Row key={i.id} item={i} shelf={shelf} projects={projects} open={i.id === item?.id} onOpen={openItem} onDelete={() => setDeleting(i)} />
+        ))}
+        {own.length === 0 && <li className="p-3 text-fg2">Nothing here yet.</li>}
+      </ul>
+      {kind === "skill" && !shelf.project && (
+        <Link className="lk shrink-0 px-3 py-2 text-xs" to={`/w/${shelf.workspaceId}/library/packs`}>
+          Get skills from Lodestone, a folder or git
+        </Link>
+      )}
+    </>
+  );
+  const main = (
+    <div className="scroll flex-1 p-4">
+      <div className="max-w-[880px] min-w-0">
+        {item || isNew ? (
+          <ItemEditor
+            key={draftKey(shelf.project?.id ?? shelf.workspaceId, item ?? kind)}
+            isCreated={item !== null && item.id === created}
+            item={item}
+            kind={kind}
+            shelf={shelf}
+            projects={projects}
+            ownVersions={projects.filter((p) => versions.includes(p.project.id)).map((p) => p.project.name)}
+            onOpen={openItem}
+          />
+        ) : (
+          <EmptyState
+            text={`Nothing under ${title} yet.`}
+            action={
+              <Button variant="primary" onClick={openNew}>
+                <Icon name="plus" />
+                {`New ${one}`}
+              </Button>
+            }
+          />
+        )}
+      </div>
+    </div>
+  );
   return (
     <>
-    {!shelf.project && <Wish workspaceId={shelf.workspaceId} item={item} />}
-    <div className="grid min-h-[480px] grid-cols-[152px_minmax(200px,280px)_minmax(0,1fr)] gap-6 max-[1100px]:grid-cols-[136px_minmax(160px,200px)_minmax(0,1fr)] max-[1100px]:gap-4 max-[760px]:grid-cols-1">
-      <nav className="flex min-w-0 flex-col" aria-label="Kinds">
-        {kinds.map((k) => (
-          <button
-            key={k.kind}
-            type="button"
-            className={cn("nav", k.kind === kind && "on")}
-            aria-current={k.kind === kind || undefined}
-            onClick={() => openKind(k.kind)}
-          >
-            {k.title}
-            <span className="n">{items.filter((i) => i.body.kind === k.kind).length}</span>
-          </button>
-        ))}
-      </nav>
-      <section className="flex min-w-0 flex-col border-x border-line max-[760px]:border-0" aria-label={title}>
-        <div className="hd pl-3">
-          <b>{title}</b>
-          <Button variant="quiet" className="ml-auto" aria-label={`New ${one}`} onClick={openNew}>
-            <Icon name="plus" />
-            New
-          </Button>
-        </div>
-        <ul className="beside">
-          {hasNew && (
-            <li>
-              <button type="button" className={cn("rowbtn block px-3 py-2", isNew && "on")} aria-current={isNew || undefined} onClick={openNew}>
-                <span dir="auto" className="block truncate">{`New ${one}`}</span>
-                <span dir="auto" className="block truncate text-xs text-fg3">not saved</span>
-              </button>
-            </li>
-          )}
-          {own.map((i) => (
-            <Row key={i.id} item={i} shelf={shelf} projects={projects} open={i.id === item?.id} onOpen={openItem} onDelete={() => setDeleting(i)} />
-          ))}
-        </ul>
-        {own.length === 0 && <p className="p-3 text-fg2">Nothing here yet.</p>}
-        {kind === "skill" && !shelf.project && (
-          <Link className="lk px-3 py-2 text-xs" to={`/w/${shelf.workspaceId}/library/packs`}>
-            Get skills from Lodestone, a folder or git
-          </Link>
-        )}
-      </section>
+      <Panes name="library" left={left} leftLabel={title} leftWidth={280} main={main} mainLabel="What is open" isMainOpen={named !== undefined || isNew} onBack={() => openKind(kind)} />
+      {!shelf.project && <Wish workspaceId={shelf.workspaceId} item={item} />}
       {deleting && (
         <DeleteItem item={deleting} shelf={shelf} onClose={() => setDeleting(null)} onDeleted={() => {
           setDeleting(null);
           if (deleting.id === item?.id) openItem(deleting.overrides_id ?? null);
         }} />
       )}
-      {item || isNew ? (
-        <ItemEditor
-          key={draftKey(shelf.project?.id ?? shelf.workspaceId, item ?? kind)}
-          isCreated={item !== null && item.id === created}
-          item={item}
-          kind={kind}
-          shelf={shelf}
-          projects={projects}
-          ownVersions={projects.filter((p) => versions.includes(p.project.id)).map((p) => p.project.name)}
-          onOpen={openItem}
-        />
-      ) : (
-        <EmptyState
-          text={`Nothing under ${title} yet.`}
-          action={
-            <Button variant="primary" onClick={openNew}>
-              <Icon name="plus" />
-              {`New ${one}`}
-            </Button>
-          }
-        />
-      )}
-    </div>
     </>
   );
 }
@@ -183,14 +181,14 @@ export function Items({ shelf }: { shelf: Shelf }) {
   const projects = useProjects(shelf.workspaceId);
   if (items.data) {
     return (
-      <div className="flex min-w-0 flex-col gap-4">
+      <>
         <OldData title="Could not load the library again" query={items} />
         <Content all={items.data} shelf={shelf} projects={projects.data ?? []} />
-      </div>
+      </>
     );
   }
   if (items.isError) {
-    return <ErrorState title="Could not load the library" error={items.error} onRetry={() => items.refetch()} />;
+    return <div className="p-4"><ErrorState title="Could not load the library" error={items.error} onRetry={() => items.refetch()} /></div>;
   }
-  return <LoadingState as="split" label="Loading the library" rows={8} />;
+  return <div className="p-4"><LoadingState as="split" label="Loading the library" rows={8} /></div>;
 }

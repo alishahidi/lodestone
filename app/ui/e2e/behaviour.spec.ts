@@ -919,9 +919,9 @@ test("the keyboard alone changes a rule, applies it and takes it back", async ({
   await expect(page.getByRole("form", { name: "Logging" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Save" })).toBeFocused();
 
-  await page.getByRole("tab", { name: "Items" }).focus();
+  await page.getByRole("tab", { name: "Everything" }).focus();
   // The tabs move the focus a moment after the key. Nobody types faster than that, but this test does.
-  for (const tab of ["Projects", "Precedence", "Apply"]) {
+  for (const tab of ["What Claude reads", "Who wins", "Who gets what", "Files in projects"]) {
     await page.keyboard.press("ArrowRight");
     await expect(page.getByRole("tab", { name: tab })).toBeFocused();
   }

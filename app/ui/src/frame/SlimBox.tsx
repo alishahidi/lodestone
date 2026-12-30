@@ -11,7 +11,7 @@ import { places, sections } from "./sections";
 import { useChosenProject } from "./useChosenProject";
 
 /** Pages that have a box of their own, or nothing to ask about. */
-const without = /^\/(w\/[^/]+$|w\/[^/]+\/changes\/|p\/[^/]+(\/(overview|plan|request\/.+))?$|setup|settings|workspaces|debug)/;
+const without = /^\/(w\/[^/]+$|w\/[^/]+\/changes\/|w\/[^/]+\/library$|p\/[^/]+(\/(overview|plan|request\/.+))?$|setup|settings|workspaces|debug)/;
 
 /** Where the words of the box on a place are kept until they are sent. */
 export const slimKey = (workspaceId: string) => `slim-${workspaceId}`;

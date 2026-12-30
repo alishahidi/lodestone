@@ -109,29 +109,28 @@ for (const { suffix, theme, width, height } of looks) {
 
   test(`library screens${suffix}`, async ({ page }) => {
     await open(page, "/w/ws0001/library");
-    const kinds = page.getByRole("navigation", { name: "Kinds" });
     await expect(page.getByRole("form", { name: "Java style" })).toBeVisible();
     await shot(page, "Library");
     for (const [kind, name] of [["Agents", "LibraryAgents"], ["Hooks", "LibraryHooks"], ["MCP servers", "Library-servers"], ["Requests", "Library-requests"]] as const) {
-      await kinds.getByRole("button", { name: kind }).click();
+      await choose(page, page.getByLabel("Kind"), kind);
       if (kind === "Hooks") await page.getByRole("button", { name: /^Test changed modules/ }).click();
       await shot(page, name);
     }
     await page.getByRole("button", { name: "New requests" }).click();
     await shot(page, "Library-new");
-    for (const tab of ["Precedence", "Apply", "Drift"]) {
-      await page.getByRole("tab", { name: tab }).click();
+    for (const [tab, route] of [["Precedence", "precedence"], ["Apply", "apply"], ["Drift", "drift"]] as const) {
+      await page.evaluate((to) => (window.location.hash = `/w/ws0001/library/${to}`), route);
       if (tab !== "Precedence") await expect(page.getByText("infra").nth(1)).toBeVisible();
       await shot(page, `Library${tab}`);
     }
-    await page.getByRole("tab", { name: "Apply" }).click();
+    await page.getByRole("button", { name: "Write them" }).click();
     await page.getByRole("button", { name: /^web-app/ }).click();
     await page.getByRole("button", { name: /CLAUDE\.md/ }).click();
     await shot(page, "LibraryApply-by-hand");
     await page.getByRole("button", { name: /^Apply to/ }).click();
     await expect(page.getByText("Library applied")).toBeVisible();
     await shot(page, "LibraryApply-done");
-    await page.getByRole("tab", { name: "Effective instructions" }).click();
+    await page.getByRole("tab", { name: "What Claude reads" }).click();
     await page.getByLabel("File path").fill("src/main/java/acme/db/InvoiceRepository.java");
     await expect(page.getByText(/tokens/)).toBeVisible();
     await shot(page, "LibraryEffective");
