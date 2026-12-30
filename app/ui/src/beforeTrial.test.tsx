@@ -111,8 +111,9 @@ it("searches and filters the log, and shows all of a long line", async () => {
   expect(log).toHaveTextContent("cargo test");
 });
 
+// Code and Branches are places of their own now: the browser tests open them by their addresses.
 it("has eight tabs in a project, and every screen of before keeps its address", async () => {
-  const views = { overview: "Overview", requests: "Requests", docs: "Documents", code: "Code", branches: "Code", plan: "Plan", roadmap: "Plan", board: "Board", graph: "Board", budget: "Usage", reports: "Usage", settings: "Settings", library: "Settings" };
+  const views = { overview: "Overview", requests: "Requests", docs: "Documents", plan: "Plan", roadmap: "Plan", board: "Board", graph: "Board", budget: "Usage", reports: "Usage", settings: "Settings", library: "Settings" };
   for (const [view, tab] of Object.entries(views)) {
     const { unmount } = renderWithProviders(<ProjectScreen />, { route: `/p/p1/${view}`, path: "/p/:id/:tab?" });
     const tabs = within(await screen.findByRole("tablist", { name: "billing-api" }));
