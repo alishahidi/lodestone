@@ -109,6 +109,11 @@ pub async fn at_work(state: &AppState) -> AtWork {
             "a request with steps",
             "requests with steps",
         ),
+        (
+            count(Job::LookingAtCode),
+            "a look at your code",
+            "looks at your code",
+        ),
         (count(Job::Trial), "a test run", "test runs"),
     ])
 }

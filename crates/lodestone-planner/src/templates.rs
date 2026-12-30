@@ -57,11 +57,15 @@ pub enum Template {
     Resolve,
     /// The rules for git that stand in a project's files.
     Facts,
+    /// Some lines of a file, changed as the user says.
+    Lines,
+    /// A look at what is not committed yet.
+    Notes,
 }
 
 impl Template {
     /// Every template.
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 27] = [
         Self::Size,
         Self::Questions,
         Self::Documents,
@@ -87,6 +91,8 @@ impl Template {
         Self::Safety,
         Self::Resolve,
         Self::Facts,
+        Self::Lines,
+        Self::Notes,
     ];
 
     /// Its file name, also for the user's own version.
@@ -117,6 +123,8 @@ impl Template {
             Self::Safety => "safety.md",
             Self::Resolve => "resolve.md",
             Self::Facts => "facts.md",
+            Self::Lines => "lines.md",
+            Self::Notes => "notes.md",
         }
     }
 
@@ -170,6 +178,8 @@ impl Template {
             Self::Safety => &["request", "merge", "rules", "change"],
             Self::Resolve => &["ours", "theirs", "places"],
             Self::Facts => &["files"],
+            Self::Lines => &["wish", "path", "lines", "file"],
+            Self::Notes => &["rules", "links", "change"],
         }
     }
 
@@ -200,6 +210,8 @@ impl Template {
             Self::Safety => include_str!("../../../prompts/safety.md"),
             Self::Resolve => include_str!("../../../prompts/resolve.md"),
             Self::Facts => include_str!("../../../prompts/facts.md"),
+            Self::Lines => include_str!("../../../prompts/lines.md"),
+            Self::Notes => include_str!("../../../prompts/notes.md"),
         }
     }
 }

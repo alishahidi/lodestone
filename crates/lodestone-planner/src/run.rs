@@ -760,6 +760,56 @@ impl<R: AgentRunner> Planner<R> {
             .await
     }
 
+    /// Changes some lines of one file as the user says. `told` is the wish, the path, the lines and the file around them. Nothing
+    /// is written. `on_event` as in [`Planner::size`].
+    pub async fn change_lines(
+        &self,
+        project: &Project,
+        [wish, path, lines, file]: [&str; 4],
+        on_event: impl FnMut(PlanningEvent) + Send,
+    ) -> Result<LinesAnswer, PlanningError> {
+        let job = Job {
+            is_told_all: true,
+            ..Job::new(
+                &project.root_path,
+                RunKind::Research,
+                5,
+                Template::Lines,
+                lines_schema(),
+            )
+        };
+        let values = [
+            ("wish", wish),
+            ("path", path),
+            ("lines", lines),
+            ("file", file),
+        ];
+        self.ask(Asker::Project(project), &job, &values, read_lines, on_event)
+            .await
+    }
+
+    /// Looks at what is not committed and gives notes at its lines. `files` are the paths that it changes and how many lines each
+    /// has now. `on_event` as in [`Planner::size`].
+    pub async fn notes_on_change(
+        &self,
+        project: &Project,
+        [rules, links, change]: [&str; 3],
+        files: &[(String, u32)],
+        on_event: impl FnMut(PlanningEvent) + Send,
+    ) -> Result<NotesAnswer, PlanningError> {
+        let job = Job::new(
+            &project.root_path,
+            RunKind::Research,
+            project.settings.max_turns_for(TaskSize::M),
+            Template::Notes,
+            notes_schema(),
+        );
+        let values = [("rules", rules), ("links", links), ("change", change)];
+        let read = |json: &str| read_notes(json, files);
+        self.ask(Asker::Project(project), &job, &values, read, on_event)
+            .await
+    }
+
     /// Says whether a session still works on its task. `steps` is what it did last, as text. `on_event` as
     /// in [`Planner::size`].
     pub async fn still_on_task(

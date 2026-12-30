@@ -44,7 +44,7 @@ pub struct DocText {
     pub stamp: String,
 }
 
-fn stamp_of(text: &str) -> String {
+pub(super) fn stamp_of(text: &str) -> String {
     let mut hasher = DefaultHasher::new();
     text.hash(&mut hasher);
     format!("{:016x}", hasher.finish())

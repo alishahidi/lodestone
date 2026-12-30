@@ -18,6 +18,9 @@ pub enum FileError {
     /// Too large to be a document or a prompt.
     #[error("{} is larger than 1 MB.", .0.display())]
     TooLarge(PathBuf),
+    /// Not a text, or in letters that Lodestone does not read.
+    #[error("{} is not a text that can be shown.", .0.display())]
+    NotText(PathBuf),
     /// The file could not be read or written.
     #[error("{} could not be read or written: {source}", .path.display())]
     Io {
@@ -61,7 +64,12 @@ fn read_plain(path: &Path, meta: io::Result<Metadata>) -> Result<Option<String>,
         return Err(FileError::NotPlain(path.to_owned()));
     }
     check_size(path, meta.len())?;
-    fs::read_to_string(path).map(Some).map_err(at(path))
+    fs::read_to_string(path)
+        .map(Some)
+        .map_err(|e| match e.kind() {
+            ErrorKind::InvalidData => FileError::NotText(path.to_owned()),
+            _ => at(path)(e),
+        })
 }
 
 /// Refuses a size that [`read`] would refuse later.
