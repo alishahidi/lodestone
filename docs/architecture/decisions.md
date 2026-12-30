@@ -1428,7 +1428,7 @@ A desktop can ask for less motion without its user knowing it. Then the spinner 
 - **Claude Code writes documents as a task,** with the review and the checks of every task.
 - **Rules without an AI find what a reader stumbles over:** no title, places that are not filled in, links that lead nowhere.
 - **PDF comes from the print dialog of the desktop.** It needs no new dependency and makes every script right, Persian too.
-- **A project has eight tabs now** (D111 had fewer): requests and documents belong under none of the others.
+- **A project has eight tabs now** (D111 had fewer): requests and documents belong under none of the others. Since D147 there are six, and the rest are places in the sidebar.
 
 ## D136. What belongs to a message is found, and says why
 Somebody who writes "merge staging into this and tell me if it is safe" should not have to know that the settings are in another project.
@@ -1540,3 +1540,16 @@ A link said "calls its API" and nothing more. Whether a change breaks the other 
 - **A message between projects opens beside the list,** and its project can act on it at once, as a talk of its own. Before, only the next task heard it.
 - **The library has one box, and it changes the library.** A second box below it, for anything else, made nobody sure which one to use. An item is saved with a button, and not while it is typed, because every session reads it from
   that moment on.
+
+## D147. Every page is a place, and nothing that was typed gets lost
+The pages of a project were eight tabs below a git line, a title and up to four yellow strips. The button to begin stood below the fold, and what was closed was hard to find again.
+- **A page has one line with its name and its buttons, and below it only its content scrolls.** Code, Branches, Board and Documents are in the sidebar, so a project page has only Overview, Requests, Plan, Usage, Library
+  and Settings (D111 and D135 had them as tabs). Every old address still works.
+- **What needs the user is one line on a project page,** with the names in it, and opens to the buttons. In Live they stand open: there they are the content. The offer to take rules from the folder above is no warning, and
+  stands under "Instructions in effect".
+- **A task opens beside the board and blocks nothing.** Boards of one project and of all are the same page, as columns, list, order or time.
+- **"All my work" has everything: talks, requests, tasks and what was typed and not sent.** A talk that is put away stays in a bin for 30 days. Only the user empties it earlier. A talk whose work goes on cannot be put away.
+- **The one search looks into the words of talks, documents, files and drafts too.** A person remembers what they wrote, not where.
+- **A guess is offered and never taken.** When the words are not clear, the usual button reads them, and the guess is a second, quiet one beside it.
+- **Settings of the app and of the project are one page** with its parts at the left. Without a chosen part all of them stand below each other, so that a person can look through them.
+- **A line of code is 24 px high.** Its number is a button, and a smaller one is hard to hit.

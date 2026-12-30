@@ -51,3 +51,4 @@ What Lodestone does not do yet, or not well. The [roadmap](roadmap.md) says what
 
 - What you type in the Inbox, the box of the Library, and items of the library that have fields for keys (hooks, MCP servers and the like) are lost when the app closes: they can hold a secret,
   and Lodestone writes none to the disk. Everything else that you typed is there again.
+- The search finds the words of what was typed in talks, not every word of the answers of Claude Code.

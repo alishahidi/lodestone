@@ -30,6 +30,12 @@ What changed for people who use Lodestone. The versions follow [Semantic Version
 - A setting that has a default, or that a tool gives by itself, is not called missing any more. An empty one is.
 - The Inbox shows what waits and what is open beside each other. A message of another project has a button that lets your project act on it now.
 - The Library has clearer names: "What Claude reads" for a file, "Who wins" when two rules disagree, "Who gets what", and "Files in projects". The box below changes the library in your own words.
+- "All my work" has every talk, request and task, and what you typed and did not send. A talk can go into a bin, and stays there for 30 days.
+- "Find anything" also finds the words of your talks, documents, files of the code, and what was not sent.
+- The Board shows its tasks as columns, a list, by their order or by time, for one project or for all. A task opens beside it, and you can go on with the board.
+- Documents, Live, Projects, Budget, Reports and Settings are full pages with their list at the left where they have one. The settings of the app and of the project are one page.
+- A project page says in one line what needs you, and opens it when you ask. Its code, branches, board and documents are in the sidebar.
+- When Lodestone is not sure what your words mean, it offers its guess beside "Continue" and does not take it by itself.
 - "Home" is called "Overview" now, and "Requests" is "All my work".
 - The branch that you choose in the box is the one that "this branch" means. Before, a merge used the branch that was checked out, and Claude Code asked which one you mean.
 - When a request wants the same merge in a linked project, such as the one with the settings, you choose its branch on the card, and one Start begins both. Each is tested and lands on its own.
