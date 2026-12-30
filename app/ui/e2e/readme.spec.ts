@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { choose, trustAll } from "./page";
+import { trustAll } from "./page";
 
 // Makes the pictures of the README, not part of CI: `README_SHOTS=1 pnpm exec playwright test readme`.
 const dir = "../../docs/images";
