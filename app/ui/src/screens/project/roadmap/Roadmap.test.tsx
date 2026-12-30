@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Milestone } from "@/bindings";
 import { aProject, aTask as task } from "@/test/data";
 import { renderWithProviders } from "@/test/render";
-import { Roadmap } from "./Roadmap";
+import { Board } from "../../board/BoardScreen";
 
 const mocks = vi.hoisted(() => ({ taskBoard: vi.fn(), taskTimes: vi.fn() }));
 vi.mock("@/bindings", () => ({ commands: mocks, events: {} }));
@@ -13,7 +13,7 @@ const milestone = (id: string, title: string, order: number): Milestone => ({
   id, title, order, project_id: "p1", goal: "", branch: "lodestone/x-7k2q", status: "todo", created_at: 0, updated_at: 0,
 });
 const milestones = [milestone("m1", "Rates", 0), milestone("m2", "Reports", 1)];
-const show = () => renderWithProviders(<Roadmap project={aProject("p1", "w1", "billing-api")} />, { route: "/p/p1/roadmap", path: "/p/:id/:tab" });
+const show = () => renderWithProviders(<Board project={aProject("p1", "w1", "billing-api")} tab="roadmap" />, { route: "/p/p1/roadmap", path: "/p/:id/:tab" });
 const at = (d: number, h = 0) => new Date(2025, 11, d, h).getTime();
 
 describe("Project roadmap", () => {
@@ -54,10 +54,10 @@ describe("Project roadmap", () => {
     expect(screen.getByRole("link", { name: /BIL-5/ })).toHaveAttribute("href", "/p/p1/roadmap?task=t5");
   });
 
-  it("leads to the plan when there is nothing, and offers to try again after an error", async () => {
+  it("leads to the box when there is nothing, and offers to try again after an error", async () => {
     mocks.taskBoard.mockResolvedValue({ milestones: [], over_estimate: [], tasks: [] });
     const { unmount } = show();
-    expect(await screen.findByRole("link", { name: "Open Plan" })).toHaveAttribute("href", "/p/p1/plan");
+    expect(await screen.findByRole("link", { name: "Describe a change" })).toHaveAttribute("href", "/p/p1");
     unmount();
     mocks.taskBoard.mockResolvedValue({ milestones, over_estimate: [], tasks: [task(1)] });
     mocks.taskTimes.mockRejectedValueOnce({ code: "storage", message: "The database is locked.", details: null });

@@ -26,9 +26,9 @@ export const own: typeof sections = [
 
 /** The places of the project that is chosen in the sidebar. */
 export const places: { label: string; icon: IconName; tab: string; also: string[] }[] = [
-  { label: "Project", icon: "report", tab: "overview", also: ["requests", "plan", "roadmap", "budget", "reports", "settings", "library"] },
+  { label: "Project", icon: "report", tab: "overview", also: ["requests", "plan", "budget", "reports", "settings", "library"] },
   { label: "Code", icon: "file", tab: "code", also: [] },
   { label: "Branches", icon: "git", tab: "branches", also: [] },
-  { label: "Board", icon: "kanban", tab: "board", also: ["graph"] },
+  { label: "Board", icon: "kanban", tab: "board", also: ["graph", "roadmap"] },
   { label: "Documents", icon: "library", tab: "docs", also: [] },
 ];

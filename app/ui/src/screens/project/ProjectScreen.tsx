@@ -18,16 +18,14 @@ import { OfferRulesAbove } from "@/screens/library/RulesAbove";
 import { NeedsBand } from "@/screens/needs/NeedsBand";
 import { ProjectReports } from "@/screens/reports/ProjectReports";
 import { Budget } from "./Budget";
-import { Board } from "./board/Board";
+import { Board } from "../board/BoardScreen";
 import { Docs } from "./docs/Docs";
 import { BranchesScreen } from "../code/BranchesScreen";
 import { CodeScreen } from "../code/CodeScreen";
 import { GitBar, GitBarShape } from "./git/GitBar";
-import { Graph } from "./graph/Graph";
 import { Overview } from "./Overview";
 import { Plan } from "./Plan";
 import { Requests } from "./request/Requests";
-import { Roadmap } from "./roadmap/Roadmap";
 import { Settings } from "./Settings";
 
 /** Tabs of the project screen, in order. Each has one view or two, and each view has its own address. */
@@ -35,8 +33,8 @@ const tabs: { name: string; label: string; views: string[] }[] = [
   { name: "overview", label: "Overview", views: ["overview"] },
   { name: "requests", label: "Requests", views: ["requests"] },
   { name: "code", label: "Code", views: ["code", "branches"] },
-  { name: "plan", label: "Plan", views: ["plan", "roadmap"] },
-  { name: "board", label: "Board", views: ["board", "graph"] },
+  { name: "plan", label: "Plan", views: ["plan"] },
+  { name: "board", label: "Board", views: ["board", "graph", "roadmap"] },
   { name: "docs", label: "Documents", views: ["docs"] },
   { name: "usage", label: "Usage", views: ["budget", "reports"] },
   { name: "settings", label: "Settings", views: ["settings", "library"] },
@@ -110,9 +108,6 @@ function TabContent({ tab, project }: { tab: string; project: Project }) {
   if (tab === "requests") return <Requests key={project.id} project={project} />;
   if (tab === "docs") return <Docs key={project.id} project={project} />;
   if (tab === "plan") return <Plan key={project.id} project={project} />;
-  if (tab === "roadmap") return <Roadmap key={project.id} project={project} />;
-  if (tab === "board") return <Board key={project.id} project={project} />;
-  if (tab === "graph") return <Graph key={project.id} project={project} />;
   if (tab === "budget") return <Budget key={project.id} project={project} />;
   if (tab === "library") return <ProjectLibrary key={project.id} project={project} />;
   if (tab === "settings") return <Settings key={project.id} project={project} />;
@@ -163,6 +158,7 @@ export function ProjectScreen() {
   // These fill the whole page, with parts beside each other.
   if (tab === "code") return <CodeScreen key={p.id} project={p} />;
   if (tab === "branches") return <BranchesScreen key={p.id} project={p} />;
+  if (open.name === "board") return <Board key={p.id} project={p} tab={tab} />;
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <Header project={p} />

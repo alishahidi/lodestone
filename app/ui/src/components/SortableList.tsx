@@ -25,6 +25,14 @@ interface Drag {
   height: number;
 }
 
+/** What scrolls around a list: a part of a place, or the whole page. */
+function scrollerOf(list: HTMLElement): HTMLElement {
+  for (let at = list.parentElement; at; at = at.parentElement) {
+    if (at.scrollHeight > at.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(at).overflowY)) return at;
+  }
+  return document.getElementById("main") ?? document.documentElement;
+}
+
 /** Where the taken row would go when the pointer is at `clientY`. Measured from the list, so also right after scrolling. */
 function dragTo({ id, from, pointer, rows }: Taken, list: HTMLElement, clientY: number): Drag | null {
   const own = rows[from];
@@ -86,8 +94,8 @@ export function SortableList<T>({
     window.addEventListener("keydown", onKey);
     const scroll = () => {
       frame = requestAnimationFrame(scroll);
-      const view = document.getElementById("main");
-      if (!view || !taken.current || !list.current) return;
+      if (!taken.current || !list.current) return;
+      const view = scrollerOf(list.current);
       const { top, bottom } = view.getBoundingClientRect();
       const before = view.scrollTop;
       if (pointerY.current > bottom - EDGE) view.scrollTop += SPEED;

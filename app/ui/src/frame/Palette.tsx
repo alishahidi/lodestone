@@ -30,7 +30,7 @@ const MOST = 50;
 const FROM = 2;
 
 /** Every page of a project, by its own name. */
-const pages: [name: string, tab: string][] = [["Project", "overview"], ["Code", "code"], ["Branches", "branches"], ["Board", "board"], ["Documents", "docs"], ["Plan", "plan"], ["Roadmap", "roadmap"], ["Graph", "graph"], ["Requests", "requests"], ["Budget", "budget"], ["Library", "library"], ["Reports", "reports"], ["Project settings", "settings"]];
+const pages: [name: string, tab: string][] = [["Project", "overview"], ["Code", "code"], ["Branches", "branches"], ["Board", "board"], ["Documents", "docs"], ["Plan", "plan"], ["Order of the tasks", "graph"], ["Roadmap and time", "roadmap"], ["Requests", "requests"], ["Budget", "budget"], ["Library", "library"], ["Reports", "reports"], ["Project settings", "settings"]];
 const icons: Record<Work["kind"], IconName> = { Talk: "note", Task: "task", "Several projects": "links", Document: "file", "Not sent": "edit" };
 
 /** Everything that can be opened or done from here. Tasks are read only when somebody looks for one. */

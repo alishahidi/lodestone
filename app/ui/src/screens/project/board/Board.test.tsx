@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Milestone, Task } from "@/bindings";
 import { aProject, aTask as task } from "@/test/data";
 import { renderWithProviders } from "@/test/render";
-import { Board } from "./Board";
+import { Board } from "../../board/BoardScreen";
 
 const mocks = vi.hoisted(() => ({ taskBoard: vi.fn(), taskReorder: vi.fn() }));
 const toast = vi.hoisted(() => ({ error: vi.fn() }));

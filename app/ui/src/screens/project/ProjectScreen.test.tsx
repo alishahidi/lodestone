@@ -42,10 +42,10 @@ describe("ProjectScreen", () => {
     mocks.workNow.mockResolvedValue(nothing);
   });
 
-  it("says on every tab what needs the user in this project, and only in this one", async () => {
+  it("says on every page of the project what needs the user in this project, and only in this one", async () => {
     const item = (n: number, project_id: string) => ({ task: aTask(n, { project_id, status: "needs_human", status_reason: "Tests: 1 failed" }), project: "x", circles: null });
     mocks.workNow.mockResolvedValue({ ...nothing, needs_you: [item(1, "p1"), item(2, "p2")], asks: [anAsk({ project_id: "p2" })] });
-    for (const tab of ["overview", "board", "graph", "budget", "library", "reports", "settings", "plan"]) {
+    for (const tab of ["overview", "budget", "library", "reports", "settings", "plan"]) {
       const { unmount } = show(`/p/p1/${tab}`);
       const band = await screen.findByRole("region", { name: "Needs you" });
       expect(within(band).getByRole("region", { name: "BIL-1 needs you" })).toHaveTextContent("Tests: 1 failed");

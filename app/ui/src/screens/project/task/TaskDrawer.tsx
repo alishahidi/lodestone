@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { Task, TaskDetail } from "@/bindings";
-import { Drawer } from "@/components/Dialog";
+import { Button } from "@/components/Button";
+import { Icon } from "@/components/Icon";
 import { CopyButton } from "@/components/CopyButton";
 import { ErrorState, LoadingState } from "@/components/Feedback";
 import { Linked, MarkdownLine } from "@/components/Markdown";
@@ -140,6 +141,32 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
   const ends = useGoesBack(task.id) || cancelling;
   const [editing, setEditing] = useState<Edit | null>(null);
   const body = useRef<HTMLDivElement>(null);
+  const side = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // The keyboard goes on in the task, and back to what opened it.
+    const from = document.activeElement;
+    const own = side.current;
+    own?.focus({ preventScroll: true });
+    // A button that goes away with its row takes the keyboard with it. Then it goes on from here.
+    let isInside = true;
+    const follow = (e: FocusEvent) => (isInside = Boolean(own?.contains(e.target as Node)));
+    const watch = new MutationObserver(() => {
+      if (isInside && document.activeElement === document.body) own?.focus({ preventScroll: true });
+    });
+    document.addEventListener("focusin", follow);
+    if (own) watch.observe(own, { childList: true, subtree: true });
+    return () => {
+      watch.disconnect();
+      document.removeEventListener("focusin", follow);
+      if (own && !own.contains(document.activeElement) && document.activeElement !== document.body) return;
+      const back = from instanceof HTMLElement && from !== document.body && from.isConnected ? from : document.getElementById("main");
+      back?.focus({ preventScroll: true });
+    };
+  }, []);
+  const close = (e: KeyboardEvent<HTMLDivElement>) => {
+    // A menu or a dialog that was opened here has its own Escape, and stands somewhere else in the page.
+    if (e.key === "Escape" && !e.defaultPrevented && e.currentTarget.contains(e.target as Node)) onClose();
+  };
   /** The button that opened another tab went away with its own, so the keyboard goes on from the tab that opened. */
   const fromHistory = useRef(false);
   useEffect(() => {
@@ -200,30 +227,29 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
       {hasFolder(task) && <OpenIn of={{ kind: "task", id: task.id }} name={task.key} />}
     </>
   );
-  const tabs = { log: "Live log", packet: "Context packet", diff: research ? "Result" : "Diff", verifier: "Verifier", history: "History" };
+  const tabs = { log: "Log", packet: "What it was told", diff: research ? "Result" : "Changes", verifier: "Checks", history: "History" };
+  const title = task.title.replaceAll("`", "");
+  const footer = isOver(task) ? (task.commit_sha && !research ? <InFolder task={task} /> : undefined) : (
+    <>
+      {hasSession(task) && <PauseTask task={task} pausing={detail.data?.pausing ?? false} ends={ends} />}
+      {task.status === "with_you" ? places : <Decide task={task} isMain more={edits(task, setEditing)}>{places}</Decide>}
+      {editing && <EditDialog task={task} about={editing} onClose={() => setEditing(null)} onGone={onClose} />}
+      {hasSession(task) && <CancelTask task={task} cancelling={cancelling} ends={ends} />}
+    </>
+  );
   return (
-    <Drawer
-      open
-      onOpenChange={(open) => !open && onClose()}
-      title={task.title.replaceAll("`", "")}
-      description={`Task ${task.key}`}
-      above={
-        <>
-          <b className="shrink-0">{task.key}</b>
-          <CopyButton iconOnly text={task.key} what="the key" />
-          <StatusLabel status={task.status} />
-          <Attempt task={task} detail={detail.data} />
-        </>
-      }
-      footer={isOver(task) ? (task.commit_sha && !research ? <InFolder task={task} /> : undefined) : (
-          <>
-            {hasSession(task) && <PauseTask task={task} pausing={detail.data?.pausing ?? false} ends={ends} />}
-            {task.status === "with_you" ? places : <Decide task={task} isMain more={edits(task, setEditing)}>{places}</Decide>}
-            {editing && <EditDialog task={task} about={editing} onClose={() => setEditing(null)} onGone={onClose} />}
-            {hasSession(task) && <CancelTask task={task} cancelling={cancelling} ends={ends} />}
-          </>
-        )}
-    >
+    // It stands beside the board and does not cover it, so the rest of the page can still be used.
+    <div ref={side} role="dialog" aria-label={title} aria-description={`Task ${task.key}`} tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 flex-col outline-none" onKeyDown={close}>
+      <div className="flex min-w-0 shrink-0 items-center gap-2 px-4 pt-3">
+        <b className="shrink-0">{task.key}</b>
+        <CopyButton iconOnly text={task.key} what="the key" />
+        <StatusLabel status={task.status} />
+        <Attempt task={task} detail={detail.data} />
+        <Button variant="quiet" iconOnly aria-label="Close" className="ml-auto shrink-0" onClick={onClose}><Icon name="x" /></Button>
+      </div>
+      <h2 dir="auto" className="shrink-0 px-4 pt-1 pb-3 text-lg font-bold wrap-anywhere">{title}</h2>
+      {footer && <div className="flex shrink-0 flex-wrap gap-2 border-b border-line px-4 pb-3 empty:hidden">{footer}</div>}
+      <div className="scroll @container flex-1 px-4 py-4">
       <div ref={body} className="flex min-w-0 flex-col gap-4">
         <Asks asks={detail.data?.asks ?? []} announce />
         {task.status_reason && (
@@ -237,7 +263,7 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
             <MarkdownLine links text={task.description} />
           </p>
         )}
-        <div className="grid gap-6 min-[900px]:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+        <div className="grid gap-6 @2xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
           {/* Where nobody reviews the work, nothing would ever be said about them. */}
           {isReviewed(task) && <Criteria task={task} detail={detail.data} />}
           <Facts task={task} all={all} detail={detail.data} />
@@ -249,6 +275,7 @@ export function TaskDrawer({ task, all, onClose }: { task: Task; all: Task[]; on
           items={Object.entries(tabs).map(([value, label]) => ({ value, label, content: value === tab && panel() }))}
         />
       </div>
-    </Drawer>
+      </div>
+    </div>
   );
 }

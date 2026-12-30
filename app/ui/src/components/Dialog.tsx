@@ -35,6 +35,8 @@ const topDialog = () => [...document.querySelectorAll<HTMLElement>('[role="dialo
  */
 export function useKeyboard(careful = false) {
   const opener = useRef<HTMLElement | null>(null);
+  /** The part that it was opened from, for when the button is gone. */
+  const around = useRef<HTMLElement | null>(null);
   const content = useRef<HTMLDivElement>(null);
   return {
     ref: content,
@@ -46,7 +48,10 @@ export function useKeyboard(careful = false) {
     onOpenAutoFocus: (e: Event) => {
       const now = document.activeElement;
       // On the page itself there is no focus, for example when the link that opened this went with its screen.
-      if (now instanceof HTMLElement && now !== document.body) opener.current ??= now;
+      if (now instanceof HTMLElement && now !== document.body) {
+        opener.current ??= now;
+        around.current ??= now.closest<HTMLElement>('[role="dialog"]');
+      }
       if (!careful || !(e.currentTarget instanceof HTMLElement)) return;
       e.preventDefault();
       e.currentTarget.focus();
@@ -63,9 +68,10 @@ export function useKeyboard(careful = false) {
       }
       // The screen may have given it a better place already.
       const lost = document.activeElement === document.body;
-      const target = opener.current?.isConnected ? opener.current : lost && (top ?? document.getElementById("main"));
+      const target = opener.current?.isConnected ? opener.current : lost && ((around.current?.isConnected ? around.current : top) ?? document.getElementById("main"));
       if (target) target.focus();
       opener.current = null;
+      around.current = null;
     },
   };
 }

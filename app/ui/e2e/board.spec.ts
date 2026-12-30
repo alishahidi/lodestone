@@ -6,6 +6,7 @@ test("the board of the workspace: filter, open a task with the keyboard, and com
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "All boards" }).click();
   await expect(page.getByRole("heading", { name: "Board", level: 1 })).toBeVisible();
   const keys = () => page.locator("a.task b").allTextContents();
+  await expect(page.locator("a.task").first()).toBeVisible();
   const all = await keys();
   expect(new Set(all.map((k) => k.split("-")[0])).size, "tasks of several projects").toBeGreaterThan(1);
 
