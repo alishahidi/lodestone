@@ -114,6 +114,10 @@ export function handleGit(all: MockGit, known: Known[], project: Project, mode: 
       f.undo = null;
       return null;
     case "git_push":
+      if (a.name !== hereOf(known)) {
+        delete known.find((k) => k.name === a.name)?.merged_into;
+        return null;
+      }
       f.unpushed = 0;
       f.undo = null;
       f.isMerged = false;
@@ -123,7 +127,13 @@ export function handleGit(all: MockGit, known: Known[], project: Project, mode: 
       return null;
     case "git_get":
       // Only a merge into the branch in the folder is one that does not fit.
-      if (a.into && a.into !== branch) return null;
+      if (a.into && a.into !== hereOf(known)) {
+        const to = known.find((k) => k.name === a.into);
+        // The remote does not answer for a branch with this word, as without a network.
+        if (/offline/.test(`${a.from} ${a.into}`) && !a.onlyHere) throw err("beside_remote", "origin did not answer, so nobody knows whether it has something newer. Nothing was merged.");
+        if (to) to.merged_into = "d00dfeed";
+        return null;
+      }
       if (a.from) return (f.merge = clash(String(a.from)));
       f.incoming = 0;
       return null;
@@ -143,6 +153,12 @@ export function handleGit(all: MockGit, known: Known[], project: Project, mode: 
       f.merge = null;
       return null;
     case "git_undo_merge":
+      if (a.name && a.name !== hereOf(known)) {
+        const to = known.find((k) => k.name === a.name);
+        if (!to?.merged_into) throw err("git", `${String(a.name)} has newer commits, or the merge was pushed already. Nothing was undone.`);
+        delete to.merged_into;
+        return null;
+      }
       Object.assign(f, { isMerged: false, behind: 3, unpushed: f.unpushed - 1, ahead: f.ahead - 1, last: f.last.slice(1) });
       return null;
     case "git_facts":

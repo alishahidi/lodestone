@@ -166,3 +166,54 @@ test("the keyboard alone finds a change, asks at a line and goes on", async ({ p
   await page.keyboard.press("F7");
   await expect(page.getByRole("heading", { name: "test/name.test.ts" })).toBeVisible();
 });
+
+const branches = "/p/pr0004/branches";
+const branch = (page: Page, name: string) => page.getByRole("listitem", { name }).getByRole("button");
+
+test("one branch is pulled onto another, and nothing is merged before the user says so", async ({ page }) => {
+  await open(page, branches, wide);
+  await branch(page, "develop").dragTo(branch(page, "main"));
+  const dialog = page.getByRole("dialog", { name: "Merge branches" });
+  await expect(dialog.getByRole("combobox", { name: "Take everything from" })).toContainText("develop");
+  await expect(dialog.getByRole("combobox", { name: "Bring it into" })).toContainText("main");
+  await dialog.getByRole("button", { name: "Merge", exact: true }).click();
+  await trust(page);
+  // It is not checked out, and what comes next is about it all the same.
+  await branch(page, "main").click();
+  const about = page.getByRole("region", { name: "About main" });
+  await expect(about).toContainText("1 commit not pushed");
+  await about.getByRole("button", { name: "Undo the last merge" }).click();
+  await about.getByRole("button", { name: "Go back to before the merge" }).click();
+  await expect(about).toContainText("Pushed.");
+});
+
+test("a branch of a colleague is found, switched to and renamed", async ({ page }) => {
+  await open(page, branches, wide);
+  await page.getByRole("searchbox", { name: "Find a branch" }).fill("tax");
+  await branch(page, "feat/tax").click();
+  const about = page.getByRole("region", { name: "About feat/tax" });
+  await expect(about).toContainText("Only origin has it");
+  await about.getByRole("button", { name: "Switch to it" }).click();
+  await trust(page);
+  await expect(about).toContainText("You are here");
+  await about.getByRole("button", { name: "Rename" }).click();
+  await page.getByRole("dialog").getByLabel("Name").fill("feat/taxes");
+  await page.getByRole("dialog").getByRole("button", { name: "Rename" }).click();
+  await expect(page.getByRole("region", { name: "About feat/taxes" })).toContainText("You are here");
+});
+
+for (const size of [wide, { width: 960, height: 600 }, { width: 640, height: 410 }]) {
+  test(`the branches fit a window of ${size.width} x ${size.height}, and can be read in both themes`, async ({ page }) => {
+    await open(page, branches, size);
+    await expect(branch(page, "main")).toBeVisible();
+    expect(await cut(page)).toEqual([]);
+    await branch(page, "develop").click();
+    await expect(page.getByRole("region", { name: "About develop" })).toBeVisible();
+    expect(await cut(page)).toEqual([]);
+    for (const theme of ["dark", "light"] as const) {
+      await showTheme(page, theme);
+      await page.waitForTimeout(300);
+      expect(await contrast(page)).toEqual([]);
+    }
+  });
+}

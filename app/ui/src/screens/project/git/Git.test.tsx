@@ -14,7 +14,7 @@ const { commands } = vi.hoisted(() => ({
     gitNow: vi.fn(), gitLook: vi.fn(), gitCommit: vi.fn(), gitCommitWords: vi.fn(), gitUndoCommit: vi.fn(), gitPush: vi.fn(), gitTarget: vi.fn(),
     branchMerge: vi.fn(), branchMove: vi.fn(), branchSuggest: vi.fn(), branchPullDraft: vi.fn(), branchPull: vi.fn(),
     codeRead: vi.fn(), codeFiles: vi.fn(), codeSave: vi.fn(), codeTakeOut: vi.fn(), codePutBack: vi.fn(), codeOpen: vi.fn(), codeStop: vi.fn(), codeChange: vi.fn(), codeReview: vi.fn(),
-    gitGet: vi.fn(), gitUndoMerge: vi.fn(), mergeDraft: vi.fn(), mergeDecide: vi.fn(), mergeExplain: vi.fn(), mergeCheck: vi.fn(), mergeFinish: vi.fn(), mergeDrop: vi.fn(),
+    walkList: vi.fn(), gitGet: vi.fn(), gitUndoMerge: vi.fn(), mergeDraft: vi.fn(), mergeDecide: vi.fn(), mergeExplain: vi.fn(), mergeCheck: vi.fn(), mergeFinish: vi.fn(), mergeDrop: vi.fn(),
   },
 }));
 vi.mock("@/bindings", () => ({ commands, events: {} }));
@@ -37,6 +37,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   commands.gitLook.mockResolvedValue(look);
   commands.mergeDraft.mockResolvedValue(null);
+  commands.walkList.mockResolvedValue([]);
   commands.codeRead.mockResolvedValue({ path: "a.ts", text: "two\n", stamp: "t1", is_secret: false });
 });
 
@@ -83,7 +84,7 @@ describe("The line that says where the user is in git", () => {
     commands.gitGet.mockResolvedValue(null);
     bar(now({ target: { value: "team/next", why: "you chose it" }, behind: 2 }));
     await userEvent.click(await screen.findByRole("button", { name: "Bring in team/next" }));
-    expect(commands.gitGet).toHaveBeenCalledWith("p1", "team/next", null);
+    expect(commands.gitGet).toHaveBeenCalledWith("p1", "team/next", null, false);
     cleanup();
     bar(now());
     await screen.findByText("feat/user-change-name");
@@ -102,7 +103,7 @@ describe("The line that says where the user is in git", () => {
     await choose(dialog.getByLabelText("Bring it into"), "release/2.4");
     commands.gitGet.mockRejectedValueOnce({ code: "invalid", message: "origin has newer commits of release/2.4." });
     await userEvent.click(dialog.getByRole("button", { name: "Merge" }));
-    expect(commands.gitGet).toHaveBeenCalledWith("p1", "staging", "release/2.4");
+    expect(commands.gitGet).toHaveBeenCalledWith("p1", "staging", "release/2.4", false);
     expect(await dialog.findByRole("alert")).toHaveTextContent("origin has newer commits of release/2.4.");
     commands.gitGet.mockResolvedValue(null);
     await userEvent.click(dialog.getByRole("button", { name: "Merge" }));
@@ -205,6 +206,15 @@ describe("A merge that does not fit", () => {
     expect(commands.mergeFinish).toHaveBeenCalledWith("p1");
   });
 
+  it("is not ended past a request that waits for it", async () => {
+    commands.gitNow.mockResolvedValue(now());
+    commands.mergeDraft.mockResolvedValue(draft);
+    commands.walkList.mockResolvedValue([{ walk: { id: "w1", project_id: "p1", merge: { from: "staging", into: "feat/user-change-name" }, steps: [{ kind: "prepare", state: "needs_you" }] } }]);
+    renderWithProviders(<CodeScreen project={project} />);
+    expect(await screen.findByRole("link", { name: "Go back to the request" })).toHaveAttribute("href", "/p/p1/request/w1");
+    expect(screen.queryByRole("button", { name: "Finish the merge" })).not.toBeInTheDocument();
+  });
+
   it("can be undone after a second click, and the newest commits come after one", async () => {
     commands.gitNow.mockResolvedValue(now({ undoable_merge: "m1", incoming: 2 }));
     commands.gitGet.mockResolvedValue(null);
@@ -212,9 +222,9 @@ describe("A merge that does not fit", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Undo the merge" }));
     expect(commands.gitUndoMerge).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Go back to before the merge" }));
-    expect(commands.gitUndoMerge).toHaveBeenCalledWith("p1", "m1");
+    expect(commands.gitUndoMerge).toHaveBeenCalledWith("p1", "m1", null);
     await take("More for git", /^Get 2 commits/);
-    expect(commands.gitGet).toHaveBeenCalledWith("p1", null, null);
+    expect(commands.gitGet).toHaveBeenCalledWith("p1", null, null, false);
   });
 });
 

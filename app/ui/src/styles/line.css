@@ -603,4 +603,79 @@
       margin-left: 16px;
     }
   }
+
+  .branchrow {
+    width: 100%;
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 12px;
+    border: 0;
+    background: none;
+    text-align: left;
+    cursor: pointer;
+  }
+  .branchrow:hover {
+    background: var(--soft);
+  }
+  .branchrow.on {
+    background: var(--sel);
+  }
+  .branchrow.over {
+    outline: 2px solid var(--acc);
+    outline-offset: -2px;
+  }
+  .branchrow:focus-visible {
+    outline-offset: -2px;
+  }
+  .history {
+    display: flex;
+  }
+  .history svg {
+    flex: none;
+    fill: none;
+    stroke-width: 2;
+  }
+  .history circle {
+    fill: var(--bg);
+  }
+  .history ol {
+    flex: 1;
+    min-width: 0;
+  }
+  .history li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 16px 0 8px;
+  }
+  .history li.on {
+    background: var(--sel);
+  }
+  .history .ref {
+    max-width: 40%;
+    flex: none;
+    padding: 0 6px;
+    border: 1px solid currentColor;
+    border-radius: 3px;
+    background: var(--bg);
+    font-size: 12px;
+    line-height: 18px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .history button.ref {
+    min-height: 24px;
+    cursor: pointer;
+  }
+  .history span.ref {
+    color: var(--fg2);
+  }
+  @media (max-width: 700px) {
+    .history .who {
+      display: none;
+    }
+  }
 }

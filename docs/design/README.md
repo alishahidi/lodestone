@@ -48,6 +48,8 @@ SVG, for dark and light, and the opening animation as GIFs.
   long.
 - **Dialogs** stay open while a change is being saved, and give the focus back to the button that opened them. They scroll
   when the window is too low. The safe choice comes first in the footer.
+- **Places with parts beside each other** (`components/Panes.tsx`): what there is at the left, one of it in the middle, its details at the right. Each scrolls by itself, and the borders can be pulled. Under 960 px
+  the details cover the rest, and under 640 px one part is seen at a time.
 - **Loading** (`components/Loading.tsx`): grey shapes in the form of what comes, seen only after 150 ms. Their room is
   there at once, so nothing jumps.
 - **Motion** (`--quick`, `--calm`, `lib/motion.ts`, `components/Moves.tsx`): 120 to 220 ms, and nothing changes

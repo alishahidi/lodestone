@@ -142,9 +142,10 @@ export function useStartWalk(projectId: string, place: TalkPlace = {}) {
 export function useWalkAction(id: string, projectId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (act: "without the look" | "go on" | "sure" | "stop" | "leave out" | "did it") => {
+    mutationFn: (act: "without the look" | "use here" | "go on" | "sure" | "stop" | "leave out" | "did it") => {
       if (act === "stop") return commands.walkStop(id);
       if (act === "without the look") return commands.walkSkipLook(id);
+      if (act === "use here") return commands.walkUseHere(id);
       if (act === "leave out") return commands.walkLeaveOut(id);
       if (act === "did it") return commands.walkDidIt(id);
       return commands.walkGoOn(id, act === "sure");

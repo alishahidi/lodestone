@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router";
 import type { Project } from "@/bindings";
 import { Button } from "@/components/Button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/Feedback";
@@ -16,12 +15,11 @@ import { filesOf, linesIn, readPatch, type FilePatch } from "@/lib/patch";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { useCodeFiles, useCodeText, useIsReviewing, useOpenCode, usePutBack, useReview, useStopCode, useTakeOut } from "@/queries/code";
 import { useGitLook, useGitNow, useMergeDraft } from "@/queries/git";
-import { homeKey } from "@/stores/box";
 import { placeOfNote, useCode, useDesk, type Note } from "@/stores/code";
-import { usePlanning } from "@/stores/planning";
 import { GitBar } from "../project/git/GitBar";
 import { MergeToDecide } from "../project/git/MergeToDecide";
 import { useTrustFirst } from "../project/plan/useTrustFirst";
+import { useBeginTalk } from "../useBeginTalk";
 import { CommitForm, Undo, UndoMerge } from "./Commit";
 import { EditFile } from "./EditFile";
 import { FileList } from "./FileList";
@@ -41,7 +39,7 @@ const toldOf = (notes: Note[]) =>
 
 /** The code in the user's own folder: what changed or every file, one of them open, and the commit. */
 export function CodeScreen({ project }: { project: Project }) {
-  const navigate = useNavigate();
+  const begin = useBeginTalk(project);
   const { id } = project;
   const query = useGitLook(id);
   const now = useGitNow(id).data;
@@ -134,13 +132,8 @@ export function CodeScreen({ project }: { project: Project }) {
 
   /** Words for Claude Code begin a talk, as if they were typed in the box. */
   const give = (notes: Note[]) => {
-    const words = toldOf(notes);
-    const key = homeKey(project.workspace_id);
-    const { texts, setText } = usePlanning.getState();
-    const there = texts[key]?.trim();
-    setText(key, there ? `${there}\n\n${words}` : words);
     change(id, (d) => ({ notes: d.notes.map((n) => (notes.some((one) => one.id === n.id) ? { ...n, isSent: true } : n)) }));
-    void navigate(`/w/${project.workspace_id}`, { state: { write: true, project: id, sendNow: there ? undefined : words } });
+    begin(toldOf(notes));
   };
   const waiting = desk.notes.filter((n) => n.by === "you" && !n.isSent);
   const isTicked = (path: string) => !changed.get(path)?.is_repository && !desk.left.includes(path);

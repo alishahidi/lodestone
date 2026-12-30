@@ -825,12 +825,15 @@ for (const [width, height] of [[1024, 700], [1280, 820]] as const)
 
 test("a branch is made, and merged only when its work is over", async ({ page }) => {
   await page.goto("/#/p/pr0004/branches");
-  await page.getByRole("button", { name: "New branch" }).click();
+  await page.getByRole("button", { name: "New branch", exact: true }).click();
   await page.getByLabel("Name", { exact: true }).fill("feat/later");
   await page.getByRole("button", { name: "Create branch" }).press("Enter");
-  await expect(page.getByRole("listitem", { name: "feat/later" })).toContainText("Empty");
-  const row = page.getByRole("listitem", { name: "lodestone/safer-invoices-4f9d" });
+  await page.getByRole("listitem", { name: "feat/later" }).getByRole("button").press("Enter");
+  await expect(page.getByRole("region", { name: "About feat/later" })).toContainText("Empty");
+  const name = "lodestone/safer-invoices-4f9d";
+  const row = page.getByRole("region", { name: `About ${name}` });
   const merge = async () => {
+    await page.getByRole("listitem", { name }).getByRole("button").press("Enter");
     await row.getByRole("button", { name: /^Merge .* into main$/ }).press("Enter");
     await row.getByRole("button", { name: /Merge it now$/ }).press("Enter");
   };
@@ -839,6 +842,7 @@ test("a branch is made, and merged only when its work is over", async ({ page })
 
   await page.goto("/?mock=quick#/p/pr0004/branches");
   await page.getByRole("button", { name: "Resume project" }).click();
+  await page.getByRole("listitem", { name }).getByRole("button").press("Enter");
   await expect(row).toContainText("Ready", { timeout: 15_000 });
   await merge();
   await expect(row).toContainText("Merged");

@@ -20,7 +20,7 @@ import { ProjectReports } from "@/screens/reports/ProjectReports";
 import { Budget } from "./Budget";
 import { Board } from "./board/Board";
 import { Docs } from "./docs/Docs";
-import { Branches } from "./branches/Branches";
+import { BranchesScreen } from "../code/BranchesScreen";
 import { CodeScreen } from "../code/CodeScreen";
 import { GitBar, GitBarShape } from "./git/GitBar";
 import { Graph } from "./graph/Graph";
@@ -112,7 +112,6 @@ function TabContent({ tab, project }: { tab: string; project: Project }) {
   if (tab === "plan") return <Plan key={project.id} project={project} />;
   if (tab === "roadmap") return <Roadmap key={project.id} project={project} />;
   if (tab === "board") return <Board key={project.id} project={project} />;
-  if (tab === "branches") return <Branches key={project.id} project={project} />;
   if (tab === "graph") return <Graph key={project.id} project={project} />;
   if (tab === "budget") return <Budget key={project.id} project={project} />;
   if (tab === "library") return <ProjectLibrary key={project.id} project={project} />;
@@ -163,6 +162,7 @@ export function ProjectScreen() {
   const p = project.data;
   // These fill the whole page, with parts beside each other.
   if (tab === "code") return <CodeScreen key={p.id} project={p} />;
+  if (tab === "branches") return <BranchesScreen key={p.id} project={p} />;
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <Header project={p} />

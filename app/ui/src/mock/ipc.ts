@@ -2259,6 +2259,7 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "walk_thread":
     case "walk_repeat":
     case "walk_skip_look":
+    case "walk_use_here":
     case "walk_list":
     case "walk_get":
     case "walk_start":
@@ -2313,6 +2314,8 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "branch_suggest":
     case "branch_name":
     case "branch_list":
+    case "branch_news":
+    case "branch_rename":
     case "branch_create":
     case "branch_merge":
     case "branch_pull_draft":

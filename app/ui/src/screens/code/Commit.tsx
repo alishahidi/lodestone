@@ -37,7 +37,7 @@ export function UndoMerge({ project, commit, subject }: { project: Project; comm
     <p className="flex min-w-0 flex-wrap items-center gap-2 text-fg2">
       <Icon name="commit" />
       <span className="min-w-0 wrap-anywhere">Last merge: <bdi>{subject}</bdi>. It is not pushed.</span>
-      <SureButton variant="default" sure="Go back to before the merge" busy={undo.isPending} onConfirm={() => undo.mutate(commit)}>
+      <SureButton variant="default" sure="Go back to before the merge" busy={undo.isPending} onConfirm={() => undo.mutate({ commit })}>
         Undo the merge
       </SureButton>
       {undo.isError && <span role="alert" className="text-failed wrap-anywhere">{errorMessage(undo.error)}</span>}

@@ -68,13 +68,16 @@ export const useMergeBranch = (projectId: string) =>
   useMerging(projectId, (v: { name: string; into: string }) => commands.branchMerge(projectId, v.name, v.into));
 
 /** Brings the newest commits of the remote, or of another branch, into the branch that is checked out. */
-export const useGet = (projectId: string) => useMerging(projectId, (from: string | null) => commands.gitGet(projectId, from, null));
+export const useGet = (projectId: string) => useMerging(projectId, (from: string | null) => commands.gitGet(projectId, from, null, false));
 
-/** Merges any branch into any other one, each as new as it is. */
+/** The code of an error for which the remote is the reason. Then a merge can take what is on this computer. */
+export const besideRemote = "beside_remote";
+
+/** Merges any branch into any other one, each as new as it is, or only as new as this computer has it. */
 export const useMergeAny = (projectId: string) =>
-  useMerging(projectId, (v: { from: string; into: string }) => commands.gitGet(projectId, v.from, v.into));
+  useMerging(projectId, (v: { from: string; into: string; onlyHere: boolean }) => commands.gitGet(projectId, v.from, v.into, v.onlyHere));
 
-export const useUndoMerge = (projectId: string) => useGitChange(projectId, (commit: string) => commands.gitUndoMerge(projectId, commit));
+export const useUndoMerge = (projectId: string) => useGitChange(projectId, (v: { commit: string; name?: string }) => commands.gitUndoMerge(projectId, v.commit, v.name ?? null));
 
 const samePlace = (a: Decision, b: Decision) => a.path === b.path && a.number === b.number;
 

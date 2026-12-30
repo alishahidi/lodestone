@@ -74,7 +74,10 @@ function find(view: WalkView, s: WalkStep, isSure: boolean, around: WalkAround):
   const { merge, request } = view.walk;
   // Words that let the stand-in fail in the ways of the real app.
   const says = (word: RegExp) => word.test(request) && !around.once.has(`${view.walk.id} ${word.source}`) && Boolean(around.once.add(`${view.walk.id} ${word.source}`));
-  if (s.kind === "prepare" && says(/\bno network\b/i)) return "The remote cannot be reached. Nothing was merged.";
+  if (s.kind === "prepare" && says(/\bno network\b/i)) {
+    if (merge) merge.can_use_here = true;
+    return "origin did not answer, so nobody knows whether it has something newer. Nothing was merged.";
+  }
   if (s.kind === "prepare" && merge && /\bconflict\b/i.test(request)) {
     if (says(/\bconflict\b/i)) around.keepClash(view.walk.project_id, merge);
     if (around.isClashLeft(view.walk.project_id)) return "2 files were changed on both sides. Decide which lines stay, then go on.";
@@ -118,7 +121,7 @@ function find(view: WalkView, s: WalkStep, isSure: boolean, around: WalkAround):
   }
   if (s.kind === "land") {
     if (!isSure) return breaks ? "Something is wrong. Look at it before you merge." : view.verdict === "look" ? "Look at the points first. Merge when they are fine." : view.walk.waits ? "This is another project of your request, so its merge waits for your click." : null;
-    s.note = `${merge?.into} has it now. You can undo the merge on the Code tab.`;
+    s.note = `${merge?.into} has it now. You can undo the merge on the page Branches.`;
   }
 
   if (s.kind === "commit") return "Look at your changes and commit them.";
@@ -307,6 +310,11 @@ export function handleWalks(db: WalkDb, around: WalkAround, cmd: string, a: Reco
       void work(db, view, false, around);
       return null;
     }
+    case "walk_use_here":
+      if (!view.walk.merge?.can_use_here || now?.kind !== "prepare") throw err("invalid", "This merge does not wait for the remote.");
+      Object.assign(view.walk.merge, { can_use_here: false, only_here: true });
+      void work(db, view, false, around);
+      return null;
     case "walk_skip_look":
       if (!now || !["fits", "safe", "test"].includes(now.kind)) throw err("invalid", "There is nothing to look at now.");
       Object.assign(now, { state: "skipped", note: "You went on without it." });

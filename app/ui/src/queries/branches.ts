@@ -57,6 +57,17 @@ export function useCreateBranch(projectId: string) {
   });
 }
 
+export function useRenameBranch(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (v: { name: string; to: string }) => commands.branchRename(projectId, v.name, v.to), onSettled: () => refresh(qc, projectId) });
+}
+
+/** Asks the remote what is new. */
+export function useNews(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: () => commands.branchNews(projectId), onSettled: () => refresh(qc, projectId) });
+}
+
 /** Switches the folders of these projects to a branch, with what is not committed. */
 export function useMoveBranch() {
   const qc = useQueryClient();

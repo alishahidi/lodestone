@@ -61,7 +61,7 @@ export function BranchPicker({ project, request }: { project: Project; request: 
         title="Finished work comes into your folder on this branch. Nothing is committed before you do it."
         find="Find a branch"
         value={choice.is_new ? NEW : choice.name}
-        options={[{ value: NEW, label: "A new branch" }, ...branchOptions(names, { here, shared, tasks: Object.fromEntries(options.map((o) => [o.name, o.tasks])) })]}
+        options={[{ value: NEW, label: "A new branch" }, ...branchOptions(names, { here, shared, tasks: Object.fromEntries(options.map((o) => [o.name, o.tasks])), remote: options.filter((o) => o.is_remote).map((o) => o.name) })]}
         onChange={workOn}
       />
       {switches && <span className="text-xs">For changes, your folder switches to it</span>}

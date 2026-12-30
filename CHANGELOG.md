@@ -14,6 +14,16 @@ What changed for people who use Lodestone. The versions follow [Semantic Version
 - Files that are not committed are named before a merge starts, and not after its tests.
 - The bell and a desktop message tell you when a talk waits for you.
 - What you typed and did not send or save is there again after you close the app, also a commit message, a document, a rule or a note of a link.
+- Code is new: your changes as folders or a list, old and new side by side, every file of the project, and a search. Tick files and whole folders for the commit. "Looked at, next" leads you through, and F7 goes to the next change.
+- Click the number of a line to ask for a change there, or to keep a note. You see the new lines before anything is written. All notes go to Claude Code together.
+- "Let Claude Code review it" puts its notes at the lines. "Fix it" or "It is fine" ends each one.
+- Take one part of a change out, or change a file by hand. Both can be undone, and nothing is written when the file changed on the disk meanwhile. A button opens the file in your editor.
+- Branches is new: a picture of how they go together, what is not pushed, and what is new on the remote. Pull one branch onto another to merge them. You can push a branch, undo its merge or rename it without switching to it.
+- Branches that only the remote has can be chosen everywhere, also in the box.
+- Without a network a merge can go on with what is on this computer. When the branch that gets the merge is behind the remote, it is brought up to date by itself, and you do not have to switch to it.
+- The page Code does not finish a merge that a request waits for: it leads you back, so that the look and the tests are not left out.
+- When everything is merged already, your question is still answered: what came with that merge is looked at and tested.
+- "I did it" after "push" is checked in git.
 - "Home" is called "Overview" now, and "Requests" is "All my work".
 - The branch that you choose in the box is the one that "this branch" means. Before, a merge used the branch that was checked out, and Claude Code asked which one you mean.
 - When a request wants the same merge in a linked project, such as the one with the settings, you choose its branch on the card, and one Start begins both. Each is tested and lands on its own.

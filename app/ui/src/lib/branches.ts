@@ -11,9 +11,9 @@ export const finishWords: Record<Finish, string> = {
   keep: "Keep the branch as it is",
 };
 
-/** Branches to choose from, each once. A word says which one is checked out, which the team shares, and where tasks are. */
-export function branchOptions(names: string[], { here, shared = [], tasks = {} }: { here?: string | null; shared?: string[]; tasks?: Record<string, number> } = {}): Option[] {
-  const note = (name: string) => (name === here ? "you are here" : tasks[name] ? plural(tasks[name], "task") : shared.includes(name) ? "shared" : undefined);
+/** Branches to choose from, each once. A word says which one is checked out, which the team shares, where tasks are, and which only the remote has. */
+export function branchOptions(names: string[], { here, shared = [], tasks = {}, remote = [] }: { here?: string | null; shared?: string[]; tasks?: Record<string, number>; remote?: string[] } = {}): Option[] {
+  const note = (name: string) => (name === here ? "you are here" : tasks[name] ? plural(tasks[name], "task") : remote.includes(name) ? "only on the remote" : shared.includes(name) ? "shared" : undefined);
   return [...new Set(names)].map((name) => ({ value: name, label: name, note: note(name) }));
 }
 
