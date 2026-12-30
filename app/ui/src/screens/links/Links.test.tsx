@@ -52,11 +52,12 @@ it("says in words what the map shows, for the project that is chosen", async () 
   expect(await button("billing-api, running, 4 links")).toHaveAttribute("aria-pressed", "true");
   const section = () => screen.getByRole("region", { name: /^(billing-api|web-app)$/ });
   const words = () => within(section()).getAllByRole("listitem").map((l) => l.textContent);
+  await within(section()).findByText("1 does not fit");
   expect(words()).toEqual([
     "infra shares config with itdatabase and queue names",
     "shared-lib is a library it uses@acme/money",
     "web-app calls its APIInvoices REST v2",
-    "mobile gets events from itinvoice.paid, invoice.voided",
+    "mobile gets events from itinvoice.paid, invoice.voided1 does not fit",
   ]);
   await click(/^web-app, running/);
   expect(words()).toEqual(["shared-lib is a library it uses@acme/money", "billing-api is an API it callsInvoices REST v2"]);
@@ -227,10 +228,10 @@ const link = (from_id: string, to_id: string, kind: ProjectLink["kind"]): Projec
 });
 
 it("draws one line for two projects, with an arrow to who is called or who gets something", () => {
-  expect(edgesOf([link("a", "b", "library")], [])).toEqual([{ from: "a", to: "b", label: "library", isFound: false, arrows: { from: false, to: true } }]);
+  expect(edgesOf([link("a", "b", "library")], [])).toEqual([{ from: "a", to: "b", label: "library", isBroken: false, isFound: false, arrows: { from: false, to: true } }]);
   expect(edgesOf([link("a", "b", "api")], [])[0]).toMatchObject({ label: "calls API", arrows: { from: true, to: false } });
   const both = [link("a", "b", "api"), link("b", "a", "events"), link("a", "b", "events")];
-  expect(edgesOf(both, [])).toEqual([{ from: "a", to: "b", label: "3 links", isFound: false, arrows: { from: true, to: true } }]);
+  expect(edgesOf(both, [])).toEqual([{ from: "a", to: "b", label: "3 links", isBroken: false, isFound: false, arrows: { from: true, to: true } }]);
   // A suggestion changes no line that is there, and is marked when it is the only one.
   const found = { ...link("a", "b", "library"), why: "x" } as unknown as FoundLink;
   expect(edgesOf([link("a", "b", "events")], [found])[0]).toMatchObject({ label: "events", isFound: false });
@@ -241,4 +242,21 @@ it("has words for both ends of every kind", () => {
   const kinds = ["library", "api", "events", "shared_config"] as const;
   const words = kinds.flatMap((kind) => ["a", "b"].map((id) => relation(link("a", "b", kind), id)));
   expect(new Set(words).size).toBe(8);
+});
+
+it("says what stands behind a link, looks at a new one by itself, and names every place that does not fit", async () => {
+  show();
+  const uses = async (title: string) => within(await screen.findByRole("list", { name: `Uses behind ${title}` }));
+  // What does not fit is open first.
+  const events = await uses("invoice.paid, invoice.voided");
+  expect(events.getAllByRole("listitem").map((l) => l.textContent)).toEqual([expect.stringMatching(/^invoice\.voided.*does not fit.*Events\.kt:22/), expect.stringMatching(/^invoice\.paid.*fits/)]);
+  expect(events.getAllByRole("button", { name: /^Fix it/ })).toHaveLength(1);
+  const look = vi.spyOn(commands, "linkLook");
+  await click(/^Keep link: mobile calls/);
+  await waitFor(() => expect(look).toHaveBeenCalledTimes(1));
+  expect(await screen.findByText(/^No use was seen in the files/)).toBeVisible();
+  await click("Every use");
+  const all = within(await screen.findByRole("list", { name: "Every use" })).getAllByRole("listitem");
+  expect(all[0]).toHaveTextContent(/^does not fitinvoice\.voided/);
+  expect(all.length).toBeGreaterThan(6);
 });

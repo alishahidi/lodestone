@@ -1,6 +1,6 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { commands, type FoundLink, type LinkDraft, type ProjectLink } from "@/bindings";
+import { commands, type FoundLink, type LinkDraft, type Project, type ProjectLink } from "@/bindings";
 import { errorMessage } from "@/lib/errors";
 import { plural } from "@/lib/format";
 import { useIsHere } from "@/lib/useIsHere";
@@ -15,6 +15,36 @@ export function useLinks(workspaceId: string) {
 /** The links that were found in the files and wait for the user. */
 export function useFoundLinks(workspaceId: string) {
   return useQuery({ queryKey: qk.linkFound(workspaceId), queryFn: () => commands.linkFound(workspaceId) });
+}
+
+/** What stands behind each link: every use with its file and line. */
+export function useLinkCalls(workspaceId: string) {
+  return useQuery({ queryKey: qk.linkCalls(workspaceId), queryFn: () => commands.linkCalls(workspaceId) });
+}
+
+/** Looks again at what stands behind the links of a project. */
+export function useLookAtLinks(workspaceId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (projectId: string) => commands.linkLook(projectId),
+    onSettled: () => qc.invalidateQueries({ queryKey: qk.linkCalls(workspaceId) }),
+  });
+}
+
+/** What does not fit any more between a project and the ones it is linked with, as its files are now. `stamp` says which files. */
+export function useBreaks(project: Project, stamp: string) {
+  const qc = useQueryClient();
+  return useQuery({
+    queryKey: qk.linkBreaks(project.id, stamp),
+    queryFn: async () => {
+      const looked = await commands.linkLook(project.id);
+      void qc.invalidateQueries({ queryKey: qk.linkCalls(project.workspace_id) });
+      return looked.flatMap(({ link_id, calls }) => calls.filter((c) => c.state === "missing").map((call) => ({ link_id, call })));
+    },
+    staleTime: Infinity,
+    retry: false,
+    placeholderData: (before) => before,
+  });
 }
 
 /** Adds a link. */

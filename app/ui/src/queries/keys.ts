@@ -113,6 +113,8 @@ export const qk = {
   links: ["links"] as const,
   linkList: (workspaceId: string) => ["links", "list", workspaceId] as const,
   linkFound: (workspaceId: string) => ["links", "found", workspaceId] as const,
+  linkCalls: (workspaceId: string) => ["links", "calls", workspaceId] as const,
+  linkBreaks: (projectId: string, stamp: string) => ["link-breaks", projectId, stamp] as const,
   linkDetecting: (workspaceId: string) => ["link-detecting", workspaceId] as const,
   /** Everything that projects tell each other. */
   messages: ["messages"] as const,

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import type { GitLook, Project } from "@/bindings";
-import { Button } from "@/components/Button";
+import { Button, LinkButton } from "@/components/Button";
 import { Field, Textarea } from "@/components/Field";
 import { Icon } from "@/components/Icon";
 import { SureButton } from "@/components/SureButton";
@@ -8,6 +8,7 @@ import { Working } from "@/components/Working";
 import { errorMessage } from "@/lib/errors";
 import { plural } from "@/lib/format";
 import { useCommit, useCommitWords, useUndoCommit, useUndoMerge } from "@/queries/git";
+import { useBreaks } from "@/queries/links";
 import { useKeptText } from "@/stores/planning";
 import { MoveDialog } from "../project/git/MoveDialog";
 import { useTrustFirst } from "../project/plan/useTrustFirst";
@@ -45,6 +46,24 @@ export function UndoMerge({ project, commit, subject }: { project: Project; comm
   );
 }
 
+/** So many are said here; the page Links has them all. */
+const SHOWN = 3;
+
+/** Says what the files break in a linked project. It warns, and forbids nothing. */
+function Breaks({ project, stamp }: { project: Project; stamp: string }) {
+  const { data } = useBreaks(project, stamp);
+  const [first] = data ?? [];
+  if (!data || !first) return null;
+  return (
+    <section aria-label="Linked projects" className="flex min-w-0 flex-col items-start gap-1 text-human">
+      <b>A linked project does not fit any more</b>
+      {data.slice(0, SHOWN).map(({ link_id, call }) => <span key={`${link_id} ${call.name}`} dir="auto" className="wrap-anywhere">{`${call.words} ${call.place}`}</span>)}
+      {data.length > SHOWN && <span>{`And ${data.length - SHOWN} more.`}</span>}
+      <LinkButton to={`/w/${project.workspace_id}/links?link=${first.link_id}`}>Look at it</LinkButton>
+    </section>
+  );
+}
+
 export function CommitForm({ project, look, paths, shared }: { project: Project; look: GitLook; paths: string[]; shared: string | null }) {
   const commit = useCommit(project.id);
   const ask = useCommitWords(project.id);
@@ -58,6 +77,7 @@ export function CommitForm({ project, look, paths, shared }: { project: Project;
   };
   return (
     <form className="flex min-w-0 flex-col gap-2" onSubmit={submit}>
+      <Breaks project={project} stamp={look.stamp} />
       <Field label="Message" hint={look.style[0] ? `Your last commit: ${look.style[0]}` : undefined}>
         {({ id, describedBy }) => <span id={MESSAGE_ID} tabIndex={-1} onFocus={(e) => e.target === e.currentTarget && e.currentTarget.querySelector("textarea")?.focus()}><Textarea id={id} aria-describedby={describedBy} rows={2} value={message} onChange={(e) => setMessage(e.target.value)} /></span>}
       </Field>

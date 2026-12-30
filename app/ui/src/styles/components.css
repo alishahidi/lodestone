@@ -1501,28 +1501,12 @@
     border-color: var(--acc);
   }
   /* the map of the links beside one project: a wide window gives its room to the map */
-  .app .linkcols {
-    grid-template-columns: minmax(0, 736px) minmax(240px, 1fr);
-  }
-  @media (min-width: 1500px) {
-    .app .linkcols {
-      grid-template-columns: minmax(0, 1fr) minmax(240px, 480px);
-    }
-  }
-  @media (max-width: 1180px) {
-    .app .linkcols {
-      grid-template-columns: minmax(0, 1fr);
-    }
-  }
   /* the links of a project: many scroll by themselves, so that the note of the chosen one stays in view */
   .ownlinks {
     max-height: max(208px, 35vh);
     overflow-y: auto;
   }
   /* the map of the links: lines for the eyes, projects as buttons */
-  .linkmap {
-    max-height: max(320px, calc(100vh - 232px));
-  }
   .linkmap .line {
     fill: none;
     stroke: var(--line2);
@@ -1531,6 +1515,12 @@
   .linkmap .line.on {
     stroke: var(--acc);
     stroke-width: 2.5;
+  }
+  .linkmap .line.bad {
+    stroke: var(--failed);
+  }
+  .linkmap .head.bad {
+    fill: var(--failed);
   }
   .linkmap .line.found {
     stroke-dasharray: 6 4;
@@ -1553,6 +1543,9 @@
   }
   .linkmap .name.on {
     fill: var(--fg);
+  }
+  .linkmap .name.bad {
+    fill: var(--failed);
   }
   /* a list beside what is open: it scrolls by itself, so that what is opened stays in view */
   .beside {
