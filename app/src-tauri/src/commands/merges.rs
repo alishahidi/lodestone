@@ -6,7 +6,7 @@ use std::path::Path;
 use lodestone_context::secrets::{is_secret, mask};
 use lodestone_domain::conflicts::{Conflict, ConflictPlace, Decision, Explained, MergeDraft, Part};
 use lodestone_domain::verify::Check;
-use lodestone_domain::walk::{StepKind, Walk, WalkMerge};
+use lodestone_domain::walk::{Walk, WalkMerge};
 use lodestone_domain::Project;
 use lodestone_git::{Clash, Git, GitError, MergeTry, PlanBranch, Source};
 use lodestone_orchestrator::commands::COMMAND_LIMIT;

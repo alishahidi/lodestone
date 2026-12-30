@@ -888,7 +888,7 @@ impl Going<'_> {
             Prepared::Nothing => {
                 let full = match &remote {
                     Some(remote) => format!("refs/remotes/{remote}/{}", from.name()),
-                    None => from.full_name(),
+                    None => format!("refs/heads/{}", from.name()),
                 };
                 // The questions about it still get their answer: the merge from then is looked at.
                 if let Some((ours, commit)) = Git.brought_by(self.root(), &full, &into).await? {

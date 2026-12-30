@@ -9,7 +9,7 @@ use lodestone_domain::Project;
 use lodestone_files as files;
 use lodestone_git::{ChangeKind, Git, Part};
 use lodestone_orchestrator::facts::without_secrets;
-use lodestone_planner::PlanningEvent;
+use lodestone_planner::run::PlanningEvent;
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
