@@ -238,6 +238,8 @@ test("a merge goes into the new branch that was chosen, also after a restart", a
   await box(page).fill("merge develop into this branch and test it");
   await page.getByRole("combobox", { name: "Work on" }).click();
   await page.getByRole("option", { name: "A new branch" }).click();
+  // The name comes from what was written, and that is thought of a moment later.
+  await expect(page.getByRole("textbox", { name: "Name of the branch" })).toHaveValue(/merge-develop/);
   const name = await page.getByRole("textbox", { name: "Name of the branch" }).inputValue();
   await page.getByRole("button", { name: "Do it", exact: true }).click();
   await expect(page.getByLabel("The merge")).toContainText(name);

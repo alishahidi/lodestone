@@ -75,6 +75,8 @@ export const contrast = async (page: Page) => {
   // What fades in is measured when it is there. Something that turns without an end is not waited for.
   await page.evaluate(() => Promise.race([new Promise((done) => setTimeout(done, 1000)), Promise.all(document.getAnimations().filter((a) => a.playState === "running" && a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined)))]));
   return page.locator("body").evaluate((body) => {
+    // Something new can begin to fade in after the wait, such as a line of Claude Code.
+    for (const a of document.getAnimations()) if (a.playState === "running" && a.effect?.getTiming().iterations !== Infinity) a.finish();
     const c = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
     const rgba = (color: string) => {
       c.clearRect(0, 0, 1, 1);
