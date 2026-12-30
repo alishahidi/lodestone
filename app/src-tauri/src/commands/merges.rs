@@ -95,17 +95,12 @@ async fn known_here(
     };
     match (is_here && from != into, is_there) {
         (true, false) => Ok(None),
-        // This computer can know newer commits of the remote than its own branch has.
+        // This computer can know newer commits of the remote than its own branch has. When both have some of their own, the user
+        // chose the branch of this computer.
         (true, true) => match &remote {
             Some(known) => match apart(root, known, from.name()).await? {
-                (_, 0) => Ok(None),
-                (0, _) => Ok(remote),
-                _ => {
-                    let name = from.name();
-                    Err(invalid(format!(
-                        "{name} has other commits on this computer than on {known}. Switch to {name} and bring them together first. Nothing was merged."
-                    )))
-                }
+                (0, 1..) => Ok(remote),
+                _ => Ok(None),
             },
             None => Ok(None),
         },

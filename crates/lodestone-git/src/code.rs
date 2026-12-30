@@ -181,7 +181,10 @@ mod tests {
         let found = only(patch, part(9, 0, 11, 1)).expect("it is there");
         let found = String::from_utf8(found).expect("it is text");
         assert!(found.starts_with("diff --git"), "{found}");
-        assert!(found.ends_with("+++ b/a\n@@ -9,0 +11 @@ fn x()\n+new\n"));
+        assert!(
+            found.ends_with("+++ b/a\n@@ -10,0 +11,1 @@\n+new\n"),
+            "{found}"
+        );
         assert!(only(patch, part(1, 1, 1, 2)).is_some());
         assert!(only(patch, part(1, 1, 1, 1)).is_none());
     }

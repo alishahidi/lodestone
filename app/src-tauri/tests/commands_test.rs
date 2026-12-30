@@ -5850,6 +5850,7 @@ async fn a_file_is_written_only_over_what_was_shown_and_can_be_put_back() {
     let t = TestApp::new().await;
     let ws = t.workspace("Acme").await;
     let (p, root) = a_finished_plan(&t, &ws, "billing-api").await;
+    git(&root, &["switch", "--quiet", "lodestone/tasks"]);
     let id = || p.id.clone();
     let read = |path: &str| code::code_read(t.state(), id(), path.into());
     let save = |path: &str, text: &str, stamp: &str| {
