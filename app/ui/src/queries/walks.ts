@@ -55,15 +55,6 @@ export function useOpenWalksOf(workspaceIds: string[]) {
   return useQueries({ queries: workspaceIds.map(openWalksOptions) });
 }
 
-/** One request. While it is worked on it is read again now and then, in case an event was missed. */
-export function useWalk(id: string) {
-  return useQuery({
-    queryKey: qk.walk(id),
-    queryFn: () => commands.walkGet(id),
-    refetchInterval: ({ state }) => (state.data?.walk.state === "running" ? 3000 : false),
-  });
-}
-
 /** Every message of the talk that this one belongs to, in its order. */
 export function useThread(id: string) {
   return useQuery({

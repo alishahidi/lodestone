@@ -2521,6 +2521,15 @@ function makeLong(db: Db) {
   for (const item of db.library.items) item.name = veryLong(item.name);
 }
 
+const persian = ["یادآوری سه روز پیش از سررسید فاکتور برای مشتری", "افزودن کلید یکتا به POST /invoices تا هیچ فاکتوری دو بار ساخته نشود", "چرا آزمون واحد در شاخهٔ feat/login رد می‌شود؟"];
+
+/** What a person writes in Persian, everywhere where titles and requests come out. Keys, paths and branches stay as they are. */
+function inPersian(value: unknown, at = 0): unknown {
+  if (Array.isArray(value)) return value.map((v, i) => inPersian(v, i));
+  if (typeof value !== "object" || value === null) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, v]) => [key, typeof v === "string" && v && /^(title|request|description|summary|status_reason|question)$/.test(key) ? persian[(at + key.length) % 3] : inPersian(v, at)]));
+}
+
 /** Installs the mock backend. Call before the app renders. */
 export function installMockIpc(): void {
   const mode = new URLSearchParams(window.location.search).get("mock");
@@ -2536,7 +2545,8 @@ export function installMockIpc(): void {
         setTimeout(async () => {
           try {
             // A copy, as over real IPC: a shared object would change under the query cache.
-            resolve(structuredClone(await handle(db, cmd, (payload ?? {}) as Args)));
+            const answer = structuredClone(await handle(db, cmd, (payload ?? {}) as Args));
+            resolve(mode === "persian" ? inPersian(answer) : answer);
           } catch (e) {
             reject(e);
           }

@@ -33,8 +33,8 @@ async function isWhole(page: Page) {
 }
 
 for (const [name, route] of Object.entries(screens)) {
-  test(`${name}: with much, long and no data`, async ({ page }) => {
-    for (const mode of ["many", "long", "setup"]) {
+  test(`${name}: with much, long, Persian and no data`, async ({ page }) => {
+    for (const mode of ["many", "long", "setup", "persian"]) {
       await test.step(mode, async () => {
         await show(page, mode, route);
         await isWhole(page);
