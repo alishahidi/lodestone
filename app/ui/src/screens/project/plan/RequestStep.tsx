@@ -164,6 +164,8 @@ export function RequestStep({ project, draft: last }: { project: Project; draft:
   const written = usePlanning((s) => s.texts[project.id]);
   const setText = usePlanning((s) => s.setText);
   const showView = usePlanning((s) => s.showView);
+  // "Back" on the next step opened this one, and is gone now.
+  const cameBack = usePlanning((s) => s.views[project.id] === "request");
 
   const running = run?.status === "pending";
   const sizing = running && run.step === "size";
@@ -174,8 +176,8 @@ export function RequestStep({ project, draft: last }: { project: Project; draft:
 
   // The button that had the focus is gone once a run starts or stops. The box is always there.
   useEffect(() => {
-    if (cameFromComposer) box.current?.focus();
-  }, [cameFromComposer]);
+    if (cameFromComposer || cameBack) box.current?.focus();
+  }, [cameFromComposer, cameBack]);
   const start = (request: string) => {
     box.current?.focus();
     sizeRequest.mutate(request);

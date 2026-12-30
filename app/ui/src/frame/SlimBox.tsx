@@ -38,7 +38,7 @@ export function SlimBox({ workspaceId }: { workspaceId: string }) {
     void navigate(`/w/${workspaceId}`, { state: { write: true, project: tab ? project.id : undefined, sendNow: there ? undefined : words } });
   };
   return (
-    <form className="slimbox" aria-label="Ask from here" onSubmit={(e) => (e.preventDefault(), send())}>
+    <form className="slimbox" onSubmit={(e) => (e.preventDefault(), send())}>
       <WriteBox inputRef={box} rows={1} enterSends value={text} onSend={send} onChange={(words) => setText(key, words)} aria-label="Ask, or say what to change here" placeholder="Ask, or say what to change here" />
       <Button type="submit" variant="primary" aria-disabled={!text.trim()} title="Enter sends, Shift+Enter begins a new line"><Icon name="send" />Send</Button>
     </form>

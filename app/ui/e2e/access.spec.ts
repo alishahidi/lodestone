@@ -116,7 +116,7 @@ test("nothing moves for somebody who asked for less motion", async ({ page }) =>
 for (const wish of ["reduce", "no-preference"] as const) {
   test(`what loads never looks frozen (${wish})`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: wish });
-    await page.goto("/?mock=slow#/w/ws0001");
+    await page.goto("/?mock=slow#/w/ws0001/overview");
     const sign = page.locator("#main .skel").first();
     await expect(sign).toBeVisible();
     const looks = await sign.evaluate(async (el) => {

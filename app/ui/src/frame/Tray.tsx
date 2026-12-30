@@ -9,7 +9,8 @@ import { StatusDot } from "@/components/Status";
 import { readStoredList, writeStored } from "@/lib/storage";
 import { useNow } from "@/lib/useNow";
 import { useBudgetToday, useWorkNows, useWorkspaces } from "@/queries/hooks";
-import { budgetNotice, inOrder, noteOf, noticesOf } from "./notices";
+import { useOpenWalksOf } from "@/queries/walks";
+import { budgetNotice, inOrder, noteOf, noticesOf, noticesOfWalks } from "./notices";
 
 const READ_KEY = "lodestone.readNotices";
 
@@ -21,13 +22,16 @@ export function Tray({ workspaceId }: { workspaceId: string | null }) {
   const found = useWorkspaces();
   const workspaces = found.data ?? [];
   const works = useWorkNows(workspaces.map((w) => w.id));
+  const walks = useOpenWalksOf(workspaces.map((w) => w.id));
   const budget = useBudgetToday();
   const today = budget.data;
-  const isReading = found.isPending || works.some((w) => w.isPending);
-  const failed = works.find((w) => w.isError && !w.data);
+  const isReading = found.isPending || [...works, ...walks].some((w) => w.isPending);
+  const failed = [...works, ...walks].find((w) => w.isError && !w.data);
+  const nameOf = (i: number) => (workspaces.length > 1 ? (workspaces[i]?.name ?? null) : null);
   const notices = inOrder([
     ...budgetNotice(today, workspaceId, now),
-    ...works.flatMap(({ data }, i) => (data ? noticesOf(data, workspaces.length > 1 ? (workspaces[i]?.name ?? null) : null) : [])),
+    ...works.flatMap(({ data }, i) => (data ? noticesOf(data, nameOf(i)) : [])),
+    ...walks.flatMap(({ data }, i) => (data ? noticesOfWalks(data, nameOf(i)) : [])),
   ]);
   const isNew = (id: string) => !read.includes(id);
   const news = notices.filter((n) => isNew(n.id));
@@ -35,7 +39,7 @@ export function Tray({ workspaceId }: { workspaceId: string | null }) {
   const markRead = (ids: string[]) => {
     const all = [...new Set([...read, ...ids])];
     // Only what is still there is remembered, so the list does not grow for ever. What is not read yet may be there.
-    const isWhole = Boolean(workspaceId && today && found.data) && works.every((w) => w.data);
+    const isWhole = Boolean(workspaceId && today && found.data) && [...works, ...walks].every((w) => w.data);
     const next = isWhole ? all.filter((id) => notices.some((n) => n.id === id)) : all;
     setRead(next);
     writeStored(READ_KEY, JSON.stringify(next));

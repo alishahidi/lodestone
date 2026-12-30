@@ -1,6 +1,6 @@
 import { create } from "zustand";
-import { createJSONStorage, persist } from "zustand/middleware";
-import { readStored, writeStored } from "@/lib/storage";
+import { persist } from "zustand/middleware";
+import { onDisk } from "@/lib/storage";
 
 /** What happens with a message. */
 export type Mode = "ask" | "go" | "answer" | "talk";
@@ -39,9 +39,9 @@ export const useBox = create<BoxStore>()(
       version: 1,
       // "Ask first" was the usual one before, and nobody had to choose it. It can be chosen again.
       migrate: (kept) => ({ ...(kept as BoxStore), mode: (kept as BoxStore).mode === "ask" ? "go" : (kept as BoxStore).mode }),
-       storage: createJSONStorage(() => ({ getItem: readStored, setItem: writeStored, removeItem: () => {} })) },
+       storage: onDisk() },
   ),
 );
 
-/** Where the words of the box on Home are kept, beside those of the projects. */
+/** Where the words of the box on the first page are kept, beside those of the projects. */
 export const homeKey = (workspaceId: string) => `home-${workspaceId}`;

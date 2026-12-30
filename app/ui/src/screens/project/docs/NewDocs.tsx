@@ -12,6 +12,7 @@ import { taskPath } from "@/lib/tasks";
 import { useSaveDoc } from "@/queries/docs";
 import { useDoRequest } from "@/queries/hooks";
 import { useTrustFirst } from "../plan/useTrustFirst";
+import { useKeptText } from "@/stores/planning";
 
 /** One or many new documents by one layout: empty ones to fill in, or written by Claude Code from the code. */
 export function NewDocs({ project, files, hasRules, onMade, onClose }: { project: Project; files: DocFile[]; hasRules: boolean; onMade: (path: string) => void; onClose: () => void }) {
@@ -20,9 +21,9 @@ export function NewDocs({ project, files, hasRules, onMade, onClose }: { project
   const [layoutId, setLayoutId] = useState(all[0]!.id);
   const layout = all.find((l) => l.id === layoutId) ?? all[0]!;
   const builtIn = layouts.find((l) => l.id === layout.id);
-  const [titles, setTitles] = useState("");
+  const [titles, setTitles] = useKeptText(project.id, "new documents");
   const [own, setFolder] = useState<string | null>(null);
-  const [about, setAbout] = useState("");
+  const [about, setAbout] = useKeptText(project.id, "about new documents");
   const [error, setError] = useState<unknown>(null);
   const [isMaking, setMaking] = useState(false);
   const saving = useSaveDoc(project.id);
@@ -35,12 +36,14 @@ export function NewDocs({ project, files, hasRules, onMade, onClose }: { project
   const why = names.length === 0 ? "Write a title first" : taken.length > 0 ? `There is a document ${taken[0]} already` : undefined;
   const isBusy = isMaking || run.isPending;
   const text = async () => builtIn?.text ?? (await commands.docRead(project.id, layout.path ?? "")).text;
+  const forget = () => (setTitles(""), setAbout(""));
   const make = async () => {
     setError(null);
     setMaking(true);
     try {
       const parts = await text();
       for (const [i, name] of names.entries()) await saving.mutateAsync({ path: paths[i]!, text: withTitle(parts, name), stamp: null });
+      forget();
       onMade(paths[0]!);
     } catch (e) {
       setError(e);
@@ -53,7 +56,7 @@ export function NewDocs({ project, files, hasRules, onMade, onClose }: { project
       setError(null);
       try {
         const request = writeRequest({ titles: names, folder, layout: await text(), about, hasRules });
-        run.mutate({ request, typed: request, way: "normal" }, { onSuccess: (task) => navigate(taskPath(task)), onError: setError });
+        run.mutate({ request, typed: request, way: "normal" }, { onSuccess: (task) => (forget(), navigate(taskPath(task))), onError: setError });
       } catch (e) {
         setError(e);
       }

@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useIsMutating, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { commands, events, type TalkPlace, type TaskWay, type Understood, type WalkEnds, type WalkView } from "@/bindings";
 import { hasMerge } from "@/lib/walks";
 import { useBranches } from "@/stores/branches";
@@ -41,9 +41,16 @@ export function useWalks(projectId: string) {
   return useQuery({ queryKey: qk.walks(projectId), queryFn: () => commands.walkList(projectId) });
 }
 
+const openWalksOptions = (workspaceId: string) => ({ queryKey: qk.openWalks(workspaceId), queryFn: () => commands.walkOpen(workspaceId), enabled: Boolean(workspaceId) });
+
 /** The requests of all projects of a workspace that are not over. */
 export function useOpenWalks(workspaceId: string) {
-  return useQuery({ queryKey: qk.openWalks(workspaceId), queryFn: () => commands.walkOpen(workspaceId), enabled: Boolean(workspaceId) });
+  return useQuery(openWalksOptions(workspaceId));
+}
+
+/** The same for several workspaces, in their order. */
+export function useOpenWalksOf(workspaceIds: string[]) {
+  return useQueries({ queries: workspaceIds.map(openWalksOptions) });
 }
 
 /** One request. While it is worked on it is read again now and then, in case an event was missed. */

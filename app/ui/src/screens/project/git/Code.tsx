@@ -15,6 +15,7 @@ import { useTrustFirst } from "../plan/useTrustFirst";
 import { FileChange } from "../task/Changes";
 import { MergeToDecide } from "./MergeToDecide";
 import { MoveDialog } from "./MoveDialog";
+import { useKeptText } from "@/stores/planning";
 
 /** By this the line with the branch finds the box for the message. */
 export const MESSAGE_ID = "commit-message";
@@ -55,7 +56,7 @@ function CommitForm({ project, look, paths, shared }: { project: Project; look: 
   const commit = useCommit(project.id);
   const ask = useCommitWords(project.id);
   const { withTrust, dialog } = useTrustFirst(project);
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useKeptText(project.id, "commit message");
   const [isMoving, setMoving] = useState(false);
   const why = paths.length === 0 ? "Choose a file below" : message.trim() ? null : "Write a message first";
   const submit = (e: FormEvent) => {

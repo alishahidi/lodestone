@@ -174,7 +174,7 @@
     flex: none;
   }
   /* The smallest window has room for all of it when the rows are a little lower. */
-  @media (max-height: 660px) {
+  @media (max-height: 940px) {
     .side .nav {
       height: 28px;
     }
@@ -277,7 +277,8 @@
     align-items: center;
     gap: 6px;
     height: 24px !important;
-    min-width: 0;
+    min-width: 24px;
+    justify-content: center;
     padding: 0 8px;
     border-radius: 4px;
     background: none !important;
@@ -288,6 +289,17 @@
   .statusitem:hover {
     background: var(--raise) !important;
     color: var(--fg);
+  }
+  /* The names give way first, then what the sidebar says too. */
+  .statusline > a:first-child,
+  .statusline > a:nth-child(2) {
+    flex: 0 1 auto !important;
+    overflow: hidden;
+  }
+  @media (max-width: 800px) {
+    .statusline > a:nth-child(2) {
+      display: none !important;
+    }
   }
   /* The heading of a group in the sidebar. */
   .grouphead {
@@ -318,7 +330,7 @@
     flex: none;
   }
   /* A low window has more use for the places than for these words. They are in the title. */
-  @media (max-height: 660px) {
+  @media (max-height: 940px) {
     .side:not(.mini) .sidefoot {
       display: flex;
     }
@@ -336,6 +348,12 @@
   .side.mini .projectnav {
     padding: 0 7px;
     overflow: hidden;
+  }
+  /* A very low window needs its room for the place itself. "New" has the box. */
+  @media (max-height: 480px) {
+    .slimbox {
+      display: none !important;
+    }
   }
   /* The box below a place. */
   .slimbox {

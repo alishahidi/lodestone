@@ -1,6 +1,7 @@
 /** Every screen, by its address. A new one belongs here. */
 export const screens: Record<string, string> = {
-  home: "/w/ws0001",
+  new: "/w/ws0001",
+  "workspace overview": "/w/ws0001/overview",
   "all requests": "/w/ws0001/requests",
   projects: "/w/ws0001/projects",
   live: "/w/ws0001/live",

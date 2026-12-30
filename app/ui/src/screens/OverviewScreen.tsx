@@ -94,7 +94,7 @@ function Usage({ workspaceId }: { workspaceId: string }) {
   );
 }
 
-/** Most projects on Home. The others are on their own screen, which has a filter. */
+/** Most projects on the overview. The others are on their own screen, which has a filter. */
 const MOST_PROJECTS = 20;
 
 const quietBar = { "--b": "var(--fg3)" } as CSSProperties;
@@ -123,7 +123,7 @@ function ProjectTiles({ projects }: { projects: ProjectSummary[] }) {
   );
 }
 
-function HomeContent({ workspaceId, projects }: { workspaceId: string; projects: ProjectSummary[] }) {
+function OverviewContent({ workspaceId, projects }: { workspaceId: string; projects: ProjectSummary[] }) {
   const [view, setView] = useState<View>("table");
   const work = useWorkNow(workspaceId);
   const walks = useOpenWalks(workspaceId).data ?? [];
@@ -187,7 +187,7 @@ function HomeContent({ workspaceId, projects }: { workspaceId: string; projects:
 }
 
 /** Home in grey: its title, what runs, three columns, and the projects. */
-function HomeShape() {
+function OverviewShape() {
   const part = (rows: number) => (
     <div>
       <div className="flex h-8 items-center border-b border-line"><Skeleton width="96px" /></div>
@@ -216,7 +216,7 @@ export function OverviewScreen() {
   if (failed) {
     return <ErrorState title="Could not load this workspace" error={failed.error} onRetry={() => failed.refetch()} />;
   }
-  if (!workspace.data || !projects.data) return <HomeShape />;
+  if (!workspace.data || !projects.data) return <OverviewShape />;
 
   const { name } = workspace.data;
   const severalProjects = projects.data.length > 1;
@@ -245,7 +245,7 @@ export function OverviewScreen() {
               </LinkButton>
             )}
           </PageHeader>
-          <HomeContent workspaceId={workspaceId} projects={projects.data} />
+          <OverviewContent workspaceId={workspaceId} projects={projects.data} />
         </>
       )}
       {adding && <AddProjectDialog workspaceId={workspaceId} onClose={() => setAdding(false)} />}

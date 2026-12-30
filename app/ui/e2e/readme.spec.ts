@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { trustAll } from "./page";
+import { choose, trustAll } from "./page";
 
 // Makes the pictures of the README, not part of CI: `README_SHOTS=1 pnpm exec playwright test readme`.
 const dir = "../../docs/images";
@@ -25,6 +25,7 @@ for (const theme of ["Dark", "Light"]) {
   test(`understood, ${theme}`, async ({ page }) => {
     await open(page, "/p/pr0004");
     const box = page.getByRole("textbox", { name: /What do you want to build/ });
+    await choose(page, page.getByRole("combobox", { name: "How it works" }), "Ask first");
     await box.fill("Fix the rounding and push it");
     await page.getByRole("button", { name: "Continue" }).click();
     await expect(page.getByRole("heading", { name: "A bug fix" })).toBeVisible();

@@ -259,7 +259,12 @@ function Middle({ workspaceId }: { workspaceId: string }) {
   return (
     <div className="scroll flex-1 overflow-x-hidden">
       <Talks workspaceId={workspaceId} />
-      {isLate ? <RowShapes rows={4} /> : <ProjectPlaces workspaceId={workspaceId} projects={list} />}
+      {projects.isError && !projects.data ? (
+        <button type="button" className="nav text-failed!" title="Try again" onClick={() => void projects.refetch()}>
+          <Icon name="retry" />
+          Projects could not be read
+        </button>
+      ) : isLate ? <RowShapes rows={4} /> : <ProjectPlaces workspaceId={workspaceId} projects={list} />}
       <Sections workspaceId={workspaceId} />
     </div>
   );

@@ -31,7 +31,7 @@ function Row({ entry, projects }: { entry: ChangeEntry; projects: ProjectSummary
   );
 }
 
-/** The requests for several projects, on Home. Nothing before the first one. */
+/** The requests for several projects, on the overview. Nothing before the first one. */
 export function ChangeList({ workspaceId, projects }: { workspaceId: string; projects: ProjectSummary[] }) {
   const changes = useChanges(workspaceId);
   if (changes.isError && !changes.data) {

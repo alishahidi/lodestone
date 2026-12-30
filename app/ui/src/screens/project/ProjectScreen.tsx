@@ -26,7 +26,6 @@ import { GitBar, GitBarShape } from "./git/GitBar";
 import { Graph } from "./graph/Graph";
 import { Overview } from "./Overview";
 import { Plan } from "./Plan";
-import { RequestPage } from "./request/RequestPage";
 import { Requests } from "./request/Requests";
 import { Roadmap } from "./roadmap/Roadmap";
 import { Settings } from "./Settings";
@@ -106,9 +105,9 @@ function Needs({ project, tab }: { project: Project; tab: string }) {
   );
 }
 
-function TabContent({ tab, walk, project }: { tab: string; walk: string | undefined; project: Project }) {
+function TabContent({ tab, project }: { tab: string; project: Project }) {
   if (tab === "overview") return <Overview key={project.id} project={project} />;
-  if (tab === "requests") return walk ? <RequestPage key={walk} project={project} /> : <Requests key={project.id} project={project} />;
+  if (tab === "requests") return <Requests key={project.id} project={project} />;
   if (tab === "docs") return <Docs key={project.id} project={project} />;
   if (tab === "plan") return <Plan key={project.id} project={project} />;
   if (tab === "roadmap") return <Roadmap key={project.id} project={project} />;
@@ -147,7 +146,7 @@ function ProjectShape({ tab }: { tab: string }) {
 
 /** A project: its header and tabs. The open tab is in the route. */
 export function ProjectScreen() {
-  const { id = "", walk, tab = walk ? "requests" : "overview" } = useParams();
+  const { id = "", tab = "overview" } = useParams();
   const navigate = useNavigate();
   const project = useProject(id);
   const work = useWorkNow(project.data?.workspace_id ?? "");
@@ -186,8 +185,8 @@ export function ProjectScreen() {
                   onChange={(v) => navigate(`/p/${p.id}/${v}`)}
                 />
               )}
-              <div key={walk ?? tab} className="appear min-w-0">
-                <TabContent tab={tab} walk={walk} project={p} />
+              <div key={tab} className="appear min-w-0">
+                <TabContent tab={tab} project={p} />
               </div>
             </div>
           ),

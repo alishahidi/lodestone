@@ -14,7 +14,7 @@ import { suggestWay, taskWay, ways, type Way } from "@/lib/ways";
 import { useHealth } from "@/queries/hooks";
 import { useStopReadingRequest, useUnderstand } from "@/queries/understand";
 import { useStartWalk, useWalkEnds } from "@/queries/walks";
-import { usePlanning } from "@/stores/planning";
+import { forgetText, usePlanning } from "@/stores/planning";
 import { useUnderstood } from "@/stores/understood";
 import { Elapsed, progressText } from "./plan/Progress";
 import { isReady, useOtherMerges } from "./OtherMerges";
@@ -230,10 +230,10 @@ export function Ways({ project, text, mode = "ask", related, about: before, plac
           isStarted={walks}
           isAsking={understand.isPending}
           error={understand.error}
-          onCorrect={(correction) => understand.mutate({ request: text, correction, before: answer, related, about: before })}
+          onCorrect={(correction) => understand.mutate({ request: text, correction, before: answer, related, about: before }, { onSuccess: () => forgetText(project.id, "correction") })}
           prompt={whole}
           onPrompt={(words) => edit(project.id, { of: written, text: words })}
-          merge={isMerge && <MergeLine ends={ends.data ?? null} error={ends.error} />}
+          merge={isMerge && <MergeLine projectId={project.id} ends={ends.data ?? null} error={ends.error} />}
           others={others}
           onInto={(name, branch) => setInto({ ...into, [name]: branch })}
           onWithout={(name) => {

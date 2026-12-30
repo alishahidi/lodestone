@@ -210,6 +210,19 @@ it("says itself which branch gets the merge, says it anew for another branch, an
   expect(commands.walkStart).not.toHaveBeenCalled();
 });
 
+it("says before the start that files are not committed where the merge goes, and only there", async () => {
+  commands.requestUnderstand.mockResolvedValue(merges);
+  commands.gitNow.mockResolvedValue({ branch: "feat/login", changed: 2 });
+  commands.walkEnds.mockImplementation((_: string, __: Understood, branch: BranchChoice | null) => Promise.resolve({ from: "develop", into: branch?.name ?? "feat/login", is_new: false }));
+  renderWithProviders(<Ways project={trusted} onText={vi.fn()} text="merge develop and test it" mode="go" planLabel="Plan it" disabled={false} onPlan={vi.fn()} onBegun={vi.fn()} />);
+  await userEvent.click(await screen.findByRole("button", { name: "Do it" }));
+  expect(await screen.findByText(/2 files in feat\/login are not committed/)).toBeVisible();
+  expect(screen.getByRole("link", { name: "Look at them and commit" })).toHaveAttribute("href", "/p/p1/code");
+  act(() => useBranches.getState().choose("p1", { name: "main", base: "main", finish: "merge", is_new: false }));
+  await waitFor(() => expect(screen.getByLabelText("The merge")).toHaveTextContent("main"));
+  expect(screen.queryByText(/not committed/)).toBeNull();
+});
+
 it("reads a changed prompt again before anything starts", async () => {
   commands.requestUnderstand.mockResolvedValue(merges);
   commands.walkEnds.mockResolvedValue({ from: "develop", into: "feat/login", is_new: false });

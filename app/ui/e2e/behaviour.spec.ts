@@ -22,8 +22,8 @@ const overflow = (page: Page, selector: string) =>
 
 test("the smallest window shows the whole frame", async ({ page }) => {
   await open(page, "/w/ws0001", { width: 960, height: 600 });
-  // The projects come a moment later, and take their room from the rest.
-  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /billing-api/ })).toBeVisible();
+  // The project comes a moment later, and takes its room from the rest.
+  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("combobox", { name: "Project" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Collapse", exact: true })).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(0);
 });
@@ -39,7 +39,7 @@ test("limits keep their gauges and stay in their column in a small window", asyn
 });
 
 test("a dialog scrolls when the window is shorter than it", async ({ page }) => {
-  await open(page, "/w/ws0001", { width: 640, height: 410 }); // 1280x820 at 200% zoom
+  await open(page, "/w/ws0001/overview", { width: 640, height: 410 }); // 1280x820 at 200% zoom
   await page.getByRole("button", { name: "Add project" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.hover();
@@ -100,7 +100,7 @@ test("focus is never lost when a dialog closes", async ({ page }) => {
   await page.getByRole("button", { name: "Delete project" }).click();
   await page.keyboard.type("billing-api");
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("heading", { name: "Acme Platform" })).toBeVisible();
+  await expect(page).toHaveURL(/#\/w\/ws0001$/);
   await expect(main).toBeFocused();
 });
 
@@ -136,31 +136,33 @@ test("a new task prefix shows in the activity", async ({ page }) => {
 });
 
 test("the keyboard alone sizes a request, and focus is never lost", async ({ page }) => {
-  await open(page, "/p/pr0004");
+  await open(page, "/p/pr0004/plan");
   const box = page.getByRole("textbox", { name: /What do you want to build/ });
   await box.fill("Bill in many currencies");
-  await page.keyboard.press("Tab"); // Continue, which asks Claude Code first
-  await page.keyboard.press("Tab"); // The other ways, and the first of them is the plan
-  await expect(page.getByRole("button", { name: "Other ways" })).toBeFocused();
+  /** Goes on with Tab. What it looks for is never far. */
+  const tabTo = async (name: string) => {
+    const wanted = page.getByRole("button", { name });
+    for (let i = 0; i < 4 && !(await wanted.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Tab");
+    await expect(wanted).toBeFocused();
+  };
+  await tabTo("Other ways"); // The first of them is the plan
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("menuitem", { name: /^Plan it/ })).toBeFocused();
+  await expect(page.getByRole("menuitem", { name: /^Size this request/ })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("tab", { name: "Plan" })).toHaveAttribute("aria-selected", "true");
   await expect(box).toBeFocused();
-  await page.keyboard.press("Tab");
-  await expect(page.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await tabTo("Cancel");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("button", { name: "Other ways" })).toBeEnabled();
   await expect(box).toBeFocused();
 
-  await page.keyboard.press("Tab"); // Continue again
-  await page.keyboard.press("Tab");
-  await expect(page.getByRole("button", { name: "Other ways" })).toBeFocused();
+  await tabTo("Other ways");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("menuitem", { name: /^Size this request/ })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("radio", { name: /Large/ })).toBeChecked();
   await expect(box).toBeFocused();
+  await tabTo("Attach");
   await page.keyboard.press("Tab");
   await page.keyboard.press("ArrowUp");
   await expect(page.getByRole("radio", { name: /Medium/ })).toBeChecked();
@@ -478,7 +480,7 @@ test("the focus is never lost after Hide, or after a drawer that another screen 
   await page.getByRole("button", { name: "Hide" }).press("Enter");
   await expect(page.getByRole("button", { name: /^Blocked/ })).toBeFocused();
 
-  await page.evaluate(() => (window.location.hash = "/w/ws0001"));
+  await page.evaluate(() => (window.location.hash = "/w/ws0001/overview"));
   await page.getByRole("link", { name: "Open BIL-44" }).click();
   await page.getByRole("dialog").waitFor();
   await page.keyboard.press("Escape");
@@ -562,7 +564,7 @@ test("a double click answers one question, and the thin sidebar shows that one w
   await page.waitForTimeout(700);
   await expect(allow).toHaveAttribute("aria-disabled", "false");
   await page.getByRole("button", { name: /collapse sidebar/ }).click();
-  const link = page.getByRole("link", { name: /^Live/ });
+  const link = page.getByRole("link", { name: /^New/ });
   const [rail, mark] = [await link.boundingBox(), await link.locator(".asks").boundingBox()];
   if (!rail || !mark) throw new Error("no mark");
   expect(mark.x + mark.width).toBeLessThanOrEqual(rail.x + rail.width + 1);
@@ -639,7 +641,7 @@ test("a cancelled task stays on Live with the reason, and needs the user", async
   await expect(pane).toContainText("You cancelled it: It changes the wrong filter.");
   await expect(cancelling).toHaveCount(0);
   await expect(pane).toBeFocused();
-  await page.getByRole("link", { name: "Home" }).click();
+  await page.getByRole("link", { name: "Overview", exact: true }).click();
   await expect(page.getByText(/You cancelled it: It changes the wrong filter\./)).toBeVisible();
 });
 
@@ -808,7 +810,8 @@ for (const [width, height] of [[1024, 700], [1280, 820]] as const)
     await expect(page.getByRole("button", { name: "Resume WEB-19" })).toBeVisible();
     // Each has one band, here and on the page of its project.
     await expect(band.getByRole("region", { name: "SHA-8 needs you" })).toHaveCount(1);
-    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /shared-lib/ }).click();
+    await page.getByRole("navigation", { name: "Main" }).getByRole("combobox", { name: "Project" }).click();
+    await page.getByRole("option", { name: "shared-lib" }).click();
     await expect(rows).toHaveCount(1);
     await expect(rows).toHaveAccessibleName("SHA-8 needs you");
     await page.getByRole("tab", { name: "Board" }).click();
@@ -817,7 +820,7 @@ for (const [width, height] of [[1024, 700], [1280, 820]] as const)
     await take(page, "More for SHA-8", /^Skip/, "Enter");
     await page.getByRole("dialog").getByRole("button", { name: "Skip" }).press("Enter");
     await expect(band).toHaveCount(0);
-    await expect(page.getByRole("link", { name: /^Live/ })).toHaveAccessibleName(/2 things need you/);
+    await expect(page.getByRole("link", { name: /^New/ })).toHaveAccessibleName(/2 things need you/);
   });
 
 test("a branch is made, and merged only when its work is over", async ({ page }) => {

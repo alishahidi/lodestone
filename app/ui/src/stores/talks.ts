@@ -1,6 +1,6 @@
 import { create } from "zustand";
-import { createJSONStorage, persist } from "zustand/middleware";
-import { readStored, writeStored } from "@/lib/storage";
+import { persist } from "zustand/middleware";
+import { onDisk } from "@/lib/storage";
 
 /** What was written while the talk still worked. It is sent when that is over. */
 export interface Queued {
@@ -53,7 +53,7 @@ export const useTalks = create<Talks>()(
       another: {},
       setAnother: (talkId, from) => set((s) => ({ another: { ...s.another, [talkId]: from } })),
     }),
-    { name: "lodestone.talks", storage: createJSONStorage(() => ({ getItem: readStored, setItem: writeStored, removeItem: () => {} })) },
+    { name: "lodestone.talks", storage: onDisk() },
   ),
 );
 

@@ -24,7 +24,7 @@ export function useStepText(task: Task): string {
   return run && task.status !== "paused" ? `${attempt}, ${run.step}` : attempt;
 }
 
-/** A task that runs, on Home. */
+/** A task that runs, on the overview. */
 export function RunningRow({ item: { task, project, run } }: { item: WorkItem }) {
   const latest = useTaskRuns((s) => s.runs[task.id]);
   // How it went before the pause is over.

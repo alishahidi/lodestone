@@ -27,8 +27,8 @@ async function isWhole(page: Page) {
   expect.soft(problems.get(page)).toEqual([]);
   expect.soft((await page.locator("#main").innerText()).trim()).not.toBe("");
   expect.soft(await cut(page)).toEqual([]);
-  const bar = page.locator(".topbar");
-  expect.soft(await bar.evaluate((b) => b.scrollWidth - b.clientWidth), "the top bar sticks out").toBe(0);
+  const bar = page.locator(".statusline");
+  expect.soft(await bar.evaluate((b) => b.scrollWidth - b.clientWidth), "the line below sticks out").toBe(0);
   expect.soft(await contrast(page)).toEqual([]);
 }
 

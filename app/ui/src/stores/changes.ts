@@ -1,6 +1,8 @@
 import { create } from "zustand";
+import { persist } from "zustand/middleware";
 import { events } from "@/bindings";
 import type { RunProgress } from "./planning";
+import { onDisk } from "@/lib/storage";
 
 /** What the user writes for a change set, before it is planned. */
 export interface ChangeDraft {
@@ -28,8 +30,8 @@ interface ChangeStore {
 /** Where the next change set of a workspace is written. */
 export const newKey = (workspaceId: string) => `new-${workspaceId}`;
 
-/** What is written for change sets. It outlives the screen, but is never kept on disk. */
-export const useChangeStore = create<ChangeStore>()((set) => ({
+/** What is written for change sets. It outlives the screen and the window. */
+export const useChangeStore = create<ChangeStore>()(persist((set) => ({
   drafts: {},
   write: (key, draft) => set((s) => ({ drafts: { ...s.drafts, [key]: draft } })),
   wishes: {},
@@ -41,7 +43,7 @@ export const useChangeStore = create<ChangeStore>()((set) => ({
     set((s) => ({ runs: { ...s.runs, [id]: { startedAt: s.runs[id]?.startedAt ?? Date.now(), ...progress } } })),
   open: null,
   setOpen: (open) => set({ open }),
-}));
+}), { name: "lodestone.changes", storage: onDisk(), partialize: ({ drafts, wishes }) => ({ drafts, wishes }) }));
 
 let listening: Promise<unknown> | null = null;
 

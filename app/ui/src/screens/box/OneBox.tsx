@@ -28,7 +28,7 @@ const modes: { value: Mode; label: string }[] = [
 ];
 
 /**
- * The one box for every message, the same on Home and in a project. Without an `open` project, the words, the user or the last work say
+ * The one box for every message, the same on the first page and in a project. Without an `open` project, the words, the user or the last work say
  * which one is meant. The words are kept under `textKey` until something is made of them.
  */
 export function OneBox({ projects, open, workspaceId, textKey, inputRef, talk: inTalk, isCompact = inTalk !== undefined, sendNow = null, first = null }: {
