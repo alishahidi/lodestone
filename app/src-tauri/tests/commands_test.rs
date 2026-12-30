@@ -5489,9 +5489,11 @@ async fn a_talk_waits_in_the_bin_for_thirty_days_and_can_be_taken_out() {
 
 /// Puts a talk into the bin, and says when that was.
 async fn first_binned(t: &TestApp, workspace_id: &str, id: &str) -> i64 {
-    walks::walk_bin(t.state(), id.to_owned()).await.unwrap();
+    walks::walk_bin(t.state(), id.to_owned())
+        .await
+        .expect("the talk is there");
     let binned = walks::walk_binned(t.state(), workspace_id.to_owned());
-    binned.await.unwrap()[0].binned_at
+    binned.await.expect("the talk is there")[0].binned_at
 }
 
 #[cfg(unix)]
