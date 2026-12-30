@@ -566,7 +566,8 @@ impl Walk {
             }
         }
         let fits = find(StepKind::Fits).map_or(&[][..], |s| s.fits.as_slice());
-        for fit in fits.iter().filter(|f| f.state == FitState::Missing) {
+        // What is not sure is said too: "ready" would be a promise.
+        for fit in fits.iter().filter(|f| f.state != FitState::Has) {
             say(Verdict::Look, fit.words.clone());
         }
         let files = find(StepKind::Changes).map_or(&[][..], |s| s.files.as_slice());
@@ -846,7 +847,10 @@ mod tests {
         walk.steps[2].fits = states.map(|s| fit(s, s.as_str())).to_vec();
         assert_eq!(
             walk.verdict(),
-            Some((Verdict::Look, vec!["missing".to_owned()]))
+            Some((
+                Verdict::Look,
+                vec!["missing".to_owned(), "unclear".to_owned()]
+            ))
         );
     }
 

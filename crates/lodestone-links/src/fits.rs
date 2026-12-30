@@ -2,6 +2,7 @@
 //! It knows the usual ways of many languages and tools, and says nothing where it knows none. Only names, files and lines
 //! leave this module. A value is never kept, because it can be a secret.
 
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
@@ -46,27 +47,86 @@ pub struct Sides<'a> {
     pub branch: &'a str,
 }
 
-/// `${NAME}` and `${NAME:the usual}`.
-static HOLE: LazyLock<Regex> = LazyLock::new(|| pattern(r"\$\{([A-Za-z][\w.\-]*)(:[^}]*)?\}"));
-/// `process.env.NAME`, and what stands behind it when there is a usual value.
-static DOTTED: LazyLock<Regex> = LazyLock::new(|| {
-    pattern(r"\b(?:process|import\.meta)\.env\.([A-Z][A-Z0-9_]*)\b(\s*(?:\|\||\?\?))?")
+/// `${NAME}` and `${NAME:the usual}`. Compose writes `${NAME:-the usual}` and `${NAME-the usual}`, and `${NAME:?why}` when it must be there.
+static HOLE: LazyLock<Regex> = LazyLock::new(|| pattern(r"\$\{([A-Za-z][\w.\-]*)([:?][^}]*)?\}"));
+/// `process.env.NAME`.
+static DOTTED: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"\b(?:process|import\.meta)\.env\.([A-Z][A-Z0-9_]*)\b"));
+/// What stands behind a setting that the program cannot do without: `|| throw`, `or die`, and arguments that are no usual value.
+static MUST: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(concat!(
+        r"^[)\]\s]*(?:(?:\|\||\?\?|\?:|or\b)\s*\(?\s*(?:raise|throw|die|abort|exit|panic|fail)",
+        r"|,\s*(?:System\.)?EnvironmentVariableTarget)",
+    ))
 });
-/// `os.getenv("NAME")`, `os.environ["NAME"]`, `env::var("NAME")`, `ENV.fetch("NAME")` and the like. The last part is there when
-/// a usual value follows.
+/// A usual value that says nothing: `|| ""`.
+static EMPTY: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(r#"^[)\]\s]*(?:,|\|\||\?\?|\?:|or\b)\s*(?:""|''|``|null\b|nil\b|None\b|undefined\b)"#)
+});
+/// A usual value: `, "x"`, `|| "x"`, `?? "x"`, `?: "x"`, `or "x"`, `.unwrap_or("x")` and `.orElse("x")`.
+static USUAL: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(r"^[)\]\s]*(?:,|\|\||\?\?|\?:|or\b|\.unwrap_or|\.or_else|\.orElse|\.map_or)")
+});
+/// The program asks whether it is there: `== "true"`, `.is_ok()`, and in Go `if url == ""` on the next line.
+static ASKED: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(r#"^[)\]\s]*(?:[=!]=|\.ok\(|\.is_ok|\.is_err|if\s+\w+\s*[=!]=\s*"")"#)
+});
+/// `NAME ? a : b` and `NAME?.trim()`. In Rust the same sign means that it must be there.
+static CHOSEN: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[)\]\s]*\?"));
+/// The block of Ruby that gives a usual value: `ENV.fetch("NAME") { "x" }`.
+static BLOCK: LazyLock<Regex> = LazyLock::new(|| pattern(r"^\s*\)\s*(?:\{|do\b)"));
+static CONDITION: LazyLock<Regex> = LazyLock::new(|| pattern(r"\b(?:if|unless|elif|while)\b"));
+/// Names that the computer or the tool gives by itself.
+const GIVEN_BY_ITSELF: [&str; 20] = [
+    "NODE_ENV",
+    "RAILS_ENV",
+    "RACK_ENV",
+    "CI",
+    "HOME",
+    "PATH",
+    "PWD",
+    "USER",
+    "USERNAME",
+    "USERPROFILE",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "SHELL",
+    "LANG",
+    "TERM",
+    "TZ",
+    "TMP",
+    "TEMP",
+    "TMPDIR",
+    "HOSTNAME",
+];
+/// What Vite gives by itself in `import.meta.env`.
+const GIVEN_BY_VITE: [&str; 5] = ["MODE", "DEV", "PROD", "SSR", "BASE_URL"];
+/// `os.getenv("NAME")`, `os.environ["NAME"]`, `env::var("NAME")`, `ENV.fetch("NAME")` and the like.
 static CALLED: LazyLock<Regex> = LazyLock::new(|| {
     pattern(concat!(
         r"(?:\b(?:getenv|Getenv|LookupEnv|environ|environ\.get|env|env\.get|env::var|env::var_os|ENV|ENV\.fetch",
         r"|environment|get_env|GetEnvironmentVariable)|\benv!|\$_ENV)",
-        r#"\s*[(\[]\s*["']([A-Z][A-Z0-9_]*)["']\s*(,)?"#,
+        r#"\s*[(\[]\s*["']([A-Z][A-Z0-9_]*)["']"#,
     ))
 });
 /// `NAME=value`, `NAME: value` and `- NAME=value`, as in files with an environment, Compose and Kubernetes.
-static SET: LazyLock<Regex> =
-    LazyLock::new(|| pattern(r#"(?m)^\s*(?:-\s+|export\s+)?["']?([A-Z][A-Z0-9_]*)["']?\s*[=:]"#));
-/// `- name: NAME` of Kubernetes.
-static NAMED: LazyLock<Regex> =
-    LazyLock::new(|| pattern(r#"(?m)^\s*(?:-\s+)?name:\s*["']?([A-Z][A-Z0-9_]*)["']?\s*$"#));
+static SET: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(r#"(?m)^[ \t]*(?:-[ \t]+|export[ \t]+)?["']?([A-Z][A-Z0-9_]*)["']?[ \t]*[=:]([^\n]*)$"#)
+});
+/// `- name: NAME` of Kubernetes, with the value on the next line. Without one it comes from somewhere that is named there.
+static NAMED: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(
+        r#"(?m)^[ \t]*(?:-[ \t]+)?name:[ \t]*["']?([A-Z][A-Z0-9_]*)["']?[ \t]*\r?$(?:\n[ \t]*value:([^\n]*)$)?"#,
+    )
+});
+/// A value that only names where the real one comes from: `${NAME}`, `$NAME`, `{{ name }}` and `<name>`.
+static PASSED: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(r"^(?:\$\{[A-Za-z][\w.\-]*(?::?\?[^}]*)?\}|\$[A-Za-z_]\w*|\{\{[^{}]*\}\}|<[^<>]*>)$")
+});
+/// A key of YAML with a list below it. [`flat`] does not keep the items of one.
+static LISTED: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(r#"(?m)^[ \t]*(?:-[ \t]+)?["']?([\w.\-]+)["']?:[ \t]*\r?\n[ \t]*-[ \t]"#)
+});
 static VALUE: LazyLock<Regex> =
     LazyLock::new(|| pattern(r#"@Value\s*\(\s*(?:value\s*=\s*)?"([^"]*)""#));
 static GROUP: LazyLock<Regex> = LazyLock::new(|| {
@@ -194,25 +254,86 @@ fn places_of(branch: &str) -> &'static [&'static str] {
     }
 }
 
-/// The keys of a file with settings, each with whether it says a value of its own.
-fn keys(path: &str, text: &str) -> Vec<(String, bool)> {
-    let entries = match ending(path) {
-        "yml" | "yaml" => flat::yaml_to(text, MAX_KEYS),
-        _ => service::properties(text),
+/// What a file says about the value of a setting. The value itself is never kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Says {
+    /// Its name stands there, with nothing behind it.
+    Nothing,
+    /// It is passed on, and the value comes from somewhere else.
+    PassedOn,
+    /// There is a value.
+    Value,
+}
+
+fn says(value: &str) -> Says {
+    let value = value.trim().trim_end_matches(',');
+    let bare = value.trim_matches(['"', '\'']).trim();
+    if bare.is_empty() || (bare == value && matches!(bare, "null" | "~")) {
+        Says::Nothing
+    } else if PASSED.is_match(bare) {
+        Says::PassedOn
+    } else {
+        Says::Value
+    }
+}
+
+/// The keys of a file with settings, each with what it says about the value.
+fn keys(path: &str, text: &str) -> Vec<(String, Says)> {
+    let is_yaml = matches!(ending(path), "yml" | "yaml");
+    let entries = match is_yaml {
+        true => flat::yaml_to(text, MAX_KEYS),
+        false => service::properties(text),
     };
-    let own = |value: &str| !value.is_empty() && !value.contains("${");
-    let entries = entries.into_iter();
-    entries
-        .map(|(keys, value)| (keys.join("."), own(&value)))
-        .collect()
+    let lists: BTreeSet<&str> = match is_yaml {
+        true => LISTED
+            .captures_iter(text)
+            .filter_map(|c| c.get(1).map(|key| key.as_str()))
+            .collect(),
+        false => BTreeSet::new(),
+    };
+    // A key with something below it has no value of its own, and is not empty all the same.
+    let has_more = |at: usize| {
+        let next = entries.get(at + 1);
+        is_yaml && next.is_some_and(|(keys, _)| keys.len() > entries[at].0.len())
+    };
+    let all = entries.iter().enumerate();
+    all.map(|(at, (keys, value))| {
+        let is_list = keys.last().is_some_and(|key| lists.contains(key.as_str()));
+        let says = if has_more(at) || is_list {
+            Says::Value
+        } else {
+            says(value)
+        };
+        (keys.join("."), says)
+    })
+    .collect()
 }
 
 /// The names that a file sets for the environment of a program, as they are written.
-fn set_in(text: &str) -> Vec<&str> {
-    let found = SET.captures_iter(text).chain(NAMED.captures_iter(text));
-    found
-        .filter_map(|c| c.get(1).map(|name| name.as_str()))
-        .collect()
+fn set_in(text: &str) -> Vec<(&str, Says)> {
+    let all = SET.captures_iter(text).filter_map(|c| {
+        let (name, value) = (c.get(1)?, c.get(2)?);
+        let more = &text[value.end()..];
+        let is_block = value.as_str().trim().is_empty() && is_deeper(c.get(0)?.as_str(), more);
+        let says = if is_block {
+            Says::Value
+        } else {
+            says(value.as_str())
+        };
+        Some((name.as_str(), says))
+    });
+    let named = NAMED.captures_iter(text).filter_map(|c| {
+        let says = c.get(2).map_or(Says::Value, |value| says(value.as_str()));
+        Some((c.get(1)?.as_str(), says))
+    });
+    all.chain(named).collect()
+}
+
+/// Whether the next line is moved in more than this one, so that it belongs to it.
+fn is_deeper(line: &str, more: &str) -> bool {
+    let indent = |line: &str| line.len() - line.trim_start().len();
+    let mut next = more.lines().filter(|l| !l.trim().is_empty());
+    line.trim_end().ends_with(':') && next.next().is_some_and(|l| indent(l) > indent(line))
 }
 
 /// Something that a project needs from outside.
@@ -221,15 +342,59 @@ struct Wanted {
     name: String,
     /// It names a whole group of settings.
     is_group: bool,
+    /// The code asks whether it is there, so it may do without.
+    is_unsure: bool,
     place: String,
 }
 
-/// The names between `${` and `}`. One with a usual value works without anybody.
-fn holes(text: &str) -> Vec<&str> {
-    let found = HOLE.captures_iter(text).filter(|c| c.get(2).is_none());
-    found
-        .filter_map(|c| c.get(1).map(|name| name.as_str()))
-        .collect()
+/// Whether the code at one place needs a setting. `None` when it has a usual value there.
+fn is_needed(path: &str, before: &str, after: &str) -> Option<bool> {
+    let line = before.rsplit('\n').next().unwrap_or(before);
+    let is_js = matches!(
+        ending(path),
+        "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts" | "vue" | "svelte"
+    );
+    // In C# and PHP a second argument is no usual value here.
+    let is_php =
+        ending(path) == "php" && line.contains("getenv") && after.trim_start().starts_with(',');
+    if MUST.is_match(after) {
+        return Some(true);
+    }
+    if is_php {
+        return Some(!USUAL.is_match(after.trim_start().trim_start_matches(|c| c != ')')));
+    }
+    if EMPTY.is_match(after) {
+        return Some(false);
+    }
+    if USUAL.is_match(after) || (ending(path) == "rb" && BLOCK.is_match(after)) {
+        return None;
+    }
+    let is_asked = ASKED.is_match(after)
+        || (is_js && CHOSEN.is_match(after))
+        || line.contains("LookupEnv")
+        || CONDITION.is_match(line);
+    Some(!is_asked)
+}
+
+/// The names between `${` and `}`, each with whether it is needed for sure. One with a usual value works without anybody.
+fn holes(text: &str) -> Vec<(&str, bool)> {
+    let found = HOLE.captures_iter(text).filter_map(|c| {
+        let name = c.get(1)?.as_str();
+        // `${NAME-the usual}`: a name of the environment has no such sign.
+        let is_short = name.split_once('-').is_some_and(|(first, _)| {
+            first
+                .chars()
+                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+        });
+        match c.get(2).map_or("", |usual| usual.as_str()) {
+            _ if is_short => None,
+            "" => Some((name, true)),
+            must if must.starts_with('?') || must.starts_with(":?") => Some((name, true)),
+            ":" | ":-" => Some((name, false)),
+            _ => None,
+        }
+    });
+    found.collect()
 }
 
 /// What some files need, by the plain name.
@@ -237,30 +402,58 @@ fn wanted(files: &[FileText]) -> BTreeMap<String, Wanted> {
     let mut all = BTreeMap::new();
     for FileText { path, text } in files {
         let text = &without_comments(path, text);
-        let mut names: Vec<(&str, bool)> = vec![];
+        // Each name, whether it is a group, and whether it is needed for sure.
+        let mut names: Vec<(&str, bool, bool)> = vec![];
         if is_settings(path) {
-            names.extend(holes(text).into_iter().map(|name| (name, false)));
+            names.extend(
+                holes(text)
+                    .into_iter()
+                    .map(|(name, sure)| (name, false, sure)),
+            );
         } else {
             for sign in [&DOTTED, &CALLED] {
-                let found = sign.captures_iter(text).filter(|c| c.get(2).is_none());
-                names.extend(found.filter_map(|c| c.get(1).map(|n| (n.as_str(), false))));
+                names.extend(sign.captures_iter(text).filter_map(|c| {
+                    let (all, name) = (c.get(0)?, c.get(1)?.as_str());
+                    let is_vite =
+                        all.as_str().starts_with("import") && GIVEN_BY_VITE.contains(&name);
+                    // The word before a call says something too, such as `LookupEnv`.
+                    let (before, after) = (&text[..all.end()], &text[all.end()..]);
+                    let sure = is_needed(path, before, after)?;
+                    (!is_vite).then_some((name, false, sure))
+                }));
             }
         }
         if matches!(ending(path), "java" | "kt") {
             let values = VALUE.captures_iter(text).filter_map(|c| c.get(1));
             let inside = values.flat_map(|value| holes(value.as_str()));
-            names.extend(inside.map(|name| (name, false)));
+            names.extend(inside.map(|(name, sure)| (name, false, sure)));
             let groups = GROUP.captures_iter(text).filter_map(|c| c.get(1));
-            names.extend(groups.map(|group| (group.as_str(), true)));
+            names.extend(groups.map(|group| (group.as_str(), true, true)));
         }
         let mut lines = Lines::new(path, text);
-        for (name, is_group) in names {
+        for (name, is_group, is_sure) in names {
+            if GIVEN_BY_ITSELF.contains(&name) {
+                continue;
+            }
             let place = lines.place(name);
-            all.entry(plain(name)).or_insert_with(|| Wanted {
+            let new = Wanted {
                 name: name.to_owned(),
                 is_group,
+                is_unsure: !is_sure,
                 place,
-            });
+            };
+            // One place that needs it for sure counts more than others that ask for it.
+            match all.entry(plain(name)) {
+                Entry::Vacant(free) => {
+                    free.insert(new);
+                }
+                Entry::Occupied(mut kept) => {
+                    let kept: &mut Wanted = kept.get_mut();
+                    if kept.is_unsure && is_sure {
+                        *kept = new;
+                    }
+                }
+            }
         }
     }
     all
@@ -330,7 +523,11 @@ pub fn compare(id: &str, name: &str, sides: &Sides<'_>) -> Option<Vec<Fit>> {
     let mut used: BTreeSet<String> = wanted(sides.own).into_keys().collect();
     used.extend(before.keys().chain(after.keys()).cloned());
     let is_own = |f: &FileText| {
-        let sets = || set_in(&f.text).iter().any(|n| used.contains(&plain(n)));
+        let sets = || {
+            set_in(&f.text)
+                .iter()
+                .any(|(n, _)| used.contains(&plain(n)))
+        };
         is_about(&f.path, &services) || sets()
     };
     let keeps_settings = sides.other.iter().any(is_own);
@@ -359,7 +556,7 @@ pub fn compare(id: &str, name: &str, sides: &Sides<'_>) -> Option<Vec<Fit>> {
             .own
             .iter()
             .flat_map(|f| keys(&f.path, &without_comments(&f.path, &f.text)))
-            .filter(|(_, has_value)| *has_value)
+            .filter(|(_, says)| *says == Says::Value)
             .map(|(key, _)| plain(&key))
             .collect();
         for (key, want) in &after {
@@ -403,27 +600,29 @@ pub fn compare(id: &str, name: &str, sides: &Sides<'_>) -> Option<Vec<Fit>> {
 struct Given {
     plain: String,
     profile: Option<String>,
+    says: Says,
     place: String,
 }
 
 fn given_in(FileText { path, text }: &FileText) -> Vec<Given> {
     let text = &without_comments(path, text);
     let mut lines = Lines::new(path, text);
-    let mut add = |name: &str, shown: &str| Given {
+    let mut add = |name: &str, shown: &str, says: Says| Given {
         plain: plain(name),
         profile: profile(path).map(str::to_owned),
+        says,
         place: lines.place(shown),
     };
     let mut all = vec![];
-    for (key, _) in keys(path, text) {
+    for (key, says) in keys(path, text) {
         let shown = match ending(path) {
             "yml" | "yaml" => key.rsplit('.').next().unwrap_or(&key),
             _ => key.as_str(),
         };
-        all.push(add(&key, shown));
+        all.push(add(&key, shown, says));
     }
-    for name in set_in(text) {
-        all.push(add(name, name));
+    for (name, says) in set_in(text) {
+        all.push(add(name, name, says));
     }
     all
 }
@@ -443,9 +642,23 @@ fn judge(
         let profile = g.profile.as_deref();
         profile.is_none_or(|p| places.contains(&p))
     };
-    if let Some(here) = found.iter().find(is_here) {
-        let words = format!("{project} has {name}.");
-        return (FitState::Has, Some(here.place.clone()), words);
+    // What is said for this place counts more than what is said for all, also when it says less.
+    let here: Vec<_> = found.iter().filter(is_here).collect();
+    let own = here.iter().filter(|g| g.profile.is_some());
+    let best = own.max_by_key(|g| g.says);
+    if let Some(here) = best.or_else(|| here.iter().max_by_key(|g| g.says)) {
+        let (state, words) = match here.says {
+            Says::Value => (FitState::Has, format!("{project} has {name}.")),
+            Says::PassedOn => (
+                FitState::Unclear,
+                format!("{project} passes {name} on. Where its value comes from cannot be seen."),
+            ),
+            Says::Nothing => (
+                FitState::Unclear,
+                format!("{project} names {name}, but without a value."),
+            ),
+        };
+        return (state, Some(here.place.clone()), words);
     }
     let mut elsewhere: Vec<&str> = found.iter().filter_map(|g| g.profile.as_deref()).collect();
     elsewhere.sort_unstable();
@@ -463,6 +676,12 @@ fn judge(
         }
         (true, _) if want.is_group => {
             let words = format!("Nothing of {name} was found in {project}.");
+            (FitState::Unclear, None, words)
+        }
+        (true, _) if want.is_unsure => {
+            let words = format!(
+                "{name} is new, and {project} does not have it. The code may do without it."
+            );
             (FitState::Unclear, None, words)
         }
         (true, _) => {
@@ -648,11 +867,104 @@ mod tests {
         // With a usual value nobody has to set it.
         for usual in [
             ("a.py", "os.getenv(\"RATE_API_URL\", \"x\")"),
+            ("b.py", "url = os.environ.get('RATE_API_URL') or 'x'"),
             ("a.ts", "process.env.RATE_API_URL ?? \"x\""),
+            ("b.ts", "process.env[\"RATE_API_URL\"] || \"x\""),
+            ("a.rb", "ENV[\"RATE_API_URL\"] || \"x\""),
+            ("b.rb", "ENV.fetch(\"RATE_API_URL\") { \"x\" }"),
+            (
+                "a.rs",
+                "std::env::var(\"RATE_API_URL\").unwrap_or_else(|_| x())",
+            ),
+            (
+                "a.cs",
+                "Environment.GetEnvironmentVariable(\"RATE_API_URL\") ?? \"x\"",
+            ),
+            ("a.php", "$url = getenv('RATE_API_URL') ?: 'x';"),
+            (
+                "A.java",
+                "Optional.ofNullable(System.getenv(\"RATE_API_URL\")).orElse(\"x\")",
+            ),
+            ("compose.yml", "url: ${RATE_API_URL:-x}\n"),
+            ("compose.yaml", "url: ${RATE_API_URL-x}\n"),
+            // The computer or the tool has these.
+            ("c.ts", "process.env.NODE_ENV; process.env.CI"),
+            ("d.ts", "import.meta.env.DEV"),
+            ("a.go", "os.Getenv(\"HOME\")"),
         ] {
-            assert_eq!(state(usual, &without), None);
+            assert_eq!(state(usual, &without), None, "{usual:?}");
+        }
+        // The code asks whether it is there: nobody can say that it is missing.
+        for asked in [
+            (
+                "a.go",
+                "url := os.Getenv(\"RATE_API_URL\")\nif url == \"\" {\n",
+            ),
+            ("b.go", "url, ok := os.LookupEnv(\"RATE_API_URL\")"),
+            ("a.ts", "if (process.env.RATE_API_URL) use()"),
+            ("b.ts", "const on = process.env.RATE_API_URL === \"x\""),
+            ("c.ts", "process.env.RATE_API_URL || \"\""),
+            ("a.rs", "env::var(\"RATE_API_URL\").ok()"),
+            ("application.yml", "url: ${RATE_API_URL:}\n"),
+        ] {
+            assert_eq!(state(asked, &without), Some(FitState::Unclear), "{asked:?}");
+        }
+        // What only looks like a usual value.
+        for must in [
+            ("a.rb", "ENV[\"RATE_API_URL\"] || raise(\"no url\")"),
+            ("a.php", "$url = getenv('RATE_API_URL', true);"),
+            ("compose.yml", "url: ${RATE_API_URL:?no url}\n"),
+            (
+                "b.ts",
+                "process.env.RATE_API_URL ?? \"x\"; f(process.env.RATE_API_URL)",
+            ),
+        ] {
+            assert_eq!(state(must, &without), Some(FitState::Missing), "{must:?}");
         }
         assert!(is_settings(".env") && !is_settings(".env.example"));
+    }
+
+    #[test]
+    fn a_name_without_a_value_is_never_called_there() {
+        let state = |path: &str, text: &str| said(&[file(path, text)], "staging")[0].0;
+        for (path, text) in [
+            (".env.staging", "RATE_API_URL=\n"),
+            (".env.staging", "RATE_API_URL=\"\"\n"),
+            (".env.staging", "RATE_API_URL=${RATE_API_URL}\n"),
+            (".env.staging", "RATE_API_URL=$RATE_API_URL\n"),
+            ("billing-api.yml", "RATE_API_URL: ${RATE_API_URL}\n"),
+            ("billing-api.yml", "rate:\n  api-url:\nother: 1\n"),
+            (
+                "k8s/billing-api.yaml",
+                "env:\n  - name: RATE_API_URL\n    value: \"\"\n",
+            ),
+            (
+                "billing-api.yaml",
+                "env:\n  RATE_API_URL: \"{{ .Values.rate }}\"\n",
+            ),
+        ] {
+            assert_eq!(state(path, text), FitState::Unclear, "{path} {text}");
+        }
+        for (path, text) in [
+            (".env.staging", "RATE_API_URL=https://${HOST:-a}/x\n"),
+            (
+                "k8s/billing-api.yaml",
+                "env:\n  - name: RATE_API_URL\n    valueFrom:\n      secretKeyRef:\n        name: rates\n",
+            ),
+            (
+                "billing-api.yaml",
+                "env:\n  RATE_API_URL:\n    from: rates\n",
+            ),
+            ("billing-api.yml", "rate:\n  api-url:\n    - a\n    - b\n"),
+        ] {
+            assert_eq!(state(path, text), FitState::Has, "{path} {text}");
+        }
+        // An empty one for this place wins over one for all.
+        let both = [
+            file("billing-api.yml", "RATE_API_URL: x\n"),
+            file("billing-api-staging.yml", "RATE_API_URL:\n"),
+        ];
+        assert_eq!(said(&both, "staging")[0].0, FitState::Unclear);
     }
 
     #[test]
