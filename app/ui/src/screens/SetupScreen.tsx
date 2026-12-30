@@ -211,6 +211,8 @@ export function SetupScreen({ onDone, onProject }: {
     setStep(first ? "folder" : "import");
   };
   return (
+    <div className="place">
+    <div className="scroll relative min-w-0 flex-1 p-6">
     <div
       className={cn(
         "cols gap-16",
@@ -230,6 +232,8 @@ export function SetupScreen({ onDone, onProject }: {
           <ImportSetup workspaces={workspaces.data} onBack={() => setStep(first ? "folder" : "tools")} onDone={onDone} />
         )}
       </div>
+    </div>
+    </div>
     </div>
   );
 }

@@ -30,12 +30,7 @@ function Planning({ entry: { change } }: { entry: ChangeEntry }) {
     listenForChanges().catch(() => undefined);
   }, []);
   return (
-    <>
-      <Steps at={1}>
-        <Button busy={isStopping} onClick={() => stop.mutate()}>
-          Stop
-        </Button>
-      </Steps>
+    <Steps at={1} actions={<Button busy={isStopping} onClick={() => stop.mutate()}>Stop</Button>}>
       <div className="flex min-w-0 flex-col">
         <div role="status">
           <StatusLabel status="in_progress" className="whitespace-normal">
@@ -47,7 +42,7 @@ function Planning({ entry: { change } }: { entry: ChangeEntry }) {
       <WhatItDoes runId={run?.run_id} isLive className="max-w-[800px]" />
       <p className="max-w-[640px] whitespace-pre-wrap [overflow-wrap:anywhere]">{change.request}</p>
       <p className="text-fg2">You can go on with something else. The plan waits for you on the Overview.</p>
-    </>
+    </Steps>
   );
 }
 
@@ -75,12 +70,11 @@ function Content({ entry, projects, links, home }: { entry: ChangeEntry; project
   if (isApproved) {
     return (
       <>
-        <Steps at={isReviewed(change) ? 4 : isFinished(change) ? 3 : 2} shown={shown}>
-          <LinkButton to={home}>Back to the overview</LinkButton>
-        </Steps>
+        <Steps at={isReviewed(change) ? 4 : isFinished(change) ? 3 : 2} shown={shown} actions={<LinkButton to={home}>Back to the overview</LinkButton>}>
         {shown === "live" && <LiveView change={change} projects={projects} />}
         {shown === "plan" && <PlanView change={change} projects={projects} />}
         {shown === "review" && <ReviewView change={change} projects={projects} />}
+        </Steps>
       </>
     );
   }
@@ -89,7 +83,7 @@ function Content({ entry, projects, links, home }: { entry: ChangeEntry; project
   const planIsThere = change.state === "planned";
   return (
     <>
-      <Steps at={isPlan ? 1 : 0}>
+      <Steps at={isPlan ? 1 : 0} actions={
         <SureButton
           sure="Delete it now"
           busy={remove.isPending}
@@ -97,7 +91,7 @@ function Content({ entry, projects, links, home }: { entry: ChangeEntry; project
         >
           Delete
         </SureButton>
-      </Steps>
+      }>
       {problem && (
         <div className="band" role="alert">
           <StatusLabel status="failed">{planIsThere ? "Could not plan it again" : "Could not plan it"}</StatusLabel>
@@ -120,6 +114,7 @@ function Content({ entry, projects, links, home }: { entry: ChangeEntry; project
           )}
         </Describe>
       )}
+      </Steps>
     </>
   );
 }
@@ -147,12 +142,14 @@ export function ChangeScreen() {
   const failed = [found, projects].find((q) => q.isError);
   if (!failed) return <LoadingState page as="list" label="Loading the workspace task" rows={8} />;
   return (
-    <>
+    <div className="place">
+      <div className="flex flex-col gap-4 p-4">
       <ErrorState title="Could not load this workspace task" error={failed.error} onRetry={() => void failed.refetch()} />
       <Link className="lk self-start" to={home}>
         Back to the overview
       </Link>
-    </>
+      </div>
+    </div>
   );
 }
 
@@ -164,10 +161,11 @@ export function NewChangeScreen() {
   if (projects.data) {
     return (
       <>
-        <Steps at={0} />
+        <Steps at={0}>
         {/* Without the links nothing is chosen because of them, but the user still can. */}
         {links.isError && <OldData title="Could not load the links" query={links} />}
         <Describe key={ws} workspaceId={ws} projects={projects.data} links={links.data ?? []} />
+        </Steps>
       </>
     );
   }

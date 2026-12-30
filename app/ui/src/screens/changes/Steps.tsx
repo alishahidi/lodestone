@@ -11,14 +11,16 @@ interface Props {
   at: number;
   /** The step on the screen, when the user can open others. */
   shown?: ShownStep;
-  children?: ReactNode;
+  actions?: ReactNode;
+  children: ReactNode;
 }
 
-/** The title of the screen and how far the change set is. */
-export function Steps({ at, shown, children }: Props) {
+/** The page of one change set: its title and how far it is, and below them the open step. */
+export function Steps({ at, shown, actions, children }: Props) {
   return (
-    <div className="flex min-h-8 min-w-0 shrink-0 flex-wrap items-center gap-x-6 gap-y-2">
-      <h1 className="text-xl font-bold">Workspace task</h1>
+    <div className="place">
+    <div className="placehead flex-wrap gap-x-6!">
+      <h1 className="font-bold">Several projects at once</h1>
       <ol className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-1" aria-label="Progress">
         {steps.map(({ word, to }, i) => {
           const isCurrent = shown ? to === shown : i === at;
@@ -40,7 +42,9 @@ export function Steps({ at, shown, children }: Props) {
           );
         })}
       </ol>
-      {children && <div className="ml-auto flex items-center gap-2">{children}</div>}
+      {actions && <div className="ml-auto flex items-center gap-2">{actions}</div>}
+    </div>
+    <div className="scroll relative flex min-w-0 flex-1 flex-col gap-6 p-4">{children}</div>
     </div>
   );
 }
