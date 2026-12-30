@@ -5,7 +5,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use lodestone_git::{Folder, Git, PlanBranch};
+use lodestone_git::{Folder, Git, Part, PlanBranch};
 
 fn run(folder: &Path, args: &[&str]) -> String {
     let output = Command::new("git").args(args).current_dir(folder).output();
@@ -191,4 +191,102 @@ async fn a_pushed_commit_is_not_taken_back_and_the_remote_says_its_main_branch()
         run(&root, &["rev-parse", "staging"]),
         run(&root, &["rev-parse", "main"])
     );
+}
+
+/// Twelve lines, with a change near the top and one near the end.
+fn two_parts() -> (tempfile::TempDir, PathBuf, String) {
+    let (dir, root) = project();
+    let lines = |second: &str, last: &str| {
+        let all = (1..=12).map(|n| match n {
+            2 => format!("{second}\n"),
+            11 => format!("{last}\n"),
+            n => format!("line {n}\n"),
+        });
+        all.collect::<String>()
+    };
+    write(&root, "long.txt", &lines("line 2", "line 11"));
+    run(&root, &["add", "long.txt"]);
+    run(
+        &root,
+        &["commit", "--quiet", "-m", "Long", "--", "long.txt"],
+    );
+    let now = lines("two\nand more", "eleven");
+    write(&root, "long.txt", &now);
+    (dir, root, now)
+}
+
+const TOP: Part = Part {
+    old_from: 2,
+    old_lines: 1,
+    new_from: 2,
+    new_lines: 2,
+};
+
+#[tokio::test]
+async fn one_part_of_a_file_is_taken_out_and_the_others_stay() {
+    let (_dir, root, now) = two_parts();
+    let look = Git.look_at_folder(&root).await.unwrap();
+    let index = std::fs::read(root.join(".git/index")).unwrap();
+    let out = |stamp: String| {
+        let root = root.clone();
+        async move { Git.take_part_out(&root, "long.txt", TOP, &stamp).await }
+    };
+    out(look.stamp.clone()).await.expect("it is taken out");
+    let read = || std::fs::read_to_string(root.join("long.txt")).unwrap();
+    assert_eq!(read(), now.replace("two\nand more", "line 2"));
+    assert_eq!(std::fs::read(root.join(".git/index")).unwrap(), index);
+    // The numbers belong to the look before, so a second click must not take something else.
+    write(&root, "long.txt", &format!("new\n{now}"));
+    assert!(out(look.stamp).await.is_err());
+    assert_eq!(read(), format!("new\n{now}"));
+}
+
+#[tokio::test]
+async fn a_deleted_file_comes_back_and_a_text_of_before_can_be_read() {
+    let (_dir, root) = project();
+    let look = Git.look_at_folder(&root).await.unwrap();
+    let whole = Part {
+        old_from: 1,
+        old_lines: 1,
+        new_from: 0,
+        new_lines: 0,
+    };
+    let out = Git.take_part_out(&root, "old.txt", whole, &look.stamp);
+    out.await.expect("it comes back");
+    assert_eq!(
+        std::fs::read_to_string(root.join("old.txt")).unwrap(),
+        "one\n"
+    );
+    let name = Git.keep_text(&root, "before\n").await.unwrap();
+    let kept = Git.kept_text(&root, &name).await.unwrap();
+    assert_eq!(kept.as_deref(), Some("before\n"));
+    assert_eq!(Git.kept_text(&root, "HEAD").await.unwrap(), None);
+    // Every file that is there, with new ones and without the deleted.
+    std::fs::remove_file(root.join("old.txt")).unwrap();
+    let all = Git.all_files(&root).await.unwrap();
+    assert_eq!(all, ["a.txt", "mine.txt", "new [1].txt"]);
+}
+
+#[tokio::test]
+async fn the_history_says_how_the_branches_go_together() {
+    let (_dir, root) = project();
+    run(&root, &["commit", "--quiet", "-am", "Work"]);
+    run(&root, &["switch", "--quiet", "main"]);
+    run(
+        &root,
+        &[
+            "merge",
+            "--quiet",
+            "--no-ff",
+            "-m",
+            "Bring it in",
+            "feat/name",
+        ],
+    );
+    let all = Git.history(&root, 10).await.unwrap();
+    let subjects: Vec<&str> = all.iter().map(|c| c.subject.as_str()).collect();
+    assert_eq!(subjects, ["Bring it in", "Work", "Begin"]);
+    assert_eq!(all[0].branches, ["main"]);
+    assert_eq!(all[1].branches, ["feat/name"]);
+    assert_eq!(all[0].parents, [all[2].id.clone(), all[1].id.clone()]);
 }

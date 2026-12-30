@@ -12,9 +12,9 @@ use lodestone_app_lib::active_runs::Job;
 use lodestone_app_lib::closing::{self, AtWork, CloseAnswer, Closing, Window};
 use lodestone_app_lib::commands::ended::WhatNext;
 use lodestone_app_lib::commands::{
-    approval, branches, budget, changes, detect, docs, documents, folder, health, inbox, library,
-    links, merges, messages, notification, plan, project, report, research, settings, source, task,
-    understand, walks, workspace,
+    approval, branches, budget, changes, code, detect, docs, documents, folder, health, inbox,
+    library, links, merges, messages, notification, plan, project, report, research, settings,
+    source, task, understand, walks, workspace,
 };
 use lodestone_app_lib::error::AppError;
 use lodestone_app_lib::link_watch;
@@ -5685,4 +5685,68 @@ async fn the_documents_of_a_project_are_listed_read_and_saved() {
         assert_eq!(made, out.join(name));
     }
     assert!(docs::export_to(&out, "../pay.html", "x").is_err());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_file_is_written_only_over_what_was_shown_and_can_be_put_back() {
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let (p, root) = a_finished_plan(&t, &ws, "billing-api").await;
+    let id = || p.id.clone();
+    let read = |path: &str| code::code_read(t.state(), id(), path.into());
+    let save = |path: &str, text: &str, stamp: &str| {
+        code::code_save(t.state(), id(), path.into(), text.into(), stamp.into())
+    };
+    let shown = read("rate.txt").await.unwrap();
+    assert_eq!((shown.text.as_str(), shown.is_secret), ("2\n", false));
+    let written = save("rate.txt", "3\n", &shown.stamp).await.unwrap();
+    let on_disk = || std::fs::read_to_string(root.join("rate.txt")).unwrap();
+    assert_eq!(on_disk(), "3\n");
+    // Somebody else wrote meanwhile: neither a second save nor the way back takes that away.
+    std::fs::write(root.join("rate.txt"), "4\n").unwrap();
+    let late = save("rate.txt", "5\n", &shown.stamp).await;
+    assert_eq!(late.unwrap_err().code, "changed");
+    let back = |written: &code::Written| {
+        code::code_put_back(t.state(), id(), "rate.txt".into(), written.clone())
+    };
+    assert_eq!(back(&written).await.unwrap_err().code, "changed");
+    assert_eq!(on_disk(), "4\n");
+    std::fs::write(root.join("rate.txt"), "3\n").unwrap();
+    back(&written).await.unwrap();
+    assert_eq!(on_disk(), "2\n");
+    // Nothing outside the project, nothing of git, and no secret comes into git.
+    for path in ["../rate.txt", ".git/config", "/etc/hosts", "a//b"] {
+        assert_eq!(read(path).await.unwrap_err().code, "invalid", "{path}");
+    }
+    std::fs::write(root.join(".env"), "KEY=1\n").unwrap();
+    let secret = read(".env").await.unwrap();
+    assert!(secret.is_secret);
+    assert!(save(".env", "KEY=2\n", &secret.stamp).await.is_err());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn lines_and_notes_come_from_claude_code_and_nothing_is_written() {
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let (p, root) = a_finished_plan(&t, &ws, "billing-api").await;
+    t.state().store.trust_project(&p.id).await.unwrap();
+    std::fs::write(root.join("rate.txt"), "3\nfour\n").unwrap();
+    let lines = r#"{"text":"4","why":"It is a number now."}"#;
+    let notes = r#"{"text":"One thing.","notes":[{"file":"rate.txt","line":2,"words":"This is no number.","is_serious":true}]}"#;
+    claude_answering(&t, &[lines, notes]).await;
+    let shown = code::code_read(t.state(), p.id.clone(), "rate.txt".into());
+    let shown = shown.await.unwrap();
+    let ask = |from, to, stamp: &str| {
+        let (path, wish) = ("rate.txt".into(), "Write it as a number".into());
+        code::code_change(t.state(), p.id.clone(), path, from, to, wish, stamp.into())
+    };
+    assert_eq!(ask(2, 3, &shown.stamp).await.unwrap_err().code, "invalid");
+    assert_eq!(ask(2, 2, "old").await.unwrap_err().code, "changed");
+    assert_eq!(ask(2, 2, &shown.stamp).await.unwrap().text, "4");
+    let there = std::fs::read_to_string(root.join("rate.txt")).unwrap();
+    assert_eq!(there, "3\nfour\n");
+    let found = code::code_review(t.state(), p.id.clone()).await.unwrap();
+    assert_eq!((found.notes[0].line, found.notes.len()), (2, 1));
 }

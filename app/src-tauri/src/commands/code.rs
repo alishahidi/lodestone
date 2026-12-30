@@ -8,6 +8,7 @@ use lodestone_domain::code::{LinesAnswer, NotesAnswer};
 use lodestone_domain::Project;
 use lodestone_files as files;
 use lodestone_git::{ChangeKind, Git, Part};
+use lodestone_orchestrator::facts::without_secrets;
 use lodestone_planner::PlanningEvent;
 use serde::{Deserialize, Serialize};
 use tauri::State;
@@ -15,7 +16,6 @@ use tauri::State;
 use super::branches::{invalid, planner, require_trust};
 use super::by_hand::open_commands;
 use super::docs::stamp_of;
-use super::walks::without_secrets;
 use crate::active_runs::{Job, RunTicket};
 use crate::error::{AppError, AppResult};
 use crate::open_with::open_file;
@@ -99,7 +99,7 @@ fn file_of(project: &Project, path: &str, create: bool) -> AppResult<Option<Path
             && !p.eq_ignore_ascii_case(".git")
             && !p.contains(['\\', '\0'])
     };
-    if !parts.iter().all(|p| is_fine(&p)) {
+    if !parts.iter().all(is_fine) {
         return Err(invalid("This is no path of a file in the project."));
     }
     let (name, folders) = parts.split_last().unwrap_or((&"", &[]));

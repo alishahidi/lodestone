@@ -6,6 +6,7 @@ use lodestone_budget::Blocked;
 use lodestone_context::packet::{inside, packet, Piece};
 use lodestone_context::secrets::mask;
 use lodestone_domain::changes::answer::ChangeSetAnswer;
+use lodestone_domain::code::{LinesAnswer, NotesAnswer};
 use lodestone_domain::conflicts::ExplainedAnswer;
 use lodestone_domain::design::DesignAnswer;
 use lodestone_domain::facts::{RulesAnswer, USUAL_PATTERN};
@@ -29,12 +30,12 @@ use lodestone_store::{new_id, NewRun, NewWorkspaceRun, Store, StoreError};
 
 use crate::answer::{
     alignment_schema, change_set_schema, design_schema, documents_schema, explained_schema,
-    git_words_schema, proposals_schema, purposes_schema, questions_schema, read_alignment,
-    read_change_set, read_design, read_documents, read_explained, read_git_words, read_proposals,
-    read_purposes, read_questions, read_reply, read_research, read_review, read_roadmap,
-    read_rules, read_safety, read_size, read_understood, read_watch, reply_schema, research_schema,
-    review_schema, roadmap_schema, rules_schema, safety_schema, size_schema, understood_schema,
-    watch_schema, Rejected,
+    git_words_schema, lines_schema, notes_schema, proposals_schema, purposes_schema,
+    questions_schema, read_alignment, read_change_set, read_design, read_documents, read_explained,
+    read_git_words, read_lines, read_notes, read_proposals, read_purposes, read_questions,
+    read_reply, read_research, read_review, read_roadmap, read_rules, read_safety, read_size,
+    read_understood, read_watch, reply_schema, research_schema, review_schema, roadmap_schema,
+    rules_schema, safety_schema, size_schema, understood_schema, watch_schema, Rejected,
 };
 use crate::attached::{for_a_plan, with_files, Told};
 use crate::documents::DocumentError;

@@ -140,6 +140,37 @@ fn command_for(
     Ok((program, args))
 }
 
+/// How an editor is told a line: `code --goto file:12`, `zed file:12`, `idea --line 12 file`.
+fn at_line(editor: &str, file: &Path, line: u32) -> Vec<OsString> {
+    let place = || {
+        let mut place = file.as_os_str().to_owned();
+        place.push(format!(":{line}"));
+        place
+    };
+    match editor {
+        "code" | "codium" | "cursor" | "code-insiders" => vec!["--goto".into(), place()],
+        "zed" | "zeditor" | "subl" => vec![place()],
+        "idea" | "kate" => vec!["--line".into(), line.to_string().into(), file.into()],
+        "gedit" => vec![format!("+{line}").into(), file.into()],
+        _ => vec![file.into()],
+    }
+}
+
+/// Opens one file of a project in the editor, with the folder of the project.
+pub fn open_file(
+    commands: &OpenCommands,
+    root: &Path,
+    file: &Path,
+    line: Option<u32>,
+) -> Result<(), String> {
+    let (program, mut args) = command_for(OpenWith::Editor, commands, root, &[])?;
+    let stem = program.file_name().unwrap_or_default().to_string_lossy();
+    args.extend(at_line(&stem, file, line.unwrap_or(1)));
+    let mut command = Command::new(&program);
+    command.args(args).current_dir(root);
+    start(command)
+}
+
 /// Opens a folder. The program goes on when Lodestone closes.
 pub fn open(
     what: OpenWith,
@@ -210,6 +241,18 @@ mod tests {
         ] {
             assert!(!is_page(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn an_editor_opens_a_file_at_its_line() {
+        let file = Path::new("/data/web/a b.rs");
+        assert_eq!(at_line("code", file, 7), ["--goto", "/data/web/a b.rs:7"]);
+        assert_eq!(
+            at_line("kate", file, 7),
+            ["--line", "7", "/data/web/a b.rs"]
+        );
+        // Of an unknown one nobody knows how it is told a line.
+        assert_eq!(at_line("nano", file, 7), ["/data/web/a b.rs"]);
     }
 
     #[test]

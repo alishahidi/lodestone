@@ -221,6 +221,29 @@ export const commands = {
 	branchPullCheck: (projectId: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<PullState>("branch_pull_check", { projectId, name }, options),
 	/** Deletes a branch that Lodestone made. Its commits stay in the repository under another name. */
 	branchDelete: (projectId: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("branch_delete", { projectId, name }, options),
+	/** Every file of a project that git does not ignore. */
+	codeFiles: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<CodeFiles>("code_files", { projectId }, options),
+	/** The text of one file. */
+	codeRead: (projectId: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<CodeText>("code_read", { projectId, path }, options),
+	/** Saves what the user typed into a file that is there. `stamp` is of the text that they began with. */
+	codeSave: (projectId: string, path: string, text: string, stamp: string, options?: InvokeOptions) => __TAURI_INVOKE<Written>("code_save", { projectId, path, text, stamp }, options),
+	/** Takes one changed part of a file back to how it was committed. `stamp` is of the look that showed it. */
+	codeTakeOut: (projectId: string, path: string, part: CodePart, stamp: string, options?: InvokeOptions) => __TAURI_INVOKE<Written>("code_take_out", { projectId, path, part, stamp }, options),
+	/** Undoes [`code_save`] or [`code_take_out`]: the file is again what it was before, when nobody changed it since. */
+	codePutBack: (projectId: string, path: string, written: Written, options?: InvokeOptions) => __TAURI_INVOKE<null>("code_put_back", { projectId, path, written }, options),
+	/** Opens a file in the user's own editor, at a line when the editor is one that Lodestone knows. */
+	codeOpen: (projectId: string, path: string, line: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("code_open", { projectId, path, line }, options),
+	/** The newest commits of every branch, to draw how they go together. */
+	gitHistory: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<HistoryRow[]>("git_history", { projectId }, options),
+	/** Stops [`code_change`] or [`code_review`]. Does nothing when none runs. */
+	codeStop: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("code_stop", { projectId }, options),
+	/** Lets Claude Code write other lines for the lines `from` to `to` of a file. Nothing is written: the user sees them first. */
+	codeChange: (projectId: string, path: string, from: number, to: number, wish: string, stamp: string, options?: InvokeOptions) => __TAURI_INVOKE<LinesAnswer>("code_change", { projectId, path, from, to, wish, stamp }, options),
+	/**
+	 *  Lets Claude Code look at what is not committed, and gives its notes at the lines. It is told nothing of files that may hold
+	 *  secrets.
+	 */
+	codeReview: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<NotesAnswer>("code_review", { projectId }, options),
 	/** How the user's folder stands in git, and what fits next. */
 	gitNow: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<GitNow>("git_now", { projectId }, options),
 	/** What is not committed in the user's folder. */
@@ -1280,6 +1303,50 @@ export type CloseAskedEvent = {
 	at_work: AtWork,
 };
 
+/**  The files of a project. */
+export type CodeFiles = {
+	/**  Their paths, with `/` between the folders. */
+	paths: string[],
+	/**  There are more. */
+	cut: boolean,
+};
+
+/**  A note at a line of the user's change. */
+export type CodeNote = {
+	/**  The file, as the change names it. */
+	file: string,
+	/**  The line in the file as it is now, from 1. */
+	line: number,
+	/**  What is wrong there and what follows from it, in one to three short sentences. */
+	words: string,
+	/**  True for what breaks something, loses data or opens a door. */
+	is_serious: boolean,
+};
+
+/**  Lines that were changed together, counted as in a patch without lines around them. */
+export type CodePart = {
+	/**  The first line of before, or the line before it when there was none. */
+	old_from: number,
+	/**  How many there were. */
+	old_lines: number,
+	/**  The first line of now, or the line before it when there is none. */
+	new_from: number,
+	/**  How many there are. */
+	new_lines: number,
+};
+
+/**  One file with its text. */
+export type CodeText = {
+	/**  Its path in the project. */
+	path: string,
+	/**  The text. */
+	text: string,
+	/**  Says which text this is, so that saving never takes the place of a newer one. */
+	stamp: string,
+	/**  It may hold secrets by its name, so the window writes nothing of it anywhere else. */
+	is_secret: boolean,
+};
+
 /**  How sure a proposal is. */
 export type Confidence = 
 /**  The material says it plainly. */
@@ -1758,6 +1825,22 @@ export type HealthReport = {
 	os: string,
 };
 
+/**  One commit of the picture of all branches. */
+export type HistoryRow = {
+	/**  Its name in git. */
+	id: string,
+	/**  The commits it was made on: two for a merge. */
+	parents: string[],
+	/**  Who made it. */
+	author: string,
+	/**  When, in milliseconds. */
+	made_at: number,
+	/**  The first line of its message. */
+	subject: string,
+	/**  The branches that end here. */
+	branches: string[],
+};
+
 /**  What became of something that was dropped. */
 export type InboxAdded = 
 /**  It is in the Inbox, and can be read. */
@@ -2182,6 +2265,14 @@ export type LimitUse = {
 	level: Level,
 };
 
+/**  Lines that take the place of those that the user chose. */
+export type LinesAnswer = {
+	/**  The whole new text for the chosen lines, with their spaces at the start. Empty when they go away. */
+	text: string,
+	/**  One short sentence: what is different, or why nothing can be changed here. */
+	why: string,
+};
+
 /**  A link as somebody wants it. */
 export type LinkDraft = {
 	/**  The project that gives something: code, an API, events or its configuration. */
@@ -2442,6 +2533,14 @@ export type NextStep =
 "choose_target" | 
 /**  There is nothing to do. */
 "nothing";
+
+/**  What was found in a change that is not committed. */
+export type NotesAnswer = {
+	/**  One or two sentences: what was looked at, and the most important. */
+	text: string,
+	/**  The notes, the worst first. Empty when nothing was found. */
+	notes: CodeNote[],
+};
 
 /**  How it is with notifications on the desktop. */
 export type NotificationSettings = {
@@ -4410,6 +4509,14 @@ export type WorkspaceBudget = {
 	by_project: UsageChart,
 	/**  What happens near a limit. */
 	rules: BudgetRules,
+};
+
+/**  A file after it was written, and the way back. */
+export type Written = {
+	/**  Says which text is there now. `None` when the file is gone. */
+	stamp: string | null,
+	/**  By this git has the text of before. `None` when there was no file. */
+	kept: string | null,
 };
 
 /**  The written plan, as its files are now. */
