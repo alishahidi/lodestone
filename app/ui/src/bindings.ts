@@ -105,6 +105,10 @@ export const commands = {
 	branchName: (projectId: string, request: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("branch_name", { projectId, request }, options),
 	/** The branches of a project, those with work of Lodestone first. */
 	branchList: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<BranchRow[]>("branch_list", { projectId }, options),
+	/** Asks the remote what is new. Nothing of the user's own changes. */
+	branchNews: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("branch_news", { projectId }, options),
+	/** Gives a branch another name on this computer. */
+	branchRename: (projectId: string, name: string, to: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("branch_rename", { projectId, name, to }, options),
 	/** Makes a branch for later work. The folder of the user stays where it is. */
 	branchCreate: (projectId: string, name: string, base: string, finish: Finish, options?: InvokeOptions) => __TAURI_INVOKE<null>("branch_create", { projectId, name, base, finish }, options),
 	/**
@@ -120,9 +124,9 @@ export const commands = {
 	/**
 	 * Brings the newest commits of any branch into any other one. Without `into` that is the one that is checked out. `from` is
 	 * taken where it is newest: as the remote has it now, or as it is on this computer. Without `from` it is the same branch of
-	 * the remote.
+	 * the remote. With `only_here` the remote is not asked, and what is on this computer counts.
 	 */
-	gitGet: (projectId: string, from: string | null, into: string | null, options?: InvokeOptions) => __TAURI_INVOKE<MergeDraft | null>("git_get", { projectId, from, into }, options),
+	gitGet: (projectId: string, from: string | null, into: string | null, onlyHere: boolean, options?: InvokeOptions) => __TAURI_INVOKE<MergeDraft | null>("git_get", { projectId, from, into, onlyHere }, options),
 	/** The merge of a project that waits for the user's decisions. */
 	mergeDraft: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<MergeDraft | null>("merge_draft", { projectId }, options),
 	/** Keeps what the user decided so far. Nothing is merged. */
@@ -138,8 +142,8 @@ export const commands = {
 	mergeFinish: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("merge_finish", { projectId }, options),
 	/** Forgets a merge that is not ended. Nothing of it was in a branch or a file. */
 	mergeDrop: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("merge_drop", { projectId }, options),
-	/** Undoes the last merge into the branch that is checked out. The merge is kept under another name. */
-	gitUndoMerge: (projectId: string, commit: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_undo_merge", { projectId, commit }, options),
+	/** Undoes the last merge into a branch, or into the one that is checked out. The merge is kept under another name. */
+	gitUndoMerge: (projectId: string, commit: string, name: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_undo_merge", { projectId, commit, name }, options),
 	/** Finds what belongs to a message. `project_id` is the project that is open, when one is. */
 	requestDetect: (workspaceId: string, projectId: string | null, text: string, options?: InvokeOptions) => __TAURI_INVOKE<Related>("request_detect", { workspaceId, projectId, text }, options),
 	/**
@@ -196,6 +200,8 @@ export const commands = {
 	 * and then waits for a click.
 	 */
 	walkSkipLook: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("walk_skip_look", { id }, options),
+	/** Goes on with a merge without asking the remote: what is on this computer counts. */
+	walkUseHere: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("walk_use_here", { id }, options),
 	/** The user did the step that only they do: a commit, a push or a pull request. */
 	walkDidIt: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("walk_did_it", { id }, options),
 	/** Forgets a request. What it did stays, also in git. */
@@ -958,6 +964,8 @@ export type BranchOption = {
 	tasks: number,
 	/**  Why no work can go on in it. It can still be a start. */
 	why_not?: string | null,
+	/**  Only the remote has it. It comes to this computer when somebody chooses it. */
+	is_remote: boolean,
 };
 
 /**  A branch as the user sees it. */
@@ -986,6 +994,14 @@ export type BranchRow = {
 	pr_url?: string | null,
 	/**  How that was when Lodestone looked last. */
 	pr_state?: PullState | null,
+	/**  Commits that the remote does not have. `None` when it was never pushed, or there is no remote. */
+	unpushed?: number | null,
+	/**  Commits of the remote that are not on this computer. */
+	incoming?: number | null,
+	/**  The last merge into it, while it can be undone. */
+	undoable_merge?: string | null,
+	/**  Only the remote has it. */
+	is_remote: boolean,
 };
 
 /**  What the user said about how a project works with git. What is `None` is found out: see [`crate::facts`]. */
@@ -4305,6 +4321,10 @@ export type WalkMerge = {
 	ours: string,
 	/**  The merge itself, on no branch. Empty until it is made, and when there is nothing to bring in. */
 	commit: string,
+	/**  The merge stands still because of the remote, and can go on with what is on this computer. */
+	can_use_here?: boolean,
+	/**  The user said to take only what is on this computer. The remote is not asked. */
+	only_here?: boolean,
 };
 
 /**  How far a request is. */

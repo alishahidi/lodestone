@@ -28,6 +28,9 @@ const TOOL_LIMIT: Duration = Duration::from_secs(60);
 /// Most of a request that is told for a name.
 const MAX_TOLD: usize = 2_000;
 
+/// So many branches, the newest first, are asked for a merge that can be undone.
+const MOST_UNDOABLE: usize = 50;
+
 /// A branch that new work can go on in, or start from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct BranchOption {
@@ -37,6 +40,8 @@ pub struct BranchOption {
     pub tasks: u32,
     /// Why no work can go on in it. It can still be a start.
     pub why_not: Option<String>,
+    /// Only the remote has it. It comes to this computer when somebody chooses it.
+    pub is_remote: bool,
 }
 
 /// Which branch a request would get.
@@ -90,6 +95,14 @@ pub struct BranchRow {
     pub pr_url: Option<String>,
     /// How that was when Lodestone looked last.
     pub pr_state: Option<PullState>,
+    /// Commits that the remote does not have. `None` when it was never pushed, or there is no remote.
+    pub unpushed: Option<u32>,
+    /// Commits of the remote that are not on this computer.
+    pub incoming: Option<u32>,
+    /// The last merge into it, while it can be undone.
+    pub undoable_merge: Option<String>,
+    /// Only the remote has it.
+    pub is_remote: bool,
 }
 
 /// What a pull request would say, and where it goes.
@@ -214,8 +227,17 @@ async fn suggest(
         tasks: tasks
             .get(&b.name)
             .map_or(0, |t| u32::try_from(t.len()).unwrap_or(u32::MAX)),
-        why_not: why_not(b),
+        why_not: why_not(&b.name),
+        is_remote: false,
     });
+    let there = facts.branches.iter();
+    let there = there.filter(|name| !all.iter().any(|b| b.name == **name));
+    let options = options.chain(there.map(|name| BranchOption {
+        name: name.clone(),
+        tasks: 0,
+        why_not: why_not(name),
+        is_remote: true,
+    }));
     let new = BranchChoice {
         name: free_name(&first, is_taken),
         base,
@@ -231,10 +253,18 @@ async fn suggest(
 }
 
 /// Why no task can work on a branch.
-fn why_not(branch: &LocalBranch) -> Option<String> {
-    PlanBranch::new(&branch.name)
+fn why_not(name: &str) -> Option<String> {
+    PlanBranch::new(name)
         .is_none()
         .then(|| "unusual name".into())
+}
+
+/// Brings a branch that only the remote has to this computer. Does nothing when it is there, or nowhere.
+async fn have(root: &Path, name: &PlanBranch) -> AppResult<()> {
+    if let Some((remote, _)) = Git.remote(root).await? {
+        Git.have_branch(root, &remote, name).await?;
+    }
+    Ok(())
 }
 
 /// Lets Claude Code name the branch of a request by the rules of the user.
@@ -320,6 +350,7 @@ pub(super) async fn prepare(
         base: base.name().to_owned(),
         ..choice
     };
+    have(root, if choice.is_new { &base } else { &name }).await?;
     Git.switch(root, &name, choice.is_new.then_some(&base))
         .await?;
     let made_at = match choice.is_new {
@@ -436,7 +467,12 @@ async fn choice_in(
     let root = Path::new(&project.root_path);
     let name = named(name)?;
     let all = Git.branches(root).await?;
-    if all.iter().any(|b| b.name == name.name()) {
+    let there = match Git.remote(root).await? {
+        Some((remote, _)) => Git.remote_branches(root, &remote).await?,
+        None => Vec::new(),
+    };
+    // One that only the remote has is that one, and not a new one with the same name.
+    if all.iter().any(|b| b.name == name.name()) || there.iter().any(|b| b == name.name()) {
         return Ok(here_on(name.name()));
     }
     let idea = suggest(state, project, "", None).await;
@@ -510,8 +546,109 @@ pub async fn branch_list(
         let own = tasks.remove(&branch.name).unwrap_or_default();
         rows.push(row(root, &facts, branch, about, own).await);
     }
-    rows.sort_by_key(|r| r.tasks.is_empty() && !r.is_ours);
+    if let Some(remote) = facts.remote.as_deref() {
+        let there = Git.branches_of(root, remote).await?;
+        for (row, own) in rows.iter_mut().zip(&all) {
+            let Some(other) = there.iter().find(|b| b.name == own.name) else {
+                continue;
+            };
+            let (unpushed, incoming) = match other.tip == own.tip {
+                true => (0, 0),
+                false => (
+                    Git.count(root, &own.tip, &[&other.tip]).await?,
+                    Git.count(root, &other.tip, &[&own.tip]).await?,
+                ),
+            };
+            (row.unpushed, row.incoming) = (Some(unpushed), Some(incoming));
+        }
+        for other in there {
+            if !all.iter().any(|b| b.name == other.name) {
+                let shared = facts.is_shared(&other.name);
+                rows.push(only_there(other, shared));
+            }
+        }
+    }
+    // A merge changes when a branch changed last, so an older one has none that is new.
+    for row in rows.iter_mut().filter(|r| !r.is_remote).take(MOST_UNDOABLE) {
+        if let Some(name) = PlanBranch::new(&row.name) {
+            row.undoable_merge = Git.undoable_merge(root, &name).await?;
+        }
+    }
+    rows.sort_by_key(|r| (r.is_remote, r.tasks.is_empty() && !r.is_ours));
     Ok(rows)
+}
+
+/// A branch that only the remote has.
+fn only_there(branch: LocalBranch, is_shared: bool) -> BranchRow {
+    BranchRow {
+        name: branch.name,
+        base: None,
+        is_ours: false,
+        is_current: false,
+        is_shared,
+        changed_at: branch.changed_at,
+        ahead: None,
+        behind: None,
+        is_merged: false,
+        tasks: Vec::new(),
+        pr_url: None,
+        pr_state: None,
+        unpushed: None,
+        incoming: None,
+        undoable_merge: None,
+        is_remote: true,
+    }
+}
+
+/// Asks the remote what is new. Nothing of the user's own changes.
+#[tauri::command]
+pub async fn branch_news(state: State<'_, AppState>, project_id: String) -> AppResult<()> {
+    let project = state.store.get_project(&project_id).await?;
+    require_trust(&project)?;
+    let root = Path::new(&project.root_path);
+    let Some((remote, _)) = Git.remote(root).await? else {
+        return Err(invalid("This project has no remote to ask."));
+    };
+    Ok(Git.fetch(root, &remote).await?)
+}
+
+/// Gives a branch another name on this computer.
+#[tauri::command]
+pub async fn branch_rename(
+    state: State<'_, AppState>,
+    project_id: String,
+    name: String,
+    to: String,
+) -> AppResult<()> {
+    let project = state.store.get_project(&project_id).await?;
+    let (branch, to) = (named(&name)?, named(&to)?);
+    require_own_name(&to)?;
+    let facts = Facts::read(&state.store, &project).await?;
+    if facts.is_shared(branch.name()) {
+        return Err(invalid(format!(
+            "Your team shares {name}, so it keeps its name."
+        )));
+    }
+    // Tasks and requests say the name of their branch.
+    let own = tasks_by_branch(&state, &project_id).await?.remove(&name);
+    if own.is_some_and(|tasks| !tasks.is_empty()) {
+        return Err(invalid(format!(
+            "Tasks have their work on {name}, so it keeps its name."
+        )));
+    }
+    let root = Path::new(&project.root_path);
+    Git.rename_branch(root, &branch, &to).await?;
+    let known = state.store.known_branches(&project_id).await?;
+    if let Some(about) = known.into_iter().find(|k| k.name == name && !k.is_users) {
+        let choice = BranchChoice {
+            name: to.name().to_owned(),
+            base: about.base,
+            finish: about.finish,
+            is_new: true,
+        };
+        state.store.note_branch(&project_id, &choice).await?;
+    }
+    Ok(())
 }
 
 async fn row(
@@ -561,6 +698,10 @@ async fn row(
             .collect(),
         pr_url: about.and_then(|a| a.pr_url.clone()),
         pr_state,
+        unpushed: None,
+        incoming: None,
+        undoable_merge: None,
+        is_remote: false,
     }
 }
 
@@ -583,6 +724,7 @@ pub async fn branch_create(
         is_new: true,
     };
     let root = Path::new(&project.root_path);
+    have(root, &start).await?;
     let tip = Git.make_branch(root, &branch, &start).await?;
     if let Err(e) = state.store.note_branch(&project_id, &choice).await {
         let place = Place {

@@ -140,7 +140,7 @@ pub async fn git_now(state: State<'_, AppState>, project_id: String) -> AppResul
 }
 
 /// How many commits of `here` the remote does not have, and how many of its branch with this name are not here.
-async fn beside_remote(
+pub(super) async fn beside_remote(
     root: &Path,
     remote: &str,
     name: Option<&str>,

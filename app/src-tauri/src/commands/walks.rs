@@ -27,7 +27,8 @@ use tokio::sync::mpsc;
 
 use super::approval::do_request;
 use super::branches::{invalid, named, planner, require_own_name, require_quiet, require_trust};
-use super::merges::{keep_clash, newest, source};
+use super::folder::beside_remote;
+use super::merges::{keep_clash, newest, source, BESIDE_REMOTE};
 use super::task::announce as announce_work;
 use crate::active_runs::{Job, RunTicket};
 use crate::error::{AppError, AppResult};
@@ -522,10 +523,77 @@ pub async fn walk_did_it(app: AppHandle, state: State<'_, AppState>, id: String)
         let at = walk.current().filter(|at| walk.steps[*at].kind.is_users());
         let at =
             at.ok_or_else(|| invalid("There is nothing for you to do in this request now."))?;
+        if walk.steps[at].kind == StepKind::Push {
+            require_pushed(&state, &walk).await?;
+        }
         walk.steps[at].state = StepState::Done;
         state.store.keep_walk(&mut walk).await?;
     }
     begin(&app, &state, &id, false)
+}
+
+/// Looks into git whether the branch of a request was pushed. Leaving the step out needs no look.
+pub async fn require_pushed(state: &AppState, walk: &Walk) -> AppResult<()> {
+    let project = state.store.get_project(&walk.project_id).await?;
+    let root = Path::new(&project.root_path);
+    let Some((remote, _)) = Git.remote(root).await? else {
+        return Ok(());
+    };
+    let landed = walk
+        .steps
+        .iter()
+        .any(|s| s.kind == StepKind::Land && s.state == StepState::Done);
+    let merged = walk.merge.as_ref().filter(|_| landed);
+    let branch = match (merged, &walk.branch) {
+        (Some(merge), _) => Some(merge.into.clone()),
+        (None, Some(branch)) => Some(branch.name.clone()),
+        (None, None) => Git.folder(root).await?.branch,
+    };
+    let Some(branch) = branch else {
+        return Ok(());
+    };
+    let here = format!("refs/heads/{branch}");
+    if Git.as_shared(root, None, &branch).await?.is_none() {
+        return Ok(());
+    }
+    let left = beside_remote(root, &remote, Some(&branch), &here).await?.0;
+    match left {
+        0 => Ok(()),
+        n => Err(invalid(format!(
+            "{} of {branch} not on {remote} yet. Push first, or leave this step out.",
+            match n {
+                1 => "1 commit is".to_owned(),
+                n => format!("{n} commits are"),
+            }
+        ))),
+    }
+}
+
+/// Goes on with a merge without asking the remote: what is on this computer counts.
+#[tauri::command]
+pub async fn walk_use_here(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> AppResult<()> {
+    use_here(&state, &id).await?;
+    begin(&app, &state, &id, false)
+}
+
+/// [`walk_use_here`] without going on.
+pub async fn use_here(state: &AppState, id: &str) -> AppResult<()> {
+    let _ticket = reserve(state, id)?;
+    let mut walk = state.store.get_walk(id).await?;
+    let is_first = walk
+        .current()
+        .is_some_and(|at| walk.steps[at].kind == StepKind::Prepare);
+    match &mut walk.merge {
+        Some(merge) if is_first && merge.can_use_here => {
+            (merge.only_here, merge.can_use_here) = (true, false);
+        }
+        _ => return Err(invalid("This merge does not wait for the remote.")),
+    }
+    Ok(state.store.keep_walk(&mut walk).await?)
 }
 
 /// Forgets a request. What it did stays, also in git.
@@ -808,15 +876,40 @@ impl Going<'_> {
         let_go(self.state, walk).await?;
         let (from, into) = (named(&merge.from)?, named(&merge.into)?);
         self.make_new(walk, &into).await?;
-        let remote = newest(self.root(), &from, &into).await?;
+        merge.can_use_here = false;
+        let remote = match newest(self.root(), &from, &into, merge.only_here).await {
+            Ok(remote) => remote,
+            Err(e) => {
+                merge.can_use_here = e.code == BESIDE_REMOTE;
+                walk.merge = Some(merge);
+                return Err(e);
+            }
+        };
         merge.remote = remote.clone();
         (merge.ours, merge.commit) = (String::new(), String::new());
         let source = source(&from, remote.as_deref());
         match Git.prepare_merge(self.root(), &source, &into).await? {
             Prepared::Nothing => {
+                let full = match &remote {
+                    Some(remote) => format!("refs/remotes/{remote}/{}", from.name()),
+                    None => from.full_name(),
+                };
+                // The questions about it still get their answer: the merge from then is looked at.
+                if let Some((ours, commit)) = Git.brought_by(self.root(), &full, &into).await? {
+                    walk.steps[at].note = Some(format!(
+                        "{} has everything of {} already, since the merge {}. Nothing is merged now. What came with it is looked at.",
+                        into.name(),
+                        source.name(),
+                        commit.get(..7).unwrap_or(&commit)
+                    ));
+                    (merge.ours, merge.commit) = (ours, commit);
+                    walk.merge = Some(merge);
+                    walk.leave_out_landing("It was there already.");
+                    return Ok(Ended::Over);
+                }
                 walk.merge = Some(merge);
                 let note = format!(
-                    "{} has everything of {} already.",
+                    "{} has everything of {} already. Nothing was merged, so nothing was looked at or tested.",
                     into.name(),
                     source.name()
                 );
@@ -1200,7 +1293,7 @@ impl Going<'_> {
         }
         self.forget_draft(&merge).await?;
         walk.steps[at].note = Some(format!(
-            "{} has it now. You can undo the merge on the Code tab.",
+            "{} has it now. You can undo the merge on the page Branches.",
             into.name()
         ));
         Ok(Ended::Over)
