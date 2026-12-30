@@ -101,7 +101,7 @@ test("a message between projects fits, is readable, and works by keyboard alone"
     await page.setViewportSize(size);
     const back = page.getByRole("button", { name: "Inbox", exact: true });
     // In a small window the message covers the list.
-    if (await back.isVisible()) await back.press("Enter");
+    if (size.width < 1000) await back.press("Enter");
     await row.press("Enter");
     await expect(message.getByRole("button", { name: "Send to BIL-32 now" })).toBeVisible();
     await expect.poll(() => focused(page)).not.toContain("BODY");
