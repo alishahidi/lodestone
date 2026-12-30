@@ -5432,7 +5432,7 @@ async fn a_talk_goes_on_and_can_take_another_way() {
 #[tokio::test]
 async fn a_talk_waits_in_the_bin_for_thirty_days_and_can_be_taken_out() {
     const DAY: i64 = 24 * 60 * 60 * 1000;
-    let t = app().await;
+    let t = TestApp::new().await;
     let p = a_project(&t).await;
     t.state().store.trust_project(&p.id).await.unwrap();
     let ws = p.workspace_id.clone();
