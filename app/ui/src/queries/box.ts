@@ -7,7 +7,7 @@ import { qk } from "./keys";
 /** Words that stood still for this long are looked at. */
 const STILL = 250;
 
-/** What belongs to a message, found by rules while the user writes. Nothing for an empty one. */
+/** What belongs to a message, found by rules while the user writes. Nothing for an empty one. `isRead` when it is about just these words. */
 export function useRelated(workspaceId: string, projectId: string | null, text: string) {
   const [still, setStill] = useState(text);
   useEffect(() => {
@@ -24,7 +24,7 @@ export function useRelated(workspaceId: string, projectId: string | null, text: 
     gcTime: 10_000,
     retry: false,
   });
-  return isAsked ? found.data : undefined;
+  return { related: isAsked ? found.data : undefined, isRead: !isAsked || (still === text && !found.isPlaceholderData && !found.isPending) };
 }
 
 /** Begins a talk. Its page gets the answer. */

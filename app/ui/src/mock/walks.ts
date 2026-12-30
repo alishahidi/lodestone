@@ -238,7 +238,9 @@ export function handleWalks(db: WalkDb, around: WalkAround, cmd: string, a: Reco
   };
   const threadOf = (first: string) => db.all.filter((v) => v.walk.id === first || v.walk.thread === first).toReversed();
   /** The same as `put` in Rust. */
-  const placeOf = (place: TalkPlace | undefined) => {
+  const placeOf = (place: TalkPlace | undefined, projectId: string) => {
+    const other = place?.thread ?? place?.after;
+    if (other && byId(other).project_id !== projectId) throw err("invalid", "This talk belongs to another project.");
     if (place?.thread) return { thread: byId(place.thread).thread ?? place.thread, after: null };
     return { thread: null, after: place?.after ? byId(place.after).id : null };
   };
@@ -265,7 +267,7 @@ export function handleWalks(db: WalkDb, around: WalkAround, cmd: string, a: Reco
   if (cmd === "walk_talk" || cmd === "walk_plan") {
     if (!String(a.words).trim()) throw err("invalid", "Write something first.");
     trust(String(a.projectId));
-    const place = placeOf(a.place as TalkPlace);
+    const place = placeOf(a.place as TalkPlace, String(a.projectId));
     const isPlan = cmd === "walk_plan";
     if (isPlan) endPlans(db, String(a.projectId), true);
     const view = add(String(a.projectId), isPlan ? [{ ...step("plan"), state: "needs_you", note: "Nothing starts before you approve it." }] : [], String(a.words), null, []);
@@ -279,7 +281,7 @@ export function handleWalks(db: WalkDb, around: WalkAround, cmd: string, a: Reco
     trust(projectId);
     const ends = endsOf(understood, branch, around);
     if (seen && ends && (seen.from !== ends.from || seen.into !== ends.into || seen.is_new !== ends.is_new)) throw err("invalid", `Another branch is checked out now: ${ends.from} would go into ${ends.into}. Look at it, then start again.`);
-    const where = placeOf(place);
+    const where = placeOf(place, projectId);
     const linked = (understood.projects ?? []).flatMap(({ name, why }): LinkedProject[] => {
       const id = around.idOf(name);
       return id ? [{ id, name, why, keeps_settings: true }] : [];
@@ -300,7 +302,7 @@ export function handleWalks(db: WalkDb, around: WalkAround, cmd: string, a: Reco
       const at = Number(a.step);
       const land = steps.findIndex((s) => s.kind === "land");
       const isIn = land >= 0 && at < land;
-      if (!["fits", "safe", "test"].includes(steps[at]?.kind ?? "") || (isIn && steps[land]!.state === "done")) throw err("invalid", "This cannot be done again any more.");
+      if (!["fits", "safe", "test"].includes(steps[at]?.kind ?? "") || (isIn && isOver(steps[land]!)) || view.walk.state === "stopped") throw err("invalid", "This cannot be done again any more.");
       for (const n of isIn ? [at, land] : [at]) steps[n] = step(steps[n]!.kind, steps[n]!.words);
       void work(db, view, false, around);
       return null;
@@ -329,6 +331,7 @@ export function handleWalks(db: WalkDb, around: WalkAround, cmd: string, a: Reco
       return null;
     }
     case "walk_ask":
+      if (db.running.has(view.walk.id)) throw err("busy", "This request is being worked on now.");
       view.walk.talk.push({ question: String(a.question), answer: "It adds a table with one rate for each day and currency.", at: steps.filter(isOver).length });
       return structuredClone(view);
     default:

@@ -5264,6 +5264,18 @@ async fn a_talk_goes_on_and_can_take_another_way() {
     let mut new = new_walk(&p, "Merge staging", &asked, None);
     new.place = on(&first);
     let second = walks::add(&t.state(), new).await.unwrap().id;
+    let ws = t.state().store.get_project(&p.id).await.unwrap();
+    let ws = t
+        .state()
+        .store
+        .get_workspace(&ws.workspace_id)
+        .await
+        .unwrap();
+    let (elsewhere, _) = a_finished_plan(&t, &ws, "elsewhere").await;
+    t.state().store.trust_project(&elsewhere.id).await.unwrap();
+    let words = "In another project".to_owned();
+    let mixed = walks::walk_talk(t.state(), elsewhere.id, words, on(&first)).await;
+    assert_eq!(mixed.unwrap_err().code, "invalid");
     // Whichever message of it is named, it is the same talk.
     let third = say("And a tax?", on(&second)).await.unwrap().walk.id;
     let other = say("And a rate?", after(&second)).await.unwrap().walk.id;
@@ -5329,6 +5341,14 @@ async fn a_test_of_a_merge_can_run_again() {
     std::fs::write(&ok, "").unwrap();
     let at = walk.steps.iter().position(|s| s.kind == StepKind::Test);
     let at = u32::try_from(at.unwrap()).unwrap();
+    // One that was stopped goes on only with "Go on", or all of it would run and end with the merge.
+    let store = &t.state().store;
+    let mut stopped = walk.clone();
+    stopped.state = WalkState::Running;
+    store.keep_walk(&mut stopped).await.unwrap();
+    let still = walks::repeat(&t.state(), &walk.id, at).await;
+    assert_eq!(still.unwrap_err().code, "invalid");
+    store.keep_walk(&mut walk.clone()).await.unwrap();
     walks::repeat(&t.state(), &walk.id, at).await.unwrap();
     let walk = go_through_walk(&t, &walk.id, false).await;
     assert_eq!(walk.state, WalkState::Done, "{walk:#?}");

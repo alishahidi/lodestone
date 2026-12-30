@@ -30,7 +30,7 @@ const modes: { value: Mode; label: string }[] = [
 /**
  * The one box for every message, the same on the first page and in a project. Without an `open` project, the words or the user say which one is meant. The words are kept under `textKey` until something is made of them.
  */
-export function OneBox({ projects, open, workspaceId, textKey, inputRef, talk: inTalk, isCompact = inTalk !== undefined, sendNow = null, first = null }: {
+export function OneBox({ projects, open, workspaceId, textKey, inputRef, talk: inTalk, isCompact = inTalk !== undefined, sendNow = null, onSent, first = null }: {
   /** The one that is meant when the words name none stands first. */
   projects: [Project, ...Project[]];
   open: Project | null;
@@ -43,6 +43,8 @@ export function OneBox({ projects, open, workspaceId, textKey, inputRef, talk: i
   isCompact?: boolean;
   /** These words were sent already, and begin as soon as they stand here. */
   sendNow?: string | null;
+  /** They were used, or the user took the sending into their own hands. They are not sent a second time. */
+  onSent?: () => void;
   /** The project that is meant until the user chooses another one. */
   first?: string | null;
 }) {
@@ -55,10 +57,10 @@ export function OneBox({ projects, open, workspaceId, textKey, inputRef, talk: i
   /** Words that the user wants Claude Code to read, although their sort is known. */
   const [instead, setInstead] = useState<string | null>(null);
   const fixed = open?.id ?? chosen;
-  const here = useRelated(workspaceId, fixed ?? projects[0].id, text);
+  const { related: here, isRead } = useRelated(workspaceId, fixed ?? projects[0].id, text);
   // Only words that name another project lead away from the first one. Then the one that is named first is meant.
   const isNamed = !fixed && here?.others.some((p) => p.is_on && !p.is_linked);
-  const byName = useRelated(workspaceId, null, isNamed ? text : "");
+  const { related: byName, isRead: isNameRead } = useRelated(workspaceId, null, isNamed ? text : "");
   const related = isNamed ? byName : here;
   const project = open ?? projects.find((p) => p.id === (chosen ?? (isNamed ? byName?.project?.id : undefined))) ?? projects[0];
   const sizeRequest = useSizeRequest(project.id);
@@ -69,7 +71,8 @@ export function OneBox({ projects, open, workspaceId, textKey, inputRef, talk: i
   const { withTrust, dialog } = useTrustFirst(project);
   const write = (words: string) => setText(textKey, words);
   const isDone = () => {
-    write("");
+    // What the user wrote meanwhile was not sent, and stays.
+    if (usePlanning.getState().texts[textKey] === text) write("");
     setChosen(null);
   };
   const goTo = (view: WalkView) => (inTalk ? inTalk.onBegun(view) : void navigate(requestPath(view)));
@@ -96,7 +99,7 @@ export function OneBox({ projects, open, workspaceId, textKey, inputRef, talk: i
   const found = intentOf(text);
   const intent: Intent = mode === "talk" ? "talk" : instead === text || mode === "answer" ? "work" : found.intent;
   const lead = !open && projects.length > 1 && (
-    <Select aria-label="Project" look="plain" icon="folder" className="w-auto! max-w-56" value={project.id} onChange={setChosen} options={projects.map((p) => ({ value: p.id, label: p.name }))} />
+    <Select aria-label="Project" look="plain" icon="folder" className="w-auto! max-w-56" value={project.id} onChange={(id) => (onSent?.(), setChosen(id))} options={projects.map((p) => ({ value: p.id, label: p.name }))} />
   );
   return (
     <RequestBox
@@ -112,7 +115,7 @@ export function OneBox({ projects, open, workspaceId, textKey, inputRef, talk: i
         <>
           <Plus project={project} text={text} onChange={write} />
           <Earlier workspaceId={workspaceId} onChoose={write} />
-          <Select aria-label="How it works" look="plain" className="ml-auto w-auto!" value={mode} onChange={setMode} options={modes} />
+          <Select aria-label="How it works" look="plain" className="ml-auto w-auto!" value={mode} onChange={(to) => (onSent?.(), setMode(to))} options={modes} />
         </>
       }
       // What needs no work of Claude Code needs none of these either.
@@ -131,7 +134,7 @@ export function OneBox({ projects, open, workspaceId, textKey, inputRef, talk: i
           disabled={talk.isPending}
           onPlan={plan}
           onTalk={start}
-          onInstead={() => (setInstead(text), mode === "talk" && setMode("go"))}
+          onInstead={() => (onSent?.(), setInstead(text), mode === "talk" && setMode("go"))}
           onDone={isDone}
         />
       )}
@@ -144,7 +147,9 @@ export function OneBox({ projects, open, workspaceId, textKey, inputRef, talk: i
           related={related}
           about={inTalk?.about}
           place={inTalk?.place}
-          sendNow={sendNow}
+          // First it must be known which project they are about.
+          sendNow={isRead && isNameRead ? sendNow : null}
+          onSent={onSent}
           onBegun={goTo}
           planLabel="Plan it"
           planNote={draft && !draft.approved_at ? "A plan replaces the request you are planning. Its documents stay." : undefined}

@@ -57,7 +57,8 @@ function Talk({ project, views, walkId }: { project: Project; views: [WalkView, 
   const isWide = useMediaQuery("(min-width: 1100px)");
   const first = views[0];
   const now = views.at(-1) ?? first;
-  const talkId = first.walk.thread ?? first.walk.id;
+  // Another way shows what came before it too. That belongs to the first talk, so the last message says which one this is.
+  const talkId = now.walk.thread ?? now.walk.id;
   const isAsking = useIsAsking(now.walk.id);
   const isWorking = isAsking || views.some((v) => v.walk.state === "running");
   const word = params.get("show");
@@ -101,7 +102,8 @@ function Talk({ project, views, walkId }: { project: Project; views: [WalkView, 
   };
   const removeAll = async () => {
     // The first message names the talk, so it goes last.
-    for (const v of views.toReversed()) await remove.mutateAsync(v.walk.id);
+    const own = views.filter((v) => (v.walk.thread ?? v.walk.id) === talkId);
+    for (const v of own.toReversed()) await remove.mutateAsync(v.walk.id);
     void navigate(`/p/${project.id}/requests`);
   };
   return (
@@ -155,5 +157,6 @@ export function TalkScreen() {
   if (project.isError && !project.data) return <ErrorState title="Could not load this project" error={project.error} onRetry={() => void project.refetch()} />;
   const [first, ...others] = thread.data ?? [];
   if (!project.data || !first) return <LoadingState as="list" label="Loading the talk" rows={5} />;
-  return <Talk key={first.walk.id} project={project.data} views={[first, ...others]} walkId={walkId} />;
+  const last = others.at(-1) ?? first;
+  return <Talk key={last.walk.thread ?? last.walk.id} project={project.data} views={[first, ...others]} walkId={walkId} />;
 }

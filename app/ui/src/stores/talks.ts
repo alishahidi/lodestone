@@ -6,12 +6,20 @@ import { onDisk } from "@/lib/storage";
 export interface Queued {
   id: string;
   words: string;
+  /** Where another way begins with them. Without it they go on at the end of the talk. */
+  from?: From;
+}
+
+/** The message before another way; "" is the very beginning. */
+export interface From {
+  after: string;
+  label: string;
 }
 
 interface Talks {
   /** Words that wait for the end of the work before them, by the first message of the talk. */
   queued: Record<string, Queued[] | undefined>;
-  queue: (talkId: string, words: string) => void;
+  queue: (talkId: string, words: string, from?: From) => void;
   unqueue: (talkId: string, id: string) => void;
   /** Things that wait for the user and that they put aside on the first page, with the time. */
   later: Record<string, number>;
@@ -21,9 +29,9 @@ interface Talks {
   /** How much of the window the part beside the talk takes, in percent. */
   stageWidth: number;
   setStageWidth: (percent: number) => void;
-  /** Where the next message begins another way, by the first message of the talk. It is the message before; "" is the very beginning. */
-  another: Record<string, { after: string; label: string } | undefined>;
-  setAnother: (talkId: string, from: { after: string; label: string } | undefined) => void;
+  /** Where the next message begins another way, by the first message of the talk. */
+  another: Record<string, From | undefined>;
+  setAnother: (talkId: string, from: From | undefined) => void;
 }
 
 /** The narrowest and the widest that the part beside a talk can be, in percent. */
@@ -39,7 +47,7 @@ export const useTalks = create<Talks>()(
   persist(
     (set) => ({
       queued: {},
-      queue: (talkId, words) => set((s) => ({ queued: { ...s.queued, [talkId]: [...(s.queued[talkId] ?? []), { id: `${Date.now()}-${next++}`, words }] } })),
+      queue: (talkId, words, from) => set((s) => ({ queued: { ...s.queued, [talkId]: [...(s.queued[talkId] ?? []), { id: `${Date.now()}-${next++}`, words, ...(from && { from }) }] } })),
       unqueue: (talkId, id) =>
         set((s) => {
           const left = s.queued[talkId]?.filter((q) => q.id !== id);

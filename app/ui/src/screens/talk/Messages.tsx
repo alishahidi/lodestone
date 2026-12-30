@@ -128,8 +128,8 @@ export function Step({ point: { view, step, at, isAside }, acts, isLast }: { poi
   const name = stepNames[step.kind];
   const land = walk.steps.find((s) => s.kind === "land");
   const isMerge = Boolean(walk.merge) && inMap.includes(step.kind);
-  // What the branch has already is not looked at again.
-  const canRepeat = ["fits", "safe", "test"].includes(step.kind) && walk.state !== "running" && (!isMerge || (land?.state !== "done" && land?.state !== "skipped"));
+  // What the branch has already is not looked at again, and what is stopped goes on only with "Go on".
+  const canRepeat = ["fits", "safe", "test"].includes(step.kind) && walk.state !== "running" && walk.state !== "stopped" && (!isMerge || (land?.state !== "done" && land?.state !== "skipped"));
   const says = step.note?.trim();
   const dot = isLive ? "now" : step.state === "failed" ? "bad" : "plain";
   const isAnswer = step.kind === "answer" && step.state === "done";
@@ -226,7 +226,7 @@ export function Ask({ point: { view, step, isAside }, acts, isLast }: { point: O
         </>
       );
     }
-    if (step.kind === "plan") return <Button variant="primary" onClick={() => acts.onShow({ kind: "plan", walkId: walk.id })}>Look at the plan</Button>;
+    if (step.kind === "plan") return <><Button variant="primary" onClick={() => acts.onShow({ kind: "plan", walkId: walk.id })}>Look at the plan</Button>{leave}</>;
     if (step.kind === "commit" || step.kind === "push" || step.kind === "pull_request") {
       return (
         <>

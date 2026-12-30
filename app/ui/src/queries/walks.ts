@@ -116,12 +116,12 @@ export function useStartWalk(projectId: string, place: TalkPlace = {}) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({ request, understood, way, ends, others = [] }: { request: string; typed: string; understood: Understood; way: TaskWay; ends: WalkEnds | null; others?: OtherMerge[] }) => {
-      // Each project has its own merge, with its own tests and its own click. They begin first, so that a problem is seen here.
+      // Each project has its own merge, with its own tests, its own click and its own talk. They begin first, so that a problem is seen here.
       const steps = understood.steps.filter((s) => s.step === "get");
       for (const { project, from, into } of others) {
         if (!into) continue;
         const only: Understood = { ...understood, kind: "pull", steps, place: "named", branch: into, projects: [], uses: [], document: null, question: null };
-        await commands.walkStart({ project_id: project.id, request, understood: only, way, branch: null, ends: { from, into, is_new: false }, waits: true, place });
+        await commands.walkStart({ project_id: project.id, request, understood: only, way, branch: null, ends: { from, into, is_new: false }, waits: true, place: {} });
       }
       return commands.walkStart({ project_id: projectId, request, understood, way, branch: useBranches.getState().chosen[projectId] ?? null, ends, waits: false, place });
     },

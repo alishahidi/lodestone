@@ -125,9 +125,33 @@ test("a talk answers, goes on, and takes another way that leaves the first one a
   await box(page).fill("And with a file?");
   await page.getByRole("button", { name: "Talk", exact: true }).click();
   await expect(page.locator(".said")).toHaveText(["Is a table for the rates a good idea?", "And with a file?"]);
-  // The way before is still there.
+  // What follows stays in this way.
+  await box(page).fill("Which file?");
+  await page.getByRole("button", { name: "Talk", exact: true }).click();
+  await expect(page.locator(".said").last()).toHaveText("Which file?");
+  // The way before is still there, also when this one is deleted.
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await page.getByRole("button", { name: "Delete it now" }).click();
+  await expect(page).toHaveURL(/\/requests$/);
   await page.goto(first);
-  await expect(page.locator(".said").last()).toHaveText("And without a table?");
+  await expect(page.locator(".said")).toHaveText(["Is a table for the rates a good idea?", "And without a table?"]);
+});
+
+test("words from the box below a page keep to what the user chose, and are read once", async ({ page }) => {
+  await open(page, "/w/ws0001");
+  await page.getByRole("combobox", { name: "How it works" }).click();
+  await page.getByRole("option", { name: "Ask first" }).click();
+  await page.getByRole("link", { name: "Links", exact: true }).click();
+  await page.getByRole("textbox", { name: /^Ask, or say/ }).fill("Fix the total of an invoice");
+  await page.getByRole("textbox", { name: /^Ask, or say/ }).press("Control+Enter");
+  await expect(page.getByRole("region", { name: "What Claude Code understood" })).toBeVisible();
+  await expect(page).toHaveURL(/#\/w\/ws0001/);
+  // Another project is chosen: nothing is read again without a click.
+  await page.getByRole("region", { name: "What do you want to do?" }).getByRole("combobox", { name: "Project" }).click();
+  const now = page.getByRole("option", { selected: false });
+  await now.first().click();
+  await expect(page.getByRole("button", { name: "Continue", exact: true })).toBeEnabled();
+  await expect(page.getByRole("region", { name: "What Claude Code understood" })).toHaveCount(0);
 });
 
 test("words that are written while it works wait, survive a reload, and come next", async ({ page }) => {

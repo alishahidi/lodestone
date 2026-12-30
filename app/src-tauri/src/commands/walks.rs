@@ -134,14 +134,23 @@ pub struct TalkPlace {
     pub after: Option<String>,
 }
 
+/// Another message of the same project. Work of one project must never look like that of another.
+async fn of_project(state: &AppState, walk: &Walk, id: &str) -> AppResult<Walk> {
+    let other = state.store.get_walk(id).await?;
+    match other.project_id == walk.project_id {
+        true => Ok(other),
+        false => Err(invalid("This talk belongs to another project.")),
+    }
+}
+
 /// Puts a message where it belongs. One that was deleted meanwhile is refused, and nothing is kept.
 async fn put(state: &AppState, walk: &mut Walk, place: &TalkPlace) -> AppResult<()> {
     (walk.thread, walk.after) = match (&place.thread, &place.after) {
         (Some(id), _) => {
-            let other = state.store.get_walk(id).await?;
+            let other = of_project(state, walk, id).await?;
             (Some(other.thread.unwrap_or(other.id)), None)
         }
-        (None, Some(id)) => (None, Some(state.store.get_walk(id).await?.id)),
+        (None, Some(id)) => (None, Some(of_project(state, walk, id).await?.id)),
         (None, None) => (None, None),
     };
     Ok(())
@@ -435,9 +444,11 @@ pub async fn walk_repeat(
 
 /// [`walk_repeat`] without beginning.
 pub async fn repeat(state: &AppState, id: &str, step: u32) -> AppResult<()> {
+    // One that was stopped goes on only when the user says so, and this would go on with all of it.
+    let is_stopped = as_it_is(state, state.store.get_walk(id).await?).state == WalkState::Stopped;
     let _ticket = reserve(state, id)?;
     let mut walk = state.store.get_walk(id).await?;
-    if !walk.repeat(step as usize) {
+    if is_stopped || !walk.repeat(step as usize) {
         return Err(invalid("This cannot be done again any more."));
     }
     Ok(state.store.keep_walk(&mut walk).await?)

@@ -471,8 +471,8 @@ impl Walk {
         } else {
             Some(at)
         };
-        // What the branch has already is not looked at again.
-        let is_landed = |n: usize| n != at && self.steps[n].state == StepState::Done;
+        // What the branch has already is not looked at again, and neither is what the user did not want.
+        let is_landed = |n: usize| n != at && self.steps[n].is_over();
         let Some(last) = last.filter(|n| is_known && !is_landed(*n)) else {
             return false;
         };
@@ -896,6 +896,8 @@ mod tests {
         assert!(!without.skip_look(), "the merge itself is no look");
         again.steps[4].state = StepState::Done;
         assert!(!again.repeat(3));
+        again.steps[4].state = StepState::Skipped;
+        assert!(!again.repeat(3), "the user said that it is not merged");
         walk.leave_out_merge();
         assert_eq!(walk.current(), None);
         // A test of the work before the merge is not a test of the merge.

@@ -61,7 +61,7 @@ function promise({ steps }: Understood): string {
  * How a request goes on. Claude Code first says what it understood, and the user corrects it or starts it. Who knows the way
  * already takes it at once: quick, as one task, or with a plan.
  */
-export function Ways({ project, text, mode = "ask", related, about: before, place, sendNow, planLabel, planNote, disabled, onPlan, onStarted, onBegun, onText }: {
+export function Ways({ project, text, mode = "ask", related, about: before, place, sendNow, onSent, planLabel, planNote, disabled, onPlan, onStarted, onBegun, onText }: {
   project: Project;
   text: string;
   /** Other words come into the box: the whole prompt, as the user changed it. */
@@ -76,6 +76,8 @@ export function Ways({ project, text, mode = "ask", related, about: before, plac
   place?: TalkPlace;
   /** These words are sent as soon as they stand in the box, because the user sent them before. */
   sendNow?: string | null;
+  /** They are sent now. */
+  onSent?: () => void;
   /** Work began, so the words are used. */
   onStarted?: () => void;
   onBegun: (view: WalkView) => void;
@@ -135,12 +137,18 @@ export function Ways({ project, text, mode = "ask", related, about: before, plac
         { onSuccess: (view) => (isOver(), onBegun(view)) },
       ),
     );
+  // The user can go on writing while Claude Code reads. Then the answer is about other words, and nothing begins.
+  const latest = useRef(text);
+  useEffect(() => {
+    latest.current = text;
+  }, [text]);
   /** Understands it and begins at once. What is unclear, and what only the user clicks, is still shown first. */
   const goNow = () =>
     understand.mutate(
       { request: text, correction: "", before: null, related, about: before },
       {
         onSuccess: ({ answer: heard }) => {
+          if (latest.current !== text) return;
           const request = wholeRequest(text, heard, [], about);
           const does = (step: "change" | "answer") => heard.steps.some((s) => s.step === step);
           // Which branch gets a merge is always seen first.
@@ -180,12 +188,15 @@ export function Ways({ project, text, mode = "ask", related, about: before, plac
     onText(request);
     understand.mutate({ request, correction: "", before: null, related, about: before });
   };
+  /** What the main button does before anything is understood. */
+  const send = () => (mode === "answer" ? start("answer") : mode === "go" ? goNow() : understand.mutate({ request: text, correction: "", before: null, related, about: before }));
   // What was sent while other work went on begins now. Once: it can cost tokens.
   const sent = useRef<string | null>(null);
   useEffect(() => {
     if (!sendNow || sendNow !== text || sent.current === sendNow || off || isBusy) return;
     sent.current = sendNow;
-    goNow();
+    onSent?.();
+    send();
   });
   const why = isOpen ? "Choose the branch of each project first, and trust it" : isMerge && !ends.data ? "Lodestone must know which branch gets the merge" : undefined;
   const direct = (
@@ -201,7 +212,7 @@ export function Ways({ project, text, mode = "ask", related, about: before, plac
             title={main ? undefined : "You see the steps, and can correct them before anything starts."}
             busy={isBusy}
             disabled={off}
-            onClick={() => (main ? main.onSelect() : mode === "answer" ? start("answer") : mode === "go" ? goNow() : understand.mutate({ request: text, correction: "", before: null, related, about: before }))}
+            onClick={() => (main ? main.onSelect() : send())}
           >
             {main?.label ?? (mode === "go" ? "Do it" : mode === "answer" ? ANSWER : "Continue")}
           </Button>

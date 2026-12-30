@@ -8,16 +8,17 @@ import { errorMessage } from "@/lib/errors";
 import { aboutTalk } from "@/lib/talk";
 import { requestPath } from "@/lib/walks";
 import { useSayToTask, useTask } from "@/queries/hooks";
-import { useAskWalk, useWalkAction } from "@/queries/walks";
+import { useStartTalk } from "@/queries/box";
+import { useWalkAction } from "@/queries/walks";
 import { usePlanning } from "@/stores/planning";
-import { useTalks } from "@/stores/talks";
+import { useTalks, type Queued } from "@/stores/talks";
 import { OneBox } from "../box/OneBox";
 
 /** Where the words of a talk are kept until they are sent. */
 export const talkKey = (talkId: string) => `talk-${talkId}`;
 
 /** What waits for the end of the work, with a way to take it back. */
-function ComesNext({ talkId, isWorking, onSend }: { talkId: string; isWorking: boolean; onSend: (words: string) => void }) {
+function ComesNext({ talkId, isWorking, onSend }: { talkId: string; isWorking: boolean; onSend: (queued: Queued) => void }) {
   const queued = useTalks((s) => s.queued[talkId]);
   const unqueue = useTalks((s) => s.unqueue);
   if (!queued?.length) return null;
@@ -27,7 +28,7 @@ function ComesNext({ talkId, isWorking, onSend }: { talkId: string; isWorking: b
         <li key={q.id} className="flex min-w-0 items-center gap-2 text-fg2">
           <span className="shrink-0 text-xs">Comes next</span>
           <span dir="auto" className="min-w-0 flex-1 truncate" title={q.words}>{q.words}</span>
-          {!isWorking && <Button onClick={() => (unqueue(talkId, q.id), onSend(q.words))}>Send it now</Button>}
+          {!isWorking && <Button onClick={() => (unqueue(talkId, q.id), onSend(q))}>Send it now</Button>}
           <Button variant="quiet" iconOnly aria-label="Take it back" title="It is not sent. The words are gone." onClick={() => unqueue(talkId, q.id)}><Icon name="x" /></Button>
         </li>
       ))}
@@ -42,16 +43,20 @@ function WhileItWorks({ view, talkId, inputRef }: { view: WalkView; talkId: stri
   const text = usePlanning((s) => s.texts[key] ?? "");
   const setText = usePlanning((s) => s.setText);
   const queue = useTalks((s) => s.queue);
+  const another = useTalks((s) => s.another[talkId]);
+  const setAnother = useTalks((s) => s.setAnother);
   const taskId = walk.steps.find((s) => s.state === "running")?.task_id ?? "";
   const task = useTask(taskId).data?.task;
   const say = useSayToTask(taskId);
-  const ask = useAskWalk(walk.id);
+  // A message of its own: the one that works is not touched.
+  const ask = useStartTalk(walk.project_id, { thread: talkId });
   const stop = useWalkAction(walk.id, walk.project_id);
   const words = text.trim();
   const isUsed = () => setText(key, "");
   // Words that are not there any more were changed meanwhile, and stay.
   const forget = () => usePlanning.getState().texts[key] === text && isUsed();
-  const later = () => words && (queue(talkId, words), isUsed());
+  // It goes on where the user is now, whatever they choose afterwards.
+  const later = () => words && (queue(talkId, words, another), setAnother(talkId, undefined), isUsed());
   // Nobody reads while the work is checked.
   const isHeard = task?.status === "in_progress" || task?.status === "paused";
   const tell = () => words && say.mutate(words, { onSuccess: forget });
@@ -96,19 +101,21 @@ export function TalkBox({ project, talkId, views, isWorking, inputRef }: { proje
     if (!ended || !isOver || !next || usePlanning.getState().texts[key]?.trim()) return;
     unqueue(talkId, next.id);
     setText(key, next.words);
+    setAnother(talkId, next.from);
     setSendNow(next.words);
-  }, [isWorking, isOver, queued, key, talkId, setText, unqueue]);
-  const send = (words: string) => {
+  }, [isWorking, isOver, queued, key, talkId, setText, setAnother, unqueue]);
+  const send = ({ words, from }: Queued) => {
     const there = usePlanning.getState().texts[key]?.trim();
     setText(key, there ? `${there}\n\n${words}` : words);
-    if (!there) setSendNow(words);
+    if (there) return;
+    setAnother(talkId, from);
+    setSendNow(words);
   };
   const at = another?.after ? views.findIndex((v) => v.walk.id === another.after) : -1;
   const place = !another ? { thread: talkId } : another.after ? { after: another.after } : {};
   // Another way knows only what was said before it.
   const about = aboutTalk(another ? views.slice(0, at + 1) : views);
   const begun = (view: WalkView) => {
-    setText(key, "");
     setSendNow(null);
     setAnother(talkId, undefined);
     if (another) void navigate(requestPath(view));
@@ -116,19 +123,17 @@ export function TalkBox({ project, talkId, views, isWorking, inputRef }: { proje
   return (
     <div className="dock">
       <ComesNext talkId={talkId} isWorking={isWorking} onSend={send} />
+      {another && (
+        <p className="flex min-w-0 items-center gap-2 pb-2 text-fg2">
+          <Icon name="undo" />
+          <span className="min-w-0 flex-1 truncate">{`Another way, before "${another.label}". This talk stays as it is.`}</span>
+          <Button variant="quiet" onClick={() => setAnother(talkId, undefined)}>Go on here instead</Button>
+        </p>
+      )}
       {isWorking && now ? (
         <WhileItWorks view={views.find((v) => v.walk.state === "running") ?? now} talkId={talkId} inputRef={inputRef} />
       ) : (
-        <>
-          {another && (
-            <p className="flex min-w-0 items-center gap-2 pb-2 text-fg2">
-              <Icon name="undo" />
-              <span className="min-w-0 flex-1 truncate">{`Another way, before "${another.label}". This talk stays as it is.`}</span>
-              <Button variant="quiet" onClick={() => setAnother(talkId, undefined)}>Go on here instead</Button>
-            </p>
-          )}
-          <OneBox key={another?.after ?? "here"} projects={[project]} open={project} workspaceId={project.workspace_id} textKey={key} inputRef={inputRef} sendNow={sendNow} talk={{ place, about, onBegun: begun }} />
-        </>
+        <OneBox key={another?.after ?? "here"} projects={[project]} open={project} workspaceId={project.workspace_id} textKey={key} inputRef={inputRef} sendNow={sendNow} onSent={() => setSendNow(null)} talk={{ place, about, onBegun: begun }} />
       )}
     </div>
   );

@@ -54,7 +54,7 @@ function Content({ workspaceId, projects }: { workspaceId: string; projects: [Pr
   const { state, key } = useLocation();
   const handed = (state as Handed | null) ?? {};
   // Sent words are sent once: a reload keeps the state of the address.
-  const [sendNow] = useState(() => {
+  const [sendNow, setSendNow] = useState(() => {
     const words = handed.sendNow ?? null;
     if (words) window.history.replaceState({ ...(window.history.state as object | null), usr: null }, "");
     return words;
@@ -124,7 +124,7 @@ function Content({ workspaceId, projects }: { workspaceId: string; projects: [Pr
         </div>
       </div>
       <div className="dock">
-        <OneBox projects={project ? [project, ...projects.filter((p) => p.id !== project.id)] : projects} open={null} workspaceId={workspaceId} textKey={homeKey(workspaceId)} inputRef={box} isCompact sendNow={sendNow} first={handed.project ?? null} />
+        <OneBox projects={project ? [project, ...projects.filter((p) => p.id !== project.id)] : projects} open={null} workspaceId={workspaceId} textKey={homeKey(workspaceId)} inputRef={box} isCompact sendNow={sendNow} onSent={() => setSendNow(null)} first={handed.project ?? null} />
       </div>
     </div>
   );

@@ -10,7 +10,7 @@ import { renderWithProviders } from "@/test/render";
 import { OneBox } from "./OneBox";
 
 const { commands, quiet } = vi.hoisted(() => {
-  const names = ["requestDetect", "requestUnderstand", "requestDo", "walkTalk", "taskBoard", "taskPause", "workNow", "budgetWorkspace", "projectList", "libraryItems", "branchSuggest", "gitNow", "healthCheck", "planGet"] as const;
+  const names = ["requestDetect", "requestUnderstand", "requestDo", "walkTalk", "walkStart", "taskBoard", "taskPause", "workNow", "budgetWorkspace", "projectList", "libraryItems", "branchSuggest", "gitNow", "healthCheck", "planGet"] as const;
   return { commands: Object.fromEntries(names.map((n) => [n, vi.fn()])) as Record<(typeof names)[number], ReturnType<typeof vi.fn>>, quiet: { listen: () => Promise.resolve(() => undefined) } };
 });
 vi.mock("@/bindings", () => ({ commands, events: {}, tauriEvents: { dragEnter: quiet, dragLeave: quiet, dragDrop: quiet } }));
@@ -100,4 +100,20 @@ it("takes the project that the words are about when none is open, until the user
   await userEvent.type(box(), " of web-app");
   await waitFor(() => expect(project).toHaveTextContent("web-app"));
   expect(usePlanning.getState().texts["home-w1"]).toBe("Fix the header of web-app");
+});
+
+it("begins nothing when the words are changed while they are read", async () => {
+  useBox.setState({ mode: "go" });
+  let say: (answer: unknown) => void = () => undefined;
+  commands.requestUnderstand.mockImplementation(() => new Promise((resolve) => (say = resolve)));
+  commands.walkStart.mockReturnValue(new Promise(() => undefined));
+  show();
+  await userEvent.type(box(), "Fix the total");
+  await userEvent.click(screen.getByRole("button", { name: "Do it" }));
+  await waitFor(() => expect(commands.requestUnderstand).toHaveBeenCalledTimes(1));
+  await userEvent.type(box(), ", but not the tests");
+  say({ kind: "bug", steps: [{ step: "change", words: "Fix the total", quote: "Fix the total", branch: null }], place: "current", branch: null, gives: "", question: null });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Do it" })).not.toHaveAttribute("aria-busy", "true"));
+  expect(box()).toHaveValue("Fix the total, but not the tests");
+  expect(commands.walkStart).not.toHaveBeenCalled();
 });
