@@ -34,10 +34,10 @@ curl -fsSL https://raw.githubusercontent.com/alishahidi/lodestone/main/install.s
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/images/understood-light.png">
-  <img src="docs/images/understood-dark.png" alt="The request, what Lodestone understood, and the button Do it now">
+  <img src="docs/images/understood-dark.png" alt="A talk: what can go wrong with a merge, the tests that passed, and what to look at before it lands">
 </picture>
 
-**You agree first**<br>It says what it understood, and asks when something is unclear.
+**One line from your words to the result**<br>It works in a safe copy, tests it, and says what to look at. A merge lands when you click.
 
 </td>
 <td width="50%" valign="top">

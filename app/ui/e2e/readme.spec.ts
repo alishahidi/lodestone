@@ -22,22 +22,28 @@ for (const theme of ["Dark", "Light"]) {
     await page.screenshot({ path: `${dir}/${name}-${theme.toLowerCase()}.png`, clip: { x: left, y: top, width, height: (width * 5) / 8 } });
   };
 
+  test(`live, ${theme}`, async ({ page }) => {
+    await open(page, "/w/ws0001/live");
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(page.getByRole("article", { name: /live$/ })).toHaveCount(3);
+    await expect(page.getByRole("article", { name: "BIL-32 live" }).getByRole("log")).toContainText("Claude");
+    await part(page, "live", 0, 0, 1280);
+  });
+
   test(`understood, ${theme}`, async ({ page }) => {
     await open(page, "/p/pr0004");
-    const box = page.getByRole("textbox", { name: /What do you want to build/ });
-    await choose(page, page.getByRole("combobox", { name: "How it works" }), "Ask first");
-    await box.fill("Fix the rounding and push it");
-    await page.getByRole("button", { name: "Continue" }).click();
-    await expect(page.getByRole("heading", { name: "A bug fix" })).toBeVisible();
-    await box.evaluate((b) => b.scrollIntoView({ block: "center" }));
-    await part(page, "understood", 198, 272);
+    await page.getByRole("textbox", { name: /What do you want to build/ }).fill("merge develop into this branch, tell me what changed and if it is safe, and test it");
+    await page.getByRole("button", { name: "Do it", exact: true }).click();
+    await page.getByRole("button", { name: "Start", exact: true }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Trust and run" }).click();
+    await expect(page.getByRole("region", { name: "This needs you" })).toBeVisible({ timeout: 20_000 });
+    await part(page, "understood", 200, 0, 840);
   });
 
   test(`ask, ${theme}`, async ({ page }) => {
     await open(page, "/w/ws0001", "ask");
-    await page.getByRole("link", { name: /^Answer/ }).first().click();
-    await expect(page.getByRole("dialog").getByRole("button", { name: "Allow once" })).toHaveAttribute("aria-disabled", "false");
-    await part(page, "ask", 320, 0);
+    await expect(page.getByRole("button", { name: "Allow once" }).first()).toHaveAttribute("aria-disabled", "false");
+    await part(page, "ask", 200, 0, 840);
   });
 
   test(`review, ${theme}`, async ({ page }) => {

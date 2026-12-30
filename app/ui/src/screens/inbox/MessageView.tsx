@@ -44,7 +44,7 @@ export function MessageView({ workspaceId, message, projects, onDone }: {
     <section aria-label={title} className="flex max-w-[720px] min-w-0 flex-col gap-4">
       <div className="min-w-0">
         <h2 dir="auto" className="text-base font-bold wrap-anywhere">{title}</h2>
-        <p dir="auto" className="text-fg2 wrap-anywhere">{`${from.key}, ${from.title}, ${formatRelative(sent_at)}`}</p>
+        <p className="text-fg2 wrap-anywhere">{from.key}, <bdi>{from.title}</bdi>, {formatRelative(sent_at)}</p>
       </div>
       <p className="code rounded px-3 py-2 whitespace-pre-wrap" role="region" aria-label="The message">{text}</p>
       <div className="flex flex-col gap-1" role="status">
