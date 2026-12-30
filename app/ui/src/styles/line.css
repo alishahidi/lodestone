@@ -441,13 +441,13 @@
   .codeview {
     padding-bottom: 24px;
     font-size: 13px;
-    line-height: 20px;
+    line-height: 24px;
   }
   .codeline {
     position: relative;
     display: grid;
     grid-template-columns: 44px 44px 16px minmax(0, 1fr);
-    min-height: 20px;
+    min-height: 24px;
   }
   .codeline.two {
     grid-template-columns: 44px minmax(0, 1fr) 44px minmax(0, 1fr);
@@ -471,13 +471,13 @@
   }
   .codeline .no {
     min-width: 44px;
-    height: 20px;
+    height: 24px;
     padding: 0 8px 0 0;
     border: 0;
     background: none;
     color: var(--fg2);
     font-size: 12px;
-    line-height: 20px;
+    line-height: 24px;
     text-align: right;
     user-select: none;
   }
@@ -572,14 +572,14 @@
     grid-template-columns: auto minmax(0, 1fr);
     align-content: start;
     font-size: 13px;
-    line-height: 20px;
+    line-height: 24px;
     scrollbar-width: thin;
   }
   .editor > * {
     margin: 0;
     padding: 8px 12px;
     font: inherit;
-    line-height: 20px;
+    line-height: 24px;
   }
   .editor pre {
     color: var(--fg2);
