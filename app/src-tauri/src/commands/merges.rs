@@ -67,7 +67,7 @@ pub async fn git_get(
     if is_elsewhere && from == into {
         return Err(invalid("A branch cannot be merged into itself."));
     }
-    let source = newest(root, &from, &into, only_here).await?;
+    let source = newest(&state, &project, &from, &into, only_here).await?;
     begin(&state, &project, &from, source.as_deref(), &into).await
 }
 
@@ -94,7 +94,21 @@ async fn known_here(
         None => false,
     };
     match (is_here && from != into, is_there) {
-        (true, _) => Ok(None),
+        (true, false) => Ok(None),
+        // This computer can know newer commits of the remote than its own branch has.
+        (true, true) => match &remote {
+            Some(known) => match apart(root, known, from.name()).await? {
+                (_, 0) => Ok(None),
+                (0, _) => Ok(remote),
+                _ => {
+                    let name = from.name();
+                    Err(invalid(format!(
+                        "{name} has other commits on this computer than on {known}. Switch to {name} and bring them together first. Nothing was merged."
+                    )))
+                }
+            },
+            None => Ok(None),
+        },
         (false, true) => Ok(remote),
         (false, false) => Err(invalid(format!(
             "The remote has no branch {} yet.",
@@ -106,11 +120,13 @@ async fn known_here(
 /// Asks the remote, and says which one has `from` newest. `None` when that is this computer. Fails when a merge would leave
 /// out commits without a word. With `only_here` nothing is asked.
 pub(super) async fn newest(
-    root: &Path,
+    state: &AppState,
+    project: &Project,
     from: &PlanBranch,
     into: &PlanBranch,
     only_here: bool,
 ) -> AppResult<Option<String>> {
+    let root = Path::new(&project.root_path);
     let remote = Git.remote(root).await?.map(|(name, _)| name);
     if only_here {
         return known_here(root, remote, from, into).await;
@@ -130,6 +146,7 @@ pub(super) async fn newest(
             .as_deref()
             .filter(|_| there.iter().any(|b| b == name))
     };
+    let mut is_behind = None;
     let here = Git.folder(root).await?.branch;
     if here.as_deref() != Some(into.name()) {
         if let Some(remote) = on(into.name()) {
@@ -137,7 +154,7 @@ pub(super) async fn newest(
             match apart(root, remote, into.name()).await? {
                 (_, 0) => {}
                 // Nothing of this computer is lost, so the branch gets what is new without being checked out.
-                (0, _) => Git.forward_branch(root, remote, into).await?,
+                (0, _) => is_behind = Some(remote),
                 _ => return Err(both_have_own(remote, into)),
             }
         }
@@ -155,6 +172,11 @@ pub(super) async fn newest(
             (_, 0) => source = None,
             _ => return Err(both_have_own(remote, from)),
         }
+    }
+    if let Some(remote) = is_behind {
+        // Only now, when nothing else speaks against the merge, and never below a task that works there.
+        require_quiet(state, &project.id, into.name()).await?;
+        Git.forward_branch(root, remote, into).await?;
     }
     Ok(source.map(str::to_owned))
 }
@@ -416,9 +438,9 @@ pub async fn merge_finish(state: State<'_, AppState>, project_id: String) -> App
     // A request that waits for these lines looks at the merge and tests it. Merging here would go around that.
     let walks = state.store.list_walks(&project_id).await?;
     let waits = |w: &Walk| {
-        let step = w.current().map(|at| w.steps[at].kind);
         let is_same = |m: &WalkMerge| m.from == draft.from && m.into == draft.into;
-        step == Some(StepKind::Prepare) && w.merge.as_ref().is_some_and(is_same)
+        // Also when it stands at a test that failed, or waits with the end.
+        w.current().is_some_and(|at| w.is_in_merge(at)) && w.merge.as_ref().is_some_and(is_same)
     };
     if walks.iter().any(waits) {
         return Err(invalid("A request waits for these lines. Go on there: it looks at the merge and tests it before the branch gets it."));

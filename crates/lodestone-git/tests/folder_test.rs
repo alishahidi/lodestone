@@ -242,6 +242,51 @@ async fn one_part_of_a_file_is_taken_out_and_the_others_stay() {
 }
 
 #[tokio::test]
+async fn each_part_is_taken_out_at_its_own_place() {
+    let (_dir, root) = project();
+    let write_all = |lines: &[&str]| write(&root, "same.txt", &(lines.join("\n") + "\n"));
+    // Equal lines everywhere, and the parts before change how many lines there are.
+    write_all(&["a", "x", "b", "x", "c", "x", "d", "gone", "e"]);
+    run(&root, &["add", "same.txt"]);
+    run(&root, &["commit", "-qm", "Same", "--", "same.txt"]);
+    let now = ["1", "2", "3", "a", "x", "b", "Y", "c", "Y", "new", "d", "e"];
+    let part = |old_from, old_lines, new_from, new_lines| Part {
+        old_from,
+        old_lines,
+        new_from,
+        new_lines,
+    };
+    let cases = [
+        (
+            part(0, 0, 1, 3),
+            vec!["a", "x", "b", "Y", "c", "Y", "new", "d", "e"],
+        ),
+        (
+            part(4, 1, 7, 1),
+            vec!["1", "2", "3", "a", "x", "b", "x", "c", "Y", "new", "d", "e"],
+        ),
+        (
+            part(6, 1, 9, 2),
+            vec!["1", "2", "3", "a", "x", "b", "Y", "c", "x", "d", "e"],
+        ),
+        (
+            part(8, 1, 11, 0),
+            vec![
+                "1", "2", "3", "a", "x", "b", "Y", "c", "Y", "new", "d", "gone", "e",
+            ],
+        ),
+    ];
+    for (part, left) in cases {
+        write_all(&now);
+        let look = Git.look_at_folder(&root).await.unwrap();
+        let out = Git.take_part_out(&root, "same.txt", part, &look.stamp);
+        out.await.expect("it is taken out");
+        let text = std::fs::read_to_string(root.join("same.txt")).unwrap();
+        assert_eq!(text.lines().collect::<Vec<_>>(), left, "{part:?}");
+    }
+}
+
+#[tokio::test]
 async fn a_deleted_file_comes_back_and_a_text_of_before_can_be_read() {
     let (_dir, root) = project();
     let look = Git.look_at_folder(&root).await.unwrap();

@@ -209,7 +209,7 @@ describe("A merge that does not fit", () => {
   it("is not ended past a request that waits for it", async () => {
     commands.gitNow.mockResolvedValue(now());
     commands.mergeDraft.mockResolvedValue(draft);
-    commands.walkList.mockResolvedValue([{ walk: { id: "w1", project_id: "p1", merge: { from: "staging", into: "feat/user-change-name" }, steps: [{ kind: "prepare", state: "needs_you" }] } }]);
+    commands.walkList.mockResolvedValue([{ walk: { id: "w1", project_id: "p1", merge: { from: "staging", into: "feat/user-change-name" }, steps: [{ kind: "prepare", state: "done" }, { kind: "test", state: "needs_you" }, { kind: "land", state: "waiting" }] } }]);
     renderWithProviders(<CodeScreen project={project} />);
     expect(await screen.findByRole("link", { name: "Go back to the request" })).toHaveAttribute("href", "/p/p1/request/w1");
     expect(screen.queryByRole("button", { name: "Finish the merge" })).not.toBeInTheDocument();

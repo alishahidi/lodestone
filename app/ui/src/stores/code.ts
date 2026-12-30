@@ -24,6 +24,8 @@ export interface Ask {
   from: number;
   to: number;
   words: string;
+  /** The chosen lines as they were, to find them again when the file changes. */
+  quote: string[];
   answer?: { text: string; why: string; stamp: string };
 }
 
@@ -99,6 +101,19 @@ export const useCode = create<CodeStore>()(
 
 /** What is open in one project. */
 export const useDesk = (projectId: string) => useCode((s) => s.desks[projectId] ?? emptyDesk);
+
+/** Where lines stand now that were chosen before: the first of them. `null` when they are gone or changed. */
+export function placeOfLines(from: number, quote: string[], lines: string[]): number | null {
+  const isAt = (at: number) => quote.every((line, i) => lines[at - 1 + i] === line);
+  if (isAt(from)) return from;
+  // Empty lines are no sign of a place.
+  if (quote.every((line) => !line.trim())) return null;
+  let best: number | null = null;
+  for (let at = 1; at <= lines.length - quote.length + 1; at += 1) {
+    if (isAt(at) && (best === null || Math.abs(at - from) < Math.abs(best - from))) best = at;
+  }
+  return best;
+}
 
 /** Where a note stands now: its lines can have moved. `null` when the line is gone. */
 export function placeOfNote(note: Pick<Note, "to" | "quote">, lines: string[]): number | null {

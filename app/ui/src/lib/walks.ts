@@ -98,3 +98,10 @@ export function isWalk({ steps, question, document }: Understood): boolean {
   if (steps.some((s) => s.step === "get" || s.step === "merge" || s.step === "test")) return true;
   return steps.length > 1 && !steps.every(isUsers);
 }
+
+/** Whether a request stands at a step of its merge: between its beginning and its end. */
+export function isInMerge({ steps }: Pick<WalkView["walk"], "steps">): boolean {
+  const at = steps.findIndex((s) => s.state !== "done" && s.state !== "skipped");
+  const find = (kind: string) => steps.findIndex((s) => s.kind === kind);
+  return at >= 0 && find("prepare") >= 0 && at >= find("prepare") && at <= find("land");
+}

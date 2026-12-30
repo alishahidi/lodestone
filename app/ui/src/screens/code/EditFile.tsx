@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import type { CodeText } from "@/bindings";
 import { Button } from "@/components/Button";
 import { errorMessage } from "@/lib/errors";
+import { withEnds } from "@/lib/ends";
 import { useSaveCode } from "@/queries/code";
 import { useCode } from "@/stores/code";
 
@@ -12,14 +13,12 @@ export function EditFile({ projectId, file, onEnd }: { projectId: string; file: 
   const save = useSaveCode(projectId);
   const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => box.current?.focus({ preventScroll: true }), []);
-  // A field for text knows only one end of a line. The file gets its own back.
-  const isWindows = file.text.includes("\r\n");
   const shown = edit?.text ?? file.text.replaceAll("\r\n", "\n");
   const write = (text: string | null) => change(projectId, (desk) => ({ edits: { ...desk.edits, [file.path]: text === null ? undefined : { text, stamp: edit?.stamp ?? file.stamp } } }));
   const isOld = edit !== undefined && edit.stamp !== file.stamp;
   const put = () => {
     if (!edit) return onEnd();
-    void save.mutateAsync({ path: file.path, text: isWindows ? shown.replaceAll("\n", "\r\n") : shown, stamp: edit.stamp, what: "It is saved." }).then(() => (write(null), onEnd()), () => {});
+    void save.mutateAsync({ path: file.path, text: withEnds(file.text, shown), stamp: edit.stamp, what: "It is saved." }).then(() => (write(null), onEnd()), () => {});
   };
   const count = shown.split("\n").length;
   return (
@@ -37,6 +36,7 @@ export function EditFile({ projectId, file, onEnd }: { projectId: string; file: 
           aria-label={`Text of ${file.path}`}
           spellCheck={false}
           wrap="off"
+          readOnly={save.isPending}
           rows={count + 1}
           value={shown}
           onChange={(e) => write(e.target.value)}

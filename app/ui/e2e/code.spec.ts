@@ -88,8 +88,15 @@ test("Claude Code reviews at the lines, and all notes begin one talk", async ({ 
   // Notes are typed words: they stay.
   await page.reload();
   await expect(page.getByRole("region", { name: "Your note" })).toHaveCount(2);
+  // A new line above moves them, and Claude Code hears the numbers of now.
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  const text = page.getByRole("textbox", { name: "Text of src/user/name.ts" });
+  await text.press("Control+Home");
+  await text.pressSequentially("// mine\n");
+  await text.press("Control+s");
+  await expect(page.getByText("It is saved.")).toBeVisible();
   await page.getByRole("button", { name: "Give 2 notes to Claude Code" }).click();
-  await expect(page.getByText("src/user/name.ts:11: refuse an empty name").first()).toBeVisible();
+  await expect(page.getByText("src/user/name.ts:12: refuse an empty name").first()).toBeVisible();
 });
 
 test("while Claude Code writes, it can be stopped, and the words stay", async ({ page }) => {

@@ -539,12 +539,8 @@ pub async fn require_pushed(state: &AppState, walk: &Walk) -> AppResult<()> {
     let Some((remote, _)) = Git.remote(root).await? else {
         return Ok(());
     };
-    let landed = walk
-        .steps
-        .iter()
-        .any(|s| s.kind == StepKind::Land && s.state == StepState::Done);
-    let merged = walk.merge.as_ref().filter(|_| landed);
-    let branch = match (merged, &walk.branch) {
+    // Also when the merge was there already: the push is about the branch that has it.
+    let branch = match (&walk.merge, &walk.branch) {
         (Some(merge), _) => Some(merge.into.clone()),
         (None, Some(branch)) => Some(branch.name.clone()),
         (None, None) => Git.folder(root).await?.branch,
@@ -877,7 +873,7 @@ impl Going<'_> {
         let (from, into) = (named(&merge.from)?, named(&merge.into)?);
         self.make_new(walk, &into).await?;
         merge.can_use_here = false;
-        let remote = match newest(self.root(), &from, &into, merge.only_here).await {
+        let remote = match newest(self.state, self.project, &from, &into, merge.only_here).await {
             Ok(remote) => remote,
             Err(e) => {
                 merge.can_use_here = e.code == BESIDE_REMOTE;

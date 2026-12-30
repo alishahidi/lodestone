@@ -42,6 +42,24 @@ fn part_of(line: &str) -> Option<Part> {
     })
 }
 
+/// The first line of a part that is taken out alone. Git looks for the place by the number of the *other* side, and that one is
+/// only true together with the parts before it. So the other side gets the number that it has without them.
+fn alone(part: Part) -> String {
+    let Part {
+        old_lines,
+        new_from,
+        new_lines,
+        ..
+    } = part;
+    let first = if new_lines > 0 {
+        new_from
+    } else {
+        new_from + 1
+    };
+    let old_from = if old_lines > 0 { first } else { first - 1 };
+    format!("@@ -{old_from},{old_lines} +{new_from},{new_lines} @@\n")
+}
+
 /// The patch with only this part, or `None` when it has no such part. `patch` is of one file, without lines around the parts.
 fn only(patch: &[u8], part: Part) -> Option<Vec<u8>> {
     let lines: Vec<&[u8]> = patch.split_inclusive(|b| *b == b'\n').collect();
@@ -53,7 +71,8 @@ fn only(patch: &[u8], part: Part) -> Option<Vec<u8>> {
         .position(|i| part_of(&String::from_utf8_lossy(lines[*i])) == Some(part))?;
     let end = starts.get(at + 1).copied().unwrap_or(lines.len());
     let head = &lines[..starts[0]];
-    Some([head, &lines[starts[at]..end]].concat().concat())
+    let body = lines[starts[at] + 1..end].concat();
+    Some([head.concat(), alone(part).into_bytes(), body].concat())
 }
 
 impl Git {
@@ -130,7 +149,7 @@ impl Git {
         args.extend([tree.base.as_str(), "--", &literal]);
         let patch = git_with(root, &args, &look.env()).await?.stdout;
         let patch = only(&patch, part).ok_or_else(moved)?;
-        // Without lines around it a part fits only by its number, and the check above says that the numbers are still true.
+        // Without lines around it a part fits only by its number: see `alone`. The check above says that the numbers are still true.
         let args = [
             "apply",
             "--reverse",

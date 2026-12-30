@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use lodestone_context::secrets::is_secret;
+use lodestone_context::secrets::{is_secret, mask};
 use lodestone_domain::code::{LinesAnswer, NotesAnswer};
 use lodestone_domain::Project;
 use lodestone_files as files;
@@ -329,15 +329,22 @@ pub async fn code_change(
     if first == 0 || first > last || last > lines.len() {
         return Err(invalid("The file has no such lines."));
     }
+    let chosen = lines[first - 1..last].join("\n");
+    // What is hidden there would be written back hidden.
+    if mask(&chosen) != chosen {
+        return Err(invalid(
+            "These lines look like they hold a secret, such as a key, so Claude Code does not get them. Change them by hand.",
+        ));
+    }
     let numbered = |(at, line): (usize, &&str)| format!("{}: {line}", at + 1);
     let start = first.saturating_sub(AROUND + 1);
     let end = (last + AROUND).min(lines.len());
     let around = lines.iter().enumerate().take(end).skip(start);
     let around: Vec<String> = around.map(numbered).collect();
-    let chosen = lines[first - 1..last].join("\n");
+    let around = mask(&around.join("\n"));
     let ticket = reserve(&state, &project_id)?;
     let planner = planner(&state).await?;
-    let told = [wish.trim(), &path, &chosen, &around.join("\n")];
+    let told = [wish.trim(), &path, &chosen, &around];
     Ok(planner.change_lines(&project, told, hear(&ticket)).await?)
 }
 

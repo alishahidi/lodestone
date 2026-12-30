@@ -5651,6 +5651,12 @@ async fn a_merge_that_is_there_already_is_still_looked_at_and_a_push_is_not_only
     assert!(not_yet.message.contains("fix/access"), "{not_yet:?}");
     git(&root, &["push", "--quiet", "origin", "fix/access"]);
     walks::require_pushed(&state, &walk).await.unwrap();
+    // It is about the branch that has the merge, and not about the one that is checked out now.
+    git(&root, &["commit", "--quiet", "--allow-empty", "-m", "More"]);
+    git(&root, &["switch", "--quiet", "staging"]);
+    git(&root, &["push", "--quiet", "origin", "staging"]);
+    let not_yet = walks::require_pushed(&state, &walk).await.unwrap_err();
+    assert!(not_yet.message.contains("fix/access"), "{not_yet:?}");
 }
 
 #[cfg(unix)]
@@ -5706,6 +5712,33 @@ async fn a_request_with_a_conflict_goes_on_with_what_the_user_decided() {
     );
     let draft = merges::merge_draft(t.state(), p.id).await.unwrap();
     assert_eq!(draft, None);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_merge_whose_tests_failed_is_not_ended_beside_its_request() {
+    let t = TestApp::new().await;
+    let (p, root, mut asked) = a_merge_to_ask_for(&t, ("access.txt", "teachers\n"), "false").await;
+    asked.steps.truncate(1);
+    let state = t.state();
+    let made = walks::add(&state, new_walk(&p, "merge staging", &asked, None)).await;
+    let made = made.unwrap();
+    go_through_walk(&t, &made.id, false).await;
+    let draft = merges::merge_draft(t.state(), p.id.clone()).await.unwrap();
+    let decision = lodestone_domain::conflicts::Decision {
+        path: draft.expect("it waits for the user").files[0].path.clone(),
+        number: 0,
+        pick: lodestone_domain::conflicts::Pick::Theirs,
+    };
+    merges::merge_decide(t.state(), p.id.clone(), vec![decision])
+        .await
+        .unwrap();
+    let before = git(&root, &["rev-parse", "HEAD"]);
+    let walk = go_through_walk(&t, &made.id, false).await;
+    assert_ne!(walk.state, WalkState::Done, "{walk:#?}");
+    let around = merges::merge_finish(t.state(), p.id.clone()).await;
+    assert!(around.unwrap_err().message.contains("A request waits"));
+    assert_eq!(git(&root, &["rev-parse", "HEAD"]), before);
 }
 
 #[cfg(unix)]
@@ -5871,6 +5904,13 @@ async fn lines_and_notes_come_from_claude_code_and_nothing_is_written() {
     assert_eq!(ask(2, 2, &shown.stamp).await.unwrap().text, "4");
     let there = std::fs::read_to_string(root.join("rate.txt")).unwrap();
     assert_eq!(there, "3\nfour\n");
+    // A key in an ordinary file goes nowhere either.
+    let key = format!("3\nfour\nkey = ghp_{}\n", "a1".repeat(18));
+    std::fs::write(root.join("rate.txt"), key).unwrap();
+    let shown = code::code_read(t.state(), p.id.clone(), "rate.txt".into());
+    let hidden = ask(3, 3, &shown.await.unwrap().stamp).await.unwrap_err();
+    assert!(hidden.message.contains("secret"), "{hidden:?}");
+    std::fs::write(root.join("rate.txt"), "3\nfour\n").unwrap();
     let found = code::code_review(t.state(), p.id.clone()).await.unwrap();
     assert_eq!((found.notes[0].line, found.notes.len()), (2, 1));
 }

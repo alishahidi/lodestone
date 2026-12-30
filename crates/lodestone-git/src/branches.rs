@@ -163,6 +163,10 @@ impl Git {
                 break;
             }
             if !self.is_in(root, theirs, &before).await? {
+                // The branch can also have become the other one, and then its newest merge brought something else.
+                if !self.is_in(root, theirs, &format!("{merge}^2")).await? {
+                    break;
+                }
                 let before = commit_at(root, &before).await?;
                 return Ok(before.map(|b| (b, merge.to_owned())));
             }

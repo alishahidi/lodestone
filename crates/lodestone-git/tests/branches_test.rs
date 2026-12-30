@@ -193,3 +193,21 @@ async fn a_push_is_never_forced() {
     assert!(Git.push(&root, "origin", &rates).await.is_err());
     assert_eq!(run(&bare, &["rev-parse", "feat/rates"]), there);
 }
+
+#[tokio::test]
+async fn only_the_merge_that_brought_a_branch_is_named() {
+    let (_dir, root) = project();
+    let before = run(&root, &["rev-parse", "main"]);
+    run(
+        &root,
+        &["merge", "--quiet", "--no-ff", "--no-edit", "feat/rates"],
+    );
+    let merge = run(&root, &["rev-parse", "main"]);
+    let main = named("main");
+    let found = Git.brought_by(&root, "feat/rates", &main).await.unwrap();
+    assert_eq!(found, Some((before, merge)));
+    // This branch began at `main`, so nothing brought `main` into it. The merge that is its newest is about something else.
+    run(&root, &["branch", "feat/tax", "main"]);
+    let found = Git.brought_by(&root, "main", &named("feat/tax")).await;
+    assert_eq!(found.unwrap(), None);
+}

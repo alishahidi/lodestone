@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Project } from "@/bindings";
+import { commands, type Project } from "@/bindings";
 import { Button } from "@/components/Button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/Feedback";
 import { Input } from "@/components/Field";
@@ -33,9 +33,17 @@ function nameOfChange(patch: FilePatch | undefined): string {
   return `${patch?.lines.length ?? 0} ${hash >>> 0}`;
 }
 
-/** Work that is told in words, with the places. */
-const toldOf = (notes: Note[]) =>
-  [notes.length === 1 ? "Change this in the code:" : "Work through these notes on the code:", ...notes.map((n) => `- ${n.path}:${n.from === n.to ? n.to : `${n.from}-${n.to}`}: ${n.words}`)].join("\n");
+/** Work that is told in words, with the places where the lines are now. */
+async function toldOf(projectId: string, notes: Note[]): Promise<string> {
+  const texts = new Map(await Promise.all([...new Set(notes.map((n) => n.path))].map(async (path) => [path, await commands.codeRead(projectId, path).then((f) => linesIn(f.text), () => null)] as const)));
+  const told = notes.map((n) => {
+    const lines = texts.get(n.path);
+    const to = lines ? placeOfNote(n, lines) : null;
+    if (to === null) return `- ${n.path}, at lines that are not there any more: ${n.words}`;
+    return `- ${n.path}:${n.from === n.to ? to : `${to - (n.to - n.from)}-${to}`}: ${n.words}`;
+  });
+  return [notes.length === 1 ? "Change this in the code:" : "Work through these notes on the code:", ...told].join("\n");
+}
 
 /** The code in the user's own folder: what changed or every file, one of them open, and the commit. */
 export function CodeScreen({ project }: { project: Project }) {
@@ -131,9 +139,10 @@ export function CodeScreen({ project }: { project: Project }) {
   if (!look) return <div className="p-6"><LoadingState as="split" label="Reading your changes" rows={6} /></div>;
 
   /** Words for Claude Code begin a talk, as if they were typed in the box. */
-  const give = (notes: Note[]) => {
+  const give = async (notes: Note[]) => {
+    const told = await toldOf(id, notes);
     change(id, (d) => ({ notes: d.notes.map((n) => (notes.some((one) => one.id === n.id) ? { ...n, isSent: true } : n)) }));
-    begin(toldOf(notes));
+    begin(told);
   };
   const waiting = desk.notes.filter((n) => n.by === "you" && !n.isSent);
   const isTicked = (path: string) => !changed.get(path)?.is_repository && !desk.left.includes(path);
@@ -186,8 +195,8 @@ export function CodeScreen({ project }: { project: Project }) {
   const ask = desk.ask?.path === at ? desk.ask : null;
   const under = (line: number) => (
     <>
-      {placed.filter((p) => p.line === line).map(({ note }) => <NoteCard key={note.id} projectId={id} note={note} line={line} onFix={(n) => give([n])} />)}
-      {ask?.to === line && lines && text.data && <LineAsk project={project} ask={ask} text={lines} stamp={text.data.stamp} />}
+      {placed.filter((p) => p.line === line).map(({ note }) => <NoteCard key={note.id} projectId={id} note={note} line={line} onFix={(n) => void give([n])} />)}
+      {ask?.to === line && lines && text.data && <LineAsk project={project} ask={ask} text={lines} file={text.data.text} stamp={text.data.stamp} />}
     </>
   );
   const choose = (from: number, to: number) => {
@@ -195,7 +204,7 @@ export function CodeScreen({ project }: { project: Project }) {
     const isSame = ask?.from === from && ask.to === to;
     // A second click on the same line takes the choice back, as long as nothing was written.
     if (isSame && !ask.words.trim()) return change(id, () => ({ ask: null }));
-    change(id, (d) => ({ ask: { path: at ?? "", from, to, words: d.ask?.path === at ? (d.ask?.words ?? "") : "" } }));
+    change(id, (d) => ({ ask: { path: at ?? "", from, to, quote: (lines ?? []).slice(from - 1, to), words: d.ask?.path === at ? (d.ask?.words ?? "") : "" } }));
   };
   const tabs = at !== null && !desk.open.includes(at) ? [...desk.open, at] : desk.open;
   const said = patch && read.lines.length === 0 ? patch.lines : [];
@@ -237,7 +246,7 @@ export function CodeScreen({ project }: { project: Project }) {
         ) : (
           <div ref={flow} className="scroll flex-1" tabIndex={0} role="region" aria-label={file ? `Change of ${at}` : `Text of ${at}`}>
             {desk.edits[at] && <p className="flex flex-wrap items-center gap-2 px-3 py-2 text-human">You typed something here that is not saved.<Button onClick={() => setEditing(at)}>Go on with it</Button></p>}
-            {placed.filter((p) => p.line === null && (lines !== null || isGone)).map(({ note }) => <NoteCard key={note.id} projectId={id} note={note} line={null} onFix={(n) => give([n])} />)}
+            {placed.filter((p) => p.line === null && (lines !== null || isGone)).map(({ note }) => <NoteCard key={note.id} projectId={id} note={note} line={null} onFix={(n) => void give([n])} />)}
             {file?.is_repository && <p className="p-3 text-fg2">This is a repository of its own. It cannot be committed here.</p>}
             {file && !patch && !file.is_repository && <p className="p-3 text-fg2">{look.cut ? "This change is too long to show here. Look at it in your editor." : "Git shows no lines for this file."}</p>}
             {said.length > 0 && <p className="p-3 text-fg2 wrap-anywhere">{said.join(". ")}</p>}
@@ -273,7 +282,7 @@ export function CodeScreen({ project }: { project: Project }) {
         <span dir="auto" className="min-w-0 truncate text-fg2">{project.name}</span>
         <span className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
           {look.files.length > 0 && <span className="text-xs text-fg2">{`${count} of ${look.files.length} looked at`}</span>}
-          {waiting.length > 0 && <Button variant="primary" onClick={() => give(waiting)}>{`Give ${plural(waiting.length, "note")} to Claude Code`}</Button>}
+          {waiting.length > 0 && <Button variant="primary" onClick={() => void give(waiting)}>{`Give ${plural(waiting.length, "note")} to Claude Code`}</Button>}
           {isReviewing ? (
             <>
               <StatusLabel status="in_progress">Claude Code reads your change</StatusLabel>

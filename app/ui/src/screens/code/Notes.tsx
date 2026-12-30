@@ -4,9 +4,10 @@ import { Button } from "@/components/Button";
 import { DiffView } from "@/components/DiffView";
 import { Textarea } from "@/components/Field";
 import { StatusLabel } from "@/components/Status";
+import { withLines } from "@/lib/ends";
 import { errorMessage, isAppError } from "@/lib/errors";
 import { useChangeLines, useIsChanging, useSaveCode, useStopCode } from "@/queries/code";
-import { newNoteId, useCode, type Ask, type Desk, type Note } from "@/stores/code";
+import { newNoteId, placeOfLines, useCode, type Ask, type Desk, type Note } from "@/stores/code";
 
 const linesWord = (from: number, to: number) => (from === to ? `line ${to}` : `lines ${from} to ${to}`);
 const upper = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
@@ -32,7 +33,7 @@ export function NoteCard({ projectId, note, line, onFix }: { projectId: string; 
 }
 
 /** What the user wants at the chosen lines: Claude Code writes them now, or the words stay as a note. */
-export function LineAsk({ project, ask, text, stamp }: { project: Project; ask: Ask; text: string[]; stamp: string }) {
+export function LineAsk({ project, ask, text, file, stamp }: { project: Project; ask: Ask; text: string[]; /** The same as it is on the disk. */ file: string; stamp: string }) {
   const change = useCode((s) => s.change);
   const set = (next: Ask | null) => change(project.id, () => ({ ask: next }));
   /** The box goes away, and the keyboard is at the line again. */
@@ -54,19 +55,22 @@ export function LineAsk({ project, ask, text, stamp }: { project: Project; ask: 
   const before = text.slice(ask.from - 1, ask.to);
   const { answer } = ask;
   const isOld = answer !== undefined && answer.stamp !== stamp;
-  const now = () => words && lines.mutate({ ask, stamp });
+  // The chosen lines can move while the words are typed. The numbers go with them.
+  const place = placeOfLines(ask.from, ask.quote, text);
+  const isGone = place === null;
+  useEffect(() => {
+    if (place !== null && place !== ask.from) change(project.id, (desk) => (desk.ask ? { ask: { ...desk.ask, from: place, to: place + ask.quote.length - 1 } } : {}));
+  }, [place, ask.from, ask.quote.length, change, project.id]);
+  const now = () => words && !isGone && place === ask.from && lines.mutate({ ask, stamp });
   const keep = () => {
-    if (!words) return box.current?.focus();
+    if (!words || isGone) return box.current?.focus();
     end((desk) => ({ notes: [...desk.notes, { id: newNoteId(), path: ask.path, from: ask.from, to: ask.to, quote: text[ask.to - 1] ?? "", words, by: "you" }] }));
   };
   const put = () => {
     if (!answer) return;
-    // The file keeps its own ends of lines.
-    const newline = before[0]?.endsWith("\r") ? "\r" : "";
-    const own = answer.text === "" ? [] : answer.text.replace(/\n$/, "").split("\n").map((l) => l.replace(/\r$/, "") + newline);
-    const all = [...text.slice(0, ask.from - 1), ...own, ...text.slice(ask.to)];
+    const own = answer.text === "" ? [] : answer.text.replace(/\n$/, "").split("\n");
     // Not a callback of the component: the file is read again first, and it can be gone by then.
-    void save.mutateAsync({ path: ask.path, text: all.join("\n") + (all.length > 0 ? "\n" : ""), stamp, what: "It is in your file." }).then(() => end(), () => {});
+    void save.mutateAsync({ path: ask.path, text: withLines(file, ask.from, ask.to, own), stamp, what: "It is in your file." }).then(() => end(), () => {});
   };
   const where = upper(linesWord(ask.from, ask.to));
   const error = [lines.error, save.error].find((e) => e && !(isAppError(e) && e.code === "cancelled"));
@@ -87,6 +91,7 @@ export function LineAsk({ project, ask, text, stamp }: { project: Project; ask: 
       ) : (
         <>
           <p className="text-xs text-fg2">{`${where}. Shift and a click on another number takes more lines.`}</p>
+          {isGone && <p role="status" className="text-human">These lines changed meanwhile. Choose them again: your words come along.</p>}
           <Textarea ref={box} rows={2} dir="auto" readOnly={isRunning} aria-label="What should change here?" placeholder="What should change here?" value={ask.words} onChange={(e) => set({ ...ask, words: e.target.value })} onKeyDown={(e) => e.key === "Enter" && (e.ctrlKey || e.metaKey) && !isRunning && (e.preventDefault(), now())} />
           {isRunning ? (
             <div className="flex flex-wrap items-center gap-2">
@@ -95,8 +100,8 @@ export function LineAsk({ project, ask, text, stamp }: { project: Project; ask: 
             </div>
           ) : (
             <div className="flex flex-wrap gap-2">
-              <Button variant="primary" disabled={!words} title="Claude Code writes these lines. You see them before anything changes. It uses a few tokens." onClick={now}>Change it now</Button>
-              <Button disabled={!words} onClick={keep}>Keep as a note</Button>
+              <Button variant="primary" disabled={!words || isGone} title="Claude Code writes these lines. You see them before anything changes. It uses a few tokens." onClick={now}>Change it now</Button>
+              <Button disabled={!words || isGone} onClick={keep}>Keep as a note</Button>
               <Button variant="quiet" onClick={() => end()}>Cancel</Button>
             </div>
           )}

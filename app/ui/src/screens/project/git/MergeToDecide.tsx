@@ -6,7 +6,7 @@ import { Working } from "@/components/Working";
 import { Section } from "@/components/Section";
 import { StatusLabel } from "@/components/Status";
 import { SureButton } from "@/components/SureButton";
-import { requestPath } from "@/lib/walks";
+import { isInMerge, requestPath } from "@/lib/walks";
 import { useWalks } from "@/queries/walks";
 import { errorMessage } from "@/lib/errors";
 import { plural } from "@/lib/format";
@@ -168,7 +168,7 @@ export function MergeToDecide({ project, draft, onDecided, isGoing = false }: {
     decide.mutate({ path: p.file.path, number: p.number, pick } satisfies Decision);
   };
   // A request that waits for these lines looks at the merge and tests it. Ending it here would go around that.
-  const waits = useWalks(project.id).data?.find(({ walk }) => walk.merge?.from === draft.from && walk.merge.into === draft.into && walk.steps.find((s) => s.state !== "done" && s.state !== "skipped")?.kind === "prepare");
+  const waits = useWalks(project.id).data?.find(({ walk }) => walk.merge?.from === draft.from && walk.merge.into === draft.into && isInMerge(walk));
   const from = draft.remote ? `${draft.remote}/${draft.from}` : draft.from;
   return (
     <div id={MERGE_ID} tabIndex={-1}>
