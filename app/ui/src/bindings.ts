@@ -2300,7 +2300,7 @@ export type LinkCall = {
 	/**  Where it is used: a file with its line. */
 	place: string,
 	/**  Where the other project has it, or had it before it was gone. */
-	there: string | null,
+	there?: string | null,
 	/**  Whether it fits. "Missing" is only said of what was there before. */
 	state: FitState,
 	/**  The same as a sentence for the user. */

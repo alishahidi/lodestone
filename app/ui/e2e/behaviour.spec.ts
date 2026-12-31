@@ -988,6 +988,7 @@ test("a setup becomes a first workspace, and fits into the smallest window", asy
   }
   await page.getByRole("button", { name: "Add 5 items" }).click();
   await expect(page.getByRole("heading", { name: "Library" })).toBeVisible();
+  await page.setViewportSize({ width: 960, height: 600 });
   await expect(page.getByRole("form", { name: "Error messages" })).toBeVisible();
 });
 
