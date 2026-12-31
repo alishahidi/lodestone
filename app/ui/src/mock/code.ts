@@ -189,7 +189,7 @@ export function handleCode(f: Files, about: { projectId: string; isTrusted: bool
       return write(isGone ? undefined : lines.map((l) => `${l}\n`).join(""));
     }
     case "code_put_back": {
-      const { stamp, kept } = a.written as Written;
+      const { stamp = null, kept = null } = a.written as Written;
       const text = f.now[path];
       if ((text === undefined ? null : stampOf(text)) !== stamp) throw moved(path);
       if (kept !== null && f.kept[kept] === undefined) throw err("not_found", "The text of before is not there any more.");

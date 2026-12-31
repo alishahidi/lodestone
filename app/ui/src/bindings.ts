@@ -239,17 +239,17 @@ export const commands = {
 	codePutBack: (projectId: string, path: string, written: Written, options?: InvokeOptions) => __TAURI_INVOKE<null>("code_put_back", { projectId, path, written }, options),
 	/** Opens a file in the user's own editor, at a line when the editor is one that Lodestone knows. */
 	codeOpen: (projectId: string, path: string, line: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("code_open", { projectId, path, line }, options),
-	/** The newest commits of every branch, to draw how they go together. */
-	gitHistory: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<HistoryRow[]>("git_history", { projectId }, options),
-	/** Stops [`code_change`] or [`code_review`]. Does nothing when none runs. */
-	codeStop: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("code_stop", { projectId }, options),
 	/** Lets Claude Code write other lines for the lines `from` to `to` of a file. Nothing is written: the user sees them first. */
 	codeChange: (projectId: string, path: string, from: number, to: number, wish: string, stamp: string, options?: InvokeOptions) => __TAURI_INVOKE<LinesAnswer>("code_change", { projectId, path, from, to, wish, stamp }, options),
 	/**
-	 *  Lets Claude Code look at what is not committed, and gives its notes at the lines. It is told nothing of files that may hold
-	 *  secrets.
+	 * Lets Claude Code look at what is not committed, and gives its notes at the lines. It is told nothing of files that may hold
+	 * secrets.
 	 */
 	codeReview: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<NotesAnswer>("code_review", { projectId }, options),
+	/** Stops [`code_change`] or [`code_review`]. Does nothing when none runs. */
+	codeStop: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("code_stop", { projectId }, options),
+	/** The newest commits of every branch, to draw how they go together. */
+	gitHistory: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<HistoryRow[]>("git_history", { projectId }, options),
 	/** How the user's folder stands in git, and what fits next. */
 	gitNow: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<GitNow>("git_now", { projectId }, options),
 	/** What is not committed in the user's folder. */
@@ -4534,9 +4534,9 @@ export type WorkspaceBudget = {
 /**  A file after it was written, and the way back. */
 export type Written = {
 	/**  Says which text is there now. `None` when the file is gone. */
-	stamp: string | null,
+	stamp?: string | null,
 	/**  By this git has the text of before. `None` when there was no file. */
-	kept: string | null,
+	kept?: string | null,
 };
 
 /**  The written plan, as its files are now. */
