@@ -155,6 +155,11 @@ export function Docs({ project }: { project: Project }) {
   const path = chosen ?? files[0]?.path ?? null;
   const open = (to: string) => (setNew(false), setParams({ doc: to }));
   const hasRules = files.some((f) => f.path === STYLE);
+  const writeRules = () => {
+    const at = window.location.hash;
+    // Who clicked elsewhere meanwhile stays there. The page can stand a moment longer than its address.
+    save.mutate({ path: STYLE, text: STYLE_START, stamp: null }, { onSuccess: () => { if (window.location.hash === at) open(STYLE); } });
+  };
   const left = (
     <>
       <div className="flex shrink-0 border-b border-line p-2"><Input type="search" aria-label="Find a document" placeholder="Find a document" value={words} onChange={(e) => setWords(e.target.value)} /></div>
@@ -181,7 +186,7 @@ export function Docs({ project }: { project: Project }) {
         <h1 className="shrink-0 font-bold">Documents</h1>
         <span dir="auto" className="min-w-0 truncate text-fg2">{project.name}</span>
         <span className="ml-auto flex shrink-0 flex-wrap justify-end gap-2">
-          <Button busy={save.isPending} title="How documents of this project are written. Claude Code follows it." onClick={() => (hasRules ? open(STYLE) : save.mutate({ path: STYLE, text: STYLE_START, stamp: null }, { onSuccess: () => open(STYLE) }))}>Rules for documents</Button>
+          <Button busy={save.isPending} title="How documents of this project are written. Claude Code follows it." onClick={() => (hasRules ? open(STYLE) : writeRules())}>Rules for documents</Button>
           <Button variant="primary" aria-expanded={isNew} onClick={() => setNew(!isNew)}><Icon name="plus" />New documents</Button>
         </span>
       </div>
