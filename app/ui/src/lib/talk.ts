@@ -1,7 +1,7 @@
 import type { WalkStep, WalkTalk, WalkView } from "@/bindings";
 import type { About } from "@/stores/box";
 import { ownWords } from "./request";
-import { hasTask, stepNames, titleOf } from "./walks";
+import { hasTask, saidBy, stepNames, titleOf } from "./walks";
 
 /** One point of the line of a talk. `isAside` stands beside the line, where the safe copy is. */
 export type Point = { key: string; view: WalkView; isAside: boolean } & (
@@ -24,8 +24,18 @@ export type Point = { key: string; view: WalkView; isAside: boolean } & (
 /** What is left out of a union, for each of its parts. */
 type Without<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
+/** What is true now and does not stand in the steps, because it changed after they ended. */
+export interface Since {
+  /** The tasks whose change the user took out of the folder again. */
+  takenOut: ReadonlySet<string>;
+  /** The request of the plan whose tasks run now. */
+  plan: string | null;
+}
+
+const nothingSince: Since = { takenOut: new Set(), plan: null };
+
 /** What one message became, in the order in which it happened. */
-export function pointsOf(view: WalkView): Point[] {
+export function pointsOf(view: WalkView, since: Since = nothingSince): Point[] {
   const { walk } = view;
   const points: Point[] = [];
   let isAside = false;
@@ -68,10 +78,12 @@ export function pointsOf(view: WalkView): Point[] {
       isAside = true;
     }
     if (step.state === "needs_you") put(`ask ${at}`, { kind: "ask", step, at });
-    else put(`step ${at}`, { kind: "step", step, at });
+    else put(`step ${at}`, { kind: "step", step: step.kind === "plan" && step.state === "done" && since.plan === walk.request ? { ...step, note: "You approved it. Its tasks run now." } : step, at });
     if (isCopied && (step.state === "done" || step.state === "skipped")) {
       isAside = false;
-      put(`join ${at}`, step.state === "done" ? { kind: "join", words: "It is in your folder, not committed", isIn: true } : { kind: "join", words: "Left out. Your folder is as it was.", isIn: false });
+      const isOut = step.task_id != null && since.takenOut.has(step.task_id);
+      if (step.state === "done" && isOut) put(`join ${at}`, { kind: "join", words: "You took it out again. It is not in your folder.", isIn: false });
+      else put(`join ${at}`, step.state === "done" ? { kind: "join", words: "It is in your folder, not committed", isIn: true } : { kind: "join", words: "Left out. Your folder is as it was.", isIn: false });
     }
   });
   // What has no number was asked before these were noted.
@@ -107,19 +119,92 @@ export function talksOf(views: WalkView[]): Talk[] {
   return talks.toSorted((a, b) => b.updatedAt - a.updatedAt);
 }
 
-/** So many characters of a talk are told with the next message. The newest count most. */
+/** So many characters of a talk are told with the next message. */
 const MOST_TOLD = 6000;
+/** Stands where something is left out. */
+const CUT = "[…]";
+/** Less room than this is not worth a part of a line. */
+const LEAST = 200;
 
-/** What was said and done in a talk until now, for the next message in it: "it" and "that" mean this. Nothing for an empty one. */
-export function aboutTalk(views: WalkView[]): About | undefined {
+/** The steps in which a session looks for something and says what it found. */
+const finds: WalkStep["kind"][] = ["answer", "change", "safe"];
+
+/** One thing that was said in a talk. */
+interface Told {
+  text: string;
+  /** Claude Code found it. */
+  isFound: boolean;
+}
+
+/** What a step found, whatever became of the step. One that only waits for a click says nothing about the work. */
+function toldByStep(step: WalkStep, takenOut: ReadonlySet<string>): Told[] {
+  const isDone = step.state === "done";
+  const hasSpoken = finds.includes(step.kind) && ["needs_you", "failed", "skipped"].includes(step.state) && (step.task_id != null || step.run_id != null);
+  const note = isDone ? step.note : hasSpoken ? saidBy(step.note) : null;
+  return [
+    ...(note ? [{ text: `${stepNames[step.kind]}: ${note}`, isFound: finds.includes(step.kind) }] : []),
+    ...(isDone && step.document ? [{ text: `The document is ${step.document}. When it should be different, change this file and write no second one.`, isFound: false }] : []),
+    ...(isDone && step.task_id != null && takenOut.has(step.task_id) ? [{ text: "The user took this change out of the folder again.", isFound: false }] : []),
+  ];
+}
+
+/** One message with what came of it, in the order in which it was said. */
+function toldBy({ walk }: WalkView, takenOut: ReadonlySet<string>): Told[] {
+  const told: Told[] = [{ text: `The user: ${ownWords(walk.request)}`, isFound: false }];
+  const left = [...walk.talk];
+  /** The questions that were asked when at most so many steps were over. */
+  const ask = (most: number) => {
+    while (left[0] && (left[0].at ?? Infinity) <= most) {
+      const { question, answer } = left.shift()!;
+      if (question.trim() !== walk.request.trim()) told.push({ text: `The user: ${question}`, isFound: false });
+      told.push({ text: `Claude Code: ${answer}`, isFound: true });
+    }
+  };
+  let over = 0;
+  for (const step of walk.steps) {
+    const isOver = ["done", "skipped", "failed"].includes(step.state);
+    if (isOver) ask(over);
+    told.push(...toldByStep(step, takenOut));
+    if (isOver) over += 1;
+  }
+  ask(Infinity);
+  return told;
+}
+
+/** A text with its begin and its end, when it is too long. */
+function shorten(text: string, most: number): string {
+  if (text.length <= most) return text;
+  const half = Math.floor((most - CUT.length - 2) / 2);
+  return `${text.slice(0, half)} ${CUT} ${text.slice(-half)}`;
+}
+
+/** As much as fits: the first message, which names the subject, the newest finding, and then the newest of the rest. */
+function fitting(told: Told[]): string {
+  const whole = told.map((t) => t.text).join("\n");
+  if (whole.length <= MOST_TOLD) return whole;
+  const kept = new Map<number, string>();
+  let room = MOST_TOLD;
+  const keep = (at: number, most: number) => {
+    const line = told[at];
+    if (!line || kept.has(at)) return;
+    const text = shorten(line.text, Math.min(most, room));
+    kept.set(at, text);
+    room -= text.length + 1;
+  };
+  keep(0, MOST_TOLD / 4);
+  keep(told.findLastIndex((t) => t.isFound), MOST_TOLD / 2);
+  for (let at = told.length - 1; at > 0 && room > LEAST; at--) keep(at, room);
+  const places = [...kept.keys()].toSorted((a, b) => a - b);
+  return places.flatMap((at, i) => [...(i > 0 && places[i - 1] !== at - 1 ? [CUT] : []), kept.get(at) ?? ""]).join("\n");
+}
+
+/**
+ * What was said and done in a talk until now, for the next message in it: "it" and "that" mean this. `takenOut` are the tasks whose
+ * change is not in the folder any more. Nothing for an empty talk.
+ */
+export function aboutTalk(views: WalkView[], takenOut: ReadonlySet<string> = nothingSince.takenOut): About | undefined {
   const first = views[0];
   if (!first) return undefined;
-  const lines = views.flatMap(({ walk }) => [
-    `The user: ${ownWords(walk.request)}`,
-    ...walk.steps.filter((s) => s.state === "done" && s.note).map((s) => `${stepNames[s.kind]}: ${s.note}`),
-    ...walk.steps.filter((s) => s.document && s.state === "done").map((s) => `The document is ${s.document}. When it should be different, change this file and write no second one.`),
-    ...walk.talk.flatMap((t) => [...(t.question.trim() === walk.request.trim() ? [] : [`The user: ${t.question}`]), `Claude Code: ${t.answer}`]),
-  ]);
-  const all = lines.join("\n");
-  return { label: titleOf(first.walk.request), text: `The talk until now:\n${all.length > MOST_TOLD ? `[…]${all.slice(-MOST_TOLD)}` : all}` };
+  const text = fitting(views.flatMap((view) => toldBy(view, takenOut)));
+  return { label: titleOf(first.walk.request), text: `The talk until now, the newest last. When two parts do not agree, the newer one counts.\n${text}` };
 }

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import type { Asked, Project, Understood, WorkKind } from "@/bindings";
 import { Button, DecideButton, LinkButton } from "@/components/Button";
 import { CopyButton } from "@/components/CopyButton";
@@ -6,6 +6,7 @@ import { Field, Textarea } from "@/components/Field";
 import { SureButton } from "@/components/SureButton";
 import { WriteBox } from "@/components/WriteBox";
 import { errorMessage } from "@/lib/errors";
+import { hasMerge } from "@/lib/walks";
 import { useHomeDir } from "@/queries/hooks";
 import { useGet, useGitNow, usePush } from "@/queries/git";
 import { FinishBranch } from "./branches/FinishBranch";
@@ -107,8 +108,9 @@ function Uses({ answer, onWithout }: { answer: Understood; onWithout: (project: 
     <ul aria-label="Also used" className="flex min-w-0 flex-col pt-2 text-xs text-fg2">
       {projects.map((p) => (
         <li key={p.name} dir="auto" className="wrap-anywhere">
-          {p.changes ? "Not changed from here. Make a workspace task for " : "Also reads "}
-          <bdi className="text-fg">{p.name}</bdi>: {p.why}
+          {/* Only a merge reads another project. */}
+          {p.changes ? "Not changed from here. Make a workspace task for " : hasMerge(answer) ? "Also reads " : "Named, but not read: "}
+          <bdi className="text-fg">{p.name}</bdi>{p.changes || hasMerge(answer) ? ": " : ". "}{p.why}
           <Button variant="quiet" className="ml-1 h-6! px-1! text-xs" aria-label={`Leave out ${p.name}`} onClick={() => onWithout(p.name)}>Leave out</Button>
         </li>
       ))}
@@ -147,6 +149,7 @@ export function UnderstoodCard({ project, answer, isAsking, error, isStarted, on
   const isAnswer = answer.steps.length === 1 && answer.steps[0]?.step === "answer";
   const cannot = !words.trim();
   const send = () => cannot || isAsking || onCorrect(words.trim());
+  const field = useRef<HTMLTextAreaElement>(null);
   return (
     <section aria-label="What Claude Code understood" className="-mx-3 flex min-w-0 basis-full flex-col gap-3 border-t border-line px-3 pt-3">
       <div role="status">
@@ -185,10 +188,17 @@ export function UnderstoodCard({ project, answer, isAsking, error, isStarted, on
       {answer.question && <p dir="auto" className="text-human wrap-anywhere">{answer.question}</p>}
       <Field label={answer.question ? "Your answer" : "Is something different? Say it here."} error={error ? errorMessage(error) : null}>
         {({ id, describedBy }) => (
-          <WriteBox id={id} aria-describedby={describedBy} rows={1} enterSends value={words} onChange={setWords} onSend={send}>
-            <Button className="self-start" busy={isAsking} aria-disabled={cannot} onClick={send}>
-              {isAsking ? "Reading it again" : answer.question ? "Answer" : "Correct it"}
-            </Button>
+          <WriteBox id={id} aria-describedby={describedBy} rows={1} enterSends value={words} onChange={setWords} onSend={send} inputRef={field}>
+            {answer.question ? (
+              // Without words it leads to the field, so that Ctrl+Enter in the box above never goes past the question.
+              <Button variant="primary" data-send className="self-start" busy={isAsking} onClick={() => (cannot ? field.current?.focus() : send())}>
+                {isAsking ? "Reading it again" : "Answer"}
+              </Button>
+            ) : (
+              <Button className="self-start" busy={isAsking} aria-disabled={cannot} onClick={send}>
+                {isAsking ? "Reading it again" : "Correct it"}
+              </Button>
+            )}
           </WriteBox>
         )}
       </Field>

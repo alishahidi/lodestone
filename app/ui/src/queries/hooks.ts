@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { commands, type Board, type BudgetRules, type BudgetScope, type CreateProjectInput, type LogPage, type DocumentKind, type GoBack, type JobSize, type PlanDraft, type PlannedTask, type Project, type ProjectSettings, type ProjectSummary, type Roadmap, type Task, type TaskWay, type Theme, type WorkItem, type WorkNow } from "@/bindings";
 import { errorMessage, isAppError } from "@/lib/errors";
 import { readable } from "@/lib/runLog";
-import { isActive } from "@/lib/tasks";
+import { isActive, isTakenOut } from "@/lib/tasks";
 import { useIsHere } from "@/lib/useIsHere";
 import { editKey, listenForProgress, usePlanning } from "@/stores/planning";
 import { useBranches } from "@/stores/branches";
@@ -399,6 +399,9 @@ export function useApprovePlan(projectId: string) {
       qc.invalidateQueries({ queryKey: qk.activity(projectId) });
       qc.invalidateQueries({ queryKey: qk.allProjects });
       qc.invalidateQueries({ queryKey: qk.allWorkNow });
+      // The backend ends the message that waited for this plan, and sends no event for it.
+      qc.invalidateQueries({ queryKey: ["walks"] });
+      qc.invalidateQueries({ queryKey: ["walk-thread"] });
       // One that was completed has work again.
       qc.invalidateQueries({ queryKey: qk.project(projectId) });
       if (start) startWork.mutate(undefined);
@@ -909,13 +912,22 @@ export function useChangeBudgetRules() {
   });
 }
 
-/** A task with its runs. While somebody works on it, it is read again and again: its session may ask something. */
-export function useTask(taskId: string) {
-  return useQuery({
+const taskOptions = (taskId: string) =>
+  queryOptions({
     queryKey: qk.task(taskId),
     queryFn: () => commands.taskDetail(taskId),
     refetchInterval: ({ state }) => (state.data && isActive(state.data.task) ? 3000 : false),
   });
+
+/** A task with its runs. While somebody works on it, it is read again and again: its session may ask something. */
+export function useTask(taskId: string) {
+  return useQuery(taskOptions(taskId));
+}
+
+/** Those of these tasks whose finished work the user took out of the folder again. */
+export function useTakenOut(taskIds: string[]): ReadonlySet<string> {
+  const details = useQueries({ queries: taskIds.map(taskOptions) });
+  return new Set(details.flatMap(({ data }) => (data && isTakenOut(data.task) ? [data.task.id] : [])));
 }
 
 /** What a task changed. While somebody works on it, it is read again and again. */

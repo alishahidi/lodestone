@@ -17,7 +17,7 @@ export function Plus({ project, text, onChange }: { project: Project; text: stri
   const pick = useBox((s) => s.pick);
   const add = (words: string) => onChange([text.trimEnd(), words].filter(Boolean).join(" "));
   const all: MenuItem[] = [
-    ...others.map(({ project: p }): MenuItem => ({ label: `Read ${p.name} too`, icon: "folder", onSelect: () => pick(project.id, p.name, true) })),
+    ...others.map(({ project: p }): MenuItem => ({ label: `Add ${p.name}`, icon: "folder", onSelect: () => pick(project.id, p.name, true) })),
     ...items.slice(0, MOST).map((i): MenuItem => ({ label: `Use ${i.name}`, note: `A ${i.body.kind} of your library`, icon: "library", onSelect: () => add(`/${i.name}`) })),
     ...layouts.map((l): MenuItem => ({ label: l.id === "empty" ? "Write a document" : `Write a document: ${l.name}`, note: l.id === "empty" ? undefined : l.what, icon: "file", onSelect: () => add(l.id === "empty" ? "and write a document about it" : `and write a document about it, with the layout ${l.name}`) })),
   ];

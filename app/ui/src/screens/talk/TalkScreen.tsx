@@ -7,9 +7,9 @@ import { Icon } from "@/components/Icon";
 import { isAppError } from "@/lib/errors";
 import { markPage } from "@/lib/markPage";
 import { ownWords } from "@/lib/request";
-import { pointsOf } from "@/lib/talk";
+import { pointsOf, type Since } from "@/lib/talk";
 import { titleOf } from "@/lib/walks";
-import { useProject } from "@/queries/hooks";
+import { usePlanDraft, useProject, useTakenOut } from "@/queries/hooks";
 import { useBinWalk, useIsAsking, useThread } from "@/queries/walks";
 import { usePlanning } from "@/stores/planning";
 import { useTalks } from "@/stores/talks";
@@ -23,8 +23,8 @@ import { TalkBox, talkKey } from "./TalkBox";
 /** So near to the end, in pixels, the page follows what is new. */
 const NEAR = 120;
 
-function Points({ view, isLast, acts, isBeginning }: { view: WalkView; isLast: boolean; acts: TalkActs; isBeginning: boolean }) {
-  const points = pointsOf(view);
+function Points({ view, since, isLast, acts, isBeginning }: { view: WalkView; since: Since; isLast: boolean; acts: TalkActs; isBeginning: boolean }) {
+  const points = pointsOf(view, since);
   const isAsking = useIsAsking(view.walk.id);
   const isEmpty = view.walk.steps.length === 0 && view.walk.talk.length === 0;
   const hasEnd = isLast && !isAsking && !isEmpty && view.walk.state === "done";
@@ -61,6 +61,10 @@ function Talk({ project, views, walkId }: { project: Project; views: [WalkView, 
   const talkId = now.walk.thread ?? now.walk.id;
   const isAsking = useIsAsking(now.walk.id);
   const isWorking = isAsking || views.some((v) => v.walk.state === "running");
+  // The steps say how they ended. What became of it afterwards stands at the task and at the plan.
+  const takenOut = useTakenOut([...new Set(views.flatMap((v) => v.walk.steps.flatMap((s) => (s.state === "done" && s.task_id ? [s.task_id] : []))))]);
+  const draft = usePlanDraft(project.id).data;
+  const since: Since = { takenOut, plan: draft?.approved_at && project.status === "running" ? draft.request : null };
   const word = params.get("show");
   const best = fitsBeside(views);
   // In a narrow window it covers the talk, so it is there only when the user opened it.
@@ -123,12 +127,12 @@ function Talk({ project, views, walkId }: { project: Project; views: [WalkView, 
         >
           <ol className="list-none">
             {views.map((view, i) => (
-              <Points key={view.walk.id} view={view} acts={acts} isBeginning={i === 0} isLast={i === views.length - 1} />
+              <Points key={view.walk.id} view={view} since={since} acts={acts} isBeginning={i === 0} isLast={i === views.length - 1} />
             ))}
             {now.walk.state === "done" && !isAsking && now.walk.steps.length + now.walk.talk.length > 0 && <Next key={now.walk.id} view={now} acts={acts} onWrite={write} />}
           </ol>
         </div>
-        <TalkBox key={talkId} project={project} talkId={talkId} views={views} isWorking={isWorking} inputRef={box} />
+        <TalkBox key={talkId} project={project} talkId={talkId} views={views} takenOut={takenOut} isWorking={isWorking} inputRef={box} />
       </article>
       {shown && <Stage key={walkId + shown.kind + shown.walkId} project={project} shown={shown} views={views} onClose={() => (show(null), box.current?.focus())} />}
     </>

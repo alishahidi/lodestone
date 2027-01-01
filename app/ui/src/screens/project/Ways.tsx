@@ -27,6 +27,10 @@ import { UnderstoodCard } from "./Understood";
 /** The same button, whether the user or Claude Code said that only an answer is wanted. */
 const ANSWER = "Get the answer";
 
+const LARGE = `This is large. Plan it first? ${ways.plan.what}`;
+/** The quick way beside a plan, and in the menu. */
+const AT_ONCE = "Do it now, with checks";
+
 /** A request with one thing to do, when the user says themselves what sort it is. */
 const only = (step: "change" | "answer", request: string): Understood => ({
   kind: step === "answer" ? "report" : "feature",
@@ -55,14 +59,16 @@ function promise({ steps }: Understood): string {
   const has = (...all: string[]) => steps.some((s) => all.includes(s.step));
   if (steps.length === 0) return "One session writes it, and it is in Documents afterwards. Nothing is pushed.";
   const first = has("get", "merge") ? "The merge is made in a copy and tested. Your branch gets it last, and only when nothing speaks against it." : "All steps run one after the other.";
-  return has("push", "pull_request", "commit") ? `${first} You click yourself to commit, to push, and for a pull request.` : `${first} Nothing is pushed.`;
+  const asks = steps.findIndex((s) => s.step === "answer" || s.step === "test");
+  const waits = asks >= 0 && steps.slice(asks).some((s) => s.step === "change") ? ` A change after ${steps[asks]?.step === "test" ? "a test begins by itself only when the test failed" : "an answer waits for your click"}.` : "";
+  return has("push", "pull_request", "commit") ? `${first}${waits} You click yourself to commit, to push, and for a pull request.` : `${first}${waits} Nothing is pushed.`;
 }
 
 /**
  * How a request goes on. Claude Code first says what it understood, and the user corrects it or starts it. Who knows the way
  * already takes it at once: quick, as one task, or with a plan.
  */
-export function Ways({ project, text, mode = "ask", related, about: before, place, sendNow, onSent, planLabel, planNote, disabled, onPlan, onStarted, onBegun, onText }: {
+export function Ways({ project, text, mode = "ask", related, about: before, place, isKnown = true, sendNow, onSent, planLabel, planNote, disabled, onPlan, onStarted, onBegun, onText }: {
   project: Project;
   text: string;
   /** Other words come into the box: the whole prompt, as the user changed it. */
@@ -75,6 +81,8 @@ export function Ways({ project, text, mode = "ask", related, about: before, plac
   about?: About;
   /** The talk that this belongs to. Without it a new one begins. */
   place?: TalkPlace;
+  /** What belongs to these words was looked up. A press before that waits for it. */
+  isKnown?: boolean;
   /** These words are sent as soon as they stand in the box, because the user sent them before. */
   sendNow?: string | null;
   /** They are sent now. */
@@ -109,12 +117,12 @@ export function Ways({ project, text, mode = "ask", related, about: before, plac
   /** The prompt as the user changed it, as long as it is about the same answer. */
   const whole = edited?.of === written ? edited.text : written;
   const isChanged = whole !== written;
-  const isOver = () => {
+  const forget = () => {
     keep(project.id, undefined);
     edit(project.id, undefined);
     setAbout(project.id, undefined);
-    onStarted?.();
   };
+  const isOver = () => (forget(), onStarted?.());
   const has = (step: "change" | "answer") => answer?.steps.some((s) => s.step === step) ?? false;
   const walks = answer !== undefined && isWalk(answer);
   const startWalk = useStartWalk(project.id, place);
@@ -124,7 +132,11 @@ export function Ways({ project, text, mode = "ask", related, about: before, plac
   const [into, setInto] = useState<Record<string, string>>({});
   const others = useOtherMerges(project, answer, into);
   const isOpen = !others.every(isReady);
-  const isBusy = understand.isPending || startWalk.isPending;
+  /** A press that came too early, with the words that stood there. Other words were not sent. */
+  const [pressed, setPressed] = useState<{ words: string } | null>(null);
+  if (pressed && pressed.words !== text) setPressed(null);
+  const isWaiting = pressed !== null && !isKnown;
+  const isBusy = understand.isPending || startWalk.isPending || isWaiting;
   const off = disabled || claudeMissing || isEmpty;
   const start = (way: TaskWay, request = whole, heard = answer) => {
     const step = way === "answer" ? "answer" : "change";
@@ -157,36 +169,44 @@ export function Ways({ project, text, mode = "ask", related, about: before, plac
           if (latest.current !== text) return;
           const request = wholeRequest(text, heard, [], about);
           const does = (step: "change" | "answer") => heard.steps.some((s) => s.step === step);
-          // Which branch gets a merge is always seen first.
-          if (heard.question || hasMerge(heard)) return;
+          const way = suggestWay(text);
+          // Which branch gets a merge is always seen first, and so is something large.
+          if (heard.question || hasMerge(heard) || (way === "plan" && does("change"))) return;
           if (isWalk(heard)) return begin(heard, request);
           if (does("answer")) return start("answer", request, heard);
           if (!does("change") || heard.steps.length > 1) return;
-          const way = suggestWay(text);
-          if (way === "plan") return onPlan(request);
-          start(taskWay(way, way === "quick"), request, heard);
+          start(way === "quick" ? taskWay("quick", true) : taskWay("normal", false), request, heard);
         },
       },
     );
   // The plan is first: it changes nothing, whoever presses Enter too early.
   const all: { way: Way | "checked"; label: string; note: string; onSelect: () => void }[] = [
-    { way: "plan", label: planLabel, note: ways.plan.what, onSelect: () => (isOver(), onPlan(whole)) },
+    { way: "plan", label: planLabel, note: ways.plan.what, onSelect: () => (forget(), onPlan(whole)) },
     { way: "normal", label: ways.normal.button, note: ways.normal.what, onSelect: () => start(taskWay("normal", false)) },
     { way: "quick", label: ways.quick.button, note: ways.quick.what, onSelect: () => start(taskWay("quick", false)) },
-    { way: "checked", label: "Do it now, with checks", note: "The same, and your checks run after it.", onSelect: () => start(taskWay("quick", true)) },
+    { way: "checked", label: AT_ONCE, note: "The same, and your checks run after it.", onSelect: () => start(taskWay("quick", true)) },
   ];
   // Before it is understood, the way that asks is the usual one.
   const fits = answer ? suggestWay([text, ...said.map((s) => s.words)].join("\n")) : null;
   const main = all.find((w) => w.way === fits);
+  const isLarge = fits === "plan" && has("change");
+  /** Something was asked, so the answer is the main way, and the others are quiet. */
+  const isAsked = Boolean(answer?.question);
+  const sends = isAsked ? undefined : true;
+  const atOnce = isLarge && !isAsked ? all.find((w) => w.way === "checked") : undefined;
   const note = claudeMissing
     ? "Claude Code is not found, so nothing can start."
-    : main
-      ? `Fits by its size. ${main.note}`
-      : mode === "go"
-        ? "A clear change begins at once, and you can stop it or take it out again. A merge shows its line first."
-        : mode === "answer"
-          ? "One session reads and answers. No file is changed."
-          : "Claude Code first says what it understood. It changes nothing.";
+    : isAsked
+      ? "Or begin without an answer."
+      : isLarge
+        ? LARGE
+        : main
+          ? `Fits by its size. ${main.note}`
+          : mode === "go"
+            ? "A clear change begins at once, and you can stop it or take it out again. A merge shows its line first."
+            : mode === "answer"
+              ? "One session reads and answers. No file is changed."
+              : "Claude Code first says what it understood. It changes nothing.";
   /** The steps were understood of other words, so the changed ones are read first. */
   const readAgain = () => {
     const request = whole.trim();
@@ -204,30 +224,38 @@ export function Ways({ project, text, mode = "ask", related, about: before, plac
     onSent?.();
     send();
   });
+  // A press that came too early counts as soon as the rest is known.
+  const counted = useRef<typeof pressed>(null);
+  useEffect(() => {
+    if (!pressed || counted.current === pressed || !isKnown || off) return;
+    counted.current = pressed;
+    send();
+  });
   const why = isOpen ? "Choose the branch of each project first, and trust it" : isMerge && !ends.data ? "Lodestone must know which branch gets the merge" : undefined;
   const direct = (
-    <div className={answer ? "flex min-w-0 basis-full flex-wrap items-center gap-2" : "contents"}>
+    <div className={answer ? cn("flex min-w-0 basis-full flex-wrap items-center gap-2", !isAsked && "startbar") : "contents"}>
       {/* Without words nobody needs to know yet how they would be sent. */}
-      {(!isEmpty || claudeMissing) && <span className={cn("min-w-0 text-xs text-fg2", answer ? "flex-1 basis-60" : "order-first basis-full")}>{understand.isPending ? <ReadingRequest projectId={project.id} /> : note}</span>}
+      {(!isEmpty || claudeMissing) && <span className={cn("min-w-0 text-xs text-fg2", answer ? "flex-1 basis-60" : "order-first basis-full")}>{understand.isPending ? <ReadingRequest projectId={project.id} /> : isWaiting ? <StatusLabel status="in_progress">Looking what belongs to your words</StatusLabel> : note}</span>}
       <span className="ml-auto flex items-center gap-2" title={isEmpty ? "Write what you want first" : "Ctrl+Enter"}>
+        {atOnce && <Button busy={isBusy} disabled={off} title={atOnce.note} onClick={atOnce.onSelect}>{atOnce.label}</Button>}
         <span className="flex">
           <Button
-            variant="primary"
-            data-send
+            variant={isAsked ? "quiet" : "primary"}
+            data-send={sends}
             className="rounded-r-none"
             title={main ? undefined : "You see the steps, and can correct them before anything starts."}
             busy={isBusy}
             disabled={off}
-            onClick={() => (main ? main.onSelect() : send())}
+            onClick={() => (main ? main.onSelect() : isKnown ? send() : setPressed({ words: text }))}
           >
             {main?.label ?? (mode === "go" ? "Do it" : mode === "answer" ? ANSWER : "Continue")}
           </Button>
           <Menu
             label="Other ways"
             blocked={off || isBusy}
-            items={all.filter((w) => w !== main)}
+            items={all.filter((w) => w !== main && w !== atOnce)}
             trigger={
-              <Button variant="primary" iconOnly className="w-8 rounded-l-none border-l-onfill/40" aria-label="Other ways" title="Other ways" disabled={off} aria-disabled={isBusy}>
+              <Button variant={isAsked ? "quiet" : "primary"} iconOnly className={cn("w-8 rounded-l-none", isAsked ? "bg-(--soft)" : "border-l-onfill/40")} aria-label="Other ways" title="Other ways" disabled={off} aria-disabled={isBusy}>
                 <Icon name="chevd" className="turn" />
               </Button>
             }
@@ -261,24 +289,25 @@ export function Ways({ project, text, mode = "ask", related, about: before, plac
           {/* Without steps something is unclear. Who does not want to answer can still choose a way. */}
           {!walks && (has("change") || answer.steps.length === 0) && direct}
           {walks && (
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <span className="min-w-0 flex-1 basis-60 text-fg2">{isChanged ? "You changed the prompt. Claude Code reads it again, and you see the new steps before anything starts." : promise(answer)}</span>
+            <div className={cn("flex min-w-0 flex-wrap items-center gap-2", !isAsked && "startbar")}>
+              <span className="min-w-0 flex-1 basis-60 text-fg2">{isChanged ? "You changed the prompt. Claude Code reads it again, and you see the new steps before anything starts." : isAsked ? "Or begin without an answer." : isLarge ? LARGE : promise(answer)}</span>
               <span className="ml-auto flex items-center gap-2">
-                <SendKey />
+                {!isAsked && <SendKey />}
+                {isLarge && !isAsked && !isChanged && <Button variant="primary" data-send busy={isBusy} disabled={off} onClick={() => (forget(), onPlan(whole))}>{planLabel}</Button>}
                 {isChanged ? (
-                  <Button variant="primary" data-send busy={isBusy} disabled={off || !whole.trim()} onClick={readAgain}>Read it again</Button>
+                  <Button variant={isAsked ? "default" : "primary"} data-send={sends} busy={isBusy} disabled={off || !whole.trim()} onClick={readAgain}>Read it again</Button>
                 ) : (
-                  <Button variant="primary" data-send busy={isBusy} disabled={off || why !== undefined} why={why} onClick={() => begin(answer)}>Start</Button>
+                  <Button variant={isAsked ? "quiet" : isLarge ? "default" : "primary"} data-send={isAsked || isLarge ? undefined : true} busy={isBusy} disabled={off || why !== undefined} why={why} onClick={() => begin(answer)}>Start</Button>
                 )}
               </span>
             </div>
           )}
           {!walks && !has("change") && has("answer") && (
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <div className={cn("flex min-w-0 flex-wrap items-center gap-2", !isAsked && "startbar")}>
               <span className="min-w-0 flex-1 basis-60 text-fg2">One session reads and answers. No file is changed.</span>
               <span className="ml-auto flex items-center gap-2">
-                <SendKey />
-                <Button variant="primary" data-send busy={isBusy} disabled={off} onClick={() => start("answer")}>
+                {!isAsked && <SendKey />}
+                <Button variant={isAsked ? "quiet" : "primary"} data-send={sends} busy={isBusy} disabled={off} onClick={() => start("answer")}>
                   {ANSWER}
                 </Button>
               </span>

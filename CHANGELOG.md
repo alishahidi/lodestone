@@ -17,6 +17,7 @@ What changed for people who use Lodestone. The versions follow [Semantic Version
 - What you typed in the Inbox or the box of the Library is never written to the disk, because it can hold a secret. Lodestone now warns you before the window closes while something is still in there.
 - A document with a very long name gets a name that the disk takes, also when a letter of it counts twice.
 - Code is new: your changes as folders or a list, old and new side by side, every file of the project, and a search. Tick files and whole folders for the commit. "Looked at, next" leads you through, and F7 goes to the next change.
+- A new file that may hold secrets, such as `.env` or `server.key`, is not ticked for the commit, and the reason stands beside it. When you tick it, Lodestone says what that means before you commit.
 - Click the number of a line to ask for a change there, or to keep a note. You see the new lines before anything is written. All notes go to Claude Code together.
 - "Let Claude Code review it" puts its notes at the lines. "Fix it" or "It is fine" ends each one.
 - Take one part of a change out, or change a file by hand. Both can be undone, and nothing is written when the file changed on the disk meanwhile. A button opens the file in your editor.
@@ -50,6 +51,19 @@ What changed for people who use Lodestone. The versions follow [Semantic Version
 - When you change the whole prompt, Claude Code reads it again before anything starts.
 - The branch you chose, a changed prompt and what was understood are still there after a restart.
 - A new page begins at its top.
+- What Claude Code found is told to the next message of a talk, also when its step needs you or was left out. Your first message stays too in a long talk.
+- Something large is shown before it starts, also in Persian: "This is large. Plan it first?". You can still do it at once.
+- A project that you only name is added, and yours stays. Words that begin with "In web-app, ..." go there, and "Back" takes your project again.
+- Below the words, a linked project says "read too" only for a merge. For anything else Claude Code gets its name, and it says "named".
+- A press right after the last letter is not lost any more.
+- When Lodestone asks something, "Answer" is the main button. "Say something and try again" shows what Claude Code said above the field.
+- A talk says when you took its change out again, and that the tasks of an approved plan run.
+- Start and the buttons of a dialog stay in sight in a small window. When the work ends while you write, you go on writing.
+- When you ask something and want a change after it, the answer comes first, and the change waits for "Make the change". You can also leave it out.
+- "Run the tests, and if they fail fix them" changes nothing by itself when the tests passed. It tells you that they passed, and asks.
+- A merge waits for your click when a linked project could not be read, or when you did not say yet that you trust it.
+- "Also reads" stands only where another project is really read. Everywhere else it says "Named, but not read".
+- When a change cannot begin, the branch that you chose stays chosen. Before, "Try again" worked on the branch that was checked out.
 
 ## [0.1.0-alpha.7] - 2026-12-26
 
