@@ -219,6 +219,8 @@ interface Db {
   endedAt: Map<string, number>;
   /** Whether a task has many checkpoints. */
   crowded: boolean;
+  /** Whether a new file that may hold secrets is in the folders. */
+  hasSecret: boolean;
   /** Whether requests leave questions open. */
   unclear: boolean;
   /** Limits in tokens, by scope and its id. */
@@ -371,6 +373,7 @@ function seed(mode: string | null): Db {
     endedAt: new Map(),
     log: mode === "circles" ? { lines: [...mockLog, ...twoSubagents], begins: mockLog.length + 5 } : { lines: mockLog, begins: 8 },
     crowded: mode === "many",
+    hasSecret: mode === "secret",
     unclear: mode !== "clear",
     broken: mode === "error",
     limits: new Map(),
@@ -2246,7 +2249,7 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "merge_check":
     case "merge_finish":
     case "merge_drop":
-      return handleGit(db.git, knownBranches(db.branches, String(a.projectId)), findProject(db, a.projectId).project, { isWaiting: db.isWaiting, isMany: db.crowded }, cmd, a);
+      return handleGit(db.git, knownBranches(db.branches, String(a.projectId)), findProject(db, a.projectId).project, { isWaiting: db.isWaiting, isMany: db.crowded, hasSecret: db.hasSecret }, cmd, a);
     case "doc_list":
     case "doc_read":
     case "doc_save":
@@ -2294,7 +2297,7 @@ function handle(db: Db, cmd: string, a: Args): unknown {
         resumeTask: (id) => findTask(db, id).status === "paused" && void resumeTask(db, id),
         isTrusted: (id) => Boolean(findProject(db, id).project.trusted_at),
         keepClash: (id, { from, into }) => {
-          handleGit(db.git, knownBranches(db.branches, id), findProject(db, id).project, { isWaiting: db.isWaiting, isMany: db.crowded }, "merge_draft", {});
+          handleGit(db.git, knownBranches(db.branches, id), findProject(db, id).project, { isWaiting: db.isWaiting, isMany: db.crowded, hasSecret: db.hasSecret }, "merge_draft", {});
           db.git.get(id)!.merge = clash(from, into);
         },
         isClashLeft: (id) => {

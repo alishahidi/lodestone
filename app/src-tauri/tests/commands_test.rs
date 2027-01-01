@@ -4853,7 +4853,8 @@ async fn the_users_branch_goes_step_by_step_to_the_target_of_its_project() {
     let look = folder::git_look(state(), id.clone()).await.unwrap();
     let commit = || {
         let (stamp, paths) = (look.stamp.clone(), vec!["name.txt".to_owned()]);
-        folder::git_commit(state(), id.clone(), paths, "Change a name".into(), stamp)
+        let message = "Change a name".to_owned();
+        folder::git_commit(state(), id.clone(), paths, message, stamp, Vec::new())
     };
     // Its own hooks may run, so the project has to be trusted.
     assert!(commit().await.is_err());
@@ -4893,6 +4894,58 @@ async fn the_users_branch_goes_step_by_step_to_the_target_of_its_project() {
     git(&root, &["switch", "--quiet", "staging"]);
     let on_target = now().await;
     assert!(on_target.is_shared && on_target.target.is_none());
+}
+
+#[tokio::test]
+async fn a_new_file_that_may_hold_secrets_is_committed_only_when_the_user_says_so() {
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let (p, root) = a_finished_plan(&t, &ws, "billing-api").await;
+    t.state().store.trust_project(&p.id).await.unwrap();
+    let write = |file: &str, text: &str| std::fs::write(root.join(file), text).unwrap();
+    write(".npmrc", "save-exact=true\n");
+    git(&root, &["add", "--force", ".npmrc"]);
+    git(&root, &["commit", "--quiet", "-m", "Settings of npm"]);
+    write(".npmrc", "save-exact=false\n");
+    for file in [".env", ".env.example", "notes.txt", "server.key"] {
+        write(file, "made up\n");
+    }
+    // Staged by hand, it is as new as before.
+    git(&root, &["add", "--force", "server.key"]);
+
+    let look = folder::git_look(t.state(), p.id.clone()).await.unwrap();
+    let marked = look.files.iter().filter(|f| f.may_hold_secrets);
+    let marked: Vec<&str> = marked.map(|f| f.path.as_str()).collect();
+    assert_eq!(marked, [".env", "server.key"]);
+    assert_eq!(look.files.len(), 5);
+
+    let commit = |paths: &[&str], known: &[&str]| {
+        let owned = |all: &[&str]| all.iter().map(|p| (*p).to_owned()).collect::<Vec<_>>();
+        let (paths, known) = (owned(paths), owned(known));
+        let stamp = look.stamp.clone();
+        folder::git_commit(t.state(), p.id.clone(), paths, "Go".into(), stamp, known)
+    };
+    let head = || git(&root, &["rev-parse", "HEAD"]);
+    let before = head();
+    let untold: [(&[&str], &[&str]); 2] = [
+        (&["notes.txt", "server.key"], &[]),
+        (&["notes.txt", ".env"], &["server.key"]),
+    ];
+    for (paths, known) in untold {
+        let refused = commit(paths, known).await.unwrap_err();
+        assert_eq!(refused.code, "invalid");
+        assert!(refused.message.contains(paths[1]), "{refused:?}");
+    }
+    assert_eq!(head(), before);
+
+    // What is in git already and an example need no word.
+    let plain = commit(&[".npmrc", ".env.example", "notes.txt"], &[]).await;
+    plain.expect("it can be committed");
+    let left = git(&root, &["status", "--porcelain"]);
+    assert_eq!(left, "A  server.key\n?? .env");
+    let known = commit(&["server.key"], &["server.key"]).await;
+    known.expect("the user said so");
+    assert_eq!(git(&root, &["status", "--porcelain"]), "?? .env");
 }
 
 #[tokio::test]

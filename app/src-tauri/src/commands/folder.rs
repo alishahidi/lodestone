@@ -6,7 +6,7 @@ use std::path::Path;
 use lodestone_context::secrets::is_secret;
 use lodestone_domain::facts::{ProjectFacts, QuotedRule};
 use lodestone_domain::{Fact, Finish, GitNow, GitWords, NextStep};
-use lodestone_git::{ChangeKind, Git, GitError, PlanBranch};
+use lodestone_git::{Change, ChangeKind, Git, GitError, PlanBranch};
 use lodestone_orchestrator::facts::{style, text_in, Facts};
 use serde::Serialize;
 use tauri::State;
@@ -19,6 +19,9 @@ use crate::state::AppState;
 /// Most of a change that is told for a message.
 const MAX_TOLD: usize = 20_000;
 
+/// Endings of a file that shows which settings there are, without their values. It is made to be committed.
+const EXAMPLES: [&str; 4] = [".example", ".sample", ".template", ".dist"];
+
 /// A file that is not committed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct ChangedFile {
@@ -30,6 +33,17 @@ pub struct ChangedFile {
     pub is_deleted: bool,
     /// It is a repository of its own, and cannot be committed here.
     pub is_repository: bool,
+    /// It is new and may hold secrets, by its name. It only goes into a commit when the user says so.
+    pub may_hold_secrets: bool,
+}
+
+/// Whether a commit would bring a file into git that may hold secrets. What git has already is no matter of this commit.
+fn may_hold_secrets(file: &Change) -> bool {
+    let name = file.path.to_lowercase();
+    file.kind == ChangeKind::Added
+        && !file.is_repository
+        && is_secret(&file.path)
+        && !EXAMPLES.iter().any(|end| name.ends_with(end))
 }
 
 /// What is not committed in the user's folder.
@@ -170,6 +184,7 @@ pub async fn git_look(state: State<'_, AppState>, project_id: String) -> AppResu
         is_new: f.kind == ChangeKind::Added,
         is_deleted: f.kind == ChangeKind::Deleted,
         is_repository: f.is_repository,
+        may_hold_secrets: may_hold_secrets(&f),
         path: f.path,
     });
     Ok(GitLook {
@@ -181,7 +196,8 @@ pub async fn git_look(state: State<'_, AppState>, project_id: String) -> AppResu
     })
 }
 
-/// Commits the chosen files as they were shown, and gives the commit.
+/// Commits the chosen files as they were shown, and gives the commit. A new file that may hold secrets is refused, unless
+/// `known_secrets` names it: the user was told and wants it in.
 #[tauri::command]
 pub async fn git_commit(
     state: State<'_, AppState>,
@@ -189,10 +205,23 @@ pub async fn git_commit(
     paths: Vec<String>,
     message: String,
     stamp: String,
+    known_secrets: Vec<String>,
 ) -> AppResult<String> {
     let project = state.store.get_project(&project_id).await?;
     require_trust(&project)?;
     let root = Path::new(&project.root_path);
+    let is_untold = |p: &&String| is_secret(p) && !known_secrets.contains(p);
+    let untold: Vec<&String> = paths.iter().filter(is_untold).collect();
+    if !untold.is_empty() {
+        let look = Git.look_at_folder(root).await?;
+        let mut files = look.files.iter().filter(|f| untold.contains(&&f.path));
+        if let Some(file) = files.find(|f| may_hold_secrets(f)) {
+            return Err(invalid(format!(
+                "{} may hold secrets, and nobody said that it belongs in git. Tick it under Code if it does. Nothing was committed.",
+                file.path
+            )));
+        }
+    }
     Ok(Git.commit_files(root, &paths, &message, &stamp).await?)
 }
 
