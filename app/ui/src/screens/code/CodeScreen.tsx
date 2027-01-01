@@ -162,7 +162,8 @@ export function CodeScreen({ project }: { project: Project }) {
   const waiting = desk.notes.filter((n) => n.by === "you" && !n.isSent);
   // A file that may hold secrets goes in only when the user ticked it with what is in it now.
   const mayHoldSecrets = (path: string) => changed.get(path)?.may_hold_secrets ?? false;
-  const nameNow = (path: string) => (patches.has(path) ? (names.get(path) ?? "") : look.stamp);
+  // Git shows nothing of what is in a binary file, and a long patch is cut: then the whole folder has to be as it was.
+  const nameNow = (path: string) => (!look.cut && patches.get(path)?.lines[0]?.startsWith("@@") ? (names.get(path) ?? "") : look.stamp);
   const isTicked = (path: string) => !changed.get(path)?.is_repository && (mayHoldSecrets(path) ? taken?.[path] === nameNow(path) : !desk.left.includes(path));
   const tick = (all: string[], on: boolean) => {
     const secrets = all.filter(mayHoldSecrets);

@@ -313,6 +313,27 @@ describe("What is not committed", () => {
       await waitFor(() => expect(tick("Commit conf/server.key")).not.toBeChecked());
     });
 
+    it("says at the button that some stay out, for who does not see them in a long list", async () => {
+      await open();
+      expect(screen.getByText("2 new files that may hold secrets stay out.")).toBeVisible();
+      await userEvent.click(tick("Commit keys/.env"));
+      expect(screen.getByText("1 new file that may hold secrets stays out.")).toBeVisible();
+      await userEvent.click(tick("Commit conf/server.key"));
+      expect(screen.queryByText(/out\.$/)).toBeNull();
+    });
+
+    it("asks again when git does not show what is in the file now", async () => {
+      const binary = { ...look, files: [fresh("store.p12", true)], patch: "diff --git a/store.p12 b/store.p12\nnew file mode 100644\nindex 000..111\nBinary files /dev/null and b/store.p12 differ\n" };
+      commands.gitLook.mockResolvedValue(binary);
+      const { unmount } = await open();
+      await userEvent.click(tick("Commit store.p12"));
+      expect(tick("Commit store.p12")).toBeChecked();
+      unmount();
+      commands.gitLook.mockResolvedValue({ ...binary, patch: binary.patch.replace("111", "222"), stamp: "s2" });
+      await open();
+      await waitFor(() => expect(tick("Commit store.p12")).not.toBeChecked());
+    });
+
     it("asks again when something else is in the file, and keeps no tick on the disk", async () => {
       const { unmount } = await open();
       await userEvent.click(tick("Commit conf/server.key"));

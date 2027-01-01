@@ -85,6 +85,7 @@ export function CommitForm({ project, look, paths, secrets, shared, onCommitted 
   const { withTrust, dialog } = useTrustFirst(project);
   const [message, setMessage] = useKeptText(project.id, "commit message");
   const [isMoving, setMoving] = useState(false);
+  const out = look.files.filter((f) => f.may_hold_secrets && !paths.includes(f.path)).length;
   const why = paths.length === 0 ? "Choose a file above" : message.trim() ? null : "Write a message first";
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -97,6 +98,7 @@ export function CommitForm({ project, look, paths, secrets, shared, onCommitted 
         {({ id, describedBy }) => <span id={MESSAGE_ID} tabIndex={-1} onFocus={(e) => e.target === e.currentTarget && e.currentTarget.querySelector("textarea")?.focus()}><Textarea id={id} aria-describedby={describedBy} rows={2} value={message} onChange={(e) => setMessage(e.target.value)} /></span>}
       </Field>
       <Secrets paths={secrets} />
+      {out > 0 && <p className="text-xs text-fg2">{`${plural(out, "new file")} that may hold secrets ${out === 1 ? "stays" : "stay"} out.`}</p>}
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <Button variant="primary" type="submit" busy={commit.isPending} aria-disabled={Boolean(why)} title={why ?? undefined}>{`Commit ${plural(paths.length, "file")}`}</Button>
         <Button
