@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT walk FROM walks WHERE project_id = ? ORDER BY created_at DESC, id DESC LIMIT 200",
+  "query": "SELECT walk FROM walks WHERE project_id = ? AND binned_at IS NULL ORDER BY created_at DESC, id DESC LIMIT 200",
   "describe": {
     "columns": [
       {
@@ -22,5 +22,5 @@
       false
     ]
   },
-  "hash": "891f91406ae78819850e29730452efcdc98a5a8ba8730221f808c9101bf62c2e"
+  "hash": "98aeaa2df1a3a1678bdca2264fb9ea9302b051fa8446612734b89709a7589206"
 }

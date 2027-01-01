@@ -42,10 +42,10 @@ describe("ProjectScreen", () => {
     mocks.workNow.mockResolvedValue(nothing);
   });
 
-  it("says on every tab what needs the user in this project, and only in this one", async () => {
+  it("says on every page of the project what needs the user in this project, and only in this one", async () => {
     const item = (n: number, project_id: string) => ({ task: aTask(n, { project_id, status: "needs_human", status_reason: "Tests: 1 failed" }), project: "x", circles: null });
     mocks.workNow.mockResolvedValue({ ...nothing, needs_you: [item(1, "p1"), item(2, "p2")], asks: [anAsk({ project_id: "p2" })] });
-    for (const tab of ["overview", "board", "graph", "budget", "library", "reports", "settings", "plan"]) {
+    for (const tab of ["overview", "budget", "library", "reports", "plan"]) {
       const { unmount } = show(`/p/p1/${tab}`);
       const band = await screen.findByRole("region", { name: "Needs you" });
       expect(within(band).getByRole("region", { name: "BIL-1 needs you" })).toHaveTextContent("Tests: 1 failed");
@@ -53,6 +53,29 @@ describe("ProjectScreen", () => {
       expect(within(band).queryByRole("region", { name: /asks$/ })).toBeNull();
       unmount();
     }
+  });
+
+  it("says in one line that several things need the user, and shows them when asked", async () => {
+    const item = (n: number) => ({ task: aTask(n, { project_id: "p1", status: "needs_human", status_reason: "Tests: 1 failed" }), project: "x", circles: null });
+    mocks.workNow.mockResolvedValue({ ...nothing, needs_you: [item(1), item(2), item(3)] });
+    show("/p/p1");
+    const band = within(await screen.findByRole("region", { name: "Needs you" }));
+    expect(band.getByText("3 things need you: BIL-1, BIL-2, BIL-3")).toBeInTheDocument();
+    expect(band.queryByText("Tests: 1 failed")).toBeNull();
+    await userEvent.click(band.getByRole("button", { name: "Look at them" }));
+    expect(band.getAllByText("Tests: 1 failed")).toHaveLength(3);
+  });
+
+  it("does not fold what the user looks at when more comes", async () => {
+    const item = (n: number) => ({ task: aTask(n, { project_id: "p1", status: "needs_human", status_reason: "Tests: 1 failed" }), project: "x", circles: null });
+    mocks.workNow.mockResolvedValue({ ...nothing, needs_you: [item(1)] });
+    const { client } = show("/p/p1");
+    const band = within(await screen.findByRole("region", { name: "Needs you" }));
+    const row = band.getByText("Tests: 1 failed");
+    mocks.workNow.mockResolvedValue({ ...nothing, needs_you: [item(1), item(2)] });
+    await client.invalidateQueries();
+    await waitFor(() => expect(band.getAllByText("Tests: 1 failed")).toHaveLength(2));
+    expect(row).toBeInTheDocument();
   });
 
   it("says when it cannot be read what needs the user", async () => {

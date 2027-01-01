@@ -1,12 +1,12 @@
 import { useDeferredValue, useMemo, useState } from "react";
 import { useLocation, useParams, useSearchParams } from "react-router";
 import type { ProjectStatus, ProjectSummary } from "@/bindings";
-import { Button } from "@/components/Button";
+import { Button, LinkButton } from "@/components/Button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/Feedback";
 import { Input } from "@/components/Field";
 import { Select } from "@/components/Select";
 import { Icon } from "@/components/Icon";
-import { PageHeader } from "@/components/PageHeader";
+import { Place } from "@/components/Place";
 import { statusWord } from "@/components/Status";
 import { plural } from "@/lib/format";
 import { useProjects } from "@/queries/hooks";
@@ -142,13 +142,14 @@ export function ProjectsScreen() {
           }
         />
       ) : (
-        <>
-          <PageHeader title="Projects" isLive note={shown.length < all ? `${shown.length} of ${plural(all, "project")}` : plural(all, "project")}>
+        <Place title="Projects" isLive note={shown.length < all ? `${shown.length} of ${plural(all, "project")}` : plural(all, "project")} actions={<>
+            {all > 1 && <LinkButton to={`/w/${workspaceId}/changes/new`} title="One wish that changes several projects together">Several projects at once</LinkButton>}
+            <LinkButton to="/workspaces" title="The projects of a workspace share the library, the links and the budget">Workspaces</LinkButton>
             <Button variant="primary" onClick={() => setAdding(true)}>
               <Icon name="plus" />
               Add project
             </Button>
-          </PageHeader>
+          </>}>
           <FilterBar filter={filter} onChange={setFilter} />
           {shown.length > 0 ? (
             <ProjectsTable projects={shown} />
@@ -158,7 +159,7 @@ export function ProjectsScreen() {
               <Button onClick={() => setFilter(nothing)}>Show all</Button>
             </div>
           )}
-        </>
+        </Place>
       )}
       {adding && <AddProjectDialog workspaceId={workspaceId} onClose={() => setAdding(false)} />}
     </>

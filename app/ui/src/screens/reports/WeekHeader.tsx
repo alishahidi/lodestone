@@ -16,7 +16,7 @@ export function useWeek(): { week: Week; title: string; now: number } {
 }
 
 /** The week with a way to the ones before and after, and the report as text. `since` is when there was nothing before. */
-export function WeekHeader({ week, title, now, since, markdown, isPage = false }: { week: Week; title: string; now: number; since: number; markdown: string | null; isPage?: boolean }) {
+export function WeekHeader({ week, title, now, since, markdown }: { week: Week; title: string; now: number; since: number; markdown: string | null }) {
   const [, setParams] = useSearchParams();
   const isFirst = week.from <= since;
   const isLast = week.until > now;
@@ -33,11 +33,10 @@ export function WeekHeader({ week, title, now, since, markdown, isPage = false }
     newest.current = next;
     setParams(next.until > now ? {} : { week: weekName(next) }, { replace: true });
   };
-  const Heading = isPage ? "h1" : "h2";
   // Not `disabled`: that would lose the focus at the first and the last week.
   return (
     <div className="flex min-h-8 min-w-0 flex-wrap items-center gap-2">
-      <Heading className={isPage ? "text-xl font-bold" : "text-base font-bold"}>{title}</Heading>
+      <h2 className="font-bold">{title}</h2>
       {/* Not in the heading, which would have no name then. */}
       <span role="status" className="sr-only">
         {title}

@@ -24,3 +24,10 @@ it("is quick with many tasks", () => {
   expect(search(many, "change 19999")).toHaveLength(1);
   expect(performance.now() - began).toBeLessThan(1000);
 });
+
+it("finds something by the words in it, behind what is called so", () => {
+  const items = [{ label: "How rates work", kind: "talk", words: "They come from the queue" }, { label: "Queue", kind: "document" }];
+  expect(search(items, "queue").map((i) => i.label)).toEqual(["Queue", "How rates work"]);
+  expect(search(items, "rates queue").map((i) => i.label)).toEqual(["How rates work"]);
+  expect(search(items, "nothing")).toEqual([]);
+});

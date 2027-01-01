@@ -109,7 +109,10 @@ test("a new task prefix shows in the activity", async ({ page }) => {
   // Both in the activity and among the tasks that run.
   await expect(page.getByText("BIL-32")).toHaveCount(2);
   const opener = page.getByRole("button", { name: "Edit project" });
-  const tab = (name: string) => page.getByRole("tab", { name }).click();
+  const tab = async (name: string) => {
+    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Project", exact: true }).click();
+    await page.getByRole("tab", { name }).click();
+  };
   await tab("Settings");
   await opener.click();
   await page.getByLabel("Task prefix").fill("web");
@@ -322,12 +325,12 @@ test("tasks change places with the mouse and with the keyboard, and keep the foc
   await open(page, "/p/pr0004/board");
   const list = page.getByRole("list", { name: "To do in Payment reminders" });
   const keys = () => list.locator("b").allTextContents();
-  // A tab opens a moment after the click, so each one is waited for.
+  // A page opens a moment after the click, so each one is waited for.
   const leaveAndReturn = async () => {
-    for (const name of ["Overview", "Board"]) {
-      await page.getByRole("tab", { name }).click();
-      await expect(page.getByRole("tab", { name })).toHaveAttribute("aria-selected", "true");
-    }
+    await page.getByRole("link", { name: "Code", exact: false }).first().click();
+    await expect(page.getByRole("heading", { name: "Code" })).toBeVisible();
+    await page.getByRole("link", { name: /^Board/ }).click();
+    await expect(page.getByRole("heading", { name: "Board" })).toBeVisible();
   };
   await expect.poll(keys).toEqual(["BIL-41", "BIL-43"]);
   const places = async () => {
@@ -380,7 +383,7 @@ test("a task opens in a drawer with its log, change and checks, and the user dec
   await drawer.getByRole("button", { name: "More for BIL-32" }).click();
   for (const name of [/^Say something and try again/, /^Skip/, /^Mark as done/]) await expect(page.getByRole("menuitem", { name })).toHaveAttribute("aria-disabled", "true");
   await page.keyboard.press("Escape");
-  await drawer.getByRole("tab", { name: "Context packet" }).click();
+  await drawer.getByRole("tab", { name: "What it was told" }).click();
   await expect(drawer.getByText("What was wrong before")).toBeVisible();
   const text = drawer.getByLabel("The whole text");
   await expect(text).toContainText("expires after 24 hours FAILED");
@@ -388,13 +391,13 @@ test("a task opens in a drawer with its log, change and checks, and the user dec
   expect(await text.evaluate((el) => el.scrollWidth - el.clientWidth), "a line without a space breaks").toBeLessThanOrEqual(0);
   const sideways = await drawer.getByRole("tabpanel").evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(sideways, "long lines stay inside").toBeLessThanOrEqual(0);
-  await drawer.getByRole("tab", { name: "Diff" }).click();
+  await drawer.getByRole("tab", { name: "Changes" }).click();
   await expect(drawer.getByRole("region", { name: "Diff of src/main/java/acme/IdempotencyStore.java" })).toBeVisible();
-  await drawer.getByRole("tab", { name: "Verifier" }).click();
+  await drawer.getByRole("tab", { name: "Checks" }).click();
   await expect(drawer.getByText("Tests: failed")).toBeVisible();
   await drawer.getByRole("tab", { name: "History" }).click();
   await drawer.getByRole("button", { name: /Show the log/ }).last().click();
-  await expect(drawer.getByRole("tab", { name: "Live log" })).toHaveAttribute("aria-selected", "true");
+  await expect(drawer.getByRole("tab", { name: "Log" })).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Escape");
   await expect(drawer).toHaveCount(0);
   await expect(page.getByRole("link", { name: /BIL-32/ })).toBeFocused();
@@ -451,7 +454,7 @@ test("a drag scrolls the board at the end of the window", async ({ page }) => {
   await first.scrollIntoViewIfNeeded();
   const row = await first.boundingBox();
   if (!row) throw new Error("no tasks");
-  const scrolled = () => page.locator("#main").evaluate((main) => main.scrollTop);
+  const scrolled = () => page.getByRole("region", { name: "Tasks" }).locator("> .scroll > .scroll").evaluate((box) => box.scrollTop);
   const before = await scrolled();
   await page.mouse.move(row.x + 40, row.y + 20);
   await page.mouse.down();
@@ -814,7 +817,7 @@ for (const [width, height] of [[1024, 700], [1280, 820]] as const)
     await page.getByRole("option", { name: "shared-lib" }).click();
     await expect(rows).toHaveCount(1);
     await expect(rows).toHaveAccessibleName("SHA-8 needs you");
-    await page.getByRole("tab", { name: "Board" }).click();
+    await page.getByRole("tab", { name: "Plan" }).click();
     await expect(rows).toHaveCount(1);
     await expect(rows.getByRole("button", { name: "More for SHA-8" })).not.toHaveAttribute("aria-disabled", "true");
     await take(page, "More for SHA-8", /^Skip/, "Enter");
@@ -1015,10 +1018,9 @@ test("the library fits into the smallest window and a very narrow one", async ({
 });
 
 test("the user's change goes from the folder to a pull request, one click after the other", async ({ page }) => {
-  await page.goto("/#/p/pr0004");
+  await page.goto("/#/p/pr0004/code");
   const git = page.getByRole("region", { name: "Git" });
   await expect(git).toContainText("feat/login");
-  await git.getByRole("link", { name: "Look at the code" }).click();
   await page.getByLabel("Message").fill("fix(user): trim a name");
   await page.getByRole("button", { name: "Commit 2 files" }).click();
   // Its own hooks may run, so an untrusted project is asked about once.

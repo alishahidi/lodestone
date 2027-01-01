@@ -49,6 +49,15 @@ describe("AppSettingsScreen", () => {
     expect(mocks.settingsSetClaudePath).toHaveBeenCalledWith("/opt/claude");
   });
 
+  it("keeps a path that is not saved while another part is open", async () => {
+    renderWithProviders(<AppSettingsScreen />, { route: "/settings?part=claude", path: "/settings" });
+    await userEvent.type(await screen.findByLabelText("Path to claude"), "/opt/cl");
+    await userEvent.click(screen.getByRole("link", { name: "Look" }));
+    expect(screen.getByLabelText("Path to claude")).not.toBeVisible();
+    await userEvent.click(screen.getByRole("link", { name: "Claude Code" }));
+    expect(screen.getByLabelText("Path to claude")).toHaveValue("/opt/cl");
+  });
+
   describe("desktop notifications", () => {
     beforeEach(() => {
       let on = true;

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { barriers, cut, invoke, open } from "./page";
+import { barriers, cut, invoke, open, spoil } from "./page";
 
 test("documents are found, checked, edited and saved", async ({ page }) => {
   await open(page, "/p/pr0004/docs");
@@ -29,6 +29,22 @@ test("documents are found, checked, edited and saved", async ({ page }) => {
   await expect(doc.getByRole("alert")).toHaveCount(0);
   const saved = (await invoke(page, "doc_read", { projectId: "pr0004", path: "docs/api/invoices.md" })) as { text: string };
   expect(saved.text).toContain("All is well.");
+});
+
+test("words that are typed while a document is saved stay", async ({ page }) => {
+  await open(page, "/p/pr0004/docs?doc=README.md");
+  const doc = page.getByRole("article", { name: "README.md" });
+  await doc.getByText("Edit", { exact: true }).click();
+  const text = doc.getByRole("textbox");
+  await text.fill("# Billing\n");
+  await spoil(page, { doc_save: { wait: 1000 } });
+  await doc.getByRole("button", { name: "Save", exact: true }).click();
+  await text.fill("# Billing\n\nMore words.\n");
+  await expect.poll(async () => ((await invoke(page, "doc_read", { projectId: "pr0004", path: "README.md" })) as { text: string }).text, { timeout: 10_000 }).toBe("# Billing\n");
+  await page.waitForTimeout(500);
+  await expect(text).toHaveValue(/More words/);
+  await doc.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.poll(async () => ((await invoke(page, "doc_read", { projectId: "pr0004", path: "README.md" })) as { text: string }).text, { timeout: 10_000 }).toContain("More words");
 });
 
 test("several documents are made by one layout, or written by Claude Code", async ({ page }) => {

@@ -24,7 +24,8 @@ test("a new plan stands on the roadmap as not started, without a date", async ({
   const plan = (await invoke(page, "plan_documents", { projectId })) as { roadmap_version: number };
   await invoke(page, "plan_approve", { projectId, roadmapVersion: plan.roadmap_version });
   await page.getByRole("tab", { name: "Plan" }).first().click();
-  await page.getByRole("group", { name: "Views of Plan" }).getByRole("button", { name: "Roadmap" }).click();
+  await page.getByRole("link", { name: /^Board/ }).click();
+  await page.getByRole("button", { name: "Time", exact: true }).click();
   const rows = page.getByRole("region", { name: "Timeline" }).getByRole("listitem");
   await expect(rows).toHaveCount(5);
   await expect(rows.first()).toContainText("done");

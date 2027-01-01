@@ -5423,10 +5423,77 @@ async fn a_talk_goes_on_and_can_take_another_way() {
     assert!(told.contains("What is a fee?") && told.contains("And a rate?"));
     assert!(!told.contains("And a tax?"), "{told}");
     // What is left of a talk can be read when its beginning is gone, and nothing is said at a place that is not there.
-    walks::walk_delete(t.state(), second.clone()).await.unwrap();
+    t.state().store.delete_walk(&second).await.unwrap();
     assert_eq!(ids(&last).await, [other, last]);
     let nowhere = say("More", on(&second)).await.unwrap_err();
     assert_eq!(nowhere.code, "not_found");
+}
+
+#[tokio::test]
+async fn a_talk_waits_in_the_bin_for_thirty_days_and_can_be_taken_out() {
+    const DAY: i64 = 24 * 60 * 60 * 1000;
+    let t = TestApp::new().await;
+    let p = a_project(&t).await;
+    t.state().store.trust_project(&p.id).await.unwrap();
+    let ws = p.workspace_id.clone();
+    let say = |words: &str, place: walks::TalkPlace| {
+        walks::walk_talk(t.state(), p.id.clone(), words.to_owned(), place)
+    };
+    let first = say("What is a fee?", Default::default())
+        .await
+        .unwrap()
+        .walk
+        .id;
+    let on = walks::TalkPlace {
+        thread: Some(first.clone()),
+        after: None,
+    };
+    let second = say("And a rate?", on.clone()).await.unwrap().walk.id;
+    let count = || async {
+        let listed = walks::walk_recent(t.state(), ws.clone()).await.unwrap();
+        let binned = walks::walk_binned(t.state(), ws.clone()).await.unwrap();
+        (listed.len(), binned.len())
+    };
+    // The whole talk goes, whichever message is named, and all of it comes back.
+    walks::walk_bin(t.state(), second.clone()).await.unwrap();
+    assert_eq!(count().await, (0, 2));
+    walks::walk_put_back(t.state(), first.clone())
+        .await
+        .unwrap();
+    assert_eq!(count().await, (2, 0));
+    // Who writes in it wants to have it.
+    walks::walk_bin(t.state(), first.clone()).await.unwrap();
+    say("And a tax?", on).await.unwrap();
+    assert_eq!(count().await, (3, 0));
+
+    // After thirty days it is gone, and one day before it is not.
+    let now = first_binned(&t, &ws, &first).await;
+    walks::empty_bin(&t.state(), now - DAY).await.unwrap();
+    assert_eq!(count().await, (0, 3));
+    // Its words stay as long as another talk goes on from them.
+    let other = walks::TalkPlace {
+        thread: None,
+        after: Some(second),
+    };
+    let other = say("Another way", other).await.unwrap().walk.id;
+    walks::empty_bin(&t.state(), now + DAY).await.unwrap();
+    assert_eq!(count().await, (1, 3));
+    // Also when that one is in the bin: it can come back.
+    let its = first_binned(&t, &ws, &other).await;
+    walks::empty_bin(&t.state(), its).await.unwrap();
+    assert_eq!(count().await, (0, 4));
+    walks::walk_delete(t.state(), other).await.unwrap();
+    walks::empty_bin(&t.state(), now + DAY).await.unwrap();
+    assert_eq!(count().await, (0, 0));
+}
+
+/// Puts a talk into the bin, and says when that was.
+async fn first_binned(t: &TestApp, workspace_id: &str, id: &str) -> i64 {
+    walks::walk_bin(t.state(), id.to_owned())
+        .await
+        .expect("the talk is there");
+    let binned = walks::walk_binned(t.state(), workspace_id.to_owned());
+    binned.await.expect("the talk is there")[0].binned_at
 }
 
 #[cfg(unix)]
@@ -5443,6 +5510,11 @@ async fn a_plan_of_a_talk_is_over_when_it_is_approved_or_replaced() {
     let one = t.state().store.get_walk(&one.id).await.unwrap();
     assert_eq!(one.state, WalkState::Done);
     assert_eq!(one.steps[0].state, StepState::Skipped);
+    // One in the bin does not come back as a plan that still waits.
+    walks::walk_bin(t.state(), two.id.clone()).await.unwrap();
+    plan("Plan the taxes").await.unwrap();
+    let two = t.state().store.get_walk(&two.id).await.unwrap();
+    assert_eq!(two.state, WalkState::Done);
 }
 
 #[cfg(unix)]

@@ -1,5 +1,6 @@
 import { act, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Link } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApprovedMilestone, PlanDocument, PlanDraft, Roadmap, Task, WrittenDocuments } from "@/bindings";
 import { emptyTask } from "@/lib/roadmap";
@@ -129,7 +130,7 @@ const milestones: ApprovedMilestone[] = [
   },
 ];
 
-const show = () => renderWithProviders(<ProjectScreen />, { route: "/p/p1/plan", path: "/p/:id/:tab?" });
+const show = () => renderWithProviders(<><Link to="/p/p1/plan">Back to the plan</Link><ProjectScreen /></>, { route: "/p/p1/plan", path: "/p/:id/:tab?" });
 const box = () => screen.findByRole("textbox", { name: "PRD.md" });
 
 describe("The written plan", () => {
@@ -502,7 +503,7 @@ describe("The written plan", () => {
     mocks.planApproved.mockResolvedValue([{ ...milestones[0]!, tasks: [aTask("INV-49", "Read", "todo")] }]);
     await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await userEvent.click(screen.getByRole("tab", { name: "Plan" }));
+    await userEvent.click(screen.getByRole("link", { name: "Back to the plan" }));
     expect(await screen.findByText("INV-49")).toBeInTheDocument();
   });
 

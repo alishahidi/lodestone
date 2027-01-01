@@ -2,8 +2,8 @@
 import { events, type AskedStep, type BranchChoice, type BroughtFile, type Check, type LinkedProject, type NewWalk, type StepKind, type TalkPlace, type TaskStatus, type TaskWay, type Understood, type Verdict, type WalkEnds, type WalkStep, type WalkView } from "@/bindings";
 
 const WAIT_MS = 350;
-export interface WalkDb { all: WalkView[]; running: Set<string>; once: Set<string> }
-export const walkDb = (): WalkDb => ({ all: [], running: new Set(), once: new Set() });
+export interface WalkDb { /** When a talk came into the bin, by its first message. */ binned: Map<string, number>; all: WalkView[]; running: Set<string>; once: Set<string> }
+export const walkDb = (): WalkDb => ({ binned: new Map(), all: [], running: new Set(), once: new Set() });
 const err = (code: string, message: string) => ({ code, message, details: null });
 
 /** What the stand-in of requests has to know of the others. */
@@ -227,10 +227,22 @@ export function handleWalks(db: WalkDb, around: WalkAround, cmd: string, a: Reco
     if (!view) throw err("not_found", "request not found");
     return view;
   };
-  if (cmd === "walk_list") return structuredClone(db.all.filter((v) => v.walk.project_id === a.projectId));
+  const talkOf = ({ walk }: WalkView) => walk.thread ?? walk.id;
+  const listed = db.all.filter((v) => !db.binned.has(talkOf(v)));
+  if (cmd === "walk_binned") return structuredClone(db.all.filter((v) => db.binned.has(talkOf(v))).map((view) => ({ view, binned_at: db.binned.get(talkOf(view)) ?? 0 })).sort((x, y) => y.binned_at - x.binned_at));
+  if (cmd === "walk_bin" || cmd === "walk_put_back" || cmd === "walk_delete") {
+    const first = talkOf(found());
+    const own = db.all.filter((v) => talkOf(v) === first);
+    if (cmd !== "walk_put_back" && own.some((v) => db.running.has(v.walk.id))) throw err("busy", "This request is being worked on now.");
+    if (cmd === "walk_bin") db.binned.set(first, Date.now());
+    else db.binned.delete(first);
+    if (cmd === "walk_delete") db.all = db.all.filter((v) => !own.includes(v));
+    return null;
+  }
+  if (cmd === "walk_list") return structuredClone(listed.filter((v) => v.walk.project_id === a.projectId));
   // The stand-in keeps requests of one workspace only.
-  if (cmd === "walk_open") return structuredClone(db.all.filter((v) => v.walk.state !== "done"));
-  if (cmd === "walk_recent") return structuredClone(db.all.toSorted((x, y) => y.walk.updated_at - x.walk.updated_at));
+  if (cmd === "walk_open") return structuredClone(listed.filter((v) => v.walk.state !== "done"));
+  if (cmd === "walk_recent") return structuredClone(listed.toSorted((x, y) => y.walk.updated_at - x.walk.updated_at));
   const trust = (id: string) => {
     if (!around.isTrusted(id)) throw err("not_trusted", "Lodestone needs your trust in this project before it runs anything of it.");
   };
@@ -244,6 +256,8 @@ export function handleWalks(db: WalkDb, around: WalkAround, cmd: string, a: Reco
   const placeOf = (place: TalkPlace | undefined, projectId: string) => {
     const other = place?.thread ?? place?.after;
     if (other && byId(other).project_id !== projectId) throw err("invalid", "This talk belongs to another project.");
+    // Who writes in a talk wants to have it.
+    if (place?.thread) db.binned.delete(byId(place.thread).thread ?? place.thread);
     if (place?.thread) return { thread: byId(place.thread).thread ?? place.thread, after: null };
     return { thread: null, after: place?.after ? byId(place.after).id : null };
   };

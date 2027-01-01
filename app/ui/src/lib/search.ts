@@ -3,6 +3,8 @@ export interface Findable {
   label: string;
   /** What it is, such as "task". It can be searched for too. */
   kind: string;
+  /** What stands in it. It is found by that too, behind all that is called so. */
+  words?: string;
 }
 
 /** Without capitals and accents, so that "resume" finds "Résumé". */
@@ -21,8 +23,12 @@ export function search<T extends Findable>(items: T[], typed: string): T[] {
   const words = needle.split(/\s+/);
   return items
     .map((item) => ({ item, label: plain(item.label), all: plain(`${item.label} ${item.kind}`) }))
-    .filter(({ all }) => words.every((w) => all.includes(w)))
-    .map(({ item, label }) => ({ item, distance: Math.min(distance(label, needle), distance(label, words[0]!) + 0.5) }))
+    .flatMap(({ item, label, all }) => {
+      if (words.every((w) => all.includes(w))) return [{ item, distance: Math.min(distance(label, needle), distance(label, words[0]!) + 0.5) }];
+      if (!item.words) return [];
+      const inside = `${all} ${plain(item.words)}`;
+      return words.every((w) => inside.includes(w)) ? [{ item, distance: 3 }] : [];
+    })
     .sort((a, b) => a.distance - b.distance)
     .map(({ item }) => item);
 }

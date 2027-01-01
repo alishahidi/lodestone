@@ -11,7 +11,7 @@ import { qk } from "@/queries/keys";
 import { useUpdateProject } from "@/queries/hooks";
 import { BudgetScreen } from "@/screens/budget/BudgetScreen";
 import { OverviewScreen } from "@/screens/OverviewScreen";
-import { Board } from "@/screens/project/board/Board";
+import { Board } from "@/screens/board/BoardScreen";
 import { Budget } from "@/screens/project/Budget";
 import { PlanBudget } from "@/screens/project/plan/PlanBudget";
 import { aBudget, aProject, aProjectBudget, aSummary, aTask, aWorkspace } from "@/test/data";

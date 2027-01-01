@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT w.walk, p.workspace_id FROM walks w JOIN projects p ON p.id = w.project_id WHERE w.state = 'needs_you'",
+  "query": "SELECT w.walk, p.workspace_id FROM walks w JOIN projects p ON p.id = w.project_id WHERE w.state = 'needs_you' AND w.binned_at IS NULL",
   "describe": {
     "columns": [
       {
@@ -34,5 +34,5 @@
       false
     ]
   },
-  "hash": "e90353a3c76cf39acc3aa2541e27a131b631533f367166780d4fa99c6d16ecc1"
+  "hash": "2c0e2ed5f85f1d582af17183ab953eb126f771e81858b276a062f4f4d971239f"
 }

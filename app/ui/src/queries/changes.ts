@@ -22,6 +22,7 @@ export function useChanges(workspaceId: string) {
   return useQuery({
     queryKey: qk.changeList(workspaceId),
     queryFn: () => commands.changeList(workspaceId),
+    enabled: workspaceId !== "",
     refetchInterval: ({ state }) => (state.data?.some((e) => e.planning) ? AGAIN_MS : false),
   });
 }

@@ -284,7 +284,7 @@ for (const { suffix, theme, width, height } of looks) {
     const drawer = page.getByRole("dialog");
     await expect(drawer.getByRole("log")).toContainText("One test fails");
     await shot(page, "Drawer");
-    for (const [tab, name] of [["Context packet", "DrawerPacket"], ["Diff", "DrawerDiff"], ["Verifier", "DrawerVerifier"], ["History", "DrawerHistory"]] as const) {
+    for (const [tab, name] of [["What it was told", "DrawerPacket"], ["Changes", "DrawerDiff"], ["Checks", "DrawerVerifier"], ["History", "DrawerHistory"]] as const) {
       await drawer.getByRole("tab", { name: tab }).click();
       await shot(page, name);
     }
@@ -659,7 +659,7 @@ for (const { suffix, theme, width, height } of looks) {
     await shot(page, "Drawer-result");
     await page.keyboard.press("Escape");
     await page.evaluate(() => (window.location.hash = "/p/pr0004/board?task=task-30"));
-    await page.getByRole("dialog", { name: "Sort invoices by due date" }).getByRole("tab", { name: "Verifier" }).click();
+    await page.getByRole("dialog", { name: "Sort invoices by due date" }).getByRole("tab", { name: "Checks" }).click();
     await expect(page.getByText("Design review")).toBeVisible();
     await shot(page, "DrawerVerifier-design");
     await page.keyboard.press("Escape");

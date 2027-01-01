@@ -10,7 +10,7 @@ import { Dialog } from "@/components/Dialog";
 import { EmptyState, ErrorState, LoadingState, Skeleton } from "@/components/Feedback";
 import { Field, Input } from "@/components/Field";
 import { Icon } from "@/components/Icon";
-import { PageHeader } from "@/components/PageHeader";
+import { Place } from "@/components/Place";
 import { StatusLabel } from "@/components/Status";
 import { useLate } from "@/lib/useLate";
 import { errorMessage } from "@/lib/errors";
@@ -246,13 +246,12 @@ export function WorkspacesScreen() {
           }
         />
       ) : (
-        <>
-          <PageHeader title="Workspaces">
+        <Place title="Workspaces" actions={
             <Button variant="primary" onClick={() => setDialog({ kind: "create" })}>
               <Icon name="plus" />
               New workspace
             </Button>
-          </PageHeader>
+          }>
           <DataTable label="Workspaces" columns={columns(setDialog)} rows={rows} rowKey={(r) => r.workspace.id} />
           {unread && (
             <ErrorState
@@ -262,7 +261,7 @@ export function WorkspacesScreen() {
             />
           )}
           <p className="text-fg2">Workspaces live in Lodestone. Your project folders stay where they are.</p>
-        </>
+        </Place>
       )}
       {dialog?.kind === "create" && <NameDialog onClose={close} />}
       {dialog?.kind === "rename" && <NameDialog workspace={dialog.workspace} onClose={close} />}

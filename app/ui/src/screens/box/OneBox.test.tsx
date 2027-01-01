@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { Related } from "@/bindings";
@@ -51,6 +51,9 @@ it("shows what belongs to the words with its reason, and remembers what was take
 it("answers what runs by itself, and gives the words to Claude Code when they mean something else", async () => {
   show();
   await userEvent.type(box(), "what is running?");
+  // The words are a guess, so the usual way stays the main one.
+  expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
+  await userEvent.click(screen.getByRole("button", { name: "See what runs now" }));
   expect(await screen.findByText("Nothing runs, and nothing waits for you.")).toBeVisible();
   expect(commands.requestUnderstand).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole("button", { name: "I mean something else" }));
@@ -61,7 +64,8 @@ it("pauses the task that is named, after a click", async () => {
   commands.taskBoard.mockResolvedValue({ milestones: [], tasks: [aTask(1, { status: "in_progress" })], over_estimate: [] });
   show();
   await userEvent.type(box(), "stop BIL-1");
-  const pause = await screen.findByRole("button", { name: "Pause BIL-1" });
+  await userEvent.click(screen.getByRole("button", { name: "Pause BIL-1" }));
+  const pause = await within(await screen.findByRole("region", { name: "This pauses a task" })).findByRole("button", { name: "Pause BIL-1" });
   expect(commands.taskPause).not.toHaveBeenCalled();
   await userEvent.click(pause);
   await waitFor(() => expect(commands.taskPause).toHaveBeenCalledTimes(1));
@@ -116,4 +120,21 @@ it("begins nothing when the words are changed while they are read", async () => 
   await waitFor(() => expect(screen.getByRole("button", { name: "Do it" })).not.toHaveAttribute("aria-busy", "true"));
   expect(box()).toHaveValue("Fix the total, but not the tests");
   expect(commands.walkStart).not.toHaveBeenCalled();
+});
+
+it("does not send words by itself when they can mean something without Claude Code", async () => {
+  useBox.setState({ mode: "go" });
+  commands.requestUnderstand.mockResolvedValue(null);
+  const send = async (words: string) => {
+    usePlanning.setState({ texts: { p1: words } });
+    const { unmount } = renderWithProviders(<OneBox projects={[api]} open={api} workspaceId="w1" textKey="p1" sendNow={words} />);
+    await screen.findByRole("button", { name: /Do it|Continue/ });
+    await new Promise((done) => setTimeout(done, 700));
+    unmount();
+  };
+  await send("Why is the total wrong in the list?");
+  const sent = commands.requestUnderstand.mock.calls.length + commands.requestDo.mock.calls.length;
+  expect(sent).toBeGreaterThan(0);
+  await send("stop BIL-1");
+  expect(commands.requestUnderstand.mock.calls.length + commands.requestDo.mock.calls.length).toBe(sent);
 });

@@ -42,6 +42,7 @@ export const qk = {
   doc: (projectId: string, path: string) => ["docs", projectId, path] as const,
   openWalks: (workspaceId: string) => ["walks", "open", workspaceId] as const,
   recentWalks: (workspaceId: string) => ["walks", "recent", workspaceId] as const,
+  binnedWalks: (workspaceId: string) => ["walks", "binned", workspaceId] as const,
   related: (workspaceId: string, projectId: string | null, text: string) => ["related", workspaceId, projectId, text] as const,
   walks: (projectId: string) => ["walks", projectId] as const,
   walk: (id: string) => ["walk", id] as const,

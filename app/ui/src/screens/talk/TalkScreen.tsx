@@ -4,13 +4,12 @@ import type { Project, WalkView } from "@/bindings";
 import { Button, LinkButton } from "@/components/Button";
 import { ErrorState, LoadingState } from "@/components/Feedback";
 import { Icon } from "@/components/Icon";
-import { SureButton } from "@/components/SureButton";
-import { errorMessage, isAppError } from "@/lib/errors";
+import { isAppError } from "@/lib/errors";
 import { ownWords } from "@/lib/request";
 import { pointsOf } from "@/lib/talk";
 import { titleOf } from "@/lib/walks";
 import { useProject } from "@/queries/hooks";
-import { useDeleteWalk, useIsAsking, useThread } from "@/queries/walks";
+import { useBinWalk, useIsAsking, useThread } from "@/queries/walks";
 import { usePlanning } from "@/stores/planning";
 import { useTalks } from "@/stores/talks";
 import { useMediaQuery } from "@/lib/useMediaQuery";
@@ -53,7 +52,7 @@ function Talk({ project, views, walkId }: { project: Project; views: [WalkView, 
   const setText = usePlanning((s) => s.setText);
   const flow = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
-  const remove = useDeleteWalk(project.id);
+  const bin = useBinWalk();
   const isWide = useMediaQuery("(min-width: 1100px)");
   const first = views[0];
   const now = views.at(-1) ?? first;
@@ -100,19 +99,16 @@ function Talk({ project, views, walkId }: { project: Project; views: [WalkView, 
       write(ownWords(view.walk.request));
     },
   };
-  const removeAll = async () => {
-    // The first message names the talk, so it goes last.
-    const own = views.filter((v) => (v.walk.thread ?? v.walk.id) === talkId);
-    for (const v of own.toReversed()) await remove.mutateAsync(v.walk.id);
-    void navigate(`/p/${project.id}/requests`);
+  const throwAway = async () => {
+    await bin.mutateAsync(talkId);
+    void navigate(`/w/${project.workspace_id}/requests`);
   };
   return (
     <>
       <article className="talk" aria-label={`Talk: ${titleOf(first.walk.request)}`}>
         <div className="flex h-11 min-w-0 shrink-0 items-center gap-2 border-b border-line px-4">
           <h1 dir="auto" className="min-w-0 flex-1 truncate font-bold" title={titleOf(first.walk.request)}>{titleOf(first.walk.request)}</h1>
-          {remove.error && <span role="alert" className="min-w-0 truncate text-failed">{errorMessage(remove.error)}</span>}
-          {!isWorking && <SureButton sure="Delete it now" title="What it did stays, also in git." busy={remove.isPending} onConfirm={() => void removeAll().catch(() => undefined)}>Delete</SureButton>}
+          {!isWorking && <Button variant="quiet" iconOnly aria-label="Put this talk into the bin" title="Put this talk into the bin. What it did stays, also in git." busy={bin.isPending} onClick={() => void throwAway().catch(() => undefined)}><Icon name="trash" /></Button>}
           {!shown && best && <Button onClick={() => show(best)}><Icon name="expand" />Show what it is about</Button>}
         </div>
         <div

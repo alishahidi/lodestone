@@ -51,3 +51,4 @@ What Lodestone does not do yet, or not well. The [roadmap](roadmap.md) says what
 
 - What you type in the Inbox, the box of the Library, and items of the library that have fields for keys (hooks, MCP servers and the like) are lost when the app closes: they can hold a secret,
   and Lodestone writes none to the disk. Everything else that you typed is there again.
+- "All my work" and the search know the newest 200 messages of a workspace. Older ones stay in the page Requests of their project, which also ends at 200.

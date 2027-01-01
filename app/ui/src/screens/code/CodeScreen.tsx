@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router";
 import { commands, type Project } from "@/bindings";
 import { Button } from "@/components/Button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/Feedback";
@@ -104,6 +105,16 @@ export function CodeScreen({ project }: { project: Project }) {
     },
     [change, id],
   );
+  // The search leads here with a file. Its name goes from the address, so that another one can be opened.
+  const [params, setParams] = useSearchParams();
+  const wanted = params.get("file");
+  if (wanted && !isMainOpen) setMainOpen(true);
+  if (wanted && editing !== null) setEditing(null);
+  useEffect(() => {
+    if (!wanted) return;
+    change(id, (d) => ({ at: wanted, open: d.open.includes(wanted) ? d.open : [...d.open, wanted] }));
+    setParams({}, { replace: true });
+  }, [wanted, change, id, setParams]);
   const close = (path: string) => change(id, (d) => ({ open: d.open.filter((p) => p !== path), at: d.at === path ? (d.open.filter((p) => p !== path).at(-1) ?? null) : d.at }));
   const seen = () => {
     if (at === null) return;

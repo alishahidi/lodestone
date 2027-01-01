@@ -1,7 +1,7 @@
 import { useState, type Ref } from "react";
 import { useNavigate } from "react-router";
 import type { Project, TalkPlace, WalkView } from "@/bindings";
-import { LinkButton } from "@/components/Button";
+import { Button, LinkButton } from "@/components/Button";
 import { Select } from "@/components/Select";
 import { StatusLabel } from "@/components/Status";
 import { errorMessage } from "@/lib/errors";
@@ -19,6 +19,18 @@ import { Chips } from "./Chips";
 import { Earlier } from "./Earlier";
 import { MeantCard } from "./MeantCard";
 import { Plus } from "./Plus";
+
+/** What a guess offers, in a few words. */
+const shortcuts: Record<Exclude<Intent, "work">, (task: string | null) => string> = {
+  plan: () => "Write a plan first",
+  status: () => "See what runs now",
+  cost: () => "See what was used",
+  rules: () => "See the rules",
+  rule: () => "Change the rules",
+  stop: (task) => `Pause ${task}`,
+  go_on: (task) => `Go on with ${task}`,
+  talk: () => "Just talk",
+};
 
 const modes: { value: Mode; label: string }[] = [
   { value: "go", label: "Do what is clear" },
@@ -56,6 +68,8 @@ export function OneBox({ projects, open, workspaceId, textKey, inputRef, talk: i
   const [chosen, setChosen] = useState<string | null>(first);
   /** Words that the user wants Claude Code to read, although their sort is known. */
   const [instead, setInstead] = useState<string | null>(null);
+  /** Words whose shortcut the user took. One more letter does not take it away. */
+  const [asCard, setAsCard] = useState<Intent | null>(null);
   const fixed = open?.id ?? chosen;
   const { related: here, isRead } = useRelated(workspaceId, fixed ?? projects[0].id, text);
   // Only words that name another project lead away from the first one. Then the one that is named first is meant.
@@ -74,6 +88,7 @@ export function OneBox({ projects, open, workspaceId, textKey, inputRef, talk: i
     // What the user wrote meanwhile was not sent, and stays.
     if (usePlanning.getState().texts[textKey] === text) write("");
     setChosen(null);
+    setAsCard(null);
   };
   const goTo = (view: WalkView) => (inTalk ? inTalk.onBegun(view) : void navigate(requestPath(view)));
   const plan = (request: string) =>
@@ -97,7 +112,9 @@ export function OneBox({ projects, open, workspaceId, textKey, inputRef, talk: i
       }),
     );
   const found = intentOf(text);
-  const intent: Intent = mode === "talk" ? "talk" : instead === text || mode === "answer" ? "work" : found.intent;
+  const intent: Intent = mode === "talk" ? "talk" : instead === text || mode === "answer" || (!found.isSure && asCard !== found.intent) ? "work" : found.intent;
+  /** What the words can mean too. It stands small beside the way that always works. */
+  const shortcut = intent === "work" && mode !== "answer" && found.intent !== "work" ? found.intent : null;
   const lead = !open && projects.length > 1 && (
     <Select aria-label="Project" look="plain" icon="folder" className="w-auto! max-w-56" value={project.id} onChange={(id) => (onSent?.(), setChosen(id))} options={projects.map((p) => ({ value: p.id, label: p.name }))} />
   );
@@ -134,9 +151,15 @@ export function OneBox({ projects, open, workspaceId, textKey, inputRef, talk: i
           disabled={talk.isPending}
           onPlan={plan}
           onTalk={start}
-          onInstead={() => (onSent?.(), setInstead(text), mode === "talk" && setMode("go"))}
+          onInstead={() => (onSent?.(), setAsCard(null), found.isSure && setInstead(text), mode === "talk" && setMode("go"))}
           onDone={isDone}
         />
+      )}
+      {!running && shortcut && (
+        <p className="flex min-w-0 basis-full flex-wrap items-center gap-2 text-fg2">
+          Or without Claude Code reading it first:
+          <Button variant="quiet" onClick={() => (onSent?.(), setAsCard(shortcut))}>{shortcuts[shortcut](found.task)}</Button>
+        </p>
       )}
       {!running && intent === "work" && (
         <Ways
@@ -147,8 +170,8 @@ export function OneBox({ projects, open, workspaceId, textKey, inputRef, talk: i
           related={related}
           about={inTalk?.about}
           place={inTalk?.place}
-          // First it must be known which project they are about.
-          sendNow={isRead && isNameRead ? sendNow : null}
+          // First it must be known which project they are about. With another way to do it the user chooses.
+          sendNow={isRead && isNameRead && !shortcut ? sendNow : null}
           onSent={onSent}
           onBegun={goTo}
           planLabel="Plan it"

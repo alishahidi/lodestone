@@ -20,9 +20,13 @@ test("the keyboard alone finds a task, a page and an action from any screen", as
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/p\/pr0004\/board\?task=/);
   await expect(page.getByRole("dialog")).toContainText("BIL-34");
-  // Another dialog is open: the palette does not cover it.
+  // The task stands beside the board and blocks nothing: the search opens above it, and Escape closes one after the other.
   await page.keyboard.press("Control+k");
+  await expect(box).toBeFocused();
+  await page.keyboard.press("Escape");
   await expect(box).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toContainText("BIL-34");
+  await expect.poll(() => focused(page)).not.toContain("BODY");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
@@ -169,4 +173,26 @@ test("in a small window the bell and the search are there without scrolling", as
   for (const name of [/^Notifications/, "Find anything", "Pause all"]) {
     await expect(page.getByRole("button", { name })).toBeInViewport({ ratio: 1 });
   }
+});
+
+test("one search finds a talk by its answer, a document, a file and words that were not sent", async ({ page }) => {
+  await open(page, "/p/pr0004/code");
+  const box = page.getByRole("combobox", { name: "Search or run" });
+  const find = async (words: string, kind: RegExp) => {
+    await page.keyboard.press("Control+k");
+    await box.fill(words);
+    await expect(page.getByRole("option", { name: kind }).first()).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(box).toHaveCount(0);
+  };
+  await expect(page.getByRole("heading", { name: "Code" })).toBeVisible();
+  await find("readme", /file of billing-api$/);
+  await page.keyboard.press("Control+k");
+  await box.fill("readme");
+  await page.getByRole("option", { name: /file of billing-api$/ }).first().click();
+  await expect(page.getByRole("region", { name: /README/i }).first()).toBeVisible();
+  await find("branches", /^billing-api: Branches/);
+  await page.goto("/#/w/ws0001");
+  await page.getByRole("textbox", { name: "What do you want to do?" }).fill("Half of an idea about penguins");
+  await find("penguins", /not sent$/);
 });

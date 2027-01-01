@@ -4,7 +4,7 @@ import type { WorkItem, WorkNow } from "@/bindings";
 import { Button, LinkButton } from "@/components/Button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/Feedback";
 import { MarkdownLine } from "@/components/Markdown";
-import { PageHeader } from "@/components/PageHeader";
+import { Place } from "@/components/Place";
 import { Segmented, type Segment } from "@/components/Segmented";
 import { Section } from "@/components/Section";
 import { StatusDot, StatusLabel } from "@/components/Status";
@@ -71,15 +71,14 @@ function LiveContent({ work, workspaceId }: { work: WorkNow; workspaceId: string
   const waits = paused.length > 0 && `${plural(paused.length, "task")} ${paused.length === 1 ? "is" : "are"} paused`;
   // One tree with and without panes: a dialog of the band stays open when the last task ends.
   return (
-    <div className="flex h-full min-h-0 flex-col gap-4">
-      <PageHeader title="Live" note={[runs, waits].filter(Boolean).join(", ")}>
+    <Place title="Live" className="gap-4" note={[runs, waits].filter(Boolean).join(", ")} actions={<>
         {ended.length > 1 && (
           <Button variant="quiet" onClick={() => close(ended)}>
             Close all that ended
           </Button>
         )}
         {panes.length > 0 && <Segmented options={layouts} value={layout} onChange={setLayout} label="Layout" />}
-      </PageHeader>
+      </>}>
       <NeedsBand waiting={waiting} isNamed />
       <WithYou items={work.with_you} />
       <OwnSessions />
@@ -106,7 +105,7 @@ function LiveContent({ work, workspaceId }: { work: WorkNow; workspaceId: string
           ))}
         </Panes>
       )}
-    </div>
+    </Place>
   );
 }
 

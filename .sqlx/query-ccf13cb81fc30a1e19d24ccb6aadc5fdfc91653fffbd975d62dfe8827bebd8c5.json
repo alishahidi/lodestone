@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE walks SET binned_at = ? WHERE id = ? OR thread = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "ccf13cb81fc30a1e19d24ccb6aadc5fdfc91653fffbd975d62dfe8827bebd8c5"
+}
