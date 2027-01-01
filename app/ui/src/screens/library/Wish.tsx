@@ -4,6 +4,7 @@ import type { LibraryItem } from "@/bindings";
 import { Button } from "@/components/Button";
 import { WriteBox } from "@/components/WriteBox";
 import { errorMessage } from "@/lib/errors";
+import { markPlace } from "@/lib/markPage";
 import { useHealth } from "@/queries/hooks";
 import { useWish } from "@/queries/inbox";
 import { AlignButton } from "@/screens/inbox/AlignButton";
@@ -20,7 +21,8 @@ export function Wish({ workspaceId, item }: { workspaceId: string; item: Library
   const canSend = !claudeMissing && text.trim() !== "" && !wish.isPending;
   const send = () => {
     if (!canSend) return;
-    wish.mutate({ text, itemId: item?.id ?? null }, { onSuccess: ({ dropped }) => void navigate(`/w/${workspaceId}/inbox/${dropped.id}`) });
+    const isStill = markPlace();
+    wish.mutate({ text, itemId: item?.id ?? null }, { onSuccess: ({ dropped }) => void (isStill() && navigate(`/w/${workspaceId}/inbox/${dropped.id}`)) });
   };
   const hint = `Claude Code shows you the change first. Nothing is saved before you accept it.${item ? ` "This" means ${item.name}.` : ""}`;
   return (

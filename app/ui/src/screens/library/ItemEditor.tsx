@@ -9,6 +9,7 @@ import { Select, worded } from "@/components/Select";
 import { Icon } from "@/components/Icon";
 import { errorMessage } from "@/lib/errors";
 import { plural } from "@/lib/format";
+import { markPlace } from "@/lib/markPage";
 import { MAX_NAME_LENGTH } from "@/lib/names";
 import { useDeleteItem, useSaveItem, useSwitchItem } from "@/queries/library";
 import { useLibrarySources } from "@/queries/sources";
@@ -174,16 +175,18 @@ export function ItemEditor({ item, kind, shelf, projects, ownVersions, isCreated
     e.preventDefault();
     if (!draft || save.isPending || isBehind) return;
     stayHere();
+    const isStill = markPlace();
     save.mutate(
       { item, draft, key },
       // An item that is open already is not opened again: the user can be on the way to another one.
-      { onSuccess: (now) => now.id !== item?.id && onOpen(now.id, !item) },
+      { onSuccess: (now) => now.id !== item?.id && isStill() && onOpen(now.id, !item) },
     );
   };
 
   const switchTo = (on: boolean) => {
     if (!item || flip.isPending) return;
     stayHere();
+    const isStill = markPlace();
     flip.mutate(
       { item, on },
       {
@@ -192,7 +195,7 @@ export function ItemEditor({ item, kind, shelf, projects, ownVersions, isCreated
           const latest = useLibraryDrafts.getState().drafts[key];
           if (id === item.id) return;
           if (latest) write(key, { ...latest, itemId: id, version: 1 });
-          onOpen(id);
+          if (isStill()) onOpen(id);
         },
       },
     );

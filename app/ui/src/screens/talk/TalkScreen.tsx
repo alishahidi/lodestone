@@ -5,6 +5,7 @@ import { Button, LinkButton } from "@/components/Button";
 import { ErrorState, LoadingState } from "@/components/Feedback";
 import { Icon } from "@/components/Icon";
 import { isAppError } from "@/lib/errors";
+import { markPage } from "@/lib/markPage";
 import { ownWords } from "@/lib/request";
 import { pointsOf } from "@/lib/talk";
 import { titleOf } from "@/lib/walks";
@@ -100,8 +101,9 @@ function Talk({ project, views, walkId }: { project: Project; views: [WalkView, 
     },
   };
   const throwAway = async () => {
+    const isStill = markPage();
     await bin.mutateAsync(talkId);
-    void navigate(`/w/${project.workspace_id}/requests`);
+    if (isStill()) void navigate(`/w/${project.workspace_id}/requests`);
   };
   return (
     <>

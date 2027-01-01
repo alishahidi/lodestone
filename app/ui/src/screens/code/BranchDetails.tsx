@@ -9,6 +9,7 @@ import { SureButton } from "@/components/SureButton";
 import { branchState } from "@/lib/branches";
 import { errorMessage } from "@/lib/errors";
 import { plural } from "@/lib/format";
+import { markPlace } from "@/lib/markPage";
 import { isOver, taskPath } from "@/lib/tasks";
 import { useCheckPull, useDeleteBranch, useMoveBranch } from "@/queries/branches";
 import { usePush, useUndoMerge } from "@/queries/git";
@@ -94,6 +95,10 @@ export function BranchDetails({ project, row, now, onNew, onMerge, onChoose }: {
   const hasNew = Boolean(row.ahead) && !row.is_merged;
   const isWork = row.tasks.length > 0;
   const canDelete = row.is_ours && !row.is_current && row.tasks.every(isOver);
+  const removeIt = () => {
+    const isStill = markPlace();
+    remove.mutate(name, { onSuccess: () => void (here && isStill() && onChoose(here)) });
+  };
   const canPush = Boolean(now?.remote) && !row.is_remote && (row.unpushed == null || row.unpushed > 0) && !row.incoming;
   const error = move.error ?? push.error ?? undo.error ?? remove.error;
   const run = () => withTrust(() => push.mutate(name));
@@ -138,7 +143,7 @@ export function BranchDetails({ project, row, now, onNew, onMerge, onChoose }: {
           <Button variant="quiet" onClick={onNew}>New branch from here</Button>
           {!row.is_shared && !row.is_remote && !isWork && <Button variant="quiet" onClick={() => setRenaming(true)}>Rename</Button>}
           {canDelete && (
-            <SureButton label={`Delete ${name}`} sure={hasNew ? "Not merged. Delete anyway" : "Delete it now"} busy={remove.isPending} onConfirm={() => remove.mutate(name, { onSuccess: () => here && onChoose(here) })}>Delete</SureButton>
+            <SureButton label={`Delete ${name}`} sure={hasNew ? "Not merged. Delete anyway" : "Delete it now"} busy={remove.isPending} onConfirm={removeIt}>Delete</SureButton>
           )}
         </div>
       </section>

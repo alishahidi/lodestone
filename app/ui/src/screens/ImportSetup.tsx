@@ -8,6 +8,7 @@ import { Select } from "@/components/Select";
 import { Icon } from "@/components/Icon";
 import { errorMessage } from "@/lib/errors";
 import { readLastWorkspace } from "@/lib/lastWorkspace";
+import { markPage } from "@/lib/markPage";
 import { MAX_NAME_LENGTH } from "@/lib/names";
 import { useDroppedPaths } from "@/lib/useDroppedPaths";
 import { useLookAt, useTakeIntoNew, useTakeItems } from "@/queries/sources";
@@ -102,12 +103,13 @@ export function ImportSetup({ workspaces, onBack, onDone }: {
 
   const run = (chosen: number[]) => {
     if (!review) return;
+    const isStill = markPage();
     if (into !== NEW) {
-      take.mutate({ workspaceId: into, review, chosen }, { onSuccess: () => onDone(into) });
+      take.mutate({ workspaceId: into, review, chosen }, { onSuccess: () => void (isStill() && onDone(into)) });
       return;
     }
     setAsked(true);
-    if (name.trim()) takeIntoNew.mutate({ name, review, chosen }, { onSuccess: (made) => onDone(made.id) });
+    if (name.trim()) takeIntoNew.mutate({ name, review, chosen }, { onSuccess: (made) => void (isStill() && onDone(made.id)) });
   };
 
   if (review) {

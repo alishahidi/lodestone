@@ -16,6 +16,7 @@ import { cn } from "@/lib/cn";
 import { LAYOUTS, problemsOf, STYLE, toHtml } from "@/lib/docs";
 import { errorMessage, isAppError } from "@/lib/errors";
 import { formatRelative } from "@/lib/format";
+import { markPlace } from "@/lib/markPage";
 import { editOf, useDocEdit } from "@/stores/docEdits";
 import { useDoc, useDocs, useExportDoc, useSaveDoc } from "@/queries/docs";
 import { NewDocs } from "./NewDocs";
@@ -156,9 +157,8 @@ export function Docs({ project }: { project: Project }) {
   const open = (to: string) => (setNew(false), setParams({ doc: to }));
   const hasRules = files.some((f) => f.path === STYLE);
   const writeRules = () => {
-    const at = window.location.hash;
-    // Who clicked elsewhere meanwhile stays there. The page can stand a moment longer than its address.
-    save.mutate({ path: STYLE, text: STYLE_START, stamp: null }, { onSuccess: () => { if (window.location.hash === at) open(STYLE); } });
+    const isStill = markPlace();
+    save.mutate({ path: STYLE, text: STYLE_START, stamp: null }, { onSuccess: () => void (isStill() && open(STYLE)) });
   };
   const left = (
     <>

@@ -7,6 +7,7 @@ import { SendKey, WriteBox } from "@/components/WriteBox";
 import { Icon } from "@/components/Icon";
 import { cn } from "@/lib/cn";
 import { errorMessage } from "@/lib/errors";
+import { markPlace } from "@/lib/markPage";
 import { folderName, shortPath } from "@/lib/path";
 import { useDroppedPaths } from "@/lib/useDroppedPaths";
 import { useHealth, useHomeDir } from "@/queries/hooks";
@@ -73,11 +74,14 @@ export function DropBox({ workspaceId, onRead, onSetup }: {
     }
   };
   const canRead = !claudeMissing && (text.trim() !== "" || paths.length > 0);
-  const start = () =>
+  const start = () => {
+    const isStill = markPlace();
     add.mutate(
       { text, paths },
       {
         onSuccess: (added) => {
+          // Who left finds it in the Inbox, and a folder with a setup still in this box.
+          if (!isStill()) return;
           if (added.kind === "setup") {
             write(workspaceId, { paths: [] });
             return onSetup(added.address);
@@ -86,6 +90,7 @@ export function DropBox({ workspaceId, onRead, onSetup }: {
         },
       },
     );
+  };
 
   return (
     <section aria-label="Something new" className={cn("drop flex min-w-0 flex-col gap-2 p-3", isOver && "over")}>

@@ -8,6 +8,7 @@ import { Select } from "@/components/Select";
 import { allLayouts, fileName, layouts, LAYOUTS, withTitle, writeRequest } from "@/lib/docs";
 import { errorMessage } from "@/lib/errors";
 import { plural } from "@/lib/format";
+import { markPlace } from "@/lib/markPage";
 import { taskPath } from "@/lib/tasks";
 import { useSaveDoc } from "@/queries/docs";
 import { useDoRequest } from "@/queries/hooks";
@@ -38,25 +39,31 @@ export function NewDocs({ project, files, hasRules, onMade, onClose }: { project
   const text = async () => builtIn?.text ?? (await commands.docRead(project.id, layout.path ?? "")).text;
   const forget = () => (setTitles(""), setAbout(""));
   const make = async () => {
+    const isStill = markPlace();
     setError(null);
     setMaking(true);
     try {
       const parts = await text();
       for (const [i, name] of names.entries()) await saving.mutateAsync({ path: paths[i]!, text: withTitle(parts, name), stamp: null });
       forget();
-      onMade(paths[0]!);
+      if (isStill()) onMade(paths[0]!);
     } catch (e) {
       setError(e);
     } finally {
       setMaking(false);
     }
   };
+  const takeLayout = ({ id, text }: { id: string; text: string }) => {
+    const isStill = markPlace();
+    saving.mutate({ path: `${LAYOUTS}${id}.md`, text, stamp: null }, { onSuccess: (doc) => void (isStill() && onMade(doc.path)), onError: setError });
+  };
   const write = () =>
     withTrust(async () => {
+      const isStill = markPlace();
       setError(null);
       try {
         const request = writeRequest({ titles: names, folder, layout: await text(), about, hasRules });
-        run.mutate({ request, typed: request, way: "normal" }, { onSuccess: (task) => (forget(), navigate(taskPath(task))), onError: setError });
+        run.mutate({ request, typed: request, way: "normal" }, { onSuccess: (task) => (forget(), isStill() && navigate(taskPath(task))), onError: setError });
       } catch (e) {
         setError(e);
       }
@@ -68,7 +75,7 @@ export function NewDocs({ project, files, hasRules, onMade, onClose }: { project
           {({ id }) => <Select id={id} value={layout.id} onChange={setLayoutId} options={all.map((l) => ({ value: l.id, label: l.name }))} />}
         </Field>
         {builtIn && (
-          <Button variant="quiet" className="self-start" busy={saving.isPending} onClick={() => saving.mutate({ path: `${LAYOUTS}${builtIn.id}.md`, text: builtIn.text, stamp: null }, { onSuccess: (doc) => onMade(doc.path), onError: setError })}>
+          <Button variant="quiet" className="self-start" busy={saving.isPending} onClick={() => takeLayout(builtIn)}>
             Make this layout your own
           </Button>
         )}

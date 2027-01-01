@@ -7,6 +7,7 @@ import { SendKey } from "@/components/WriteBox";
 import { errorMessage } from "@/lib/errors";
 import { formatTokens } from "@/lib/format";
 import type { Meant } from "@/lib/intent";
+import { markPage } from "@/lib/markPage";
 import { taskPath } from "@/lib/tasks";
 import { useBoard, useHealth, usePauseTask, useResumeTask, useWorkNow, useWorkspaceBudget } from "@/queries/hooks";
 import { useWish } from "@/queries/inbox";
@@ -98,6 +99,10 @@ export function MeantCard({ project, meant, disabled, onPlan, onTalk, onInstead,
   const tasks = useBoard(project.id).data?.tasks;
   const task = meant.task ? tasks?.find((t) => t.key === meant.task) : undefined;
   const wish = useWish(project.workspace_id);
+  const propose = () => {
+    const isStill = markPage();
+    wish.mutate({ text: words, itemId: null }, { onSuccess: ({ dropped }) => (onDone(), isStill() && navigate(`/w/${project.workspace_id}/inbox/${dropped.id}`)) });
+  };
   const isOff = disabled || claudeMissing || !words;
   const main = (label: string, note: string, onClick: () => void, busy = false) => (
     <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -118,7 +123,7 @@ export function MeantCard({ project, meant, disabled, onPlan, onTalk, onInstead,
       {intent === "plan" && main("Plan it", "Lodestone first says how big it is. You approve the tasks.", () => onPlan(words))}
       {intent === "talk" && main("Talk", "Claude Code reads and answers. Nothing changes.", () => onTalk(words))}
       {intent === "rule" &&
-        main("Show me the change", "You see the rule first. Nothing is saved before you accept it.", () => wish.mutate({ text: words, itemId: null }, { onSuccess: ({ dropped }) => (onDone(), navigate(`/w/${project.workspace_id}/inbox/${dropped.id}`)) }), wish.isPending)}
+        main("Show me the change", "You see the rule first. Nothing is saved before you accept it.", propose, wish.isPending)}
       {(intent === "stop" || intent === "go_on") && (task ? <TaskAct key={task.id} task={task} intent={intent} /> : tasks && <p className="text-human">{`There is no task ${meant.task} in ${project.name}.`}</p>)}
       {wish.error && <p role="alert" className="text-failed wrap-anywhere">{errorMessage(wish.error)}</p>}
     </section>

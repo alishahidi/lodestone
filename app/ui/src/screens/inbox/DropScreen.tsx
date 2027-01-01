@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { StatusLabel } from "@/components/Status";
 import { SureButton } from "@/components/SureButton";
 import { errorMessage, isAppError } from "@/lib/errors";
+import { markPage } from "@/lib/markPage";
 import { useHealth } from "@/queries/hooks";
 import { useDeleteDrop, useInboxDrop, useReadDrop, useReading, useStopReading } from "@/queries/inbox";
 import { WhatItDoes } from "@/components/WhatItDoes";
@@ -120,7 +121,10 @@ function Content({ open, home }: { open: OpenDrop; home: string }) {
     <SureButton
       sure="Delete it now"
       busy={remove.isPending}
-      onConfirm={() => remove.mutate(dropped, { onSuccess: () => navigate(home, { replace: true }) })}
+      onConfirm={() => {
+        const isStill = markPage();
+        remove.mutate(dropped, { onSuccess: () => void (isStill() && navigate(home, { replace: true })) });
+      }}
     >
       Delete
     </SureButton>

@@ -7,6 +7,7 @@ import { Button } from "@/components/Button";
 import { SendKey, WriteBox } from "@/components/WriteBox";
 import { Section, SectionEmpty } from "@/components/Section";
 import { errorMessage } from "@/lib/errors";
+import { markPage } from "@/lib/markPage";
 import { useDescribeChange } from "@/queries/changes";
 import { useHealth } from "@/queries/hooks";
 import { newKey, useChangeStore, type ChangeDraft } from "@/stores/changes";
@@ -64,13 +65,14 @@ export function Describe({ workspaceId, projects: all, links, change, onPlan, ch
 
   const start = () => {
     if (describe.isPending) return;
+    const isStill = markPage();
     describe.mutate(
       { id: change?.id, request: draft.request, projectIds: chosen },
       {
         onSuccess: (kept) => {
           write(key, undefined);
           onPlan?.();
-          if (!change) void navigate(`/w/${workspaceId}/changes/${kept.id}`, { replace: true });
+          if (!change && isStill()) void navigate(`/w/${workspaceId}/changes/${kept.id}`, { replace: true });
         },
       },
     );
