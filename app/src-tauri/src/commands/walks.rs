@@ -5,12 +5,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use lodestone_context::secrets::mask;
 use lodestone_domain::conflicts::MergeDraft;
 use lodestone_domain::understand::{AskedPlace, Understood};
 use lodestone_domain::verify::{Check, CheckKind, CheckStatus};
 use lodestone_domain::walk::{
-    steps_of, FileSort, FitState, LinkedProject, StepKind, StepState, Verdict, Walk, WalkMerge,
-    WalkState, WalkStep, WalkTalk,
+    steps_of, FileSort, FitState, LinkedProject, StepKind, StepState, Unread, Verdict, Walk,
+    WalkMerge, WalkState, WalkStep, WalkTalk,
 };
 use lodestone_domain::{BranchChoice, Id, Project, TaskStatus, TaskWay};
 use lodestone_git::{Git, GitError, PlanBranch, Prepared, SharedFile, Source};
@@ -408,6 +409,7 @@ pub async fn add(state: &AppState, new: NewWalk) -> AppResult<Walk> {
                 name: p.name,
                 why: asked.why.clone(),
                 keeps_settings: false,
+                changes: asked.changes,
             })
         })
         .collect();
@@ -416,7 +418,7 @@ pub async fn add(state: &AppState, new: NewWalk) -> AppResult<Walk> {
 }
 
 /// Goes on with a request where it stands: tries a step again, or goes on after the user did theirs. `is_sure` gives the
-/// branch its merge also when something speaks against it.
+/// branch its merge also when something speaks against it, and is the yes to a change that waits for one.
 #[tauri::command]
 pub async fn walk_go_on(
     app: AppHandle,
@@ -847,6 +849,8 @@ pub async fn work_through(
     let mut walk = state.store.get_walk(id).await?;
     let project = state.store.get_project(&walk.project_id).await?;
     walk.state = WalkState::Running;
+    // A yes to something else is none to a merge that comes after it.
+    let is_sure = is_sure && walk.agree();
     while let Some(at) = walk.current() {
         if ticket.is_stopped() {
             walk.state = WalkState::Stopped;
@@ -882,7 +886,8 @@ pub async fn work_through(
         // It may stand at an earlier step now.
         let at = walk.current().unwrap_or(at);
         walk.steps[at].state = StepState::NeedsYou;
-        walk.steps[at].note = Some(why);
+        // The output of a test can stand in it, and the next message of the talk is told it.
+        walk.steps[at].note = Some(mask(&why));
         walk.state = WalkState::NeedsYou;
         break;
     }
@@ -940,6 +945,12 @@ impl Going<'_> {
             StepKind::Answer => self.task(walk, at, TaskWay::Answer).await,
             StepKind::Document => self.document(walk, at).await,
             StepKind::Change => {
+                if let Some(why) = walk.asks_first(at) {
+                    walk.steps[at].agreed = Some(false);
+                    return Ok(Ended::NeedsYou(why));
+                }
+                // The tests can have failed since it was asked. Then nothing waits for a yes any more.
+                walk.steps[at].agreed = walk.steps[at].agreed.filter(|is_yes| *is_yes);
                 let way = walk.way;
                 self.task(walk, at, way).await
             }
@@ -1107,7 +1118,7 @@ impl Going<'_> {
                 .await?,
         );
         let (before, after, own) = (texts(before), texts(after), texts(own));
-        let (mut fits, mut notes) = (Vec::new(), Vec::new());
+        let (mut fits, mut notes, mut unread) = (Vec::new(), Vec::new(), Vec::new());
         for linked in &mut walk.linked {
             let other = self.state.store.get_project(&linked.id).await?;
             let read = settings_there(Path::new(&other.root_path), &merge.from).await;
@@ -1115,7 +1126,12 @@ impl Going<'_> {
                 Ok(read) => read,
                 Err(e) => {
                     tracing::debug!(error = %e, "a linked project cannot be read");
-                    notes.push(format!("{} could not be read.", linked.name));
+                    let words = format!("{} could not be read.", linked.name);
+                    notes.push(words.clone());
+                    unread.push(Unread {
+                        project: linked.name.clone(),
+                        words,
+                    });
                     continue;
                 }
             };
@@ -1160,12 +1176,13 @@ impl Going<'_> {
         if walk.linked.is_empty() {
             notes.push("There is no linked project to look at.".into());
         }
-        (walk.steps[at].fits, walk.steps[at].note) = (fits, Some(notes.join(" ")));
+        let step = &mut walk.steps[at];
+        (step.fits, step.unread, step.note) = (fits, unread, Some(notes.join(" ")));
         Ok(Ended::Over)
     }
 
     /// The folders of linked projects that a session may read, each with the files that it must not, and what it is told.
-    async fn linked_for_look(&self, walk: &Walk) -> AppResult<(Folders, String, Vec<String>)> {
+    async fn linked_for_look(&self, walk: &Walk) -> AppResult<(Folders, String, Vec<Unread>)> {
         let (mut folders, mut told, mut unread) = (Vec::new(), String::new(), Vec::new());
         for linked in &walk.linked {
             let other = self.state.store.get_project(&linked.id).await?;
@@ -1174,10 +1191,13 @@ impl Going<'_> {
                 told += " Rules compared its settings. You do not get its files.";
             } else if other.trusted_at.is_none() {
                 told += " You cannot read it.";
-                unread.push(format!(
-                    "{}: you did not say yet that you trust it.",
-                    linked.name
-                ));
+                unread.push(Unread {
+                    project: linked.name.clone(),
+                    words: format!(
+                        "Claude Code did not read {}: you did not say yet that you trust it.",
+                        linked.name
+                    ),
+                });
             } else {
                 told += &format!(" Its folder is {}.", other.root_path);
                 folders.push((PathBuf::from(other.root_path), other.settings.copied_files));
@@ -1249,12 +1269,13 @@ impl Going<'_> {
         };
         work.close_commit(&Git, self.project, &tree).await;
         let mut answer = answer?;
-        answer.not_checked.extend(unread);
+        let not_read = unread.iter().map(|u| u.words.clone());
+        answer.not_checked.extend(not_read);
         walk.steps[at].note = Some(match answer.risks.len() {
             0 => "Claude Code found nothing that speaks against it.".into(),
             n => format!("Claude Code found {} to look at.", counted(n, "point")),
         });
-        walk.steps[at].safety = Some(answer);
+        (walk.steps[at].safety, walk.steps[at].unread) = (Some(answer), unread);
         Ok(Ended::Over)
     }
 
@@ -1454,11 +1475,13 @@ impl Going<'_> {
                 id
             }
             None => {
-                let branch = walk.branch.take();
+                let branch = walk.branch.clone();
                 let work = self.hears.work.clone();
                 let on_event = move |event| work(event);
                 let made = do_request(self.state, &self.project.id, words, way, branch, on_event);
                 let id = made.await?.id;
+                // Not before it began: who tries again means the same branch.
+                walk.branch = None;
                 walk.steps[at].task_id = Some(id.clone());
                 keep(self.state, walk, self.hears).await?;
                 id
@@ -1471,7 +1494,7 @@ impl Going<'_> {
                 TaskStatus::Done => {
                     let said = self.state.store.research_note(&id).await?;
                     let said = said.map(|note| note.text);
-                    walk.steps[at].note = said.or(task.summary);
+                    walk.steps[at].note = said.or(task.summary).map(|s| mask(&s));
                     return Ok(Ended::Over);
                 }
                 TaskStatus::Skipped => {

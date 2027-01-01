@@ -178,9 +178,9 @@ export function RequestStep({ project, draft: last }: { project: Project; draft:
   useEffect(() => {
     if (cameFromComposer || cameBack) box.current?.focus();
   }, [cameFromComposer, cameBack]);
-  const start = (request: string) => {
+  const start = (request: string, onPlanned: () => void) => {
     box.current?.focus();
-    sizeRequest.mutate(request);
+    sizeRequest.mutate(request, { onSuccess: onPlanned });
   };
   useFocusAfterRun(running, box);
 

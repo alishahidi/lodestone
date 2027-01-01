@@ -10,7 +10,13 @@ The app has a new shape: you talk to it, and you see one line from your words to
 
 - **Each request is a talk.** It leaves your branch for a safe copy, and comes back when it is done. Beside it stands what it is about: the branches, the change, the plan, a conflict or the document.
 - **Go on writing in it.** "This" means what came before. While it works you can stop it, say something now, or write what comes next. "Another way from here" tries something else and leaves the first way as it is.
+- **It remembers what was found.** What Claude Code found out is told to your next message, also when its step needs you or was left out, and your first message stays in a long talk.
+- **When you ask something and want a change after it,** the answer comes first, and the change waits for "Make the change". "Run the tests, and if they fail fix them" changes nothing by itself when they passed.
 - **A clear small change begins at once,** with "Stop" and "Take it out again". When Lodestone is not sure what you mean, it offers its guess and does not take it by itself.
+- **Something large is shown before it starts,** in English and Persian: "This is large. Plan it first?". The size is guessed by your words, and you can still do it at once.
+- A project that you only name is added, and yours stays. Words that begin with "In web-app, ..." go there, and "Back" takes your project again.
+- When Lodestone asks something, "Answer" is the main button. "Say something and try again" shows what Claude Code said.
+- "Leave it out" means it: that work does not come into your folder later either. The talk also says when you took a change out again.
 - **The first page says what waits for you,** with the buttons to answer. Every other page has a box too, and it knows which page you look at.
 - The bell and a desktop message tell you when a talk waits for you.
 
@@ -18,6 +24,8 @@ The app has a new shape: you talk to it, and you see one line from your words to
 
 - **The branch that you choose is the one that gets the merge.** Before, it was the one that is checked out, and a merge could go into the wrong branch. The card says it in one line, such as "develop → feat/login". When the branch changed before you press Start, nothing begins.
 - **A merge waits for your click when something was found:** a missing setting, a database migration, or no test. In a second project it always waits.
+- It waits too when a linked project could not be read, or when you did not say yet that you trust it. "Read too" stands only where another project is really read.
+- **Not yet:** "Fix X and merge it" does not commit X. The fix lies in your folder, and the merge takes only what is committed. Commit the fix before you let the merge go on.
 - One request can bring the same merge into a linked project, such as the one with the settings. Each is tested and lands on its own.
 - Files that are not committed are named before a merge starts, and not after its tests.
 - After a failed test you can test again. When Claude Code cannot look now, you can go on without the look, and the merge waits for you.
@@ -29,6 +37,7 @@ The app has a new shape: you talk to it, and you see one line from your words to
 
 - **Code** shows your changes as folders or a list, old and new side by side, and every file of the project, with a search. Tick files and whole folders for the commit. "Looked at, next" leads you through, and F7 goes to the next change.
 - **Click the number of a line** to ask for a change there, or to keep a note. You see the new lines before anything is written. "Let Claude Code review it" puts its notes at the lines too.
+- **A new file that may hold secrets,** such as `.env` or `server.key`, is not ticked for the commit, and the reason stands beside it.
 - Take one part of a change out, or change a file by hand. Both can be undone. A button opens the file in your editor.
 - **Branches** is a picture of how they go together, what is not pushed, and what is new on the remote. Pull one branch onto another to merge them. Push, rename, or undo a merge without switching to the branch.
 - Branches that only the remote has can be chosen everywhere.
@@ -62,6 +71,9 @@ The app has a new shape: you talk to it, and you see one line from your words to
 - When you change the whole prompt, Claude Code reads it again before anything starts.
 - The branch you chose, a changed prompt and what was understood are still there after a restart.
 - A card does not say any more that another project is changed when it is not.
+- When a change cannot begin, the branch that you chose stays chosen. Before, "Try again" worked on the branch that was checked out.
+- A file with a Persian name, or with any letter outside of English, shows its change.
+- A press right after the last letter is not lost, and Start and the buttons of a dialog stay in sight in a small window.
 - On a day when the clock goes back at midnight, the budget counts the first hour too.
 - Library > Packs says when it cannot be read, and does not load for ever.
 - In a small window, a long project name does not push its status and the button to copy its path out of the line.

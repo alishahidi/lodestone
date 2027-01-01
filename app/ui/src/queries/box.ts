@@ -24,7 +24,7 @@ export function useRelated(workspaceId: string, projectId: string | null, text: 
     gcTime: 10_000,
     retry: false,
   });
-  return { related: isAsked ? found.data : undefined, isRead: !isAsked || (still === text && !found.isPlaceholderData && !found.isPending) };
+  return { related: isAsked ? found.data : undefined, isRead: text.trim() === "" || workspaceId === "" || (still === text && !found.isPlaceholderData && !found.isPending) };
 }
 
 /** Begins a talk. Its page gets the answer. */

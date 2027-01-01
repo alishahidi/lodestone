@@ -64,16 +64,32 @@ function Breaks({ project, stamp }: { project: Project; stamp: string }) {
   );
 }
 
-export function CommitForm({ project, look, paths, shared }: { project: Project; look: GitLook; paths: string[]; shared: string | null }) {
+/** Says what the user ticked, while it can still be left out. */
+function Secrets({ paths }: { paths: string[] }) {
+  if (paths.length === 0) return null;
+  const shown = paths.slice(0, SHOWN);
+  if (paths.length > SHOWN) shown.push(`${paths.length - SHOWN} more`);
+  const names = [shown.slice(0, -1).join(", "), shown.at(-1)].filter(Boolean).join(" and ");
+  return (
+    <p role="status" className="flex min-w-0 items-start gap-2 text-human">
+      <Icon name="alert" className="mt-0.5 shrink-0" />
+      <span className="min-w-0 wrap-anywhere">{`${names} may hold secrets. After a push nobody can take ${paths.length === 1 ? "it" : "them"} back.`}</span>
+    </p>
+  );
+}
+
+/** `secrets` are those of `paths` that are new and may hold secrets. */
+export function CommitForm({ project, look, paths, secrets, shared, onCommitted }: { project: Project; look: GitLook; paths: string[]; secrets: string[]; shared: string | null; onCommitted: () => void }) {
   const commit = useCommit(project.id);
   const ask = useCommitWords(project.id);
   const { withTrust, dialog } = useTrustFirst(project);
   const [message, setMessage] = useKeptText(project.id, "commit message");
   const [isMoving, setMoving] = useState(false);
+  const out = look.files.filter((f) => f.may_hold_secrets && !paths.includes(f.path)).length;
   const why = paths.length === 0 ? "Choose a file above" : message.trim() ? null : "Write a message first";
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!why && !commit.isPending) withTrust(() => commit.mutate({ paths, message, stamp: look.stamp }, { onSuccess: () => setMessage("") }));
+    if (!why && !commit.isPending) withTrust(() => commit.mutate({ paths, message, stamp: look.stamp, knownSecrets: secrets }, { onSuccess: () => (setMessage(""), onCommitted()) }));
   };
   return (
     <form className="flex min-w-0 flex-col gap-2" onSubmit={submit}>
@@ -81,6 +97,8 @@ export function CommitForm({ project, look, paths, shared }: { project: Project;
       <Field label="Message" hint={look.style[0] ? `Your last commit: ${look.style[0]}` : undefined}>
         {({ id, describedBy }) => <span id={MESSAGE_ID} tabIndex={-1} onFocus={(e) => e.target === e.currentTarget && e.currentTarget.querySelector("textarea")?.focus()}><Textarea id={id} aria-describedby={describedBy} rows={2} value={message} onChange={(e) => setMessage(e.target.value)} /></span>}
       </Field>
+      <Secrets paths={secrets} />
+      {out > 0 && <p className="text-xs text-fg2">{`${plural(out, "new file")} that may hold secrets ${out === 1 ? "stays" : "stay"} out.`}</p>}
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <Button variant="primary" type="submit" busy={commit.isPending} aria-disabled={Boolean(why)} title={why ?? undefined}>{`Commit ${plural(paths.length, "file")}`}</Button>
         <Button

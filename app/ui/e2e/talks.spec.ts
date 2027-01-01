@@ -102,6 +102,30 @@ test("a clear change begins at once, is seen beside the talk, and can be taken o
   expect(await barriers(page)).toEqual([]);
 });
 
+test("a change after an answer waits for a yes, also after a look at another page, and can be left out", async ({ page }) => {
+  await open(page, "/p/pr0004");
+  const words = "Explain the rounding of the totals, then fix it";
+  const asks = () => expect(asked(page)).toContainText("The answer is above. Shall this change still be made?", { timeout: 15_000 });
+  await say(page, words);
+  await trust(page);
+  await asks();
+  await expect(page.getByText("In a safe copy. Your folder does not change.")).toHaveCount(0);
+  expect(await cut(page)).toEqual([]);
+  expect(await barriers(page)).toEqual([]);
+  const talk = page.url();
+  await page.getByRole("link", { name: "All my work" }).click();
+  await page.goto(talk);
+  await page.getByRole("button", { name: "Make the change" }).click();
+  await expect(page.getByText("It is in your folder, not committed")).toBeVisible({ timeout: 15_000 });
+
+  await open(page, "/p/pr0004");
+  await say(page, words);
+  await asks();
+  await page.getByRole("button", { name: "Leave it out" }).click();
+  await expect(point(page, "What is next")).toBeVisible();
+  await expect(page.getByText("It is in your folder, not committed")).toHaveCount(0);
+});
+
 test("a talk answers, goes on, and takes another way that leaves the first one as it is", async ({ page }) => {
   await open(page, "/p/pr0004");
   await page.getByRole("combobox", { name: "How it works" }).click();

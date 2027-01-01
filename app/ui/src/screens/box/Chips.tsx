@@ -3,8 +3,11 @@ import { Button } from "@/components/Button";
 import { Icon } from "@/components/Icon";
 import { useBox } from "@/stores/box";
 
-/** What was found for the words of the box, each with its reason. A project can be taken away or added with one click. */
-export function Chips({ projectId, related }: { projectId: string; related: Related | undefined }) {
+/**
+ * What was found for the words of the box, each with its reason. A project can be taken away or added with one click. Only a merge
+ * reads other projects. For anything else Claude Code only gets their names, and the chip says so.
+ */
+export function Chips({ projectId, related, isMerge }: { projectId: string; related: Related | undefined; isMerge: boolean }) {
   const picked = useBox((s) => s.picked[projectId]);
   const pick = useBox((s) => s.pick);
   const about = useBox((s) => s.about[projectId]);
@@ -35,12 +38,13 @@ export function Chips({ projectId, related }: { projectId: string; related: Rela
             variant={isOn ? "default" : "quiet"}
             className="max-w-full"
             aria-pressed={isOn}
-            aria-label={`Read ${name} too`}
-            title={`${why} ${isOn ? "Click to leave it out." : "Click to use it."} The next request does the same.`}
+            aria-label={`${isMerge ? "Read" : "Name"} ${name} too`}
+            title={`${why} ${isMerge ? "The merge is compared with it." : "Claude Code gets its name, but not its files."} ${isOn ? "Click to leave it out." : "Click to use it."} The next request does the same.`}
             onClick={() => pick(projectId, name, !isOn)}
           >
             <Icon name={isOn ? "links" : "plus"} />
             <span className="truncate">{name}</span>
+            {isOn && <span className="shrink-0 text-xs text-fg2">{isMerge ? " read too" : " named"}</span>}
           </Button>
         </li>
       ))}
