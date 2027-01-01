@@ -725,13 +725,18 @@ async fn a_message_finds_its_config_server_without_anybody_opening_links() {
         project("billing-secrets")
     );
     claude_answering(&t, &[&answer]).await;
-    let understood = understand::understand_request(&state, &api.id, [words, "", ""], None, |_| {});
+    // A talk before it can hold the output of a test.
+    let key = format!("ghp_{}", "a1B2c3D4e5F6".repeat(3));
+    let about = format!("Change: The test printed {key}.");
+    let asked = [words, "", about.as_str()];
+    let understood = understand::understand_request(&state, &api.id, asked, None, |_| {});
     let understood = understood.await.unwrap();
     let names: Vec<_> = understood.projects.iter().map(|p| &p.name).collect();
     assert_eq!(names, ["billing-config"]);
     assert!(understood.uses.is_empty() && understood.document.is_some());
     let told = std::fs::read_to_string(t.dir.path().join("prompt1")).unwrap();
     assert!(told.contains("- billing-config: linked."), "{told}");
+    assert!(told.contains("The test printed ") && !told.contains(&key));
     // A workspace without projects has nothing to find.
     let empty = t.workspace("Empty").await;
     let nothing = detect::related(&state, &empty, None, words).await;
@@ -5683,6 +5688,74 @@ fn asked_to(step: AskedStep) -> Asked {
         words: "Do it".into(),
         quote: "do it".into(),
         branch: None,
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn why_a_step_needs_the_user_holds_no_secret() {
+    let t = TestApp::new().await;
+    let (p, _, mut asked) = a_merge_to_ask_for(&t, ("fee.txt", "2\n"), "true").await;
+    asked.steps = vec![asked_to(AskedStep::Change)];
+    let state = t.state();
+    let made = walks::add(&state, new_walk(&p, "round it", &asked, None)).await;
+    let mut made = made.unwrap();
+    let way = lodestone_domain::TaskWay::Normal;
+    let task = state.store.add_request_on(&p.id, "Round it", way, None);
+    let task = task.await.unwrap();
+    let key = format!("ghp_{}", "a1B2c3D4e5F6".repeat(3));
+    let reason = format!("The tests failed: {key} was refused.");
+    let to = TaskStatus::Blocked;
+    let set = state.store.set_task_status(&task.id, to, Some(&reason));
+    made.steps[0].task_id = Some(set.await.unwrap().id);
+    state.store.keep_walk(&mut made).await.unwrap();
+    let walk = go_to_its_task(&t, &made.id, false).await;
+    let note = walk.steps[0].note.as_deref().unwrap();
+    assert!(note.contains("The tests failed") && !note.contains(&key));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn work_that_is_left_out_does_not_come_into_the_folder_later() {
+    let t = TestApp::new().await;
+    let (p, _, mut asked) = a_merge_to_ask_for(&t, ("fee.txt", "2\n"), "true").await;
+    asked.steps = vec![asked_to(AskedStep::Change)];
+    let state = t.state();
+    // Finished work waits for its branch. Who works by hand keeps the task, and one that is done stays done.
+    let cases = [
+        (
+            TaskStatus::NeedsHuman,
+            TaskStatus::Skipped,
+            StepState::Skipped,
+        ),
+        (TaskStatus::Ready, TaskStatus::Skipped, StepState::Skipped),
+        (TaskStatus::WithYou, TaskStatus::WithYou, StepState::Skipped),
+        (TaskStatus::Done, TaskStatus::Done, StepState::Done),
+    ];
+    for (was, becomes, step) in cases {
+        let made = walks::add(&state, new_walk(&p, "round it", &asked, None)).await;
+        let mut made = made.unwrap();
+        let way = lodestone_domain::TaskWay::Normal;
+        let task = state.store.add_request_on(&p.id, "Round it", way, None);
+        let id = task.await.unwrap().id;
+        let on = match was {
+            TaskStatus::NeedsHuman => vec![TaskStatus::Ready, TaskStatus::InProgress],
+            _ => vec![TaskStatus::Ready],
+        };
+        for to in on {
+            state.store.set_task_status(&id, to, None).await.unwrap();
+        }
+        let why = Some("The work passed every check.");
+        state.store.set_task_status(&id, was, why).await.unwrap();
+        made.steps[0].task_id = Some(id.clone());
+        made.steps[0].state = StepState::NeedsYou;
+        state.store.keep_walk(&mut made).await.unwrap();
+
+        walks::leave_out(&state, &made.id).await.unwrap();
+        let task = state.store.get_task(&id).await.unwrap();
+        assert_eq!(task.status, becomes, "it was {was}");
+        let walk = state.store.get_walk(&made.id).await.unwrap();
+        assert_eq!(walk.steps[0].state, step, "it was {was}");
     }
 }
 

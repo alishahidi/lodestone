@@ -43,6 +43,7 @@ What Lodestone does not do yet, or not well. The [roadmap](roadmap.md) says what
 - The uses behind a link are found by rules that read files. They know the usual ways to write a route, an event or a package, and say "not sure" about the rest. They are as old as the last look; "Look again" reads the files anew. Only what was there at an earlier look is called gone: what went before the first one is not named. While a file of the other project cannot be read, nothing in it is called gone.
 - The comparison with linked projects knows the usual ways to read and set a name in many languages and tools, not all of them. What it does not know, it does not name. A name that a program puts together while it runs is not found.
 - A route that is not found in a gateway is shown as unclear, because a gateway can change a path on the way.
+- Whether a request is large is a guess by its words, in English and Persian. Something large can begin as a small one, and a small one can be shown with "Plan it" first. "Other ways" beside the button has all ways before anything starts.
 - What a message means at once, such as "what is running?", is known in English and Persian. In other languages Claude Code reads it.
 - Documents shows Markdown files only, without pictures. A PDF is made in the print dialog, with "Print to File".
 - A web page or a PDF is one document. Several documents are not joined into one file.

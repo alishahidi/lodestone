@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use lodestone_context::secrets::mask;
 use lodestone_domain::conflicts::MergeDraft;
 use lodestone_domain::understand::{AskedPlace, Understood};
 use lodestone_domain::verify::{Check, CheckKind, CheckStatus};
@@ -487,9 +488,28 @@ pub async fn leave_out(state: &AppState, id: &str) -> AppResult<()> {
         let_go(state, &walk).await?;
         walk.leave_out_merge();
     } else {
-        walk.steps[at].state = StepState::Skipped;
+        let task = walk.steps[at].task_id.clone();
+        walk.steps[at].state = match task {
+            Some(task) => leave_out_task(state, &task).await?,
+            None => StepState::Skipped,
+        };
     }
     Ok(state.store.keep_walk(&mut walk).await?)
+}
+
+/// Skips the task of a step, and gives what the step is then. An open task would bring its work into the folder later. Its work
+/// stays in git.
+async fn leave_out_task(state: &AppState, id: &str) -> AppResult<StepState> {
+    match state.store.get_task(id).await?.status {
+        // It was taken on the Board meanwhile.
+        TaskStatus::Done => return Ok(StepState::Done),
+        // The user works on it by hand, and ends that on the Board.
+        TaskStatus::Skipped | TaskStatus::WithYou => {}
+        _ => {
+            state.work.skip(&Git, state.data_dir(), id).await?;
+        }
+    }
+    Ok(StepState::Skipped)
 }
 
 /// Goes on without the look at a merge that cannot be done now, such as when Claude Code is at its limit. The merge itself stays,
@@ -885,7 +905,8 @@ pub async fn work_through(
         // It may stand at an earlier step now.
         let at = walk.current().unwrap_or(at);
         walk.steps[at].state = StepState::NeedsYou;
-        walk.steps[at].note = Some(why);
+        // The output of a test can stand in it, and the next message of the talk is told it.
+        walk.steps[at].note = Some(mask(&why));
         walk.state = WalkState::NeedsYou;
         break;
     }
@@ -1492,7 +1513,7 @@ impl Going<'_> {
                 TaskStatus::Done => {
                     let said = self.state.store.research_note(&id).await?;
                     let said = said.map(|note| note.text);
-                    walk.steps[at].note = said.or(task.summary);
+                    walk.steps[at].note = said.or(task.summary).map(|s| mask(&s));
                     return Ok(Ended::Over);
                 }
                 TaskStatus::Skipped => {

@@ -389,6 +389,22 @@ describe("Task drawer", () => {
     await waitFor(() => expect(useDrafts.getState().drafts.t1?.message).toBeUndefined());
   });
 
+  it("shows what Claude Code asks above the field where the user answers", async () => {
+    show(task({ status: "needs_human", status_reason: "Nothing was changed. Claude Code said: application.yaml names two senders. Which one is right?" }));
+    await userEvent.click(await button(/Say something and try again/));
+    const dialog = screen.getByRole("dialog", { name: "Try BIL-1 again" });
+    expect(within(dialog).getByText("application.yaml names two senders. Which one is right?")).toBeVisible();
+    expect(within(dialog).getByText("Claude Code said")).toBeVisible();
+  });
+
+  it("does not say that Claude Code said it when Lodestone did", async () => {
+    show(task({ status: "failed", status_reason: "The tests failed." }));
+    await userEvent.click(await button(/Say something and try again/));
+    const dialog = screen.getByRole("dialog", { name: "Try BIL-1 again" });
+    expect(within(dialog).getByText("The tests failed.")).toBeVisible();
+    expect(within(dialog).queryByText("Claude Code said")).toBeNull();
+  });
+
   it("tries it again with what the user says", async () => {
     show(task());
     await userEvent.click(await button(/Say something and try again/));

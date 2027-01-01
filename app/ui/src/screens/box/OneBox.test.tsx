@@ -87,23 +87,50 @@ it("offers commands after a slash", async () => {
   expect(box()).toHaveValue("/plan ");
 });
 
-it("takes the project that the words are about when none is open, until the user chooses", async () => {
-  const web2 = { id: "p2", name: "web-app", is_on: true, is_linked: false, why: "You name it." };
-  // Without a project it answers with the one that is named, or with the last one that was worked on.
-  commands.requestDetect.mockImplementation(async (_: string, project: string | null, words: string) => {
-    if (project) return { ...nothing, project: { ...web2, id: project }, others: words.includes("web-app") ? [web2] : [] };
-    return { ...nothing, project: web2 };
-  });
+/** What the backend finds when web-app and billing-api are the projects, and one of them is named. */
+const named = async (_: string, project: string | null, words: string): Promise<Related> => {
+  const other = project === "p2" ? { id: "p1", name: "billing-api" } : { id: "p2", name: "web-app" };
+  return { ...nothing, others: words.includes(other.name) ? [{ ...other, is_on: true, is_linked: false, why: "You name it." }] : [] };
+};
+
+it("keeps the project of the box when the words only name another one, and adds that one", async () => {
+  commands.requestDetect.mockImplementation(named);
+  renderWithProviders(<OneBox projects={[api, web]} open={null} workspaceId="w1" textKey="home-w1" />);
+  await userEvent.type(box(), "Fix the header like it is in web-app");
+  // Only a merge reads it, so nothing else is said.
+  const chip = await screen.findByRole("button", { name: "Name web-app too" });
+  expect(chip).toHaveTextContent("web-app named");
+  expect(chip.title).not.toMatch(/reads/);
+  expect(screen.getByRole("combobox", { name: "Project" })).toHaveTextContent("billing-api");
+  await userEvent.type(box(), " and merge it");
+  expect(await screen.findByRole("button", { name: "Read web-app too" })).toHaveTextContent("web-app read too");
+});
+
+it.each(["In web-app, fix the header", "in web-app: fix the header", "web-app: fix the header", "در web-app عنوان رو درست کن"])("takes the project that the words begin with, says so, and can go back: %s", async (words) => {
+  commands.requestDetect.mockImplementation(named);
   renderWithProviders(<OneBox projects={[api, web]} open={null} workspaceId="w1" textKey="home-w1" />);
   const project = screen.getByRole("combobox", { name: "Project" });
+  await userEvent.type(box(), words);
+  expect(project).toHaveTextContent("web-app");
+  expect(screen.getByText("This goes to web-app, because your words begin with it.")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Back to billing-api" }));
   expect(project).toHaveTextContent("billing-api");
-  // The project that the user looks at stays, whatever was worked on last.
-  await userEvent.type(box(), "Fix the header");
-  await waitFor(() => expect(commands.requestDetect).toHaveBeenLastCalledWith("w1", "p1", "Fix the header"));
+  expect(usePlanning.getState().texts["home-w1"]).toBe(words);
+  // It stays there, also when more is written.
+  await userEvent.type(box(), " now");
   expect(project).toHaveTextContent("billing-api");
-  await userEvent.type(box(), " of web-app");
-  await waitFor(() => expect(project).toHaveTextContent("web-app"));
-  expect(usePlanning.getState().texts["home-w1"]).toBe("Fix the header of web-app");
+  expect(await screen.findByRole("button", { name: "Name web-app too" })).toBeVisible();
+});
+
+it("sends a press that came before anything was found out about the words", async () => {
+  useBox.setState({ mode: "go" });
+  commands.requestDetect.mockImplementation(named);
+  commands.requestUnderstand.mockReturnValue(new Promise(() => undefined));
+  renderWithProviders(<OneBox projects={[api, web]} open={null} workspaceId="w1" textKey="home-w1" />);
+  await userEvent.type(box(), "Round the total like in web-app{Control>}{Enter}{/Control}");
+  expect(commands.requestUnderstand).not.toHaveBeenCalled();
+  await waitFor(() => expect(commands.requestUnderstand).toHaveBeenCalledTimes(1));
+  expect(commands.requestUnderstand.mock.calls[0]?.slice(0, 2)).toEqual(["p1", "Round the total like in web-app"]);
 });
 
 it("begins nothing when the words are changed while they are read", async () => {
@@ -137,4 +164,17 @@ it("does not send words by itself when they can mean something without Claude Co
   expect(sent).toBeGreaterThan(0);
   await send("stop BIL-1");
   expect(commands.requestUnderstand.mock.calls.length + commands.requestDo.mock.calls.length).toBe(sent);
+});
+
+it("keeps the words of a large request when the user does not trust the project now", async () => {
+  useBox.setState({ mode: "go" });
+  const words = "Rewrite the whole project";
+  commands.requestUnderstand.mockResolvedValue({ kind: "feature", steps: [{ step: "change", words, quote: words, branch: null }], place: "current", branch: null, gives: "", question: null });
+  const stranger = { ...api, trusted_at: null };
+  renderWithProviders(<OneBox projects={[stranger]} open={null} workspaceId="w1" textKey="home-w1" />);
+  await userEvent.type(box(), words);
+  await userEvent.click(screen.getByRole("button", { name: "Do it" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Plan it" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Not now" }));
+  expect(box()).toHaveValue(words);
 });

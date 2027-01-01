@@ -5,14 +5,15 @@ import { Button, LinkButton } from "@/components/Button";
 import { Select } from "@/components/Select";
 import { StatusLabel } from "@/components/Status";
 import { errorMessage } from "@/lib/errors";
-import { intentOf, type Intent } from "@/lib/intent";
+import { asksForMerge, intentOf, projectAtStart, type Intent } from "@/lib/intent";
 import { markPage } from "@/lib/markPage";
 import { useRelated, useStartTalk } from "@/queries/box";
 import { usePlanDraft, usePlanningRun, useSizeRequest } from "@/queries/hooks";
 import { useBox, type About, type Mode } from "@/stores/box";
 import { usePlanWalk } from "@/queries/walks";
-import { requestPath } from "@/lib/walks";
+import { hasMerge, requestPath } from "@/lib/walks";
 import { usePlanning } from "@/stores/planning";
+import { useUnderstood } from "@/stores/understood";
 import { RequestBox } from "../project/RequestBox";
 import { useTrustFirst } from "../project/plan/useTrustFirst";
 import { Ways } from "../project/Ways";
@@ -41,10 +42,10 @@ const modes: { value: Mode; label: string }[] = [
 ];
 
 /**
- * The one box for every message, the same on the first page and in a project. Without an `open` project, the words or the user say which one is meant. The words are kept under `textKey` until something is made of them.
+ * The one box for every message, the same on the first page and in a project. Without an `open` project, the user says which one is meant, or words that begin with its name. The words are kept under `textKey` until something is made of them.
  */
 export function OneBox({ projects, open, workspaceId, textKey, inputRef, talk: inTalk, isCompact = inTalk !== undefined, sendNow = null, onSent, first = null }: {
-  /** The one that is meant when the words name none stands first. */
+  /** The one that is meant when the words begin with none stands first. */
   projects: [Project, ...Project[]];
   open: Project | null;
   workspaceId: string;
@@ -71,13 +72,16 @@ export function OneBox({ projects, open, workspaceId, textKey, inputRef, talk: i
   const [instead, setInstead] = useState<string | null>(null);
   /** Words whose shortcut the user took. One more letter does not take it away. */
   const [asCard, setAsCard] = useState<Intent | null>(null);
-  const fixed = open?.id ?? chosen;
-  const { related: here, isRead } = useRelated(workspaceId, fixed ?? projects[0].id, text);
-  // Only words that name another project lead away from the first one. Then the one that is named first is meant.
-  const isNamed = !fixed && here?.others.some((p) => p.is_on && !p.is_linked);
-  const { related: byName, isRead: isNameRead } = useRelated(workspaceId, null, isNamed ? text : "");
-  const related = isNamed ? byName : here;
-  const project = open ?? projects.find((p) => p.id === (chosen ?? (isNamed ? byName?.project?.id : undefined))) ?? projects[0];
+  /** The project that the words begin with, but that the user does not want. */
+  const [refused, setRefused] = useState<string | null>(null);
+  const before = open ?? projects.find((p) => p.id === chosen) ?? projects[0];
+  // Only words that begin with another project lead to it. One that is only named is added.
+  const led = open ? null : projectAtStart(text, projects);
+  const isLed = led !== null && led.id !== before.id && led.id !== refused;
+  const project = isLed ? led : before;
+  const { related, isRead } = useRelated(workspaceId, project.id, text);
+  // What Claude Code understood counts more than the guess by the words.
+  const isMerge = useUnderstood((s) => (s.known[project.id]?.request === text ? hasMerge(s.known[project.id]!.answer) : asksForMerge(text)));
   const sizeRequest = useSizeRequest(project.id);
   const running = usePlanningRun(project.id)?.status === "pending";
   const draft = usePlanDraft(project.id).data;
@@ -89,18 +93,20 @@ export function OneBox({ projects, open, workspaceId, textKey, inputRef, talk: i
     // What the user wrote meanwhile was not sent, and stays.
     if (usePlanning.getState().texts[textKey] === text) write("");
     setChosen(null);
+    setRefused(null);
     setAsCard(null);
   };
   const goTo = (view: WalkView, isStill: boolean) => {
     if (inTalk) inTalk.onBegun(view, isStill);
     else if (isStill) void navigate(requestPath(view));
   };
-  const plan = (request: string) =>
+  const plan = (request: string, onPlanned?: () => void) =>
     withTrust(() => {
       const isStill = markPage();
       planWalk.mutate(request, {
         onSuccess: (view) => {
           sizeRequest.mutate(request);
+          onPlanned?.();
           // The plan keeps the words of its project until it is sized.
           if (textKey !== project.id) isDone();
           goTo(view, isStill());
@@ -122,7 +128,7 @@ export function OneBox({ projects, open, workspaceId, textKey, inputRef, talk: i
   /** What the words can mean too. It stands small beside the way that always works. */
   const shortcut = intent === "work" && mode !== "answer" && found.intent !== "work" ? found.intent : null;
   const lead = !open && projects.length > 1 && (
-    <Select aria-label="Project" look="plain" icon="folder" className="w-auto! max-w-56" value={project.id} onChange={(id) => (onSent?.(), setChosen(id))} options={projects.map((p) => ({ value: p.id, label: p.name }))} />
+    <Select aria-label="Project" look="plain" icon="folder" className="w-auto! max-w-56" value={project.id} onChange={(id) => (onSent?.(), setChosen(id), setRefused(led?.id ?? null))} options={projects.map((p) => ({ value: p.id, label: p.name }))} />
   );
   return (
     <RequestBox
@@ -142,8 +148,14 @@ export function OneBox({ projects, open, workspaceId, textKey, inputRef, talk: i
         </>
       }
       // What needs no work of Claude Code needs none of these either.
-      chips={(intent === "work" || intent === "plan") && <Chips projectId={project.id} related={related} />}
+      chips={(intent === "work" || intent === "plan") && <Chips projectId={project.id} related={related} isMerge={isMerge} />}
     >
+      {isLed && (
+        <p role="status" className="flex min-w-0 basis-full flex-wrap items-center gap-2 text-fg2">
+          <span className="min-w-0 wrap-anywhere">{`This goes to ${project.name}, because your words begin with it.`}</span>
+          <Button variant="quiet" className="max-w-full" onClick={() => (onSent?.(), setRefused(project.id))}><span className="truncate">{`Back to ${before.name}`}</span></Button>
+        </p>
+      )}
       {running && (
         <span className="flex min-w-0 flex-1 basis-full flex-wrap items-center gap-2 text-fg2">
           <StatusLabel status="in_progress">A request is being planned</StatusLabel>
@@ -176,8 +188,9 @@ export function OneBox({ projects, open, workspaceId, textKey, inputRef, talk: i
           related={related}
           about={inTalk?.about}
           place={inTalk?.place}
-          // First it must be known which project they are about. With another way to do it the user chooses.
-          sendNow={isRead && isNameRead && !shortcut ? sendNow : null}
+          isKnown={isRead}
+          // First it must be known what belongs to them. With another way to do it the user chooses.
+          sendNow={isRead && !shortcut ? sendNow : null}
           onSent={onSent}
           onBegun={goTo}
           planLabel="Plan it"

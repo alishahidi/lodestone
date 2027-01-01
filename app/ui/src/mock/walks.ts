@@ -19,6 +19,7 @@ export interface WalkAround {
   makeTask: (projectId: string, words: string, way: TaskWay, branch: BranchChoice | null) => string;
   taskOf: (id: string) => { status: TaskStatus; why: string | null };
   pauseTask: (id: string) => void;
+  skipTask: (id: string) => void;
   resumeTask: (id: string) => void;
   isTrusted: (projectId: string) => boolean;
   saveDocument: (projectId: string, path: string, text: string) => void;
@@ -378,6 +379,10 @@ export function handleWalks(db: WalkDb, around: WalkAround, cmd: string, a: Reco
     case "walk_leave_out": {
       const last = steps.findIndex((s) => s.kind === "land");
       const inMerge = now !== undefined && steps.indexOf(now) <= last;
+      const task = !inMerge && now?.task_id ? around.taskOf(now.task_id).status : null;
+      // An open task would bring its work into the folder later.
+      if (task && !["done", "skipped", "with_you"].includes(task)) around.skipTask(now!.task_id!);
+      if (task === "done") now!.state = "done";
       steps.forEach((s, i) => { if (!isOver(s) && (s === now || (inMerge && i <= last))) s.state = "skipped"; });
       void work(db, view, false, around);
       return null;

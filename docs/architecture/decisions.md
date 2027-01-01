@@ -1588,3 +1588,11 @@ This adds to D147. The Inbox and the box of the Library still write nothing to t
 - **A linked project that was not read makes the verdict "Look at this first"** (`unread`): its folder could not be read, or Claude Code did not get it because the user did not say yet that they trust it. What the session itself lists as not checked is told
   and holds nothing back, because every session names something.
 - **Only a merge reads linked projects.** Everywhere else the window says "Named, but not read".
+
+## D153. The box keeps the project, and shows what is large before it starts
+This changes D141: "Do what is clear" started large work, and a name in the words took the place of the chosen project.
+- **The project in the box stays.** One that is only named is added. Only words that begin with a project ("in web-app, ...", "web-app: ...", "در web-app ...") lead to it. The box says so, with a way back.
+- **Something large is shown first,** with the plan as the main way and "Do it now, with checks" beside it. Rules in the window guess the size, in English and Persian. They can be wrong, so nothing is decided by them alone.
+- **A press before the look-up is over waits for it.** When the words change meanwhile, it is dropped, because other words were not sent.
+- **What a session found is told to the next message whatever became of its step.** A step that only waits for a click tells nothing. Of a long talk the first message and the newest finding always stay. Notes of steps that
+  need the user go through `mask`, because the output of a test can stand in them.

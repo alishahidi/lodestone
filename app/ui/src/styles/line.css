@@ -36,6 +36,25 @@
     padding: 8px 24px 16px;
     scrollbar-width: thin;
   }
+  /* What starts it stays in sight, whatever scrolls around it. */
+  .startbar {
+    position: sticky;
+    top: 0;
+    bottom: 0;
+    z-index: 1;
+    margin-inline: -12px;
+    padding: 8px 12px;
+    background: var(--sunk);
+  }
+  /* Up to the edge: nothing shows through in the room around the box. */
+  .dock .startbar {
+    top: -8px;
+    bottom: -16px;
+  }
+  /* What gets the keyboard is not hidden behind it. */
+  .dock:has(.startbar) {
+    scroll-padding-block: 72px;
+  }
 
   /* One point, and what was said or done there. */
   .pt {

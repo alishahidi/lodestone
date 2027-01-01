@@ -85,14 +85,15 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
         <D.Overlay className={scrim} />
         <D.Content
           {...keyboard}
-          className="dlg scroll fixed top-(--top) inset-x-0 z-50 mx-auto flex max-h-[calc(100vh-var(--top)-16px)] w-[480px] max-w-[90vw] flex-col gap-4 p-6 wrap-anywhere [--top:min(160px,20vh)]"
+          className="dlg scroll fixed top-(--top) inset-x-0 z-50 mx-auto flex max-h-[calc(100vh-var(--top)-16px)] w-[480px] max-w-[90vw] scroll-pb-20 flex-col gap-4 p-6 wrap-anywhere [--top:min(160px,20vh)]"
         >
           <Leaves of={keyboard.ref} />
           <D.Title className="text-base font-bold">{title}</D.Title>
           <D.Description className={description ? "text-fg2" : "sr-only"}>{description ?? title}</D.Description>
           {children}
           {/* Why a button is off stands at the start, so that the main button is always the last. */}
-          {footer && <div className="flex flex-wrap items-center justify-end gap-2 *:data-why:order-first *:data-why:mr-auto *:data-why:basis-40 *:data-why:grow">{footer}</div>}
+          {/* A long dialog scrolls below them. */}
+          {footer && <div className="sticky -bottom-6 z-1 -mx-6 -mb-6 flex flex-wrap items-center justify-end gap-2 bg-over px-6 pt-3 pb-6 *:data-why:order-first *:data-why:mr-auto *:data-why:basis-40 *:data-why:grow">{footer}</div>}
         </D.Content>
       </D.Portal>
     </D.Root>
