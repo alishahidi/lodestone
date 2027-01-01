@@ -43,7 +43,7 @@ const tasks = [
 <section id="plan" data-tone="sunk">
   <div class="wide">
     <SectionHead title="one sentence becomes a plan" size="large">
-      Lodestone first says what it understood, and you can correct it. For a big request it asks what is still open,
+      For a big request Lodestone first says what it understood, and you can correct it. It asks what is still open,
       then writes the plan. No task of the plan starts before you approve it.
     </SectionHead>
     <div class="planning">
@@ -58,14 +58,14 @@ const tasks = [
         <Piece theme="light" label="Example of a request and what Lodestone understood" data-request>
           <p class="b t14">What do you want to build or change?</p>
           <div class="askbox">
+            <p class="typed" data-request-text>
+              {first.request}
+            </p>
             <p class="row wrap askbar">
               <Icon name="git" />
               <b class="mut">feat/currency</b>
               <Icon name="chevd" />
               <Button word="Attach" look="quiet" icon="image" class="end" />
-            </p>
-            <p class="typed" data-request-text>
-              {first.request}
             </p>
             <div class="understood" aria-live="polite" data-understood>
               {first.understood.map((line) => (

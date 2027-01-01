@@ -65,23 +65,25 @@ const sides = {
             </div>
             <Button word="Merge into develop" look="primary" works class="end" data-git-next hidden />
           </div>
-          <p class="row wrap" data-commit-form>
-            <span class="t12 mut not-phone">Message</span>
-            <span class="inp grow">{message}</span>
-            <Button word="Commit 3 files" look="primary" works data-commit />
-          </p>
           <div class="files">
-            <ul data-files>
-              {files.map(({ path, state }) => (
-                <li>
-                  <span class="ckb" />
-                  <span>
-                    {path}
-                    <small>{state}</small>
-                  </span>
-                </li>
-              ))}
-            </ul>
+            <div>
+              <ul data-files>
+                {files.map(({ path, state }) => (
+                  <li>
+                    <span class="ckb" />
+                    <span>
+                      {path}
+                      <small>{state}</small>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <p class="commit" data-commit-form>
+                <span class="t12 mut">Message</span>
+                <span class="inp">{message}</span>
+                <Button word="Commit 3 files" look="primary" works data-commit />
+              </p>
+            </div>
             <Diff label="The change in Invoice.java" lines={change} data-diff>
               <p>
                 <b>src/invoice/Invoice.java</b> <span class="mut">+3 -1</span>
@@ -242,6 +244,18 @@ const sides = {
           display: inline;
           margin-left: 2px;
         }
+      }
+    }
+    .commit {
+      display: grid;
+      gap: 6px;
+      margin-top: 12px;
+
+      & .inp {
+        height: auto;
+      }
+      & .btn {
+        justify-self: start;
       }
     }
     .files-none {

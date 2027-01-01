@@ -13,7 +13,8 @@ repositories without watching a terminal all day, and without losing control of 
 
 1. **Group projects into workspaces.** A project is a folder on disk with a git repository. A workspace groups
    related projects: they share a budget, a library of instructions, and links to each other.
-2. **Ask for work in plain words.** Lodestone sizes it:
+2. **Ask for work in plain words.** Each request is a talk: one line from the words to the result, where the user can go on writing,
+   stop it, or try another way. Lodestone sizes the work:
    - Small: one task that runs now.
    - Medium: 3 to 8 tasks, which the user approves.
    - Large: up to 5 clarifying questions, then `RULES.md`, `PRD.md`, `ARCHITECTURE.md` and a roadmap of
@@ -21,7 +22,9 @@ repositories without watching a terminal all day, and without losing control of 
 3. **Let it work, supervised.**
    - Tasks run one to three at a time, each in its own git worktree.
    - Each task is checked by a verifier (build, test, lint, scope check, acceptance review). Then its work comes into the
-     user's own folder, not committed. The user commits, pushes and merges, each with a click.
+     user's own folder, not committed. The user looks at it on the page Code, line by line, and commits and pushes with a click.
+   - A merge is made and tested in a safe copy first. It waits for a click when something was found. Branches shows how all
+     branches go together.
    - A failed check is retried with the verifier's output. After the last attempt the task goes to "needs human".
 4. **Watch and steer live runs.**
    - See every run as it happens: messages, tool calls, file edits, command output, todos, and tokens and cost.
@@ -32,7 +35,7 @@ repositories without watching a terminal all day, and without losing control of 
    The whole change set is reviewed on one screen, approved together, and can be rolled back per project.
 6. **Let projects talk to each other.**
    - Links record how projects depend on each other: a library, an API, events, shared config. Each link has a
-     contract note.
+     contract note, and shows every use behind it, with its file and line. What does not fit any more is said before a commit.
    - A project's agent can leave a message for another project. It appears in that project's inbox and in its
      next context.
 7. **Keep one library of everything that guides the agents**: rules, agent instructions, agents, skills, hooks,
@@ -50,7 +53,9 @@ repositories without watching a terminal all day, and without losing control of 
    - Daily, workspace, project and task budgets. The strictest one wins.
    - At 70 % new runs use a cheaper model, at 90 % runs pause, and at 100 % runs stop.
    - Each plan gets a budget estimate before it is approved.
-10. **See what happened.** Reports per project and per workspace: tasks, commits, time, cost and failures.
+10. **Find everything again.** "All my work" has every talk, request and task, and words that were never sent. One search finds
+    the words of talks, tasks, documents and code.
+11. **See what happened.** Reports per project and per workspace: tasks, commits, time, cost and failures.
 
 ## Principles
 

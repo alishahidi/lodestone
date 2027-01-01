@@ -19,7 +19,7 @@ What Lodestone does not do yet, or not well. The [roadmap](roadmap.md) says what
 
 - A project needs git and at least one commit.
 - Projects whose build or tests need git submodules do not work.
-- When a project is added, Lodestone does not find the rules in the folders above it. Import that folder once in the Library.
+- Rules in the folders above a project are found and offered. They count in Lodestone only after you took them into the library.
 - A merge that was begun in a terminal must be ended there.
 - Code knows no language: its colours come from a few rules that most languages share, and are sometimes wrong. It is no editor, and has a button that opens yours.
 - A very long change is shown in part. A file that may hold a secret by its name cannot be changed in Lodestone.
@@ -39,6 +39,7 @@ What Lodestone does not do yet, or not well. The [roadmap](roadmap.md) says what
 ## Requests and documents
 
 - What Claude Code says about the risks of a merge is an opinion. It can miss something, so the page also lists what nobody looked at.
+- "Fix X and merge it" does not commit X: the fix lies in your folder, and the merge takes only what is committed. Commit it before you let the merge go on.
 - A merge is tested with the commands of the project's settings. Without them the page says that nothing was tested.
 - The uses behind a link are found by rules that read files. They know the usual ways to write a route, an event or a package, and say "not sure" about the rest. They are as old as the last look; "Look again" reads the files anew. Only what was there at an earlier look is called gone: what went before the first one is not named. While a file of the other project cannot be read, nothing in it is called gone.
 - The comparison with linked projects knows the usual ways to read and set a name in many languages and tools, not all of them. What it does not know, it does not name. A name that a program puts together while it runs is not found.
@@ -49,7 +50,6 @@ What Lodestone does not do yet, or not well. The [roadmap](roadmap.md) says what
 - A web page or a PDF is one document. Several documents are not joined into one file.
 
 ## Text that is not saved
-
 
 - What you type in the Inbox, the box of the Library, and items of the library that have fields for keys (hooks, MCP servers and the like) are lost when the app closes: they can hold a secret,
   and Lodestone writes none to the disk. It warns before the window closes, but not before the computer is switched off. Everything else that you typed is there again.

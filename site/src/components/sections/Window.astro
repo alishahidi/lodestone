@@ -10,16 +10,40 @@ import type { IconName } from "../ui/icons";
 import Logo from "../ui/Logo.astro";
 import SectionHead from "../ui/SectionHead.astro";
 
-const screens: { word: AppWord; icon: IconName; count?: number; isRunning?: boolean }[] = [
-  { word: "Overview", icon: "home" },
-  { word: "Live", icon: "activity", count: 3, isRunning: true },
+interface Place {
+  word: AppWord;
+  icon: IconName;
+  count?: number;
+  look?: "run" | "human";
+}
+/** The sidebar of the app, from top to bottom. */
+const first: Place[] = [{ word: "New", icon: "edit", count: 1, look: "human" }];
+const ofProject: Place[] = [
+  { word: "Project", icon: "report" },
+  { word: "Code", icon: "file", count: 2 },
+  { word: "Branches", icon: "git" },
+  { word: "Board", icon: "kanban", count: 1, look: "human" },
+  { word: "Documents", icon: "library" },
+];
+const ofWorkspace: Place[] = [
+  { word: "Live", icon: "activity", count: 3, look: "run" },
   { word: "Inbox", icon: "inbox", count: 3 },
   { word: "Links", icon: "links" },
   { word: "Library", icon: "library" },
-  { word: "Projects", icon: "folder", count: 6 },
-  { word: "All boards", icon: "kanban" },
+  { word: "Projects", icon: "folder", count: 3 },
+  { word: "All boards", icon: "tiles" },
+  { word: "Overview", icon: "home" },
   { word: "Budget", icon: "gauge" },
   { word: "Reports", icon: "report" },
+];
+const talks = [
+  { kind: "human", title: "Merge develop into feat/login" },
+  { kind: "done", title: "Why do totals differ?" },
+] as const;
+const projects = [
+  { name: "billing-api", folder: "~/code/billing-api", tasks: "31/48" },
+  { name: "web-app", folder: "~/code/web-app", tasks: "22/40" },
+  { name: "shared-lib", folder: "~/code/shared-lib", tasks: "9/11" },
 ];
 const finished = [
   { task: "BIL-31", title: "Add ledger audit columns", ago: "24 min" },
@@ -69,57 +93,106 @@ const entries: { text: string; kind: "action" | "project" | "task" | "page"; ico
       />
     </div>
     <Piece theme="light" label="Example of the whole window, on its Overview" flush class="window" data-window>
-      <div class="window-side" aria-hidden="true">
-        <span class="window-logo">
-          <Logo />
-        </span>
-        <span class="sel">
-          Acme Platform
-          <Icon name="updown" />
-        </span>
-        {screens.map(({ word, icon, count, isRunning }, i) => (
-          <span class:list={["entry", { on: i === 0 }]}>
-            <Icon name={icon} />
-            {word}
-            {count && <i class:list={[{ run: isRunning }]}>{count}</i>}
+      <div class="window-side">
+        <div aria-hidden="true">
+          <span class="window-logo">
+            <Logo />
           </span>
-        ))}
-        <small>Projects</small>
-        <span class="entry">
-          <Status kind="run" />
-          billing-api
-        </span>
-        <span class="entry">
-          <Status kind="run" />
-          web-app
-        </span>
+          <span class="sel">
+            Acme Platform
+            <Icon name="updown" />
+          </span>
+          {first.map(({ word, icon, count, look }) => (
+            <span class:list={["entry", { on: word === "Overview" }]}>
+              <Icon name={icon} />
+              {word}
+              {count &&
+                (look === "human" ? (
+                  <Status kind="human" class="end">
+                    {count}
+                  </Status>
+                ) : (
+                  <i class={look}>{count}</i>
+                ))}
+            </span>
+          ))}
+        </div>
+        <Button
+          word="Find anything"
+          icon="search"
+          look="quiet"
+          works
+          class="entry finder"
+          aria-expanded="false"
+          aria-controls="palette"
+          data-palette-button
+        >
+          <kbd>Ctrl K</kbd>
+        </Button>
+        <div aria-hidden="true">
+          <small>Talks</small>
+          {talks.map(({ kind, title }) => (
+            <span class="entry">
+              <Status kind={kind} />
+              <span class="cut-off">{title}</span>
+            </span>
+          ))}
+          <span class="entry">
+            <Icon name="task" />
+            All my work
+          </span>
+          <span class="sel chosen">
+            <Icon name="folder" />
+            billing-api
+            <Icon name="chevd" />
+          </span>
+          {ofProject.map(({ word, icon, count, look }) => (
+            <span class:list={["entry", { on: word === "Overview" }]}>
+              <Icon name={icon} />
+              {word}
+              {count &&
+                (look === "human" ? (
+                  <Status kind="human" class="end">
+                    {count}
+                  </Status>
+                ) : (
+                  <i class={look}>{count}</i>
+                ))}
+            </span>
+          ))}
+          <small>Acme Platform</small>
+          {ofWorkspace.map(({ word, icon, count, look }) => (
+            <span class:list={["entry", { on: word === "Overview" }]}>
+              <Icon name={icon} />
+              {word}
+              {count &&
+                (look === "human" ? (
+                  <Status kind="human" class="end">
+                    {count}
+                  </Status>
+                ) : (
+                  <i class={look}>{count}</i>
+                ))}
+            </span>
+          ))}
+        </div>
       </div>
       <div class="window-main">
         <div class="topbar">
-          <span class="mut crumb">
-            Acme Platform / <b>Overview</b>
-          </span>
+          <b class="name">Acme Platform</b>
+          <span class="mut crumb">3 projects running</span>
           <Button
             word="Find anything"
             icon="search"
             works
-            class="end"
+            class="end narrow-finder"
             aria-expanded="false"
             aria-controls="palette"
             data-palette-button
-          >
-            <kbd class="not-phone">Ctrl K</kbd>
-          </Button>
-          <span class="btn qui not-phone">
-            <Status kind="run" />3 running
-          </span>
-          <Button word="Pause all" icon="pause" class="not-phone" />
+          />
+          <Button word="New workspace task" icon="plus" look="primary" class="end wide-only" />
         </div>
         <div class="screen">
-          <p class="row">
-            <b class="t20">Acme Platform</b>
-            <span class="mut">3 projects running</span>
-          </p>
           <p class="hd">
             <b>Running now</b>
           </p>
@@ -174,7 +247,24 @@ const entries: { text: string; kind: "action" | "project" | "task" | "page"; ico
               ))}
             </div>
           </div>
+          <div class="window-projects">
+            <p class="hd">
+              <b>Projects</b>
+              <span class="mut">{projects.length}</span>
+            </p>
+            {projects.map(({ name, folder, tasks }) => (
+              <p class="li">
+                <b class="grow">{name}</b>
+                <span class="path grow not-phone">{folder}</span>
+                <span class="mut">{tasks} tasks</span>
+              </p>
+            ))}
+          </div>
         </div>
+        <p class="slim">
+          <span class="inp grow">Ask, or say what to change here</span>
+          <Button word="Send" icon="send" look="primary" />
+        </p>
         <div class="scrim" data-palette-scrim hidden></div>
         <div class="palette" id="palette" role="dialog" aria-label="Command palette, example" data-palette hidden>
           <p class="find">
@@ -201,6 +291,20 @@ const entries: { text: string; kind: "action" | "project" | "task" | "page"; ico
           </p>
         </div>
       </div>
+      <p class="status">
+        <span class="row not-phone">
+          <Icon name="folder" />
+          billing-api
+        </span>
+        <span class="row">
+          <Icon name="git" />
+          feat/login
+        </span>
+        <span class="not-phone">2 not committed</span>
+        <Status kind="run" word="3 running" class="end" />
+        <Status kind="human" word="1 needs you" />
+        <Button word="Pause all" icon="pause" look="quiet" small class="not-phone" />
+      </p>
     </Piece>
   </div>
 </section>
@@ -229,7 +333,8 @@ const entries: { text: string; kind: "action" | "project" | "task" | "page"; ico
       --zoom: 1;
       display: grid;
       grid-template-columns: auto minmax(0, 1fr);
-      height: 456px;
+      grid-template-rows: minmax(0, 1fr) auto;
+      height: 740px;
       border-radius: 8px;
       transition: background 0.2s;
 
@@ -238,7 +343,8 @@ const entries: { text: string; kind: "action" | "project" | "task" | "page"; ico
       }
     }
     .window-side,
-    .window-main {
+    .window-main,
+    .window .status {
       zoom: var(--zoom);
     }
     .window-side {
@@ -255,7 +361,19 @@ const entries: { text: string; kind: "action" | "project" | "task" | "page"; ico
         margin-bottom: 8px;
       }
       & small {
-        padding: 12px 8px 4px;
+        padding: 8px 8px 2px;
+      }
+      & .chosen {
+        justify-content: start;
+        margin: 8px 0 2px;
+
+        & .i:last-child {
+          margin-left: auto;
+        }
+      }
+      & > div {
+        display: flex;
+        flex-direction: column;
       }
       @media (max-width: 940px) {
         display: none;
@@ -273,11 +391,25 @@ const entries: { text: string; kind: "action" | "project" | "task" | "page"; ico
       display: flex;
       align-items: center;
       gap: 8px;
-      min-height: 30px;
+      min-height: 26px;
       padding: 0 8px;
       border-radius: 4px;
       color: var(--fg2);
       white-space: nowrap;
+
+      &.finder {
+        justify-content: start;
+        border: 0;
+        background: none;
+
+        & kbd {
+          margin-left: auto;
+        }
+      }
+      & .cut-off {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
 
       &.on {
         background: var(--raise);
@@ -301,9 +433,23 @@ const entries: { text: string; kind: "action" | "project" | "task" | "page"; ico
       align-items: center;
       gap: 8px;
       min-height: 48px;
-      padding: 0 14px 0 22px;
+      padding: 0 22px;
       border-bottom: 1px solid var(--line);
 
+      & .name {
+        white-space: nowrap;
+      }
+      & .narrow-finder {
+        display: none;
+      }
+      @media (max-width: 940px) {
+        & .narrow-finder {
+          display: inline-flex;
+        }
+        & .wide-only {
+          display: none;
+        }
+      }
       @media (max-width: 640px) {
         padding: 0 10px 0 14px;
       }
@@ -314,7 +460,31 @@ const entries: { text: string; kind: "action" | "project" | "task" | "page"; ico
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    .slim {
+      display: flex;
+      gap: 8px;
+      padding: 10px 22px;
+      border-top: 1px solid var(--line);
+
+      @media (max-width: 640px) {
+        padding: 10px 14px;
+      }
+    }
+    .status {
+      grid-column: 1 / -1;
+      display: flex;
+      align-items: center;
+      gap: 6px 20px;
+      min-height: 32px;
+      padding: 0 14px;
+      border-top: 1px solid var(--line);
+      background: var(--sunk);
+      font-size: 12px;
+      color: var(--fg2);
+    }
     .screen {
+      flex: 1;
+      min-height: 0;
       display: flex;
       flex-direction: column;
       gap: 12px;
@@ -354,6 +524,9 @@ const entries: { text: string; kind: "action" | "project" | "task" | "page"; ico
           display: none;
         }
       }
+    }
+    .window-projects .li {
+      gap: 12px;
     }
     .scrim {
       position: absolute;

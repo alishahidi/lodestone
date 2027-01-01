@@ -31,13 +31,33 @@ export const features: readonly Feature[] = [
   },
   {
     icon: "file",
+    name: "Code",
+    text: "Your changes, old and new side by side. Click a line to ask for a change there, and commit what you ticked.",
+  },
+  {
+    icon: "git",
+    name: "Branches",
+    text: "A picture of how they go together, and what is not pushed. Pull one onto another to merge them.",
+  },
+  {
+    icon: "task",
+    name: "All my work",
+    text: "Every talk, request and task, and words that you never sent. A bin keeps what you delete for 30 days.",
+  },
+  {
+    icon: "search",
+    name: "One search",
+    text: "Ctrl K finds the words of your talks, tasks, documents and code.",
+  },
+  {
+    icon: "file",
     name: "Documents",
     text: "Find, write and check the Markdown files of a project, by your own layouts and rules.",
   },
   {
     icon: "kanban",
-    name: "Board, graph and reports",
-    text: "See what runs, what holds up the others, and what it all used.",
+    name: "Board and reports",
+    text: "Tasks as columns, a list, by their order or by time. Reports say what it all used.",
   },
   { icon: "bell", name: "Notifications", text: "Your desktop tells you when a task needs you." },
   { icon: "copy", name: "Packs", text: "Share your library as a folder. It is searched for secrets first." },
