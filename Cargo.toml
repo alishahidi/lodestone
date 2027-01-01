@@ -47,8 +47,9 @@ lodestone-git = { path = "crates/lodestone-git" }
 lodestone-files = { path = "crates/lodestone-files" }
 lodestone-env = { path = "crates/lodestone-env" }
 
-chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 glob = "0.3.4"
+# The local time. The zones come from the system, so the program carries none.
+jiff = { version = "1.1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

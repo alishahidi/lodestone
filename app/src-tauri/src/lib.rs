@@ -331,7 +331,7 @@ async fn open_store(data_dir: &Path) -> Result<Store, String> {
     let store = Store::open_with_backup(&data_dir.join(DB_FILE_NAME), &backups)
         .await
         .map_err(|e| e.to_string())?;
-    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    let today = jiff::ZonedDateTime::now().strftime("%Y-%m-%d").to_string();
     if let Err(e) = backup_daily(&store, &backups, &today).await {
         tracing::warn!(error = %e, "daily backup failed");
     }

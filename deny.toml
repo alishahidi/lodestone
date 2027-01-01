@@ -6,9 +6,7 @@ targets = ["x86_64-unknown-linux-gnu"]
 # Tauri still needs the old GTK 3 crates. Only what this repository names itself must be maintained.
 unmaintained = "workspace"
 # Only with a reason, and in docs/development/known-problems.md. Take one out as soon as its correction is here.
-ignore = [
-    { id = "RUSTSEC-2026-0543", reason = "chrono has no maintainer and no known mistake. Used for the local time only. To be replaced by jiff." },
-]
+ignore = []
 
 [licenses]
 unused-allowed-license = "allow"

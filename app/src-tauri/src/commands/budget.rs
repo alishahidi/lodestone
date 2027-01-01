@@ -1,6 +1,6 @@
 //! `budget_*` commands: what was used, the limits, and what happens near them.
 
-use chrono::Local;
+use jiff::ZonedDateTime;
 use lodestone_budget::{
     check_plan, LimitRow, PlanWarning, ProjectBudget, TodayUse, WorkspaceBudget,
 };
@@ -13,7 +13,7 @@ use crate::state::AppState;
 /// What was used today on this computer, against the daily limit.
 #[tauri::command]
 pub async fn budget_today(state: State<'_, AppState>) -> AppResult<TodayUse> {
-    Ok(lodestone_budget::today(&state.store, &Local::now()).await?)
+    Ok(lodestone_budget::today(&state.store, &ZonedDateTime::now()).await?)
 }
 
 /// What a workspace used, and its limits.
@@ -22,7 +22,7 @@ pub async fn budget_workspace(
     state: State<'_, AppState>,
     workspace_id: String,
 ) -> AppResult<WorkspaceBudget> {
-    let now = Local::now();
+    let now = ZonedDateTime::now();
     Ok(lodestone_budget::workspace_budget(&state.store, &workspace_id, &now).await?)
 }
 
@@ -32,7 +32,7 @@ pub async fn budget_project(
     state: State<'_, AppState>,
     project_id: String,
 ) -> AppResult<ProjectBudget> {
-    Ok(lodestone_budget::project_budget(&state.store, &project_id, &Local::now()).await?)
+    Ok(lodestone_budget::project_budget(&state.store, &project_id, &ZonedDateTime::now()).await?)
 }
 
 /// Whether a plan fits in the limits.
@@ -55,7 +55,8 @@ pub async fn budget_check(
     project_id: String,
     estimates: Vec<i64>,
 ) -> AppResult<PlanCheck> {
-    let budget = lodestone_budget::project_budget(&state.store, &project_id, &Local::now()).await?;
+    let budget =
+        lodestone_budget::project_budget(&state.store, &project_id, &ZonedDateTime::now()).await?;
     Ok(PlanCheck {
         warnings: check_plan(&budget.limits, budget.planned, &estimates, &budget.rules),
         limits: budget.limits,

@@ -1,6 +1,6 @@
 //! What the Budget screens show.
 
-use chrono::{DateTime, Local};
+use jiff::ZonedDateTime;
 use lodestone_domain::{BudgetRules, BudgetScope, Project, Task};
 use lodestone_store::{Store, StoreResult};
 use serde::Serialize;
@@ -11,7 +11,7 @@ use crate::rules::is_over_estimate;
 use crate::standing::LimitUse;
 
 /// How many days the charts show.
-const DAYS: u64 = 14;
+const DAYS: u32 = 14;
 /// How many tasks are listed as the most expensive ones.
 const EXPENSIVE: usize = 4;
 
@@ -135,7 +135,7 @@ impl Limits {
 }
 
 /// Reads what was used today on this computer.
-pub async fn today(store: &Store, now: &DateTime<Local>) -> StoreResult<TodayUse> {
+pub async fn today(store: &Store, now: &ZonedDateTime) -> StoreResult<TodayUse> {
     let limits = Limits::read(store).await?;
     let used = store.used_since(Period::at(now).day).await?;
     Ok(TodayUse {
@@ -178,7 +178,7 @@ pub fn tell_apart(projects: &mut [Project]) {
 pub async fn workspace_budget(
     store: &Store,
     workspace_id: &str,
-    now: &DateTime<Local>,
+    now: &ZonedDateTime,
 ) -> StoreResult<WorkspaceBudget> {
     store.get_workspace(workspace_id).await?;
     let limits = Limits::read(store).await?;
@@ -241,7 +241,7 @@ pub async fn workspace_budget(
 pub async fn project_budget(
     store: &Store,
     project_id: &str,
-    now: &DateTime<Local>,
+    now: &ZonedDateTime,
 ) -> StoreResult<ProjectBudget> {
     let workspace_id = store.get_project(project_id).await?.workspace_id;
     let limits = Limits::read(store).await?;
