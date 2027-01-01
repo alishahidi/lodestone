@@ -17,7 +17,7 @@ export const needsPerson = ({ status }: Task) =>
   status === "needs_human" || status === "failed" || status === "blocked";
 
 /** Its finished work was in the user's folder, and the user took it out again. One that was only skipped has no reason, and never was there. */
-export const isTakenOut = ({ status, commit_sha, status_reason }: Pick<Task, "status" | "commit_sha" | "status_reason">) => status !== "done" && Boolean(commit_sha && status_reason);
+export const isTakenOut = ({ status, commit_sha, status_reason }: Pick<Task, "status" | "commit_sha" | "status_reason">) => status === "skipped" && Boolean(commit_sha && status_reason);
 
 /** Where finished work is, in the few words that fit on a card. */
 export const inFolder = "in your folder";

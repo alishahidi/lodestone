@@ -124,7 +124,7 @@ it("gives a plan everything that the user said", async () => {
   renderWithProviders(<Ways project={{ ...aProject("p1", "w1", "billing-api"), trusted_at: 1 }} onText={vi.fn()} text="make it better" planLabel="Plan it" disabled={false} onPlan={onPlan} onBegun={vi.fn()} />);
   await userEvent.click(await screen.findByRole("button", { name: "Other ways" }));
   await userEvent.click(await screen.findByRole("menuitem", { name: /Plan it/ }));
-  expect(onPlan).toHaveBeenCalledWith(expect.stringMatching(/^Refuse an empty name\n[^]*make it better[^]*Only the name$/));
+  expect(onPlan).toHaveBeenCalledWith(expect.stringMatching(/^Refuse an empty name\n[^]*make it better[^]*Only the name$/), expect.any(Function));
 });
 
 it("begins at once with \"Just do it\", but still shows a question", async () => {
@@ -308,7 +308,7 @@ it("shows a large request with several steps first too, and plans it", async () 
   expect(commands.walkStart).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: "Start" })).not.toHaveAttribute("data-send");
   await userEvent.click(screen.getByRole("button", { name: "Plan it" }));
-  expect(onPlan).toHaveBeenCalledWith(words);
+  expect(onPlan).toHaveBeenCalledWith(words, expect.any(Function));
 });
 
 it("does not call a document large, whatever it is about", async () => {
@@ -359,4 +359,45 @@ it("forgets a press that waits when other words are written", async () => {
   rerender(ways(true, `${text} and`));
   await new Promise((done) => setTimeout(done, 50));
   expect(commands.requestUnderstand).not.toHaveBeenCalled();
+});
+
+it.each([["go", 1, 0], ["ask", 1, 0], ["answer", 0, 1]] as const)("sends once when words of the queue and an early press come together: %s", async (mode, reads, starts) => {
+  commands.requestUnderstand.mockReturnValue(new Promise(() => undefined));
+  commands.walkStart.mockReturnValue(new Promise(() => undefined));
+  const onSent = vi.fn();
+  // The box gives the words of the queue only when it knows what belongs to them.
+  const ways = (isKnown: boolean) => <Ways project={trusted} onText={vi.fn()} text={text} isKnown={isKnown} sendNow={isKnown ? text : null} onSent={onSent} mode={mode} planLabel="Plan it" disabled={false} onPlan={vi.fn()} onBegun={vi.fn()} />;
+  const { rerender } = render(ways(false), { wrapper: Around });
+  await userEvent.click(await screen.findByRole("button", { name: /^(Do it|Continue|Get the answer)$/ }));
+  rerender(ways(true));
+  await waitFor(() => expect(commands.requestUnderstand.mock.calls.length + commands.walkStart.mock.calls.length).toBeGreaterThan(0));
+  await new Promise((done) => setTimeout(done, 50));
+  expect(commands.requestUnderstand).toHaveBeenCalledTimes(reads);
+  expect(commands.walkStart).toHaveBeenCalledTimes(starts);
+  expect(onSent).toHaveBeenCalled();
+});
+
+it("keeps the changed prompt until the plan has begun", async () => {
+  commands.requestUnderstand.mockResolvedValue(change("Rewrite it"));
+  const onPlan = vi.fn();
+  renderWithProviders(<Ways project={trusted} onText={vi.fn()} text="Rewrite the whole project" planLabel="Plan it" disabled={false} onPlan={onPlan} onBegun={vi.fn()} />);
+  await userEvent.click(await screen.findByRole("button", { name: "Continue" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Show the whole prompt" }));
+  const prompt = screen.getByRole("textbox", { name: "The whole prompt" });
+  await userEvent.type(prompt, " in Kotlin");
+  await userEvent.click(screen.getByRole("button", { name: "Plan it" }));
+  expect(onPlan).toHaveBeenCalledWith("Rewrite the whole project in Kotlin", expect.any(Function));
+  // The user can still say no to the trust, or the start can fail.
+  expect(prompt).toHaveValue("Rewrite the whole project in Kotlin");
+  act(() => (onPlan.mock.calls[0]![1] as () => void)());
+  expect(screen.queryByRole("textbox", { name: "The whole prompt" })).toBeNull();
+});
+
+it("names Ctrl+Enter only at the button that it presses", async () => {
+  commands.requestUnderstand.mockResolvedValue(asks);
+  renderWithProviders(<Ways project={trusted} onText={vi.fn()} text={text} planLabel="Plan it" disabled={false} onPlan={vi.fn()} onBegun={vi.fn()} />);
+  expect((await screen.findByRole("button", { name: "Continue" })).closest("span[title]")).toHaveAttribute("title", "Ctrl+Enter");
+  await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+  await screen.findByRole("button", { name: "Answer" });
+  expect(document.querySelector('[title="Ctrl+Enter"]')).toBeNull();
 });

@@ -96,8 +96,8 @@ export function Ways({ project, text, mode = "ask", related, about: before, plac
   /** What the user should know about a plan here. */
   planNote?: string;
   disabled: boolean;
-  /** Begins a plan for the request, with everything that the user said about it. */
-  onPlan: (request: string) => void;
+  /** Begins a plan for the request, with everything that the user said about it. `onPlanned` is for when it has begun. */
+  onPlan: (request: string, onPlanned: () => void) => void;
 }) {
   const claudeMissing = useHealth().data?.claude.found === false;
   const understand = useUnderstand(project.id);
@@ -117,6 +117,7 @@ export function Ways({ project, text, mode = "ask", related, about: before, plac
   /** The prompt as the user changed it, as long as it is about the same answer. */
   const whole = edited?.of === written ? edited.text : written;
   const isChanged = whole !== written;
+  // Until something began, the user can still say no, and it can fail.
   const forget = () => {
     keep(project.id, undefined);
     edit(project.id, undefined);
@@ -181,7 +182,7 @@ export function Ways({ project, text, mode = "ask", related, about: before, plac
     );
   // The plan is first: it changes nothing, whoever presses Enter too early.
   const all: { way: Way | "checked"; label: string; note: string; onSelect: () => void }[] = [
-    { way: "plan", label: planLabel, note: ways.plan.what, onSelect: () => (forget(), onPlan(whole)) },
+    { way: "plan", label: planLabel, note: ways.plan.what, onSelect: () => onPlan(whole, forget) },
     { way: "normal", label: ways.normal.button, note: ways.normal.what, onSelect: () => start(taskWay("normal", false)) },
     { way: "quick", label: ways.quick.button, note: ways.quick.what, onSelect: () => start(taskWay("quick", false)) },
     { way: "checked", label: AT_ONCE, note: "The same, and your checks run after it.", onSelect: () => start(taskWay("quick", true)) },
@@ -219,7 +220,8 @@ export function Ways({ project, text, mode = "ask", related, about: before, plac
   // What was sent while other work went on begins now. Once: it can cost tokens.
   const sent = useRef<string | null>(null);
   useEffect(() => {
-    if (!sendNow || sendNow !== text || sent.current === sendNow || off || isBusy) return;
+    // A press that waits sends the same words.
+    if (pressed || !sendNow || sendNow !== text || sent.current === sendNow || off || isBusy) return;
     sent.current = sendNow;
     onSent?.();
     send();
@@ -229,6 +231,8 @@ export function Ways({ project, text, mode = "ask", related, about: before, plac
   useEffect(() => {
     if (!pressed || counted.current === pressed || !isKnown || off) return;
     counted.current = pressed;
+    sent.current = text;
+    onSent?.();
     send();
   });
   const why = isOpen ? "Choose the branch of each project first, and trust it" : isMerge && !ends.data ? "Lodestone must know which branch gets the merge" : undefined;
@@ -236,7 +240,7 @@ export function Ways({ project, text, mode = "ask", related, about: before, plac
     <div className={answer ? cn("flex min-w-0 basis-full flex-wrap items-center gap-2", !isAsked && "startbar") : "contents"}>
       {/* Without words nobody needs to know yet how they would be sent. */}
       {(!isEmpty || claudeMissing) && <span className={cn("min-w-0 text-xs text-fg2", answer ? "flex-1 basis-60" : "order-first basis-full")}>{understand.isPending ? <ReadingRequest projectId={project.id} /> : isWaiting ? <StatusLabel status="in_progress">Looking what belongs to your words</StatusLabel> : note}</span>}
-      <span className="ml-auto flex items-center gap-2" title={isEmpty ? "Write what you want first" : "Ctrl+Enter"}>
+      <span className="ml-auto flex items-center gap-2" title={isEmpty ? "Write what you want first" : isAsked ? undefined : "Ctrl+Enter"}>
         {atOnce && <Button busy={isBusy} disabled={off} title={atOnce.note} onClick={atOnce.onSelect}>{atOnce.label}</Button>}
         <span className="flex">
           <Button
@@ -293,7 +297,7 @@ export function Ways({ project, text, mode = "ask", related, about: before, plac
               <span className="min-w-0 flex-1 basis-60 text-fg2">{isChanged ? "You changed the prompt. Claude Code reads it again, and you see the new steps before anything starts." : isAsked ? "Or begin without an answer." : isLarge ? LARGE : promise(answer)}</span>
               <span className="ml-auto flex items-center gap-2">
                 {!isAsked && <SendKey />}
-                {isLarge && !isAsked && !isChanged && <Button variant="primary" data-send busy={isBusy} disabled={off} onClick={() => (forget(), onPlan(whole))}>{planLabel}</Button>}
+                {isLarge && !isAsked && !isChanged && <Button variant="primary" data-send busy={isBusy} disabled={off} onClick={() => onPlan(whole, forget)}>{planLabel}</Button>}
                 {isChanged ? (
                   <Button variant={isAsked ? "default" : "primary"} data-send={sends} busy={isBusy} disabled={off || !whole.trim()} onClick={readAgain}>Read it again</Button>
                 ) : (

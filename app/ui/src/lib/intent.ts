@@ -96,7 +96,13 @@ export function wordAfterSlash(text: string, caret: number): string | null {
 /** Whether the words ask for a merge. It is a guess for what the box says before Claude Code reads them. */
 export const asksForMerge = (text: string) => /\bmerg(e|ing)\b|\b(bring|pull)\s+\S+\s+in(to)?\b|(^|\s)(مرج|ادغام)(\s|$)/i.test(text);
 
-/** The project that the words begin with: "in web-app, fix it", "web-app: fix it" or "در web-app". One that only stands in them is not meant. */
+/** Words before a colon that say what sort of commit it is. A project with such a name needs an "in" before it. */
+const commitKinds = ["fix", "feat", "test", "docs", "chore", "refactor", "build", "ci", "perf", "style", "revert"];
+
+/**
+ * The project that the words begin with: "in web-app, fix it", "web-app: fix it" or "در web-app". One that only stands in them is not
+ * meant, and neither is the first one of a list. An address such as "web-app:8080" is no project.
+ */
 export function projectAtStart<P extends { name: string }>(text: string, projects: P[]): P | null {
   const said = text.trimStart().toLowerCase();
   /** What stands after the name, when the words begin with `lead` and the name. */
@@ -104,10 +110,24 @@ export function projectAtStart<P extends { name: string }>(text: string, project
     const from = lead.exec(said)?.[0].length;
     return from !== undefined && said.startsWith(name, from) ? said.slice(from + name.length) : null;
   };
+  /** Whether another project comes next, as in a list. In "web-app, mobile users" the name is only a word. */
+  const goesOn = (rest: string, own: string) => {
+    const [, link = "", next = ""] = /^\s*([,،]\s*(?:(?:and|و)\s+)?|(?:and|و)\s+)(?:(?:in|در|توی|تو)\s+)?([^]*)$/.exec(rest) ?? [];
+    return projects.some(({ name }) => {
+      const other = name.trim().toLowerCase();
+      if (!link || !other || other === own || !next.startsWith(other)) return false;
+      const end = next.slice(other.length);
+      return /and|و/.test(link) ? /^(\s|[,،:]|$)/.test(end) : /^\s*([,،:]|$|(and|و)\s)/.test(end);
+    });
+  };
   const begins = ({ name }: P) => {
     const own = name.trim().toLowerCase();
     if (!own) return false;
-    return /^\s*[,:،]/.test(after(/^in\s+(the\s+)?(project\s+)?/, own) ?? "") || /^\s*:/.test(after(/^/, own) ?? "") || /^(\s|[,:،])/.test(after(/^(در|توی|تو)\s+(پروژه\s+)?/, own) ?? "");
+    const byIn = after(/^in\s+(the\s+)?(project\s+)?/, own);
+    const byFa = after(/^(در|توی|تو)\s+(پروژه\s+)?/, own);
+    const bare = commitKinds.includes(own) ? null : after(/^/, own);
+    const isIt = /^\s*([,،]|:(\s|$))/.test(byIn ?? "") || /^\s*:(\s|$)/.test(bare ?? "") || /^(\s|[,،]|:\s)/.test(byFa ?? "");
+    return isIt && !goesOn(byIn ?? byFa ?? "", own);
   };
   // "billing" is no "billing-api": the longest name that fits is meant.
   return projects.filter(begins).toSorted((a, b) => b.name.length - a.name.length)[0] ?? null;

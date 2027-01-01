@@ -77,3 +77,16 @@ it("guesses whether a merge is asked for", () => {
   for (const text of ["Merge develop into this branch", "bring staging in", "استیجینگ رو مرج کن"]) expect(asksForMerge(text), text).toBe(true);
   for (const text of ["Fix the merged cells", "Open a pull request", "رنگ رو عوض کن"]) expect(asksForMerge(text), text).toBe(false);
 });
+
+it("takes no address, no tag and no kind of commit for the project that is meant, and none out of a list", () => {
+  const projects = ["web-app", "web", "test", "api", "http", "docs", "mobile", "infra"].map((name) => ({ name }));
+  const at = (text: string) => projectAtStart(text, projects)?.name ?? null;
+  for (const text of ["web-app:8080 does not answer", "in web-app:8080 nothing answers", "در web-app:8080 چیزی نیست", "web:latest is old", "test:unit fails", "api::handler is slow", "http://localhost is down"]) expect(at(text), text).toBeNull();
+  for (const text of ["test: cover the rounding", "docs: say how to start it", "Docs: say it"]) expect(at(text), text).toBeNull();
+  expect(at("in test, cover the rounding")).toBe("test");
+  expect(at("api: answer with 404")).toBe("api");
+  expect(at("web-app:\nfix it")).toBe("web-app");
+  for (const text of ["In web-app, mobile and infra the total is wrong", "in web-app, and in mobile, fix the total", "in web-app, mobile, fix it", "در web-app، mobile و infra جمع غلط است", "در web-app و mobile جمع غلط است"]) expect(at(text), text).toBeNull();
+  // The name is only the next word here.
+  expect(at("In web-app, mobile users see nothing")).toBe("web-app");
+});

@@ -488,9 +488,28 @@ pub async fn leave_out(state: &AppState, id: &str) -> AppResult<()> {
         let_go(state, &walk).await?;
         walk.leave_out_merge();
     } else {
-        walk.steps[at].state = StepState::Skipped;
+        let task = walk.steps[at].task_id.clone();
+        walk.steps[at].state = match task {
+            Some(task) => leave_out_task(state, &task).await?,
+            None => StepState::Skipped,
+        };
     }
     Ok(state.store.keep_walk(&mut walk).await?)
+}
+
+/// Skips the task of a step, and gives what the step is then. An open task would bring its work into the folder later. Its work
+/// stays in git.
+async fn leave_out_task(state: &AppState, id: &str) -> AppResult<StepState> {
+    match state.store.get_task(id).await?.status {
+        // It was taken on the Board meanwhile.
+        TaskStatus::Done => return Ok(StepState::Done),
+        // The user works on it by hand, and ends that on the Board.
+        TaskStatus::Skipped | TaskStatus::WithYou => {}
+        _ => {
+            state.work.skip(&Git, state.data_dir(), id).await?;
+        }
+    }
+    Ok(StepState::Skipped)
 }
 
 /// Goes on without the look at a merge that cannot be done now, such as when Claude Code is at its limit. The merge itself stays,
