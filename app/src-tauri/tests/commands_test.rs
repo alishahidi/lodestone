@@ -4305,6 +4305,36 @@ async fn the_window_closes_at_once_when_nothing_runs() {
 }
 
 #[tokio::test]
+async fn what_was_typed_and_is_on_no_disk_is_asked_about_before_it_is_lost() {
+    let t = TestApp::new().await;
+    let state = t.state();
+    let (closing, window) = a_window();
+    closing.holds_words(true);
+    closing::close_or_ask(&state, &closing, &window).await;
+    assert!(!window.is_closed());
+    let nothing_runs = AtWork {
+        count: 0,
+        what: String::new(),
+    };
+    assert_eq!(*window.asked.lock().unwrap(), [nothing_runs]);
+
+    // "Close and lose it" is no yes to stop something that began meanwhile.
+    let plan = state.runs.reserve_for("plan-1", Job::Planning).unwrap();
+    closing::answer(&state, &closing, &window, CloseAnswer::Close).await;
+    assert!(!window.is_closed());
+    drop(plan);
+    closing::answer(&state, &closing, &window, CloseAnswer::Close).await;
+    assert!(window.is_closed());
+
+    // Nothing is asked when the boxes are empty again.
+    let (closing, window) = a_window();
+    closing.holds_words(true);
+    closing.holds_words(false);
+    closing::close_or_ask(&state, &closing, &window).await;
+    assert!(window.is_closed() && window.asked.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn everything_that_runs_is_counted_and_asked_about_before_the_window_closes() {
     let t = TestApp::new().await;
     let state = t.state();

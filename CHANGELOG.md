@@ -14,6 +14,8 @@ What changed for people who use Lodestone. The versions follow [Semantic Version
 - Files that are not committed are named before a merge starts, and not after its tests.
 - The bell and a desktop message tell you when a talk waits for you.
 - What you typed and did not send or save is there again after you close the app, also a commit message, a document, a rule or a note of a link.
+- What you typed in the Inbox or the box of the Library is never written to the disk, because it can hold a secret. Lodestone now warns you before the window closes while something is still in there.
+- A document with a very long name gets a name that the disk takes, also when a letter of it counts twice.
 - Code is new: your changes as folders or a list, old and new side by side, every file of the project, and a search. Tick files and whole folders for the commit. "Looked at, next" leads you through, and F7 goes to the next change.
 - Click the number of a line to ask for a change there, or to keep a note. You see the new lines before anything is written. All notes go to Claude Code together.
 - "Let Claude Code review it" puts its notes at the lines. "Fix it" or "It is fine" ends each one.

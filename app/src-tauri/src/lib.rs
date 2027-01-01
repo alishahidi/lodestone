@@ -289,6 +289,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::notification::notification_set,
             commands::notification::notification_try,
             commands::closing::close_shown,
+            commands::closing::close_holds,
             commands::closing::close_work,
             commands::closing::close_answer,
         ])

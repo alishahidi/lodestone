@@ -1,5 +1,5 @@
-//! Closing the window while something runs: the user is asked first. A stop signal and the end of the desktop's session
-//! do not come through here.
+//! Closing the window while something runs, or while it holds words that are on no disk: the user is asked first. A stop
+//! signal and the end of the desktop's session do not come through here.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -130,7 +130,7 @@ async fn at_work_soon(state: &AppState) -> AtWork {
 pub enum CloseAnswer {
     /// Stop everything, then close.
     Stop,
-    /// Close when nothing runs. Otherwise the question comes again.
+    /// Close when nothing runs, and lose what was typed. While something runs the question comes again.
     Close,
 }
 
@@ -142,12 +142,19 @@ pub struct Closing {
     /// A click waits for the window to show the question, or for the answer beside it.
     is_asking: AtomicBool,
     is_stopping: AtomicBool,
+    /// The window holds words that would be lost with it.
+    holds_words: AtomicBool,
 }
 
 impl Closing {
     /// The user can read the question in the window.
     pub fn is_shown(&self) {
         self.shown.send_modify(|times| *times += 1);
+    }
+
+    /// Whether something was typed that is never written to the disk, and would be lost. The words stay in the window.
+    pub fn holds_words(&self, holds: bool) {
+        self.holds_words.store(holds, Ordering::Release);
     }
 }
 
@@ -161,14 +168,20 @@ pub trait Window: Send + Sync {
     fn close(&self);
 }
 
-/// The user wants to close the window: closes it when nothing runs, and asks otherwise. When the question is there
-/// already, it stays as it is. The window has to say again that it shows it, because it can hang by now.
+/// The user wants to close the window: closes it when nothing runs and nothing would be lost, and asks otherwise. When the
+/// question is there already, it stays as it is. The window has to say again that it shows it, because it can hang by now.
 pub async fn close_or_ask(state: &AppState, closing: &Closing, window: &impl Window) {
+    let may_lose = !closing.holds_words.load(Ordering::Acquire);
+    close_unless(state, closing, window, may_lose).await;
+}
+
+/// The same. `may_lose` says that nothing was typed, or that the user knows that it is lost.
+async fn close_unless(state: &AppState, closing: &Closing, window: &impl Window, may_lose: bool) {
     if closing.is_stopping.load(Ordering::Acquire) {
         return;
     }
     let at_work = at_work_soon(state).await;
-    if at_work.count == 0 {
+    if at_work.count == 0 && may_lose {
         window.close();
         return;
     }
@@ -204,7 +217,7 @@ pub async fn answer(
 ) {
     match answer {
         CloseAnswer::Stop => stop_and_close(state, closing, window).await,
-        CloseAnswer::Close => close_or_ask(state, closing, window).await,
+        CloseAnswer::Close => close_unless(state, closing, window, true).await,
     }
 }
 
@@ -233,9 +246,19 @@ impl Window for AppHandle {
 
     async fn ask_outside(&self, at_work: AtWork) -> bool {
         let (answer, answered) = tokio::sync::oneshot::channel();
-        let (stop, stay) = ("Stop and close".to_owned(), "Stay open".to_owned());
+        let (text, close) = match at_work.count {
+            0 => (
+                "What you typed is not sent or saved, and would be lost.".to_owned(),
+                "Close and lose it",
+            ),
+            _ => (
+                format!("{} Stop and close Lodestone?", at_work.what),
+                "Stop and close",
+            ),
+        };
+        let (stop, stay) = (close.to_owned(), "Stay open".to_owned());
         self.dialog()
-            .message(format!("{} Stop and close Lodestone?", at_work.what))
+            .message(text)
             .title("Close Lodestone?")
             .kind(MessageDialogKind::Warning)
             .buttons(MessageDialogButtons::OkCancelCustom(stop, stay))

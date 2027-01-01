@@ -20,6 +20,8 @@ interface InboxStore {
   setWish: (workspaceId: string, text: string) => void;
   /** Proposals that are being edited, by id. */
   edits: Record<string, ProposalDraft | undefined>;
+  /** What each edit began with. */
+  begun: Record<string, ProposalDraft | undefined>;
   /** Keeps an edit, or forgets it. */
   setEdit: (proposalId: string, draft: ProposalDraft | undefined) => void;
   /** How the reading of each drop goes, or went. */
@@ -42,7 +44,9 @@ export const useInboxStore = create<InboxStore>()((set) => ({
   wishes: {},
   setWish: (workspaceId, text) => set((s) => ({ wishes: { ...s.wishes, [workspaceId]: text } })),
   edits: {},
-  setEdit: (proposalId, draft) => set((s) => ({ edits: { ...s.edits, [proposalId]: draft } })),
+  begun: {},
+  setEdit: (proposalId, draft) =>
+    set((s) => ({ edits: { ...s.edits, [proposalId]: draft }, begun: { ...s.begun, [proposalId]: draft && (s.begun[proposalId] ?? draft) } })),
   runs: {},
   startRun: (dropId) =>
     set((s) => ({ runs: { ...s.runs, [dropId]: { startedAt: Date.now(), attempt: 1, activity: { kind: "thinking" } } } })),

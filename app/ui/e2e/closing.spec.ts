@@ -50,3 +50,17 @@ test("everything stops before the window is gone", async ({ page }) => {
   await expect(page.getByRole("dialog", { name: "Closing Lodestone" })).toBeVisible();
   await expect(page).toHaveURL("about:blank");
 });
+
+test("who typed in the Inbox can stay, and finds the words there", async ({ page }) => {
+  await open(page, "/w/ws0001/inbox");
+  const box = page.getByRole("textbox", { name: "Or paste text" });
+  await box.fill("Half a note");
+  await invoke(page, "plugin:event|emit", { event: "close:asked", payload: { at_work: { count: 0, what: "" } } });
+  // The stand-in has work that runs, so the question is about both after a moment.
+  const asked = page.getByRole("dialog", { name: "Close Lodestone?" });
+  await expect(asked).toContainText("What you typed in the Inbox is not sent or saved, and is lost when you close.");
+  await page.screenshot({ path: test.info().outputPath("words.png") });
+  expect(await contrast(page)).toEqual([]);
+  await page.getByRole("button", { name: "Stay open" }).click();
+  await expect(box).toHaveValue("Half a note");
+});

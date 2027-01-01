@@ -1,17 +1,20 @@
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { AtWork } from "@/bindings";
+import type { AtWork, ProposalDraft } from "@/bindings";
 import { renderWithProviders } from "@/test/render";
+import { useInboxStore } from "@/stores/inbox";
+import { useLibraryDrafts, type ItemDraft } from "@/stores/library";
 import { CloseQuestion } from "./CloseQuestion";
 
 const h = vi.hoisted(() => ({
-  commands: { closeShown: vi.fn(), closeWork: vi.fn(), closeAnswer: vi.fn() },
+  commands: { closeShown: vi.fn(), closeWork: vi.fn(), closeAnswer: vi.fn(), closeHolds: vi.fn() },
   hear: null as null | ((e: { payload: { at_work: unknown } }) => void),
 }));
 vi.mock("@/bindings", () => ({
   commands: h.commands,
   events: {
+    inboxProgress: { listen: vi.fn() },
     closeAsked: {
       listen: (f: typeof h.hear) => {
         h.hear = f;
@@ -23,6 +26,7 @@ vi.mock("@/bindings", () => ({
 
 const three: AtWork = { count: 3, what: "2 tasks and a plan are being worked on." };
 const ask = (at_work: AtWork) => act(async () => h.hear?.({ payload: { at_work } }));
+const nothing: AtWork = { count: 0, what: "" };
 const button = (name: string) => screen.getByRole("button", { name });
 
 describe("CloseQuestion", () => {
@@ -31,6 +35,10 @@ describe("CloseQuestion", () => {
     h.commands.closeShown.mockResolvedValue(null);
     h.commands.closeWork.mockResolvedValue(three);
     h.commands.closeAnswer.mockReturnValue(new Promise(() => {}));
+    h.commands.closeHolds.mockResolvedValue(null);
+    useInboxStore.setState({ drafts: {}, wishes: {}, edits: {}, begun: {} });
+    useLibraryDrafts.setState({ drafts: {} });
+    localStorage.clear();
     renderWithProviders(<CloseQuestion />);
   });
 
@@ -103,5 +111,44 @@ describe("CloseQuestion", () => {
     await waitFor(() => expect(screen.getByRole("dialog")).toHaveTextContent("A plan is being worked on."));
     await userEvent.click(button("Stop and close"));
     expect(h.commands.closeAnswer).toHaveBeenLastCalledWith("stop");
+  });
+
+  it("warns before words are lost that are on no disk, and says nothing when the boxes are empty", async () => {
+    expect(h.commands.closeHolds).not.toHaveBeenCalled();
+    act(() => useInboxStore.getState().write("w1", { text: "a pasted key" }));
+    act(() => useInboxStore.getState().write("w1", { text: "a pasted key, and more" }));
+    expect(h.commands.closeHolds.mock.calls).toEqual([[true]]);
+    h.commands.closeWork.mockResolvedValue(nothing);
+    await ask(nothing);
+    expect(screen.getByRole("dialog", { name: "Close and lose what you typed?" })).toHaveTextContent("What you typed in the Inbox is not sent or saved.");
+    expect(button("Stay")).toHaveFocus();
+    await userEvent.click(button("Stay"));
+    expect(h.commands.closeAnswer).not.toHaveBeenCalled();
+    await ask(nothing);
+    await userEvent.click(button("Close and lose it"));
+    expect(h.commands.closeAnswer).toHaveBeenCalledWith("close");
+    act(() => useInboxStore.getState().write("w1", { text: "  " }));
+    expect(h.commands.closeHolds).toHaveBeenLastCalledWith(false);
+    expect(JSON.stringify({ ...localStorage })).not.toContain("a pasted key");
+  });
+
+  it("names every place, also while something runs", async () => {
+    const body = { kind: "mcp_server", server: { type: "stdio", command: "x", args: [], env: {} } } as unknown as ItemDraft["body"];
+    act(() => useInboxStore.getState().setWish("w1", "Shorter"));
+    act(() => useLibraryDrafts.getState().write("w1:new-mcp_server", { name: "a", usedBy: null, body, itemId: null, version: 0 }));
+    await ask(three);
+    expect(screen.getByRole("dialog", { name: "Close Lodestone?" })).toHaveTextContent("What you typed in the box of the Library and an item of the Library is not sent or saved, and is lost when you close.");
+  });
+
+  it("does not warn about a proposal that was only opened, or a rule, which is on the disk", () => {
+    const draft = { title: "a" } as unknown as ProposalDraft;
+    const rule = { kind: "rule", paths: [], priority: 0, text: "Half a rule" } as ItemDraft["body"];
+    act(() => useInboxStore.getState().setEdit("p1", draft));
+    act(() => useLibraryDrafts.getState().write("w1:new-rule", { name: "a", usedBy: null, body: rule, itemId: null, version: 0 }));
+    expect(h.commands.closeHolds).not.toHaveBeenCalled();
+    act(() => useInboxStore.getState().setEdit("p1", { ...draft, title: "b" }));
+    expect(h.commands.closeHolds).toHaveBeenLastCalledWith(true);
+    act(() => useInboxStore.getState().setEdit("p1", undefined));
+    expect(h.commands.closeHolds).toHaveBeenLastCalledWith(false);
   });
 });

@@ -637,6 +637,8 @@ export const commands = {
 	notificationTry: (options?: InvokeOptions) => __TAURI_INVOKE<null>("notification_try", undefined, options),
 	/** The user can read the question that `close:asked` asked for. Without this, the desktop asks them. */
 	closeShown: (options?: InvokeOptions) => __TAURI_INVOKE<null>("close_shown", undefined, options),
+	/** Whether the window holds words that are never written to the disk. Only yes or no comes here, and not the words. */
+	closeHolds: (holds: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("close_holds", { holds }, options),
 	/** What would be stopped now. */
 	closeWork: (options?: InvokeOptions) => __TAURI_INVOKE<AtWork>("close_work", undefined, options),
 	/** What the user answered. The window closes when everything has ended. */
@@ -1323,12 +1325,12 @@ export type Circles = {
 export type CloseAnswer = 
 /**  Stop everything, then close. */
 "stop" | 
-/**  Close when nothing runs. Otherwise the question comes again. */
+/**  Close when nothing runs, and lose what was typed. While something runs the question comes again. */
 "close";
 
 /**
- *  The user wants to close the window while something runs. The window asks them whether that may be stopped, and calls
- *  `close_shown` when they can read the question.
+ *  The user wants to close the window while something runs, or while it holds words that would be lost. The window asks
+ *  them whether that may be, and calls `close_shown` when they can read the question.
  */
 export type CloseAskedEvent = {
 	/**  What runs. */

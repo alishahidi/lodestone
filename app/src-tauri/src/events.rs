@@ -119,8 +119,8 @@ pub struct OpenPlaceEvent {
     pub path: String,
 }
 
-/// The user wants to close the window while something runs. The window asks them whether that may be stopped, and calls
-/// `close_shown` when they can read the question.
+/// The user wants to close the window while something runs, or while it holds words that would be lost. The window asks
+/// them whether that may be, and calls `close_shown` when they can read the question.
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type, Event)]
 #[tauri_specta(event_name = "close:asked")]
 pub struct CloseAskedEvent {
