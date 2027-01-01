@@ -51,6 +51,7 @@ What changed for people who use Lodestone. The versions follow [Semantic Version
 - When you change the whole prompt, Claude Code reads it again before anything starts.
 - The branch you chose, a changed prompt and what was understood are still there after a restart.
 - A new page begins at its top.
+- A file with a Persian name, or with any letter outside of English, shows its change on the page Code.
 - When you ask something and want a change after it, the answer comes first, and the change waits for "Make the change". You can also leave it out.
 - "Run the tests, and if they fail fix them" changes nothing by itself when the tests passed. It tells you that they passed, and asks.
 - A merge waits for your click when a linked project could not be read, or when you did not say yet that you trust it.
