@@ -23,7 +23,7 @@ export function Section({
       <header>
         <h2 id={id}>{title}</h2>
         {note !== undefined && <span className="text-fg3">{note}</span>}
-        {action && <div className="ml-auto">{action}</div>}
+        {action && <div className="ml-auto shrink-0">{action}</div>}
       </header>
       {children}
     </section>

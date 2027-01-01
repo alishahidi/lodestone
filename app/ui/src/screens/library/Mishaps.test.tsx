@@ -446,3 +446,13 @@ it("begins with the library of the workspace that was open last", async () => {
   expect(await screen.findByLabelText("Into the library of")).toHaveTextContent("Beta");
   localStorage.clear();
 });
+
+it("the packs say so when the workspaces cannot be read or this one is gone, and do not load for ever", async () => {
+  const list = vi.spyOn(commands, "workspaceList").mockRejectedValue({ code: "storage", message: "Lodestone could not read its database.", details: null });
+  wrap("/w/ws0001/library/packs");
+  expect(await screen.findByRole("alert")).toHaveTextContent(/could not read its database/);
+  cleanup();
+  list.mockResolvedValue([]);
+  wrap("/w/ws0001/library/packs");
+  expect(await screen.findByRole("alert")).toHaveTextContent("That workspace no longer exists.");
+});

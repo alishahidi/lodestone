@@ -99,6 +99,9 @@ describe("The line that says where the user is in git", () => {
     expect(dialog.getByLabelText("Bring it into")).toHaveTextContent("feat/user-change-name");
     await userEvent.click(dialog.getByRole("button", { name: "Merge" }));
     expect(commands.gitGet).not.toHaveBeenCalled();
+    // Two buttons wait for the same thing, and it is said once.
+    expect(dialog.getAllByText("Choose the branch to take from")).toHaveLength(1);
+    expect(dialog.getByRole("button", { name: "Let Claude Code look first" })).toHaveAccessibleDescription("Choose the branch to take from");
     await choose(dialog.getByLabelText("Take everything from"), "staging");
     await choose(dialog.getByLabelText("Bring it into"), "release/2.4");
     commands.gitGet.mockRejectedValueOnce({ code: "invalid", message: "origin has newer commits of release/2.4." });

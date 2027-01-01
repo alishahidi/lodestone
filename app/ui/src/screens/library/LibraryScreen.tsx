@@ -79,8 +79,11 @@ function WhoTab({ workspaceId }: { workspaceId: string }) {
 }
 
 function PacksTab({ workspaceId }: { workspaceId: string }) {
-  const name = useWorkspaces().data?.find((w) => w.id === workspaceId)?.name;
-  return name === undefined ? <LoadingState as="split" label="Loading the packs" rows={8} /> : <Packs workspaceId={workspaceId} name={name} />;
+  const workspaces = useWorkspaces();
+  const name = workspaces.data?.find((w) => w.id === workspaceId)?.name;
+  if (name !== undefined) return <Packs workspaceId={workspaceId} name={name} />;
+  if (workspaces.isPending) return <LoadingState as="split" label="Loading the packs" rows={8} />;
+  return <ErrorState title="Could not load the packs" error={workspaces.error ?? new Error("That workspace no longer exists.")} onRetry={() => void workspaces.refetch()} />;
 }
 
 function TabContent({ tab, workspaceId }: { tab: string; workspaceId: string }) {

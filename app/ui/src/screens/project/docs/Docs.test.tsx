@@ -40,3 +40,19 @@ it("never brings the user back who went elsewhere while the rules were written",
   await act(() => new Promise((done) => setTimeout(done, 20)));
   expect(window.location.hash).toBe("#/p/p1");
 });
+
+it("says once what is missing before documents can be made", async () => {
+  vi.spyOn(commands, "docList").mockResolvedValue([]);
+  vi.spyOn(commands, "docRead").mockRejectedValue({ code: "not_found", message: "Not there.", details: null });
+  window.location.hash = "/p/p1/docs";
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <HashRouter><Docs project={{ id: "p1", name: "billing-api" } as Project} /></HashRouter>
+    </QueryClientProvider>,
+  );
+  fireEvent.click((await screen.findAllByRole("button", { name: /New documents/ }))[0]!);
+  expect(await screen.findAllByText(/^Write a title first/)).toHaveLength(1);
+  for (const name of ["Let Claude Code write it", "Make it empty"]) {
+    expect(screen.getByRole("button", { name })).toHaveAccessibleDescription("Write a title first.");
+  }
+});

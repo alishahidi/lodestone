@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { contrast, cut, showTheme } from "./page";
 import { screens } from "./screens";
 
@@ -170,4 +170,27 @@ test("Persian words are read from the right, and keys and what is around them st
   const title = page.getByRole("region", { name: "Message from shared-lib to billing-api" }).locator("bdi").first();
   expect(await title.evaluate(direction)).toBe("rtl");
   expect(await title.evaluate((el) => getComputedStyle(el.parentElement!).direction)).toBe("ltr");
+});
+
+test("in a small window nothing that is needed is pushed out of its place", async ({ page }) => {
+  const isInside = async (what: Locator, around: Locator) => {
+    await expect(what).toBeVisible();
+    const [a, b] = [(await what.boundingBox())!, (await around.boundingBox())!];
+    return a.x >= b.x - 1 && a.x + a.width <= b.x + b.width + 1;
+  };
+  await page.setViewportSize({ width: 960, height: 600 });
+  // A long name leaves room for the status and the button beside it.
+  await page.goto("/?mock=long#/p/pr0004");
+  const head = page.locator(".placehead > span").first();
+  expect.soft(await isInside(page.getByRole("button", { name: "Copy the path" }), head)).toBe(true);
+  // What failed is said completely, also in the sidebar.
+  await page.goto("/?mock=fail#/w/ws0001");
+  await page.reload();
+  const projects = page.getByRole("button", { name: "Projects could not be read" });
+  expect.soft(await projects.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  // A count stays in one line beside a long title.
+  await page.goto("/?mock=persian#/p/pr0004/roadmap");
+  await page.reload();
+  const count = page.getByText("29 of 29");
+  expect((await count.boundingBox())!.height).toBeLessThan(24);
 });

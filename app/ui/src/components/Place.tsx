@@ -18,7 +18,7 @@ export function Place({ title, note, isLive = false, actions, className, childre
         <h1 dir="auto" className="min-w-0 truncate font-bold" title={title}>{title}</h1>
         {note && (
           // Where both do not fit, the note is cut and not the title.
-          <span dir="auto" role={isLive ? "status" : undefined} className="min-w-0 shrink-[999] truncate text-fg2" title={typeof note === "string" ? note : undefined}>{note}</span>
+          <span dir="auto" role={isLive ? "status" : undefined} className={cn("shrink-[999] truncate text-fg2", typeof note === "string" ? "min-w-0" : "min-w-48")} title={typeof note === "string" ? note : undefined}>{note}</span>
         )}
         {actions && <span className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">{actions}</span>}
       </div>
