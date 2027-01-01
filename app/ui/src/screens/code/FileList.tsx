@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import type { ChangedFile } from "@/bindings";
 import { Icon } from "@/components/Icon";
 import { cn } from "@/lib/cn";
@@ -34,11 +34,12 @@ function FileRow({ path, depth, isList, rows }: { path: string; depth: number; i
   const notes = rows.notesOf(path);
   const name = nameOf(path);
   const isOpen = rows.at === path;
+  const why = useId();
   return (
     <li className={cn("filerow", isOpen && "on")} style={{ paddingLeft: 12 + depth * 14 }}>
       {file ? (
         <label className="ck shrink-0">
-          <input type="checkbox" aria-label={`Commit ${path}`} checked={rows.isTicked(path)} disabled={file.is_repository} onChange={(e) => rows.onTick([path], e.target.checked)} />
+          <input type="checkbox" aria-label={`Commit ${path}`} aria-describedby={file.may_hold_secrets ? why : undefined} checked={rows.isTicked(path)} disabled={file.is_repository} onChange={(e) => rows.onTick([path], e.target.checked)} />
         </label>
       ) : (
         <span className="w-4 shrink-0" />
@@ -47,6 +48,7 @@ function FileRow({ path, depth, isList, rows }: { path: string; depth: number; i
         <span dir="ltr" className={cn("min-w-0 flex-1 truncate", rows.isSeen(path) && "text-fg2")}>
           {name}
           {isList && path !== name && <span className="text-xs text-fg2">{`  ${path.slice(0, -name.length - 1)}`}</span>}
+          {file?.may_hold_secrets && <span id={why} className="block truncate text-xs text-human">May hold secrets</span>}
         </span>
         {rows.isSeen(path) && <Icon name="eye" label="you looked at it" className="text-done" />}
         {notes > 0 && <Icon name="note" label={plural(notes, "note")} className="text-human" />}
@@ -65,18 +67,21 @@ function FolderRows({ folder, depth, rows, isOpenOf, onToggle }: { folder: Folde
       {folder.folders.map((one) => {
         const open = isOpenOf(one.path, depth);
         const mine = within(one).filter((p) => rows.changed.has(p) && !rows.changed.get(p)!.is_repository);
+        // One that may hold secrets is ticked by itself and never with its folder, but the folder can take its tick away.
+        const plain = mine.filter((p) => !rows.changed.get(p)!.may_hold_secrets);
         const on = mine.filter(rows.isTicked).length;
+        const isOn = plain.every(rows.isTicked);
         return (
           <li key={one.path}>
             <div className="filerow" style={{ paddingLeft: 12 + depth * 14 }}>
-              {mine.length > 0 ? (
+              {plain.length > 0 ? (
                 <label className="ck shrink-0">
                   <input
                     type="checkbox"
                     aria-label={`Commit all in ${one.path}`}
                     checked={on === mine.length}
                     ref={(el) => void (el && (el.indeterminate = on > 0 && on < mine.length))}
-                    onChange={(e) => rows.onTick(mine, e.target.checked)}
+                    onChange={() => rows.onTick(isOn ? mine : plain, !isOn)}
                   />
                 </label>
               ) : (

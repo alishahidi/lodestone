@@ -123,6 +123,31 @@ test("files and folders are ticked, found by a word, and every file can be read"
   await expect(page.getByLabel("Ask about tax.ts, or say what to change")).toBeVisible();
 });
 
+test("a new key is not ticked, and says what it means when it is", async ({ page }) => {
+  await page.goto("/?mock=secret#/");
+  await page.setViewportSize({ width: 960, height: 600 });
+  await page.goto(`/?mock=secret#${code}`);
+  const key = page.getByRole("checkbox", { name: "Commit test/server.key" });
+  await expect(key).not.toBeChecked();
+  await expect(key).toHaveAccessibleDescription("May hold secrets");
+  await expect(page.getByRole("checkbox", { name: "Commit all in test" })).toBeChecked({ indeterminate: true });
+  await expect(page.getByRole("button", { name: "Commit 2 files" })).toBeVisible();
+  await key.check();
+  const told = page.getByText("test/server.key may hold secrets. After a push nobody can take it back.");
+  await told.scrollIntoViewIfNeeded();
+  await expect(told).toBeVisible();
+  expect(await cut(page)).toEqual([]);
+  for (const theme of ["dark", "light"] as const) {
+    await showTheme(page, theme);
+    await page.waitForTimeout(300);
+    expect(await contrast(page)).toEqual([]);
+  }
+  await page.getByLabel("Message").fill("chore: a key for the tests");
+  await page.getByRole("button", { name: "Commit 3 files" }).click();
+  await trust(page);
+  await expect(page.getByRole("button", { name: "Undo the commit" })).toBeVisible();
+});
+
 test("four hundred changed files open without waiting", async ({ page }) => {
   await page.setViewportSize(wide);
   await page.addInitScript(() => localStorage.setItem("lodestone.lastWorkspace", "ws0001"));

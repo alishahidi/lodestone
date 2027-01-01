@@ -59,6 +59,8 @@ export function CodeScreen({ project }: { project: Project }) {
   const done = useCode((s) => s.done[id]);
   const setDone = useCode((s) => s.setDone);
   const setLooking = useCode((s) => s.setLooking);
+  const taken = useCode((s) => s.taken[id]);
+  const setTaken = useCode((s) => s.setTaken);
   const [find, setFind] = useState("");
   const [isMainOpen, setMainOpen] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
@@ -158,7 +160,16 @@ export function CodeScreen({ project }: { project: Project }) {
     begin(told);
   };
   const waiting = desk.notes.filter((n) => n.by === "you" && !n.isSent);
-  const isTicked = (path: string) => !changed.get(path)?.is_repository && !desk.left.includes(path);
+  // A file that may hold secrets goes in only when the user ticked it with what is in it now.
+  const mayHoldSecrets = (path: string) => changed.get(path)?.may_hold_secrets ?? false;
+  const nameNow = (path: string) => (patches.has(path) ? (names.get(path) ?? "") : look.stamp);
+  const isTicked = (path: string) => !changed.get(path)?.is_repository && (mayHoldSecrets(path) ? taken?.[path] === nameNow(path) : !desk.left.includes(path));
+  const tick = (all: string[], on: boolean) => {
+    const secrets = all.filter(mayHoldSecrets);
+    const others = all.filter((p) => !mayHoldSecrets(p));
+    if (secrets.length > 0) setTaken(id, Object.fromEntries([...Object.entries(taken ?? {}).filter(([p]) => !secrets.includes(p)), ...(on ? secrets.map((p) => [p, nameNow(p)] as const) : [])]));
+    if (others.length > 0) change(id, (d) => ({ left: on ? d.left.filter((p) => !others.includes(p)) : [...new Set([...d.left, ...others])] }));
+  };
   const ticked = paths.filter((p) => changed.has(p) && isTicked(p));
   const list = isAll ? [...new Set([...(every.data?.paths ?? []), ...paths])].sort() : paths;
   const undo = now?.undoable_merge ? <UndoMerge project={project} commit={now.undoable_merge} subject={look.style[0]} /> : now?.undoable ? <Undo project={project} commit={now.undoable} subject={look.style[0]} /> : null;
@@ -185,14 +196,14 @@ export function CodeScreen({ project }: { project: Project }) {
             find={find}
             isList={isList}
             label={isAll ? "Every file" : "Files that are not committed"}
-            rows={{ changed, patches, at, isTicked, isSeen, onOpen: open, notesOf: (path) => desk.notes.filter((n) => n.path === path && !n.isSent).length, onTick: (all, on) => change(id, (d) => ({ left: on ? d.left.filter((p) => !all.includes(p)) : [...new Set([...d.left, ...all])] })) }}
+            rows={{ changed, patches, at, isTicked, isSeen, onOpen: open, notesOf: (path) => desk.notes.filter((n) => n.path === path && !n.isSent).length, onTick: tick }}
           />
         )}
         {isAll && every.data?.cut && <p className="p-3 text-fg2">This project has more files than are shown here.</p>}
       </div>
       {(look.files.length > 0 || undo) && (
         <div className="scroll commitbox flex flex-col gap-3">
-          {look.files.length > 0 && <CommitForm project={project} look={look} paths={ticked} shared={now?.is_shared ? (now.branch ?? null) : null} />}
+          {look.files.length > 0 && <CommitForm project={project} look={look} paths={ticked} secrets={ticked.filter(mayHoldSecrets)} onCommitted={() => setTaken(id, {})} shared={now?.is_shared ? (now.branch ?? null) : null} />}
           {undo}
         </div>
       )}

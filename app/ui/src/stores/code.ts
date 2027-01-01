@@ -67,6 +67,9 @@ interface CodeStore {
   /** Not kept: after a restart nobody remembers what "undo" was about. */
   done: Record<string, Done | undefined>;
   setDone: (projectId: string, done: Done | undefined) => void;
+  /** New files that may hold secrets and that the user ticked, each with the change that they saw. Not kept: in doubt such a file stays out. */
+  taken: Record<string, Record<string, string> | undefined>;
+  setTaken: (projectId: string, taken: Record<string, string>) => void;
   /** The file that is on the screen, for the box below it. */
   looking: Record<string, string | undefined>;
   setLooking: (projectId: string, path: string | undefined) => void;
@@ -92,6 +95,8 @@ export const useCode = create<CodeStore>()(
       set: (view) => set(view),
       done: {},
       setDone: (projectId, done) => set((s) => ({ done: { ...s.done, [projectId]: done } })),
+      taken: {},
+      setTaken: (projectId, taken) => set((s) => ({ taken: { ...s.taken, [projectId]: taken } })),
       looking: {},
       setLooking: (projectId, path) => set((s) => (s.looking[projectId] === path ? s : { looking: { ...s.looking, [projectId]: path } })),
     }),

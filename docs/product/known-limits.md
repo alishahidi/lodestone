@@ -23,6 +23,7 @@ What Lodestone does not do yet, or not well. The [roadmap](roadmap.md) says what
 - A merge that was begun in a terminal must be ended there.
 - Code knows no language: its colours come from a few rules that most languages share, and are sometimes wrong. It is no editor, and has a button that opens yours.
 - A very long change is shown in part. A file that may hold a secret by its name cannot be changed in Lodestone.
+- Before a commit, a new file that may hold secrets is known by its name only. Nobody looks for a key inside of `notes.txt`.
 - A commit cannot be opened from the picture of the branches yet, and only the newest 300 commits are in it.
 - Pull requests need `gh` or `glab`. For other hosts Lodestone pushes, and you open the request on the website.
 

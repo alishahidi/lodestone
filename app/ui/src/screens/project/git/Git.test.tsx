@@ -7,6 +7,7 @@ import { usePlanning } from "@/stores/planning";
 import { choose, take } from "@/test/pick";
 import { renderWithProviders } from "@/test/render";
 import { CodeScreen } from "@/screens/code/CodeScreen";
+import { useCode } from "@/stores/code";
 import { GitBar } from "./GitBar";
 
 const { commands } = vi.hoisted(() => ({
@@ -27,8 +28,8 @@ const now = (change: Partial<GitNow> = {}): GitNow => ({
 });
 const look: GitLook = {
   files: [
-    { path: "a.ts", is_new: false, is_deleted: false, is_repository: false },
-    { path: "dev.json", is_new: true, is_deleted: false, is_repository: false },
+    { path: "a.ts", is_new: false, is_deleted: false, is_repository: false, may_hold_secrets: false },
+    { path: "dev.json", is_new: true, is_deleted: false, is_repository: false, may_hold_secrets: false },
   ],
   patch: "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-one\n+two\n", cut: false, stamp: "s1", style: ["feat: begin"],
 };
@@ -243,6 +244,86 @@ describe("What is not committed", () => {
     expect(commands.gitCommit).not.toHaveBeenCalled();
     await userEvent.type(screen.getByLabelText("Message"), "feat: two");
     await userEvent.click(button);
-    expect(commands.gitCommit).toHaveBeenCalledWith("p1", ["a.ts"], "feat: two", "s1");
+    expect(commands.gitCommit).toHaveBeenCalledWith("p1", ["a.ts"], "feat: two", "s1", []);
+  });
+
+  describe("with new files that may hold secrets", () => {
+    const fresh = (path: string, may_hold_secrets: boolean) => ({ path, is_new: true, is_deleted: false, is_repository: false, may_hold_secrets });
+    const patchOf = (path: string, text: string) => `diff --git a/${path} b/${path}\nnew file mode 100644\n--- /dev/null\n+++ b/${path}\n@@ -0,0 +1 @@\n+${text}\n`;
+    const withSecrets = (text = "one"): GitLook => ({
+      ...look,
+      files: [look.files[0]!, fresh("conf/app.json", false), fresh("conf/server.key", true), fresh("keys/.env", true)],
+      patch: look.patch + patchOf("conf/app.json", "{}") + patchOf("conf/server.key", text) + patchOf("keys/.env", "A=1"),
+    });
+    const tick = (name: string) => screen.getByRole("checkbox", { name });
+    const open = async () => {
+      const view = renderWithProviders(<CodeScreen project={project} />);
+      expect(await screen.findByRole("button", { name: /^Commit \d/ })).toBeVisible();
+      return view;
+    };
+    beforeEach(() => {
+      useCode.setState({ desks: {}, taken: {} });
+      commands.gitNow.mockResolvedValue(now({ changed: 4, next: "look" }));
+      commands.gitCommit.mockResolvedValue("c1");
+      commands.gitLook.mockResolvedValue(withSecrets());
+    });
+
+    it("does not tick them, and says why", async () => {
+      await open();
+      expect(tick("Commit conf/server.key")).not.toBeChecked();
+      expect(tick("Commit conf/server.key")).toHaveAccessibleDescription("May hold secrets");
+      expect(tick("Commit keys/.env")).not.toBeChecked();
+      expect(tick("Commit conf/app.json")).toBeChecked();
+      expect(tick("Commit conf/app.json")).not.toHaveAccessibleDescription();
+      expect(screen.getAllByText("May hold secrets")).toHaveLength(2);
+      expect(screen.queryByText(/After a push/)).toBeNull();
+      await userEvent.type(screen.getByLabelText("Message"), "feat: two");
+      await userEvent.click(screen.getByRole("button", { name: "Commit 2 files" }));
+      expect(commands.gitCommit).toHaveBeenCalledWith("p1", ["a.ts", "conf/app.json"], "feat: two", "s1", []);
+    });
+
+    it("does not take one with its folder, and lets go of it with its folder", async () => {
+      await open();
+      const folder = tick("Commit all in conf") as HTMLInputElement;
+      expect(folder.indeterminate).toBe(true);
+      // Nothing else is in it, so there is nothing to tick at once.
+      expect(screen.queryByRole("checkbox", { name: "Commit all in keys" })).toBeNull();
+      await userEvent.click(folder);
+      expect(tick("Commit conf/app.json")).not.toBeChecked();
+      await userEvent.click(folder);
+      expect(tick("Commit conf/app.json")).toBeChecked();
+      expect(tick("Commit conf/server.key")).not.toBeChecked();
+      await userEvent.click(tick("Commit conf/server.key"));
+      expect(folder.indeterminate).toBe(false);
+      await userEvent.click(folder);
+      expect(tick("Commit conf/server.key")).not.toBeChecked();
+    });
+
+    it("commits one that the user ticks, after it said what that means", async () => {
+      await open();
+      await userEvent.click(tick("Commit conf/server.key"));
+      expect(screen.getByText("conf/server.key may hold secrets. After a push nobody can take it back.")).toBeVisible();
+      await userEvent.click(tick("Commit keys/.env"));
+      expect(screen.getByText("conf/server.key and keys/.env may hold secrets. After a push nobody can take them back.")).toBeVisible();
+      await userEvent.click(tick("Commit keys/.env"));
+      await userEvent.type(screen.getByLabelText("Message"), "feat: two");
+      await userEvent.click(screen.getByRole("button", { name: "Commit 3 files" }));
+      expect(commands.gitCommit).toHaveBeenCalledWith("p1", ["a.ts", "conf/app.json", "conf/server.key"], "feat: two", "s1", ["conf/server.key"]);
+      // The next file with this name is another decision.
+      await waitFor(() => expect(tick("Commit conf/server.key")).not.toBeChecked());
+    });
+
+    it("asks again when something else is in the file, and keeps no tick on the disk", async () => {
+      const { unmount } = await open();
+      await userEvent.click(tick("Commit conf/server.key"));
+      expect(localStorage.getItem("lodestone.code") ?? "").not.toContain("server.key");
+      unmount();
+      const again = await open();
+      expect(tick("Commit conf/server.key")).toBeChecked();
+      again.unmount();
+      commands.gitLook.mockResolvedValue({ ...withSecrets("two"), stamp: "s2" });
+      await open();
+      await waitFor(() => expect(tick("Commit conf/server.key")).not.toBeChecked());
+    });
   });
 });

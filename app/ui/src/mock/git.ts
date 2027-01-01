@@ -77,8 +77,8 @@ function nowOf(f: Folder, known: Known[]): GitNow {
 }
 
 /** Answers the commands about the user's folder. */
-export function handleGit(all: MockGit, known: Known[], project: Project, mode: { isWaiting: boolean; isMany: boolean }, cmd: string, a: Args): unknown {
-  const f = all.get(project.id) ?? { files: newFiles(mode.isMany), unpushed: 0, ahead: 0, target: "develop", last: ["feat(user): show the name"], undo: null, behind: 3, incoming: 0, merge: null, isMerged: false };
+export function handleGit(all: MockGit, known: Known[], project: Project, mode: { isWaiting: boolean; isMany: boolean; hasSecret: boolean }, cmd: string, a: Args): unknown {
+  const f = all.get(project.id) ?? { files: newFiles(mode.isMany, mode.hasSecret), unpushed: 0, ahead: 0, target: "develop", last: ["feat(user): show the name"], undo: null, behind: 3, incoming: 0, merge: null, isMerged: false };
   all.set(project.id, f);
   const draft = (): MergeDraft => {
     if (!f.merge) throw err("invalid", "No merge waits for you here any more.");
@@ -94,6 +94,8 @@ export function handleGit(all: MockGit, known: Known[], project: Project, mode: 
       } satisfies GitLook;
     case "git_commit": {
       const paths = a.paths as string[];
+      const untold = changedFiles(f.files).find((one) => one.may_hold_secrets && paths.includes(one.path) && !(a.knownSecrets as string[]).includes(one.path));
+      if (untold) throw err("invalid", `${untold.path} may hold secrets, and nobody said that it belongs in git. Tick it under Code if it does. Nothing was committed.`);
       if (a.stamp !== lookStamp(f.files)) throw err("git", "These files changed since you looked at them. Look at them again, then commit. Nothing was committed.");
       f.undo = { ...f.files.committed };
       for (const path of paths) f.files.committed[path] = f.files.now[path];

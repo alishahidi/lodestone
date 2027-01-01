@@ -258,8 +258,11 @@ export const commands = {
 	gitNow: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<GitNow>("git_now", { projectId }, options),
 	/** What is not committed in the user's folder. */
 	gitLook: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<GitLook>("git_look", { projectId }, options),
-	/** Commits the chosen files as they were shown, and gives the commit. */
-	gitCommit: (projectId: string, paths: string[], message: string, stamp: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("git_commit", { projectId, paths, message, stamp }, options),
+	/**
+	 * Commits the chosen files as they were shown, and gives the commit. A new file that may hold secrets is refused, unless
+	 * `known_secrets` names it: the user was told and wants it in.
+	 */
+	gitCommit: (projectId: string, paths: string[], message: string, stamp: string, knownSecrets: string[], options?: InvokeOptions) => __TAURI_INVOKE<string>("git_commit", { projectId, paths, message, stamp, knownSecrets }, options),
 	/**
 	 * Lets Claude Code write the message for a commit of these files, in the style of the last ones. It is told nothing of files
 	 * that may hold secrets.
@@ -1225,6 +1228,8 @@ export type ChangedFile = {
 	is_deleted: boolean,
 	/**  It is a repository of its own, and cannot be committed here. */
 	is_repository: boolean,
+	/**  It is new and may hold secrets, by its name. It only goes into a commit when the user says so. */
+	may_hold_secrets: boolean,
 };
 
 /**  One check and what came of it. */

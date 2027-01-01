@@ -275,4 +275,16 @@ describe("mock IPC", () => {
     expect(await commands.linkList("ws0001")).toHaveLength(links.length + 1);
     await expect(commands.linkKeep(found[0]?.id ?? "")).rejects.toMatchObject({ code: "not_found" });
   });
+
+  it("commits a new file that may hold secrets only when it is named as known", async () => {
+    clearMocks();
+    window.history.replaceState(null, "", "/?mock=secret");
+    installMockIpc();
+    window.history.replaceState(null, "", "/");
+    const look = await commands.gitLook("pr0004");
+    expect(look.files.filter((f) => f.may_hold_secrets).map((f) => f.path)).toEqual(["test/server.key"]);
+    const commit = (known: string[]) => commands.gitCommit("pr0004", ["test/server.key"], "chore: a key", look.stamp, known);
+    await expect(commit([])).rejects.toMatchObject({ code: "invalid" });
+    await expect(commit(["test/server.key"])).resolves.toBe("c0ffee1");
+  });
 });
