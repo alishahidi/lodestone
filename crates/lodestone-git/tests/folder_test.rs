@@ -51,6 +51,18 @@ fn project() -> (tempfile::TempDir, PathBuf) {
 }
 
 #[tokio::test]
+async fn a_change_names_its_file_as_the_list_does_in_any_language() {
+    let (_dir, root) = project();
+    // Also when the user's own settings want the bytes as numbers.
+    run(&root, &["config", "core.quotePath", "true"]);
+    write(&root, "فاکتور.txt", "new\n");
+    let look = Git.look_at_folder(&root).await.unwrap();
+    assert!(look.files.iter().any(|f| f.path == "فاکتور.txt"));
+    let named = look.patch.contains("+++ b/فاکتور.txt");
+    assert!(named, "{}", look.patch);
+}
+
+#[tokio::test]
 async fn a_look_changes_nothing_and_a_commit_takes_only_what_was_chosen() {
     let (_dir, root) = project();
     let before = status(&root);

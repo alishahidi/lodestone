@@ -125,7 +125,7 @@ pub(crate) fn path_of(name: &[u8]) -> PathBuf {
 const IN_PART: &str = "core.sparseCheckout=false";
 
 /// Settings that win over the repository's and the person's.
-const SETTINGS: [&str; 7] = [
+const SETTINGS: [&str; 8] = [
     "core.fsmonitor=false",
     "rebase.autoStash=false",
     "rebase.updateRefs=false",
@@ -137,6 +137,8 @@ const SETTINGS: [&str; 7] = [
     // With `index.skipHash` the shared part of every index has one name. A copy of the index would
     // write over that of the worktree, and changes would not be seen.
     "core.splitIndex=false",
+    // A patch names a Persian file as it is, and not as numbers that no list has.
+    "core.quotePath=false",
 ];
 
 /// Settings for what Lodestone does by itself.
