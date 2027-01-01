@@ -2293,6 +2293,7 @@ function handle(db: Db, cmd: string, a: Args): unknown {
           const task = findTask(db, id);
           return { status: task.status, why: task.status_reason ?? null };
         },
+        skipTask: (id) => void decideTask(db, id, "skipped"),
         pauseTask: (id) => void pauseTask(db, id),
         resumeTask: (id) => findTask(db, id).status === "paused" && void resumeTask(db, id),
         isTrusted: (id) => Boolean(findProject(db, id).project.trusted_at),
