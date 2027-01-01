@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type Ref } from "react";
+import { useEffect, useRef, useState, type Ref, type RefObject } from "react";
 import { useNavigate } from "react-router";
 import type { Project, WalkView } from "@/bindings";
 import { Button } from "@/components/Button";
@@ -13,6 +13,7 @@ import { useWalkAction } from "@/queries/walks";
 import { usePlanning } from "@/stores/planning";
 import { useTalks, type Queued } from "@/stores/talks";
 import { OneBox } from "../box/OneBox";
+import { KeepsKeyboard } from "./KeepsKeyboard";
 
 /** Where the words of a talk are kept until they are sent. */
 export const talkKey = (talkId: string) => `talk-${talkId}`;
@@ -81,7 +82,7 @@ function WhileItWorks({ view, talkId, inputRef }: { view: WalkView; talkId: stri
 }
 
 /** The box below a talk. What is sent belongs to the talk, or begins another way at an earlier place of it. */
-export function TalkBox({ project, talkId, views, isWorking, inputRef }: { project: Project; talkId: string; views: WalkView[]; isWorking: boolean; inputRef: Ref<HTMLTextAreaElement> }) {
+export function TalkBox({ project, talkId, views, takenOut, isWorking, inputRef }: { project: Project; talkId: string; views: WalkView[]; takenOut: ReadonlySet<string>; isWorking: boolean; inputRef: RefObject<HTMLTextAreaElement | null> }) {
   const navigate = useNavigate();
   const key = talkKey(talkId);
   const setText = usePlanning((s) => s.setText);
@@ -114,7 +115,7 @@ export function TalkBox({ project, talkId, views, isWorking, inputRef }: { proje
   const at = another?.after ? views.findIndex((v) => v.walk.id === another.after) : -1;
   const place = !another ? { thread: talkId } : another.after ? { after: another.after } : {};
   // Another way knows only what was said before it.
-  const about = aboutTalk(another ? views.slice(0, at + 1) : views);
+  const about = aboutTalk(another ? views.slice(0, at + 1) : views, takenOut);
   const begun = (view: WalkView, isStill: boolean) => {
     setSendNow(null);
     setAnother(talkId, undefined);
@@ -130,11 +131,13 @@ export function TalkBox({ project, talkId, views, isWorking, inputRef }: { proje
           <Button variant="quiet" onClick={() => setAnother(talkId, undefined)}>Go on here instead</Button>
         </p>
       )}
-      {isWorking && now ? (
-        <WhileItWorks view={views.find((v) => v.walk.state === "running") ?? now} talkId={talkId} inputRef={inputRef} />
-      ) : (
-        <OneBox key={another?.after ?? "here"} projects={[project]} open={project} workspaceId={project.workspace_id} textKey={key} inputRef={inputRef} sendNow={sendNow} onSent={() => setSendNow(null)} talk={{ place, about, onBegun: begun }} />
-      )}
+      <KeepsKeyboard field={inputRef}>
+        {isWorking && now ? (
+          <WhileItWorks view={views.find((v) => v.walk.state === "running") ?? now} talkId={talkId} inputRef={inputRef} />
+        ) : (
+          <OneBox key={another?.after ?? "here"} projects={[project]} open={project} workspaceId={project.workspace_id} textKey={key} inputRef={inputRef} sendNow={sendNow} onSent={() => setSendNow(null)} talk={{ place, about, onBegun: begun }} />
+        )}
+      </KeepsKeyboard>
     </div>
   );
 }

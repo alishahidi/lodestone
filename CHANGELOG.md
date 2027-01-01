@@ -50,6 +50,14 @@ What changed for people who use Lodestone. The versions follow [Semantic Version
 - When you change the whole prompt, Claude Code reads it again before anything starts.
 - The branch you chose, a changed prompt and what was understood are still there after a restart.
 - A new page begins at its top.
+- What Claude Code found is told to the next message of a talk, also when its step needs you or was left out. Your first message stays too in a long talk.
+- Something large is shown before it starts, also in Persian: "This is large. Plan it first?". You can still do it at once.
+- A project that you only name is added, and yours stays. Words that begin with "In web-app, ..." go there, and "Back" takes your project again.
+- Below the words, a linked project says "read too" only for a merge. For anything else Claude Code gets its name, and it says "named".
+- A press right after the last letter is not lost any more.
+- When Lodestone asks something, "Answer" is the main button. "Say something and try again" shows what Claude Code said above the field.
+- A talk says when you took its change out again, and that the tasks of an approved plan run.
+- Start and the buttons of a dialog stay in sight in a small window. When the work ends while you write, you go on writing.
 
 ## [0.1.0-alpha.7] - 2026-12-26
 

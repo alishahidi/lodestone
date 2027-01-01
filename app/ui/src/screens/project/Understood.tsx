@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import type { Asked, Project, Understood, WorkKind } from "@/bindings";
 import { Button, DecideButton, LinkButton } from "@/components/Button";
 import { CopyButton } from "@/components/CopyButton";
@@ -147,6 +147,7 @@ export function UnderstoodCard({ project, answer, isAsking, error, isStarted, on
   const isAnswer = answer.steps.length === 1 && answer.steps[0]?.step === "answer";
   const cannot = !words.trim();
   const send = () => cannot || isAsking || onCorrect(words.trim());
+  const field = useRef<HTMLTextAreaElement>(null);
   return (
     <section aria-label="What Claude Code understood" className="-mx-3 flex min-w-0 basis-full flex-col gap-3 border-t border-line px-3 pt-3">
       <div role="status">
@@ -185,10 +186,17 @@ export function UnderstoodCard({ project, answer, isAsking, error, isStarted, on
       {answer.question && <p dir="auto" className="text-human wrap-anywhere">{answer.question}</p>}
       <Field label={answer.question ? "Your answer" : "Is something different? Say it here."} error={error ? errorMessage(error) : null}>
         {({ id, describedBy }) => (
-          <WriteBox id={id} aria-describedby={describedBy} rows={1} enterSends value={words} onChange={setWords} onSend={send}>
-            <Button className="self-start" busy={isAsking} aria-disabled={cannot} onClick={send}>
-              {isAsking ? "Reading it again" : answer.question ? "Answer" : "Correct it"}
-            </Button>
+          <WriteBox id={id} aria-describedby={describedBy} rows={1} enterSends value={words} onChange={setWords} onSend={send} inputRef={field}>
+            {answer.question ? (
+              // Without words it leads to the field, so that Ctrl+Enter in the box above never goes past the question.
+              <Button variant="primary" data-send className="self-start" busy={isAsking} onClick={() => (cannot ? field.current?.focus() : send())}>
+                {isAsking ? "Reading it again" : "Answer"}
+              </Button>
+            ) : (
+              <Button className="self-start" busy={isAsking} aria-disabled={cannot} onClick={send}>
+                {isAsking ? "Reading it again" : "Correct it"}
+              </Button>
+            )}
           </WriteBox>
         )}
       </Field>

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { intentOf, wordAfterSlash, type Intent } from "./intent";
+import { asksForMerge, intentOf, wordAfterSlash, type Intent, projectAtStart } from "./intent";
 
 /** Real-looking messages, also misspelled and mixed. A question must never become work that changes something by itself. */
 const messages: Record<Intent, string[]> = {
@@ -63,4 +63,17 @@ it("finds the word after a slash, and no path", () => {
   expect(wordAfterSlash("use /rev", 8)).toBe("rev");
   expect(wordAfterSlash("/", 1)).toBe("");
   expect(wordAfterSlash("look at src/api", 15)).toBeNull();
+});
+
+it("knows the project that the words begin with, and no other one", () => {
+  const projects = ["billing", "billing-api", "web-app"].map((name) => ({ name }));
+  const at = (text: string) => projectAtStart(text, projects)?.name ?? null;
+  for (const text of ["In billing-api, fix it", "  in the project billing-api: fix it", "Billing-API: fix it", "در billing-api غلط رو درست کن", "توی پروژه billing-api، درستش کن"]) expect(at(text), text).toBe("billing-api");
+  expect(at("in billing, fix it")).toBe("billing");
+  for (const text of ["Fix it like in billing-api", "billing-api has a wrong title", "in billing-api-old, fix it", "Merge develop, also in web-app", "web-app", ""]) expect(at(text), text).toBeNull();
+});
+
+it("guesses whether a merge is asked for", () => {
+  for (const text of ["Merge develop into this branch", "bring staging in", "استیجینگ رو مرج کن"]) expect(asksForMerge(text), text).toBe(true);
+  for (const text of ["Fix the merged cells", "Open a pull request", "رنگ رو عوض کن"]) expect(asksForMerge(text), text).toBe(false);
 });

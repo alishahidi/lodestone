@@ -61,3 +61,63 @@ it("tells the next message what was said and done, the newest when it is too muc
   expect(long!.text.length).toBeLessThan(6100);
   expect(long!.text).toMatch(/END$/);
 });
+
+it("tells what a session found, also when its step needs the user, failed or was left out", () => {
+  const found = "The task needs you. Nothing was changed. Claude Code said: It is on feat/gateway-check, and not merged.";
+  for (const state of ["needs_you", "failed", "skipped"] as const) {
+    for (const kind of ["answer", "change", "safe"] as const) {
+      const text = aboutTalk([aView("a", { state: "needs_you", steps: [step(kind, state, { note: found, task_id: "t1" })] })])?.text;
+      expect(text, `${kind} ${state}`).toContain("It is on feat/gateway-check, and not merged.");
+      // The next session must not read a failure.
+      expect(text, `${kind} ${state}`).not.toMatch(/needs you|Nothing was changed/);
+    }
+  }
+  // These only wait for a click, or nobody spoke.
+  for (const kind of ["land", "push", "commit", "pull_request", "plan"] as const) expect(aboutTalk([aView("a", { steps: [step(kind, "needs_you", { note: "Not yet." })] })])?.text).not.toContain("Not yet.");
+  expect(aboutTalk([aView("a", { steps: [step("change", "needs_you", { note: "Lodestone needs your trust." })] })])?.text).not.toContain("trust");
+});
+
+it("tells it in the order in which it was said, and that the newer one counts", () => {
+  const steps = [step("answer", "done", { note: "I cannot say.", task_id: "t1" }), step("change", "needs_you", { note: "Found it.", task_id: "t2" })];
+  const talk = [{ question: "Why?", answer: "No access.", at: 0 }, { question: "Where?", answer: "On a branch.", at: 1 }];
+  const text = aboutTalk([aView("a", { steps, talk })])!.text;
+  // What was asked while the change waited is newer than what the change found.
+  const places = ["Why?", "No access.", "I cannot say.", "Found it.", "Where?", "On a branch."].map((words) => text.indexOf(words));
+  expect(places).toEqual(places.toSorted((a, b) => a - b));
+  expect(places).not.toContain(-1);
+  expect(text).toContain("the newer one counts");
+});
+
+it("keeps the first message and the newest finding of a long talk, and cuts the middle with a sign", () => {
+  const long = (name: string, length: number) => `${name} begins. ${"x".repeat(length)} ${name} ends.`;
+  const first = aView("a", { request: "Is the gateway check implemented?", steps: [step("answer", "done", { note: long("Old", 7000), task_id: "t1" })] });
+  const found = aView("b", { request: "Look again", steps: [step("change", "needs_you", { note: "It is on feat/gateway-check.", task_id: "t2" })] });
+  const silent = aView("c", { request: long("Later", 7000), state: "stopped" });
+  const text = aboutTalk([first, found, silent])!.text;
+  expect(text.length).toBeLessThan(6200);
+  expect(text).toContain("The user: Is the gateway check implemented?");
+  expect(text).toContain("It is on feat/gateway-check.");
+  expect(text).toContain("[…]");
+  // One that is too long itself keeps its begin and its end.
+  const one = aboutTalk([aView("a", { request: long("Request", 9000), talk: [{ question: "Why?", answer: long("Answer", 9000), at: 0 }] })])!.text;
+  expect(one.length).toBeLessThan(6200);
+  for (const words of ["Request begins.", "Answer begins.", "Answer ends."]) expect(one).toContain(words);
+});
+
+it("says that a change was taken out again, in the line and to the next message", () => {
+  const view = aView("a", { steps: [step("change", "done", { note: "The total is right.", task_id: "t1" })] });
+  expect(pointsOf(view).at(-1)).toMatchObject({ kind: "join", words: "It is in your folder, not committed", isIn: true });
+  const facts = { takenOut: new Set(["t1"]), plan: null };
+  expect(pointsOf(view, facts).at(-1)).toMatchObject({ kind: "join", words: "You took it out again. It is not in your folder.", isIn: false });
+  expect(aboutTalk([view], facts.takenOut)?.text).toContain("The user took this change out of the folder again.");
+  expect(aboutTalk([view])?.text).not.toContain("took this change out");
+});
+
+it("says that the tasks of an approved plan run, only while they do", () => {
+  const note = "You approved it. Its tasks are on the Board.";
+  const view = aView("a", { request: "Build a portal", steps: [step("plan", "done", { note })] });
+  const noteOf = (plan: string | null) => pointsOf(view, { takenOut: new Set(), plan }).flatMap((p) => (p.kind === "step" ? [p.step.note] : []));
+  expect(noteOf("Build a portal")).toEqual(["You approved it. Its tasks run now."]);
+  expect(noteOf("Another request")).toEqual([note]);
+  expect(noteOf(null)).toEqual([note]);
+});

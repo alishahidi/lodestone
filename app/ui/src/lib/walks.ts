@@ -37,6 +37,9 @@ export const stepNotes: Record<StepKind, string> = {
   pull_request: "You click when you want it.",
 };
 
+/** The words of a session out of a note, without what Lodestone puts before them when its task did not end well. */
+export const saidBy = (note: string | null | undefined) => (note ?? "").trim().replace(/^(The task needs you\.\s*)?(Nothing was changed\.\s*)?(Claude Code said:\s*)?/, "");
+
 /** The glyph of each state of a step. A test that failed is over, but not well. */
 export function stepStatus(step: WalkStep): Status {
   const glyphs = { waiting: "todo", running: "in_progress", needs_you: "needs_human", done: "done", failed: "failed", skipped: "skipped" } as const;

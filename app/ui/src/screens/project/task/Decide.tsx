@@ -10,13 +10,25 @@ import { More, type MenuItem } from "@/components/Menu";
 import { SendKey, WriteBox } from "@/components/WriteBox";
 import { errorMessage } from "@/lib/errors";
 import { filesOf } from "@/lib/patch";
-import { isActive, isResearch, needsPerson } from "@/lib/tasks";
+import { isActive, isResearch, isTakenOut, needsPerson } from "@/lib/tasks";
+import { saidBy } from "@/lib/walks";
 import { useDecideTask, useMoveWork, usePlanningRun, useRetryTask, useTask, useTaskDiff } from "@/queries/hooks";
 import { useDrafts } from "@/stores/drafts";
 import { usePlanning } from "@/stores/planning";
 
 /** Most characters the backend takes. */
 const MAX_FEEDBACK = 4000;
+
+/** Why a task waits: the question of its session, or what Lodestone found. */
+function Why({ reason }: { reason: string }) {
+  const said = saidBy(reason);
+  return (
+    <section aria-label="Why it waits" className="flex min-w-0 flex-col gap-1 border-l-2 border-human pl-3">
+      <h3 className="text-xs text-fg2">{reason.includes("Claude Code said:") ? "Claude Code said" : "Why it waits"}</h3>
+      <p dir="auto" className="whitespace-pre-wrap wrap-anywhere">{said || reason}</p>
+    </section>
+  );
+}
 
 /** Says what should be different, and tries the task again. */
 function Retry({ task, onClose }: { task: Task; onClose: () => void }) {
@@ -61,6 +73,7 @@ function Retry({ task, onClose }: { task: Task; onClose: () => void }) {
         </>
       }
     >
+      {task.status_reason && <Why reason={task.status_reason} />}
       {hasWork && !cannotKeep && (
         <fieldset className="mb-4 flex min-w-0 flex-col gap-2">
           <legend className="sr-only">What happens with the work of the last try</legend>
@@ -194,8 +207,7 @@ function PlanIt({ task, wait }: { task: Task; wait: boolean }) {
 export function InFolder({ task }: { task: Task }) {
   const move = useMoveWork(task.project_id);
   const isIn = task.status === "done";
-  // One that was only skipped has no reason, and its work never was in the folder.
-  if (!task.commit_sha || (!isIn && !task.status_reason)) return null;
+  if (!task.commit_sha || (!isIn && !isTakenOut(task))) return null;
   const run = () =>
     move.mutate({ taskId: task.id, to: isIn ? "out" : "in" }, { onSuccess: () => void toast.success(isIn ? `${task.key} is out of your folder` : `${task.key} is in your folder again`) });
   return (
