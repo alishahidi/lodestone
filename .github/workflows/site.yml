@@ -67,8 +67,20 @@ jobs:
       group: pages
       cancel-in-progress: false
     steps:
+      # The page of `main` tells of an app that nobody can download yet. The newest final release, or else the newest early one.
+      - name: Find the newest release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" --jq \
+            'map(select(.draft | not)) | (map(select(.prerelease | not))[0] // .[0]).tag_name // "main"')
+          echo "The page of $tag is published."
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ steps.release.outputs.tag }}
           persist-credentials: false
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
