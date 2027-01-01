@@ -1,0 +1,1863 @@
+{
+ "alignment": {
+  "additionalProperties": false,
+  "description": "What would make the library shorter, clearer and free of contradictions.",
+  "properties": {
+   "proposals": {
+    "description": "One entry for each change that makes sense alone, the most important one first. Empty when the library is fine as it is.",
+    "items": {
+     "additionalProperties": false,
+     "description": "One change of the library.",
+     "properties": {
+      "confidence": {
+       "description": "`high` when nothing gets lost, `medium` when it is likely, `low` when somebody must decide.",
+       "oneOf": [
+        {
+         "description": "The material says it plainly.",
+         "enum": [
+          "high"
+         ],
+         "type": "string"
+        },
+        {
+         "description": "It is likely what was meant.",
+         "enum": [
+          "medium"
+         ],
+         "type": "string"
+        },
+        {
+         "description": "It is a guess that somebody must check.",
+         "enum": [
+          "low"
+         ],
+         "type": "string"
+        }
+       ]
+      },
+      "edits": {
+       "description": "The changes in the texts of items. Empty when an item only goes.",
+       "items": {
+        "additionalProperties": false,
+        "description": "Other words in the place of some that an item has.",
+        "properties": {
+         "item": {
+          "description": "The number of the item, such as `L3`.",
+          "type": "string"
+         },
+         "new": {
+          "description": "The words in their place. Empty to take them out.",
+          "type": "string"
+         },
+         "old": {
+          "description": "Words of its text, copied exactly. They must stand there only once. Empty to add at the end.",
+          "type": "string"
+         }
+        },
+        "required": [
+         "item",
+         "new",
+         "old"
+        ],
+        "type": "object"
+       },
+       "type": "array"
+      },
+      "excerpt": {
+       "description": "Words of an item that show why, copied exactly, without `...` in the middle.",
+       "type": "string"
+      },
+      "item": {
+       "description": "The number of the item where they stand.",
+       "type": "string"
+      },
+      "overlap": {
+       "additionalProperties": false,
+       "description": "The item that stays, and what it has in common with the others. `null` when only one item is about it.",
+       "properties": {
+        "item": {
+         "description": "The number of the item, such as `L3`.",
+         "type": "string"
+        },
+        "merge": {
+         "description": "How this proposal brings them together, in one sentence.",
+         "type": "string"
+        },
+        "why": {
+         "description": "What both say, or where they disagree, in one sentence.",
+         "type": "string"
+        }
+       },
+       "required": [
+        "item",
+        "merge",
+        "why"
+       ],
+       "type": [
+        "object",
+        "null"
+       ]
+      },
+      "question": {
+       "description": "What the user should check before accepting. Empty when nothing is unclear.",
+       "type": "string"
+      },
+      "removes": {
+       "description": "The numbers of the items that go, such as `L5`, because the item in `overlap` says it all after the edits. Empty when all of them stay.",
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "title": {
+       "description": "What it does, short and on one line, such as `Merge the two rules about money`.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "confidence",
+      "edits",
+      "excerpt",
+      "item",
+      "question",
+      "removes",
+      "title"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   }
+  },
+  "required": [
+   "proposals"
+  ],
+  "title": "AlignmentAnswer",
+  "type": "object"
+ },
+ "change_set": {
+  "additionalProperties": false,
+  "description": "One change in several projects: what each project does, and what they agree on.",
+  "properties": {
+   "changes": {
+    "description": "The projects that change, each once, in the order in which it is best to change them.",
+    "items": {
+     "additionalProperties": false,
+     "description": "The part of one project.",
+     "properties": {
+      "project": {
+       "description": "The name of the project, as it stands in the list.",
+       "type": "string"
+      },
+      "task": {
+       "additionalProperties": false,
+       "description": "Its one task.",
+       "properties": {
+        "acceptance_criteria": {
+         "description": "Checks that decide whether the task is done. At least one, each one testable inside its project.",
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "context_files": {
+         "description": "Files to read first, relative to its project.",
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "description": {
+         "description": "What to build. The session that does the task sees this, the contract, and nothing else of the plan.",
+         "type": "string"
+        },
+        "scope_paths": {
+         "description": "Globs the task may edit, relative to its project, such as `src/invoice/**`. At least one, and never the whole project.",
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "size": {
+         "description": "Relative size.",
+         "oneOf": [
+          {
+           "description": "Extra small.",
+           "enum": [
+            "xs"
+           ],
+           "type": "string"
+          },
+          {
+           "description": "Small.",
+           "enum": [
+            "s"
+           ],
+           "type": "string"
+          },
+          {
+           "description": "Medium.",
+           "enum": [
+            "m"
+           ],
+           "type": "string"
+          },
+          {
+           "description": "Large.",
+           "enum": [
+            "l"
+           ],
+           "type": "string"
+          }
+         ]
+        },
+        "tags": {
+         "description": "Areas the task touches, such as `ui`, `auth` or `db`. Never `research`: every task here changes its project.",
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "title": {
+         "description": "Short title on one line. It becomes the commit message.",
+         "type": "string"
+        },
+        "token_estimate": {
+         "description": "Estimated tokens for the task.",
+         "type": "integer"
+        }
+       },
+       "required": [
+        "acceptance_criteria",
+        "context_files",
+        "description",
+        "scope_paths",
+        "size",
+        "tags",
+        "title",
+        "token_estimate"
+       ],
+       "type": "object"
+      },
+      "why": {
+       "description": "Why it must change, in one short sentence.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "project",
+      "task",
+      "why"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "contract": {
+    "description": "What the projects agree on, so that their parts fit together: exact names, types, addresses and formats, and what must go on working. Markdown, at most 4,000 characters. Every task is told it, word for word.",
+    "type": "string"
+   },
+   "reply": {
+    "default": "",
+    "description": "What to say to the user when they asked for another plan. Leave it out when they did not.",
+    "type": "string"
+   },
+   "title": {
+    "description": "Short name of the whole change on one line, such as `Rename amount to amountMinor`.",
+    "type": "string"
+   },
+   "unchanged": {
+    "description": "The projects of the list that stay as they are, each once.",
+    "items": {
+     "additionalProperties": false,
+     "description": "A project that needs no change.",
+     "properties": {
+      "project": {
+       "description": "The name of the project, as it stands in the list.",
+       "type": "string"
+      },
+      "why": {
+       "description": "Why it can stay as it is, in one short sentence.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "project",
+      "why"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   }
+  },
+  "required": [
+   "changes",
+   "contract",
+   "title",
+   "unchanged"
+  ],
+  "title": "ChangeSetAnswer",
+  "type": "object"
+ },
+ "design": {
+  "additionalProperties": false,
+  "description": "What a design review found. Empty when the design is good.",
+  "properties": {
+   "findings": {
+    "description": "The findings, the worst first, at most 12. Empty when nothing is worth saying.",
+    "items": {
+     "additionalProperties": false,
+     "description": "One thing about the design.",
+     "properties": {
+      "fix": {
+       "description": "What to do instead, exactly enough to do it.",
+       "type": "string"
+      },
+      "place": {
+       "description": "The file and the part of the screen, such as `src/Invoices.tsx, the button \"Send\"`.",
+       "type": "string"
+      },
+      "problem": {
+       "description": "What is wrong, and for whom, in one or two sentences.",
+       "type": "string"
+      },
+      "weight": {
+       "description": "`must` only when somebody cannot use the screen, or a written rule of the project is broken.",
+       "oneOf": [
+        {
+         "description": "Somebody cannot use the screen, or it breaks a design rule that the project wrote down. The work goes back.",
+         "enum": [
+          "must"
+         ],
+         "type": "string"
+        },
+        {
+         "description": "It would be better. The user reads it, and the work is accepted.",
+         "enum": [
+          "could"
+         ],
+         "type": "string"
+        }
+       ]
+      }
+     },
+     "required": [
+      "fix",
+      "place",
+      "problem",
+      "weight"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   }
+  },
+  "required": [
+   "findings"
+  ],
+  "title": "DesignAnswer",
+  "type": "object"
+ },
+ "documents": {
+  "additionalProperties": false,
+  "description": "The documents that guide the work on a request, each in Markdown with a title on its first line.",
+  "properties": {
+   "architecture": {
+    "description": "`ARCHITECTURE.md`: the parts, data and contracts, and what changes in them.",
+    "type": "string"
+   },
+   "prd": {
+    "description": "`PRD.md`: what the request must achieve.",
+    "type": "string"
+   },
+   "rules": {
+    "description": "`RULES.md`: stack, conventions, commands, what is forbidden, what must be tested.",
+    "type": "string"
+   }
+  },
+  "required": [
+   "architecture",
+   "prd",
+   "rules"
+  ],
+  "title": "DocumentsAnswer",
+  "type": "object"
+ },
+ "explained": {
+  "additionalProperties": false,
+  "description": "What a model says about the places of a merge.",
+  "properties": {
+   "places": {
+    "description": "One entry for each place that was given.",
+    "items": {
+     "additionalProperties": false,
+     "description": "What a model says about one place.",
+     "properties": {
+      "is_sure": {
+       "description": "True only when both wishes are clear and the lines keep both.",
+       "type": "boolean"
+      },
+      "ours_wanted": {
+       "description": "What the branch that gets the merge wanted here, in one simple sentence.",
+       "type": "string"
+      },
+      "place": {
+       "description": "The number of the place, as it was given.",
+       "minimum": 0,
+       "type": "integer"
+      },
+      "text": {
+       "description": "Exactly the lines that should stand in this place, without conflict markers. Empty when no line should.",
+       "type": "string"
+      },
+      "theirs_wanted": {
+       "description": "What the other branch wanted here, in one simple sentence.",
+       "type": "string"
+      },
+      "why": {
+       "description": "Why, in one simple sentence. What the user must check, when it is not sure.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "is_sure",
+      "ours_wanted",
+      "place",
+      "text",
+      "theirs_wanted",
+      "why"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   }
+  },
+  "required": [
+   "places"
+  ],
+  "title": "ExplainedAnswer",
+  "type": "object"
+ },
+ "git_words": {
+  "additionalProperties": false,
+  "description": "Words for git that follow the rules of the user.",
+  "properties": {
+   "text": {
+    "description": "The text of a pull request.",
+    "type": "string"
+   },
+   "title": {
+    "description": "The name of a branch, or the title of a pull request.",
+    "type": "string"
+   }
+  },
+  "required": [
+   "text",
+   "title"
+  ],
+  "title": "GitWords",
+  "type": "object"
+ },
+ "lines": {
+  "additionalProperties": false,
+  "description": "Lines that take the place of those that the user chose.",
+  "properties": {
+   "text": {
+    "description": "The whole new text for the chosen lines, with their spaces at the start. Empty when they go away.",
+    "type": "string"
+   },
+   "why": {
+    "description": "One short sentence: what is different, or why nothing can be changed here.",
+    "type": "string"
+   }
+  },
+  "required": [
+   "text",
+   "why"
+  ],
+  "title": "LinesAnswer",
+  "type": "object"
+ },
+ "notes": {
+  "additionalProperties": false,
+  "description": "What was found in a change that is not committed.",
+  "properties": {
+   "notes": {
+    "description": "The notes, the worst first. Empty when nothing was found.",
+    "items": {
+     "additionalProperties": false,
+     "description": "A note at a line of the user's change.",
+     "properties": {
+      "file": {
+       "description": "The file, as the change names it.",
+       "type": "string"
+      },
+      "is_serious": {
+       "description": "True for what breaks something, loses data or opens a door.",
+       "type": "boolean"
+      },
+      "line": {
+       "description": "The line in the file as it is now, from 1.",
+       "minimum": 0,
+       "type": "integer"
+      },
+      "words": {
+       "description": "What is wrong there and what follows from it, in one to three short sentences.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "file",
+      "is_serious",
+      "line",
+      "words"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "text": {
+    "description": "One or two sentences: what was looked at, and the most important.",
+    "type": "string"
+   }
+  },
+  "required": [
+   "notes",
+   "text"
+  ],
+  "title": "NotesAnswer",
+  "type": "object"
+ },
+ "proposals": {
+  "additionalProperties": false,
+  "description": "What is worth keeping of the material.",
+  "properties": {
+   "proposals": {
+    "description": "One entry for each thing worth keeping, in the order of the material. Empty when there is nothing.",
+    "items": {
+     "additionalProperties": false,
+     "description": "One thing worth keeping.",
+     "properties": {
+      "adds": {
+       "description": "What is new.",
+       "oneOf": [
+        {
+         "additionalProperties": false,
+         "description": "Nothing new: the edits are all.",
+         "properties": {
+          "kind": {
+           "enum": [
+            "nothing"
+           ],
+           "type": "string"
+          }
+         },
+         "required": [
+          "kind"
+         ],
+         "type": "object"
+        },
+        {
+         "additionalProperties": false,
+         "description": "What agents must or must not do.",
+         "properties": {
+          "kind": {
+           "enum": [
+            "rule"
+           ],
+           "type": "string"
+          },
+          "paths": {
+           "description": "Globs of the files it is for, such as `src/**/*.java`. Empty for every file.",
+           "items": {
+            "type": "string"
+           },
+           "type": "array"
+          },
+          "projects": {
+           "description": "Names of the projects that use it.",
+           "items": {
+            "type": "string"
+           },
+           "type": "array"
+          },
+          "text": {
+           "description": "The rule in Markdown, short and exact.",
+           "type": "string"
+          }
+         },
+         "required": [
+          "kind",
+          "paths",
+          "projects",
+          "text"
+         ],
+         "type": "object"
+        },
+        {
+         "additionalProperties": false,
+         "description": "An agent that a session can hand work to.",
+         "properties": {
+          "description": {
+           "description": "When to use it, in one sentence.",
+           "type": "string"
+          },
+          "kind": {
+           "enum": [
+            "agent"
+           ],
+           "type": "string"
+          },
+          "projects": {
+           "description": "Names of the projects that use it.",
+           "items": {
+            "type": "string"
+           },
+           "type": "array"
+          },
+          "text": {
+           "description": "Its prompt.",
+           "type": "string"
+          }
+         },
+         "required": [
+          "description",
+          "kind",
+          "projects",
+          "text"
+         ],
+         "type": "object"
+        },
+        {
+         "additionalProperties": false,
+         "description": "How to do a certain kind of work, step by step. A session loads it when it needs it.",
+         "properties": {
+          "description": {
+           "description": "When to use it, in one sentence.",
+           "type": "string"
+          },
+          "kind": {
+           "enum": [
+            "skill"
+           ],
+           "type": "string"
+          },
+          "projects": {
+           "description": "Names of the projects that use it.",
+           "items": {
+            "type": "string"
+           },
+           "type": "array"
+          },
+          "text": {
+           "description": "The steps in Markdown.",
+           "type": "string"
+          }
+         },
+         "required": [
+          "description",
+          "kind",
+          "projects",
+          "text"
+         ],
+         "type": "object"
+        },
+        {
+         "additionalProperties": false,
+         "description": "A program that must run each time something happens in a session.",
+         "properties": {
+          "command": {
+           "description": "The command line. Only what the material names, or a usual command of the project.",
+           "type": "string"
+          },
+          "event": {
+           "description": "An event of Claude Code, such as `Stop`, `PostToolUse` or `PreToolUse`.",
+           "type": "string"
+          },
+          "kind": {
+           "enum": [
+            "hook"
+           ],
+           "type": "string"
+          },
+          "matcher": {
+           "description": "The tools it is for, such as `Edit|Write`. Empty for all, and for events without a tool.",
+           "type": "string"
+          },
+          "projects": {
+           "description": "Names of the projects that use it.",
+           "items": {
+            "type": "string"
+           },
+           "type": "array"
+          }
+         },
+         "required": [
+          "command",
+          "event",
+          "kind",
+          "matcher",
+          "projects"
+         ],
+         "type": "object"
+        },
+        {
+         "additionalProperties": false,
+         "description": "A prompt that the user starts by its name.",
+         "properties": {
+          "description": {
+           "description": "What it does, in one sentence.",
+           "type": "string"
+          },
+          "kind": {
+           "enum": [
+            "command"
+           ],
+           "type": "string"
+          },
+          "projects": {
+           "description": "Names of the projects that use it.",
+           "items": {
+            "type": "string"
+           },
+           "type": "array"
+          },
+          "text": {
+           "description": "The prompt.",
+           "type": "string"
+          }
+         },
+         "required": [
+          "description",
+          "kind",
+          "projects",
+          "text"
+         ],
+         "type": "object"
+        },
+        {
+         "additionalProperties": false,
+         "description": "Knowledge to look up, such as a glossary or how a system works.",
+         "properties": {
+          "kind": {
+           "enum": [
+            "document"
+           ],
+           "type": "string"
+          },
+          "path": {
+           "description": "The file it becomes in a project, such as `docs/glossary.md`.",
+           "type": "string"
+          },
+          "projects": {
+           "description": "Names of the projects that use it.",
+           "items": {
+            "type": "string"
+           },
+           "type": "array"
+          },
+          "text": {
+           "description": "The document in Markdown.",
+           "type": "string"
+          }
+         },
+         "required": [
+          "kind",
+          "path",
+          "projects",
+          "text"
+         ],
+         "type": "object"
+        },
+        {
+         "additionalProperties": false,
+         "description": "Something that was decided, and that is no rule for the daily work.",
+         "properties": {
+          "kind": {
+           "enum": [
+            "decision"
+           ],
+           "type": "string"
+          },
+          "projects": {
+           "description": "Names of the projects it is about. At least one.",
+           "items": {
+            "type": "string"
+           },
+           "type": "array"
+          },
+          "why": {
+           "description": "Why. Empty when the material does not say.",
+           "type": "string"
+          }
+         },
+         "required": [
+          "kind",
+          "projects",
+          "why"
+         ],
+         "type": "object"
+        },
+        {
+         "additionalProperties": false,
+         "description": "Work that somebody must do once.",
+         "properties": {
+          "description": {
+           "description": "What to do, for somebody who has not read the material. With the date, when there is one.",
+           "type": "string"
+          },
+          "done_when": {
+           "description": "How to see that it is done, one line each.",
+           "items": {
+            "type": "string"
+           },
+           "type": "array"
+          },
+          "kind": {
+           "enum": [
+            "task"
+           ],
+           "type": "string"
+          },
+          "project": {
+           "description": "Name of the project.",
+           "type": "string"
+          }
+         },
+         "required": [
+          "description",
+          "done_when",
+          "kind",
+          "project"
+         ],
+         "type": "object"
+        },
+        {
+         "additionalProperties": false,
+         "description": "One project depends on another.",
+         "properties": {
+          "from": {
+           "description": "Name of the project that gives the code, the API or the events.",
+           "type": "string"
+          },
+          "kind": {
+           "enum": [
+            "link"
+           ],
+           "type": "string"
+          },
+          "link": {
+           "description": "How they depend on each other.",
+           "oneOf": [
+            {
+             "description": "It uses the other one's code.",
+             "enum": [
+              "library"
+             ],
+             "type": "string"
+            },
+            {
+             "description": "It calls the other one's API.",
+             "enum": [
+              "api"
+             ],
+             "type": "string"
+            },
+            {
+             "description": "It gets the other one's events.",
+             "enum": [
+              "events"
+             ],
+             "type": "string"
+            },
+            {
+             "description": "Both read the same configuration.",
+             "enum": [
+              "shared_config"
+             ],
+             "type": "string"
+            }
+           ]
+          },
+          "note": {
+           "description": "What the two agreed on, in one or two sentences.",
+           "type": "string"
+          },
+          "to": {
+           "description": "Name of the project that uses them.",
+           "type": "string"
+          }
+         },
+         "required": [
+          "from",
+          "kind",
+          "link",
+          "note",
+          "to"
+         ],
+         "type": "object"
+        }
+       ]
+      },
+      "confidence": {
+       "description": "`high` when the material says it plainly, `medium` when it is likely, `low` when it is a guess.",
+       "oneOf": [
+        {
+         "description": "The material says it plainly.",
+         "enum": [
+          "high"
+         ],
+         "type": "string"
+        },
+        {
+         "description": "It is likely what was meant.",
+         "enum": [
+          "medium"
+         ],
+         "type": "string"
+        },
+        {
+         "description": "It is a guess that somebody must check.",
+         "enum": [
+          "low"
+         ],
+         "type": "string"
+        }
+       ]
+      },
+      "edits": {
+       "description": "Changes in items of the library. Empty when nothing there changes.",
+       "items": {
+        "additionalProperties": false,
+        "description": "Other words in the place of some that an item has.",
+        "properties": {
+         "item": {
+          "description": "The number of the item, such as `L3`.",
+          "type": "string"
+         },
+         "new": {
+          "description": "The words in their place. Empty to take them out.",
+          "type": "string"
+         },
+         "old": {
+          "description": "Words of its text, copied exactly. They must stand there only once. Empty to add at the end.",
+          "type": "string"
+         }
+        },
+        "required": [
+         "item",
+         "new",
+         "old"
+        ],
+        "type": "object"
+       },
+       "type": "array"
+      },
+      "excerpt": {
+       "description": "The words of the material that this comes from, copied exactly, without `...` in the middle.",
+       "type": "string"
+      },
+      "overlap": {
+       "additionalProperties": false,
+       "description": "The item of the library that says something about the same, or that disagrees. `null` when there is none.",
+       "properties": {
+        "item": {
+         "description": "The number of the item, such as `L3`.",
+         "type": "string"
+        },
+        "merge": {
+         "description": "How this proposal brings them together, in one sentence.",
+         "type": "string"
+        },
+        "why": {
+         "description": "What both say, or where they disagree, in one sentence.",
+         "type": "string"
+        }
+       },
+       "required": [
+        "item",
+        "merge",
+        "why"
+       ],
+       "type": [
+        "object",
+        "null"
+       ]
+      },
+      "part": {
+       "description": "The name of the part of the material where they stand, exactly as it is given.",
+       "type": "string"
+      },
+      "question": {
+       "description": "What the user should check before accepting. Empty when nothing is unclear.",
+       "type": "string"
+      },
+      "title": {
+       "description": "Short name on one line, such as `Money and rounding`. It becomes the name of what is added.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "adds",
+      "confidence",
+      "edits",
+      "excerpt",
+      "part",
+      "question",
+      "title"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   }
+  },
+  "required": [
+   "proposals"
+  ],
+  "title": "ProposalsAnswer",
+  "type": "object"
+ },
+ "purposes": {
+  "additionalProperties": false,
+  "description": "What each of the given files is for.",
+  "properties": {
+   "files": {
+    "description": "One entry for each file that was given.",
+    "items": {
+     "additionalProperties": false,
+     "description": "What one file is for.",
+     "properties": {
+      "path": {
+       "description": "The path, exactly as it was given.",
+       "type": "string"
+      },
+      "purpose": {
+       "description": "One line of at most 15 words: what the file is for.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "path",
+      "purpose"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   }
+  },
+  "required": [
+   "files"
+  ],
+  "title": "PurposesAnswer",
+  "type": "object"
+ },
+ "questions": {
+  "additionalProperties": false,
+  "description": "What must be known before planning.",
+  "properties": {
+   "questions": {
+    "description": "At most 5 questions, the most important first. Empty when nothing is unclear.",
+    "items": {
+     "additionalProperties": false,
+     "description": "One question with ready-made answers.",
+     "properties": {
+      "default_option": {
+       "description": "The answer used when the user does not choose. Exactly one of `options`.",
+       "type": "string"
+      },
+      "options": {
+       "description": "2 to 4 different answers to choose from.",
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "question": {
+       "description": "The question, in plain words.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "default_option",
+      "options",
+      "question"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   }
+  },
+  "required": [
+   "questions"
+  ],
+  "title": "QuestionsAnswer",
+  "type": "object"
+ },
+ "reply": {
+  "additionalProperties": false,
+  "description": "The answer to a request that changes nothing.",
+  "properties": {
+   "summary": {
+    "description": "The same in one sentence.",
+    "type": "string"
+   },
+   "text": {
+    "description": "The answer as Markdown, in the language of the request. At most 24,000 characters.",
+    "type": "string"
+   }
+  },
+  "required": [
+   "summary",
+   "text"
+  ],
+  "title": "ReplyAnswer",
+  "type": "object"
+ },
+ "research": {
+  "additionalProperties": false,
+  "description": "What a research run found out.",
+  "properties": {
+   "sources": {
+    "description": "Everything the result rests on: whole addresses of pages that were opened, and files of the project.",
+    "items": {
+     "additionalProperties": false,
+     "description": "Something that a result rests on.",
+     "properties": {
+      "about": {
+       "description": "What it says, in a few words.",
+       "type": "string"
+      },
+      "place": {
+       "description": "The whole address of a page, such as `https://www.example.com/docs`, or a file of the project, such as `src/rates.py`.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "about",
+      "place"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "summary": {
+    "description": "What later tasks must know, in at most 5 short lines of plain text and 600 characters.",
+    "type": "string"
+   },
+   "text": {
+    "description": "The result as Markdown, without a title and without a list of sources. It begins with the answer. At most 24,000 characters.",
+    "type": "string"
+   }
+  },
+  "required": [
+   "sources",
+   "summary",
+   "text"
+  ],
+  "title": "ResearchAnswer",
+  "type": "object"
+ },
+ "review": {
+  "additionalProperties": false,
+  "description": "Which acceptance criteria the changes meet.",
+  "properties": {
+   "criteria": {
+    "description": "Exactly one entry for each criterion, in their order.",
+    "items": {
+     "additionalProperties": false,
+     "description": "Whether one criterion is met.",
+     "properties": {
+      "met": {
+       "description": "True only when the changes show that it is met.",
+       "type": "boolean"
+      },
+      "number": {
+       "description": "The criterion's number, from 1.",
+       "minimum": 0,
+       "type": "integer"
+      },
+      "reason": {
+       "description": "One short sentence: where it is met, or what is missing.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "met",
+      "number",
+      "reason"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   }
+  },
+  "required": [
+   "criteria"
+  ],
+  "title": "ReviewAnswer",
+  "type": "object"
+ },
+ "roadmap": {
+  "additionalProperties": false,
+  "description": "Milestones and tasks for a request.",
+  "properties": {
+   "milestones": {
+    "description": "Milestones in the order they are reached.",
+    "items": {
+     "additionalProperties": false,
+     "description": "A group of tasks with one goal.",
+     "properties": {
+      "goal": {
+       "description": "What finishing the milestone achieves.",
+       "type": "string"
+      },
+      "tasks": {
+       "description": "Its tasks, at least one.",
+       "items": {
+        "additionalProperties": false,
+        "description": "One unit of work for one fresh Claude Code session.",
+        "properties": {
+         "acceptance_criteria": {
+          "description": "Checks that decide whether the task is done. At least one, each one testable.",
+          "items": {
+           "type": "string"
+          },
+          "type": "array"
+         },
+         "context_files": {
+          "description": "Files to read first, relative to the project.",
+          "items": {
+           "type": "string"
+          },
+          "type": "array"
+         },
+         "depends_on": {
+          "description": "Ids of the tasks in this plan that must be done first. No circles.",
+          "items": {
+           "type": "string"
+          },
+          "type": "array"
+         },
+         "description": {
+          "description": "What to build. The session that does the task knows nothing else about the plan.",
+          "type": "string"
+         },
+         "id": {
+          "description": "Name of the task inside this plan, such as `T1`. Unique in the whole plan.",
+          "type": "string"
+         },
+         "scope_paths": {
+          "description": "Globs the task may edit, relative to the project, such as `src/invoice/**`. At least one, and never the whole project. Empty only for a task tagged `research`, which changes nothing.",
+          "items": {
+           "type": "string"
+          },
+          "type": "array"
+         },
+         "size": {
+          "description": "Relative size.",
+          "oneOf": [
+           {
+            "description": "Extra small.",
+            "enum": [
+             "xs"
+            ],
+            "type": "string"
+           },
+           {
+            "description": "Small.",
+            "enum": [
+             "s"
+            ],
+            "type": "string"
+           },
+           {
+            "description": "Medium.",
+            "enum": [
+             "m"
+            ],
+            "type": "string"
+           },
+           {
+            "description": "Large.",
+            "enum": [
+             "l"
+            ],
+            "type": "string"
+           }
+          ]
+         },
+         "tags": {
+          "description": "Areas the task touches, such as `ui`, `auth`, `db` or `research`.",
+          "items": {
+           "type": "string"
+          },
+          "type": "array"
+         },
+         "title": {
+          "description": "Short title on one line. It becomes the commit message.",
+          "type": "string"
+         },
+         "token_estimate": {
+          "description": "Estimated tokens for the task.",
+          "type": "integer"
+         }
+        },
+        "required": [
+         "acceptance_criteria",
+         "context_files",
+         "depends_on",
+         "description",
+         "id",
+         "scope_paths",
+         "size",
+         "tags",
+         "title",
+         "token_estimate"
+        ],
+        "type": "object"
+       },
+       "type": "array"
+      },
+      "title": {
+       "description": "Short title.",
+       "type": "string"
+      },
+      "token_estimate": {
+       "description": "The sum of its tasks' estimates.",
+       "type": "integer"
+      }
+     },
+     "required": [
+      "goal",
+      "tasks",
+      "title",
+      "token_estimate"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "token_estimate": {
+    "description": "The sum of the milestones' estimates.",
+    "type": "integer"
+   }
+  },
+  "required": [
+   "milestones",
+   "token_estimate"
+  ],
+  "title": "Roadmap",
+  "type": "object"
+ },
+ "rules": {
+  "additionalProperties": false,
+  "description": "The rules for git that a model found in files.",
+  "properties": {
+   "rules": {
+    "description": "The rules, at most 10.",
+    "items": {
+     "additionalProperties": false,
+     "description": "A rule for git, and the line that says it.",
+     "properties": {
+      "file": {
+       "description": "The file with that line, as it was given.",
+       "type": "string"
+      },
+      "quote": {
+       "description": "The line that says it, copied exactly.",
+       "type": "string"
+      },
+      "rule": {
+       "description": "The rule in one short sentence.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "file",
+      "quote",
+      "rule"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   }
+  },
+  "required": [
+   "rules"
+  ],
+  "title": "RulesAnswer",
+  "type": "object"
+ },
+ "safety": {
+  "additionalProperties": false,
+  "description": "What Claude Code says about a prepared merge.",
+  "properties": {
+   "not_checked": {
+    "description": "What was not looked at or cannot be known from the files, each in one short sentence.",
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "risks": {
+    "description": "What can go wrong, the worst first. Empty when nothing was found.",
+    "items": {
+     "additionalProperties": false,
+     "description": "Something that can go wrong with a merge.",
+     "properties": {
+      "file": {
+       "description": "The file it is about, as it stands in the change. Null when it is about none.",
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "is_serious": {
+       "description": "It must be put right before the merge.",
+       "type": "boolean"
+      },
+      "words": {
+       "description": "What goes wrong and for whom, in one or two short sentences in the language of the request.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "is_serious",
+      "words"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "text": {
+    "description": "The answer to the request as Markdown, in its language: what the merge changes, for people. At most 24,000 characters.",
+    "type": "string"
+   }
+  },
+  "required": [
+   "not_checked",
+   "risks",
+   "text"
+  ],
+  "title": "SafetyAnswer",
+  "type": "object"
+ },
+ "size": {
+  "additionalProperties": false,
+  "description": "How big a request is, and why.",
+  "properties": {
+   "reasons": {
+    "description": "1 to 5 short reasons for the size, one line each.",
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "size": {
+    "description": "The size that fits the request.",
+    "oneOf": [
+     {
+      "description": "One task, run immediately.",
+      "enum": [
+       "small"
+      ],
+      "type": "string"
+     },
+     {
+      "description": "Short plan of 3–8 tasks; approval required.",
+      "enum": [
+       "medium"
+      ],
+      "type": "string"
+     },
+     {
+      "description": "Full planning pipeline; approval required.",
+      "enum": [
+       "large"
+      ],
+      "type": "string"
+     }
+    ]
+   },
+   "tags": {
+    "description": "Areas the request touches, such as `ui`, `auth`, `db` or `research`.",
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "token_estimates": {
+    "additionalProperties": false,
+    "description": "What the request would cost at each size.",
+    "properties": {
+     "large": {
+      "description": "With questions, documents and a roadmap.",
+      "type": "integer"
+     },
+     "medium": {
+      "description": "As a short plan.",
+      "type": "integer"
+     },
+     "small": {
+      "description": "As one task.",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "large",
+     "medium",
+     "small"
+    ],
+    "type": "object"
+   }
+  },
+  "required": [
+   "reasons",
+   "size",
+   "tags",
+   "token_estimates"
+  ],
+  "title": "SizeAnswer",
+  "type": "object"
+ },
+ "understood": {
+  "additionalProperties": false,
+  "description": "What a request asks for.",
+  "properties": {
+   "branch": {
+    "description": "The branch, when `place` is named. Else null.",
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "brief": {
+    "additionalProperties": false,
+    "default": {
+     "assumed": [],
+     "done_when": [],
+     "not_in_it": []
+    },
+    "description": "What makes a good prompt of the request.",
+    "properties": {
+     "assumed": {
+      "default": [],
+      "description": "What the request does not say and you filled in, at most three short points. Often empty.",
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "done_when": {
+      "default": [],
+      "description": "What somebody can check when the work is over, at most six short points in the language of the request. Empty for a question.",
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "not_in_it": {
+      "default": [],
+      "description": "What a session could easily add and nobody asked for, at most three short points. Often empty.",
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object"
+   },
+   "document": {
+    "additionalProperties": false,
+    "default": null,
+    "description": "The document that the request asks for. Null when it asks for none.",
+    "properties": {
+     "quote": {
+      "description": "The words of the request that ask for it, copied exactly.",
+      "type": "string"
+     },
+     "title": {
+      "description": "Its title, in the language of the request.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "quote",
+     "title"
+    ],
+    "type": [
+     "object",
+     "null"
+    ]
+   },
+   "gives": {
+    "description": "What the user has at the end, in one short sentence in the language of the request.",
+    "type": "string"
+   },
+   "kind": {
+    "description": "What sort of work it mainly is.",
+    "oneOf": [
+     {
+      "description": "Something new, or something that is made different.",
+      "enum": [
+       "feature"
+      ],
+      "type": "string"
+     },
+     {
+      "description": "Something that is wrong is made right.",
+      "enum": [
+       "fix"
+      ],
+      "type": "string"
+     },
+     {
+      "description": "Only words about the project. No file changes.",
+      "enum": [
+       "report"
+      ],
+      "type": "string"
+     },
+     {
+      "description": "Only an opinion about code or a change. No file changes.",
+      "enum": [
+       "review"
+      ],
+      "type": "string"
+     },
+     {
+      "description": "Only the cause of something. No file changes.",
+      "enum": [
+       "investigate"
+      ],
+      "type": "string"
+     },
+     {
+      "description": "What is in the folder is committed, and nothing else.",
+      "enum": [
+       "commit"
+      ],
+      "type": "string"
+     },
+     {
+      "description": "Others are asked to take in a branch, and nothing else.",
+      "enum": [
+       "pull_request"
+      ],
+      "type": "string"
+     },
+     {
+      "description": "The newest commits of the remote or of another branch come in.",
+      "enum": [
+       "pull"
+      ],
+      "type": "string"
+     },
+     {
+      "description": "One branch goes into another one.",
+      "enum": [
+       "merge"
+      ],
+      "type": "string"
+     },
+     {
+      "description": "Two sides that do not fit are joined.",
+      "enum": [
+       "conflicts"
+      ],
+      "type": "string"
+     }
+    ]
+   },
+   "place": {
+    "description": "Where the work goes.",
+    "oneOf": [
+     {
+      "description": "The branch that is checked out.",
+      "enum": [
+       "current"
+      ],
+      "type": "string"
+     },
+     {
+      "description": "A new branch.",
+      "enum": [
+       "new"
+      ],
+      "type": "string"
+     },
+     {
+      "description": "Another branch that the request names.",
+      "enum": [
+       "named"
+      ],
+      "type": "string"
+     }
+    ]
+   },
+   "projects": {
+    "default": [],
+    "description": "Other projects that the request needs. Empty when it is only about this one.",
+    "items": {
+     "additionalProperties": false,
+     "description": "Another project that a request needs.",
+     "properties": {
+      "changes": {
+       "description": "The request wants files changed there. False when it is only read.",
+       "type": "boolean"
+      },
+      "name": {
+       "description": "Its name, as it stands in the list of other projects.",
+       "type": "string"
+      },
+      "why": {
+       "description": "Why the request needs it, in one short sentence in the language of the request.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "changes",
+      "name",
+      "why"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "question": {
+    "description": "One short question, only when it is unclear what is wanted and the answer changes the steps. Else null.",
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "steps": {
+    "description": "The steps, in order. Only what the request asks for.",
+    "items": {
+     "additionalProperties": false,
+     "description": "One step of what was asked for.",
+     "properties": {
+      "branch": {
+       "description": "The other branch, for get, merge and pull_request when the request names one. Else null.",
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "quote": {
+       "description": "The words of the request that ask for it, copied exactly.",
+       "type": "string"
+      },
+      "step": {
+       "description": "What it does.",
+       "oneOf": [
+        {
+         "description": "Claude Code reads and answers. Nothing changes.",
+         "enum": [
+          "answer"
+         ],
+         "type": "string"
+        },
+        {
+         "description": "Claude Code changes files.",
+         "enum": [
+          "change"
+         ],
+         "type": "string"
+        },
+        {
+         "description": "The newest commits come into the branch that is checked out.",
+         "enum": [
+          "get"
+         ],
+         "type": "string"
+        },
+        {
+         "description": "A branch is merged into another one.",
+         "enum": [
+          "merge"
+         ],
+         "type": "string"
+        },
+        {
+         "description": "The project's own commands check it. Nothing changes.",
+         "enum": [
+          "test"
+         ],
+         "type": "string"
+        },
+        {
+         "description": "The changes are committed.",
+         "enum": [
+          "commit"
+         ],
+         "type": "string"
+        },
+        {
+         "description": "The branch is pushed.",
+         "enum": [
+          "push"
+         ],
+         "type": "string"
+        },
+        {
+         "description": "Others are asked to take the branch in.",
+         "enum": [
+          "pull_request"
+         ],
+         "type": "string"
+        }
+       ]
+      },
+      "words": {
+       "description": "The same in a few simple words, in the language of the request.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "quote",
+      "step",
+      "words"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "uses": {
+    "default": [],
+    "description": "Names of the skills, agents, commands and servers of the list that fit this request. Empty when none does.",
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   }
+  },
+  "required": [
+   "gives",
+   "kind",
+   "place",
+   "steps"
+  ],
+  "title": "Understood",
+  "type": "object"
+ },
+ "watch": {
+  "additionalProperties": false,
+  "description": "What the last steps of a session are about.",
+  "properties": {
+   "on_task": {
+    "description": "True when the session still works on its task, or when that is not sure.",
+    "type": "boolean"
+   },
+   "reason": {
+    "description": "One or two short sentences: what it does instead, or why it is on its task.",
+    "type": "string"
+   }
+  },
+  "required": [
+   "on_task",
+   "reason"
+  ],
+  "title": "WatchAnswer",
+  "type": "object"
+ }
+}
