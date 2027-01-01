@@ -97,7 +97,8 @@ export function BranchDetails({ project, row, now, onNew, onMerge, onChoose }: {
   const canDelete = row.is_ours && !row.is_current && row.tasks.every(isOver);
   const removeIt = () => {
     const isStill = markPlace();
-    remove.mutate(name, { onSuccess: () => void (here && isStill() && onChoose(here)) });
+    // Not `onSuccess`: the list is read again first, and these details are gone by then, with what they would have called.
+    remove.mutateAsync(name).then(() => here && isStill() && onChoose(here), () => undefined);
   };
   const canPush = Boolean(now?.remote) && !row.is_remote && (row.unpushed == null || row.unpushed > 0) && !row.incoming;
   const error = move.error ?? push.error ?? undo.error ?? remove.error;
