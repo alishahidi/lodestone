@@ -1,0 +1,175 @@
+---
+import Button from "../app/Button.astro";
+import Piece from "../app/Piece.astro";
+import Status from "../app/Status.astro";
+import SectionHead from "../ui/SectionHead.astro";
+---
+
+<section id="line" data-tone="paper">
+  <div class="wide">
+    <SectionHead title="one line, from your words to the result">
+      Each request is a talk. You see what happens, step by step, and you can go on writing: "this" means what came
+      before.
+    </SectionHead>
+    <div class="line-columns">
+      <Piece theme="light" label="Example of a talk: a merge that waits for a decision" class="line-talk">
+        <ol class="steps">
+          <li class="said">
+            <b>merge develop into feat/login and test it</b>
+          </li>
+          <li class="apart">In a safe copy. feat/login does not change.</li>
+          <li class="side">
+            <Status kind="done" word="What changes" />
+            <small>3 commits, 4 files, 1 database migration.</small>
+          </li>
+          <li class="side">
+            <Status kind="done" word="Does it fit the linked projects" />
+            <small>RATE_API_URL is not set in web-app.</small>
+          </li>
+          <li class="side">
+            <Status kind="done" word="Test it" />
+            <small>The project's own commands passed.</small>
+          </li>
+          <li class="asks">
+            <b>Look at this first</b>
+            <p>RATE_API_URL is not set in web-app. The migration changes a table.</p>
+            <p class="row wrap">
+              <Button word="Do not merge" />
+              <Button word="Merge into feat/login" look="primary" />
+            </p>
+          </li>
+        </ol>
+      </Piece>
+      <ul class="line-words">
+        <li>
+          <h3>in a safe copy</h3>
+          <p>The work leaves your branch and comes back when it is ready. Until then your folder stays as it is.</p>
+        </li>
+        <li>
+          <h3>it stops when something is found</h3>
+          <p>
+            A missing setting, a migration or no test: then a merge waits for your click. A small, clear change begins
+            at once, and you can stop it or take it out again.
+          </p>
+        </li>
+        <li>
+          <h3>another way from here</h3>
+          <p>Try something else from any point of a talk. The first way stays as it is.</p>
+        </li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<style is:global>
+  @layer sections {
+    .line-columns {
+      display: grid;
+      grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr);
+      gap: 32px 56px;
+      align-items: center;
+
+      @media (max-width: 940px) {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+    .line-talk {
+      padding: 20px 22px 22px;
+
+      @media (max-width: 640px) {
+        padding: 16px 14px;
+      }
+    }
+    /* The line of a talk: it leaves the branch on the left, and comes back to it at the end. */
+    .steps {
+      --away: 20px;
+      display: flex;
+      flex-direction: column;
+
+      & li {
+        position: relative;
+        padding: 0 0 16px 48px;
+      }
+      & li::before {
+        content: "";
+        position: absolute;
+        top: 10px;
+        bottom: -10px;
+        left: 5px;
+        border-left: 2px solid var(--line2);
+      }
+      & li:last-child {
+        padding-bottom: 0;
+      }
+      & li:last-child::before {
+        top: 0;
+        bottom: auto;
+        width: calc(2px + var(--away));
+        height: 11px;
+        border: solid var(--verify);
+        border-width: 0 2px 2px 0;
+        border-radius: 0 0 10px;
+      }
+      & .said::after,
+      & .side::after,
+      & .asks::after {
+        content: "";
+        position: absolute;
+        top: 5px;
+        left: 1px;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: var(--acc);
+      }
+      & .apart {
+        color: var(--verify);
+      }
+      & .apart::after {
+        content: "";
+        position: absolute;
+        top: 9px;
+        bottom: 0;
+        left: 5px;
+        width: calc(2px + var(--away));
+        border: solid var(--verify);
+        border-width: 2px 2px 0 0;
+        border-radius: 0 14px 0 0;
+      }
+      & .side::after {
+        left: calc(1px + var(--away));
+        background: var(--bg);
+        border: 2px solid var(--verify);
+      }
+      & .side {
+        background: linear-gradient(var(--verify), var(--verify)) calc(5px + var(--away)) 0 / 2px 100% no-repeat;
+      }
+      & .side .st {
+        white-space: normal;
+      }
+      & .side small {
+        padding-left: 20px;
+      }
+      & .asks::after {
+        border-radius: 0;
+        background: var(--human);
+        transform: rotate(45deg);
+      }
+      & .asks p {
+        margin: 2px 0 12px;
+      }
+      & .asks p:last-child {
+        margin-bottom: 0;
+      }
+    }
+    .line-words {
+      display: grid;
+      gap: 22px;
+
+      & p {
+        margin-top: 2px;
+        color: var(--mut);
+      }
+    }
+  }
+</style>

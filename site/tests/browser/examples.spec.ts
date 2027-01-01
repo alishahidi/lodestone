@@ -120,14 +120,14 @@ test("the window: theme, size, direction and palette", async ({ visit }) => {
   await page.click("[data-choice=direction] [data-value=rtl]");
   await expect(page.locator("[data-window-task]")).toHaveAttribute("dir", "rtl");
 
-  await page.focus("[data-palette-button]");
+  await page.focus("[data-palette-button]:visible");
   await page.keyboard.press("Control+k");
   await expect(page.locator("[data-palette-input]")).toBeFocused();
   await page.keyboard.type("nothing like this");
   await expect(page.locator("[data-palette-none]")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.locator("[data-palette]")).toBeHidden();
-  await expect(page.locator("[data-palette-button]")).toBeFocused();
+  await expect(page.locator("[data-palette-button]:visible")).toBeFocused();
   await page.keyboard.press("Enter");
   await page.keyboard.type("light");
   await expect(page.locator("[data-palette-entry]:visible")).toHaveCount(1);

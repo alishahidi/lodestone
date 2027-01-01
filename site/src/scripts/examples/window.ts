@@ -25,14 +25,16 @@ function choice(name: string, onChoose: (value: string) => void): (value: string
 /** The command palette of the example. */
 function startPalette(app: HTMLElement, useTheme: (theme: Theme) => void): void {
   const parts = findParts(app, {
-    button: "[data-palette-button]",
     palette: "[data-palette]",
     scrim: "[data-palette-scrim]",
     none: "[data-palette-none]",
   });
   const input = find<HTMLInputElement>("[data-palette-input]", app);
-  if (!parts || !input) return;
-  const { button, palette, scrim, none } = parts;
+  // One in the sidebar, and one where there is no sidebar.
+  const buttons = findAll("[data-palette-button]", app);
+  const [inSidebar] = buttons;
+  if (!parts || !input || !inSidebar) return;
+  const { palette, scrim, none } = parts;
   const entries = findAll("[data-palette-entry]", palette);
   let at = 0;
 
@@ -52,7 +54,7 @@ function startPalette(app: HTMLElement, useTheme: (theme: Theme) => void): void 
   };
   const show = (isOpen: boolean) => {
     palette.hidden = scrim.hidden = !isOpen;
-    button.setAttribute("aria-expanded", String(isOpen));
+    for (const button of buttons) button.setAttribute("aria-expanded", String(isOpen));
   };
   const open = () => {
     const place = scrollY;
@@ -64,13 +66,13 @@ function startPalette(app: HTMLElement, useTheme: (theme: Theme) => void): void 
   };
   const close = () => {
     show(false);
-    button.focus({ preventScroll: true });
+    (buttons.find((button) => button.offsetParent !== null) ?? inSidebar).focus({ preventScroll: true });
   };
   const toggle = () => {
     if (palette.hidden) open();
     else close();
   };
-  button.addEventListener("click", toggle);
+  for (const button of buttons) button.addEventListener("click", toggle);
   scrim.addEventListener("click", close);
   input.addEventListener("input", filter);
   app.addEventListener("keydown", (event) => {

@@ -74,7 +74,7 @@ for (const state of ["nothing", "preview"] as const) {
     await openAll(page);
     expect(await page.evaluate(weakTexts)).toEqual([]);
     await page.click("[data-choice=theme] [data-value=dark]");
-    await page.click("[data-palette-button]");
+    await page.click("[data-palette-button]:visible");
     expect(await page.evaluate(weakTexts)).toEqual([]);
   });
 
@@ -175,7 +175,7 @@ test.describe("without scripts", () => {
     page.on("console", () => undefined);
     await visit("preview");
     await expect(page.locator("h1")).toBeVisible();
-    await expect(page.locator("main > section")).toHaveCount(14);
+    await expect(page.locator("main > section")).toHaveCount(15);
     await expect(page.getByText("Fix the rate when an invoice is issued").first()).toBeVisible();
     await expect(page.locator("[data-copy]").first()).toBeHidden();
     await expect(page.locator("[data-motion]")).toBeHidden();

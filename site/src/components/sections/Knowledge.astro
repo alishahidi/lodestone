@@ -100,9 +100,19 @@ const targets = [
           <p class="code" aria-live="polite" data-link-note>
             {chosen.note}
           </p>
+          <p class="row wrap use" aria-live="polite">
+            <Status kind="done" word="fits" data-link-state />
+            <b data-link-use>{chosen.use.name}</b>
+            <span class="path" data-link-at>
+              {chosen.use.at}
+            </span>
+          </p>
         </Piece>
         <h3>a map of what depends on what</h3>
-        <p>Each link keeps what both projects agreed on. A task that touches it is told.</p>
+        <p>
+          Behind each link you see every use, with its file and line. What does not fit any more is said before you
+          commit. Each link keeps what both projects agreed on, and a task that touches it is told.
+        </p>
       </div>
       <div>
         <Piece theme="dark" label="Example of a proposal in the Inbox" data-proposal>

@@ -68,6 +68,23 @@ const borrowed = [
   { text: "Do it now", file: `${ui}/lib/ways.ts` },
   { text: "One session at once. No plan and no review.", file: `${ui}/lib/ways.ts` },
 
+  // A talk
+  { text: "What changes", file: `${ui}/lib/walks.ts` },
+  { text: "Does it fit the linked projects", file: `${ui}/lib/walks.ts` },
+  { text: "Test it", file: `${ui}/lib/walks.ts` },
+  { text: "Look at this first", file: `${ui}/lib/walks.ts` },
+  {
+    text: "In a safe copy. feat/login does not change.",
+    source: 'In a safe copy. ${walk.merge?.into ?? "Your branch"} does not change.',
+    file: `${ui}/lib/talk.ts`,
+  },
+  { text: "Do not merge", behind: "const isOpen = /not committed/", file: `${ui}/screens/talk/Messages.tsx` },
+  {
+    text: "Merge into feat/login",
+    source: '`Merge into ${walk.merge?.into ?? "the branch"}`',
+    file: `${ui}/screens/talk/Messages.tsx`,
+  },
+
   // Questions, and the plan
   { text: "Or your own answer", file: `${project}/plan/QuestionsStep.tsx` },
   {
@@ -151,6 +168,8 @@ const borrowed = [
   { text: "is a library it uses", file: `${ui}/screens/links/words.ts` },
   { text: "gets events from it", file: `${ui}/screens/links/words.ts` },
   { text: "shares config with it", file: `${ui}/screens/links/words.ts` },
+  { text: "fits", source: 'word: "fits"', file: `${ui}/screens/links/words.ts` },
+  { text: "does not fit", source: 'word: "does not fit"', file: `${ui}/screens/links/words.ts` },
   { text: "Goes to", file: `${ui}/screens/inbox/ProposalView.tsx` },
   { text: "It says", file: `${ui}/screens/inbox/ProposalView.tsx` },
   { text: "Accept", file: `${ui}/screens/inbox/ProposalView.tsx` },
@@ -166,6 +185,17 @@ const borrowed = [
   { text: "in sync", source: 'word: "in sync"', file: `${ui}/screens/library/states.ts` },
 
   // The frame of the window, the overview and the palette
+  { text: "New", source: 'label: "New"', file: `${ui}/frame/sections.ts` },
+  { text: "Talks", source: 'title="Talks"', file: `${ui}/frame/Sidebar.tsx` },
+  { text: "All my work", source: 'label: "All my work"', file: `${ui}/frame/sections.ts` },
+  { text: "Project", source: 'label: "Project"', file: `${ui}/frame/sections.ts` },
+  { text: "Code", source: 'label: "Code"', file: `${ui}/frame/sections.ts` },
+  { text: "Branches", source: 'label: "Branches"', file: `${ui}/frame/sections.ts` },
+  { text: "Board", source: 'label: "Board"', file: `${ui}/frame/sections.ts` },
+  { text: "Documents", source: 'label: "Documents"', file: `${ui}/frame/sections.ts` },
+  { text: "2 not committed", source: "{`${now?.changed} not committed`}", file: `${ui}/frame/StatusLine.tsx` },
+  { text: "Ask, or say what to change here", file: `${ui}/frame/SlimBox.tsx` },
+  { text: "Send", behind: 'name="send"', file: `${ui}/frame/SlimBox.tsx` },
   { text: "Overview", file: `${ui}/frame/sections.ts` },
   { text: "Projects", file: `${ui}/frame/sections.ts` },
   { text: "Live", file: `${ui}/frame/sections.ts` },
@@ -176,6 +206,11 @@ const borrowed = [
   { text: "Budget", file: `${ui}/frame/sections.ts` },
   { text: "Reports", file: `${ui}/frame/sections.ts` },
   { text: "Find anything", behind: '<Icon name="search" />', file: `${ui}/frame/SearchButton.tsx` },
+  {
+    text: "1 needs you",
+    source: '{`${count} ${count === 1 ? "needs" : "need"} you`}',
+    file: `${ui}/frame/StatusLine.tsx`,
+  },
   { text: "3 running", source: "{`${count} running`}", file: `${ui}/frame/StatusLine.tsx` },
   { text: "Pause all", file: `${ui}/frame/StatusLine.tsx` },
   { text: "Running now", file: `${ui}/screens/OverviewScreen.tsx` },

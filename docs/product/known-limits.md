@@ -19,7 +19,7 @@ What Lodestone does not do yet, or not well. The [roadmap](roadmap.md) says what
 
 - A project needs git and at least one commit.
 - Projects whose build or tests need git submodules do not work.
-- When a project is added, Lodestone does not find the rules in the folders above it. Import that folder once in the Library.
+- Rules in the folders above a project are found and offered. They count in Lodestone only after you took them into the library.
 - A merge that was begun in a terminal must be ended there.
 - Code knows no language: its colours come from a few rules that most languages share, and are sometimes wrong. It is no editor, and has a button that opens yours.
 - A very long change is shown in part. A file that may hold a secret by its name cannot be changed in Lodestone.
@@ -47,7 +47,6 @@ What Lodestone does not do yet, or not well. The [roadmap](roadmap.md) says what
 - A web page or a PDF is one document. Several documents are not joined into one file.
 
 ## Text that is not saved
-
 
 - What you type in the Inbox, the box of the Library, and items of the library that have fields for keys (hooks, MCP servers and the like) are lost when the app closes: they can hold a secret,
   and Lodestone writes none to the disk. Everything else that you typed is there again.

@@ -107,31 +107,35 @@ export const questions = [
   },
 ] as const;
 
-/** The links of billing-api, and what both projects agreed on for each. */
+/** The links of billing-api: what both projects agreed on for each, and one use that stands behind it. */
 export const projectLinks = [
   {
     id: "api",
     project: "web-app",
     what: "calls its API",
     note: "InvoiceLine.amountMinor is a whole number of minor units. GET /invoices is paged, 50 per page.",
+    use: { name: "GET /invoices", at: "src/api/invoices.ts:27", fits: true },
   },
   {
     id: "library",
     project: "shared-lib",
     what: "is a library it uses",
     note: "@acme/money counts in minor units. Money.fromMajor() still takes the old numbers.",
+    use: { name: "@acme/money", at: "package.json:14", fits: true },
   },
   {
     id: "events",
     project: "mobile",
     what: "gets events from it",
     note: "invoice.paid is sent once for each invoice, with its id and its currency.",
+    use: { name: "invoice.voided", at: "app/src/main/kotlin/Events.kt:22", fits: false },
   },
   {
     id: "config",
     project: "infra",
     what: "shares config with it",
     note: "The names of the database and of the queues come from infra.",
+    use: { name: "DATABASE_URL", at: "src/main/resources/application.yml:6", fits: true },
   },
 ] as const;
 
