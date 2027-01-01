@@ -1510,3 +1510,20 @@ The user chose the design "the living line": a request had been a page with step
 - **The old Home is now "Overview",** until its parts have a better place. No screen went away.
 - **Half written words are kept on the disk,** also of documents, links, rules and workspace tasks. Not kept is what can hold a secret: the Inbox, and items of the library with fields for keys.
 - **A merge into the branch that is checked out says before the start that files are not committed.** Before, that came after the look and the tests, which then ran twice.
+
+## D145. Code and branches are places to work, and not only to look
+The page Code showed a long patch and a form for the commit. For anything else the user went to an editor or a terminal.
+- **Lodestone is no editor.** It shows files, changes and small edits, and one button opens the real editor at the line. So there is no library for an editor, and colours come from a few rules that hold for most languages.
+- **Nothing is written over something newer.** Saving, "Put it in" and "Take this part out" say which text they mean, and are refused when the file changed on the disk meanwhile.
+- **Everything that is written can be undone.** What was there before keeps a name in git (`refs/lodestone/left/files`), and no file is copied elsewhere. A file that may hold a secret by its name is not written at all, because a
+  secret must not come into git.
+- **"Looked at" belongs to a change, and not to a file.** When the change is another one, the file has to be looked at again.
+- **A note finds its line again by the text of the line,** because numbers move. Notes of the user and of Claude Code are the same kind of thing. All of them together begin a talk.
+- **"Change it now" shows the lines first.** Claude Code gets the file, the lines and the wish, and no tools. It writes nothing.
+- **A merge can go on without the network.** When the remote does not answer, or both sides have commits of their own, the user can say "Use what is on this computer". It is never done by itself.
+- **A branch that gets a merge is brought up to date first,** without a checkout, when nothing of this computer is lost by it. Before, the user had to switch to it.
+- **A branch that only the remote has is a branch like the others.** It comes to this computer when somebody switches to it, works on it or merges it.
+- **A merge that a request waits for is ended by the request,** so nobody goes around its look and its tests by the page Code.
+- **A merge that is there already is still looked at and tested,** when git knows by which merge it came. Somebody asked "is it safe?", and "there is nothing to merge" is no answer to that.
+- **"I did it" for a push is looked up in git.** Leaving the step out needs no look.
+- **Tasks and shared branches keep their branch name:** a branch with tasks on it cannot be renamed.

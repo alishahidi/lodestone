@@ -105,6 +105,10 @@ export const commands = {
 	branchName: (projectId: string, request: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("branch_name", { projectId, request }, options),
 	/** The branches of a project, those with work of Lodestone first. */
 	branchList: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<BranchRow[]>("branch_list", { projectId }, options),
+	/** Asks the remote what is new. Nothing of the user's own changes. */
+	branchNews: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("branch_news", { projectId }, options),
+	/** Gives a branch another name on this computer. */
+	branchRename: (projectId: string, name: string, to: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("branch_rename", { projectId, name, to }, options),
 	/** Makes a branch for later work. The folder of the user stays where it is. */
 	branchCreate: (projectId: string, name: string, base: string, finish: Finish, options?: InvokeOptions) => __TAURI_INVOKE<null>("branch_create", { projectId, name, base, finish }, options),
 	/**
@@ -120,9 +124,9 @@ export const commands = {
 	/**
 	 * Brings the newest commits of any branch into any other one. Without `into` that is the one that is checked out. `from` is
 	 * taken where it is newest: as the remote has it now, or as it is on this computer. Without `from` it is the same branch of
-	 * the remote.
+	 * the remote. With `only_here` the remote is not asked, and what is on this computer counts.
 	 */
-	gitGet: (projectId: string, from: string | null, into: string | null, options?: InvokeOptions) => __TAURI_INVOKE<MergeDraft | null>("git_get", { projectId, from, into }, options),
+	gitGet: (projectId: string, from: string | null, into: string | null, onlyHere: boolean, options?: InvokeOptions) => __TAURI_INVOKE<MergeDraft | null>("git_get", { projectId, from, into, onlyHere }, options),
 	/** The merge of a project that waits for the user's decisions. */
 	mergeDraft: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<MergeDraft | null>("merge_draft", { projectId }, options),
 	/** Keeps what the user decided so far. Nothing is merged. */
@@ -138,8 +142,8 @@ export const commands = {
 	mergeFinish: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("merge_finish", { projectId }, options),
 	/** Forgets a merge that is not ended. Nothing of it was in a branch or a file. */
 	mergeDrop: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("merge_drop", { projectId }, options),
-	/** Undoes the last merge into the branch that is checked out. The merge is kept under another name. */
-	gitUndoMerge: (projectId: string, commit: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_undo_merge", { projectId, commit }, options),
+	/** Undoes the last merge into a branch, or into the one that is checked out. The merge is kept under another name. */
+	gitUndoMerge: (projectId: string, commit: string, name: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_undo_merge", { projectId, commit, name }, options),
 	/** Finds what belongs to a message. `project_id` is the project that is open, when one is. */
 	requestDetect: (workspaceId: string, projectId: string | null, text: string, options?: InvokeOptions) => __TAURI_INVOKE<Related>("request_detect", { workspaceId, projectId, text }, options),
 	/**
@@ -196,6 +200,8 @@ export const commands = {
 	 * and then waits for a click.
 	 */
 	walkSkipLook: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("walk_skip_look", { id }, options),
+	/** Goes on with a merge without asking the remote: what is on this computer counts. */
+	walkUseHere: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("walk_use_here", { id }, options),
 	/** The user did the step that only they do: a commit, a push or a pull request. */
 	walkDidIt: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("walk_did_it", { id }, options),
 	/** Forgets a request. What it did stays, also in git. */
@@ -221,6 +227,29 @@ export const commands = {
 	branchPullCheck: (projectId: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<PullState>("branch_pull_check", { projectId, name }, options),
 	/** Deletes a branch that Lodestone made. Its commits stay in the repository under another name. */
 	branchDelete: (projectId: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("branch_delete", { projectId, name }, options),
+	/** Every file of a project that git does not ignore. */
+	codeFiles: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<CodeFiles>("code_files", { projectId }, options),
+	/** The text of one file. */
+	codeRead: (projectId: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<CodeText>("code_read", { projectId, path }, options),
+	/** Saves what the user typed into a file that is there. `stamp` is of the text that they began with. */
+	codeSave: (projectId: string, path: string, text: string, stamp: string, options?: InvokeOptions) => __TAURI_INVOKE<Written>("code_save", { projectId, path, text, stamp }, options),
+	/** Takes one changed part of a file back to how it was committed. `stamp` is of the look that showed it. */
+	codeTakeOut: (projectId: string, path: string, part: CodePart, stamp: string, options?: InvokeOptions) => __TAURI_INVOKE<Written>("code_take_out", { projectId, path, part, stamp }, options),
+	/** Undoes [`code_save`] or [`code_take_out`]: the file is again what it was before, when nobody changed it since. */
+	codePutBack: (projectId: string, path: string, written: Written, options?: InvokeOptions) => __TAURI_INVOKE<null>("code_put_back", { projectId, path, written }, options),
+	/** Opens a file in the user's own editor, at a line when the editor is one that Lodestone knows. */
+	codeOpen: (projectId: string, path: string, line: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("code_open", { projectId, path, line }, options),
+	/** Lets Claude Code write other lines for the lines `from` to `to` of a file. Nothing is written: the user sees them first. */
+	codeChange: (projectId: string, path: string, from: number, to: number, wish: string, stamp: string, options?: InvokeOptions) => __TAURI_INVOKE<LinesAnswer>("code_change", { projectId, path, from, to, wish, stamp }, options),
+	/**
+	 * Lets Claude Code look at what is not committed, and gives its notes at the lines. It is told nothing of files that may hold
+	 * secrets.
+	 */
+	codeReview: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<NotesAnswer>("code_review", { projectId }, options),
+	/** Stops [`code_change`] or [`code_review`]. Does nothing when none runs. */
+	codeStop: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("code_stop", { projectId }, options),
+	/** The newest commits of every branch, to draw how they go together. */
+	gitHistory: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<HistoryRow[]>("git_history", { projectId }, options),
 	/** How the user's folder stands in git, and what fits next. */
 	gitNow: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<GitNow>("git_now", { projectId }, options),
 	/** What is not committed in the user's folder. */
@@ -935,6 +964,8 @@ export type BranchOption = {
 	tasks: number,
 	/**  Why no work can go on in it. It can still be a start. */
 	why_not?: string | null,
+	/**  Only the remote has it. It comes to this computer when somebody chooses it. */
+	is_remote: boolean,
 };
 
 /**  A branch as the user sees it. */
@@ -963,6 +994,14 @@ export type BranchRow = {
 	pr_url?: string | null,
 	/**  How that was when Lodestone looked last. */
 	pr_state?: PullState | null,
+	/**  Commits that the remote does not have. `None` when it was never pushed, or there is no remote. */
+	unpushed?: number | null,
+	/**  Commits of the remote that are not on this computer. */
+	incoming?: number | null,
+	/**  The last merge into it, while it can be undone. */
+	undoable_merge?: string | null,
+	/**  Only the remote has it. */
+	is_remote: boolean,
 };
 
 /**  What the user said about how a project works with git. What is `None` is found out: see [`crate::facts`]. */
@@ -1278,6 +1317,50 @@ export type CloseAnswer =
 export type CloseAskedEvent = {
 	/**  What runs. */
 	at_work: AtWork,
+};
+
+/**  The files of a project. */
+export type CodeFiles = {
+	/**  Their paths, with `/` between the folders. */
+	paths: string[],
+	/**  There are more. */
+	cut: boolean,
+};
+
+/**  A note at a line of the user's change. */
+export type CodeNote = {
+	/**  The file, as the change names it. */
+	file: string,
+	/**  The line in the file as it is now, from 1. */
+	line: number,
+	/**  What is wrong there and what follows from it, in one to three short sentences. */
+	words: string,
+	/**  True for what breaks something, loses data or opens a door. */
+	is_serious: boolean,
+};
+
+/**  Lines that were changed together, counted as in a patch without lines around them. */
+export type CodePart = {
+	/**  The first line of before, or the line before it when there was none. */
+	old_from: number,
+	/**  How many there were. */
+	old_lines: number,
+	/**  The first line of now, or the line before it when there is none. */
+	new_from: number,
+	/**  How many there are. */
+	new_lines: number,
+};
+
+/**  One file with its text. */
+export type CodeText = {
+	/**  Its path in the project. */
+	path: string,
+	/**  The text. */
+	text: string,
+	/**  Says which text this is, so that saving never takes the place of a newer one. */
+	stamp: string,
+	/**  It may hold secrets by its name, so the window writes nothing of it anywhere else. */
+	is_secret: boolean,
 };
 
 /**  How sure a proposal is. */
@@ -1758,6 +1841,22 @@ export type HealthReport = {
 	os: string,
 };
 
+/**  One commit of the picture of all branches. */
+export type HistoryRow = {
+	/**  Its name in git. */
+	id: string,
+	/**  The commits it was made on: two for a merge. */
+	parents: string[],
+	/**  Who made it. */
+	author: string,
+	/**  When, in milliseconds. */
+	made_at: number,
+	/**  The first line of its message. */
+	subject: string,
+	/**  The branches that end here. */
+	branches: string[],
+};
+
 /**  What became of something that was dropped. */
 export type InboxAdded = 
 /**  It is in the Inbox, and can be read. */
@@ -2182,6 +2281,14 @@ export type LimitUse = {
 	level: Level,
 };
 
+/**  Lines that take the place of those that the user chose. */
+export type LinesAnswer = {
+	/**  The whole new text for the chosen lines, with their spaces at the start. Empty when they go away. */
+	text: string,
+	/**  One short sentence: what is different, or why nothing can be changed here. */
+	why: string,
+};
+
 /**  A link as somebody wants it. */
 export type LinkDraft = {
 	/**  The project that gives something: code, an API, events or its configuration. */
@@ -2442,6 +2549,14 @@ export type NextStep =
 "choose_target" | 
 /**  There is nothing to do. */
 "nothing";
+
+/**  What was found in a change that is not committed. */
+export type NotesAnswer = {
+	/**  One or two sentences: what was looked at, and the most important. */
+	text: string,
+	/**  The notes, the worst first. Empty when nothing was found. */
+	notes: CodeNote[],
+};
 
 /**  How it is with notifications on the desktop. */
 export type NotificationSettings = {
@@ -4206,6 +4321,10 @@ export type WalkMerge = {
 	ours: string,
 	/**  The merge itself, on no branch. Empty until it is made, and when there is nothing to bring in. */
 	commit: string,
+	/**  The merge stands still because of the remote, and can go on with what is on this computer. */
+	can_use_here?: boolean,
+	/**  The user said to take only what is on this computer. The remote is not asked. */
+	only_here?: boolean,
 };
 
 /**  How far a request is. */
@@ -4410,6 +4529,14 @@ export type WorkspaceBudget = {
 	by_project: UsageChart,
 	/**  What happens near a limit. */
 	rules: BudgetRules,
+};
+
+/**  A file after it was written, and the way back. */
+export type Written = {
+	/**  Says which text is there now. `None` when the file is gone. */
+	stamp?: string | null,
+	/**  By this git has the text of before. `None` when there was no file. */
+	kept?: string | null,
 };
 
 /**  The written plan, as its files are now. */

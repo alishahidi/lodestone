@@ -269,6 +269,12 @@ pub struct WalkMerge {
     pub ours: String,
     /// The merge itself, on no branch. Empty until it is made, and when there is nothing to bring in.
     pub commit: String,
+    /// The merge stands still because of the remote, and can go on with what is on this computer.
+    #[serde(default)]
+    pub can_use_here: bool,
+    /// The user said to take only what is on this computer. The remote is not asked.
+    #[serde(default)]
+    pub only_here: bool,
 }
 
 /// A question about a request, and its answer.
@@ -418,6 +424,8 @@ fn merge_of(
         into: into.to_owned(),
         ours: String::new(),
         commit: String::new(),
+        can_use_here: false,
+        only_here: false,
     })
 }
 
@@ -433,6 +441,14 @@ impl Walk {
             if self.is_in_merge(at) && !self.steps[at].is_over() {
                 self.steps[at].state = StepState::Skipped;
             }
+        }
+    }
+
+    /// Leaves out only the end of a merge that the branch has already. What asks about it is still answered.
+    pub fn leave_out_landing(&mut self, why: &str) {
+        if let Some(step) = self.steps.iter_mut().find(|s| s.kind == StepKind::Land) {
+            step.state = StepState::Skipped;
+            step.note = Some(why.to_owned());
         }
     }
 

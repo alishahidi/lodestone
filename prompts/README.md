@@ -28,6 +28,8 @@ What Lodestone asks Claude Code. A word in double braces is filled in by Lodesto
 | `answer.md` | An answer, a review or the cause of something, without a change | `task`, `rules`, `state` |
 | `resolve.md` | What both sides of a merge wanted where they do not fit, and the lines to take | `ours`, `theirs`, `places` |
 | `facts.md` | The rules for git in a project's own files, each with the line that says it | `files` |
+| `lines.md` | Other lines for some that the user chose in a file | `wish`, `path`, `lines`, `file` |
+| `notes.md` | Notes at the lines of a change that is not committed | `rules`, `links`, `change` |
 | `correct.md` | A corrected answer, after a wrong one | `prompt`, `answer`, `problems` |
 
 ## Use your own

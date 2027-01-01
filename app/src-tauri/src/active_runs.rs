@@ -31,6 +31,8 @@ pub enum Job {
     Reading,
     /// Works through the steps of a request.
     Walking,
+    /// Changes some lines, or looks at a change that is not committed.
+    LookingAtCode,
     /// A run that only shows that Claude Code answers.
     Trial,
 }

@@ -6,6 +6,7 @@ use lodestone_budget::Blocked;
 use lodestone_context::packet::{inside, packet, Piece};
 use lodestone_context::secrets::mask;
 use lodestone_domain::changes::answer::ChangeSetAnswer;
+use lodestone_domain::code::{LinesAnswer, NotesAnswer};
 use lodestone_domain::conflicts::ExplainedAnswer;
 use lodestone_domain::design::DesignAnswer;
 use lodestone_domain::facts::{RulesAnswer, USUAL_PATTERN};
@@ -29,12 +30,12 @@ use lodestone_store::{new_id, NewRun, NewWorkspaceRun, Store, StoreError};
 
 use crate::answer::{
     alignment_schema, change_set_schema, design_schema, documents_schema, explained_schema,
-    git_words_schema, proposals_schema, purposes_schema, questions_schema, read_alignment,
-    read_change_set, read_design, read_documents, read_explained, read_git_words, read_proposals,
-    read_purposes, read_questions, read_reply, read_research, read_review, read_roadmap,
-    read_rules, read_safety, read_size, read_understood, read_watch, reply_schema, research_schema,
-    review_schema, roadmap_schema, rules_schema, safety_schema, size_schema, understood_schema,
-    watch_schema, Rejected,
+    git_words_schema, lines_schema, notes_schema, proposals_schema, purposes_schema,
+    questions_schema, read_alignment, read_change_set, read_design, read_documents, read_explained,
+    read_git_words, read_lines, read_notes, read_proposals, read_purposes, read_questions,
+    read_reply, read_research, read_review, read_roadmap, read_rules, read_safety, read_size,
+    read_understood, read_watch, reply_schema, research_schema, review_schema, roadmap_schema,
+    rules_schema, safety_schema, size_schema, understood_schema, watch_schema, Rejected,
 };
 use crate::attached::{for_a_plan, with_files, Told};
 use crate::documents::DocumentError;
@@ -756,6 +757,56 @@ impl<R: AgentRunner> Planner<R> {
         let told = told.collect::<Vec<_>>().join("\n\n");
         let values = [("files", told.as_str())];
         let read = |json: &str| read_rules(json, files);
+        self.ask(Asker::Project(project), &job, &values, read, on_event)
+            .await
+    }
+
+    /// Changes some lines of one file as the user says. `told` is the wish, the path, the lines and the file around them. Nothing
+    /// is written. `on_event` as in [`Planner::size`].
+    pub async fn change_lines(
+        &self,
+        project: &Project,
+        [wish, path, lines, file]: [&str; 4],
+        on_event: impl FnMut(PlanningEvent) + Send,
+    ) -> Result<LinesAnswer, PlanningError> {
+        let job = Job {
+            is_told_all: true,
+            ..Job::new(
+                &project.root_path,
+                RunKind::Research,
+                5,
+                Template::Lines,
+                lines_schema(),
+            )
+        };
+        let values = [
+            ("wish", wish),
+            ("path", path),
+            ("lines", lines),
+            ("file", file),
+        ];
+        self.ask(Asker::Project(project), &job, &values, read_lines, on_event)
+            .await
+    }
+
+    /// Looks at what is not committed and gives notes at its lines. `files` are the paths that it changes and how many lines each
+    /// has now. `on_event` as in [`Planner::size`].
+    pub async fn notes_on_change(
+        &self,
+        project: &Project,
+        [rules, links, change]: [&str; 3],
+        files: &[(String, u32)],
+        on_event: impl FnMut(PlanningEvent) + Send,
+    ) -> Result<NotesAnswer, PlanningError> {
+        let job = Job::new(
+            &project.root_path,
+            RunKind::Research,
+            project.settings.max_turns_for(TaskSize::M),
+            Template::Notes,
+            notes_schema(),
+        );
+        let values = [("rules", rules), ("links", links), ("change", change)];
+        let read = |json: &str| read_notes(json, files);
         self.ask(Asker::Project(project), &job, &values, read, on_event)
             .await
     }

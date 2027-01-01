@@ -1,18 +1,19 @@
 /** The user's own folder in the browser's stand-in. Nothing here is git. */
 import type { Check, Decision, Explained, Finish, GitLook, GitNow, GitWords, MergeDraft, Project, ProjectFacts, QuotedRule } from "@/bindings";
 import { hereOf, type Known } from "./branches";
+import { changedFiles, handleCode, lookStamp, newFiles, patchOf, type Files } from "./code";
 import { err } from "./library";
 
 type Args = Record<string, unknown>;
 
 interface Folder {
-  files: string[];
+  files: Files;
   unpushed: number;
   ahead: number;
   target: string | null;
   last: string[];
-  /** The files of the last commit, while it can be taken back. */
-  undo: string[] | null;
+  /** What was committed before the last commit, while it can be taken back. */
+  undo: Files["committed"] | null;
   /** How many commits the target has that are not here. */
   behind: number;
   incoming: number;
@@ -26,10 +27,6 @@ interface Folder {
 export type MockGit = Map<string, Folder>;
 
 const branch = "feat/login";
-const patches: Record<string, string> = {
-  "src/user/name.ts": "diff --git a/src/user/name.ts b/src/user/name.ts\n--- a/src/user/name.ts\n+++ b/src/user/name.ts\n@@ -1,2 +1,3 @@\n export const rename = (user, name) => {\n-  user.name = name;\n+  user.name = name.trim();\n+  user.changedAt = Date.now();\n",
-  "test/name.test.ts": "diff --git a/test/name.test.ts b/test/name.test.ts\nnew file mode 100644\n--- /dev/null\n+++ b/test/name.test.ts\n@@ -0,0 +1 @@\n+it(\"trims a name\", () => expect(rename({}, \" Ada \")).toBe(\"Ada\"));\n",
-};
 
 const part = (before: string, ours: string, theirs: string, after: string) => [{ same: before }, { place: { base: "", ours, theirs, ours_is_there: true, theirs_is_there: true } }, { same: after }];
 
@@ -69,38 +66,40 @@ function nowOf(f: Folder, known: Known[]): GitNow {
   const branch = hereOf(known);
   const about = known.find((k) => k.name === branch);
   const has = about?.pr_url != null;
+  const changed = changedFiles(f.files).length;
   const beside = !f.target ? "choose_target" : f.unpushed ? "push" : f.ahead && !has ? "pull_request" : "nothing";
   return {
     branch, is_shared: false, target: f.target ? { value: f.target, why: "you chose it" } : null, targets: ["develop", "main"],
     finish: { value: "pull_request" satisfies Finish, why: "12 of its last changes came by pull request" },
-    changed: f.files.length, remote: "origin", unpushed: f.unpushed, incoming: f.incoming, ahead: f.target ? f.ahead : null, behind: f.target ? f.behind : null,
-    target_unpushed: 0, middle: null, pr_url: about?.pr_url ?? null, pr_state: about?.pr_state ?? null, undoable: f.undo && "c0ffee1", undoable_merge: f.isMerged ? "c0ffee2" : null, next: f.files.length ? "look" : beside, beside,
+    changed: changed, remote: "origin", unpushed: f.unpushed, incoming: f.incoming, ahead: f.target ? f.ahead : null, behind: f.target ? f.behind : null,
+    target_unpushed: 0, middle: null, pr_url: about?.pr_url ?? null, pr_state: about?.pr_state ?? null, undoable: f.undo && "c0ffee1", undoable_merge: f.isMerged ? "c0ffee2" : null, next: changed ? "look" : beside, beside,
   };
 }
 
 /** Answers the commands about the user's folder. */
-export function handleGit(all: MockGit, known: Known[], project: Project, cmd: string, a: Args): unknown {
-  const f = all.get(project.id) ?? { files: Object.keys(patches), unpushed: 0, ahead: 0, target: "develop", last: ["feat(user): show the name"], undo: null, behind: 3, incoming: 0, merge: null, isMerged: false };
+export function handleGit(all: MockGit, known: Known[], project: Project, mode: { isWaiting: boolean; isMany: boolean }, cmd: string, a: Args): unknown {
+  const f = all.get(project.id) ?? { files: newFiles(mode.isMany), unpushed: 0, ahead: 0, target: "develop", last: ["feat(user): show the name"], undo: null, behind: 3, incoming: 0, merge: null, isMerged: false };
   all.set(project.id, f);
   const draft = (): MergeDraft => {
     if (!f.merge) throw err("invalid", "No merge waits for you here any more.");
     return f.merge;
   };
+  if (cmd.startsWith("code_") || cmd === "git_history") return handleCode(f.files, { projectId: project.id, isTrusted: Boolean(project.trusted_at), isWaiting: mode.isWaiting, here: hereOf(known) }, cmd, a);
   switch (cmd) {
     case "git_now":
       return nowOf(f, known);
     case "git_look":
       return {
-        files: f.files.map((path) => ({ path, is_new: path.startsWith("test/"), is_deleted: false, is_repository: false })),
-        patch: f.files.map((p) => patches[p]).join(""), cut: false, stamp: "5ca1ab1e", style: f.last,
+        files: changedFiles(f.files), patch: patchOf(f.files), cut: false, stamp: lookStamp(f.files), style: f.last,
       } satisfies GitLook;
     case "git_commit": {
       const paths = a.paths as string[];
-      f.files = f.files.filter((p) => !paths.includes(p));
+      if (a.stamp !== lookStamp(f.files)) throw err("git", "These files changed since you looked at them. Look at them again, then commit. Nothing was committed.");
+      f.undo = { ...f.files.committed };
+      for (const path of paths) f.files.committed[path] = f.files.now[path];
       f.last = [String(a.message).split("\n")[0]!, ...f.last];
       f.unpushed += 1;
       f.ahead += 1;
-      f.undo = paths;
       f.isMerged = false;
       return "c0ffee1";
     }
@@ -108,13 +107,17 @@ export function handleGit(all: MockGit, known: Known[], project: Project, cmd: s
       return { title: "fix(user): trim a name", text: "" } satisfies GitWords;
     case "git_undo_commit":
       if (!f.undo) throw err("git", "That commit is not the last one any more, or it was pushed already. Nothing was undone.");
-      f.files = Object.keys(patches).filter((p) => f.files.includes(p) || f.undo?.includes(p));
+      f.files.committed = f.undo;
       f.last = f.last.slice(1);
       f.unpushed -= 1;
       f.ahead -= 1;
       f.undo = null;
       return null;
     case "git_push":
+      if (a.name !== hereOf(known)) {
+        delete known.find((k) => k.name === a.name)?.merged_into;
+        return null;
+      }
       f.unpushed = 0;
       f.undo = null;
       f.isMerged = false;
@@ -124,7 +127,13 @@ export function handleGit(all: MockGit, known: Known[], project: Project, cmd: s
       return null;
     case "git_get":
       // Only a merge into the branch in the folder is one that does not fit.
-      if (a.into && a.into !== branch) return null;
+      if (a.into && a.into !== hereOf(known)) {
+        const to = known.find((k) => k.name === a.into);
+        // The remote does not answer for a branch with this word, as without a network.
+        if (/offline/.test(`${a.from} ${a.into}`) && !a.onlyHere) throw err("beside_remote", "origin did not answer, so nobody knows whether it has something newer. Nothing was merged.");
+        if (to) to.merged_into = "d00dfeed";
+        return null;
+      }
       if (a.from) return (f.merge = clash(String(a.from)));
       f.incoming = 0;
       return null;
@@ -144,6 +153,12 @@ export function handleGit(all: MockGit, known: Known[], project: Project, cmd: s
       f.merge = null;
       return null;
     case "git_undo_merge":
+      if (a.name && a.name !== hereOf(known)) {
+        const to = known.find((k) => k.name === a.name);
+        if (!to?.merged_into) throw err("git", `${String(a.name)} has newer commits, or the merge was pushed already. Nothing was undone.`);
+        delete to.merged_into;
+        return null;
+      }
       Object.assign(f, { isMerged: false, behind: 3, unpushed: f.unpushed - 1, ahead: f.ahead - 1, last: f.last.slice(1) });
       return null;
     case "git_facts":

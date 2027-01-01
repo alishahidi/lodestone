@@ -1,0 +1,88 @@
+import { useState, type FormEvent } from "react";
+import type { GitLook, Project } from "@/bindings";
+import { Button } from "@/components/Button";
+import { Field, Textarea } from "@/components/Field";
+import { Icon } from "@/components/Icon";
+import { SureButton } from "@/components/SureButton";
+import { Working } from "@/components/Working";
+import { errorMessage } from "@/lib/errors";
+import { plural } from "@/lib/format";
+import { useCommit, useCommitWords, useUndoCommit, useUndoMerge } from "@/queries/git";
+import { useKeptText } from "@/stores/planning";
+import { MoveDialog } from "../project/git/MoveDialog";
+import { useTrustFirst } from "../project/plan/useTrustFirst";
+
+/** By this the line with the branch finds the box for the message. */
+export const MESSAGE_ID = "commit-message";
+
+/** The last commit can come back as long as nobody else has it. */
+export function Undo({ project, commit, subject }: { project: Project; commit: string; subject?: string }) {
+  const undo = useUndoCommit(project.id);
+  return (
+    <p className="flex min-w-0 flex-wrap items-center gap-2 text-fg2">
+      <Icon name="commit" />
+      <span className="min-w-0 wrap-anywhere">Last commit: <bdi>{subject}</bdi>. It is not pushed.</span>
+      <SureButton variant="default" sure="Take it back, keep the changes" busy={undo.isPending} onConfirm={() => undo.mutate(commit)}>
+        Undo the commit
+      </SureButton>
+      {undo.isError && <span role="alert" className="text-failed wrap-anywhere">{errorMessage(undo.error)}</span>}
+    </p>
+  );
+}
+
+/** The same for a merge that Lodestone made. */
+export function UndoMerge({ project, commit, subject }: { project: Project; commit: string; subject?: string }) {
+  const undo = useUndoMerge(project.id);
+  return (
+    <p className="flex min-w-0 flex-wrap items-center gap-2 text-fg2">
+      <Icon name="commit" />
+      <span className="min-w-0 wrap-anywhere">Last merge: <bdi>{subject}</bdi>. It is not pushed.</span>
+      <SureButton variant="default" sure="Go back to before the merge" busy={undo.isPending} onConfirm={() => undo.mutate({ commit })}>
+        Undo the merge
+      </SureButton>
+      {undo.isError && <span role="alert" className="text-failed wrap-anywhere">{errorMessage(undo.error)}</span>}
+    </p>
+  );
+}
+
+export function CommitForm({ project, look, paths, shared }: { project: Project; look: GitLook; paths: string[]; shared: string | null }) {
+  const commit = useCommit(project.id);
+  const ask = useCommitWords(project.id);
+  const { withTrust, dialog } = useTrustFirst(project);
+  const [message, setMessage] = useKeptText(project.id, "commit message");
+  const [isMoving, setMoving] = useState(false);
+  const why = paths.length === 0 ? "Choose a file above" : message.trim() ? null : "Write a message first";
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!why && !commit.isPending) withTrust(() => commit.mutate({ paths, message, stamp: look.stamp }, { onSuccess: () => setMessage("") }));
+  };
+  return (
+    <form className="flex min-w-0 flex-col gap-2" onSubmit={submit}>
+      <Field label="Message" hint={look.style[0] ? `Your last commit: ${look.style[0]}` : undefined}>
+        {({ id, describedBy }) => <span id={MESSAGE_ID} tabIndex={-1} onFocus={(e) => e.target === e.currentTarget && e.currentTarget.querySelector("textarea")?.focus()}><Textarea id={id} aria-describedby={describedBy} rows={2} value={message} onChange={(e) => setMessage(e.target.value)} /></span>}
+      </Field>
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <Button variant="primary" type="submit" busy={commit.isPending} aria-disabled={Boolean(why)} title={why ?? undefined}>{`Commit ${plural(paths.length, "file")}`}</Button>
+        <Button
+          busy={ask.isPending} aria-disabled={paths.length === 0}
+          title="It reads the change and uses a few tokens."
+          onClick={() => paths.length > 0 && ask.mutate(paths, { onSuccess: (w) => setMessage([w.title, w.text].filter(Boolean).join("\n\n")) })}
+        >
+          Write it for me
+        </Button>
+        {why && !ask.isPending && <span className="text-xs text-fg2">{why}</span>}
+        <Working of={ask}>reads the change</Working>
+        {shared && (
+          <span className="flex min-w-0 flex-wrap items-center gap-2 text-human">
+            This goes right onto {shared}, which the team shares.
+            <Button onClick={() => setMoving(true)}>Move to another branch</Button>
+          </span>
+        )}
+      </div>
+      {isMoving && <MoveDialog projects={[project]} about={message} onClose={() => setMoving(false)} />}
+      {commit.isError && <p role="alert" className="whitespace-pre-line text-failed wrap-anywhere">{errorMessage(commit.error)}</p>}
+      {ask.isError && <p role="alert" className="text-failed wrap-anywhere">{errorMessage(ask.error)}</p>}
+      {dialog}
+    </form>
+  );
+}

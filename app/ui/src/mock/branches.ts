@@ -13,6 +13,10 @@ export interface Known extends Omit<BranchChoice, "is_new"> {
   pr_state?: PullState;
   /** It is checked out in the folder. */
   here?: boolean;
+  /** Only the remote has it. */
+  is_remote?: boolean;
+  /** The last merge into it, while it can be undone. */
+  merged_into?: string;
 }
 
 /** The branch in the folder of a project. */
@@ -23,7 +27,7 @@ export function switchTo(all: MockBranches, projectId: string, name: string, bas
   const known = knownBranches(all, projectId);
   const here = hereOf(known);
   if (!known.some((k) => k.name === name && !k.gone)) known.push({ name, base: base ?? here, finish: "merge", is_users: false });
-  for (const k of known) k.here = k.name === name;
+  for (const k of known) Object.assign(k, { here: k.name === name, ...(k.name === name && { is_remote: false }) });
 }
 
 /** What the stand-in keeps about branches, by project. */
@@ -33,7 +37,7 @@ const shared = ["main", "develop"];
 const HOUR = 3_600_000;
 
 /** The branches that the user has in every project. */
-const users = (): Known[] => ["main", "develop", "feat/login"].map((name) => ({ name, base: "main", finish: "keep", is_users: true }));
+const users = (): Known[] => [...["main", "develop", "feat/login"].map((name): Known => ({ name, base: "main", finish: "keep", is_users: true })), { name: "feat/tax", base: "main", finish: "keep", is_users: true, is_remote: true }];
 
 export function knownBranches(all: MockBranches, projectId: string): Known[] {
   const known = all.get(projectId) ?? users();
@@ -64,11 +68,12 @@ function suggest(known: Known[], project: Project, request: string, taken: strin
   const isTaken = (name: string) => taken.includes(name) || known.some((k) => k.name === name);
   let name = first;
   for (let n = 2; isTaken(name); n += 1) name = `${first}-${n}`;
+  const isRemote = (n: string) => Boolean(there.find((k) => k.name === n)?.is_remote);
   const names = [...new Set([...there.map((k) => k.name), ...taken.filter((t) => !known.some((k) => k.name === t))])];
   return {
     choice: { name: hereOf(known), base: hereOf(known), finish, is_new: false },
     new: { name, base: base ?? "main", finish, is_new: true },
-    options: names.map((n) => ({ name: n, tasks: taken.filter((t) => t === n).length, why_not: null })),
+    options: names.map((n) => ({ name: n, tasks: taken.filter((t) => t === n).length, why_not: null, is_remote: isRemote(n) })),
   };
 }
 
@@ -101,6 +106,10 @@ function rowsOf(known: Known[], board: Board, now: number): BranchRow[] {
         tasks: tasks.map(({ id, key, title, status }) => ({ id, key, title, status })),
         pr_url: about?.pr_url ?? null,
         pr_state: about?.pr_state ?? null,
+        unpushed: about?.is_remote || !isUsers ? null : about?.merged_into ? 1 : 0,
+        incoming: about?.is_remote || !isUsers ? null : 0,
+        undoable_merge: about?.merged_into ?? null,
+        is_remote: Boolean(about?.is_remote),
       };
     });
 }
@@ -132,6 +141,17 @@ export function handleBranches(all: MockBranches, project: Project, board: Board
       return `${suggest(known, project, String(a.request), taken).new.name}-named`;
     case "branch_list":
       return rows().sort((x, y) => Number(y.is_ours) - Number(x.is_ours));
+    case "branch_news":
+      if (!project.trusted_at) throw err("invalid", "Lodestone needs your trust in this project first: its own git hooks may run.");
+      return null;
+    case "branch_rename": {
+      const to = String(a.to);
+      if (rows().some((r) => r.name === to)) throw err("git", `There is a branch ${to} already.`);
+      if (shared.includes(name)) throw err("invalid", `Your team shares ${name}, so it keeps its name.`);
+      if (rows().find((r) => r.name === name)?.tasks.length) throw err("invalid", `Tasks have their work on ${name}, so it keeps its name.`);
+      own().name = to;
+      return null;
+    }
     case "branch_create":
       takeBranch(all, project, "", taken, { name, base: String(a.base), finish: a.finish as Finish, is_new: true });
       return null;

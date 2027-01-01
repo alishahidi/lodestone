@@ -5,6 +5,7 @@
 //! model reads.
 
 use lodestone_domain::changes::answer::ChangeSetAnswer;
+use lodestone_domain::code::{check_lines, check_notes, LinesAnswer, NotesAnswer};
 use lodestone_domain::conflicts::{check_explained, ExplainedAnswer};
 use lodestone_domain::design::{check_design, DesignAnswer};
 use lodestone_domain::facts::{check_rules, RulesAnswer};
@@ -135,6 +136,26 @@ pub fn rules_schema() -> String {
 /// Reads and checks the rules that were found in `files`, which are paths and texts.
 pub fn read_rules(json: &str, files: &[(String, String)]) -> Result<RulesAnswer, Rejected> {
     read(json, |answer| check_rules(answer, files))
+}
+
+/// JSON Schema of [`LinesAnswer`].
+pub fn lines_schema() -> String {
+    schema_of::<LinesAnswer>()
+}
+
+/// Reads the lines that take the place of others.
+pub fn read_lines(json: &str) -> Result<LinesAnswer, Rejected> {
+    read(json, check_lines)
+}
+
+/// JSON Schema of [`NotesAnswer`].
+pub fn notes_schema() -> String {
+    schema_of::<NotesAnswer>()
+}
+
+/// Reads and checks the notes on a change of `files`, which are paths and how many lines each has.
+pub fn read_notes(json: &str, files: &[(String, u32)]) -> Result<NotesAnswer, Rejected> {
+    read(json, |answer| check_notes(answer, files))
 }
 
 /// JSON Schema of [`WatchAnswer`].

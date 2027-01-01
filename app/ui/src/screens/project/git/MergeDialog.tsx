@@ -7,17 +7,18 @@ import { ErrorState, LoadingState } from "@/components/Feedback";
 import { Field } from "@/components/Field";
 import { Select } from "@/components/Select";
 import { branchOptions } from "@/lib/branches";
-import { errorMessage } from "@/lib/errors";
-import { useGitNow, useMergeAny, useShared } from "@/queries/git";
+import { errorMessage, isAppError } from "@/lib/errors";
+import { besideRemote, useGitNow, useMergeAny, useShared } from "@/queries/git";
+import { useBeginTalk } from "../../useBeginTalk";
 import { useTrustFirst } from "../plan/useTrustFirst";
 
 /** Merges any branch into any other one. It begins with the branch that is checked out as the one that gets the commits. */
-export function MergeDialog({ project, onClose }: { project: Project; onClose: () => void }) {
+export function MergeDialog({ project, start = {}, onClose }: { project: Project; /** What is chosen already. */ start?: { from?: string; into?: string }; onClose: () => void }) {
   const git = useGitNow(project.id);
   const shared = useShared(project.id);
   const merge = useMergeAny(project.id);
   const { withTrust, dialog } = useTrustFirst(project);
-  const [chosen, setChosen] = useState<{ from?: string; into?: string }>({});
+  const [chosen, setChosen] = useState<{ from?: string; into?: string }>(start);
   const now = git.data;
   const here = now?.branch;
   const from = chosen.from ?? "";
@@ -25,8 +26,10 @@ export function MergeDialog({ project, onClose }: { project: Project; onClose: (
   const names = [...(here ? [here] : []), ...(now?.targets ?? [])];
   const choices = (other: string) => branchOptions(names.filter((n) => n !== other), { here, shared });
   const why = !from ? "Choose the branch to take from" : !into ? "Choose the branch that gets the commits" : false;
-  const run = () =>
-    merge.mutate({ from, into }, {
+  const begin = useBeginTalk(project);
+  const isBesideRemote = isAppError(merge.error) && merge.error.code === besideRemote;
+  const run = (onlyHere = false) =>
+    merge.mutate({ from, into, onlyHere }, {
       onSuccess: (draft) => {
         if (!draft) toast.success(`${into} has everything of ${from} now.`);
         onClose();
@@ -43,7 +46,8 @@ export function MergeDialog({ project, onClose }: { project: Project; onClose: (
         footer={
           <>
             <Button onClick={onClose}>Cancel</Button>
-            <Button variant="primary" busy={merge.isPending} aria-disabled={Boolean(why)} why={why} onClick={() => !why && withTrust(run)}>Merge</Button>
+            <Button aria-disabled={Boolean(why)} why={why} title="It says what comes with it and what can go wrong, and runs your tests, before the branch gets anything. It uses tokens." onClick={() => !why && (onClose(), begin(`Merge ${from} into ${into}. Tell me first what comes with it and whether something can break, and test it.`))}>Let Claude Code look first</Button>
+            <Button variant="primary" busy={merge.isPending} aria-disabled={Boolean(why)} why={why} onClick={() => !why && withTrust(() => run())}>Merge</Button>
           </>
         }
       >
@@ -57,6 +61,7 @@ export function MergeDialog({ project, onClose }: { project: Project; onClose: (
               {({ id }) => <Select id={id} value={into} placeholder="Choose a branch" find="Find a branch" options={choices(from)} onChange={(to) => setChosen({ ...chosen, into: to })} />}
             </Field>
             {merge.isError && <p role="alert" className="text-failed wrap-anywhere">{errorMessage(merge.error)}</p>}
+            {isBesideRemote && <Button className="self-start" busy={merge.isPending} title="The remote is not asked. What is newer there is not in the merge." onClick={() => withTrust(() => run(true))}>Use what is on this computer</Button>}
           </div>
         )}
       </Dialog>

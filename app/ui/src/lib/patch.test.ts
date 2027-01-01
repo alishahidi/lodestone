@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filesOf } from "./patch";
+import { filesOf, fits, linesIn, readPatch } from "./patch";
 
 describe("filesOf", () => {
   it("splits a patch into files and counts their lines", () => {
@@ -39,4 +39,12 @@ describe("filesOf", () => {
     ]);
     expect(filesOf("")).toEqual([]);
   });
+});
+
+it("sees that a change and a text are not of the same moment", () => {
+  const { lines } = readPatch({ path: "a", added: 1, removed: 1, lines: ["@@ -1,2 +1,2 @@", " one", "-two", "+2"] });
+  expect(fits(lines, linesIn("one\n2\nthree\n"))).toBe(true);
+  expect(fits(lines, linesIn("one\r\n2\r\n"))).toBe(true);
+  expect(fits(lines, linesIn("zero\none\n2\n"))).toBe(false);
+  expect(fits(lines, [])).toBe(false);
 });

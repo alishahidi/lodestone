@@ -230,7 +230,7 @@ export function Ask({ point: { view, step, isAside }, acts, isLast }: { point: O
     if (step.kind === "commit" || step.kind === "push" || step.kind === "pull_request") {
       return (
         <>
-          <LinkButton variant="primary" to={`/p/${project.id}/${step.kind === "commit" ? "code" : "branches"}`}>{step.kind === "commit" ? "Look at it and commit" : step.kind === "push" ? "Go and push" : "Go to the branch"}</LinkButton>
+          <LinkButton variant="primary" to={`/p/${project.id}/${step.kind === "commit" ? "code" : `branches${walk.merge && step.kind === "push" ? `?at=${encodeURIComponent(walk.merge.into)}` : ""}`}`}>{step.kind === "commit" ? "Look at it and commit" : step.kind === "push" ? "Go and push" : "Go to the branch"}</LinkButton>
           <Button busy={isBusy} onClick={() => act.mutate("did it")}>I did it</Button>
           {leave}
         </>
@@ -241,6 +241,7 @@ export function Ask({ point: { view, step, isAside }, acts, isLast }: { point: O
       <>
         {step.task_id && <TaskNeeds taskId={step.task_id} />}
         <Button variant={step.task_id ? "default" : "primary"} busy={isBusy} onClick={() => act.mutate("go on")}>{step.task_id ? "Go on" : "Try again"}</Button>
+        {step.kind === "prepare" && walk.merge?.can_use_here && <Button busy={isBusy} title="The remote is not asked. What is newer there is not in the merge." onClick={() => act.mutate("use here")}>Use what is on this computer</Button>}
         {isMerge && ["fits", "safe", "test"].includes(step.kind) && <Button busy={isBusy} title="The merge then waits for your click." onClick={() => act.mutate("without the look")}>{step.kind === "test" ? "Go on without the tests" : "Go on without the look"}</Button>}
         {leave}
       </>

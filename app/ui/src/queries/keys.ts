@@ -25,6 +25,9 @@ export const qk = {
   branchIdea: (projectId: string, request: string) => ["branches", projectId, "idea", request] as const,
   /** How the user's own folder stands. */
   gitNow: (projectId: string) => ["branches", projectId, "now"] as const,
+  codeFiles: (projectId: string) => ["code", projectId, "files"] as const,
+  codeText: (projectId: string, path: string, version: string) => ["code", projectId, "text", path, version] as const,
+  gitHistory: (projectId: string) => ["branches", projectId, "history"] as const,
   gitLook: (projectId: string) => ["branches", projectId, "look"] as const,
   mergeDraft: (projectId: string) => ["branches", projectId, "merge"] as const,
   gitFacts: (projectId: string) => ["branches", projectId, "facts"] as const,

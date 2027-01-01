@@ -12,9 +12,9 @@ use lodestone_app_lib::active_runs::Job;
 use lodestone_app_lib::closing::{self, AtWork, CloseAnswer, Closing, Window};
 use lodestone_app_lib::commands::ended::WhatNext;
 use lodestone_app_lib::commands::{
-    approval, branches, budget, changes, detect, docs, documents, folder, health, inbox, library,
-    links, merges, messages, notification, plan, project, report, research, settings, source, task,
-    understand, walks, workspace,
+    approval, branches, budget, changes, code, detect, docs, documents, folder, health, inbox,
+    library, links, merges, messages, notification, plan, project, report, research, settings,
+    source, task, understand, walks, workspace,
 };
 use lodestone_app_lib::error::AppError;
 use lodestone_app_lib::link_watch;
@@ -4885,7 +4885,7 @@ async fn any_branch_comes_into_any_other_one_as_new_as_it_is() {
     std::fs::write(root.join("open.txt"), "mine\n").unwrap();
     let get = |from: &str, into: Option<&str>| {
         let (from, into) = (Some(from.to_owned()), into.map(str::to_owned));
-        merges::git_get(t.state(), p.id.clone(), from, into)
+        merges::git_get(t.state(), p.id.clone(), from, into, false)
     };
     // Its own hooks may run, so the project has to be trusted.
     assert!(get("team/next", Some("live")).await.is_err());
@@ -4908,15 +4908,15 @@ async fn any_branch_comes_into_any_other_one_as_new_as_it_is() {
     git(&root, &["push", "--quiet", "origin", "team/next"]);
     git(&root, &["reset", "--quiet", "--keep", "HEAD~1"]);
     git(&root, &["switch", "--quiet", "main"]);
-    let into_stale = get("live", Some("team/next")).await.unwrap_err();
-    assert!(
-        into_stale.message.contains("newer commits of team/next"),
-        "{into_stale:?}"
-    );
+    // The branch that gets the merge is brought up to date first, and nobody has to switch to it.
+    assert_eq!(get("live", Some("team/next")).await.unwrap(), None);
+    assert!(has("team/next", &theirs));
+    assert_eq!(git(&root, &["branch", "--show-current"]), "main");
     assert_eq!(get("team/next", None).await.unwrap(), None);
     assert!(has("main", &theirs));
     git(&root, &["switch", "--quiet", "team/next"]);
-    empty("Another one of mine");
+    git(&root, &["reset", "--quiet", "--keep", "HEAD~1"]);
+    let another = empty("Another one of mine");
     git(&root, &["switch", "--quiet", "main"]);
     let before = tip("main");
     let apart = get("team/next", None).await.unwrap_err();
@@ -4925,6 +4925,17 @@ async fn any_branch_comes_into_any_other_one_as_new_as_it_is() {
         "{apart:?}"
     );
     assert_eq!(tip("main"), before);
+    // Without a network it says so. What is on this computer can be taken when the user says it.
+    let gone = root.join("nowhere").display().to_string();
+    git(&root, &["remote", "set-url", "origin", &gone]);
+    let silent = get("team/next", None).await.unwrap_err();
+    assert_eq!(silent.code, "beside_remote", "{silent:?}");
+    assert_eq!(tip("main"), before);
+    let from = Some("team/next".to_owned());
+    let here = merges::git_get(t.state(), p.id.clone(), from, None, true).await;
+    assert_eq!(here.unwrap(), None);
+    assert!(has("main", &another));
+    git(&root, &["remote", "set-url", "origin", &address]);
     // A branch that only the remote has is made here first.
     git(&root, &["branch", "--quiet", "-D", "live"]);
     assert_eq!(get("main", Some("live")).await.unwrap(), None);
@@ -4982,11 +4993,69 @@ async fn a_merge_that_does_not_fit_is_decided_place_by_place_and_can_be_undone()
     // Undone, the user's own open file stays.
     let now = folder::git_now(state(), id.clone()).await.unwrap();
     let merged = now.undoable_merge.expect("it can be undone");
-    let undo = merges::git_undo_merge(state(), id.clone(), merged);
+    let undo = merges::git_undo_merge(state(), id.clone(), merged, None);
     undo.await.unwrap();
     assert_eq!(git(&root, &["rev-parse", "HEAD"]), before);
     assert_eq!(in_folder(&root, "rate.txt"), "3");
     assert_eq!(in_folder(&root, "mine.txt"), "mine");
+}
+
+#[tokio::test]
+async fn a_branch_of_the_remote_is_chosen_and_another_branch_gets_its_merge_undone() {
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let (p, root) = a_finished_plan(&t, &ws, "billing-api").await;
+    let shared = t.folder("shared");
+    git(&shared, &["init", "--quiet", "--bare"]);
+    let address = shared.display().to_string();
+    git(&root, &["remote", "add", "origin", &address]);
+    git(&root, &["switch", "--quiet", "-c", "feat/theirs"]);
+    git(
+        &root,
+        &["commit", "--quiet", "--allow-empty", "-m", "Theirs"],
+    );
+    git(&root, &["switch", "--quiet", "main"]);
+    git(&root, &["branch", "live"]);
+    git(&root, &["push", "--quiet", "origin", "feat/theirs", "live"]);
+    git(&root, &["branch", "--quiet", "-D", "feat/theirs"]);
+    t.state().store.trust_project(&p.id).await.unwrap();
+
+    let rows = branch_rows(&t, &p).await;
+    assert!(rows["feat/theirs"].is_remote && !rows["live"].is_remote);
+    assert_eq!(
+        (rows["live"].unpushed, rows["main"].unpushed),
+        (Some(0), None)
+    );
+    let idea = branches::branch_suggest(t.state(), p.id.clone(), "Fix it".into()).await;
+    let options = idea.unwrap().options;
+    let theirs = options.iter().find(|o| o.name == "feat/theirs");
+    assert!(theirs.is_some_and(|o| o.is_remote && o.why_not.is_none()));
+
+    let from = Some("feat/theirs".to_owned());
+    let into = Some("live".to_owned());
+    let get = merges::git_get(t.state(), p.id.clone(), from, into, false);
+    assert_eq!(get.await.unwrap(), None);
+    let rows = branch_rows(&t, &p).await;
+    assert!(rows["live"].unpushed > Some(0));
+    // It is not checked out, and its merge can be undone all the same.
+    let merged = rows["live"].undoable_merge.clone();
+    let merged = merged.expect("it can be undone");
+    let undo = merges::git_undo_merge(t.state(), p.id.clone(), merged, Some("live".into()));
+    undo.await.unwrap();
+    assert_eq!(branch_rows(&t, &p).await["live"].unpushed, Some(0));
+
+    // Somebody goes on with the work of a colleague.
+    let to = |name: &str| branches::branch_move(t.state(), vec![p.id.clone()], name.into());
+    to("feat/theirs").await.unwrap();
+    assert_eq!(git(&root, &["branch", "--show-current"]), "feat/theirs");
+    assert_eq!(git(&root, &["log", "-1", "--format=%s"]), "Theirs");
+    let rename = |name: &str, to: &str| {
+        branches::branch_rename(t.state(), p.id.clone(), name.into(), to.into())
+    };
+    assert!(rename("feat/theirs", "live").await.is_err());
+    assert!(rename("lodestone/tasks", "mine").await.is_err());
+    rename("feat/theirs", "feat/ours").await.unwrap();
+    assert_eq!(git(&root, &["branch", "--show-current"]), "feat/ours");
 }
 
 #[tokio::test]
@@ -5555,6 +5624,64 @@ async fn a_merge_that_breaks_the_tests_waits_for_the_user() {
 
 #[cfg(unix)]
 #[tokio::test]
+async fn a_merge_that_is_there_already_is_still_looked_at_and_a_push_is_not_only_believed() {
+    let t = TestApp::new().await;
+    let (p, root, asked) = a_merge_to_ask_for(&t, ("fee.txt", "2\n"), "cat fee.txt").await;
+    git(&root, &["merge", "--quiet", "--no-edit", "staging"]);
+    let before = git(&root, &["rev-parse", "fix/access"]);
+    claude_answering(&t, &[NO_RISK]).await;
+    let state = t.state();
+    let words = "merge staging into this, is it safe, and test it";
+    let made = walks::add(&state, new_walk(&p, words, &asked, None)).await;
+    let walk = go_through_walk(&t, &made.unwrap().id, false).await;
+    assert_eq!(walk.state, WalkState::Done, "{walk:#?}");
+    assert_eq!(git(&root, &["rev-parse", "fix/access"]), before);
+    let step = |kind| walk.steps.iter().find(|s| s.kind == kind).unwrap();
+    assert_eq!(step(StepKind::Land).state, StepState::Skipped);
+    assert!(step(StepKind::Safe).safety.is_some(), "{walk:#?}");
+    assert_eq!(step(StepKind::Test).state, StepState::Done);
+    assert_eq!(step(StepKind::Changes).files[0].path, "fee.txt");
+
+    // "I did it" is looked up in git.
+    let shared = t.folder("shared");
+    git(&shared, &["init", "--quiet", "--bare"]);
+    let address = shared.display().to_string();
+    git(&root, &["remote", "add", "origin", &address]);
+    let not_yet = walks::require_pushed(&state, &walk).await.unwrap_err();
+    assert!(not_yet.message.contains("fix/access"), "{not_yet:?}");
+    git(&root, &["push", "--quiet", "origin", "fix/access"]);
+    walks::require_pushed(&state, &walk).await.unwrap();
+    // It is about the branch that has the merge, and not about the one that is checked out now.
+    git(&root, &["commit", "--quiet", "--allow-empty", "-m", "More"]);
+    git(&root, &["switch", "--quiet", "staging"]);
+    git(&root, &["push", "--quiet", "origin", "staging"]);
+    let not_yet = walks::require_pushed(&state, &walk).await.unwrap_err();
+    assert!(not_yet.message.contains("fix/access"), "{not_yet:?}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_request_goes_on_with_this_computer_when_the_remote_is_silent() {
+    let t = TestApp::new().await;
+    let (p, root, mut asked) = a_merge_to_ask_for(&t, ("fee.txt", "2\n"), "true").await;
+    asked.steps.truncate(1);
+    let gone = root.join("nowhere").display().to_string();
+    git(&root, &["remote", "add", "origin", &gone]);
+    let state = t.state();
+    let made = walks::add(&state, new_walk(&p, "merge staging", &asked, None)).await;
+    let id = made.unwrap().id;
+    let walk = go_through_walk(&t, &id, false).await;
+    assert_eq!(walk.state, WalkState::NeedsYou);
+    assert!(walk.merge.unwrap().can_use_here);
+    walks::use_here(&state, &id).await.unwrap();
+    let walk = go_through_walk(&t, &id, true).await;
+    assert_eq!(walk.state, WalkState::Done, "{walk:#?}");
+    assert!(root.join("fee.txt").exists());
+    assert!(walks::use_here(&state, &id).await.is_err());
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn a_request_with_a_conflict_goes_on_with_what_the_user_decided() {
     let t = TestApp::new().await;
     let (p, root, mut asked) = a_merge_to_ask_for(&t, ("access.txt", "teachers\n"), "true").await;
@@ -5574,6 +5701,9 @@ async fn a_request_with_a_conflict_goes_on_with_what_the_user_decided() {
     merges::merge_decide(t.state(), p.id.clone(), vec![decision])
         .await
         .unwrap();
+    // The page Code does not go around what the request looks at and tests.
+    let around = merges::merge_finish(t.state(), p.id.clone()).await;
+    assert!(around.unwrap_err().message.contains("A request waits"));
     let walk = go_through_walk(&t, &made.id, false).await;
     assert_eq!(walk.state, WalkState::Done, "{walk:#?}");
     assert_eq!(
@@ -5582,6 +5712,33 @@ async fn a_request_with_a_conflict_goes_on_with_what_the_user_decided() {
     );
     let draft = merges::merge_draft(t.state(), p.id).await.unwrap();
     assert_eq!(draft, None);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_merge_whose_tests_failed_is_not_ended_beside_its_request() {
+    let t = TestApp::new().await;
+    let (p, root, mut asked) = a_merge_to_ask_for(&t, ("access.txt", "teachers\n"), "false").await;
+    asked.steps.truncate(1);
+    let state = t.state();
+    let made = walks::add(&state, new_walk(&p, "merge staging", &asked, None)).await;
+    let made = made.unwrap();
+    go_through_walk(&t, &made.id, false).await;
+    let draft = merges::merge_draft(t.state(), p.id.clone()).await.unwrap();
+    let decision = lodestone_domain::conflicts::Decision {
+        path: draft.expect("it waits for the user").files[0].path.clone(),
+        number: 0,
+        pick: lodestone_domain::conflicts::Pick::Theirs,
+    };
+    merges::merge_decide(t.state(), p.id.clone(), vec![decision])
+        .await
+        .unwrap();
+    let before = git(&root, &["rev-parse", "HEAD"]);
+    let walk = go_through_walk(&t, &made.id, false).await;
+    assert_ne!(walk.state, WalkState::Done, "{walk:#?}");
+    let around = merges::merge_finish(t.state(), p.id.clone()).await;
+    assert!(around.unwrap_err().message.contains("A request waits"));
+    assert_eq!(git(&root, &["rev-parse", "HEAD"]), before);
 }
 
 #[cfg(unix)]
@@ -5685,4 +5842,76 @@ async fn the_documents_of_a_project_are_listed_read_and_saved() {
         assert_eq!(made, out.join(name));
     }
     assert!(docs::export_to(&out, "../pay.html", "x").is_err());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_file_is_written_only_over_what_was_shown_and_can_be_put_back() {
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let (p, root) = a_finished_plan(&t, &ws, "billing-api").await;
+    git(&root, &["switch", "--quiet", "lodestone/tasks"]);
+    let id = || p.id.clone();
+    let read = |path: &str| code::code_read(t.state(), id(), path.into());
+    let save = |path: &str, text: &str, stamp: &str| {
+        code::code_save(t.state(), id(), path.into(), text.into(), stamp.into())
+    };
+    let shown = read("rate.txt").await.unwrap();
+    assert_eq!((shown.text.as_str(), shown.is_secret), ("2\n", false));
+    let written = save("rate.txt", "3\n", &shown.stamp).await.unwrap();
+    let on_disk = || std::fs::read_to_string(root.join("rate.txt")).unwrap();
+    assert_eq!(on_disk(), "3\n");
+    // Somebody else wrote meanwhile: neither a second save nor the way back takes that away.
+    std::fs::write(root.join("rate.txt"), "4\n").unwrap();
+    let late = save("rate.txt", "5\n", &shown.stamp).await;
+    assert_eq!(late.unwrap_err().code, "changed");
+    let back = |written: &code::Written| {
+        code::code_put_back(t.state(), id(), "rate.txt".into(), written.clone())
+    };
+    assert_eq!(back(&written).await.unwrap_err().code, "changed");
+    assert_eq!(on_disk(), "4\n");
+    std::fs::write(root.join("rate.txt"), "3\n").unwrap();
+    back(&written).await.unwrap();
+    assert_eq!(on_disk(), "2\n");
+    // Nothing outside the project, nothing of git, and no secret comes into git.
+    for path in ["../rate.txt", ".git/config", "/etc/hosts", "a//b"] {
+        assert_eq!(read(path).await.unwrap_err().code, "invalid", "{path}");
+    }
+    std::fs::write(root.join(".env"), "KEY=1\n").unwrap();
+    let secret = read(".env").await.unwrap();
+    assert!(secret.is_secret);
+    assert!(save(".env", "KEY=2\n", &secret.stamp).await.is_err());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn lines_and_notes_come_from_claude_code_and_nothing_is_written() {
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let (p, root) = a_finished_plan(&t, &ws, "billing-api").await;
+    t.state().store.trust_project(&p.id).await.unwrap();
+    std::fs::write(root.join("rate.txt"), "3\nfour\n").unwrap();
+    let lines = r#"{"text":"4","why":"It is a number now."}"#;
+    let notes = r#"{"text":"One thing.","notes":[{"file":"rate.txt","line":2,"words":"This is no number.","is_serious":true}]}"#;
+    claude_answering(&t, &[lines, notes]).await;
+    let shown = code::code_read(t.state(), p.id.clone(), "rate.txt".into());
+    let shown = shown.await.unwrap();
+    let ask = |from, to, stamp: &str| {
+        let (path, wish) = ("rate.txt".into(), "Write it as a number".into());
+        code::code_change(t.state(), p.id.clone(), path, from, to, wish, stamp.into())
+    };
+    assert_eq!(ask(2, 3, &shown.stamp).await.unwrap_err().code, "invalid");
+    assert_eq!(ask(2, 2, "old").await.unwrap_err().code, "changed");
+    assert_eq!(ask(2, 2, &shown.stamp).await.unwrap().text, "4");
+    let there = std::fs::read_to_string(root.join("rate.txt")).unwrap();
+    assert_eq!(there, "3\nfour\n");
+    // A key in an ordinary file goes nowhere either.
+    let key = format!("3\nfour\nkey = ghp_{}\n", "a1".repeat(18));
+    std::fs::write(root.join("rate.txt"), key).unwrap();
+    let shown = code::code_read(t.state(), p.id.clone(), "rate.txt".into());
+    let hidden = ask(3, 3, &shown.await.unwrap().stamp).await.unwrap_err();
+    assert!(hidden.message.contains("secret"), "{hidden:?}");
+    std::fs::write(root.join("rate.txt"), "3\nfour\n").unwrap();
+    let found = code::code_review(t.state(), p.id.clone()).await.unwrap();
+    assert_eq!((found.notes[0].line, found.notes.len()), (2, 1));
 }

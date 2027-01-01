@@ -14,7 +14,8 @@ import { useLate } from "@/lib/useLate";
 import { useGet, useGitNow, useMergeBranch, useMergeDraft, usePush } from "@/queries/git";
 import { PullDialog } from "../branches/PullDialog";
 import { useTrustFirst } from "../plan/useTrustFirst";
-import { MESSAGE_ID } from "./Code";
+import { useCode } from "@/stores/code";
+import { MESSAGE_ID } from "../../code/Commit";
 import { MergeDialog } from "./MergeDialog";
 import { MoveDialog } from "./MoveDialog";
 import { MERGE_ID } from "./MergeToDecide";
@@ -155,7 +156,7 @@ const goTo = (id: string) => () => {
 };
 
 /** One main button, and a menu with the others. */
-function Next({ project, now, isCode }: { project: Project; now: GitNow; isCode: boolean }) {
+function Next({ project, now, isCode, isFlat }: { project: Project; now: GitNow; isCode: boolean; isFlat: boolean }) {
   const isMerging = Boolean(useMergeDraft(project.id).data);
   const [isPulling, setPulling] = useState(false);
   const [asked, setAsked] = useState<Step | null>(null);
@@ -171,11 +172,13 @@ function Next({ project, now, isCode }: { project: Project; now: GitNow; isCode:
   if (!isMerging && !now.middle) items.push({ label: "Merge branches…", note: "Any branch into any other one", onSelect: () => setAny(true) });
   const main = (): ReactNode => {
     // What only leads somewhere is no main button: the open tab has its own.
-    if (isMerging) return isCode ? <Button onClick={goTo(MERGE_ID)}>Go to the merge</Button> : <LinkButton variant="primary" to={code}>A merge waits for you</LinkButton>;
+    if (isMerging) return isCode ? <Button onClick={() => (useCode.getState().change(project.id, () => ({ at: null })), requestAnimationFrame(goTo(MERGE_ID)))}>Go to the merge</Button> : <LinkButton variant="primary" to={code}>A merge waits for you</LinkButton>;
     if (now.next === "end_it") return <span className="text-human">Git is in the middle of {now.middle}. End it in your editor or terminal.</span>;
     if (isLook && !isCode) return <LinkButton to={code}>Look at the code</LinkButton>;
     if (!now.branch) return <span className="text-human">No branch is checked out in your folder</span>;
     if (next) return <StepButton key={next.word} step={next} />;
+    // Beside the files the box for the message is in sight.
+    if (isLook && isFlat) return null;
     if (isLook) return <Button onClick={goTo(MESSAGE_ID)}>Write the commit message</Button>;
     // The list of branches beside it says what is missing.
     return now.next === "choose_target" ? null : <span className="text-fg2">Nothing to do in git</span>;
@@ -216,12 +219,12 @@ export function GitBarShape() {
 }
 
 /** Where the user is in git, on every tab of a project: branch, target, what waits, and the next step. Always two lines. */
-export function GitBar({ project, isCode }: { project: Project; isCode: boolean }) {
+export function GitBar({ project, isCode, isFlat = false }: { project: Project; isCode: boolean; /** One line without a frame, below the title of a place. */ isFlat?: boolean }) {
   const git = useGitNow(project.id);
   const now = git.data;
-  if (!now) return git.isError ? <p className="rounded-md border border-line p-3 text-fg2 wrap-anywhere">Lodestone cannot see git here. {errorMessage(git.error)}</p> : <GitBarShape />;
+  if (!now) return git.isError ? <p className={cn("text-fg2 wrap-anywhere", isFlat ? "gitline" : "rounded-md border border-line p-3")}>Lodestone cannot see git here. {errorMessage(git.error)}</p> : isFlat ? <div className="gitline" /> : <GitBarShape />;
   return (
-    <section aria-label="Git" className={frame}>
+    <section aria-label="Git" className={isFlat ? "gitline" : frame}>
       <span className="flex min-h-8 min-w-0 items-center gap-2 max-[1000px]:flex-wrap">
         <span className="flex min-w-0 items-center gap-2 text-base font-bold">
           <Icon name="git" />
@@ -229,7 +232,7 @@ export function GitBar({ project, isCode }: { project: Project; isCode: boolean 
         </span>
         <Goes project={project} now={now} />
       </span>
-      <Next project={project} now={now} isCode={isCode} />
+      <Next project={project} now={now} isCode={isCode} isFlat={isFlat} />
       <span className="flex min-w-0 flex-wrap items-center gap-x-4 pl-6 text-xs">
         <Standing now={now} />
       </span>

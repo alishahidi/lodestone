@@ -49,3 +49,10 @@ for each session that works on a task, and `bins/lodestone`, with which the user
 8. **A talk** is a request without steps, and every message that follows another one belongs to its talk (`thread`). `lib/talk.ts` makes one line of points of them, and `screens/talk` shows it with
    what it is about beside it (D144).
 9. **Kept** as one JSON row in `walks`, so a request goes on after a restart.
+
+## The code in the user's folder
+
+- `commands/code.rs` reads and writes files of the project, and `lodestone-git/src/code.rs` keeps what was there before and takes one part of a change out (D145).
+- `screens/code` in the window has both places: `CodeScreen` with the files, one open file and the commit, and `BranchesScreen` with the list, the picture (`lib/lanes.ts`) and the details.
+- `lib/patch.ts` reads a patch into lines and parts, counted as git does. `stores/code.ts` keeps open files, notes, half written edits and what was looked at.
+- `components/Panes.tsx` puts up to three parts beside each other, with widths that are kept. Later places use it too.

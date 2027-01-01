@@ -10,6 +10,7 @@ pub mod entities;
 pub mod enums;
 pub mod branches;
 pub mod changes;
+pub mod code;
 pub mod conflicts;
 pub mod critical;
 pub mod design;

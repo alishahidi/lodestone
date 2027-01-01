@@ -3,7 +3,9 @@ import { useLocation, useMatch, useNavigate } from "react-router";
 import { Button } from "@/components/Button";
 import { Icon } from "@/components/Icon";
 import { WriteBox } from "@/components/WriteBox";
+import { nameOf } from "@/lib/fileTree";
 import { homeKey, useBox } from "@/stores/box";
+import { useCode } from "@/stores/code";
 import { usePlanning } from "@/stores/planning";
 import { places, sections } from "./sections";
 import { useChosenProject } from "./useChosenProject";
@@ -23,6 +25,7 @@ export function SlimBox({ workspaceId }: { workspaceId: string }) {
   const key = slimKey(workspaceId);
   const text = usePlanning((s) => s.texts[key] ?? "");
   const setText = usePlanning((s) => s.setText);
+  const file = useCode((s) => (tab === "code" && project ? s.looking[project.id] : undefined));
   const box = useRef<HTMLTextAreaElement>(null);
   if (without.test(pathname) || !project) return null;
   const place = tab ? (places.find((p) => p.tab === tab)?.label ?? tab) : sections.find((s) => s.path(workspaceId).endsWith(`/${inPlace}`))?.label;
@@ -34,12 +37,13 @@ export function SlimBox({ workspaceId }: { workspaceId: string }) {
     const there = texts[homeKey(workspaceId)]?.trim();
     setText(homeKey(workspaceId), there ? `${there}\n\n${words}` : words);
     setText(key, "");
-    if (place) useBox.getState().setAbout(project.id, { label: `${place}${tab ? ` of ${project.name}` : ""}`, text: `The user wrote this while looking at the page "${place}"${tab ? ` of the project ${project.name}` : ""} in Lodestone.` });
+    if (place) useBox.getState().setAbout(project.id, { label: file ? `${nameOf(file)} of ${project.name}` : `${place}${tab ? ` of ${project.name}` : ""}`, text: `The user wrote this while looking at the page "${place}"${tab ? ` of the project ${project.name}` : ""} in Lodestone.${file ? ` The file ${file} was open.` : ""}` });
     void navigate(`/w/${workspaceId}`, { state: { write: true, project: tab ? project.id : undefined, sendNow: there ? undefined : words } });
   };
+  const asks = file ? `Ask about ${nameOf(file)}, or say what to change` : "Ask, or say what to change here";
   return (
     <form className="slimbox" onSubmit={(e) => (e.preventDefault(), send())}>
-      <WriteBox inputRef={box} rows={1} enterSends value={text} onSend={send} onChange={(words) => setText(key, words)} aria-label="Ask, or say what to change here" placeholder="Ask, or say what to change here" />
+      <WriteBox inputRef={box} rows={1} enterSends value={text} onSend={send} onChange={(words) => setText(key, words)} aria-label={asks} placeholder={asks} />
       <Button type="submit" variant="primary" aria-disabled={!text.trim()} title="Enter sends, Shift+Enter begins a new line"><Icon name="send" />Send</Button>
     </form>
   );

@@ -39,13 +39,13 @@ export function Next({ view: { walk }, acts, onWrite }: { view: WalkView; acts: 
   const canPush = isLanded && Boolean(now?.remote) && (!isHere || (now?.unpushed ?? 0) > 0);
   const buttons = [
     // The Code page knows only the branch that is checked out.
-    canPush && <LinkButton key="push" variant="primary" to={`/p/${project.id}/${isHere ? "code" : "branches"}`}>{isHere ? "Push it" : `Push ${walk.merge?.into}`}</LinkButton>,
+    canPush && <LinkButton key="push" variant="primary" to={`/p/${project.id}/${isHere ? "code" : `branches?at=${encodeURIComponent(walk.merge?.into ?? "")}`}`}>{isHere ? "Push it" : `Push ${walk.merge?.into}`}</LinkButton>,
     change?.task_id && <AfterChange key="change" taskId={change.task_id} walkId={walk.id} acts={acts} isChanged={changed} />,
     document && !change && changed && <LinkButton key="commit" variant={canPush ? "default" : "primary"} to={`/p/${project.id}/code`}>Commit it</LinkButton>,
     document && <Button key="shorter" onClick={() => onWrite(`Make the document ${document.document ?? ""} shorter`)}>Make it shorter</Button>,
     isLanded && !document && <Button key="document" onClick={() => onWrite("Write a document about what came with this merge")}>Write a document about it</Button>,
-    isLanded && isHere && merged && merged === walk.merge?.commit && <Button key="undo" busy={undo.isPending} onClick={() => undo.mutate(merged)}>Undo the merge</Button>,
-    land?.state === "skipped" && <Button key="again" onClick={() => onWrite(ownWords(walk.request))}>Try it again</Button>,
+    isLanded && isHere && merged && merged === walk.merge?.commit && <Button key="undo" busy={undo.isPending} onClick={() => undo.mutate({ commit: merged })}>Undo the merge</Button>,
+    land?.state === "skipped" && !land.note && <Button key="again" onClick={() => onWrite(ownWords(walk.request))}>Try it again</Button>,
     isPlan && <LinkButton key="board" variant="primary" to={`/p/${project.id}/board`}>Open the board</LinkButton>,
     answer && <Button key="do" title="Puts it into the box. You can change it before anything starts." onClick={() => onWrite(`Do what you answered to: ${answer.question}`)}>Do this</Button>,
   ].filter(Boolean);
