@@ -7,6 +7,7 @@ import { StatusLabel } from "@/components/Status";
 import { SureButton } from "@/components/SureButton";
 import { errorMessage, isAppError } from "@/lib/errors";
 import { plural } from "@/lib/format";
+import { markPage } from "@/lib/markPage";
 import { useChange, useChangePlanning, useDeleteChange, useStopChange } from "@/queries/changes";
 import { useProjects } from "@/queries/hooks";
 import { useLinks } from "@/queries/links";
@@ -87,7 +88,10 @@ function Content({ entry, projects, links, home }: { entry: ChangeEntry; project
         <SureButton
           sure="Delete it now"
           busy={remove.isPending}
-          onConfirm={() => remove.mutate(change, { onSuccess: () => navigate(home, { replace: true }) })}
+          onConfirm={() => {
+            const isStill = markPage();
+            remove.mutate(change, { onSuccess: () => void (isStill() && navigate(home, { replace: true })) });
+          }}
         >
           Delete
         </SureButton>

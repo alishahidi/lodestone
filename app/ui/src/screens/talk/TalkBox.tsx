@@ -115,10 +115,10 @@ export function TalkBox({ project, talkId, views, isWorking, inputRef }: { proje
   const place = !another ? { thread: talkId } : another.after ? { after: another.after } : {};
   // Another way knows only what was said before it.
   const about = aboutTalk(another ? views.slice(0, at + 1) : views);
-  const begun = (view: WalkView) => {
+  const begun = (view: WalkView, isStill: boolean) => {
     setSendNow(null);
     setAnother(talkId, undefined);
-    if (another) void navigate(requestPath(view));
+    if (another && isStill) void navigate(requestPath(view));
   };
   return (
     <div className="dock">

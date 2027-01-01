@@ -197,7 +197,7 @@ export function RequestStep({ project, draft: last }: { project: Project; draft:
               planNote={draft ? "The request changed after it was sized." : undefined}
               disabled={false}
               onPlan={start}
-              onBegun={(view) => void navigate(requestPath(view))}
+              onBegun={(view, isStill) => void (isStill && navigate(requestPath(view)))}
               onText={(t) => setText(project.id, t)}
             />
           )}

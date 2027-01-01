@@ -9,6 +9,7 @@ import type { MenuItem } from "@/components/Menu";
 import { Panes } from "@/components/Panes";
 import { Select } from "@/components/Select";
 import { cn } from "@/lib/cn";
+import { markPlace } from "@/lib/markPage";
 import { useProjects } from "@/queries/hooks";
 import { useLibraryItems, useSwitchItem } from "@/queries/library";
 import { draftKey, useLibraryDrafts } from "@/stores/library";
@@ -49,7 +50,10 @@ function Row({ item, shelf, projects, open, onOpen, onDelete }: {
       label: item.enabled ? "Switch off" : "Switch on",
       icon: item.enabled ? "pause" : "play",
       why: unsaved ? "It has changes that are not saved" : null,
-      onSelect: () => flip.mutate({ item, on: !item.enabled }, { onSuccess: (id) => open && id !== item.id && onOpen(id) }),
+      onSelect: () => {
+        const isStill = markPlace();
+        flip.mutate({ item, on: !item.enabled }, { onSuccess: (id) => open && id !== item.id && isStill() && onOpen(id) });
+      },
     },
     ...(isOwn ? [{ label: item.overrides_id ? "Delete this version" : "Delete", icon: item.overrides_id ? "undo" as const : "trash" as const, danger: true, onSelect: onDelete }] : []),
   ];

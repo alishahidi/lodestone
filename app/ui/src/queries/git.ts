@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
+import { toast } from "sonner";
 import { commands, type Decision, type MergeDraft } from "@/bindings";
+import { markPage } from "@/lib/markPage";
 import { refreshWork } from "./hooks";
 import { qk } from "./keys";
 
@@ -52,14 +54,17 @@ export function useMergeDraft(projectId: string) {
   return useQuery({ queryKey: qk.mergeDraft(projectId), queryFn: () => commands.mergeDraft(projectId) });
 }
 
-/** A merge that the user clicked. When it does not fit, it leads to the places to decide. */
+/** A merge that the user clicked. When it does not fit, it leads to the places to decide. Who went elsewhere is only told. */
 function useMerging<V>(projectId: string, merge: (v: V) => Promise<MergeDraft | null>) {
   const qc = useQueryClient();
   const navigate = useNavigate();
   return useGitChange(projectId, async (v: V) => {
+    const isStill = markPage();
     const draft = await merge(v);
     qc.setQueryData(qk.mergeDraft(projectId), draft);
-    if (draft) void navigate(`/p/${projectId}/code`);
+    const decide = () => void navigate(`/p/${projectId}/code`);
+    if (draft && isStill()) decide();
+    else if (draft) toast.warning("A merge waits for you. Both branches changed the same lines.", { action: { label: "Decide", onClick: decide } });
     return draft;
   });
 }

@@ -6,6 +6,7 @@ import { Button } from "@/components/Button";
 import { Field, Input } from "@/components/Field";
 import { Icon } from "@/components/Icon";
 import { errorMessage } from "@/lib/errors";
+import { markPage } from "@/lib/markPage";
 import { useCreateFirstProject } from "@/queries/hooks";
 
 /** The second step of the first start: a folder. It becomes a project, in a workspace that makes itself. */
@@ -29,7 +30,9 @@ export function FirstProject({ onDone, onImport, onBack }: {
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (folder.trim() && !create.isPending) create.mutate(folder, { onSuccess: (project) => onDone(project) });
+    if (!folder.trim() || create.isPending) return;
+    const isStill = markPage();
+    create.mutate(folder, { onSuccess: (project) => void (isStill() && onDone(project)) });
   };
 
   return (

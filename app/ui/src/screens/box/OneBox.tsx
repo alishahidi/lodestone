@@ -6,6 +6,7 @@ import { Select } from "@/components/Select";
 import { StatusLabel } from "@/components/Status";
 import { errorMessage } from "@/lib/errors";
 import { intentOf, type Intent } from "@/lib/intent";
+import { markPage } from "@/lib/markPage";
 import { useRelated, useStartTalk } from "@/queries/box";
 import { usePlanDraft, usePlanningRun, useSizeRequest } from "@/queries/hooks";
 import { useBox, type About, type Mode } from "@/stores/box";
@@ -50,7 +51,7 @@ export function OneBox({ projects, open, workspaceId, textKey, inputRef, talk: i
   textKey: string;
   inputRef?: Ref<HTMLTextAreaElement>;
   /** The talk that it stands in. */
-  talk?: { place: TalkPlace; about: About | undefined; onBegun: (view: WalkView) => void };
+  talk?: { place: TalkPlace; about: About | undefined; onBegun: (view: WalkView, isStill: boolean) => void };
   /** It stands below something else, and takes little room. */
   isCompact?: boolean;
   /** These words were sent already, and begin as soon as they stand here. */
@@ -90,27 +91,32 @@ export function OneBox({ projects, open, workspaceId, textKey, inputRef, talk: i
     setChosen(null);
     setAsCard(null);
   };
-  const goTo = (view: WalkView) => (inTalk ? inTalk.onBegun(view) : void navigate(requestPath(view)));
+  const goTo = (view: WalkView, isStill: boolean) => {
+    if (inTalk) inTalk.onBegun(view, isStill);
+    else if (isStill) void navigate(requestPath(view));
+  };
   const plan = (request: string) =>
-    withTrust(() =>
+    withTrust(() => {
+      const isStill = markPage();
       planWalk.mutate(request, {
         onSuccess: (view) => {
           sizeRequest.mutate(request);
           // The plan keeps the words of its project until it is sized.
           if (textKey !== project.id) isDone();
-          goTo(view);
+          goTo(view, isStill());
         },
-      }),
-    );
+      });
+    });
   const start = (words: string) =>
-    withTrust(() =>
+    withTrust(() => {
+      const isStill = markPage();
       talk.mutate(words, {
         onSuccess: (view) => {
           isDone();
-          goTo(view);
+          goTo(view, isStill());
         },
-      }),
-    );
+      });
+    });
   const found = intentOf(text);
   const intent: Intent = mode === "talk" ? "talk" : instead === text || mode === "answer" || (!found.isSure && asCard !== found.intent) ? "work" : found.intent;
   /** What the words can mean too. It stands small beside the way that always works. */

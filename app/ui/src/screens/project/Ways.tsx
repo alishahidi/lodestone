@@ -7,6 +7,7 @@ import { StatusLabel } from "@/components/Status";
 import { SendKey } from "@/components/WriteBox";
 import { cn } from "@/lib/cn";
 import { errorMessage, isAppError } from "@/lib/errors";
+import { markPage } from "@/lib/markPage";
 import { wholeRequest } from "@/lib/request";
 import { useBox, type About, type Mode } from "@/stores/box";
 import { hasMerge, isWalk } from "@/lib/walks";
@@ -80,7 +81,8 @@ export function Ways({ project, text, mode = "ask", related, about: before, plac
   onSent?: () => void;
   /** Work began, so the words are used. */
   onStarted?: () => void;
-  onBegun: (view: WalkView) => void;
+  /** `isStill` says whether the user is still on the page where they sent it. */
+  onBegun: (view: WalkView, isStill: boolean) => void;
   /** What the button for a plan says. */
   planLabel: string;
   /** What the user should know about a plan here. */
@@ -127,16 +129,20 @@ export function Ways({ project, text, mode = "ask", related, about: before, plac
   const start = (way: TaskWay, request = whole, heard = answer) => {
     const step = way === "answer" ? "answer" : "change";
     const understood = heard?.steps.some((s) => s.step === step) ? { ...heard, steps: heard.steps.filter((s) => s.step === step), question: null } : only(step, request);
-    withTrust(() => startWalk.mutate({ request, typed: text, understood, way, ends: null }, { onSuccess: (view) => (isOver(), onBegun(view)) }));
+    withTrust(() => {
+      const isStill = markPage();
+      startWalk.mutate({ request, typed: text, understood, way, ends: null }, { onSuccess: (view) => (isOver(), onBegun(view, isStill())) });
+    });
   };
   /** Works through all steps. How a change is done fits its size, and a plan is for a request of its own. */
   const begin = (understood: Understood, request = whole) =>
-    withTrust(() =>
+    withTrust(() => {
+      const isStill = markPage();
       startWalk.mutate(
         { request, typed: text, understood, way: suggestWay(text) === "quick" ? taskWay("quick", true) : taskWay("normal", false), ends: isMerge ? (ends.data ?? null) : null, others },
-        { onSuccess: (view) => (isOver(), onBegun(view)) },
-      ),
-    );
+        { onSuccess: (view) => (isOver(), onBegun(view, isStill())) },
+      );
+    });
   // The user can go on writing while Claude Code reads. Then the answer is about other words, and nothing begins.
   const latest = useRef(text);
   useEffect(() => {

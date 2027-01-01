@@ -2,6 +2,7 @@ import type { Project, ProjectMessage } from "@/bindings";
 import { Button, DecideButton } from "@/components/Button";
 import { StatusLabel } from "@/components/Status";
 import { formatRelative } from "@/lib/format";
+import { markPlace } from "@/lib/markPage";
 import { useWorkNow } from "@/queries/hooks";
 import { isOpen, useDecideMessage, useSendMessageNow } from "@/queries/messages";
 import { useBeginTalk } from "../useBeginTalk";
@@ -39,6 +40,10 @@ export function MessageView({ workspaceId, message, projects, onDone }: {
   const knowing = [...message.readers, ...message.on_its_way].map((t) => t.id);
   const canHear = isTakenBack ? [] : running.filter((t) => !knowing.includes(t.id));
   const { status, word } = messageStates[state];
+  const dismiss = () => {
+    const isStill = markPlace();
+    decide.mutate({ id, tell: false }, { onSuccess: () => void (isStill() && onDone()) });
+  };
   const title = `Message from ${nameOf(from.project_id)} to ${to}`;
   return (
     <section aria-label={title} className="flex max-w-[720px] min-w-0 flex-col gap-4">
@@ -63,7 +68,7 @@ export function MessageView({ workspaceId, message, projects, onDone }: {
       )}
       <div className="flex flex-wrap items-center gap-2">
         {isOpen(message) && target && <DoItNow project={target} from={nameOf(from.project_id)} text={text} />}
-        {isOpen(message) && <DecideButton busy={isBusy} onDecide={() => decide.mutate({ id, tell: false }, { onSuccess: onDone })}>Dismiss</DecideButton>}
+        {isOpen(message) && <DecideButton busy={isBusy} onDecide={dismiss}>Dismiss</DecideButton>}
         {!isOpen(message) && !isTakenBack && from.status !== "skipped" && <DecideButton busy={isBusy} onDecide={() => decide.mutate({ id, tell: true })}>Tell the next task</DecideButton>}
       </div>
     </section>

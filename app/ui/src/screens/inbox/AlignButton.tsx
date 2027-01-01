@@ -1,5 +1,6 @@
 import { useNavigate } from "react-router";
 import { Button } from "@/components/Button";
+import { markPlace } from "@/lib/markPage";
 import { useHealth } from "@/queries/hooks";
 import { useAlign, useIsAligning } from "@/queries/inbox";
 
@@ -9,8 +10,10 @@ export function AlignButton({ workspaceId, className }: { workspaceId: string; c
   const isAligning = useIsAligning(workspaceId);
   const navigate = useNavigate();
   const claudeMissing = useHealth().data?.claude.found === false;
-    const start = () =>
-    align.mutate(undefined, { onSuccess: ({ dropped }) => void navigate(`/w/${workspaceId}/inbox/${dropped.id}`) });
+  const start = () => {
+    const isStill = markPlace();
+    align.mutate(undefined, { onSuccess: ({ dropped }) => void (isStill() && navigate(`/w/${workspaceId}/inbox/${dropped.id}`)) });
+  };
   return (
     <Button
       className={className}
