@@ -5573,7 +5573,7 @@ async fn a_linked_project_that_was_not_read_holds_the_merge_back() {
     let made = walks::add(&t.state(), new_walk(&p, "merge staging", &asked, None)).await;
     let walk = go_through_walk(&t, &made.unwrap().id, false).await;
     assert_eq!(walk.state, WalkState::NeedsYou, "{walk:#?}");
-    let why = "billing-config was not read: you did not say yet that you trust it.";
+    let why = "Claude Code did not read billing-config: you did not say yet that you trust it.";
     let expected = Some((Verdict::Look, vec![why.to_owned()]));
     assert_eq!(walk.verdict(), expected, "{walk:#?}");
     assert_eq!(git(&root, &["rev-parse", "fix/access"]), before);
@@ -5714,6 +5714,44 @@ async fn the_yes_to_a_change_is_none_to_the_merge_after_it() {
     assert_eq!(walk.verdict().unwrap().0, Verdict::NotReady, "{walk:#?}");
     assert_eq!(walk.state, WalkState::NeedsYou, "{walk:#?}");
     assert_eq!(git(&root, &["rev-parse", "fix/access"]), before);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_yes_counts_only_for_the_step_where_the_request_stands() {
+    let t = TestApp::new().await;
+    let (p, root, mut asked) = a_merge_to_ask_for(&t, ("fee.txt", "2\n"), "false").await;
+    let merge = asked.steps.remove(0);
+    asked.steps = vec![
+        asked_to(AskedStep::Test),
+        asked_to(AskedStep::Change),
+        merge,
+    ];
+    let state = t.state();
+    let words = "run the tests, fix what fails, and merge staging";
+    let made = walks::add(&state, new_walk(&p, words, &asked, None)).await;
+    let mut walk = made.unwrap();
+    // The tests passed once and could not run again, and the question about the change is still on the screen. The change itself
+    // is left out, so that only the merge is left to do.
+    let way = lodestone_domain::TaskWay::Normal;
+    let skipped = state.store.add_request_on(&p.id, "Fix it", way, None);
+    let skipped = skipped.await.unwrap();
+    let to = TaskStatus::Skipped;
+    let set = state.store.set_task_status(&skipped.id, to, None).await;
+    walk.steps[0].state = StepState::NeedsYou;
+    walk.steps[1].state = StepState::NeedsYou;
+    walk.steps[1].agreed = Some(false);
+    walk.steps[1].task_id = Some(set.unwrap().id);
+    state.store.keep_walk(&mut walk).await.unwrap();
+    let before = git(&root, &["rev-parse", "fix/access"]);
+    let walk = go_to_its_task(&t, &walk.id, true).await;
+    assert_eq!(walk.verdict().unwrap().0, Verdict::NotReady, "{walk:#?}");
+    assert_eq!(walk.state, WalkState::NeedsYou, "{walk:#?}");
+    assert_eq!(git(&root, &["rev-parse", "fix/access"]), before);
+    // There the same click is for the merge.
+    let walk = go_to_its_task(&t, &walk.id, true).await;
+    assert_eq!(walk.state, WalkState::Done, "{walk:#?}");
+    assert_ne!(git(&root, &["rev-parse", "fix/access"]), before);
 }
 
 #[cfg(unix)]

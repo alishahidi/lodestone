@@ -66,6 +66,8 @@ it("says that a project was read only when it was", () => {
   says(aView([step("fits")], { linked: [config], merge }), `Also read: ${why}`);
   says(aView([step("fits", { state: "waiting" })], { linked: [config], merge, state: "running" }), `Also reads: ${why}`);
   says(aView([step("fits", { state: "skipped" })], { linked: [config], merge }), `Named, but not read: ${why}`);
-  const unread = [{ project: "billing-config", words: "billing-config was not read: you did not say yet that you trust it." }];
-  says(aView([step("fits"), step("safe", { unread })], { linked: [config], merge }), `Named, but not read: ${why}`);
+  const unread = [{ project: "billing-config", words: "Claude Code did not read billing-config: you did not say yet that you trust it." }];
+  says(aView([step("fits"), step("safe", { unread })], { linked: [config], merge }), `Not read by Claude Code: ${why}`);
+  const gone = [{ project: "billing-config", words: "billing-config could not be read." }];
+  says(aView([step("fits", { unread: gone }), step("safe", { unread })], { linked: [config], merge }), `Named, but not read: ${why}`);
 });

@@ -43,7 +43,10 @@ interface Place {
 function readWords({ steps, merge }: WalkView["walk"], { name, changes }: LinkedProject): string {
   if (changes) return "Not changed from here";
   const fits = merge && steps.find((s) => s.kind === "fits");
-  if (!fits || fits.state === "skipped" || steps.some((s) => s.unread?.some((u) => u.project === name))) return "Named, but not read";
+  const isUnread = (step?: WalkStep) => step?.unread?.some((u) => u.project === name);
+  if (!fits || fits.state === "skipped" || isUnread(fits)) return "Named, but not read";
+  // Rules looked for its settings all the same.
+  if (isUnread(steps.find((s) => s.kind === "safe"))) return "Not read by Claude Code";
   return fits.state === "done" ? "Also read" : "Also reads";
 }
 

@@ -116,6 +116,11 @@ function find(view: WalkView, s: WalkStep, isSure: boolean, around: WalkAround):
       risks: [{ is_serious: false, words: "Old invoices have no rate until the job ran once.", file: files[0]!.path }],
       not_checked: ["The real bank was not asked."],
     };
+    if (first && /\buntrusted\b/i.test(request)) {
+      const words = `Claude Code did not read ${first.name}: you did not say yet that you trust it.`;
+      s.unread = [{ project: first.name, words }];
+      s.safety.not_checked.push(words);
+    }
   }
   if (s.kind === "test") {
     const check: Check = { kind: "test", status: breaks ? "failed" : "passed", detail: breaks ? "mvn test ended with 1" : "mvn test, 12.4 s", output: breaks ? "RateServiceTest.rounds: expected 1.00 but was 0.99" : null };
@@ -158,7 +163,7 @@ function asksFirst({ steps }: WalkView["walk"], at: number): string | null {
   const passed = (kind?: Check["kind"]) => test?.checks.some((c) => c.status === "passed" && (!kind || c.kind === kind));
   const known = [
     ...(test && test.state !== "failed" ? [passed("test") ? "The tests passed." : passed() ? "It was built, but not tested." : "It was not tested."] : []),
-    ...(before.some((s) => s.kind === "answer" && s.state === "done") ? ["The answer is above."] : []),
+    ...(before.some((s) => (s.kind === "answer" || (s.kind === "safe" && s.words)) && s.state === "done") ? ["The answer is above."] : []),
   ];
   return known.length > 0 ? `${known.join(" ")} Shall this change still be made?` : null;
 }
@@ -204,10 +209,9 @@ async function work(db: WalkDb, view: WalkView, isYes: boolean, around: WalkArou
   };
   walk.state = "running";
   const asked = walk.steps.find((s) => !isOver(s));
-  // The yes to a change is none to a merge that comes after it.
-  const isAgreed = isYes && asked?.agreed === false;
-  if (isAgreed) asked.agreed = true;
-  const isSure = isYes && !isAgreed;
+  // A yes counts only for the step where the request stands.
+  if (isYes && asked?.agreed === false) asked.agreed = true;
+  const isSure = isYes && asked?.kind === "land";
   for (let at = walk.steps.findIndex((s) => !isOver(s)); at >= 0; at = walk.steps.findIndex((s) => !isOver(s))) {
     const now = walk.steps[at]!;
     Object.assign(now, { state: "running", note: null });
@@ -346,6 +350,7 @@ export function handleWalks(db: WalkDb, around: WalkAround, cmd: string, a: Reco
       const isIn = land >= 0 && at < land;
       if (!["fits", "safe", "test"].includes(steps[at]?.kind ?? "") || (isIn && isOver(steps[land]!)) || view.walk.state === "stopped") throw err("invalid", "This cannot be done again any more.");
       for (const n of isIn ? [at, land] : [at]) steps[n] = step(steps[n]!.kind, steps[n]!.words);
+      for (const later of steps.slice(at + 1).filter((s) => s.state === "needs_you")) Object.assign(later, { state: "waiting", note: null, agreed: later.agreed || null });
       void work(db, view, false, around);
       return null;
     }

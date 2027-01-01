@@ -848,8 +848,8 @@ pub async fn work_through(
     let mut walk = state.store.get_walk(id).await?;
     let project = state.store.get_project(&walk.project_id).await?;
     walk.state = WalkState::Running;
-    // The yes to a change is none to a merge that comes after it.
-    let is_sure = is_sure && !walk.agree();
+    // A yes to something else is none to a merge that comes after it.
+    let is_sure = is_sure && walk.agree();
     while let Some(at) = walk.current() {
         if ticket.is_stopped() {
             walk.state = WalkState::Stopped;
@@ -1192,7 +1192,7 @@ impl Going<'_> {
                 unread.push(Unread {
                     project: linked.name.clone(),
                     words: format!(
-                        "{} was not read: you did not say yet that you trust it.",
+                        "Claude Code did not read {}: you did not say yet that you trust it.",
                         linked.name
                     ),
                 });

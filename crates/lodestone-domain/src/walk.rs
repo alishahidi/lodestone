@@ -475,9 +475,15 @@ impl Walk {
         let is_made = |s: &WalkStep| s.kind == StepKind::Change && s.state != StepState::Skipped;
         let first = self.steps[..at].iter().rposition(is_made);
         let first = first.map_or(0, |n| n + 1);
+        // An answer about a merge is the look at it. One that nobody asked for has no words.
+        let is_answer = |s: &WalkStep| match s.kind {
+            StepKind::Answer => true,
+            StepKind::Safe => !s.words.is_empty(),
+            _ => false,
+        };
         let is_answered = self.steps[first..at]
             .iter()
-            .any(|s| s.kind == StepKind::Answer && s.state == StepState::Done);
+            .any(|s| is_answer(s) && s.state == StepState::Done);
         // The test of a merge is about the merge.
         let is_own_test =
             |n: &usize| self.steps[*n].kind == StepKind::Test && !self.is_in_merge(*n);
@@ -494,16 +500,17 @@ impl Walk {
         (!known.is_empty()).then(|| format!("{} Shall this change still be made?", known.join(" ")))
     }
 
-    /// Notes the yes of the user to the change that waits for it now. Says whether one did.
+    /// Takes a yes of the user for the step where the request stands now, and for no other one: a change that waits for it, or the
+    /// end of a merge. Says whether it is for the merge.
     pub fn agree(&mut self) -> bool {
         let Some(at) = self.current() else {
             return false;
         };
-        let is_asked = self.steps[at].agreed == Some(false);
-        if is_asked {
-            self.steps[at].agreed = Some(true);
+        let step = &mut self.steps[at];
+        if step.agreed == Some(false) {
+            step.agreed = Some(true);
         }
-        is_asked
+        step.kind == StepKind::Land
     }
 
     /// Leaves out every step of the merge that is not over, because there is nothing to merge or the user does not want it.
@@ -548,8 +555,8 @@ impl Walk {
         true
     }
 
-    /// Lets a step that is over run once more, with what comes after it in the merge. The merge itself stays as it was made. Says
-    /// whether that step can run again now.
+    /// Lets a step that is over run once more, with what comes after it in the merge. The merge itself stays as it was made. What
+    /// was asked after it is asked anew when its turn comes. Says whether that step can run again now.
     pub fn repeat(&mut self, at: usize) -> bool {
         let is_look = |kind| matches!(kind, StepKind::Fits | StepKind::Safe | StepKind::Test);
         let is_known = self.steps.get(at).is_some_and(|s| is_look(s.kind));
@@ -566,6 +573,11 @@ impl Walk {
         for n in [at, last] {
             let step = &self.steps[n];
             self.steps[n] = WalkStep::new(step.kind, &step.words);
+        }
+        let later = self.steps[at + 1..].iter_mut();
+        for step in later.filter(|s| s.state == StepState::NeedsYou) {
+            (step.state, step.note) = (StepState::Waiting, None);
+            step.agreed = step.agreed.filter(|is_yes| *is_yes);
         }
         true
     }
@@ -974,11 +986,12 @@ mod tests {
         assert_eq!(walk.asks_first(0), None, "an answer changes nothing");
         walk.steps[0].state = StepState::Done;
         assert_eq!(walk.asks_first(1).as_deref(), Some(words));
-        assert!(!walk.agree(), "nobody asked yet");
+        assert!(!walk.agree() && walk.steps[1].agreed.is_none());
         walk.steps[1].agreed = Some(false);
         walk.steps[1].state = StepState::NeedsYou;
         assert_eq!(walk.asks_first(1).as_deref(), Some(words), "no yes yet");
-        assert!(walk.agree() && !walk.agree(), "one yes is enough");
+        assert!(!walk.agree(), "it is no yes to a merge");
+        assert_eq!(walk.steps[1].agreed, Some(true));
         assert_eq!(walk.asks_first(1), None);
         // One that began before this was asked goes on.
         let mut old = walk.clone();
@@ -1023,6 +1036,68 @@ mod tests {
         steps.iter_mut().for_each(|s| s.state = StepState::Done);
         let last = steps.len() - 1;
         assert_eq!(a_walk(steps, merge).asks_first(last), None);
+    }
+
+    #[test]
+    fn a_change_after_the_answer_about_a_merge_waits_too() {
+        let (answer, change) = ((AskedStep::Answer, None), (AskedStep::Change, None));
+        let get = (AskedStep::Get, Some("staging"));
+        for all in [[get, answer, change], [answer, get, change]] {
+            let (mut steps, merge) = steps_of(&asked(&all, None), Some("fix/x")).unwrap();
+            let last = steps.len() - 1;
+            steps[..last]
+                .iter_mut()
+                .for_each(|s| s.state = StepState::Done);
+            let mut walk = a_walk(steps, merge);
+            let words = "The answer is above. Shall this change still be made?";
+            assert_eq!(walk.asks_first(last).as_deref(), Some(words));
+            // Nothing was looked at, so there is no answer.
+            walk.steps[2].state = StepState::Skipped;
+            assert_eq!(walk.asks_first(last), None);
+        }
+        // The look that Lodestone added answers no question that stands before the change.
+        let all = [change, get, change, answer];
+        let (mut steps, merge) = steps_of(&asked(&all, None), Some("fix/x")).unwrap();
+        steps.iter_mut().for_each(|s| s.state = StepState::Done);
+        let at = steps.len() - 2;
+        assert_eq!(steps[at].kind, StepKind::Change);
+        assert_eq!(a_walk(steps, merge).asks_first(at), None);
+    }
+
+    #[test]
+    fn a_yes_is_for_the_step_where_the_request_stands() {
+        let all = [
+            (AskedStep::Test, None),
+            (AskedStep::Change, None),
+            (AskedStep::Get, Some("staging")),
+        ];
+        let (steps, merge) = steps_of(&asked(&all, None), Some("fix/x")).unwrap();
+        let mut walk = a_walk(steps, merge);
+        walk.steps[1].agreed = Some(false);
+        assert!(!walk.agree(), "it stands at the test");
+        assert_eq!(walk.steps[1].agreed, Some(false));
+        let land = walk.steps.len() - 1;
+        for step in &mut walk.steps[..land] {
+            step.state = StepState::Done;
+        }
+        assert!(walk.agree(), "it stands at the end of the merge");
+    }
+
+    #[test]
+    fn a_test_that_runs_again_takes_the_questions_after_it_back() {
+        let all = [(AskedStep::Test, None), (AskedStep::Change, None)];
+        let (steps, _) = steps_of(&asked(&all, None), Some("fix/x")).unwrap();
+        for (agreed, then) in [(Some(false), None), (Some(true), Some(true))] {
+            let mut walk = a_walk(steps.clone(), None);
+            walk.steps[0].state = StepState::Done;
+            walk.steps[1].state = StepState::NeedsYou;
+            walk.steps[1].note = Some("Shall it?".into());
+            walk.steps[1].agreed = agreed;
+            assert!(walk.repeat(0));
+            let mut waits = WalkStep::new(StepKind::Change, &steps[1].words);
+            waits.agreed = then;
+            assert_eq!(walk.steps[1], waits);
+        }
     }
 
     #[test]
