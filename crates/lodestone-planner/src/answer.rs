@@ -20,10 +20,9 @@ use lodestone_domain::walk::{check_safety, BroughtFile, SafetyAnswer};
 use lodestone_domain::watch::WatchAnswer;
 use lodestone_domain::GitWords;
 use lodestone_domain::JobSize;
-use schemars::gen::SchemaSettings;
-use schemars::schema::SchemaObject;
-use schemars::visit::{visit_schema_object, Visitor};
-use schemars::JsonSchema;
+use schemars::generate::SchemaSettings;
+use schemars::transform::RecursiveTransform;
+use schemars::{JsonSchema, Schema};
 use serde::de::DeserializeOwned;
 
 /// An answer that cannot be used, with every reason that was found.
@@ -257,21 +256,30 @@ fn schema_of<T: JsonSchema>() -> String {
         s.meta_schema = None;
     });
     let schema = settings
-        .with_visitor(NoFormats)
+        .with_transform(RecursiveTransform(make_plain))
         .into_generator()
         .into_root_schema_for::<T>();
-    serde_json::json!(schema).to_string()
+    schema.to_value().to_string()
 }
 
-/// Removes formats such as `int64`: they are not standard, and a strict validator refuses them.
-#[derive(Debug, Clone)]
-struct NoFormats;
-
-impl Visitor for NoFormats {
-    fn visit_schema_object(&mut self, schema: &mut SchemaObject) {
-        schema.format = None;
-        visit_schema_object(self, schema);
+/// Leaves only what every validator knows, and descriptions without the line breaks of the code.
+fn make_plain(schema: &mut Schema) {
+    // `int64` and the like are not standard, and a strict validator refuses them.
+    schema.remove("format");
+    if let Some(only) = schema.remove("const") {
+        schema.insert("enum".to_owned(), vec![only].into());
     }
+    if let Some(text) = schema.get("description").and_then(|d| d.as_str()) {
+        let text = on_one_line(text);
+        schema.insert("description".to_owned(), text.into());
+    }
+}
+
+/// Each paragraph of a comment as one line.
+fn on_one_line(comment: &str) -> String {
+    let paragraphs = comment.trim().split("\n\n");
+    let lines = paragraphs.map(|p| p.lines().map(str::trim).collect::<Vec<_>>().join(" "));
+    lines.collect::<Vec<_>>().join("\n\n")
 }
 
 fn read<T: DeserializeOwned, P: ToString>(

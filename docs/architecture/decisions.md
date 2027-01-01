@@ -138,8 +138,9 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
 
 ## D22. The plan format
 - **One source.** The JSON Schemas are made from the Rust types in `lodestone_domain::plan` with `schemars`, behind the
-  domain feature `schema`. The doc comments on the types are the descriptions the model reads. `schemars` stays on 0.8:
-  Tauri already brings it in, so nothing new is downloaded.
+  domain feature `schema`. The doc comments on the types are the descriptions the model reads. `schemars` is
+  on 1, and Tauri brings in 0.8 beside it. `schemas_test.rs` holds every schema against a kept one, so a newer version
+  cannot change what Claude Code gets.
 - **The schema fixes the shape, the checks hold the rules.** Limits such as "1 to 5 reasons" are in the descriptions and
   in `plan::check`, not in the schema. References and formats such as `int64` are left out, because strict validators
   can refuse them.
