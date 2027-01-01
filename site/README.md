@@ -67,7 +67,9 @@ stands at the root of the repository and is tested here, is offered only when th
 
 ## On the day of the release
 
-`.github/workflows/site.yml` checks the site with every change. It publishes only from `main`, and only after step 4.
+`.github/workflows/site.yml` checks the site with every change. It runs on `main`, publishes only after step 4, and takes
+the page from the tag of the newest release: what is on `main` may tell of an app that nobody can download yet. So a change of the
+page is public with the next release.
 
 1. Put the code on GitHub.
 2. _Settings, Pages, Source:_ choose "GitHub Actions".

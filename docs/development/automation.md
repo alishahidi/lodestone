@@ -3,7 +3,7 @@
 | When | What | File |
 |---|---|---|
 | A pull request, and a push to `main` | Tests, lints, dependencies, the workflows themselves. "All checks" is the sum. | `ci.yml` |
-| The same, and every day | Tests the website, and builds it from `main` | `site.yml` |
+| The same, and every day | Tests the website, and publishes the one of the newest release | `site.yml` |
 | A tag `v*` | Checks, builds, tries and publishes a [release](releases.md) | `release.yml` |
 | A person publishes or takes back a release | Builds the website again | `published.yml` |
 | A pull request, a push to `main`, and every week | Looks for security mistakes in the code | `codeql.yml` |

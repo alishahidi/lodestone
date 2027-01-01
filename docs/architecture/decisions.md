@@ -1555,3 +1555,9 @@ The pages of a project were eight tabs below a git line, a title and up to four 
 - **A guess is offered and never taken.** Words that are sent from the box below a page wait too when there is a guess. When the words are not clear, the usual button reads them, and the guess is a second, quiet one beside it.
 - **Settings of the app and of the project are one page** with its parts at the left. Without a chosen part all of them stand below each other, so that a person can look through them.
 - **A line of code is 24 px high.** Its number is a button, and a smaller one is hard to hit.
+
+## D148. The website is the one of the newest release
+This changes D116 and D124. The page was built from `main`, and a test makes its words follow the app on `main`. So from the first change after alpha.7 it told of buttons that the download did not have.
+- **The page is built from the tag of the newest release.** Then the page, the app and the files that it offers are of the same commit, and nobody has to remember to hold a change back.
+- **A correction of the page waits for the next release too.** That is the price. Publishing old words with new ones by hand would need two versions of each sentence.
+- **When a release is taken back,** the page goes back to the version before by itself.

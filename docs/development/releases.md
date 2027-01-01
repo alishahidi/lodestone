@@ -19,7 +19,8 @@ A tag without the same version in `Cargo.toml` is refused.
   start the app on a virtual screen with a pretend Claude Code, remove it, and see that the data stayed;
 - the signed origin of every file, and that a changed file is refused.
 
-Then the website is built again and offers the new files. A version with a `-` in it becomes a pre-release.
+Then the website is built again from the tag, tells what this version does, and offers its files. So the page must be right
+**before** the tag. A version with a `-` in it becomes a pre-release.
 
 **The tag is the decision to publish.** When a step fails, nothing is public. Start the failed part again when it was only
 unlucky (`gh run rerun <run> --failed`). Otherwise correct it and make the next version.
