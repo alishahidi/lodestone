@@ -3,7 +3,17 @@
 ## Report a problem in private
 
 Use ["Report a vulnerability"](https://github.com/alishahidi/lodestone/security/advisories/new) on GitHub. Please do not open a public issue.
-Say what you did, what happened, and which version you have. One person maintains Lodestone, so an answer can take some days.
+Say what you did, what happened, and which version you have.
+
+## What happens then
+
+One person maintains Lodestone, so these are aims and not promises:
+
+1. You get an answer within 7 days. When none comes, write into the same report again.
+2. The vulnerability is corrected in the next version, and you are told when it is out.
+3. Then it is disclosed in a security advisory on GitHub, with your name if you want that.
+
+Please do not disclose it before the correction is out, or before 90 days are over, whichever comes first.
 
 ## Which versions
 
