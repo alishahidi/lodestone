@@ -5,6 +5,8 @@ set -euo pipefail
 
 RUST_VER=1.97
 RUST_BIN="/usr/lib/rust-${RUST_VER}/bin"
+# The version of package.json, with the sum of its package. Another file is refused.
+PNPM="pnpm@12.30.1+sha512.d097715d3b7b03933428fe0674dbcebd8feba73d08a05d9e0280138846b4aefecf56d8bf809fca0cd7e7362f28e16cb5fdd5fcd9effd5b44269da9895d4ac7a9"
 
 echo "==> 1/5 System packages (needs sudo): Tauri 2 build deps + Rust ${RUST_VER} (rustc, cargo, clippy, rustfmt)"
 sudo apt install -y \
@@ -26,12 +28,16 @@ for rc in "$HOME/.bashrc" "$HOME/.profile"; do
 done
 export PATH="${RUST_BIN}:$PATH"
 
-echo "==> 3/5 pnpm (via npm, no sudo; uses your nvm Node)"
+echo "==> 3/5 pnpm (via the corepack of your Node, no sudo with nvm)"
 if command -v pnpm >/dev/null 2>&1; then
   echo "pnpm already installed: $(pnpm --version)"
-else
-  npm install -g pnpm@latest
+elif command -v corepack >/dev/null 2>&1; then
+  corepack enable pnpm
+  corepack prepare "$PNPM" --activate
   pnpm --version
+else
+  echo "!! This Node has no corepack. Install pnpm as https://pnpm.io/installation says, then run this again."
+  exit 1
 fi
 
 echo "==> 4/5 Verify toolchain"
