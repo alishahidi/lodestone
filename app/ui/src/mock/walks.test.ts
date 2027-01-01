@@ -60,7 +60,7 @@ it("does not call it ready either when Claude Code could not read one", async ()
 }, 30_000);
 
 it("takes a yes only for the step where the request stands", async () => {
-  const around: WalkAround = { here: "fix/access", isWaiting: false, once: new Set(), makeBranch: vi.fn(), idOf: () => undefined, makeTask: () => "t1", taskOf: () => ({ status: "done", why: null }), pauseTask: vi.fn(), resumeTask: vi.fn(), isTrusted: () => true, saveDocument: vi.fn(), keepClash: vi.fn(), isClashLeft: () => false };
+  const around: WalkAround = { here: "fix/access", isWaiting: false, once: new Set(), makeBranch: vi.fn(), idOf: () => undefined, makeTask: () => "t1", taskOf: () => ({ status: "done", why: null }), pauseTask: vi.fn(), skipTask: vi.fn(), resumeTask: vi.fn(), isTrusted: () => true, saveDocument: vi.fn(), keepClash: vi.fn(), isClashLeft: () => false };
   const db = walkDb();
   const isStill = () => vi.waitFor(() => expect(db.running.size).toBe(0), { timeout: 15_000 });
   handleWalks(db, around, "walk_start", { walk: { project_id: P, request: "Test it, fix it, merge it. It breaks", understood: asked(["test", "change", "get"]), way: "normal", branch: null, ends: null, waits: false } });
@@ -95,4 +95,20 @@ it("takes the old question away while the tests run again", async () => {
   const view = (await commands.walkList(P)).find((v) => v.walk.id === id);
   expect(view?.walk.steps[1]).toMatchObject({ state: "waiting", note: null, agreed: null });
   expect((await still(id)).walk.steps[1]).toMatchObject({ state: "needs_you", agreed: false });
+}, 30_000);
+
+it("skips the task of a step that is left out, and keeps one that is done", async () => {
+  for (const [status, becomes] of [["needs_human", "skipped"], ["done", "done"]] as const) {
+    const skipTask = vi.fn();
+    const around: WalkAround = { here: "fix/access", isWaiting: false, once: new Set(), makeBranch: vi.fn(), idOf: () => undefined, makeTask: () => "t1", taskOf: () => ({ status, why: "The work passed every check." }), pauseTask: vi.fn(), skipTask, resumeTask: vi.fn(), isTrusted: () => true, saveDocument: vi.fn(), keepClash: vi.fn(), isClashLeft: () => false };
+    const db = walkDb();
+    handleWalks(db, around, "walk_start", { walk: { project_id: P, request: "Round it", understood: asked(["change"]), way: "normal", branch: null, ends: null, waits: false } });
+    await vi.waitFor(() => expect(db.running.size).toBe(0), { timeout: 15_000 });
+    const { walk } = db.all[0]!;
+    Object.assign(walk, { state: "needs_you" });
+    Object.assign(walk.steps[0]!, { state: "needs_you", task_id: "t1" });
+    handleWalks(db, around, "walk_leave_out", { id: walk.id });
+    expect(walk.steps[0]!.state).toBe(becomes);
+    expect(skipTask).toHaveBeenCalledTimes(status === "done" ? 0 : 1);
+  }
 }, 30_000);

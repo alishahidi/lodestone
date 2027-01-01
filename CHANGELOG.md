@@ -57,6 +57,7 @@ What changed for people who use Lodestone. The versions follow [Semantic Version
 - Below the words, a linked project says "read too" only for a merge. For anything else Claude Code gets its name, and it says "named".
 - A press right after the last letter is not lost any more.
 - When Lodestone asks something, "Answer" is the main button. "Say something and try again" shows what Claude Code said above the field.
+- "Leave it out" in a talk skips the task too. Before, finished work that waited for its branch still came into your folder later.
 - A talk says when you took its change out again, and that the tasks of an approved plan run.
 - Start and the buttons of a dialog stay in sight in a small window. When the work ends while you write, you go on writing.
 - A file with a Persian name, or with any letter outside of English, shows its change on the page Code.

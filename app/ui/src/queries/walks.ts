@@ -156,7 +156,8 @@ export function useWalkAction(id: string, projectId: string) {
       if (act === "did it") return commands.walkDidIt(id);
       return commands.walkGoOn(id, act === "sure");
     },
-    onSettled: () => Promise.all([qc.invalidateQueries({ queryKey: ["walk-thread"] }), qc.invalidateQueries({ queryKey: qk.walks(projectId) }), qc.invalidateQueries({ queryKey: ["walks", "open"] })]),
+    // What is left out takes its task along, so the Board changes too.
+    onSettled: (_, __, act) => Promise.all([qc.invalidateQueries({ queryKey: ["walk-thread"] }), qc.invalidateQueries({ queryKey: qk.walks(projectId) }), qc.invalidateQueries({ queryKey: ["walks", "open"] }), act === "leave out" && refreshWork(qc, projectId)]),
   });
 }
 
