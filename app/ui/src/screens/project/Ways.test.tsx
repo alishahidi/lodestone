@@ -73,13 +73,21 @@ it("shows a question from right to left, once, and numbers only several steps", 
   expect(screen.getByText("A better name")).toBeVisible();
 });
 
+it("says before the start that a change after an answer waits for a click", async () => {
+  const step = (name: "answer" | "change") => ({ step: name, words: name, quote: "Look at it", branch: null });
+  commands.requestUnderstand.mockResolvedValue({ kind: "fix", steps: [step("answer"), step("change")], place: "current", branch: null, gives: "", question: null });
+  renderWithProviders(<Ways project={{ ...aProject("p1", "w1", "billing-api"), trusted_at: 1 }} onText={vi.fn()} text="Look at it" planLabel="Plan it" disabled={false} onPlan={vi.fn()} onBegun={vi.fn()} />);
+  await userEvent.click(await screen.findByRole("button", { name: "Continue" }));
+  expect(await screen.findByText(/A change after an answer waits for your click\./)).toBeVisible();
+});
+
 it("says which other project, skill and document belong to a request, and why", async () => {
   const all: Understood = { ...tells, projects: [{ name: "billing-config", changes: false, why: "It has the settings of this service." }], uses: ["reviewer"], document: { title: "Currency rate", quote: "Look at" } };
   commands.requestUnderstand.mockResolvedValue(all);
   renderWithProviders(<Ways project={{ ...aProject("p1", "w1", "billing-api"), trusted_at: 1 }} onText={vi.fn()} text="Look at it" planLabel="Plan it" disabled={false} onPlan={vi.fn()} onBegun={vi.fn()} />);
   await userEvent.click(await screen.findByRole("button", { name: "Continue" }));
   const list = await screen.findByRole("list", { name: "Also used" });
-  expect(list).toHaveTextContent("Also reads billing-config: It has the settings of this service.");
+  expect(list).toHaveTextContent("Named, but not read: billing-config. It has the settings of this service.");
   expect(list).toHaveTextContent("From the library: reviewer");
   expect(list).toHaveTextContent("Document: Currency rate");
 });

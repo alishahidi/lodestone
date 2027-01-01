@@ -725,13 +725,18 @@ async fn a_message_finds_its_config_server_without_anybody_opening_links() {
         project("billing-secrets")
     );
     claude_answering(&t, &[&answer]).await;
-    let understood = understand::understand_request(&state, &api.id, [words, "", ""], None, |_| {});
+    // A talk before it can hold the output of a test.
+    let key = format!("ghp_{}", "a1B2c3D4e5F6".repeat(3));
+    let about = format!("Change: The test printed {key}.");
+    let asked = [words, "", about.as_str()];
+    let understood = understand::understand_request(&state, &api.id, asked, None, |_| {});
     let understood = understood.await.unwrap();
     let names: Vec<_> = understood.projects.iter().map(|p| &p.name).collect();
     assert_eq!(names, ["billing-config"]);
     assert!(understood.uses.is_empty() && understood.document.is_some());
     let told = std::fs::read_to_string(t.dir.path().join("prompt1")).unwrap();
     assert!(told.contains("- billing-config: linked."), "{told}");
+    assert!(told.contains("The test printed ") && !told.contains(&key));
     // A workspace without projects has nothing to find.
     let empty = t.workspace("Empty").await;
     let nothing = detect::related(&state, &empty, None, words).await;
@@ -4853,7 +4858,8 @@ async fn the_users_branch_goes_step_by_step_to_the_target_of_its_project() {
     let look = folder::git_look(state(), id.clone()).await.unwrap();
     let commit = || {
         let (stamp, paths) = (look.stamp.clone(), vec!["name.txt".to_owned()]);
-        folder::git_commit(state(), id.clone(), paths, "Change a name".into(), stamp)
+        let message = "Change a name".to_owned();
+        folder::git_commit(state(), id.clone(), paths, message, stamp, Vec::new())
     };
     // Its own hooks may run, so the project has to be trusted.
     assert!(commit().await.is_err());
@@ -4893,6 +4899,58 @@ async fn the_users_branch_goes_step_by_step_to_the_target_of_its_project() {
     git(&root, &["switch", "--quiet", "staging"]);
     let on_target = now().await;
     assert!(on_target.is_shared && on_target.target.is_none());
+}
+
+#[tokio::test]
+async fn a_new_file_that_may_hold_secrets_is_committed_only_when_the_user_says_so() {
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let (p, root) = a_finished_plan(&t, &ws, "billing-api").await;
+    t.state().store.trust_project(&p.id).await.unwrap();
+    let write = |file: &str, text: &str| std::fs::write(root.join(file), text).unwrap();
+    write(".npmrc", "save-exact=true\n");
+    git(&root, &["add", "--force", ".npmrc"]);
+    git(&root, &["commit", "--quiet", "-m", "Settings of npm"]);
+    write(".npmrc", "save-exact=false\n");
+    for file in [".env", ".env.example", "notes.txt", "server.key"] {
+        write(file, "made up\n");
+    }
+    // Staged by hand, it is as new as before.
+    git(&root, &["add", "--force", "server.key"]);
+
+    let look = folder::git_look(t.state(), p.id.clone()).await.unwrap();
+    let marked = look.files.iter().filter(|f| f.may_hold_secrets);
+    let marked: Vec<&str> = marked.map(|f| f.path.as_str()).collect();
+    assert_eq!(marked, [".env", "server.key"]);
+    assert_eq!(look.files.len(), 5);
+
+    let commit = |paths: &[&str], known: &[&str]| {
+        let owned = |all: &[&str]| all.iter().map(|p| (*p).to_owned()).collect::<Vec<_>>();
+        let (paths, known) = (owned(paths), owned(known));
+        let stamp = look.stamp.clone();
+        folder::git_commit(t.state(), p.id.clone(), paths, "Go".into(), stamp, known)
+    };
+    let head = || git(&root, &["rev-parse", "HEAD"]);
+    let before = head();
+    let untold: [(&[&str], &[&str]); 2] = [
+        (&["notes.txt", "server.key"], &[]),
+        (&["notes.txt", ".env"], &["server.key"]),
+    ];
+    for (paths, known) in untold {
+        let refused = commit(paths, known).await.unwrap_err();
+        assert_eq!(refused.code, "invalid");
+        assert!(refused.message.contains(paths[1]), "{refused:?}");
+    }
+    assert_eq!(head(), before);
+
+    // What is in git already and an example need no word.
+    let plain = commit(&[".npmrc", ".env.example", "notes.txt"], &[]).await;
+    plain.expect("it can be committed");
+    let left = git(&root, &["status", "--porcelain"]);
+    assert_eq!(left, "A  server.key\n?? .env");
+    let known = commit(&["server.key"], &["server.key"]).await;
+    known.expect("the user said so");
+    assert_eq!(git(&root, &["status", "--porcelain"]), "?? .env");
 }
 
 #[tokio::test]
@@ -5545,6 +5603,296 @@ async fn a_plan_of_a_talk_is_over_when_it_is_approved_or_replaced() {
     plan("Plan the taxes").await.unwrap();
     let two = t.state().store.get_walk(&two.id).await.unwrap();
     assert_eq!(two.state, WalkState::Done);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_linked_project_that_was_not_read_holds_the_merge_back() {
+    let t = TestApp::new().await;
+    let (p, root, mut asked) = a_merge_to_ask_for(&t, ("fee.txt", "2\n"), "true").await;
+    let folder = t.folder("billing-config");
+    std::fs::write(folder.join("README.md"), "Rates.\n").unwrap();
+    git(&folder, &["init", "--quiet", "--initial-branch=main"]);
+    git(&folder, &["config", "user.name", "Acme Developer"]);
+    git(&folder, &["config", "user.email", "dev@acme.example"]);
+    git(&folder, &["add", "."]);
+    git(&folder, &["commit", "--quiet", "-m", "First"]);
+    let config = t.add(&p.workspace_id, "billing-config", &folder).await;
+    assert_eq!(config.unwrap().trusted_at, None);
+    asked.projects = vec![lodestone_domain::understand::AskedProject {
+        name: "billing-config".into(),
+        changes: false,
+        why: "It is asked for the rate.".into(),
+    }];
+    claude_answering(&t, &[NO_RISK]).await;
+    let before = git(&root, &["rev-parse", "fix/access"]);
+
+    // Nobody said yet that it can be trusted, so the session did not get it.
+    let made = walks::add(&t.state(), new_walk(&p, "merge staging", &asked, None)).await;
+    let walk = go_through_walk(&t, &made.unwrap().id, false).await;
+    assert_eq!(walk.state, WalkState::NeedsYou, "{walk:#?}");
+    let why = "Claude Code did not read billing-config: you did not say yet that you trust it.";
+    let expected = Some((Verdict::Look, vec![why.to_owned()]));
+    assert_eq!(walk.verdict(), expected, "{walk:#?}");
+    assert_eq!(git(&root, &["rev-parse", "fix/access"]), before);
+
+    // Its folder is gone.
+    std::fs::remove_dir_all(&folder).unwrap();
+    asked.steps.truncate(1);
+    let made = walks::add(&t.state(), new_walk(&p, "merge staging", &asked, None)).await;
+    let walk = go_through_walk(&t, &made.unwrap().id, false).await;
+    assert_eq!(walk.state, WalkState::NeedsYou, "{walk:#?}");
+    let why = "billing-config could not be read.";
+    let expected = Some((Verdict::Look, vec![why.to_owned()]));
+    assert_eq!(walk.verdict(), expected, "{walk:#?}");
+    assert_eq!(git(&root, &["rev-parse", "fix/access"]), before);
+}
+
+/// A `claude` that adds a line to a file, and finds that good.
+#[cfg(unix)]
+async fn claude_that_works(t: &TestApp) {
+    let end = r#""is_error":false,"session_id":"s","total_cost_usd":0.01,"usage":{"input_tokens":10,"output_tokens":5}"#;
+    let review = r#"{"criteria":[{"number":1,"met":true,"reason":"Yes."}]}"#;
+    let body = format!(
+        r#"# One that takes messages gets lines, and its stdin stays open.
+case "$*" in *--input-format*) read -r prompt ;; *) cat > /dev/null ;; esac
+case "$*" in
+  *criteria*) echo '{{"type":"result","subtype":"success",{end},"structured_output":{review}}}' ;;
+  *) echo '# rate' >> invoice.py; echo '{{"type":"result","subtype":"success",{end},"result":"Added."}}' ;;
+esac"#
+    );
+    use_claude(t, &body).await;
+}
+
+/// [`go_through_walk`] for a request with a task, which must come to its end.
+#[cfg(unix)]
+async fn go_to_its_task(t: &TestApp, id: &str, is_sure: bool) -> Walk {
+    let walk = tokio::time::timeout(Duration::from_secs(60), go_through_walk(t, id, is_sure));
+    walk.await.expect("the task ends")
+}
+
+#[cfg(unix)]
+fn on_staging() -> lodestone_domain::BranchChoice {
+    lodestone_domain::BranchChoice {
+        name: "staging".into(),
+        base: "main".into(),
+        finish: lodestone_domain::Finish::Keep,
+        is_new: false,
+    }
+}
+
+#[cfg(unix)]
+fn asked_to(step: AskedStep) -> Asked {
+    Asked {
+        step,
+        words: "Do it".into(),
+        quote: "do it".into(),
+        branch: None,
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn why_a_step_needs_the_user_holds_no_secret() {
+    let t = TestApp::new().await;
+    let (p, _, mut asked) = a_merge_to_ask_for(&t, ("fee.txt", "2\n"), "true").await;
+    asked.steps = vec![asked_to(AskedStep::Change)];
+    let state = t.state();
+    let made = walks::add(&state, new_walk(&p, "round it", &asked, None)).await;
+    let mut made = made.unwrap();
+    let way = lodestone_domain::TaskWay::Normal;
+    let task = state.store.add_request_on(&p.id, "Round it", way, None);
+    let task = task.await.unwrap();
+    let key = format!("ghp_{}", "a1B2c3D4e5F6".repeat(3));
+    let reason = format!("The tests failed: {key} was refused.");
+    let to = TaskStatus::Blocked;
+    let set = state.store.set_task_status(&task.id, to, Some(&reason));
+    made.steps[0].task_id = Some(set.await.unwrap().id);
+    state.store.keep_walk(&mut made).await.unwrap();
+    let walk = go_to_its_task(&t, &made.id, false).await;
+    let note = walk.steps[0].note.as_deref().unwrap();
+    assert!(note.contains("The tests failed") && !note.contains(&key));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_change_after_an_answer_waits_for_one_yes() {
+    let t = TestApp::new().await;
+    let (p, root, mut asked) = a_merge_to_ask_for(&t, ("fee.txt", "2\n"), "true").await;
+    claude_that_works(&t).await;
+    asked.steps = vec![asked_to(AskedStep::Answer), asked_to(AskedStep::Change)];
+    let state = t.state();
+    let words = "is the rate right? then round it";
+    let new = new_walk(&p, words, &asked, Some(on_staging()));
+    let mut made = walks::add(&state, new).await.unwrap();
+    made.steps[0].state = StepState::Done;
+    made.steps[0].note = Some("Yes, it is right.".into());
+    state.store.keep_walk(&mut made).await.unwrap();
+
+    // Also when Lodestone was closed between the two: everything is read from the database each time.
+    for _ in 0..2 {
+        let walk = go_through_walk(&t, &made.id, false).await;
+        assert_eq!(walk.state, WalkState::NeedsYou, "{walk:#?}");
+        let note = walk.steps[1].note.as_deref();
+        let asks = "The answer is above. Shall this change still be made?";
+        assert_eq!(note, Some(asks));
+        assert_eq!(walk.steps[1].task_id, None, "nothing began");
+    }
+    assert!(state.store.list_tasks(&p.id).await.unwrap().is_empty());
+
+    // After the yes it cannot begin at first, because git would write over this file. Trying it again asks nothing.
+    std::fs::write(root.join("fee.txt"), "mine\n").unwrap();
+    let walk = go_to_its_task(&t, &made.id, true).await;
+    assert_eq!(walk.state, WalkState::NeedsYou, "{walk:#?}");
+    assert_eq!(walk.steps[1].agreed, Some(true));
+    assert_eq!(walk.steps[1].task_id, None, "{walk:#?}");
+    std::fs::remove_file(root.join("fee.txt")).unwrap();
+    let walk = go_to_its_task(&t, &made.id, false).await;
+    assert!(walk.steps[1].task_id.is_some(), "{walk:#?}");
+
+    // It can be left out too.
+    let made = walks::add(&state, new_walk(&p, words, &asked, None)).await;
+    let mut made = made.unwrap();
+    made.steps[0].state = StepState::Done;
+    state.store.keep_walk(&mut made).await.unwrap();
+    go_through_walk(&t, &made.id, false).await;
+    walks::leave_out(&state, &made.id).await.unwrap();
+    let walk = go_through_walk(&t, &made.id, false).await;
+    assert_eq!(walk.state, WalkState::Done, "{walk:#?}");
+    assert_eq!(walk.steps[1].state, StepState::Skipped);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_yes_to_a_change_is_none_to_the_merge_after_it() {
+    let t = TestApp::new().await;
+    let (p, root, mut asked) = a_merge_to_ask_for(&t, ("fee.txt", "2\n"), "false").await;
+    let merge = asked.steps.remove(0);
+    asked.steps = vec![
+        asked_to(AskedStep::Answer),
+        asked_to(AskedStep::Change),
+        merge,
+    ];
+    let state = t.state();
+    let words = "is the rate right? then round it, and merge staging";
+    let made = walks::add(&state, new_walk(&p, words, &asked, None)).await;
+    let mut made = made.unwrap();
+    made.steps[0].state = StepState::Done;
+    state.store.keep_walk(&mut made).await.unwrap();
+    let mut walk = go_through_walk(&t, &made.id, false).await;
+    assert_eq!(walk.current(), Some(1), "{walk:#?}");
+    // The change itself is over already, so that only the merge is left to do.
+    let way = lodestone_domain::TaskWay::Normal;
+    let skipped = state.store.add_request_on(&p.id, "Round it", way, None);
+    let skipped = skipped.await.unwrap();
+    let to = TaskStatus::Skipped;
+    let set = state.store.set_task_status(&skipped.id, to, None).await;
+    walk.steps[1].task_id = Some(set.unwrap().id);
+    state.store.keep_walk(&mut walk).await.unwrap();
+    claude_answering(&t, &[NO_RISK]).await;
+    let before = git(&root, &["rev-parse", "fix/access"]);
+    let walk = go_to_its_task(&t, &made.id, true).await;
+    assert_eq!(walk.verdict().unwrap().0, Verdict::NotReady, "{walk:#?}");
+    assert_eq!(walk.state, WalkState::NeedsYou, "{walk:#?}");
+    assert_eq!(git(&root, &["rev-parse", "fix/access"]), before);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_yes_counts_only_for_the_step_where_the_request_stands() {
+    let t = TestApp::new().await;
+    let (p, root, mut asked) = a_merge_to_ask_for(&t, ("fee.txt", "2\n"), "false").await;
+    let merge = asked.steps.remove(0);
+    asked.steps = vec![
+        asked_to(AskedStep::Test),
+        asked_to(AskedStep::Change),
+        merge,
+    ];
+    let state = t.state();
+    let words = "run the tests, fix what fails, and merge staging";
+    let made = walks::add(&state, new_walk(&p, words, &asked, None)).await;
+    let mut walk = made.unwrap();
+    // The tests passed once and could not run again, and the question about the change is still on the screen. The change itself
+    // is left out, so that only the merge is left to do.
+    let way = lodestone_domain::TaskWay::Normal;
+    let skipped = state.store.add_request_on(&p.id, "Fix it", way, None);
+    let skipped = skipped.await.unwrap();
+    let to = TaskStatus::Skipped;
+    let set = state.store.set_task_status(&skipped.id, to, None).await;
+    walk.steps[0].state = StepState::NeedsYou;
+    walk.steps[1].state = StepState::NeedsYou;
+    walk.steps[1].agreed = Some(false);
+    walk.steps[1].task_id = Some(set.unwrap().id);
+    state.store.keep_walk(&mut walk).await.unwrap();
+    let before = git(&root, &["rev-parse", "fix/access"]);
+    let walk = go_to_its_task(&t, &walk.id, true).await;
+    assert_eq!(walk.verdict().unwrap().0, Verdict::NotReady, "{walk:#?}");
+    assert_eq!(walk.state, WalkState::NeedsYou, "{walk:#?}");
+    assert_eq!(git(&root, &["rev-parse", "fix/access"]), before);
+    // There the same click is for the merge.
+    let walk = go_to_its_task(&t, &walk.id, true).await;
+    assert_eq!(walk.state, WalkState::Done, "{walk:#?}");
+    assert_ne!(git(&root, &["rev-parse", "fix/access"]), before);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_change_after_a_test_begins_by_itself_only_when_the_test_failed() {
+    let t = TestApp::new().await;
+    let ok = t.dir.path().join("ok");
+    std::fs::write(&ok, "").unwrap();
+    let test = format!("test -e '{}'", ok.display());
+    let (p, _, mut asked) = a_merge_to_ask_for(&t, ("fee.txt", "2\n"), &test).await;
+    claude_that_works(&t).await;
+    asked.steps = vec![asked_to(AskedStep::Test), asked_to(AskedStep::Change)];
+    let words = "run the tests, and if they fail fix them";
+    let made = walks::add(&t.state(), new_walk(&p, words, &asked, None)).await;
+    let id = made.unwrap().id;
+    let walk = go_through_walk(&t, &id, false).await;
+    assert_eq!(walk.state, WalkState::NeedsYou, "{walk:#?}");
+    let asks = "The tests passed. Shall this change still be made?";
+    assert_eq!(walk.steps[1].note.as_deref(), Some(asks));
+    assert_eq!(walk.steps[1].task_id, None, "nothing began");
+
+    // They run again and fail: that is what the change is for, and nothing is asked any more.
+    std::fs::remove_file(&ok).unwrap();
+    walks::repeat(&t.state(), &id, 0).await.unwrap();
+    let walk = go_to_its_task(&t, &id, false).await;
+    assert_eq!(walk.steps[0].state, StepState::Failed, "{walk:#?}");
+    assert!(walk.steps[1].task_id.is_some(), "{walk:#?}");
+    assert_eq!(walk.steps[1].agreed, None);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_change_that_could_not_begin_is_tried_again_on_the_chosen_branch() {
+    let t = TestApp::new().await;
+    let (p, root, mut asked) = a_merge_to_ask_for(&t, ("fee.txt", "2\n"), "true").await;
+    claude_that_works(&t).await;
+    asked.steps = vec![asked_to(AskedStep::Change)];
+    let chosen = on_staging();
+    // Git does not switch to a branch that would write over this file.
+    std::fs::write(root.join("fee.txt"), "mine\n").unwrap();
+    let state = t.state();
+    let made = walks::add(
+        &state,
+        new_walk(&p, "round it", &asked, Some(chosen.clone())),
+    )
+    .await;
+    let id = made.unwrap().id;
+    let walk = go_to_its_task(&t, &id, false).await;
+    assert_eq!(walk.state, WalkState::NeedsYou, "{walk:#?}");
+    assert_eq!(walk.steps[0].task_id, None, "{walk:#?}");
+    assert_eq!(walk.branch, Some(chosen));
+    assert_eq!(git(&root, &["branch", "--show-current"]), "fix/access");
+
+    std::fs::remove_file(root.join("fee.txt")).unwrap();
+    let walk = go_to_its_task(&t, &id, false).await;
+    let task = walk.steps[0].task_id.clone().expect("it began");
+    let task = state.store.get_task(&task).await.unwrap();
+    let branch = state.store.branch_for_task(&task).await.unwrap();
+    assert_eq!(branch, "staging");
+    assert_eq!(walk.branch, None, "what comes after it is where that is");
 }
 
 #[cfg(unix)]

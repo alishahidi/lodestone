@@ -51,10 +51,11 @@ const others: Record<string, string> = {
   "src/user/old.ts": "export {};\n",
 };
 
-/** Some files, two of them changed. With `many`, four hundred more are. */
-export function newFiles(isMany: boolean): Files {
+/** Some files, two of them changed. With `many`, four hundred more are. With a secret, a new key is there too. */
+export function newFiles(isMany: boolean, hasSecret: boolean): Files {
   const committed: Files["committed"] = { ...others, "src/user/name.ts": committedName };
   const now: Files["now"] = { ...others, "src/user/name.ts": nowName, "test/name.test.ts": 'it("trims a name", () => expect(rename({}, " Ada ")).toBe("Ada"));\n' };
+  if (hasSecret) now["test/server.key"] = "made up, not a key\n";
   if (isMany) {
     for (let i = 0; i < 400; i += 1) {
       const path = `src/part-${String(i % 20).padStart(2, "0")}/file-${String(i).padStart(3, "0")}.ts`;
@@ -68,7 +69,7 @@ export function newFiles(isMany: boolean): Files {
 
 const changedPaths = (f: Files) => [...new Set([...Object.keys(f.committed), ...Object.keys(f.now)])].filter((p) => f.committed[p] !== f.now[p]).sort();
 
-export const changedFiles = (f: Files): ChangedFile[] => changedPaths(f).map((path) => ({ path, is_new: f.committed[path] === undefined, is_deleted: f.now[path] === undefined, is_repository: false }));
+export const changedFiles = (f: Files): ChangedFile[] => changedPaths(f).map((path) => ({ path, is_new: f.committed[path] === undefined, is_deleted: f.now[path] === undefined, is_repository: false, may_hold_secrets: f.committed[path] === undefined && isSecret(path) }));
 
 function stampOf(text: string): string {
   let hash = 5381;
@@ -115,7 +116,7 @@ export function patchOf(f: Files): string {
     .join("");
 }
 
-const isSecret = (path: string) => /(^|\/)\.env(\.|$)/.test(path) && !path.endsWith(".example");
+const isSecret = (path: string) => /((^|\/)\.env(\.|$)|\.key$)/.test(path) && !path.endsWith(".example");
 const moved = (path: string) => err("changed", `${path} changed on the disk meanwhile. Nothing was written. Look at it again.`);
 
 /** Answers that come late, so that they can be stopped. By project. */

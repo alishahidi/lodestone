@@ -37,7 +37,7 @@ function useGitChange<V, R>(projectId: string, change: (v: V) => Promise<R>) {
 }
 
 export const useCommit = (projectId: string) =>
-  useGitChange(projectId, (v: { paths: string[]; message: string; stamp: string }) => commands.gitCommit(projectId, v.paths, v.message, v.stamp));
+  useGitChange(projectId, (v: { paths: string[]; message: string; stamp: string; knownSecrets: string[] }) => commands.gitCommit(projectId, v.paths, v.message, v.stamp, v.knownSecrets));
 
 export const useUndoCommit = (projectId: string) => useGitChange(projectId, (commit: string) => commands.gitUndoCommit(projectId, commit));
 

@@ -184,7 +184,7 @@ export const commands = {
 	walkStart: (walk: NewWalk, options?: InvokeOptions) => __TAURI_INVOKE<WalkView>("walk_start", { walk }, options),
 	/**
 	 * Goes on with a request where it stands: tries a step again, or goes on after the user did theirs. `is_sure` gives the
-	 * branch its merge also when something speaks against it.
+	 * branch its merge also when something speaks against it, and is the yes to a change that waits for one.
 	 */
 	walkGoOn: (id: string, isSure: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("walk_go_on", { id, isSure }, options),
 	/** Looks once more at something that was looked at already: the tests run again, or Claude Code reads the merge again. */
@@ -258,8 +258,11 @@ export const commands = {
 	gitNow: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<GitNow>("git_now", { projectId }, options),
 	/** What is not committed in the user's folder. */
 	gitLook: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<GitLook>("git_look", { projectId }, options),
-	/** Commits the chosen files as they were shown, and gives the commit. */
-	gitCommit: (projectId: string, paths: string[], message: string, stamp: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("git_commit", { projectId, paths, message, stamp }, options),
+	/**
+	 * Commits the chosen files as they were shown, and gives the commit. A new file that may hold secrets is refused, unless
+	 * `known_secrets` names it: the user was told and wants it in.
+	 */
+	gitCommit: (projectId: string, paths: string[], message: string, stamp: string, knownSecrets: string[], options?: InvokeOptions) => __TAURI_INVOKE<string>("git_commit", { projectId, paths, message, stamp, knownSecrets }, options),
 	/**
 	 * Lets Claude Code write the message for a commit of these files, in the style of the last ones. It is told nothing of files
 	 * that may hold secrets.
@@ -1225,6 +1228,8 @@ export type ChangedFile = {
 	is_deleted: boolean,
 	/**  It is a repository of its own, and cannot be committed here. */
 	is_repository: boolean,
+	/**  It is new and may hold secrets, by its name. It only goes into a commit when the user says so. */
+	may_hold_secrets: boolean,
 };
 
 /**  One check and what came of it. */
@@ -2358,7 +2363,7 @@ export type LinkKind =
 /**  Both read the same configuration. */
 "shared_config";
 
-/**  A project that is read for a request. */
+/**  Another project that belongs to a request. Only a merge reads it. */
 export type LinkedProject = {
 	/**  Its id. */
 	id: string,
@@ -2368,6 +2373,8 @@ export type LinkedProject = {
 	why: string,
 	/**  It keeps settings for this project. Its files can hold secrets, so only rules read them, and no session does. */
 	keeps_settings?: boolean,
+	/**  It should be changed too. Nothing does that from here. */
+	changes?: boolean,
 };
 
 /**  A task that touches a link, as far as a list shows it. */
@@ -4213,6 +4220,14 @@ export type Understood = {
 	brief?: Brief,
 };
 
+/**  A linked project that was not looked at. */
+export type Unread = {
+	/**  Its name. */
+	project: string,
+	/**  The reason, as a sentence for the user. */
+	words: string,
+};
+
 /**  What is known about a newer version. */
 export type Updates = {
 	/**  Lodestone asks by itself, once a day. `None` until the user has said whether it may. */
@@ -4315,7 +4330,7 @@ export type Walk = {
 	branch?: BranchChoice | null,
 	/**  What the user asked about it since. */
 	talk: WalkTalk[],
-	/**  The projects that are read for it too. */
+	/**  The projects that belong to it too. Only its merge reads them. */
 	linked?: LinkedProject[],
 	/**  Its merge always waits for a click of its own, also when nothing speaks against it. */
 	waits?: boolean,
@@ -4406,6 +4421,10 @@ export type WalkStep = {
 	fits?: Fit[],
 	/**  The document that it writes, as a path of the project. */
 	document?: string | null,
+	/**  The linked projects that it could not look at. */
+	unread?: Unread[],
+	/**  Whether the user said yes to a change that waits for it. `None` as long as it was not asked. */
+	agreed?: boolean | null,
 };
 
 /**  A question about a request, and its answer. */

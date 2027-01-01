@@ -4,6 +4,7 @@
 use std::collections::HashSet;
 use std::path::Path;
 
+use lodestone_context::secrets::mask;
 use lodestone_domain::understand::{Asked, AskedStep, Understood};
 use lodestone_domain::Project;
 use lodestone_orchestrator::facts::Facts;
@@ -69,7 +70,7 @@ pub async fn understand_request(
     told += &choice;
     given.branches = branches;
     if !about.trim().is_empty() {
-        told += &format!("\n\nWhat the message belongs to:\n{}", about.trim());
+        told += &format!("\n\nWhat the message belongs to:\n{}", mask(about.trim()));
     }
     if let Some(before) = before {
         let before = serde_json::to_string(&before)

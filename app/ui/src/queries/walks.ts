@@ -109,8 +109,11 @@ export function useStartWalk(projectId: string, place: TalkPlace = {}) {
   return useMutation({
     mutationFn: async ({ request, understood, way, ends, others = [] }: { request: string; typed: string; understood: Understood; way: TaskWay; ends: WalkEnds | null; others?: OtherMerge[] }) => {
       const steps = understood.steps.filter((s) => s.step === "get");
+      // What gets the merge too is changed from here, by a request of its own.
+      const merged = others.filter((o) => o.into).map((o) => o.project.name);
+      const mine: Understood = { ...understood, projects: understood.projects?.map((p) => (merged.includes(p.name) ? { ...p, changes: false } : p)) };
       // The own one begins first: when it is refused, nothing began anywhere, and Start can be pressed again.
-      const own = await commands.walkStart({ project_id: projectId, request, understood, way, branch: useBranches.getState().chosen[projectId] ?? null, ends, waits: false, place });
+      const own = await commands.walkStart({ project_id: projectId, request, understood: mine, way, branch: useBranches.getState().chosen[projectId] ?? null, ends, waits: false, place });
       // Each project has its own merge, with its own tests, its own click and its own talk.
       for (const { project, from, into } of others) {
         if (!into) continue;

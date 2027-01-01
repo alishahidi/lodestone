@@ -59,7 +59,9 @@ function promise({ steps }: Understood): string {
   const has = (...all: string[]) => steps.some((s) => all.includes(s.step));
   if (steps.length === 0) return "One session writes it, and it is in Documents afterwards. Nothing is pushed.";
   const first = has("get", "merge") ? "The merge is made in a copy and tested. Your branch gets it last, and only when nothing speaks against it." : "All steps run one after the other.";
-  return has("push", "pull_request", "commit") ? `${first} You click yourself to commit, to push, and for a pull request.` : `${first} Nothing is pushed.`;
+  const asks = steps.findIndex((s) => s.step === "answer" || s.step === "test");
+  const waits = asks >= 0 && steps.slice(asks).some((s) => s.step === "change") ? ` A change after ${steps[asks]?.step === "test" ? "a test begins by itself only when the test failed" : "an answer waits for your click"}.` : "";
+  return has("push", "pull_request", "commit") ? `${first}${waits} You click yourself to commit, to push, and for a pull request.` : `${first}${waits} Nothing is pushed.`;
 }
 
 /**
