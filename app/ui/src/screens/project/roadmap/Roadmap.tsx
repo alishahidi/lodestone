@@ -10,16 +10,15 @@ import { isOver } from "@/lib/tasks";
 import { partsOf, spanWords, type Part } from "@/lib/timeline";
 import { useNow } from "@/lib/useNow";
 import { useBoard, useTaskTimes } from "@/queries/hooks";
-import { OpenTask } from "../task/OpenTask";
 import { Timeline } from "./Timeline";
 
 /** How many tasks of a milestone show before the user asks for all. */
 const SHOWN = 4;
 
-function TaskLine({ task, path }: { task: Task; path: string }) {
+function TaskLine({ task, to }: { task: Task; to: string }) {
   return (
     <li>
-      <Link className="li rowbtn" to={`${path}?task=${task.id}`}>
+      <Link className="li rowbtn" to={to}>
         <b className="w-16 shrink-0">{task.key}</b>
         <span className="min-w-0 flex-1 truncate" title={task.title}>
           <MarkdownLine text={task.title} />
@@ -30,7 +29,7 @@ function TaskLine({ task, path }: { task: Task; path: string }) {
   );
 }
 
-function PartTasks({ part, path, now }: { part: Part; path: string; now: number }) {
+function PartTasks({ part, pathOf, now }: { part: Part; pathOf: (task: Task) => string; now: number }) {
   const [all, setAll] = useState(false);
   // What is left to do says the most, so it comes first.
   const tasks = [...part.tasks.filter((t) => !isOver(t)), ...part.tasks.filter(isOver)];
@@ -39,7 +38,7 @@ function PartTasks({ part, path, now }: { part: Part; path: string; now: number 
     <Section title={part.title} note={spanWords(part.span, now)} action={`${part.tasks.filter(isOver).length} of ${part.tasks.length}`}>
       <ul>
         {(all ? tasks : tasks.slice(0, SHOWN)).map((t) => (
-          <TaskLine key={t.id} task={t} path={path} />
+          <TaskLine key={t.id} task={t} to={pathOf(t)} />
         ))}
       </ul>
       {more > 0 && (
@@ -52,7 +51,7 @@ function PartTasks({ part, path, now }: { part: Part; path: string; now: number 
 }
 
 /** The milestones: when each was really worked on, and its tasks. Nothing here is a forecast. */
-export function Roadmap({ project }: { project: Project }) {
+export function Roadmap({ project, pathOf }: { project: Project; pathOf: (task: Task) => string }) {
   const board = useBoard(project.id);
   const times = useTaskTimes(project.id);
   const now = useNow();
@@ -75,7 +74,6 @@ export function Roadmap({ project }: { project: Project }) {
       />
     );
   }
-  const path = `/p/${project.id}/roadmap`;
   const old = [board, times].find((q) => q.isError);
   return (
     <div className="flex min-w-0 flex-col gap-6">
@@ -83,10 +81,9 @@ export function Roadmap({ project }: { project: Project }) {
       <Timeline parts={parts} now={now} />
       <div className="cols grid-cols-[repeat(2,minmax(0,1fr))] gap-x-10 gap-y-6">
         {parts.map((p) => (
-          <PartTasks key={p.id} part={p} path={path} now={now} />
+          <PartTasks key={p.id} part={p} pathOf={pathOf} now={now} />
         ))}
       </div>
-      <OpenTask tasks={tasks} path={path} />
     </div>
   );
 }

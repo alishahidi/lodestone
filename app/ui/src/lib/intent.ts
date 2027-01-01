@@ -28,6 +28,8 @@ export interface Meant {
   task: string | null;
   /** The words without a command such as "/plan". */
   words: string;
+  /** The user said it with a command, or wrote nothing else. Without that it is a guess, and only offered. */
+  isSure: boolean;
 }
 
 /** The commands after a slash, for those who like to choose. */
@@ -66,8 +68,11 @@ export function intentOf(text: string): Meant {
   const slash = /^\/(\w+)(?:\s+|$)/.exec(words);
   const command = slashes.find((s) => s.word === slash?.[1]?.toLowerCase());
   const task = KEY.exec(words)?.[1]?.toUpperCase() ?? null;
-  if (command) return { intent: command.intent, task, words: words.slice(slash![0].length).trim() };
-  const meant = (intent: Intent): Meant => ({ intent, task, words });
+  const rest = words.slice(slash?.[0].length ?? 0).trim();
+  // "/status returns 500, fix it" speaks of a route, and not to Lodestone.
+  const needsNoWords = command && ["status", "cost", "rules"].includes(command.intent);
+  if (command && !(needsNoWords && rest)) return { intent: command.intent, task, words: rest, isSure: true };
+  const meant = (intent: Intent): Meant => ({ intent, task, words, isSure: intent === "talk" });
   const said = plain(words);
   // A long message says more than one thing.
   if (!said || said.length > 400) return meant("work");

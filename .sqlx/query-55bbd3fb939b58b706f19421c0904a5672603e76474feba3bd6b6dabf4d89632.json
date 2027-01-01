@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM link_calls WHERE link_id = ? AND NOT EXISTS (SELECT 1 FROM project_links l WHERE l.id = link_calls.link_id AND l.from_id = ? AND l.to_id = ? AND l.kind = ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "55bbd3fb939b58b706f19421c0904a5672603e76474feba3bd6b6dabf4d89632"
+}

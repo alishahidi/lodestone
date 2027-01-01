@@ -6,13 +6,14 @@ use std::path::Path;
 use lodestone_context::secrets::{is_secret, mask};
 use lodestone_domain::conflicts::{Conflict, ConflictPlace, Decision, Explained, MergeDraft, Part};
 use lodestone_domain::verify::Check;
+use lodestone_domain::walk::{Walk, WalkMerge};
 use lodestone_domain::Project;
 use lodestone_git::{Clash, Git, GitError, MergeTry, PlanBranch, Source};
 use lodestone_orchestrator::commands::COMMAND_LIMIT;
 use tauri::State;
 
 use super::branches::{invalid, named, planner, require_quiet, require_trust};
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 
 /// Most characters of all places that Claude Code is told at once.
@@ -44,13 +45,14 @@ pub async fn branch_merge(
 
 /// Brings the newest commits of any branch into any other one. Without `into` that is the one that is checked out. `from` is
 /// taken where it is newest: as the remote has it now, or as it is on this computer. Without `from` it is the same branch of
-/// the remote.
+/// the remote. With `only_here` the remote is not asked, and what is on this computer counts.
 #[tauri::command]
 pub async fn git_get(
     state: State<'_, AppState>,
     project_id: String,
     from: Option<String>,
     into: Option<String>,
+    only_here: bool,
 ) -> AppResult<Option<MergeDraft>> {
     let project = state.store.get_project(&project_id).await?;
     require_trust(&project)?;
@@ -65,20 +67,70 @@ pub async fn git_get(
     if is_elsewhere && from == into {
         return Err(invalid("A branch cannot be merged into itself."));
     }
-    let source = newest(root, &from, &into).await?;
+    let source = newest(&state, &project, &from, &into, only_here).await?;
     begin(&state, &project, &from, source.as_deref(), &into).await
 }
 
-/// Asks the remote, and says which one has `from` newest. `None` when that is this computer. Fails when a merge would leave
-/// out commits without a word.
-pub(super) async fn newest(
+/// The code of an error that comes from the remote, so that the user can go on with what is on this computer.
+pub(super) const BESIDE_REMOTE: &str = "beside_remote";
+
+/// What this computer knows of `from`, without asking the remote.
+async fn known_here(
     root: &Path,
+    remote: Option<String>,
     from: &PlanBranch,
     into: &PlanBranch,
 ) -> AppResult<Option<String>> {
-    let remote = Git.remote(root).await?.map(|(name, _)| name);
+    let is_here = Git.as_shared(root, None, from.name()).await?.is_some();
     if let Some(remote) = &remote {
-        Git.fetch(root, remote).await?;
+        Git.have_branch(root, remote, into).await?;
+    }
+    // The same branch of the remote, or one that only the remote has: as it was when it was asked last.
+    let is_there = match &remote {
+        Some(remote) => {
+            let there = Git.remote_branches(root, remote).await?;
+            there.iter().any(|b| b == from.name())
+        }
+        None => false,
+    };
+    match (is_here && from != into, is_there) {
+        (true, false) => Ok(None),
+        // This computer can know newer commits of the remote than its own branch has. When both have some of their own, the user
+        // chose the branch of this computer.
+        (true, true) => match &remote {
+            Some(known) => match apart(root, known, from.name()).await? {
+                (0, 1..) => Ok(remote),
+                _ => Ok(None),
+            },
+            None => Ok(None),
+        },
+        (false, true) => Ok(remote),
+        (false, false) => Err(invalid(format!(
+            "The remote has no branch {} yet.",
+            from.name()
+        ))),
+    }
+}
+
+/// Asks the remote, and says which one has `from` newest. `None` when that is this computer. Fails when a merge would leave
+/// out commits without a word. With `only_here` nothing is asked.
+pub(super) async fn newest(
+    state: &AppState,
+    project: &Project,
+    from: &PlanBranch,
+    into: &PlanBranch,
+    only_here: bool,
+) -> AppResult<Option<String>> {
+    let root = Path::new(&project.root_path);
+    let remote = Git.remote(root).await?.map(|(name, _)| name);
+    if only_here {
+        return known_here(root, remote, from, into).await;
+    }
+    if let Some(remote) = &remote {
+        Git.fetch(root, remote).await.map_err(|e| {
+            let why = format!("{remote} did not answer, so nobody knows whether it has something newer. Nothing was merged. {e}");
+            AppError::new(BESIDE_REMOTE, why)
+        })?;
     }
     let there = match &remote {
         Some(remote) => Git.remote_branches(root, remote).await?,
@@ -89,16 +141,16 @@ pub(super) async fn newest(
             .as_deref()
             .filter(|_| there.iter().any(|b| b == name))
     };
+    let mut is_behind = None;
     let here = Git.folder(root).await?.branch;
     if here.as_deref() != Some(into.name()) {
         if let Some(remote) = on(into.name()) {
             Git.have_branch(root, remote, into).await?;
-            let (_, newer) = apart(root, remote, into.name()).await?;
-            if newer > 0 {
-                return Err(invalid(format!(
-                    "{remote} has newer commits of {0}. Switch to {0} and get them first. Nothing was merged.",
-                    into.name()
-                )));
+            match apart(root, remote, into.name()).await? {
+                (_, 0) => {}
+                // Nothing of this computer is lost, so the branch gets what is new without being checked out.
+                (0, _) => is_behind = Some(remote),
+                _ => return Err(both_have_own(remote, into)),
             }
         }
     }
@@ -113,15 +165,23 @@ pub(super) async fn newest(
         match apart(root, remote, from.name()).await? {
             (0, _) => {}
             (_, 0) => source = None,
-            _ => {
-                return Err(invalid(format!(
-                    "{0} has other commits on this computer than on {remote}. Switch to {0} and get its newest commits first. Nothing was merged.",
-                    from.name()
-                )))
-            }
+            _ => return Err(both_have_own(remote, from)),
         }
     }
+    if let Some(remote) = is_behind {
+        // Only now, when nothing else speaks against the merge, and never below a task that works there.
+        require_quiet(state, &project.id, into.name()).await?;
+        Git.forward_branch(root, remote, into).await?;
+    }
     Ok(source.map(str::to_owned))
+}
+
+fn both_have_own(remote: &str, branch: &PlanBranch) -> AppError {
+    let why = format!(
+        "{0} has other commits on this computer than on {remote}. Switch to {0} and get its newest commits first. Nothing was merged.",
+        branch.name()
+    );
+    AppError::new(BESIDE_REMOTE, why)
 }
 
 /// How many commits of a branch only this computer has, and how many only the remote has. It is on the remote.
@@ -173,7 +233,7 @@ async fn require_no_other(
     };
     if let Some(other) = known.as_ref().filter(|k| !is_same(k)) {
         return Err(invalid(format!(
-            "The merge of {} into {} waits for you on the Code tab. Finish it, or forget it there first.",
+            "The merge of {} into {} waits for you on the page Code. Finish it, or forget it there first.",
             other.from, other.into
         )));
     }
@@ -370,6 +430,16 @@ pub async fn merge_finish(state: State<'_, AppState>, project_id: String) -> App
         return Err(invalid("Some places are not decided yet."));
     }
     let into = named(&draft.into)?;
+    // A request that waits for these lines looks at the merge and tests it. Merging here would go around that.
+    let walks = state.store.list_walks(&project_id).await?;
+    let waits = |w: &Walk| {
+        let is_same = |m: &WalkMerge| m.from == draft.from && m.into == draft.into;
+        // Also when it stands at a test that failed, or waits with the end.
+        w.current().is_some_and(|at| w.is_in_merge(at)) && w.merge.as_ref().is_some_and(is_same)
+    };
+    if walks.iter().any(waits) {
+        return Err(invalid("A request waits for these lines. Go on there: it looks at the merge and tests it before the branch gets it."));
+    }
     require_quiet(&state, &project_id, into.name()).await?;
     let source = source(&named(&draft.from)?, draft.remote.as_deref());
     let seen = (draft.ours.as_str(), draft.theirs.as_str());
@@ -385,16 +455,20 @@ pub async fn merge_drop(state: State<'_, AppState>, project_id: String) -> AppRe
     Ok(state.store.keep_merge_draft(&project_id, None).await?)
 }
 
-/// Undoes the last merge into the branch that is checked out. The merge is kept under another name.
+/// Undoes the last merge into a branch, or into the one that is checked out. The merge is kept under another name.
 #[tauri::command]
 pub async fn git_undo_merge(
     state: State<'_, AppState>,
     project_id: String,
     commit: String,
+    name: Option<String>,
 ) -> AppResult<()> {
     let project = state.store.get_project(&project_id).await?;
     let root = Path::new(&project.root_path);
-    let here = Git.folder(root).await?.branch;
+    let here = match name {
+        Some(name) => Some(name),
+        None => Git.folder(root).await?.branch,
+    };
     let Some(here) = here.as_deref().and_then(PlanBranch::new) else {
         let why = "No branch is checked out in your folder. Nothing was undone.";
         return Err(GitError::Refused(why.into()).into());

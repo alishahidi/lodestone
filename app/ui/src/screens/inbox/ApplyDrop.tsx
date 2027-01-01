@@ -3,7 +3,7 @@ import { Navigate, useParams } from "react-router";
 import type { InboxProject, LibraryItem, OpenDrop, ProjectLibraryState, ProposalLook } from "@/bindings";
 import { Button, LinkButton } from "@/components/Button";
 import { ErrorState, LoadingState, OldData } from "@/components/Feedback";
-import { PageHeader } from "@/components/PageHeader";
+import { Place } from "@/components/Place";
 import { Section, SectionEmpty } from "@/components/Section";
 import { StatusLabel } from "@/components/Status";
 import { cn } from "@/lib/cn";
@@ -226,15 +226,14 @@ function Content({ open, items, names, workspaceId, back, notice }: {
     apply.mutate({ stamp, projects: chosen.map((p) => p.library) });
   };
   return (
-    <>
-      <PageHeader title={`Apply to ${workspace}`}>
+    <Place title={`Apply to ${workspace}`} actions={<>
         <LinkButton variant="quiet" to={back}>
           Back
         </LinkButton>
         <Button variant="primary" busy={apply.isPending} aria-disabled={!isReady} onClick={run}>
           {chosen.length > 0 ? "Write these files" : "Take over, write no files"}
         </Button>
-      </PageHeader>
+    </>}>
       <p className="text-fg2">Every session of Lodestone gets this from now on. Files are written only into the projects that you choose. Existing ones are merged and backed up first, and what somebody wrote by hand stays.</p>
       {notice}
       {(apply.error || isChanged) && (
@@ -257,7 +256,7 @@ function Content({ open, items, names, workspaceId, back, notice }: {
         )}
       </div>
       {one && <Files key={one.library.project_id} dropId={dropped.id} project={one.library} isChosen={chosenIds.includes(one.library.project_id)} />}
-    </>
+    </Place>
   );
 }
 

@@ -9,7 +9,7 @@ import { plural } from "@/lib/format";
 import { taskPath } from "@/lib/tasks";
 import { useHoldFocus } from "@/lib/useHoldFocus";
 import { useSettled } from "@/lib/useSettled";
-import type { Waiting } from "@/lib/waiting";
+import { whoNeedsYou, type Waiting } from "@/lib/waiting";
 import { progressOf, requestPath, titleOf } from "@/lib/walks";
 import { Asks } from "../project/task/Asks";
 import { Decide } from "../project/task/Decide";
@@ -90,7 +90,8 @@ function NeedsWalk({ view }: { view: WalkView }) {
   );
 }
 
-function One({ waiting, isNamed }: { waiting: Waiting; isNamed: boolean }) {
+/** One thing that waits, with everything that can be done about it. */
+export function One({ waiting, isNamed }: { waiting: Waiting; isNamed: boolean }) {
   if (waiting.kind === "ask") return <Asks asks={[waiting.ask]} className="rounded" named />;
   if (waiting.kind === "task") return <NeedsTask item={waiting.item} isNamed={isNamed} />;
   if (waiting.kind === "walk") return <NeedsWalk view={waiting.view} />;
@@ -99,23 +100,34 @@ function One({ waiting, isNamed }: { waiting: Waiting; isNamed: boolean }) {
 
 /**
  * Says what needs the user, each with its reason in full and what can be done. It stays until that is done. `isNamed` says of
- * which project each task is. The sidebar tells a screen reader when something comes.
+ * which project each task is. With `isLine` several of them are one line until the user opens it, so that they push nothing away. The sidebar tells a screen reader when something comes.
  */
-export function NeedsBand({ waiting, isNamed = false }: { waiting: Waiting[]; isNamed?: boolean }) {
+export function NeedsBand({ waiting, isNamed = false, isLine = false }: { waiting: Waiting[]; isNamed?: boolean; isLine?: boolean }) {
   const [isAll, setAll] = useState(false);
+  const [isOpen, setOpen] = useState(false);
+  // What stood here alone stays open when more comes: the user can be in the middle of it.
+  if (isLine && waiting.length === 1 && !isOpen) setOpen(true);
+  const canFold = isLine && waiting.length > 1;
+  const isFolded = canFold && !isOpen;
   const band = useRef<HTMLDivElement>(null);
-  const shown = isAll ? waiting : waiting.slice(0, FIRST);
+  const shown = isFolded ? [] : isAll || canFold ? waiting : waiting.slice(0, FIRST);
   const hold = useHoldFocus(band, waiting.map((w) => w.id).join());
   return (
     <Moves box={band} ids={waiting.map((w) => w.id)} order={shown.map((w) => w.id).join()}>
       {waiting.length > 0 && (
         <div ref={band} tabIndex={-1} role="region" aria-label="Needs you" className="flex min-w-0 shrink-0 flex-col gap-2 outline-none" {...hold}>
+          {canFold && (
+            <div className="band">
+              <StatusLabel status="needs_human" className="min-w-0 flex-1"><span dir="auto" className="truncate">{whoNeedsYou(waiting)}</span></StatusLabel>
+              <Button aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>{isOpen ? "Fold it" : "Look at them"}</Button>
+            </div>
+          )}
           {shown.map((one) => (
             <div key={one.id} data-move={one.id} className="min-w-0">
               <One waiting={one} isNamed={isNamed} />
             </div>
           ))}
-          {waiting.length > FIRST && (
+          {!canFold && waiting.length > FIRST && (
             <Button variant="quiet" className="self-start" aria-expanded={isAll} onClick={() => setAll(!isAll)}>
               {isAll ? `Show the first ${FIRST}` : `Show all ${waiting.length}`}
             </Button>

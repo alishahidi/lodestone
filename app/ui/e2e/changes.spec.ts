@@ -31,9 +31,9 @@ for (const size of [{ width: 1280, height: 820 }, { width: 960, height: 640 }, {
     await page.getByRole("link", { name: "Plan", exact: true }).click();
     await expect(page.getByText("What comes next")).toBeVisible();
     expect(await cut(page)).toEqual([]);
-    await page.getByRole("link", { name: "Back to Home" }).click();
+    await page.getByRole("link", { name: "Back to the overview" }).click();
     await expect(page.getByRole("link", { name: /^Rename amount to amountMinor/ })).toBeVisible();
-    // The older parts of Home cut texts without a title (see "Not done" in the status), so only the list is looked at.
+    // The older parts of the overview cut texts without a title (see "Not done" in the status), so only the list is looked at.
     const own = page.getByRole("region", { name: /^Workspace tasks/ }).locator(".truncate:not([title])");
     expect(await own.evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth + 1).length)).toBe(0);
     expect(await page.locator("#main").evaluate((m) => m.scrollWidth - m.clientWidth)).toBeLessThanOrEqual(0);
@@ -41,7 +41,7 @@ for (const size of [{ width: 1280, height: 820 }, { width: 960, height: 640 }, {
 }
 
 test("the keyboard alone describes, plans and approves, and the focus is never lost", async ({ page }) => {
-  await open(page, "/w/ws0001");
+  await open(page, "/w/ws0001/overview");
   await page.getByRole("link", { name: "New workspace task" }).focus();
   await page.keyboard.press("Enter");
   await box(page).focus();
@@ -138,7 +138,7 @@ for (const theme of ["dark", "light"] as const) {
   });
 
   test(`the button to a workspace task can be read under the mouse (${theme})`, async ({ page }) => {
-    await open(page, "/w/ws0001");
+    await open(page, "/w/ws0001/overview");
     await showTheme(page, theme);
     await page.getByRole("link", { name: "New workspace task" }).hover();
     await page.waitForTimeout(300);

@@ -97,7 +97,7 @@ describe("Research", () => {
     await userEvent.click(await screen.findByRole("tab", { name: "Result" }));
     expect(await screen.findByText(".lodestone/docs/research/BIL-1-rates.md")).toBeVisible();
     expect(screen.getByText("changes no files")).toBeVisible();
-    expect(screen.queryByRole("tab", { name: "Diff" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Changes" })).toBeNull();
     expect(screen.queryByText("Commit")).toBeNull();
     expect(mocks.taskDiff).not.toHaveBeenCalled();
   });

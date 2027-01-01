@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT walk FROM walks WHERE project_id = ? AND state != 'done'",
+  "describe": {
+    "columns": [
+      {
+        "name": "walk",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "walks",
+            "name": "walk"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e13e860e84bbc81d54ab7ad5d747ca2e570769e4fb0f471b67fbe953d5f00e00"
+}

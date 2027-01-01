@@ -109,29 +109,28 @@ for (const { suffix, theme, width, height } of looks) {
 
   test(`library screens${suffix}`, async ({ page }) => {
     await open(page, "/w/ws0001/library");
-    const kinds = page.getByRole("navigation", { name: "Kinds" });
     await expect(page.getByRole("form", { name: "Java style" })).toBeVisible();
     await shot(page, "Library");
     for (const [kind, name] of [["Agents", "LibraryAgents"], ["Hooks", "LibraryHooks"], ["MCP servers", "Library-servers"], ["Requests", "Library-requests"]] as const) {
-      await kinds.getByRole("button", { name: kind }).click();
+      await choose(page, page.getByLabel("Kind"), kind);
       if (kind === "Hooks") await page.getByRole("button", { name: /^Test changed modules/ }).click();
       await shot(page, name);
     }
     await page.getByRole("button", { name: "New requests" }).click();
     await shot(page, "Library-new");
-    for (const tab of ["Precedence", "Apply", "Drift"]) {
-      await page.getByRole("tab", { name: tab }).click();
+    for (const [tab, route] of [["Precedence", "precedence"], ["Apply", "apply"], ["Drift", "drift"]] as const) {
+      await page.evaluate((to) => (window.location.hash = `/w/ws0001/library/${to}`), route);
       if (tab !== "Precedence") await expect(page.getByText("infra").nth(1)).toBeVisible();
       await shot(page, `Library${tab}`);
     }
-    await page.getByRole("tab", { name: "Apply" }).click();
+    await page.getByRole("button", { name: "Write them" }).click();
     await page.getByRole("button", { name: /^web-app/ }).click();
     await page.getByRole("button", { name: /CLAUDE\.md/ }).click();
     await shot(page, "LibraryApply-by-hand");
     await page.getByRole("button", { name: /^Apply to/ }).click();
     await expect(page.getByText("Library applied")).toBeVisible();
     await shot(page, "LibraryApply-done");
-    await page.getByRole("tab", { name: "Effective instructions" }).click();
+    await page.getByRole("tab", { name: "What Claude reads" }).click();
     await page.getByLabel("File path").fill("src/main/java/acme/db/InvoiceRepository.java");
     await expect(page.getByText(/tokens/)).toBeVisible();
     await shot(page, "LibraryEffective");
@@ -285,7 +284,7 @@ for (const { suffix, theme, width, height } of looks) {
     const drawer = page.getByRole("dialog");
     await expect(drawer.getByRole("log")).toContainText("One test fails");
     await shot(page, "Drawer");
-    for (const [tab, name] of [["Context packet", "DrawerPacket"], ["Diff", "DrawerDiff"], ["Verifier", "DrawerVerifier"], ["History", "DrawerHistory"]] as const) {
+    for (const [tab, name] of [["What it was told", "DrawerPacket"], ["Changes", "DrawerDiff"], ["Checks", "DrawerVerifier"], ["History", "DrawerHistory"]] as const) {
       await drawer.getByRole("tab", { name: tab }).click();
       await shot(page, name);
     }
@@ -579,6 +578,7 @@ for (const { suffix, theme, width, height } of looks) {
   test(`git and what a request asks for${suffix}`, async ({ page }) => {
     await open(page, "/p/pr0004");
     const box = page.getByRole("textbox", { name: /What do you want to build/ });
+    await choose(page, page.getByRole("combobox", { name: "How it works" }), "Ask first");
     await box.fill("Fix the rounding and push it");
     await page.getByRole("button", { name: "Continue" }).click();
     await expect(page.getByRole("heading", { name: "A bug fix" })).toBeVisible();
@@ -659,7 +659,7 @@ for (const { suffix, theme, width, height } of looks) {
     await shot(page, "Drawer-result");
     await page.keyboard.press("Escape");
     await page.evaluate(() => (window.location.hash = "/p/pr0004/board?task=task-30"));
-    await page.getByRole("dialog", { name: "Sort invoices by due date" }).getByRole("tab", { name: "Verifier" }).click();
+    await page.getByRole("dialog", { name: "Sort invoices by due date" }).getByRole("tab", { name: "Checks" }).click();
     await expect(page.getByText("Design review")).toBeVisible();
     await shot(page, "DrawerVerifier-design");
     await page.keyboard.press("Escape");

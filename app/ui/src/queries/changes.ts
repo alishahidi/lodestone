@@ -22,6 +22,7 @@ export function useChanges(workspaceId: string) {
   return useQuery({
     queryKey: qk.changeList(workspaceId),
     queryFn: () => commands.changeList(workspaceId),
+    enabled: workspaceId !== "",
     refetchInterval: ({ state }) => (state.data?.some((e) => e.planning) ? AGAIN_MS : false),
   });
 }
@@ -85,7 +86,7 @@ export function usePlanChange() {
       // What did not work stays in its field, to be sent again.
       if (wish !== undefined) useChangeStore.getState().setWish(change.id, undefined);
       qc.setQueryData(qk.change(change.id), { change, planning: false });
-      if (useChangeStore.getState().open !== change.id) toast.success(`${change.title}: the plan waits for you on Home.`);
+      if (useChangeStore.getState().open !== change.id) toast.success(`${change.title}: the plan waits for you on the Overview.`);
     },
     onError: (error, { changeId }) => {
       if (isAppError(error) && error.code === "cancelled") return;

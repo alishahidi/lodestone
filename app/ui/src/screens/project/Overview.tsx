@@ -14,6 +14,7 @@ import { useDeleteTaskDraft, useTaskDrafts } from "@/queries/inbox";
 import { taskPath } from "@/lib/tasks";
 import { usePlanning } from "@/stores/planning";
 import { describeActivity } from "./activity";
+import { OfferRulesAbove } from "@/screens/library/RulesAbove";
 import { ReadyCheck } from "./ReadyCheck";
 import { OneBox } from "../box/OneBox";
 import { OpenRequests } from "./request/Requests";
@@ -196,6 +197,7 @@ export function Overview({ project }: { project: Project }) {
         </Section>
         <ResearchSection projectId={project.id} />
         <Section title="Instructions in effect">
+          <OfferRulesAbove project={project} />
           <div className="flex flex-col items-start gap-2 py-3">
             <p className="text-fg2">Rules, skills and hooks from your library.</p>
             <LinkButton to={`/p/${project.id}/library`}>See them</LinkButton>

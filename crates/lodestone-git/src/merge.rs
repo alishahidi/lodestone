@@ -193,7 +193,8 @@ impl Git {
         }
     }
 
-    /// The last merge into a branch, when it can be undone: the branch still ends with it, and no remote has it there.
+    /// The last merge into a branch, when it can be undone: the branch still ends with it, and no remote has it in
+    /// this branch.
     pub async fn undoable_merge(
         &self,
         root: &Path,
@@ -206,15 +207,14 @@ impl Git {
         if commit_at(root, &branch.full_name()).await?.as_ref() != Some(&end) {
             return Ok(None);
         }
-        let args = [
-            "for-each-ref",
-            "--count=1",
-            "--contains",
-            &end,
-            "refs/remotes",
-        ];
-        let is_shared = !git(root, &args).await?.stdout.is_empty();
-        Ok((!is_shared).then_some(end))
+        // Only this branch there counts: a merge that just moved the branch on ends with a commit of the other one.
+        for remote in git(root, &["remote"]).await?.text().lines() {
+            let there = format!("refs/remotes/{remote}/{}", branch.name());
+            if commit_at(root, &there).await?.is_some() && self.is_in(root, &end, &there).await? {
+                return Ok(None);
+            }
+        }
+        Ok(Some(end))
     }
 
     /// Undoes the last merge into a branch. The merge keeps a name, and what is not committed in the folder stays. When that is

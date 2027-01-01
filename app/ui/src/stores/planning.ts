@@ -1,7 +1,7 @@
 import { create } from "zustand";
-import { createJSONStorage, persist } from "zustand/middleware";
+import { persist } from "zustand/middleware";
 import { events, type Activity, type DocumentKind } from "@/bindings";
-import { readStored, writeStored } from "@/lib/storage";
+import { onDisk } from "@/lib/storage";
 
 /** The parts of the Plan tab the user moves between. */
 export type PlanView = "request" | "questions" | "documents" | "approved";
@@ -81,6 +81,17 @@ export function useSettingDraft<T extends Record<string, string>>(projectId: str
   };
 }
 
+/** Words of one field that must not get lost. The key begins with the project, so that they go when it is deleted. */
+export function useKeptText(projectId: string, field: string) {
+  const key = `${projectId}/${field}`;
+  const text = usePlanning((s) => s.settingDrafts[key]?.text ?? "");
+  const keep = usePlanning((s) => s.setSettingDraft);
+  return [text, (words: string) => keep(key, words ? { text: words } : undefined)] as const;
+}
+
+/** Forgets such words, once they were used. */
+export const forgetText = (projectId: string, field: string) => usePlanning.getState().setSettingDraft(`${projectId}/${field}`, undefined);
+
 /** The entries whose key is not the project's, nor starts with it. */
 function without<T>(all: Record<string, T>, projectId: string): Record<string, T> {
   return Object.fromEntries(Object.entries(all).filter(([key]) => key.split("/")[0] !== projectId));
@@ -126,7 +137,7 @@ export const usePlanning = create<Planning>()(
     }),
     {
       name: "lodestone.planning",
-      storage: createJSONStorage(() => ({ getItem: readStored, setItem: writeStored, removeItem: () => {} })),
+      storage: onDisk(),
       partialize: ({ texts, edits, devServers, settingDrafts }) => ({ texts, edits, devServers, settingDrafts }),
     },
   ),

@@ -39,35 +39,139 @@ fn refused<T>(why: String) -> Result<T, GitError> {
     Err(GitError::Refused(why))
 }
 
+/// The branches with a name below `place`, which has so many parts.
+async fn branches_below(
+    root: &Path,
+    place: &str,
+    parts: usize,
+) -> Result<Vec<LocalBranch>, GitError> {
+    let count = format!("--count={MOST}");
+    let format =
+        format!("--format=%(objectname) %(committerdate:unix) %(HEAD) %(refname:lstrip={parts})");
+    let args = [
+        "for-each-ref",
+        "--sort=-committerdate",
+        &count,
+        &format,
+        place,
+    ];
+    let found = look(root, &args).await?;
+    if !found.ok {
+        return Err(failed(&args, &found));
+    }
+    let read = |line: &str| {
+        let (tip, rest) = line.split_once(' ')?;
+        let (time, rest) = rest.split_once(' ')?;
+        // The sign is a star or a space.
+        let is_current = rest.starts_with('*');
+        Some(LocalBranch {
+            name: rest.get(2..)?.to_owned(),
+            tip: tip.to_owned(),
+            changed_at: time.parse::<i64>().ok()? * 1000,
+            is_current,
+        })
+    };
+    Ok(found.text().lines().filter_map(read).collect())
+}
+
 impl Git {
     /// The branches of the project, the one that changed last first.
     pub async fn branches(&self, root: &Path) -> Result<Vec<LocalBranch>, GitError> {
         require_own_repository(root).await?;
-        let count = format!("--count={MOST}");
-        let args = [
-            "for-each-ref",
-            "--sort=-committerdate",
-            &count,
-            "--format=%(objectname) %(committerdate:unix) %(HEAD) %(refname:lstrip=2)",
-            "refs/heads",
-        ];
-        let found = look(root, &args).await?;
-        if !found.ok {
-            return Err(failed(&args, &found));
-        }
-        let read = |line: &str| {
-            let (tip, rest) = line.split_once(' ')?;
-            let (time, rest) = rest.split_once(' ')?;
-            // The sign is a star or a space.
-            let is_current = rest.starts_with('*');
-            Some(LocalBranch {
-                name: rest.get(2..)?.to_owned(),
-                tip: tip.to_owned(),
-                changed_at: time.parse::<i64>().ok()? * 1000,
-                is_current,
-            })
+        branches_below(root, "refs/heads", 2).await
+    }
+
+    /// The branches as a remote had them when it was asked last, the one that changed last first.
+    pub async fn branches_of(
+        &self,
+        root: &Path,
+        remote: &str,
+    ) -> Result<Vec<LocalBranch>, GitError> {
+        let below = format!("refs/remotes/{remote}");
+        let parts = 2 + remote.split('/').count();
+        let mut all = branches_below(root, &below, parts).await?;
+        all.retain(|b| b.name != "HEAD");
+        Ok(all)
+    }
+
+    /// Brings a branch that is not checked out to where the remote has it, when nothing of this computer is lost by it.
+    /// Does nothing when the remote has nothing newer.
+    pub async fn forward_branch(
+        &self,
+        root: &Path,
+        remote: &str,
+        branch: &PlanBranch,
+    ) -> Result<(), GitError> {
+        let name = branch.full_name();
+        let there = format!("refs/remotes/{remote}/{}", branch.name());
+        let ends = (
+            commit_at(root, &name).await?,
+            commit_at(root, &there).await?,
+        );
+        let (Some(old), Some(new)) = ends else {
+            return Ok(());
         };
-        Ok(found.text().lines().filter_map(read).collect())
+        if self.is_in(root, &new, &old).await? {
+            return Ok(());
+        }
+        if !self.is_in(root, &old, &new).await? {
+            return refused(format!(
+                "{remote} and this computer have different commits of {}. Nothing was changed.",
+                branch.name()
+            ));
+        }
+        require_not_checked_out(root, branch).await?;
+        git(root, &["update-ref", &name, &new, &old]).await?;
+        Ok(())
+    }
+
+    /// Gives a branch another name. The remote keeps the old one until somebody pushes and deletes there.
+    pub async fn rename_branch(
+        &self,
+        root: &Path,
+        branch: &PlanBranch,
+        to: &PlanBranch,
+    ) -> Result<(), GitError> {
+        require_own_repository(root).await?;
+        if commit_at(root, &to.full_name()).await?.is_some() {
+            return refused(format!("There is a branch {} already.", to.name()));
+        }
+        git(root, &["branch", "-m", branch.name(), to.name()]).await?;
+        Ok(())
+    }
+
+    /// The merge by which a branch got everything of another commit: where the branch was before, and the merge itself. `None`
+    /// when it came in another way, or too long ago.
+    pub async fn brought_by(
+        &self,
+        root: &Path,
+        theirs: &str,
+        into: &PlanBranch,
+    ) -> Result<Option<(String, String)>, GitError> {
+        let name = into.full_name();
+        let args = [
+            "rev-list",
+            "--first-parent",
+            "--merges",
+            MOST_COMMITS,
+            &name,
+        ];
+        let all = git(root, &args).await?.text();
+        for merge in all.lines() {
+            let before = format!("{merge}^1");
+            if !self.is_in(root, theirs, merge).await? {
+                break;
+            }
+            if !self.is_in(root, theirs, &before).await? {
+                // The branch can also have become the other one, and then its newest merge brought something else.
+                if !self.is_in(root, theirs, &format!("{merge}^2")).await? {
+                    break;
+                }
+                let before = commit_at(root, &before).await?;
+                return Ok(before.map(|b| (b, merge.to_owned())));
+            }
+        }
+        Ok(None)
     }
 
     /// Makes a branch that ends where `base` does, and gives that commit. Checks nothing out.

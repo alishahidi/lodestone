@@ -4,7 +4,7 @@ import { Button } from "@/components/Button";
 import { CopyButton } from "@/components/CopyButton";
 import { ErrorState, LoadingState } from "@/components/Feedback";
 import { LogStream } from "@/components/LogStream";
-import { PageHeader } from "@/components/PageHeader";
+import { Place } from "@/components/Place";
 import { Section, SectionEmpty } from "@/components/Section";
 import { StatusDot, StatusLabel } from "@/components/Status";
 import { formatTokens, formatUsd } from "@/lib/format";
@@ -129,13 +129,12 @@ export function DebugScreen() {
   const running = run.state === "running";
 
   return (
-    <>
-      <PageHeader title="Debug">
+    <Place title="Debug" actions={<>
         {health.data && <CopyButton label="Copy diagnostics" text={diagnostics(health.data, home)} />}
         <Button variant="primary" onClick={start} disabled={running || !health.data?.claude.found}>
           Run a tiny test
         </Button>
-      </PageHeader>
+    </>}>
       <div className="cols grid-cols-2">
         <Section title="Health">
           {health.isError && (
@@ -157,6 +156,6 @@ export function DebugScreen() {
           <SectionEmpty>{running ? "Waiting for the first line." : "Run the tiny test to see its log."}</SectionEmpty>
         )}
       </Section>
-    </>
+    </Place>
   );
 }

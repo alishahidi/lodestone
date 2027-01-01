@@ -10,6 +10,7 @@ pub mod entities;
 pub mod enums;
 pub mod branches;
 pub mod changes;
+pub mod code;
 pub mod conflicts;
 pub mod critical;
 pub mod design;
@@ -56,7 +57,7 @@ pub use library::{
     InstructionFile, InstructionSource, ItemBody, ItemFile, LibraryItem, LibraryKind,
     LibrarySource, McpServer, SourceKind,
 };
-pub use links::{FoundDraft, FoundLink, LinkDraft};
+pub use links::{FoundDraft, FoundLink, LinkCall, LinkCalls, LinkDraft};
 pub use messages::{MessageState, ProjectMessage, ToldProject};
 pub use report::{project_report, Effort, Failure, ProjectReport, TaskReport};
 pub use research::ResearchNote;

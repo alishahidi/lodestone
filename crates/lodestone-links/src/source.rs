@@ -69,9 +69,14 @@ pub(crate) fn called(text: &str) -> impl Iterator<Item = &str> {
     all(&CALLED, text)
 }
 
+/// Whether a file calls another project with the words of a server.
+pub(crate) fn is_client(text: &str) -> bool {
+    CLIENTS.iter().any(|client| text.contains(client))
+}
+
 /// A text without the paths that the project serves itself.
 pub(crate) fn without_routes(text: &str) -> Cow<'_, str> {
-    if CLIENTS.iter().any(|client| text.contains(client)) {
+    if is_client(text) {
         return Cow::Borrowed(text);
     }
     ROUTES.replace_all(text, " ")

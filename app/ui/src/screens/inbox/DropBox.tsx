@@ -88,10 +88,10 @@ export function DropBox({ workspaceId, onRead, onSetup }: {
     );
 
   return (
-    <section aria-label="Something new" className={cn("drop flex min-w-0 flex-col gap-4 p-6", isOver && "over")}>
+    <section aria-label="Something new" className={cn("drop flex min-w-0 flex-col gap-2 p-3", isOver && "over")}>
       <p className="flex min-w-0 items-center gap-2">
         <Icon name="upload" />
-        <span className="min-w-0 flex-1">Drop files, screenshots, a chat export or a whole folder here</span>
+        <span className="min-w-0 flex-1">Drop files, a chat export or a folder here</span>
       </p>
       <Chosen
         paths={paths}
@@ -106,7 +106,7 @@ export function DropBox({ workspaceId, onRead, onSetup }: {
           <WriteBox
             inputRef={box}
             id={id}
-            rows={11}
+            rows={3}
             aria-describedby={describedBy}
             error={add.error ? errorMessage(add.error) : null}
             value={text}
@@ -118,13 +118,11 @@ export function DropBox({ workspaceId, onRead, onSetup }: {
         )}
       </Field>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <Button disabled={isAdding} onClick={() => void choose(false)}>
+        <Button iconOnly aria-label="Add files" title="Add files" disabled={isAdding} onClick={() => void choose(false)}>
           <Icon name="file" />
-          Add files
         </Button>
-        <Button disabled={isAdding} onClick={() => void choose(true)}>
+        <Button iconOnly aria-label="Import a folder" title="Import a folder" disabled={isAdding} onClick={() => void choose(true)}>
           <Icon name="folder" />
-          Import a folder
         </Button>
         <span className="ml-auto flex items-center gap-2">
           <SendKey />
@@ -140,7 +138,7 @@ export function DropBox({ workspaceId, onRead, onSetup }: {
         </span>
       </div>
       <p className="text-xs text-fg3">
-        Claude Code reads it and can use no tools while it does. Secrets that can be recognised are taken out first. Nothing changes before you accept it.
+        Read without any tools. Secrets that are recognised are taken out first. Nothing changes before you accept it.
       </p>
     </section>
   );

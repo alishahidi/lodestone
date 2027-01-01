@@ -9,6 +9,7 @@ import { renderWithProviders } from "@/test/render";
 import { ProjectScreen } from "./ProjectScreen";
 
 const mocks = vi.hoisted(() => ({
+  walkPlan: vi.fn(),
   workNow: vi.fn(),
   attachList: vi.fn(),
   planAnswerOwn: vi.fn(),
@@ -201,7 +202,7 @@ describe("Plan tab", () => {
       expect(screen.getByRole("status")).toHaveTextContent("Reading the project to size this");
 
       // Another tab does not start the clock again.
-      await userEvent.click(screen.getByRole("tab", { name: "Board" }));
+      await userEvent.click(screen.getByRole("tab", { name: "Requests" }));
       await userEvent.click(screen.getByRole("tab", { name: "Plan" }));
       expect(await screen.findByText(/^1 min 2\d s, thinking$/)).toBeInTheDocument();
     } finally {
@@ -243,11 +244,11 @@ describe("Plan tab", () => {
     pendingSizing();
     show();
     await userEvent.type(await request(), "Dark theme");
-    await userEvent.click(screen.getByRole("tab", { name: "Board" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Requests" }));
     await userEvent.click(screen.getByRole("tab", { name: "Plan" }));
     expect(await request()).toHaveValue("Dark theme");
     await take("Other ways", /^Size this request/);
-    await userEvent.click(screen.getByRole("tab", { name: "Board" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Requests" }));
     await userEvent.click(screen.getByRole("tab", { name: "Plan" }));
     expect(await screen.findByRole("button", { name: "Cancel" })).toBeInTheDocument();
     expect(await request()).toHaveValue("Dark theme");
@@ -268,23 +269,19 @@ describe("Plan tab", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Database locked.");
   });
 
-  it("starts from the Overview", async () => {
+  it("starts from the Overview, in a talk", async () => {
     const run = pendingSizing();
+    mocks.walkPlan.mockResolvedValue({ walk: { id: "w1", project_id: "p1", request: "Dark theme", state: "needs_you", steps: [], talk: [] }, verdict: null, why: [] });
+    mocks.projectGet.mockResolvedValue({ ...billing, trusted_at: 1 });
     show("overview");
     expect(await screen.findByRole("button", { name: "Other ways" })).toBeDisabled();
     await userEvent.type(await request(), "Dark theme");
     await take("Other ways", /^Plan it/);
-    expect(await screen.findByRole("tab", { name: "Plan", selected: true })).toBeInTheDocument();
-    expect(mocks.planSizeRequest).toHaveBeenCalledWith("p1", "Dark theme");
-    expect(await screen.findByRole("button", { name: "Cancel" })).toBeInTheDocument();
-    expect(await request()).toHaveFocus();
-
-    // One request at a time.
-    await userEvent.click(screen.getByRole("tab", { name: "Overview" }));
-    expect(await screen.findByRole("link", { name: "See how it goes" })).toHaveAttribute("href", "/p/p1/plan");
-    expect(screen.queryByRole("button", { name: "Other ways" })).toBeNull();
+    await waitFor(() => expect(mocks.planSizeRequest).toHaveBeenCalledWith("p1", "Dark theme"));
+    expect(mocks.walkPlan).toHaveBeenCalledWith("p1", "Dark theme", {});
     await run.resolve(draft);
-    await waitFor(async () => expect(await request()).toHaveValue(""));
+    // The words are used once the size is known.
+    await waitFor(() => expect(usePlanning.getState().texts.p1 ?? "").toBe(""));
   });
 
   it("asks the questions, keeps the answers, and goes back and forth", async () => {

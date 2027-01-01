@@ -10,7 +10,6 @@ import { formatEstimate, plural } from "@/lib/format";
 import { layOut, NODE } from "@/lib/linkMap";
 import { edgesOf, relevantTasks, type TaskEdge } from "@/lib/taskGraph";
 import { useBoard, useCriticalPath } from "@/queries/hooks";
-import { OpenTask } from "../task/OpenTask";
 
 /** In the order in which a task goes through them. */
 const order: TaskStatus[] = ["done", "in_progress", "verifying", "paused", "with_you", "ready", "todo", "needs_human", "failed", "blocked", "skipped"];
@@ -35,7 +34,7 @@ function relations(task: Task, tasks: Task[], isCritical: boolean): string {
 }
 
 /** The boxes of the tasks and the lines between them. The lines are for the eyes only: each box says them in words. */
-function TaskMap({ all, shown, edges, path, to }: { all: Task[]; shown: Task[]; edges: TaskEdge[]; path: string[]; to: string }) {
+function TaskMap({ all, shown, edges, path, pathOf }: { all: Task[]; shown: Task[]; edges: TaskEdge[]; path: string[]; pathOf: (task: Task) => string }) {
   const map = useMemo(() => layOut(shown.map((t) => t.id), edges), [shown, edges]);
   const places = new Map(map.nodes.map((n) => [n.id, n]));
   return (
@@ -50,7 +49,7 @@ function TaskMap({ all, shown, edges, path, to }: { all: Task[]; shown: Task[]; 
             return (
               <li key={task.id} className="absolute" style={{ left: x + MAP_EDGE, top: y + MAP_EDGE, ...NODE }}>
                 <Link
-                  to={`${to}?task=${task.id}`}
+                  to={pathOf(task)}
                   className={cn("gnode h-full w-full", isCritical && "critical")}
                   aria-label={[`${task.key}, ${title}, ${statusWord[task.status]}`, relations(task, all, isCritical)].filter(Boolean).join("; ")}
                   title={title}
@@ -70,7 +69,7 @@ function TaskMap({ all, shown, edges, path, to }: { all: Task[]; shown: Task[]; 
   );
 }
 
-function Tasks({ tasks, critical, to }: { tasks: Task[]; critical: CriticalPath; to: string }) {
+function Tasks({ tasks, critical, pathOf }: { tasks: Task[]; critical: CriticalPath; pathOf: (task: Task) => string }) {
   const [everything, setEverything] = useState(false);
   const shown = useMemo(() => (everything ? tasks : relevantTasks(tasks)), [everything, tasks]);
   const edges = useMemo(() => edgesOf(shown, critical.tasks), [shown, critical]);
@@ -93,7 +92,7 @@ function Tasks({ tasks, critical, to }: { tasks: Task[]; critical: CriticalPath;
         </span>
       </div>
       <div className="border-t border-line pt-4">
-        <TaskMap all={tasks} shown={shown} edges={edges} path={critical.tasks} to={to} />
+        <TaskMap all={tasks} shown={shown} edges={edges} path={critical.tasks} pathOf={pathOf} />
       </div>
       {edges.some((e) => e.isFound) && <p className="text-xs text-fg2">A dashed line: the task waits because the milestone before its own must be over first.</p>}
     </div>
@@ -101,7 +100,7 @@ function Tasks({ tasks, critical, to }: { tasks: Task[]; critical: CriticalPath;
 }
 
 /** What waits for what in a project, and the chain of tasks that decides how much is left. */
-export function Graph({ project }: { project: Project }) {
+export function Graph({ project, pathOf }: { project: Project; pathOf: (task: Task) => string }) {
   const board = useBoard(project.id);
   const critical = useCriticalPath(project.id);
   const failed = [board, critical].find((q) => q.isError && !q.data);
@@ -122,13 +121,11 @@ export function Graph({ project }: { project: Project }) {
       />
     );
   }
-  const path = `/p/${project.id}/graph`;
   const old = [board, critical].find((q) => q.isError);
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {old && <OldData title="Could not read the graph again" query={old} />}
-      <Tasks tasks={tasks} critical={critical.data} to={path} />
-      <OpenTask tasks={tasks} path={path} />
+      <Tasks tasks={tasks} critical={critical.data} pathOf={pathOf} />
     </div>
   );
 }

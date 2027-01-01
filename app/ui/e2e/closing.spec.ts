@@ -25,7 +25,7 @@ test("the question can be answered with the keyboard, and the keyboard goes back
 });
 
 test("it comes over another dialog, and only it goes with Esc", async ({ page }) => {
-  await open(page, "/w/ws0001");
+  await open(page, "/w/ws0001/overview");
   await page.getByRole("button", { name: "Add project" }).click();
   const below = page.getByRole("dialog", { name: "Add a project" });
   await expect(below).toBeVisible();

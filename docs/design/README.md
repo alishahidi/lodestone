@@ -34,6 +34,8 @@ SVG, for dark and light, and the opening animation as GIFs.
   switches at once when the user has turned motion off.
 - The sidebar uses it: a click on the logo, or on Collapse at the bottom, switches between the full sidebar and a
   48 px strip of icons. The app remembers the choice.
+- The sidebar has three groups: the last talks, the places of one chosen project, and the places of the workspace. A group closes with a click on its name. In a low window the foot is one row of signs.
+- The line below every screen says where you are and what works: project, branch, files that are not committed, what runs, what needs you, the budget, the bell and Claude Code.
 - App icons come from `app/src-tauri/icons/lodestone.svg`: run `pnpm tauri icon app/src-tauri/icons/lodestone.svg`,
   then delete the `android` and `ios` folders it makes.
 
@@ -46,6 +48,9 @@ SVG, for dark and light, and the opening animation as GIFs.
   long.
 - **Dialogs** stay open while a change is being saved, and give the focus back to the button that opened them. They scroll
   when the window is too low. The safe choice comes first in the footer.
+- **Every page is a place** (`components/Place.tsx`): one line with its name, a note and its buttons, and below it the content, which alone scrolls. No second title and no strip above it.
+- **Places with parts beside each other** (`components/Panes.tsx`): what there is at the left, one of it in the middle, its details at the right. Each scrolls by itself, and the borders can be pulled. Under 960 px
+  the details cover the rest, and under 640 px one part is seen at a time.
 - **Loading** (`components/Loading.tsx`): grey shapes in the form of what comes, seen only after 150 ms. Their room is
   there at once, so nothing jumps.
 - **Motion** (`--quick`, `--calm`, `lib/motion.ts`, `components/Moves.tsx`): 120 to 220 ms, and nothing changes

@@ -4,6 +4,39 @@ What changed for people who use Lodestone. The versions follow [Semantic Version
 
 ## [Unreleased]
 
+- A request is now a talk: one line from your words to the result. It leaves your branch for a safe copy, and comes back when you say so. What it is about stands beside it: the branches, the change, the plan, a conflict or the document.
+- You can go on writing in a talk, and "this" means what came before. "Another way from here" tries something else and leaves the first way as it is. While it works you can stop it, say something now, or write what comes next.
+- The first page says what waits for you, with the buttons to answer. "Later" puts something aside. Below it is the box.
+- There is a box on every page. Your words begin a talk that knows which page you looked at.
+- The sidebar shows your last talks, the places of the project that you chose, and those of the workspace. The line below every screen says your branch, what is not committed, what runs and what needs you.
+- A clear small change begins at once, with "Stop" and "Take it out again". A merge always shows first which branch goes into which one.
+- After a failed test you can test again, and when Claude Code cannot look now, you can go on without the look. The merge then waits for you.
+- Files that are not committed are named before a merge starts, and not after its tests.
+- The bell and a desktop message tell you when a talk waits for you.
+- What you typed and did not send or save is there again after you close the app, also a commit message, a document, a rule or a note of a link.
+- Code is new: your changes as folders or a list, old and new side by side, every file of the project, and a search. Tick files and whole folders for the commit. "Looked at, next" leads you through, and F7 goes to the next change.
+- Click the number of a line to ask for a change there, or to keep a note. You see the new lines before anything is written. All notes go to Claude Code together.
+- "Let Claude Code review it" puts its notes at the lines. "Fix it" or "It is fine" ends each one.
+- Take one part of a change out, or change a file by hand. Both can be undone, and nothing is written when the file changed on the disk meanwhile. A button opens the file in your editor.
+- Branches is new: a picture of how they go together, what is not pushed, and what is new on the remote. Pull one branch onto another to merge them. You can push a branch, undo its merge or rename it without switching to it.
+- Branches that only the remote has can be chosen everywhere, also in the box.
+- Without a network a merge can go on with what is on this computer. When the branch that gets the merge is behind the remote, it is brought up to date by itself, and you do not have to switch to it.
+- The page Code does not finish a merge that a request waits for: it leads you back, so that the look and the tests are not left out.
+- When everything is merged already, your question is still answered: what came with that merge is looked at and tested.
+- "I did it" after "push" is checked in git.
+- Links show what stands behind them: every use with its file and line, and whether it fits. What does not fit is red on the map, and "Fix it" begins a talk in the right project. What is not certain says "not sure".
+- Before a commit you see what it breaks in a linked project. You can commit all the same.
+- "What would break?" asks Claude Code about a link before you change it. "Every use" lists the uses of all projects.
+- A setting that has a default, or that a tool gives by itself, is not called missing any more. An empty one is.
+- The Inbox shows what waits and what is open beside each other. A message of another project has a button that lets your project act on it now.
+- The Library has clearer names: "What Claude reads" for a file, "Who wins" when two rules disagree, "Who gets what", and "Files in projects". The box below changes the library in your own words.
+- "All my work" has every talk, request and task, and what you typed and did not send. A talk can go into a bin, and stays there for 30 days.
+- "Find anything" also finds the words of your talks, documents, files of the code, and what was not sent.
+- The Board shows its tasks as columns, a list, by their order or by time, for one project or for all. A task opens beside it, and you can go on with the board.
+- Documents, Live, Projects, Budget, Reports and Settings are full pages with their list at the left where they have one. The settings of the app and of the project are one page.
+- A project page says in one line what needs you, and opens it when you ask. Its code, branches, board and documents are in the sidebar.
+- When Lodestone is not sure what your words mean, it offers its guess beside "Continue" and does not take it by itself.
+- "Home" is called "Overview" now, and "Requests" is "All my work".
 - The branch that you choose in the box is the one that "this branch" means. Before, a merge used the branch that was checked out, and Claude Code asked which one you mean.
 - When a request wants the same merge in a linked project, such as the one with the settings, you choose its branch on the card, and one Start begins both. Each is tested and lands on its own.
 - The card does not say any more that another project is changed when it is not.

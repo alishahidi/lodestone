@@ -5,7 +5,8 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/Feedback";
 import { Field, Input } from "@/components/Field";
 import { Select } from "@/components/Select";
 import { Section } from "@/components/Section";
-import { formatUsed, plural } from "@/lib/format";
+import { cn } from "@/lib/cn";
+import { formatUsed } from "@/lib/format";
 import { useEffective } from "@/queries/library";
 
 /** So long after the last key the answer is looked up. */
@@ -29,34 +30,28 @@ export function sourceOf({ from: source, path, priority, by_hand }: Instruction)
 /** Longer texts are cut until the user wants all of them. */
 const isLong = (text: string) => text.length > 320 || text.split("\n").length > 4;
 
-function Row({ instruction: i, itemPath }: { instruction: Instruction; itemPath: (id: string) => string }) {
+function Row({ instruction: i, at, itemPath }: { instruction: Instruction; at: number; itemPath: (id: string) => string }) {
   const [whole, setWhole] = useState(false);
   const long = isLong(i.text);
   return (
-    <li className="li items-start! gap-6! max-[760px]:flex-col">
-      <div className="min-w-0 flex-1">
-        <p className={long && !whole ? "line-clamp-4 wrap-anywhere whitespace-pre-line" : "wrap-anywhere whitespace-pre-line"}>{i.text}</p>
-        {long && (
-          <button type="button" className="lk" aria-expanded={whole} aria-label={`${whole ? "Show less of" : "Show all of"} ${i.name}`} onClick={() => setWhole(!whole)}>
-            {whole ? "Show less" : "Show all"}
-          </button>
-        )}
-      </div>
-      <div className="w-[min(320px,36%)] flex-none max-[760px]:w-full">
-        {i.item_id ? (
-          <Link className="lk" to={itemPath(i.item_id)}>
-            {i.name}
-          </Link>
-        ) : (
-          <span className="wrap-anywhere">{i.name}</span>
-        )}
-        <span className="block text-xs text-fg3">{sourceOf(i)}</span>
-      </div>
+    <li className="flex min-w-0 flex-col gap-1 border-b border-line py-3">
+      <span className="flex min-w-0 items-baseline gap-2">
+        <span aria-hidden className="text-fg3">{at}</span>
+        <b dir="auto" className="min-w-0 flex-1 wrap-anywhere">{i.name}</b>
+        {i.item_id && <Link className="lk shrink-0" aria-label={`Change ${i.name}`} to={itemPath(i.item_id)}>Change</Link>}
+      </span>
+      <span className="text-xs text-fg2 wrap-anywhere">{sourceOf(i)}</span>
+      <p dir="auto" className={cn("wrap-anywhere whitespace-pre-line", long && !whole && "line-clamp-4")}>{i.text}</p>
+      {long && (
+        <button type="button" className="lk self-start" aria-expanded={whole} aria-label={`${whole ? "Show less of" : "Show all of"} ${i.name}`} onClick={() => setWhole(!whole)}>
+          {whole ? "Show less" : "Show all"}
+        </button>
+      )}
     </li>
   );
 }
 
-function List({ projectId, path, itemPath }: { projectId: string; path: string; itemPath: (id: string) => string }) {
+function List({ projectId, name, path, itemPath }: { projectId: string; name: string; path: string; itemPath: (id: string) => string }) {
   const found = useEffective(projectId, path);
   if (path === "") return <EmptyState text="Write the path of a file. It does not have to be there yet." />;
   if (found.isError) {
@@ -67,15 +62,15 @@ function List({ projectId, path, itemPath }: { projectId: string; path: string; 
   const tokens = Math.ceil(found.data.reduce((sum, i) => sum + i.text.length, 0) / 4);
   return (
     <Section
-      title="What an agent editing this file receives"
-      action={<span className="text-fg3">{`${plural(found.data.length, "text")}, about ${formatUsed(tokens)} tokens`}</span>}
+      title={`For this file in ${name}, Claude Code reads ${found.data.length}, the strongest first`}
+      action={<span className="text-fg3">{`about ${formatUsed(tokens)} tokens`}</span>}
     >
       {found.data.length === 0 ? (
         <p className="py-3 text-fg2">Nothing. Neither the library nor the project says anything about this file.</p>
       ) : (
         <ol aria-busy={found.isPlaceholderData}>
-          {found.data.map((i) => (
-            <Row key={`${i.path} ${i.item_id ?? i.name}`} instruction={i} itemPath={itemPath} />
+          {found.data.map((i, n) => (
+            <Row key={`${i.path} ${i.item_id ?? i.name}`} instruction={i} at={n + 1} itemPath={itemPath} />
           ))}
         </ol>
       )}
@@ -97,7 +92,7 @@ export function Effective({ projects, itemPath }: { projects: ProjectSummary[]; 
   if (!project) return <EmptyState text="Add a project first." />;
   const keep = (next: { project: string; path: string }) => setParams(next, { replace: true });
   return (
-    <div className="flex min-w-0 flex-col gap-6">
+    <div className="flex max-w-[880px] min-w-0 flex-col gap-6">
       <div className="cols grid-cols-[200px_minmax(0,1fr)] gap-4!">
         <Field label="Project">
           {({ id }) => (
@@ -120,9 +115,9 @@ export function Effective({ projects, itemPath }: { projects: ProjectSummary[]; 
           )}
         </Field>
       </div>
-      <List projectId={project.id} path={path} itemPath={itemPath} />
+      <List projectId={project.id} name={project.name} path={path} itemPath={itemPath} />
       <p className="text-fg2">
-        What the next session gets for this file, the strongest first. Change the path to see rules for some paths come and go. Your own
+        This is what the next session gets. Change the path to see rules for some paths come and go. Your own
         instructions in ~/.claude and what Claude Code adds itself are not listed.
       </p>
     </div>

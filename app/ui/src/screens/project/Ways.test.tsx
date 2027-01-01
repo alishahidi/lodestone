@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { act, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { BranchChoice, NewWalk, Understood } from "@/bindings";
@@ -7,16 +8,21 @@ import { useBox } from "@/stores/box";
 import { useBranches } from "@/stores/branches";
 import { usePlanning } from "@/stores/planning";
 import { useUnderstood } from "@/stores/understood";
-import { aProject, aSummary, aTask, healthy } from "@/test/data";
+import { aProject, aSummary, healthy } from "@/test/data";
 import { renderWithProviders } from "@/test/render";
+import { useStartWalk } from "@/queries/walks";
+import type { OtherMerge } from "./OtherMerges";
 import { Ways } from "./Ways";
 
-const { commands } = vi.hoisted(() => ({ commands: { requestUnderstand: vi.fn(), walkStart: vi.fn(), walkEnds: vi.fn(), projectList: vi.fn(), requestDo: vi.fn(), branchSuggest: vi.fn(), gitNow: vi.fn(), healthCheck: vi.fn() } }));
+const { commands } = vi.hoisted(() => ({ commands: { requestUnderstand: vi.fn(), walkStart: vi.fn(), walkEnds: vi.fn(), projectList: vi.fn(), branchSuggest: vi.fn(), gitNow: vi.fn(), healthCheck: vi.fn() } }));
 vi.mock("@/bindings", () => ({ commands, events: {} }));
 
 const text = "Look at the login";
 const asks: Understood = { kind: "fix", steps: [], place: "current", branch: null, gives: "The login works.", question: "What is wrong with it?" };
 const tells: Understood = { kind: "report", steps: [{ step: "answer", words: "Say how the login works", quote: "Look at", branch: null }], place: "current", branch: null, gives: "An answer.", question: null };
+
+/** What the backend says when a request begins. */
+const started = { walk: { id: "w1", project_id: "p1", request: text, state: "running", steps: [], talk: [] }, verdict: null, why: [] };
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -30,18 +36,18 @@ beforeEach(() => {
 
 it("says what it understood, asks one question, and starts nothing before the click", async () => {
   commands.requestUnderstand.mockResolvedValueOnce(asks).mockResolvedValueOnce(tells);
-  commands.requestDo.mockResolvedValue(aTask(1));
-  renderWithProviders(<Ways project={{ ...aProject("p1", "w1", "billing-api"), trusted_at: 1 }} onText={vi.fn()} text={text} planLabel="Plan it" disabled={false} onPlan={vi.fn()} />);
+  commands.walkStart.mockResolvedValue(started);
+  renderWithProviders(<Ways project={{ ...aProject("p1", "w1", "billing-api"), trusted_at: 1 }} onText={vi.fn()} text={text} planLabel="Plan it" disabled={false} onPlan={vi.fn()} onBegun={vi.fn()} />);
   await userEvent.click(await screen.findByRole("button", { name: "Continue" }));
   expect(commands.requestUnderstand).toHaveBeenCalledWith("p1", text, "", null, "");
   await userEvent.type(await screen.findByLabelText("Your answer"), "Only tell me how it works");
   await userEvent.click(screen.getByRole("button", { name: "Answer" }));
   expect(commands.requestUnderstand).toHaveBeenLastCalledWith("p1", text, "Only tell me how it works", asks, "");
   expect(await screen.findByRole("heading", { name: "Only a report" })).toBeVisible();
-  expect(commands.requestDo).not.toHaveBeenCalled();
+  expect(commands.walkStart).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole("button", { name: "Get the answer" }));
-  await waitFor(() => expect(commands.requestDo).toHaveBeenCalledTimes(1));
-  expect(commands.requestDo.mock.calls[0]).toContain("answer");
+  await waitFor(() => expect(commands.walkStart).toHaveBeenCalledTimes(1));
+  expect(commands.walkStart.mock.calls[0]?.[0]).toMatchObject({ way: "answer", understood: { steps: [{ step: "answer" }] } });
 });
 
 it("shows a question from right to left, once, and numbers only several steps", async () => {
@@ -49,7 +55,7 @@ it("shows a question from right to left, once, and numbers only several steps", 
   const step = { step: "answer" as const, words, quote: "نام", branch: null };
   commands.requestUnderstand.mockResolvedValueOnce({ ...tells, kind: "investigate", steps: [step], gives: "پاسخ" });
   const project = { ...aProject("p1", "w1", "billing-api"), trusted_at: 1 };
-  const { unmount } = renderWithProviders(<Ways project={project} onText={vi.fn()} text={text} planLabel="Plan it" disabled={false} onPlan={vi.fn()} />);
+  const { unmount } = renderWithProviders(<Ways project={project} onText={vi.fn()} text={text} planLabel="Plan it" disabled={false} onPlan={vi.fn()} onBegun={vi.fn()} />);
   await userEvent.click(await screen.findByRole("button", { name: "Continue" }));
   expect(await screen.findByRole("heading", { name: "Only an answer" })).toBeVisible();
   const item = screen.getByText(words).closest("li");
@@ -60,7 +66,7 @@ it("shows a question from right to left, once, and numbers only several steps", 
 
   useUnderstood.setState({ known: {} });
   commands.requestUnderstand.mockResolvedValueOnce({ ...tells, steps: [step, { ...step, step: "change", words: "Correct it there" }], gives: "A better name" });
-  renderWithProviders(<Ways project={project} onText={vi.fn()} text={text} planLabel="Plan it" disabled={false} onPlan={vi.fn()} />);
+  renderWithProviders(<Ways project={project} onText={vi.fn()} text={text} planLabel="Plan it" disabled={false} onPlan={vi.fn()} onBegun={vi.fn()} />);
   await userEvent.click(await screen.findByRole("button", { name: "Continue" }));
   expect((await screen.findByText("Correct it there")).closest("li")).toHaveTextContent(/^2\.\s*Correct it there$/);
   expect(screen.getByText("A better name")).toBeVisible();
@@ -69,7 +75,7 @@ it("shows a question from right to left, once, and numbers only several steps", 
 it("says which other project, skill and document belong to a request, and why", async () => {
   const all: Understood = { ...tells, projects: [{ name: "billing-config", changes: false, why: "It has the settings of this service." }], uses: ["reviewer"], document: { title: "Currency rate", quote: "Look at" } };
   commands.requestUnderstand.mockResolvedValue(all);
-  renderWithProviders(<Ways project={{ ...aProject("p1", "w1", "billing-api"), trusted_at: 1 }} onText={vi.fn()} text="Look at it" planLabel="Plan it" disabled={false} onPlan={vi.fn()} />);
+  renderWithProviders(<Ways project={{ ...aProject("p1", "w1", "billing-api"), trusted_at: 1 }} onText={vi.fn()} text="Look at it" planLabel="Plan it" disabled={false} onPlan={vi.fn()} onBegun={vi.fn()} />);
   await userEvent.click(await screen.findByRole("button", { name: "Continue" }));
   const list = await screen.findByRole("list", { name: "Also used" });
   expect(list).toHaveTextContent("Also reads billing-config: It has the settings of this service.");
@@ -82,10 +88,10 @@ it("gives the work everything that the user said, not only the first words", asy
   const first: Understood = { kind: "fix", steps: [{ step: "change", words: "Refuse an empty name", quote: "empty name", branch: null }, { step: "push", words: "Push it", quote: "push", branch: null }], place: "current", branch: null, gives: "It is refused.", question: null };
   const second: Understood = { ...first, steps: [{ ...first.steps[0]!, words: "Refuse an empty name with a new error" }] };
   commands.requestUnderstand.mockResolvedValueOnce(unclear).mockResolvedValueOnce(first).mockResolvedValueOnce(second);
-  commands.requestDo.mockResolvedValue(aTask(1));
+  commands.walkStart.mockResolvedValue(started);
   usePlanning.setState({ texts: { p1: "make it better" } });
   const onPlan = vi.fn();
-  renderWithProviders(<Ways project={{ ...aProject("p1", "w1", "billing-api"), trusted_at: 1 }} onText={vi.fn()} text="make it better" planLabel="Plan it" disabled={false} onPlan={onPlan} />);
+  renderWithProviders(<Ways project={{ ...aProject("p1", "w1", "billing-api"), trusted_at: 1 }} onText={vi.fn()} text="make it better" planLabel="Plan it" disabled={false} onPlan={onPlan} onBegun={vi.fn()} />);
   await userEvent.click(await screen.findByRole("button", { name: "Continue" }));
   await userEvent.type(await screen.findByLabelText("Your answer"), "An empty name must not be saved");
   await userEvent.click(screen.getByRole("button", { name: "Answer" }));
@@ -95,8 +101,8 @@ it("gives the work everything that the user said, not only the first words", asy
   expect(commands.requestUnderstand).toHaveBeenLastCalledWith("p1", "make it better", "An empty name must not be saved\nMake a new error for it", first, "");
 
   await userEvent.click(screen.getByRole("button", { name: "Do it now" }));
-  await waitFor(() => expect(commands.requestDo).toHaveBeenCalledTimes(1));
-  expect(commands.requestDo.mock.calls[0]![1]).toBe(
+  await waitFor(() => expect(commands.walkStart).toHaveBeenCalledTimes(1));
+  expect((commands.walkStart.mock.calls[0]![0] as NewWalk).request).toBe(
     "Refuse an empty name with a new error\n\nThe request, in the user's words:\nmake it better\n\nThe user was asked: What should be better?\nThe user answered: An empty name must not be saved\n\nThe user then said: Make a new error for it",
   );
   await waitFor(() => expect(usePlanning.getState().texts.p1).toBeUndefined());
@@ -106,7 +112,7 @@ it("gives a plan everything that the user said", async () => {
   const known: Understood = { ...tells, steps: [{ ...tells.steps[0]!, step: "change", words: "Refuse an empty name" }] };
   useUnderstood.setState({ known: { p1: { request: "make it better", answer: known, said: [{ question: null, words: "Only the name" }] } } });
   const onPlan = vi.fn();
-  renderWithProviders(<Ways project={{ ...aProject("p1", "w1", "billing-api"), trusted_at: 1 }} onText={vi.fn()} text="make it better" planLabel="Plan it" disabled={false} onPlan={onPlan} />);
+  renderWithProviders(<Ways project={{ ...aProject("p1", "w1", "billing-api"), trusted_at: 1 }} onText={vi.fn()} text="make it better" planLabel="Plan it" disabled={false} onPlan={onPlan} onBegun={vi.fn()} />);
   await userEvent.click(await screen.findByRole("button", { name: "Other ways" }));
   await userEvent.click(await screen.findByRole("menuitem", { name: /Plan it/ }));
   expect(onPlan).toHaveBeenCalledWith(expect.stringMatching(/^Refuse an empty name\n[^]*make it better[^]*Only the name$/));
@@ -115,19 +121,19 @@ it("gives a plan everything that the user said", async () => {
 it("begins at once with \"Just do it\", but still shows a question", async () => {
   const change: Understood = { ...tells, kind: "fix", steps: [{ step: "change", words: "Refuse an empty name", quote: "Fix", branch: null }] };
   commands.requestUnderstand.mockResolvedValueOnce(asks).mockResolvedValueOnce(change);
-  commands.requestDo.mockResolvedValue(aTask(1));
+  commands.walkStart.mockResolvedValue(started);
   const project = { ...aProject("p1", "w1", "billing-api"), trusted_at: 1 };
-  const ways = <Ways project={project} onText={vi.fn()} text="Fix the name" mode="go" planLabel="Plan it" disabled={false} onPlan={vi.fn()} />;
+  const ways = <Ways project={project} onText={vi.fn()} text="Fix the name" mode="go" planLabel="Plan it" disabled={false} onPlan={vi.fn()} onBegun={vi.fn()} />;
   const { unmount } = renderWithProviders(ways);
   await userEvent.click(await screen.findByRole("button", { name: "Do it" }));
   expect(await screen.findByLabelText("Your answer")).toBeVisible();
-  expect(commands.requestDo).not.toHaveBeenCalled();
+  expect(commands.walkStart).not.toHaveBeenCalled();
   unmount();
 
   useUnderstood.setState({ known: {} });
   renderWithProviders(ways);
   await userEvent.click(await screen.findByRole("button", { name: "Do it" }));
-  await waitFor(() => expect(commands.requestDo).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(commands.walkStart).toHaveBeenCalledTimes(1));
 });
 
 it("gives the work the prompt as the user changed it, and leaves out a project that they do not want", async () => {
@@ -138,8 +144,8 @@ it("gives the work the prompt as the user changed it, and leaves out a project t
     brief: { done_when: ["An empty name is refused."], not_in_it: [], assumed: ["Only on the server."] },
   };
   commands.requestUnderstand.mockResolvedValue(all);
-  commands.requestDo.mockResolvedValue(aTask(1));
-  renderWithProviders(<Ways project={{ ...aProject("p1", "w1", "billing-api"), trusted_at: 1 }} onText={vi.fn()} text="Refuse it" planLabel="Plan it" disabled={false} onPlan={vi.fn()} />);
+  commands.walkStart.mockResolvedValue(started);
+  renderWithProviders(<Ways project={{ ...aProject("p1", "w1", "billing-api"), trusted_at: 1 }} onText={vi.fn()} text="Refuse it" planLabel="Plan it" disabled={false} onPlan={vi.fn()} onBegun={vi.fn()} />);
   await userEvent.click(await screen.findByRole("button", { name: "Continue" }));
   expect(await screen.findByRole("list", { name: "Done when" })).toHaveTextContent("An empty name is refused.");
   expect(screen.getByRole("list", { name: "Assumed" })).toHaveTextContent("Only on the server.");
@@ -150,7 +156,30 @@ it("gives the work the prompt as the user changed it, and leaves out a project t
   expect(prompt).toHaveValue("Refuse it\n\nDone when:\n- An empty name is refused.\n\nAssumed, because the request does not say it:\n- Only on the server.");
   await userEvent.type(prompt, " Say it in the log.");
   await userEvent.click(screen.getByRole("button", { name: "Do it now" }));
-  await waitFor(() => expect(commands.requestDo.mock.calls[0]?.[1]).toMatch(/Only on the server\. Say it in the log\.$/));
+  await waitFor(() => expect((commands.walkStart.mock.calls[0]?.[0] as NewWalk | undefined)?.request).toMatch(/Only on the server\. Say it in the log\.$/));
+});
+
+it("begins nothing elsewhere when the own merge is refused, and keeps the words of one that did not begin", async () => {
+  const api = { ...aProject("p1", "w1", "billing-api"), trusted_at: 1 };
+  const config = { ...aProject("p2", "w1", "billing-config"), trusted_at: 1 };
+  const others = [{ project: config, from: "staging", into: "develop", why: "" }] as unknown as OtherMerge[];
+  const understood = { kind: "pull", steps: [], place: "current", branch: null, gives: "", question: null } as unknown as Understood;
+  const client = new QueryClient();
+  const { result } = renderHook(() => useStartWalk(api.id), { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+  const go = () => result.current.mutateAsync({ request: "merge", typed: "", understood, way: "normal", ends: null, others });
+  commands.walkStart.mockRejectedValueOnce({ code: "invalid", message: "Another branch is checked out now.", details: null });
+  await expect(go()).rejects.toMatchObject({ code: "invalid" });
+  expect(commands.walkStart).toHaveBeenCalledTimes(1);
+  commands.walkStart.mockResolvedValueOnce({ walk: { id: "w1", project_id: "p1", request: "merge", state: "running", steps: [], talk: [] }, verdict: null, why: [] });
+  commands.walkStart.mockRejectedValueOnce({ code: "invalid", message: "No such branch.", details: null });
+  await go();
+  expect(usePlanning.getState().texts["p2"]).toBe("Merge staging into develop");
+  // What stands there already stays, and nothing of the new words is lost.
+  usePlanning.setState({ texts: { p2: "Something else" } });
+  commands.walkStart.mockResolvedValueOnce({ walk: { id: "w1", project_id: "p1", request: "merge", state: "running", steps: [], talk: [] }, verdict: null, why: [] });
+  commands.walkStart.mockRejectedValueOnce({ code: "invalid", message: "No such branch.", details: null });
+  await go();
+  expect(usePlanning.getState().texts["p2"]).toBe("Something else\n\nMerge staging into develop");
 });
 
 it("merges into the chosen branch, and into one of another project that the user chooses", async () => {
@@ -167,7 +196,7 @@ it("merges into the chosen branch, and into one of another project that the user
   commands.walkStart.mockResolvedValue({ walk: { id: "w1", project_id: "p1", request: words, state: "running", steps: [], talk: [] }, verdict: null, why: [] });
   commands.walkEnds.mockResolvedValue({ from: "staging", into: "feat/push", is_new: false });
   useBranches.setState({ chosen: { p1: feature }, named: {} });
-  renderWithProviders(<Ways project={api} onText={vi.fn()} text={words} planLabel="Plan it" disabled={false} onPlan={vi.fn()} />);
+  renderWithProviders(<Ways project={api} onText={vi.fn()} text={words} planLabel="Plan it" disabled={false} onPlan={vi.fn()} onBegun={vi.fn()} />);
   await userEvent.click(await screen.findByRole("button", { name: "Continue" }));
   // Claude Code is told which branch "this branch" is.
   expect(commands.requestUnderstand.mock.calls[0]?.[4]).toContain('"This branch", "my branch" and "here" mean feat/push');
@@ -180,7 +209,7 @@ it("merges into the chosen branch, and into one of another project that the user
   await userEvent.click(await screen.findByRole("option", { name: /feature\/push-settings/ }));
   await userEvent.click(screen.getByRole("button", { name: "Start" }));
   await waitFor(() => expect(commands.walkStart).toHaveBeenCalledTimes(2));
-  const [other, own] = commands.walkStart.mock.calls.map(([walk]) => walk as NewWalk);
+  const [own, other] = commands.walkStart.mock.calls.map(([walk]) => walk as NewWalk);
   expect(other).toMatchObject({ project_id: "p2", waits: true, ends: { from: "staging", into: "feature/push-settings" } });
   expect(other?.understood).toMatchObject({ place: "named", branch: "feature/push-settings", document: null, projects: [] });
   // No session reads the project with the settings.
@@ -194,7 +223,7 @@ const trusted = { ...aProject("p1", "w1", "billing-api"), trusted_at: 1 };
 it("says itself which branch gets the merge, says it anew for another branch, and starts nothing when it cannot", async () => {
   commands.requestUnderstand.mockResolvedValue(merges);
   commands.walkEnds.mockImplementation((_: string, __: Understood, branch: BranchChoice | null) => branch?.is_new ? Promise.reject({ code: "invalid", message: "The new branch has nothing to merge yet.", details: null }) : Promise.resolve({ from: "develop", into: branch?.name ?? "feat/login", is_new: false }));
-  renderWithProviders(<Ways project={trusted} onText={vi.fn()} text="merge develop and test it" mode="go" planLabel="Plan it" disabled={false} onPlan={vi.fn()} />);
+  renderWithProviders(<Ways project={trusted} onText={vi.fn()} text="merge develop and test it" mode="go" planLabel="Plan it" disabled={false} onPlan={vi.fn()} onBegun={vi.fn()} />);
   // Also who wants it at once sees this line first.
   await userEvent.click(await screen.findByRole("button", { name: "Do it" }));
   await waitFor(() => expect(screen.getByLabelText("The merge")).toHaveTextContent("develop→goes intofeat/login"));
@@ -207,12 +236,25 @@ it("says itself which branch gets the merge, says it anew for another branch, an
   expect(commands.walkStart).not.toHaveBeenCalled();
 });
 
+it("says before the start that files are not committed where the merge goes, and only there", async () => {
+  commands.requestUnderstand.mockResolvedValue(merges);
+  commands.gitNow.mockResolvedValue({ branch: "feat/login", changed: 2 });
+  commands.walkEnds.mockImplementation((_: string, __: Understood, branch: BranchChoice | null) => Promise.resolve({ from: "develop", into: branch?.name ?? "feat/login", is_new: false }));
+  renderWithProviders(<Ways project={trusted} onText={vi.fn()} text="merge develop and test it" mode="go" planLabel="Plan it" disabled={false} onPlan={vi.fn()} onBegun={vi.fn()} />);
+  await userEvent.click(await screen.findByRole("button", { name: "Do it" }));
+  expect(await screen.findByText(/2 files in feat\/login are not committed/)).toBeVisible();
+  expect(screen.getByRole("link", { name: "Look at them and commit" })).toHaveAttribute("href", "/p/p1/code");
+  act(() => useBranches.getState().choose("p1", { name: "main", base: "main", finish: "merge", is_new: false }));
+  await waitFor(() => expect(screen.getByLabelText("The merge")).toHaveTextContent("main"));
+  expect(screen.queryByText(/not committed/)).toBeNull();
+});
+
 it("reads a changed prompt again before anything starts", async () => {
   commands.requestUnderstand.mockResolvedValue(merges);
   commands.walkEnds.mockResolvedValue({ from: "develop", into: "feat/login", is_new: false });
   function Box() {
     const [words, setWords] = useState("merge develop and test it");
-    return <Ways project={trusted} text={words} onText={setWords} planLabel="Plan it" disabled={false} onPlan={vi.fn()} />;
+    return <Ways project={trusted} text={words} onText={setWords} planLabel="Plan it" disabled={false} onPlan={vi.fn()} onBegun={vi.fn()} />;
   }
   const { unmount } = renderWithProviders(<Box />);
   await userEvent.click(await screen.findByRole("button", { name: "Continue" }));

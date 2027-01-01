@@ -11,7 +11,6 @@ import { commands, type OpenDrop } from "@/bindings";
 import { installMockIpc } from "@/mock/ipc";
 import { useInboxStore } from "@/stores/inbox";
 import { ApplyDrop } from "./ApplyDrop";
-import { DropScreen } from "./DropScreen";
 import { InboxScreen } from "./InboxScreen";
 
 const WS = "ws0001";
@@ -33,7 +32,7 @@ const show = (route = `/w/${WS}/inbox`) => {
         <main id="main" tabIndex={-1}>
           <Routes>
             <Route path="/w/:ws/inbox" element={<InboxScreen />} />
-            <Route path="/w/:ws/inbox/:drop" element={<DropScreen />} />
+            <Route path="/w/:ws/inbox/:drop" element={<InboxScreen />} />
             <Route path="/w/:ws/inbox/:drop/apply" element={<ApplyDrop />} />
             <Route path="*" element={<p>Elsewhere</p>} />
           </Routes>
@@ -124,7 +123,7 @@ it("a slow answer does not take the user away from the proposal that they opened
   decide.free();
   await screen.findByText("2 left to review");
   await wait(50);
-  expect(screen.getAllByRole("heading", { level: 2 })[0]).toHaveTextContent("Which tests verify runs");
+  expect(screen.getByRole("heading", { name: "Which tests verify runs" })).toBeInTheDocument();
 });
 
 it("an older answer does not replace a newer one", async () => {
@@ -183,8 +182,7 @@ it("a project that could not be written is told to somebody who left the screen"
   await screen.findByLabelText("Or paste text");
   apply.free();
   await waitFor(() => expect(commands.libraryApply).toHaveBeenCalled());
-  await wait(400);
-  expect(document.body.textContent).toContain("The disk is full.");
+  await waitFor(() => expect(document.body.textContent).toContain("The disk is full."), { timeout: 3000 });
 });
 
 it("a change that was refused is told to somebody who left the screen", async () => {
@@ -341,6 +339,7 @@ it("two quick clicks on 'Read and propose' and on 'Align everything' read once",
   await userEvent.dblClick(screen.getByRole("button", { name: "Read and propose" }));
   await screen.findByRole("heading", { name: "Reading Notes" });
   go(`/w/${WS}/inbox`);
+  await waitFor(() => expect(screen.queryByRole("heading", { name: /Notes$/ })).not.toBeInTheDocument());
   await userEvent.dblClick(await screen.findByRole("button", { name: "Align everything" }));
   await screen.findByRole("heading", { name: "Reading your library" });
   expect(read).toHaveBeenCalledTimes(2);

@@ -82,6 +82,7 @@
   .app {
     display: grid;
     grid-template-columns: 216px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
     height: 100vh;
     position: relative;
     /* Not `hidden`: that can still be scrolled by a jump to an entry, and the top bar would leave the window. */
@@ -173,7 +174,7 @@
     flex: none;
   }
   /* The smallest window has room for all of it when the rows are a little lower. */
-  @media (max-height: 660px) {
+  @media (max-height: 940px) {
     .side .nav {
       height: 28px;
     }
@@ -254,31 +255,114 @@
     overflow: hidden;
     text-align: left;
   }
-  .topbar {
-    height: 48px;
+  /* The line below every screen. */
+  .statusline {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    height: 28px;
+    padding: 0 8px;
+    border-top: 1px solid var(--line);
+    background: var(--sunk);
+    color: var(--fg2);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .statusline button,
+  .statusline a,
+  .statusitem {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 24px !important;
+    min-width: 24px;
+    justify-content: center;
+    padding: 0 8px;
+    border-radius: 4px;
+    background: none !important;
+    font-size: 12px;
+  }
+  .statusline button:hover,
+  .statusline a:hover,
+  .statusitem:hover {
+    background: var(--raise) !important;
+    color: var(--fg);
+  }
+  /* The names give way first, then what the sidebar says too. */
+  .statusline > a:first-child,
+  .statusline > a:nth-child(2) {
+    flex: 0 1 auto !important;
+    overflow: hidden;
+  }
+  @media (max-width: 800px) {
+    .statusline > a:nth-child(2) {
+      display: none !important;
+    }
+  }
+  /* The heading of a group in the sidebar. */
+  .grouphead {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+    height: 24px;
+    margin-top: 12px;
+    padding: 0 8px;
+    border: 0;
+    background: none;
+    color: var(--fg3);
+    font-size: 12px;
+    text-align: left;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .grouphead:hover {
+    color: var(--fg);
+  }
+  .grouphead svg {
+    width: 12px;
+    height: 12px;
+  }
+  .sidefoot {
+    flex: none;
+  }
+  /* A low window has more use for the places than for these words. They are in the title. */
+  @media (max-height: 940px) {
+    .side:not(.mini) .sidefoot {
+      display: flex;
+    }
+    .side:not(.mini) .sidefoot .nav {
+      flex: 1;
+      min-width: 0;
+      justify-content: center;
+      font-size: 0;
+    }
+  }
+  .side .projectnav {
+    margin: 12px 0 4px;
+    width: 100%;
+  }
+  .side.mini .projectnav {
+    padding: 0 7px;
+    overflow: hidden;
+  }
+  /* A very low window needs its room for the place itself. "New" has the box. */
+  @media (max-height: 480px) {
+    .slimbox {
+      display: none !important;
+    }
+  }
+  /* The box below a place. */
+  .slimbox {
     flex: none;
     display: flex;
-    align-items: center;
+    align-items: flex-end;
     gap: 8px;
-    padding: 0 16px 0 24px;
-    border-bottom: 1px solid var(--line);
-  }
-  .crumb {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-    flex: 1;
-    white-space: nowrap;
-    overflow: hidden;
-    color: var(--fg2);
-  }
-  .crumb a {
-    min-width: 24px;
-    line-height: 24px;
-  }
-  .crumb b {
-    color: var(--fg);
+    padding: 8px 12px;
+    border-top: 1px solid var(--line);
   }
 
   /* layout helpers */
@@ -889,6 +973,7 @@
   }
   .tab {
     height: 40px;
+    min-width: 24px;
     padding: 0;
     border: 0;
     background: none;
@@ -1417,28 +1502,12 @@
     border-color: var(--acc);
   }
   /* the map of the links beside one project: a wide window gives its room to the map */
-  .app .linkcols {
-    grid-template-columns: minmax(0, 736px) minmax(240px, 1fr);
-  }
-  @media (min-width: 1500px) {
-    .app .linkcols {
-      grid-template-columns: minmax(0, 1fr) minmax(240px, 480px);
-    }
-  }
-  @media (max-width: 1180px) {
-    .app .linkcols {
-      grid-template-columns: minmax(0, 1fr);
-    }
-  }
   /* the links of a project: many scroll by themselves, so that the note of the chosen one stays in view */
   .ownlinks {
     max-height: max(208px, 35vh);
     overflow-y: auto;
   }
   /* the map of the links: lines for the eyes, projects as buttons */
-  .linkmap {
-    max-height: max(320px, calc(100vh - 232px));
-  }
   .linkmap .line {
     fill: none;
     stroke: var(--line2);
@@ -1447,6 +1516,12 @@
   .linkmap .line.on {
     stroke: var(--acc);
     stroke-width: 2.5;
+  }
+  .linkmap .line.bad {
+    stroke: var(--failed);
+  }
+  .linkmap .head.bad {
+    fill: var(--failed);
   }
   .linkmap .line.found {
     stroke-dasharray: 6 4;
@@ -1469,6 +1544,9 @@
   }
   .linkmap .name.on {
     fill: var(--fg);
+  }
+  .linkmap .name.bad {
+    fill: var(--failed);
   }
   /* a list beside what is open: it scrolls by itself, so that what is opened stays in view */
   .beside {
@@ -1534,9 +1612,6 @@
     }
     .view {
       padding: 16px;
-    }
-    .topbar {
-      padding: 0 12px 0 16px;
     }
   }
   @media (max-width: 760px) {

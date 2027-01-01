@@ -104,11 +104,11 @@ import type {
 } from "@/bindings";
 import { MAX_NAME_LENGTH, MAX_PREFIX_LENGTH } from "@/lib/names";
 import { folderName } from "@/lib/path";
-import { handleGit, type MockGit } from "./git";
+import { clash, handleGit, type MockGit } from "./git";
 import { detect } from "./detect";
 import { understand } from "./understand";
 import { handleDocs, type DocDb } from "./docs";
-import { handleWalks, walkDb, type WalkDb } from "./walks";
+import { endPlans, handleWalks, walkDb, type WalkDb } from "./walks";
 import { handleBranches, hereOf, knownBranches, switchTo, takeBranch, type MockBranches } from "./branches";
 import { handleChanges, seedChanges, type MockChanges } from "./changes";
 import { forgetPlanned, handleInbox, seedInbox, type MockInbox } from "./inbox";
@@ -1026,6 +1026,7 @@ function approvePlan(db: Db, projectId: string, version: number, chosen?: Branch
   const branch = !plan || plan.approved_at ? "" : takeBranch(db.branches, row.project, plan.request, branchNames(db, projectId), chosen);
   const t = now();
   const draft = changePlan(db, projectId, { approved_at: t });
+  endPlans(db.walks, projectId, false);
   forgetPlanned(db.inbox, projectId, draft.request);
   const times = { created_at: t, updated_at: t };
   const first = row.tasks_total;
@@ -2228,13 +2229,23 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "git_undo_merge":
     case "git_facts":
     case "git_rules":
+    case "git_history":
+    case "code_files":
+    case "code_read":
+    case "code_save":
+    case "code_take_out":
+    case "code_put_back":
+    case "code_open":
+    case "code_stop":
+    case "code_change":
+    case "code_review":
     case "merge_draft":
     case "merge_decide":
     case "merge_explain":
     case "merge_check":
     case "merge_finish":
     case "merge_drop":
-      return handleGit(db.git, knownBranches(db.branches, String(a.projectId)), findProject(db, a.projectId).project, cmd, a);
+      return handleGit(db.git, knownBranches(db.branches, String(a.projectId)), findProject(db, a.projectId).project, { isWaiting: db.isWaiting, isMany: db.crowded }, cmd, a);
     case "doc_list":
     case "doc_read":
     case "doc_save":
@@ -2244,8 +2255,12 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "walk_open":
     case "walk_recent":
     case "walk_talk":
+    case "walk_plan":
+    case "walk_thread":
+    case "walk_repeat":
+    case "walk_skip_look":
+    case "walk_use_here":
     case "walk_list":
-    case "walk_get":
     case "walk_start":
     case "walk_ends":
     case "walk_go_on":
@@ -2253,6 +2268,9 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "walk_leave_out":
     case "walk_did_it":
     case "walk_delete":
+    case "walk_bin":
+    case "walk_put_back":
+    case "walk_binned":
     case "walk_ask":
     {
       const projectId = a.projectId ?? (a.walk as { project_id: string } | undefined)?.project_id;
@@ -2264,7 +2282,27 @@ function handle(db: Db, cmd: string, a: Args): unknown {
           known.push({ name, base, finish: "merge", is_users: false });
         },
         isWaiting: db.isWaiting,
+        once: db.walks.once,
         idOf: (name) => db.projects.find((r) => r.project.name === name)?.project.id,
+        makeTask: (id, words, way, branch) => doRequest(db, id, words, way, branch).id,
+        taskOf: (id) => {
+          const task = findTask(db, id);
+          return { status: task.status, why: task.status_reason ?? null };
+        },
+        pauseTask: (id) => void pauseTask(db, id),
+        resumeTask: (id) => findTask(db, id).status === "paused" && void resumeTask(db, id),
+        isTrusted: (id) => Boolean(findProject(db, id).project.trusted_at),
+        keepClash: (id, { from, into }) => {
+          handleGit(db.git, knownBranches(db.branches, id), findProject(db, id).project, { isWaiting: db.isWaiting, isMany: db.crowded }, "merge_draft", {});
+          db.git.get(id)!.merge = clash(from, into);
+        },
+        isClashLeft: (id) => {
+          const f = db.git.get(id);
+          if (!f?.merge) return false;
+          if (f.merge.decisions.length < 2) return true;
+          f.merge = null;
+          return false;
+        },
         saveDocument: (projectId, path, text) => handleDocs(db.docs, "doc_list", { projectId }) && db.docs.get(projectId)?.set(path, { text, at: Date.now() }),
       }, cmd, a);
     }
@@ -2278,6 +2316,8 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "branch_suggest":
     case "branch_name":
     case "branch_list":
+    case "branch_news":
+    case "branch_rename":
     case "branch_create":
     case "branch_merge":
     case "branch_pull_draft":
@@ -2480,6 +2520,15 @@ function makeLong(db: Db) {
   for (const item of db.library.items) item.name = veryLong(item.name);
 }
 
+const persian = ["یادآوری سه روز پیش از سررسید فاکتور برای مشتری", "افزودن کلید یکتا به POST /invoices تا هیچ فاکتوری دو بار ساخته نشود", "چرا آزمون واحد در شاخهٔ feat/login رد می‌شود؟"];
+
+/** What a person writes in Persian, everywhere where titles and requests come out. Keys, paths and branches stay as they are. */
+function inPersian(value: unknown, at = 0): unknown {
+  if (Array.isArray(value)) return value.map((v, i) => inPersian(v, i));
+  if (typeof value !== "object" || value === null) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, v]) => [key, typeof v === "string" && v && /^(title|request|description|summary|status_reason|question)$/.test(key) ? persian[(at + key.length) % 3] : inPersian(v, at)]));
+}
+
 /** Installs the mock backend. Call before the app renders. */
 export function installMockIpc(): void {
   const mode = new URLSearchParams(window.location.search).get("mock");
@@ -2495,7 +2544,8 @@ export function installMockIpc(): void {
         setTimeout(async () => {
           try {
             // A copy, as over real IPC: a shared object would change under the query cache.
-            resolve(structuredClone(await handle(db, cmd, (payload ?? {}) as Args)));
+            const answer = structuredClone(await handle(db, cmd, (payload ?? {}) as Args));
+            resolve(mode === "persian" ? inPersian(answer) : answer);
           } catch (e) {
             reject(e);
           }

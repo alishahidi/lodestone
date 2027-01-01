@@ -2,7 +2,7 @@ import { Link } from "react-router";
 import type { Project, WalkView } from "@/bindings";
 import { LinkButton } from "@/components/Button";
 import { ErrorState, LoadingState, OldData } from "@/components/Feedback";
-import { Section, SectionEmpty } from "@/components/Section";
+import { Section } from "@/components/Section";
 import { StatusLabel } from "@/components/Status";
 import { formatWhen } from "@/lib/format";
 import { isTalk, progressOf, requestPath, titleOf, walkStatus } from "@/lib/walks";
@@ -91,6 +91,3 @@ export function OpenRequests({ projectId }: { projectId: string }) {
     </Section>
   );
 }
-
-/** Before a request has a place in the list. */
-export const NoRequest = () => <SectionEmpty>This request is not there any more.</SectionEmpty>;

@@ -1,7 +1,9 @@
-import type { TodayUse, WorkNow } from "@/bindings";
+import type { TodayUse, WalkView, WorkNow } from "@/bindings";
 import type { Status } from "@/components/Status";
 import { formatAge, formatPercent } from "@/lib/format";
 import { taskPath } from "@/lib/tasks";
+import { walksWaiting } from "@/lib/waiting";
+import { requestPath, titleOf } from "@/lib/walks";
 
 /** Something that happened and that the user may want to know. */
 export interface Notice {
@@ -40,6 +42,10 @@ export function noticesOf({ asks, plans, needs_you, commits }: WorkNow, workspac
     ...commits.map(({ task, project }): Notice => ({ id: `done ${task.id} ${task.updated_at}`, status: "done", text: `${task.key} is done: ${plain(task.title)}`, note: where(project), to: taskPath(task), at: task.updated_at })),
   ];
 }
+
+/** The talks that wait for an answer. */
+export const noticesOfWalks = (walks: WalkView[], workspace: string | null): Notice[] =>
+  walksWaiting(walks).map((v) => ({ id: `walk ${v.walk.id} ${v.walk.updated_at}`, status: "needs_human", text: `This waits for you: ${titleOf(v.walk.request)}`, note: workspace ?? "", to: requestPath(v), at: v.walk.updated_at }));
 
 /** Says that today's limit is near or reached. Once for each day and level. */
 export function budgetNotice(today: TodayUse | undefined, workspaceId: string | null, now: number): Notice[] {

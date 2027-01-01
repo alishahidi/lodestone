@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useParams } from "react-router";
 import type { LimitRow, WorkspaceBudget } from "@/bindings";
 import { ErrorState, LoadingState } from "@/components/Feedback";
-import { PageHeader } from "@/components/PageHeader";
+import { Place } from "@/components/Place";
 import { Section } from "@/components/Section";
 import { Segmented, type Segment } from "@/components/Segmented";
 import { UsageChart } from "@/components/UsageChart";
@@ -41,10 +41,7 @@ function Content({ budget }: { budget: WorkspaceBudget }) {
   const daily = budget.limits.find((l) => l.scope === "daily")?.limit?.limit;
   const cost = budget.cost_today ? `, about ${formatUsd(budget.cost_today)}` : "";
   return (
-    <>
-      <PageHeader title="Budget" note={`${formatUsed(budget.today)} tokens today${cost}`}>
-        <Segmented options={splits} value={by} onChange={setBy} label="Split by" />
-      </PageHeader>
+    <Place title="Budget" note={`${formatUsed(budget.today)} tokens today${cost}`} actions={<Segmented options={splits} value={by} onChange={setBy} label="Split by" />}>
       <UsageChart
         title="Tokens per day, last 14 days"
         chart={by === "model" ? budget.by_model : budget.by_project}
@@ -66,7 +63,7 @@ function Content({ budget }: { budget: WorkspaceBudget }) {
           </Section>
         </div>
       </div>
-    </>
+    </Place>
   );
 }
 

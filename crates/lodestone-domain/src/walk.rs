@@ -28,6 +28,8 @@ string_enum! {
         Answer => "answer",
         /// Claude Code changes files.
         Change => "change",
+        /// A plan is written, and the user approves it.
+        Plan => "plan",
         /// Claude Code writes a document about it.
         Document => "document",
         /// The user commits.
@@ -267,6 +269,12 @@ pub struct WalkMerge {
     pub ours: String,
     /// The merge itself, on no branch. Empty until it is made, and when there is nothing to bring in.
     pub commit: String,
+    /// The merge stands still because of the remote, and can go on with what is on this computer.
+    #[serde(default)]
+    pub can_use_here: bool,
+    /// The user said to take only what is on this computer. The remote is not asked.
+    #[serde(default)]
+    pub only_here: bool,
 }
 
 /// A question about a request, and its answer.
@@ -277,6 +285,9 @@ pub struct WalkTalk {
     pub question: String,
     /// The answer as Markdown.
     pub answer: String,
+    /// How many steps were over when it was asked. It stands after them. `None` for one that was asked before this was noted.
+    #[serde(default)]
+    pub at: Option<u32>,
 }
 
 /// A request that is worked through step by step.
@@ -307,6 +318,14 @@ pub struct Walk {
     /// Its merge always waits for a click of its own, also when nothing speaks against it.
     #[serde(default)]
     pub waits: bool,
+    /// The first message of the talk that it belongs to. `None` when it is that one itself. Those of one talk follow each other in
+    /// the order in which they were made.
+    #[serde(default)]
+    pub thread: Option<Id>,
+    /// The message after which this talk took another way. What came before it belongs to this talk too, and the other talk stays
+    /// as it is. Only the first message of a talk has it.
+    #[serde(default)]
+    pub after: Option<Id>,
     /// When it was made.
     pub created_at: Timestamp,
     /// When something last happened.
@@ -405,6 +424,8 @@ fn merge_of(
         into: into.to_owned(),
         ours: String::new(),
         commit: String::new(),
+        can_use_here: false,
+        only_here: false,
     })
 }
 
@@ -423,11 +444,59 @@ impl Walk {
         }
     }
 
+    /// Leaves out only the end of a merge that the branch has already. What asks about it is still answered.
+    pub fn leave_out_landing(&mut self, why: &str) {
+        if let Some(step) = self.steps.iter_mut().find(|s| s.kind == StepKind::Land) {
+            step.state = StepState::Skipped;
+            step.note = Some(why.to_owned());
+        }
+    }
+
     /// Whether a step belongs to the merge: it stands between its beginning and its end.
     pub fn is_in_merge(&self, at: usize) -> bool {
         let find = |kind: StepKind| self.steps.iter().position(|s| s.kind == kind);
         let ends = find(StepKind::Prepare).zip(find(StepKind::Land));
         ends.is_some_and(|(first, last)| (first..=last).contains(&at))
+    }
+
+    /// How many of its steps are over.
+    pub fn steps_over(&self) -> usize {
+        self.steps.iter().filter(|s| s.is_over()).count()
+    }
+
+    /// Leaves out one look at the merge that cannot be done now, and nothing else. The merge then waits for the user. Says whether
+    /// it stands at such a step.
+    pub fn skip_look(&mut self) -> bool {
+        let looks = [StepKind::Fits, StepKind::Safe, StepKind::Test];
+        let at = self.current().filter(|at| self.is_in_merge(*at));
+        let Some(at) = at.filter(|at| looks.contains(&self.steps[*at].kind)) else {
+            return false;
+        };
+        self.steps[at].state = StepState::Skipped;
+        self.steps[at].note = Some("You went on without it.".into());
+        true
+    }
+
+    /// Lets a step that is over run once more, with what comes after it in the merge. The merge itself stays as it was made. Says
+    /// whether that step can run again now.
+    pub fn repeat(&mut self, at: usize) -> bool {
+        let is_look = |kind| matches!(kind, StepKind::Fits | StepKind::Safe | StepKind::Test);
+        let is_known = self.steps.get(at).is_some_and(|s| is_look(s.kind));
+        let last = if self.is_in_merge(at) {
+            self.steps.iter().position(|s| s.kind == StepKind::Land)
+        } else {
+            Some(at)
+        };
+        // What the branch has already is not looked at again, and neither is what the user did not want.
+        let is_landed = |n: usize| n != at && self.steps[n].is_over();
+        let Some(last) = last.filter(|n| is_known && !is_landed(*n)) else {
+            return false;
+        };
+        for n in [at, last] {
+            let step = &self.steps[n];
+            self.steps[n] = WalkStep::new(step.kind, &step.words);
+        }
+        true
     }
 
     /// Forgets what is known about the merge, because its branch moved.
@@ -485,8 +554,20 @@ impl Walk {
                 say(how, risk.words.clone());
             }
         }
+        for (kind, words) in [
+            (StepKind::Safe, "Nobody looked for what can go wrong."),
+            (
+                StepKind::Fits,
+                "It was not compared with the linked projects.",
+            ),
+        ] {
+            if find(kind).is_some_and(|s| s.state == StepState::Skipped) {
+                say(Verdict::Look, words.into());
+            }
+        }
         let fits = find(StepKind::Fits).map_or(&[][..], |s| s.fits.as_slice());
-        for fit in fits.iter().filter(|f| f.state == FitState::Missing) {
+        // What is not sure is said too: "ready" would be a promise.
+        for fit in fits.iter().filter(|f| f.state != FitState::Has) {
             say(Verdict::Look, fit.words.clone());
         }
         let files = find(StepKind::Changes).map_or(&[][..], |s| s.files.as_slice());
@@ -747,6 +828,8 @@ mod tests {
             talk: Vec::new(),
             linked: Vec::new(),
             waits: false,
+            thread: None,
+            after: None,
             created_at: 0,
             updated_at: 0,
         };
@@ -764,7 +847,10 @@ mod tests {
         walk.steps[2].fits = states.map(|s| fit(s, s.as_str())).to_vec();
         assert_eq!(
             walk.verdict(),
-            Some((Verdict::Look, vec!["missing".to_owned()]))
+            Some((
+                Verdict::Look,
+                vec!["missing".to_owned(), "unclear".to_owned()]
+            ))
         );
     }
 
@@ -784,6 +870,8 @@ mod tests {
             talk: Vec::new(),
             linked: Vec::new(),
             waits: false,
+            thread: None,
+            after: None,
             created_at: 0,
             updated_at: 0,
         };
@@ -808,6 +896,28 @@ mod tests {
         assert_eq!(verdict(&walk), Some(Verdict::Look));
         walk.steps[3].checks.push(check(CheckStatus::Failed));
         assert_eq!(verdict(&walk), Some(Verdict::NotReady));
+        // The tests can run again, and the merge then waits for what they say. After it landed they cannot.
+        let mut again = walk.clone();
+        for before in &mut again.steps[..3] {
+            before.state = StepState::Done;
+        }
+        assert!(!again.repeat(0), "the merge is not made again this way");
+        assert!(again.repeat(3) && again.current() == Some(3));
+        assert_eq!(
+            verdict(&again),
+            Some(Verdict::Look),
+            "the migration is still known"
+        );
+        // Without the tests the merge can go on, but never by itself.
+        let mut without = again.clone();
+        assert!(without.skip_look() && without.current() == Some(4));
+        let (_, why) = without.verdict().expect("the merge is made");
+        assert!(why.iter().any(|w| w == "It was not tested."), "{why:?}");
+        assert!(!without.skip_look(), "the merge itself is no look");
+        again.steps[4].state = StepState::Done;
+        assert!(!again.repeat(3));
+        again.steps[4].state = StepState::Skipped;
+        assert!(!again.repeat(3), "the user said that it is not merged");
         walk.leave_out_merge();
         assert_eq!(walk.current(), None);
         // A test of the work before the merge is not a test of the merge.

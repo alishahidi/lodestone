@@ -11,13 +11,13 @@ import Logo from "../ui/Logo.astro";
 import SectionHead from "../ui/SectionHead.astro";
 
 const screens: { word: AppWord; icon: IconName; count?: number; isRunning?: boolean }[] = [
-  { word: "Home", icon: "home" },
-  { word: "Projects", icon: "folder", count: 6 },
+  { word: "Overview", icon: "home" },
   { word: "Live", icon: "activity", count: 3, isRunning: true },
-  { word: "Board", icon: "kanban" },
   { word: "Inbox", icon: "inbox", count: 3 },
-  { word: "Library", icon: "library" },
   { word: "Links", icon: "links" },
+  { word: "Library", icon: "library" },
+  { word: "Projects", icon: "folder", count: 6 },
+  { word: "All boards", icon: "kanban" },
   { word: "Budget", icon: "gauge" },
   { word: "Reports", icon: "report" },
 ];
@@ -68,7 +68,7 @@ const entries: { text: string; kind: "action" | "project" | "task" | "page"; ico
         ]}
       />
     </div>
-    <Piece theme="light" label="Example of the whole window, on its Home screen" flush class="window" data-window>
+    <Piece theme="light" label="Example of the whole window, on its Overview" flush class="window" data-window>
       <div class="window-side" aria-hidden="true">
         <span class="window-logo">
           <Logo />
@@ -97,10 +97,10 @@ const entries: { text: string; kind: "action" | "project" | "task" | "page"; ico
       <div class="window-main">
         <div class="topbar">
           <span class="mut crumb">
-            Acme Platform / <b>Home</b>
+            Acme Platform / <b>Overview</b>
           </span>
           <Button
-            word="Search or run"
+            word="Find anything"
             icon="search"
             works
             class="end"
@@ -182,7 +182,7 @@ const entries: { text: string; kind: "action" | "project" | "task" | "page"; ico
             <input
               type="text"
               aria-label="Find in the example"
-              placeholder="Jump to a project, task or rule, or run an action"
+              placeholder="Find a talk, task, document, file or page, or run an action"
               data-palette-input
             />
             <kbd>esc</kbd>

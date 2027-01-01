@@ -2,6 +2,7 @@
 @import "@fontsource-variable/vazirmatn";
 @import "./tokens.css";
 @import "./components.css";
+@import "./line.css";
 
 html,
 body,

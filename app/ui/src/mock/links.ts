@@ -1,5 +1,5 @@
 /** The links between projects in the browser's stand-in. */
-import type { Confidence, Detected, FoundLink, LinkDraft, LinkKind, Project, ProjectLink, Task } from "@/bindings";
+import type { Confidence, FitState, LinkCall, LinkCalls, Detected, FoundLink, LinkDraft, LinkKind, Project, ProjectLink, Task } from "@/bindings";
 import { err, secret } from "./library";
 
 type Args = Record<string, unknown>;
@@ -15,6 +15,8 @@ export interface MockLinks {
   /** What the next look finds as well. Once, because a decision stays. */
   hidden: FoundLink[];
   seq: number;
+  /** What stands behind the links that somebody looked at, by link. */
+  calls: Record<string, LinkCalls>;
 }
 
 /** What the links need to know of the rest. */
@@ -40,6 +42,30 @@ const examples: [string, string, LinkKind, string, string, string[]][] = [
   ["billing-api", "mobile", "events", "invoice.paid, invoice.voided", "", []],
 ];
 
+/** What a look sees, by what the link is about: [name, where it is used, where the other one has it, state, sentence] */
+const uses: Record<string, [string, string, string | null, FitState, string][]> = {
+  "database and queue names": [
+    ["RATE_API_URL", "src/main/resources/application.yml:14", null, "unclear", "RATE_API_URL was not found in infra."],
+    ["DATABASE_URL", "src/main/resources/application.yml:6", "deploy/billing-api.yaml:11", "has", "infra has DATABASE_URL."],
+  ],
+  "Invoices REST v2": [
+    ["/invoices/{id}/pdf", "src/api/invoices.ts:41", null, "unclear", "web-app calls /invoices/{id}/pdf. No such route was found in billing-api."],
+    ["/invoices", "src/api/invoices.ts:12", "src/main/java/acme/billing/InvoiceController.java:18", "has", "billing-api has /invoices."],
+    ["/invoices/{id}", "src/api/invoices.ts:27", "src/main/java/acme/billing/InvoiceController.java:31", "has", "billing-api has /invoices/{id}."],
+  ],
+  "invoice.paid, invoice.voided": [
+    ["invoice.voided", "app/src/main/kotlin/Events.kt:22", "src/main/java/acme/billing/Events.java:19", "missing", "mobile uses invoice.voided, and billing-api does not have it any more."],
+    ["invoice.paid", "app/src/main/kotlin/Events.kt:15", "src/main/java/acme/billing/Events.java:12", "has", "billing-api has invoice.paid."],
+  ],
+  "@acme/money": [["@acme/money", "package.json:14", "package.json:2", "has", "shared-lib has @acme/money."]],
+};
+
+const seen = (link: Pick<ProjectLink, "id" | "title">): LinkCalls => ({
+  link_id: link.id,
+  calls: (uses[link.title] ?? []).map(([name, place, there, state, words]): LinkCall => ({ name, place, there, state, words })),
+  looked_at: Date.now(),
+});
+
 /** [from, to, how, what it is about, how sure it is, what speaks for it] */
 const suggested: [string, string, LinkKind, string, Confidence, string][] = [
   ["billing-api", "mobile", "api", "Invoices REST", "medium", "mobile calls /invoices and /invoices/{id} in app/src/main/kotlin/InvoiceApi.kt:18."],
@@ -57,7 +83,7 @@ export function seedLinks(projects: Project[]): MockLinks {
     const [from_id, to_id] = [named(from), named(to)];
     return from_id && to_id ? [{ id: `fl${i + 1}`, from_id, to_id, kind, title, why, confidence, created_at: Date.now() }] : [];
   });
-  return { links, found: suggestions.slice(0, 1), hidden: suggestions.slice(1), seq: links.length };
+  return { links, found: suggestions.slice(0, 1), hidden: suggestions.slice(1), seq: links.length, calls: Object.fromEntries(links.map((l) => [l.id, seen(l)])) };
 }
 
 /** Adds a link as it is, as the Inbox does. */
@@ -101,6 +127,7 @@ function checked(around: AroundLinks, id: string | null, draft: LinkDraft): Link
 async function detect(links: MockLinks, waiting: () => FoundLink[]): Promise<Detected> {
   await new Promise((resolve) => setTimeout(resolve, 600));
   links.found.push(...links.hidden.splice(0));
+  for (const l of links.links) links.calls[l.id] = seen(l);
   return { found: waiting(), notes: [] };
 }
 
@@ -144,6 +171,14 @@ export function handleLinks(around: AroundLinks, cmd: string, a: Args): unknown 
       return waiting();
     case "link_detect":
       return detect(links, waiting);
+    case "link_calls":
+      return links.links.filter((l) => here(l.from_id)?.workspace_id === a.workspaceId).flatMap((l) => links.calls[l.id] ?? []);
+    case "link_look": {
+      if (!here(String(a.projectId))) throw err("not_found", "That project no longer exists.");
+      const own = links.links.filter((l) => l.from_id === a.projectId || l.to_id === a.projectId);
+      for (const l of own) links.calls[l.id] = seen(l);
+      return own.map((l) => links.calls[l.id]);
+    }
     case "link_keep": {
       const { from_id, to_id, kind, title } = decide();
       return shown(around, pushLink(links, { from_id, to_id, kind, title, note: "", task_ids: [] }));

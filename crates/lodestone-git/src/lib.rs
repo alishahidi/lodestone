@@ -4,11 +4,13 @@
 //! Everything else there happens only by their click: see `folder`, `merge`, and `branches` for other branches and remotes.
 
 mod branches;
+mod code;
 mod command;
 mod copies;
 mod copy;
 mod discard;
 mod folder;
+mod history;
 mod land;
 mod merge;
 mod prepared;
@@ -17,11 +19,13 @@ mod shared;
 mod snapshot;
 
 pub use branches::{LocalBranch, Standing};
+pub use code::Part;
 pub use command::GitError;
 pub use copies::{copied, put_copies, take_copies, values_in_files, values_of_copies, CopyError};
 pub use copy::{check_address, copy};
 pub use discard::remove_folder;
 pub use folder::{Folder, FolderLook};
+pub use history::HistoryCommit;
 pub use land::InFolder;
 pub use merge::{Clash, MergeTry, Source};
 pub use prepared::{Prepared, PreparedMerge};

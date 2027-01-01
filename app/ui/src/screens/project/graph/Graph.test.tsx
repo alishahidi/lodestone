@@ -4,12 +4,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Task } from "@/bindings";
 import { aProject, aTask as task } from "@/test/data";
 import { renderWithProviders } from "@/test/render";
-import { Graph } from "./Graph";
+import { Board } from "../../board/BoardScreen";
 
 const mocks = vi.hoisted(() => ({ taskBoard: vi.fn(), taskCriticalPath: vi.fn() }));
 vi.mock("@/bindings", () => ({ commands: mocks, events: {} }));
 
-const show = () => renderWithProviders(<Graph project={aProject("p1", "w1", "billing-api")} />, { route: "/p/p1/graph", path: "/p/:id/:tab" });
+const show = () => renderWithProviders(<Board project={aProject("p1", "w1", "billing-api")} tab="graph" />, { route: "/p/p1/graph", path: "/p/:id/:tab" });
 const has = (...tasks: Task[]) => mocks.taskBoard.mockResolvedValue({ milestones: [], over_estimate: [], tasks });
 const names = async () => within(await screen.findByRole("region", { name: "Task dependencies" })).getAllByRole("link").map((l) => l.getAttribute("aria-label"));
 
@@ -56,13 +56,13 @@ describe("Project graph", () => {
     show();
     expect(await names()).toHaveLength(2);
     expect(screen.getByText("Nothing is left to do.")).toBeVisible();
-    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("button", { name: /finished/ })).toBeNull();
   });
 
-  it("leads to the plan when there is no task, and tries again after an error", async () => {
+  it("leads to the box when there is no task, and tries again after an error", async () => {
     has();
     const { unmount } = show();
-    expect(await screen.findByRole("link", { name: "Open Plan" })).toHaveAttribute("href", "/p/p1/plan");
+    expect(await screen.findByRole("link", { name: "Describe a change" })).toHaveAttribute("href", "/p/p1");
     unmount();
     has(task(1));
     mocks.taskCriticalPath.mockRejectedValueOnce({ code: "storage", message: "The database is locked.", details: null });

@@ -15,19 +15,20 @@ import { BoardScreen } from "@/screens/board/BoardScreen";
 import { BudgetScreen } from "@/screens/budget/BudgetScreen";
 import { DebugScreen } from "@/screens/DebugScreen";
 import { ChangeScreen, NewChangeScreen } from "@/screens/changes/ChangeScreen";
-import { HomeScreen } from "@/screens/HomeScreen";
+import { NewScreen } from "@/screens/NewScreen";
+import { OverviewScreen } from "@/screens/OverviewScreen";
 import { ApplyDrop } from "@/screens/inbox/ApplyDrop";
-import { DropScreen } from "@/screens/inbox/DropScreen";
 import { InboxScreen } from "@/screens/inbox/InboxScreen";
 import { LibraryScreen } from "@/screens/library/LibraryScreen";
 import { LinksScreen } from "@/screens/links/LinksScreen";
 import { LiveScreen } from "@/screens/live/LiveScreen";
 import { ProjectsScreen } from "@/screens/ProjectsScreen";
 import { ProjectScreen } from "@/screens/project/ProjectScreen";
-import { RequestsScreen } from "@/screens/RequestsScreen";
 import { ReportsScreen } from "./screens/reports/ReportsScreen";
 import { TaskDialogs } from "@/screens/project/task/taskMenu";
+import { TalkScreen } from "@/screens/talk/TalkScreen";
 import { SetupScreen } from "@/screens/SetupScreen";
+import { WorkScreen } from "@/screens/work/WorkScreen";
 import { WorkspacesScreen } from "@/screens/WorkspacesScreen";
 
 /**
@@ -76,21 +77,22 @@ export function App() {
     <Routes>
       <Route index element={<Start />} />
       <Route element={<AppFrame />}>
-        <Route path="w/:ws" element={<HomeScreen />} />
+        <Route path="w/:ws" element={<NewScreen />} />
+        <Route path="w/:ws/overview" element={<OverviewScreen />} />
         <Route path="w/:ws/changes/new" element={<NewChangeScreen />} />
         <Route path="w/:ws/changes/:change" element={<ChangeScreen />} />
-        <Route path="w/:ws/requests" element={<RequestsScreen />} />
+        <Route path="w/:ws/requests" element={<WorkScreen />} />
         <Route path="w/:ws/projects" element={<ProjectsScreen />} />
         <Route path="w/:ws/live" element={<LiveScreen />} />
         <Route path="w/:ws/board" element={<BoardScreen />} />
         <Route path="w/:ws/inbox" element={<InboxScreen />} />
-        <Route path="w/:ws/inbox/:drop" element={<DropScreen />} />
+        <Route path="w/:ws/inbox/:drop" element={<InboxScreen />} />
         <Route path="w/:ws/inbox/:drop/apply" element={<ApplyDrop />} />
         <Route path="w/:ws/library/:tab?" element={<LibraryScreen />} />
         <Route path="w/:ws/links" element={<LinksScreen />} />
         <Route path="w/:ws/budget" element={<BudgetScreen />} />
         <Route path="w/:ws/reports" element={<ReportsScreen />} />
-        <Route path="p/:id/request/:walk" element={<ProjectScreen />} />
+        <Route path="p/:id/request/:walk" element={<TalkScreen />} />
         <Route path="p/:id/:tab?" element={<ProjectScreen />} />
         <Route path="workspaces" element={<WorkspacesScreen />} />
         <Route path="setup" element={<SetupRoute />} />

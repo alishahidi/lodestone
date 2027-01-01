@@ -5,6 +5,7 @@
 //! model reads.
 
 use lodestone_domain::changes::answer::ChangeSetAnswer;
+use lodestone_domain::code::{check_lines, check_notes, LinesAnswer, NotesAnswer};
 use lodestone_domain::conflicts::{check_explained, ExplainedAnswer};
 use lodestone_domain::design::{check_design, DesignAnswer};
 use lodestone_domain::facts::{check_rules, RulesAnswer};
@@ -19,10 +20,9 @@ use lodestone_domain::walk::{check_safety, BroughtFile, SafetyAnswer};
 use lodestone_domain::watch::WatchAnswer;
 use lodestone_domain::GitWords;
 use lodestone_domain::JobSize;
-use schemars::gen::SchemaSettings;
-use schemars::schema::SchemaObject;
-use schemars::visit::{visit_schema_object, Visitor};
-use schemars::JsonSchema;
+use schemars::generate::SchemaSettings;
+use schemars::transform::RecursiveTransform;
+use schemars::{JsonSchema, Schema};
 use serde::de::DeserializeOwned;
 
 /// An answer that cannot be used, with every reason that was found.
@@ -137,6 +137,26 @@ pub fn read_rules(json: &str, files: &[(String, String)]) -> Result<RulesAnswer,
     read(json, |answer| check_rules(answer, files))
 }
 
+/// JSON Schema of [`LinesAnswer`].
+pub fn lines_schema() -> String {
+    schema_of::<LinesAnswer>()
+}
+
+/// Reads the lines that take the place of others.
+pub fn read_lines(json: &str) -> Result<LinesAnswer, Rejected> {
+    read(json, check_lines)
+}
+
+/// JSON Schema of [`NotesAnswer`].
+pub fn notes_schema() -> String {
+    schema_of::<NotesAnswer>()
+}
+
+/// Reads and checks the notes on a change of `files`, which are paths and how many lines each has.
+pub fn read_notes(json: &str, files: &[(String, u32)]) -> Result<NotesAnswer, Rejected> {
+    read(json, |answer| check_notes(answer, files))
+}
+
 /// JSON Schema of [`WatchAnswer`].
 pub fn watch_schema() -> String {
     schema_of::<WatchAnswer>()
@@ -236,21 +256,33 @@ fn schema_of<T: JsonSchema>() -> String {
         s.meta_schema = None;
     });
     let schema = settings
-        .with_visitor(NoFormats)
+        .with_transform(RecursiveTransform(make_plain))
         .into_generator()
         .into_root_schema_for::<T>();
-    serde_json::json!(schema).to_string()
+    schema.to_value().to_string()
 }
 
-/// Removes formats such as `int64`: they are not standard, and a strict validator refuses them.
-#[derive(Debug, Clone)]
-struct NoFormats;
-
-impl Visitor for NoFormats {
-    fn visit_schema_object(&mut self, schema: &mut SchemaObject) {
-        schema.format = None;
-        visit_schema_object(self, schema);
+/// Leaves only what every validator knows, names in order, and descriptions without the line breaks of the code.
+fn make_plain(schema: &mut Schema) {
+    // `int64` and the like are not standard, and a strict validator refuses them.
+    schema.remove("format");
+    if let Some(only) = schema.remove("const") {
+        schema.insert("enum".to_owned(), vec![only].into());
     }
+    if let Some(names) = schema.get_mut("required").and_then(|r| r.as_array_mut()) {
+        names.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
+    }
+    if let Some(text) = schema.get("description").and_then(|d| d.as_str()) {
+        let text = on_one_line(text);
+        schema.insert("description".to_owned(), text.into());
+    }
+}
+
+/// Each paragraph of a comment as one line.
+fn on_one_line(comment: &str) -> String {
+    let paragraphs = comment.trim().split("\n\n");
+    let lines = paragraphs.map(|p| p.lines().map(str::trim).collect::<Vec<_>>().join(" "));
+    lines.collect::<Vec<_>>().join("\n\n")
 }
 
 fn read<T: DeserializeOwned, P: ToString>(

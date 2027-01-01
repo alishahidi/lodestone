@@ -6,7 +6,7 @@ import { aBudget, aTask, aWorkspace } from "@/test/data";
 import { renderWithProviders } from "@/test/render";
 import { Tray } from "./Tray";
 
-const mocks = vi.hoisted(() => ({ workspaceList: vi.fn(), workNow: vi.fn(), budgetToday: vi.fn() }));
+const mocks = vi.hoisted(() => ({ workspaceList: vi.fn(), workNow: vi.fn(), budgetToday: vi.fn(), walkOpen: vi.fn() }));
 vi.mock("@/bindings", () => ({ commands: mocks, events: {} }));
 
 const { rules } = aBudget();
@@ -31,6 +31,7 @@ describe("Notification tray", () => {
     localStorage.clear();
     mocks.workspaceList.mockResolvedValue([aWorkspace("w1", "Acme"), aWorkspace("w2", "Side")]);
     mocks.workNow.mockImplementation(async (id: string) => works[id]);
+    mocks.walkOpen.mockResolvedValue([]);
     mocks.budgetToday.mockResolvedValue({ used: 1, limit: null, rules });
   });
 
@@ -44,6 +45,15 @@ describe("Notification tray", () => {
     expect(said[2]).toContain("A plan waits for your approval");
     expect(said[3]).toContain("BIL-1 is done: Add Money");
     expect(screen.getByRole("link", { name: /MOB-3/ })).toHaveAttribute("href", "/p/p2/board?task=t9");
+  });
+
+  it("tells of a talk that waits for the user, and not of one that works", async () => {
+    const view = (id: string, state: string) => ({ walk: { id, project_id: "p1", request: `Merge ${id}`, state, steps: [], talk: [], updated_at: 5 }, verdict: null, why: [] });
+    mocks.walkOpen.mockImplementation(async (id: string) => (id === "w1" ? [view("staging", "needs_you"), view("main", "running")] : []));
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "Notifications, 5 new" }));
+    expect(screen.getByRole("link", { name: /This waits for you: Merge staging/ })).toHaveAttribute("href", "/p/p1/request/staging");
+    expect(screen.queryByText(/Merge main/)).toBeNull();
   });
 
   it("remembers what was read, and shows a new state of the same task as new", async () => {

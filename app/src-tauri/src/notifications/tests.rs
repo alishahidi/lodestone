@@ -1,5 +1,6 @@
 use std::sync::Mutex;
 
+use lodestone_domain::walk::{StepKind, WalkState, WalkStep};
 use lodestone_domain::{Project, ProjectSettings, ProjectStatus, Task, TaskStatus};
 use lodestone_store::{NewProject, NewTask};
 
@@ -138,6 +139,27 @@ async fn a_task_that_needs_the_user_is_told_once_and_without_details() {
     assert_eq!(t.later().await, [], "nor after a restart");
     again(&t.store, &task).await;
     assert_eq!(t.later().await.len(), 1, "it needs the user once more");
+}
+
+#[tokio::test]
+async fn a_request_that_waits_is_told_once_and_opens() {
+    let mut t = Setup::new().await;
+    assert_eq!(t.later().await, []);
+    let project = t.project.id.clone();
+    let steps = vec![WalkStep::new(StepKind::Test, "")];
+    let made = t.store.add_walk(&project, "Test the secret", steps, None);
+    let mut walk = made.await.unwrap();
+    walk.state = WalkState::NeedsYou;
+    t.store.keep_walk(&mut walk).await.unwrap();
+    let expected = Note {
+        title: "A request needs you".into(),
+        body: String::new(),
+        place: format!("/p/{project}/request/{}", walk.id),
+    };
+    assert_eq!(t.later().await, [expected]);
+    // Something else of it changed, and it still waits at the same place.
+    t.store.keep_walk(&mut walk).await.unwrap();
+    assert_eq!(t.later().await, []);
 }
 
 #[tokio::test]

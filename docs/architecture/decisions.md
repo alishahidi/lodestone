@@ -138,8 +138,9 @@ The spec names Inter for UI text and JetBrains Mono for code. The user asked for
 
 ## D22. The plan format
 - **One source.** The JSON Schemas are made from the Rust types in `lodestone_domain::plan` with `schemars`, behind the
-  domain feature `schema`. The doc comments on the types are the descriptions the model reads. `schemars` stays on 0.8:
-  Tauri already brings it in, so nothing new is downloaded.
+  domain feature `schema`. The doc comments on the types are the descriptions the model reads. `schemars` is
+  on 1, and Tauri brings in 0.8 beside it. `schemas_test.rs` holds every schema against a kept one, so a newer version
+  cannot change what Claude Code gets.
 - **The schema fixes the shape, the checks hold the rules.** Limits such as "1 to 5 reasons" are in the descriptions and
   in `plan::check`, not in the schema. References and formats such as `int64` are left out, because strict validators
   can refuse them.
@@ -1428,7 +1429,7 @@ A desktop can ask for less motion without its user knowing it. Then the spinner 
 - **Claude Code writes documents as a task,** with the review and the checks of every task.
 - **Rules without an AI find what a reader stumbles over:** no title, places that are not filled in, links that lead nowhere.
 - **PDF comes from the print dialog of the desktop.** It needs no new dependency and makes every script right, Persian too.
-- **A project has eight tabs now** (D111 had fewer): requests and documents belong under none of the others.
+- **A project has eight tabs now** (D111 had fewer): requests and documents belong under none of the others. Since D147 there are six, and the rest are places in the sidebar.
 
 ## D136. What belongs to a message is found, and says why
 Somebody who writes "merge staging into this and tell me if it is safe" should not have to know that the settings are in another project.
@@ -1497,3 +1498,60 @@ A review found that a merge could go into a branch nobody chose, and could land 
 - **A test without a merge is about the folder as it is,** with what is not committed: a commit on no branch holds it for the test. A test of the last commit would miss the correction
   that was just made. Each request has a test folder of its own, because two can test at once.
 - **A changed prompt is read again before the start,** because the steps come from the words that were read. The changed words come into the box, so they are not lost.
+
+## D144. The talk is the place where work happens
+The user chose the design "the living line": a request had been a page with steps, and what came after it began somewhere else.
+- **Every message that follows another belongs to the same talk.** It knows what was said and done before, up to 6000 characters. A talk is one line of points: it leaves the branch for a safe copy, and comes
+  back only when the branch has the work. The picture says what is true: before the click the line does not return.
+- **"Another way from here" leaves the first way as it is.** It is a new message after an earlier one, and nothing is thrown away.
+- **What the talk is about stands beside it:** the branches, the change, a conflict, the plan or the document. In a window under 1100 px it covers the talk, and only when the user opens it.
+- **A clear small change begins without a card,** with Stop and "Take it out again". A merge, several projects and a real question still show the card first.
+- **Words that are written while it works wait,** and are sent by themselves only when the page saw the work end. After a restart they stand there, and the user sends them.
+- **The first page says what waits,** and then what could be next: new commits of the target, and files that are not committed. "Later" puts one aside for twelve hours. It is a note in this window only.
+- **The old Home is now "Overview",** until its parts have a better place. No screen went away.
+- **Half written words are kept on the disk,** also of documents, links, rules and workspace tasks. Not kept is what can hold a secret: the Inbox, and items of the library with fields for keys.
+- **A merge into the branch that is checked out says before the start that files are not committed.** Before, that came after the look and the tests, which then ran twice.
+
+## D145. Code and branches are places to work, and not only to look
+The page Code showed a long patch and a form for the commit. For anything else the user went to an editor or a terminal.
+- **Lodestone is no editor.** It shows files, changes and small edits, and one button opens the real editor at the line. So there is no library for an editor, and colours come from a few rules that hold for most languages.
+- **Nothing is written over something newer.** Saving, "Put it in" and "Take this part out" say which text they mean, and are refused when the file changed on the disk meanwhile.
+- **Everything that is written can be undone.** What was there before keeps a name in git (`refs/lodestone/left/files`), and no file is copied elsewhere. A file that may hold a secret by its name is not written at all, because a
+  secret must not come into git.
+- **"Looked at" belongs to a change, and not to a file.** When the change is another one, the file has to be looked at again.
+- **A note finds its line again by the text of the line,** because numbers move. Notes of the user and of Claude Code are the same kind of thing. All of them together begin a talk.
+- **"Change it now" shows the lines first.** Claude Code gets the file, the lines and the wish, and no tools. It writes nothing.
+- **A merge can go on without the network.** When the remote does not answer, or both sides have commits of their own, the user can say "Use what is on this computer". It is never done by itself.
+- **A branch that gets a merge is brought up to date first,** without a checkout, when nothing of this computer is lost by it. Before, the user had to switch to it.
+- **A branch that only the remote has is a branch like the others.** It comes to this computer when somebody switches to it, works on it or merges it.
+- **A merge that a request waits for is ended by the request,** so nobody goes around its look and its tests by the page Code.
+- **A merge that is there already is still looked at and tested,** when git knows by which merge it came. Somebody asked "is it safe?", and "there is nothing to merge" is no answer to that.
+- **"I did it" for a push is looked up in git.** Leaving the step out needs no look.
+- **Tasks and shared branches keep their branch name:** a branch with tasks on it cannot be renamed.
+
+## D146. A link shows every use behind it, and says only what is known
+A link said "calls its API" and nothing more. Whether a change breaks the other project was found out in the other project.
+- **Behind each link stand its uses:** the route, the package, the event or the setting, the line that uses it, and the place of the other project that has it. They are read from the files by rules, without Claude Code, and kept.
+- **"Does not fit" is only said of what was there at an earlier look and is gone.** Everything else that was not found is "not sure", because a rule that reads files does not know every way to write a route. A wrong alarm costs more
+  trust than a missing one.
+- **A setting is missing only when the code needs it.** One with a default, one that is commented out, one that a tool gives by itself, and an empty value are each told apart.
+- **The page Code warns before a commit, and forbids nothing.** The user can know better, for example when the other project is changed next.
+- **"Fix it" begins a talk in the project that uses it,** with the line and what was there before. The project that answers is not changed by it.
+- **A link that nobody looked at is looked at when it is opened.** There is no watcher for the folders.
+- **A message between projects opens beside the list,** and its project can act on it at once, as a talk of its own. Before, only the next task heard it.
+- **The library has one box, and it changes the library.** A second box below it, for anything else, made nobody sure which one to use. An item is saved with a button, and not while it is typed, because every session reads it from
+  that moment on.
+
+## D147. Every page is a place, and nothing that was typed gets lost
+The pages of a project were eight tabs below a git line, a title and up to four yellow strips. The button to begin stood below the fold, and what was closed was hard to find again.
+- **A page has one line with its name and its buttons, and below it only its content scrolls.** Code, Branches, Board and Documents are in the sidebar, so a project page has only Overview, Requests, Plan, Usage, Library
+  and Settings (D111 and D135 had them as tabs). Every old address still works.
+- **What needs the user is one line on a project page,** with the names in it, and opens to the buttons. In Live they stand open: there they are the content. The offer to take rules from the folder above is no warning, and
+  stands under "Instructions in effect".
+- **A task opens beside the board and blocks nothing.** Boards of one project and of all are the same page, as columns, list, order or time.
+- **"All my work" has everything: talks, requests, tasks and what was typed and not sent.** A talk that is put away stays in a bin for 30 days. Only the user empties it earlier. A talk whose work goes on cannot be put away.
+  Who writes in a talk that is in the bin, or lets it go on, takes it out. Its first part stays as long as another talk goes on from it. Unsent words of a talk that is deleted go into the bin of their own.
+- **The one search looks into the words of talks, documents, files and drafts too.** A person remembers what they wrote, not where.
+- **A guess is offered and never taken.** Words that are sent from the box below a page wait too when there is a guess. When the words are not clear, the usual button reads them, and the guess is a second, quiet one beside it.
+- **Settings of the app and of the project are one page** with its parts at the left. Without a chosen part all of them stand below each other, so that a person can look through them.
+- **A line of code is 24 px high.** Its number is a button, and a smaller one is hard to hit.

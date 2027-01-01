@@ -183,7 +183,7 @@ describe("Task drawer", () => {
     await waitFor(() => expect(mocks.runLog).toHaveBeenCalledWith("r2", null));
     await waitFor(() => expect(mocks.runLog).toHaveBeenCalledWith("r2", 10));
     await waitFor(() => expect(mocks.runLog).toHaveBeenCalledWith("r2", 20), { timeout: 3000 });
-    await tab("Verifier");
+    await tab("Checks");
     expect(await screen.findByText(/This attempt is not checked yet/)).toBeInTheDocument();
   });
 
@@ -220,14 +220,14 @@ describe("Task drawer", () => {
   it("shows the change file by file, and says when there is none", async () => {
     mocks.taskDiff.mockResolvedValue({ patch: "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-1\n+2\n", cut: true });
     const { unmount } = show(task());
-    await tab("Diff");
+    await tab("Changes");
     expect(await screen.findByRole("region", { name: "Diff of a.ts" })).toHaveTextContent("+2");
     expect(screen.getByText("+1 -1")).toBeInTheDocument();
     expect(screen.getByText(/too long to show/)).toBeInTheDocument();
     unmount();
     mocks.taskDiff.mockResolvedValue(null);
     show(task());
-    await tab("Diff");
+    await tab("Changes");
     expect(await screen.findByText("This task has no change.")).toBeInTheDocument();
   });
 
@@ -236,7 +236,7 @@ describe("Task drawer", () => {
     const design = { kind: "design" as const, status: "failed" as const, detail: "1 to correct, 1 could be better.", output };
     mocks.taskDetail.mockResolvedValue(detail(task(), run("r1", { report: { checks: [design], criteria: [] } })));
     show(task());
-    await tab("Verifier");
+    await tab("Checks");
     expect(await screen.findByText("Design review: failed")).toBeInTheDocument();
     const lines = screen.getAllByRole("listitem").map((li) => li.textContent);
     expect(lines).toContain("2. Could be better: b.tsx: It is long.");
@@ -247,7 +247,7 @@ describe("Task drawer", () => {
     const runs = [run("r1", { report }), run("r2", { kind: "verify", exit_status: "failed", error: "No connection" })];
     mocks.taskDetail.mockResolvedValue(detail(task(), ...runs));
     show(task());
-    await tab("Verifier");
+    await tab("Checks");
     expect(await screen.findByText("Tests: failed")).toBeInTheDocument();
     expect(screen.getByText("1 failed")).toBeInTheDocument();
     expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toContain("2. Not met: No test.");
@@ -272,7 +272,7 @@ describe("Task drawer", () => {
     mocks.taskDetail.mockResolvedValue(detail(task(), ...runs));
     mocks.runPacket.mockImplementation(async (id: string) => (id === "r2" ? packet("Add a rate") : null));
     show(task());
-    await tab("Context packet");
+    await tab("What it was told");
     expect(await screen.findByText("about 2.6k tokens")).toBeInTheDocument();
     expect(mocks.runPacket).toHaveBeenLastCalledWith("r2");
     const panel = screen.getByRole("tabpanel");
@@ -302,19 +302,19 @@ describe("Task drawer", () => {
   it("says when there is no packet yet, and when it cannot be read", async () => {
     mocks.taskDetail.mockResolvedValue(detail(task({ status: "ready" })));
     const { unmount } = show(task({ status: "ready" }));
-    await tab("Context packet");
+    await tab("What it was told");
     expect(await screen.findByText("It is put together when the work on this task starts.")).toBeInTheDocument();
     unmount();
     const now = task({ status: "in_progress" });
     mocks.taskDetail.mockResolvedValue(detail(now, run("s", { kind: "summarize" })));
     const first = show(now);
-    await tab("Context packet");
+    await tab("What it was told");
     expect(await screen.findByText("It is put together now, before the work starts.")).toBeInTheDocument();
     first.unmount();
     mocks.taskDetail.mockResolvedValue(detail(task(), run("r1")));
     mocks.runPacket.mockRejectedValue({ code: "storage", message: "The database is locked.", details: null });
     show(task());
-    await tab("Context packet");
+    await tab("What it was told");
     expect(await screen.findByText("Could not read the context packet")).toBeInTheDocument();
     mocks.runPacket.mockResolvedValue({ prompt: "Told", parts: [] });
     await userEvent.click(await button("Try again"));
@@ -328,22 +328,22 @@ describe("Task drawer", () => {
     // The next attempt is prepared: its files are looked at, and nobody was told anything yet.
     mocks.taskDetail.mockResolvedValue(detail(now, run("r1"), run("r2"), run("s", { kind: "summarize", ...going })));
     const { unmount } = show(now);
-    await tab("Context packet");
+    await tab("What it was told");
     expect(await screen.findByText("Told r2")).toBeInTheDocument();
     expect(screen.getByText(/packet of this attempt is put together now/)).toBeInTheDocument();
     unmount();
 
     mocks.taskDetail.mockResolvedValue(detail(now, run("r1"), run("r2", going)));
     show(now);
-    await tab("Context packet");
+    await tab("What it was told");
     expect(await screen.findByText("Told r2")).toBeInTheDocument();
     expect(screen.queryByText(/earlier attempt|put together now/)).toBeNull();
     await tab("History");
     await userEvent.click((await screen.findAllByRole("button", { name: /Show the context packet/ })).at(-1)!);
     expect(await screen.findByText("Told r1")).toBeInTheDocument();
     expect(screen.getByText(/This is an earlier attempt/)).toBeInTheDocument();
-    await tab("Live log");
-    await tab("Context packet");
+    await tab("Log");
+    await tab("What it was told");
     expect(await screen.findByText("Told r2")).toBeInTheDocument();
   });
 
@@ -352,7 +352,7 @@ describe("Task drawer", () => {
     mocks.taskDetail.mockResolvedValue(detail(task(), run("r1", { started_at: day }), run("r2", { started_at: day + 600_000 })));
     mocks.runPacket.mockResolvedValue({ prompt: "Told", parts: [] });
     show(task());
-    for (const [what, opened] of [["the context packet", "Context packet"], ["the log", "Live log"]] as const) {
+    for (const [what, opened] of [["the context packet", "What it was told"], ["the log", "Log"]] as const) {
       await tab("History");
       (await button(`Show ${what} of 3 Feb, 09:05`)).focus();
       await userEvent.keyboard("{Enter}");
@@ -369,7 +369,7 @@ describe("Task drawer", () => {
       return null;
     };
     renderWithProviders(<><Client /><TaskDrawer task={task()} all={[]} onClose={onClose} /></>);
-    await tab("Context packet");
+    await tab("What it was told");
     await screen.findByText(/was not kept/);
     await act(() => client!.invalidateQueries({ queryKey: ["task"] }));
     await waitFor(() => expect(client!.isFetching()).toBe(0));
@@ -494,8 +494,8 @@ describe("Task drawer", () => {
     mocks.taskDetail.mockResolvedValue(detail(task({ status: "in_progress" }), run("r1", { exit_status: "running", ended_at: null })));
     show(task({ status: "in_progress" }));
     await userEvent.type(await screen.findByRole("textbox", { name: "Message to BIL-1" }), "Also the");
-    await tab("Diff");
-    await tab("Live log");
+    await tab("Changes");
+    await tab("Log");
     expect(await screen.findByRole("textbox", { name: "Message to BIL-1" })).toHaveValue("Also the");
   });
 

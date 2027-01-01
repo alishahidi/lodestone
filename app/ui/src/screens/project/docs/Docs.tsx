@@ -4,17 +4,19 @@ import { useSearchParams } from "react-router";
 import { commands, type DocFile, type DocText, type Project } from "@/bindings";
 import { Button } from "@/components/Button";
 import { CopyButton } from "@/components/CopyButton";
-import { ErrorState, LoadingState, OldData } from "@/components/Feedback";
-import { Field, Input, Textarea } from "@/components/Field";
+import { EmptyState, ErrorState, LoadingState, OldData } from "@/components/Feedback";
+import { Input, Textarea } from "@/components/Field";
+import { Icon } from "@/components/Icon";
+import { Panes } from "@/components/Panes";
 import { Markdown } from "@/components/Markdown";
-import { Section, SectionEmpty } from "@/components/Section";
+import { SectionEmpty } from "@/components/Section";
 import { Segmented } from "@/components/Segmented";
 import { SureButton } from "@/components/SureButton";
 import { cn } from "@/lib/cn";
 import { LAYOUTS, problemsOf, STYLE, toHtml } from "@/lib/docs";
 import { errorMessage, isAppError } from "@/lib/errors";
 import { formatRelative } from "@/lib/format";
-import { useDocEdit } from "@/stores/docEdits";
+import { editOf, useDocEdit } from "@/stores/docEdits";
 import { useDoc, useDocs, useExportDoc, useSaveDoc } from "@/queries/docs";
 import { NewDocs } from "./NewDocs";
 
@@ -34,7 +36,7 @@ function Tree({ files, open, onOpen }: { files: DocFile[]; open: string | null; 
     <div className="flex min-w-0 flex-col gap-4">
       {folders.map((folder) => (
         <div key={folder} className="min-w-0">
-          <h3 className="px-2 pb-1 text-xs text-fg2 wrap-anywhere">{folder}</h3>
+          <h2 className="px-2 pb-1 text-xs text-fg2 wrap-anywhere">{folder}</h2>
           <ul>
             {files.filter((f) => folderOf(f.path) === folder).map((f) => (
               <li key={f.path}>
@@ -70,7 +72,11 @@ function OpenDoc({ project, doc, files }: { project: Project; doc: DocText; file
   const isChanged = edit !== null && edit.text !== doc.text;
   const isOld = edit !== null && edit.stamp !== doc.stamp;
   const name = doc.path.split("/").at(-1) ?? "document.md";
-  const keep = (stamp: string) => saving.mutate({ path: doc.path, text, stamp }, { onSuccess: () => setEdit(null) });
+  const keep = (stamp: string) => saving.mutate({ path: doc.path, text, stamp }, { onSuccess: (kept) => {
+    // What was typed while it was saved is not in the file yet.
+    const now = editOf(project.id, doc.path);
+    setEdit(now && now.text !== text ? { ...now, stamp: kept.stamp } : null);
+  } });
   useEffect(() => {
     // The paper is in the page now. It stays there, unseen: not every window says when its dialog is closed.
     if (prints > 0) commands.docPrint().catch(setPrintError);
@@ -123,7 +129,8 @@ function OpenDoc({ project, doc, files }: { project: Project; doc: DocText; file
   );
 }
 
-function Reader({ project, path, files }: { project: Project; path: string; files: DocFile[] }) {
+/** One document by its path. */
+export function Reader({ project, path, files }: { project: Project; path: string; files: DocFile[] }) {
   const doc = useDoc(project.id, path);
   if (doc.isError && !doc.data) {
     if (isAppError(doc.error) && doc.error.code === "not_found") return <SectionEmpty>This document is not there any more.</SectionEmpty>;
@@ -133,41 +140,61 @@ function Reader({ project, path, files }: { project: Project; path: string; file
   return <OpenDoc project={project} doc={doc.data} files={files} />;
 }
 
-/** Every document of the project in one place: found, read, written by a layout, checked and given away. */
+/** Every document of the project as a place: found by its name, read, written by a layout, checked and given away. */
 export function Docs({ project }: { project: Project }) {
   const docs = useDocs(project.id);
   const save = useSaveDoc(project.id);
   const [params, setParams] = useSearchParams();
   const [words, setWords] = useState("");
   const [isNew, setNew] = useState(false);
-  const path = params.get("doc");
-  const open = (to: string) => (setNew(false), setParams({ doc: to }));
-  if (docs.isError && !docs.data) return <ErrorState title="Could not load the documents" error={docs.error} onRetry={() => void docs.refetch()} />;
-  if (!docs.data) return <LoadingState as="split" label="Loading the documents" rows={8} />;
-  const files = docs.data;
+  const files = docs.data ?? [];
   const wanted = words.trim().toLowerCase();
   const found = files.filter((f) => `${f.title} ${f.path}`.toLowerCase().includes(wanted));
+  // Something is open from the start, so that the page says at once what it is for.
+  const chosen = params.get("doc");
+  const path = chosen ?? files[0]?.path ?? null;
+  const open = (to: string) => (setNew(false), setParams({ doc: to }));
   const hasRules = files.some((f) => f.path === STYLE);
+  const writeRules = () => {
+    const at = window.location.hash;
+    // Who clicked elsewhere meanwhile stays there. The page can stand a moment longer than its address.
+    save.mutate({ path: STYLE, text: STYLE_START, stamp: null }, { onSuccess: () => { if (window.location.hash === at) open(STYLE); } });
+  };
+  const left = (
+    <>
+      <div className="flex shrink-0 border-b border-line p-2"><Input type="search" aria-label="Find a document" placeholder="Find a document" value={words} onChange={(e) => setWords(e.target.value)} /></div>
+      <div className="scroll flex-1 p-2">
+        {!docs.data ? <LoadingState as="list" label="Loading the documents" rows={8} />
+          : files.length === 0 ? <SectionEmpty>This project has no documents yet.</SectionEmpty>
+          : found.length === 0 ? <SectionEmpty>No document has these words in its name.</SectionEmpty>
+          : <Tree files={found} open={path} onOpen={open} />}
+      </div>
+    </>
+  );
+  const main = (
+    <div className="scroll flex flex-1 flex-col gap-4 p-4">
+      {save.error && <p role="alert" className="text-failed">{errorMessage(save.error)}</p>}
+      <OldData title="Could not load them again" query={{ ...docs, isError: docs.isError && Boolean(docs.data) }} />
+      {isNew && <NewDocs project={project} files={files} hasRules={hasRules} onMade={open} onClose={() => setNew(false)} />}
+      {path ? <div className="max-w-[1100px] min-w-0"><Reader key={path} project={project} path={path} files={files} /></div>
+        : docs.data && !isNew && <EmptyState text="No documents yet. Claude Code can write the first ones from your code." action={<Button variant="primary" onClick={() => setNew(true)}>New documents</Button>} />}
+    </div>
+  );
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <div className="flex min-w-0 flex-wrap items-end gap-2">
-        <Field label="Find a document">{({ id }) => <Input id={id} type="search" value={words} onChange={(e) => setWords(e.target.value)} />}</Field>
-        <span className="ml-auto flex flex-wrap gap-2">
-          <Button busy={save.isPending} onClick={() => (hasRules ? open(STYLE) : save.mutate({ path: STYLE, text: STYLE_START, stamp: null }, { onSuccess: () => open(STYLE) }))}>Rules for documents</Button>
-          <Button variant="primary" aria-expanded={isNew} onClick={() => setNew(!isNew)}>New documents</Button>
+    <div className="place">
+      <div className="placehead">
+        <h1 className="shrink-0 font-bold">Documents</h1>
+        <span dir="auto" className="min-w-0 truncate text-fg2">{project.name}</span>
+        <span className="ml-auto flex shrink-0 flex-wrap justify-end gap-2">
+          <Button busy={save.isPending} title="How documents of this project are written. Claude Code follows it." onClick={() => (hasRules ? open(STYLE) : writeRules())}>Rules for documents</Button>
+          <Button variant="primary" aria-expanded={isNew} onClick={() => setNew(!isNew)}><Icon name="plus" />New documents</Button>
         </span>
       </div>
-      {save.error && <p role="alert" className="text-failed">{errorMessage(save.error)}</p>}
-      <OldData title="Could not load them again" query={docs} />
-      {isNew && <NewDocs project={project} files={files} hasRules={hasRules} onMade={open} onClose={() => setNew(false)} />}
-      <div className="cols grid-cols-[minmax(0,1fr)_minmax(0,2.6fr)] gap-8">
-        <Section title="Documents" note={found.length}>
-          {files.length === 0 ? <SectionEmpty>This project has no documents yet.</SectionEmpty> : found.length === 0 ? <SectionEmpty>No document has these words in its name.</SectionEmpty> : <Tree files={found} open={path} onOpen={open} />}
-        </Section>
-        <div className="min-w-0">
-          {path ? <Reader key={path} project={project} path={path} files={files} /> : <SectionEmpty>Choose a document to read it, or write new ones.</SectionEmpty>}
-        </div>
-      </div>
+      {docs.isError && !docs.data ? (
+        <div className="p-4"><ErrorState title="Could not load the documents" error={docs.error} onRetry={() => void docs.refetch()} /></div>
+      ) : (
+        <Panes name="docs" left={left} leftLabel="All documents" leftWidth={260} main={main} mainLabel="Document" isMainOpen={chosen !== null || isNew} onBack={() => (setNew(false), setParams({}))} />
+      )}
     </div>
   );
 }

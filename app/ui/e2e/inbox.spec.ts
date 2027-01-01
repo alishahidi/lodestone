@@ -38,10 +38,15 @@ test("the inbox fits in every window, also with long names", async ({ page }) =>
 test("the inbox works by keyboard alone, and the focus is never lost", async ({ page }) => {
   await open(page, "/w/ws0001/inbox");
   const lost: string[] = [];
+  // On a busy computer the next part comes a moment later. Then the keyboard must be there.
+  const look = async (after: string) => {
+    const isThere = async () => !(await focused(page)).startsWith("BODY");
+    await expect.poll(isThere, { timeout: 3000 }).toBe(true).catch(() => lost.push(after));
+  };
   const press = async (name: string | RegExp, exact = false) => {
     await page.getByRole("button", { name, exact }).press("Enter");
     await page.waitForTimeout(400);
-    if ((await focused(page)).startsWith("BODY")) lost.push(String(name));
+    await look(String(name));
   };
   await press("Add files");
   await press("Leave out thursday.md");
@@ -49,7 +54,7 @@ test("the inbox works by keyboard alone, and the focus is never lost", async ({ 
   await press("Read and propose");
   await expect(page.getByRole("heading", { name: "Money without floats" })).toBeVisible();
   await page.waitForTimeout(200);
-  if ((await focused(page)).startsWith("BODY")) lost.push("the end of the reading");
+  await look("the end of the reading");
   await press("Accept", true);
   await expect(page.getByRole("heading", { name: "Old migrations stay" })).toBeFocused();
   await press("Edit");
@@ -63,11 +68,11 @@ test("the inbox works by keyboard alone, and the focus is never lost", async ({ 
   await press("Undo");
   await page.getByRole("link", { name: "Review the other 1" }).press("Enter");
   await expect(page.getByRole("heading", { name: "Test after each run" })).toBeVisible();
-  if ((await focused(page)).startsWith("BODY")) lost.push("review the other one");
+  await look("review the other one");
   await press("Delete");
   await press("Delete it now");
   await expect(page.getByLabel("Or paste text")).toBeVisible();
-  if ((await focused(page)).startsWith("BODY")) lost.push("delete");
+  await look("delete");
   expect(lost).toEqual([]);
 });
 
@@ -96,26 +101,27 @@ test("the library is brought in line by keyboard, and it fits in every window", 
 test("a message between projects fits, is readable, and works by keyboard alone", async ({ page }) => {
   await open(page, "/w/ws0001/inbox");
   const row = page.getByRole("button", { name: /^Message from shared-lib, waits for a task/ });
+  const message = page.getByRole("region", { name: "Message from shared-lib to billing-api" });
   for (const size of [{ width: 1280, height: 820 }, { width: 640, height: 410 }]) {
     await page.setViewportSize(size);
+    const back = page.getByRole("button", { name: "Inbox", exact: true });
+    // In a small window the message covers the list.
+    if (size.width < 1000) await back.press("Enter");
     await row.press("Enter");
-    const dialog = page.getByRole("dialog");
-    await expect(dialog.getByRole("button", { name: "Send to BIL-32 now" })).toBeVisible();
-    await dialog.getByRole("button", { name: "Dismiss" }).scrollIntoViewIfNeeded();
-    await expect(dialog.getByRole("button", { name: "Dismiss" })).toBeInViewport();
-    expect(await dialog.evaluate((d) => d.scrollWidth - d.clientWidth)).toBeLessThanOrEqual(0);
+    await expect(message.getByRole("button", { name: "Send to BIL-32 now" })).toBeVisible();
+    await expect.poll(() => focused(page)).not.toContain("BODY");
+    await message.getByRole("button", { name: "Dismiss" }).scrollIntoViewIfNeeded();
+    await expect(message.getByRole("button", { name: "Dismiss" })).toBeInViewport();
+    expect(await cut(page)).toEqual([]);
     for (const theme of ["dark", "light"] as const) {
       await showTheme(page, theme);
       // The colours need a moment to change.
       await page.waitForTimeout(300);
       expect(await contrast(page)).toEqual([]);
     }
-    await page.keyboard.press("Escape");
-    await expect(row).toBeFocused();
   }
-  await row.press("Enter");
-  await page.getByRole("button", { name: "Dismiss" }).press("Enter");
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await message.getByRole("button", { name: "Dismiss" }).press("Enter");
+  await expect(message).toHaveCount(0);
   await expect(row).toHaveCount(0);
   await expect.poll(() => focused(page)).not.toContain("BODY");
 });

@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useNavigate } from "react-router";
 import type { InboxDrop, OpenDrop } from "@/bindings";
 import { Button, LinkButton } from "@/components/Button";
 import { ErrorState, LoadingState, OldData, Skeleton } from "@/components/Feedback";
@@ -98,7 +98,7 @@ function Unread({ dropped, home, children }: { dropped: InboxDrop; home: string;
           </LinkButton>
         )}
         <Button variant={foundNothing ? "default" : "primary"} disabled={claudeMissing} onClick={() => read.mutate(dropped.id)}>
-          {problem || foundNothing ? "Read again" : "Read and propose"}
+          {problem || foundNothing ? "Read again" : "Read it now"}
         </Button>
         {children}
       </div>
@@ -147,24 +147,22 @@ function Content({ open, home }: { open: OpenDrop; home: string }) {
 }
 
 /** One drop: while it is read, when that failed, and its proposals. */
-export function DropScreen() {
-  const { ws = "", drop = "" } = useParams();
+export function DropScreen({ drop, home }: { drop: string; home: string }) {
   const found = useInboxDrop(drop);
   const setOpen = useInboxStore((s) => s.setOpen);
   useEffect(() => {
     setOpen(drop);
     return () => setOpen(null);
   }, [drop, setOpen]);
-  const home = `/w/${ws}/inbox`;
   if (found.data) {
     return (
       <>
         <OldData title="Could not load it again" query={found} />
-        <Content key={drop} open={found.data} home={home} />
+        <Content open={found.data} home={home} />
       </>
     );
   }
-  if (!found.isError) return <LoadingState page as="split" label="Loading the proposals" rows={8} />;
+  if (!found.isError) return <LoadingState as="split" label="Loading the proposals" rows={8} />;
   return (
     <>
       <ErrorState title="Could not load it" error={found.error} onRetry={() => void found.refetch()} />

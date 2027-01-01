@@ -50,12 +50,13 @@ impl Note {
     /// Several news in one.
     fn of(news: &[News]) -> Self {
         let mut tasks = BTreeSet::new();
-        let (mut finished, mut stopped) = (0, 0);
+        let (mut requests, mut finished, mut stopped) = (0, 0, 0);
         for one in news {
             match &one.what {
                 Happened::NeedsYou { key, .. } => {
                     tasks.insert(key.as_str());
                 }
+                Happened::RequestNeedsYou { .. } => requests += 1,
                 Happened::Finished { .. } | Happened::ChangeFinished { .. } => finished += 1,
                 Happened::Stopped { .. } => stopped += 1,
             }
@@ -72,7 +73,16 @@ impl Note {
             1 => "Work stopped".to_owned(),
             n => format!("Work stopped in {n} projects"),
         };
-        let said = [(tasks.len(), needs), (finished, ends), (stopped, stops)];
+        let asks = match requests {
+            1 => "A request needs you".to_owned(),
+            n => format!("{n} requests need you"),
+        };
+        let said = [
+            (tasks.len(), needs),
+            (requests, asks),
+            (finished, ends),
+            (stopped, stops),
+        ];
         let mut said = said.into_iter().filter(|(n, _)| *n > 0).map(|(_, s)| s);
         Self {
             title: said.next().unwrap_or_default(),
@@ -89,6 +99,10 @@ fn place_of(news: &News) -> String {
             task_id,
             ..
         } => format!("/p/{project_id}/board?task={task_id}"),
+        Happened::RequestNeedsYou {
+            project_id,
+            walk_id,
+        } => format!("/p/{project_id}/request/{walk_id}"),
         Happened::Finished { project_id } => format!("/p/{project_id}/plan"),
         Happened::ChangeFinished { change_id } => {
             format!("/w/{}/changes/{change_id}", news.workspace_id)

@@ -1,4 +1,4 @@
-import type { Project, ProjectLink } from "@/bindings";
+import type { LinkCalls, Project, ProjectLink } from "@/bindings";
 import { Button } from "@/components/Button";
 import { Dialog } from "@/components/Dialog";
 import { Field, Textarea } from "@/components/Field";
@@ -10,6 +10,7 @@ import { useChangeLink, useDeleteLink } from "@/queries/links";
 import { useLinkNotes } from "@/stores/links";
 import { ChangeLinkDialog, MAX_NOTE } from "./LinkDialog";
 import { TasksDialog } from "./TasksDialog";
+import { Uses } from "./Uses";
 
 /** The contract note. What is typed stays until it is saved or discarded, also when another link is opened. */
 function ContractNote({ workspaceId, link }: { workspaceId: string; link: ProjectLink }) {
@@ -63,10 +64,14 @@ function ContractNote({ workspaceId, link }: { workspaceId: string; link: Projec
 export type LinkDialogName = "edit" | "tasks" | "delete";
 
 /** Everything about one link: its contract note, its tasks, and the ways to change or delete it. */
-export function LinkDetails({ workspaceId, projects, link, open, onOpen, onSaved }: {
+export function LinkDetails({ workspaceId, projects, link, looked, isLoaded, open, onOpen, onSaved }: {
   workspaceId: string;
   projects: Project[];
   link: ProjectLink;
+  /** What stood behind it at the last look, when there was one. */
+  looked: LinkCalls | undefined;
+  /** Whether it is known if there was one. */
+  isLoaded: boolean;
   open: LinkDialogName | null;
   onOpen: (what: LinkDialogName | null) => void;
   onSaved: (link: ProjectLink) => void;
@@ -75,6 +80,7 @@ export function LinkDetails({ workspaceId, projects, link, open, onOpen, onSaved
   const close = () => onOpen(null);
   return (
     <>
+      <Uses workspaceId={workspaceId} projects={projects} link={link} looked={looked} isLoaded={isLoaded} />
       <ContractNote key={link.id} workspaceId={workspaceId} link={link} />
       <Section title="Tasks that touch it" action={<Button variant="quiet" aria-label="Choose tasks" onClick={() => onOpen("tasks")}>Choose</Button>}>
         {link.tasks.length === 0 && <SectionEmpty>No task is chosen yet.</SectionEmpty>}

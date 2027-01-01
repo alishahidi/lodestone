@@ -16,6 +16,7 @@ use super::branches::{prepare, undo};
 use super::documents::write_roadmap;
 use super::plan::{announce as announce_plan, require_draft, reserve_planning, Progress};
 use super::task::{announce as announce_work, start_work, task_loop};
+use super::walks::end_plans;
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 
@@ -56,7 +57,13 @@ async fn approve_on(
     let place = prepare(state, project, branch).await?;
     let choice = place.as_ref().map(|p| &p.choice);
     match approve(&state.store, project, draft, version, choice).await {
-        Ok(draft) => Ok(draft),
+        Ok(draft) => {
+            // The plan is approved, whatever its talk says about it.
+            if let Err(e) = end_plans(state, &project.id, None).await {
+                tracing::warn!(error = %e.message, "the talk of a plan was not ended");
+            }
+            Ok(draft)
+        }
         Err(e) => {
             undo(state, project, place).await;
             Err(e.into())

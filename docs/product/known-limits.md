@@ -21,6 +21,9 @@ What Lodestone does not do yet, or not well. The [roadmap](roadmap.md) says what
 - Projects whose build or tests need git submodules do not work.
 - When a project is added, Lodestone does not find the rules in the folders above it. Import that folder once in the Library.
 - A merge that was begun in a terminal must be ended there.
+- Code knows no language: its colours come from a few rules that most languages share, and are sometimes wrong. It is no editor, and has a button that opens yours.
+- A very long change is shown in part. A file that may hold a secret by its name cannot be changed in Lodestone.
+- A commit cannot be opened from the picture of the branches yet, and only the newest 300 commits are in it.
 - Pull requests need `gh` or `glab`. For other hosts Lodestone pushes, and you open the request on the website.
 
 ## Work
@@ -36,6 +39,7 @@ What Lodestone does not do yet, or not well. The [roadmap](roadmap.md) says what
 
 - What Claude Code says about the risks of a merge is an opinion. It can miss something, so the page also lists what nobody looked at.
 - A merge is tested with the commands of the project's settings. Without them the page says that nothing was tested.
+- The uses behind a link are found by rules that read files. They know the usual ways to write a route, an event or a package, and say "not sure" about the rest. They are as old as the last look; "Look again" reads the files anew. Only what was there at an earlier look is called gone: what went before the first one is not named. While a file of the other project cannot be read, nothing in it is called gone.
 - The comparison with linked projects knows the usual ways to read and set a name in many languages and tools, not all of them. What it does not know, it does not name. A name that a program puts together while it runs is not found.
 - A route that is not found in a gateway is shown as unclear, because a gateway can change a path on the way.
 - What a message means at once, such as "what is running?", is known in English and Persian. In other languages Claude Code reads it.
@@ -45,4 +49,6 @@ What Lodestone does not do yet, or not well. The [roadmap](roadmap.md) says what
 ## Text that is not saved
 
 
-- What you type in the Inbox, and in a library item or a document without "Save", is lost when the app closes.
+- What you type in the Inbox, the box of the Library, and items of the library that have fields for keys (hooks, MCP servers and the like) are lost when the app closes: they can hold a secret,
+  and Lodestone writes none to the disk. Everything else that you typed is there again.
+- "All my work" and the search know the newest 200 messages of a workspace. Older ones stay in the page Requests of their project, which also ends at 200.

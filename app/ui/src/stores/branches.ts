@@ -1,7 +1,7 @@
 import { create } from "zustand";
-import { createJSONStorage, persist } from "zustand/middleware";
+import { persist } from "zustand/middleware";
 import type { BranchChoice } from "@/bindings";
-import { readStored, writeStored } from "@/lib/storage";
+import { onDisk } from "@/lib/storage";
 
 /** One branch for several projects. A new one without a name gets the one that Lodestone suggests. */
 export interface BranchForAll {
@@ -28,4 +28,4 @@ export const useBranches = create<Branches>()(persist((set) => ({
   named: {},
   choose: (projectId, choice, isNamed = false) =>
     set((s) => ({ chosen: { ...s.chosen, [projectId]: choice }, named: { ...s.named, [projectId]: isNamed } })),
-}), { name: "lodestone.branches", storage: createJSONStorage(() => ({ getItem: readStored, setItem: writeStored, removeItem: () => {} })) }));
+}), { name: "lodestone.branches", storage: onDisk() }));

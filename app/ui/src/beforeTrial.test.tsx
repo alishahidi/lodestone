@@ -111,13 +111,19 @@ it("searches and filters the log, and shows all of a long line", async () => {
   expect(log).toHaveTextContent("cargo test");
 });
 
-it("has eight tabs in a project, and every screen of before keeps its address", async () => {
-  const views = { overview: "Overview", requests: "Requests", docs: "Documents", code: "Code", branches: "Code", plan: "Plan", roadmap: "Plan", board: "Board", graph: "Board", budget: "Usage", reports: "Usage", settings: "Settings", library: "Settings" };
-  for (const [view, tab] of Object.entries(views)) {
+it("has a tab or a place for every address of a project from before", async () => {
+  const tabs = { overview: "Overview", requests: "Requests", plan: "Plan", budget: "Usage", reports: "Usage", library: "Library" };
+  for (const [view, tab] of Object.entries(tabs)) {
     const { unmount } = renderWithProviders(<ProjectScreen />, { route: `/p/p1/${view}`, path: "/p/:id/:tab?" });
-    const tabs = within(await screen.findByRole("tablist", { name: "billing-api" }));
-    expect(tabs.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Overview", "Requests", "Code", "Plan", "Board", "Documents", "Usage", "Settings"]);
-    expect(tabs.getByRole("tab", { name: tab })).toHaveAttribute("aria-selected", "true");
+    const all = within(await screen.findByRole("tablist", { name: "billing-api" }));
+    expect(all.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Overview", "Requests", "Plan", "Usage", "Library", "Settings"]);
+    expect(all.getByRole("tab", { name: tab })).toHaveAttribute("aria-selected", "true");
+    unmount();
+  }
+  const places = { docs: "Documents", roadmap: "Board", board: "Board", graph: "Board", settings: "Settings" };
+  for (const [view, place] of Object.entries(places)) {
+    const { unmount } = renderWithProviders(<ProjectScreen />, { route: `/p/p1/${view}`, path: "/p/:id/:tab?" });
+    expect(await screen.findByRole("heading", { level: 1, name: place }), view).toBeInTheDocument();
     unmount();
   }
 });

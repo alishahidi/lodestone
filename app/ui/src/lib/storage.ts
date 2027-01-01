@@ -1,3 +1,5 @@
+import { createJSONStorage } from "zustand/middleware";
+
 /** Reads a remembered choice, or null when there is none or storage is unavailable. */
 export function readStored(key: string): string | null {
   try {
@@ -25,3 +27,6 @@ export function readStoredList(key: string): string[] {
     return [];
   }
 }
+
+/** Where a store keeps its part on this computer. */
+export const onDisk = <T>() => createJSONStorage<T>(() => ({ getItem: readStored, setItem: writeStored, removeItem: () => {} }));

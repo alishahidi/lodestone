@@ -9,7 +9,6 @@ import { commands, tauriEvents } from "@/bindings";
 import { installMockIpc } from "@/mock/ipc";
 import { useInboxStore } from "@/stores/inbox";
 import { ApplyDrop } from "./ApplyDrop";
-import { DropScreen } from "./DropScreen";
 import { InboxScreen } from "./InboxScreen";
 
 const WS = "ws0001";
@@ -24,7 +23,7 @@ const show = (route = `/w/${WS}/inbox`) =>
         <main id="main" tabIndex={-1}>
           <Routes>
             <Route path="/w/:ws/inbox" element={<InboxScreen />} />
-            <Route path="/w/:ws/inbox/:drop" element={<DropScreen />} />
+            <Route path="/w/:ws/inbox/:drop" element={<InboxScreen />} />
             <Route path="/w/:ws/inbox/:drop/apply" element={<ApplyDrop />} />
             <Route path="*" element={<Where />} />
           </Routes>
@@ -135,7 +134,7 @@ it("can be stopped, and read again", async () => {
   expect(await screen.findByRole("heading", { name: "Reading Slow notes" })).toBeInTheDocument();
   await click("Stop");
   expect(await screen.findByText("You stopped it. Nothing was kept of the reading.")).toBeInTheDocument();
-  expect(await button("Read and propose")).toBeEnabled();
+  expect(await button("Read it now")).toBeEnabled();
   await click("Delete");
   expect(await drops()).toHaveLength(3);
   await click("Delete it now");
