@@ -50,6 +50,7 @@ What changed for people who use Lodestone. The versions follow [Semantic Version
 - When you change the whole prompt, Claude Code reads it again before anything starts.
 - The branch you chose, a changed prompt and what was understood are still there after a restart.
 - A new page begins at its top.
+- A file with a Persian name, or with any letter outside of English, shows its change on the page Code.
 
 ## [0.1.0-alpha.7] - 2026-12-26
 
