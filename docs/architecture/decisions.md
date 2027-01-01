@@ -1576,3 +1576,14 @@ This adds to D147. The Inbox and the box of the Library still write nothing to t
 ## D151. Made-up input is tried where strange text can do harm
 - **`fast-check` (MIT) is a dependency of the tests only.** It tries words of a request, names of files, patches, and text that becomes a page. The first run found a name of a file that was cut inside a letter.
 - **Secrets and branches are checked in Rust,** where it cannot reach. A second tool for that is a decision of its own.
+
+## D152. A change after an answer waits for a yes
+"Is the rate right? Then round it" answered, and changed the files in the same breath. Nobody could read the answer first.
+- **A step that changes files does not begin by itself when an answer stands before it.** It says "The answer is above. Shall this change still be made?", with "Make the change" and "Leave it out". Without an answer
+  nothing is asked. A document does not wait: it is written from the answer and changes nothing else.
+- **After tests of its own, a change begins only when they failed.** "Run the tests, and if they fail fix them" means that. When they passed, or when nothing was tested, it says so and waits. The price is one click for
+  "run the tests, then add a rate": the steps do not say yet which of the two was meant. The tests of a merge are about the merge and do not count here.
+- **The yes stands at the step** (`agreed`), so it is still there after a restart, and a change that could not begin is tried again without a second question. It is no yes to a merge that comes after it.
+- **A linked project that was not read makes the verdict "Look at this first"** (`unread`): its folder could not be read, or the user did not say yet that they trust it. What the session itself lists as not checked is told
+  and holds nothing back, because every session names something.
+- **Only a merge reads linked projects.** Everywhere else the window says "Named, but not read".

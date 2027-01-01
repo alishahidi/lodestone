@@ -28,7 +28,7 @@ export interface WalkAround {
   isClashLeft: (projectId: string) => boolean;
 }
 
-const step = (kind: StepKind, words = ""): WalkStep => ({ kind, state: "waiting", words, note: null, run_id: null, task_id: null, checks: [], files: [], commits: 0, safety: null, fits: [], document: null });
+const step = (kind: StepKind, words = ""): WalkStep => ({ kind, state: "waiting", words, note: null, run_id: null, task_id: null, checks: [], files: [], commits: 0, safety: null, fits: [], document: null, unread: [], agreed: null });
 const file = (path: string, sort: BroughtFile["sort"], change: BroughtFile["change"], added: number, removed: number): BroughtFile => ({ path, sort, change, added, removed });
 const files: BroughtFile[] = [
   file("src/main/resources/db/migration/V12__currency.sql", "migration", "new", 14, 0),
@@ -91,8 +91,11 @@ function find(view: WalkView, s: WalkStep, isSure: boolean, around: WalkAround):
   }
   if (s.kind === "prepare") s.note = `${merge?.from} is merged into a copy of ${merge?.into}. Your branch is as it was.`;
   if (s.kind === "changes") Object.assign(s, { files, commits: 3, note: "3 commits, 4 changed files. 1 database migration. 1 settings file." });
-  if (s.kind === "fits") {
-    const [first] = view.walk.linked ?? [];
+  const [first] = view.walk.linked ?? [];
+  if (s.kind === "fits" && first && /\bunreadable\b/i.test(request)) {
+    const words = `${first.name} could not be read.`;
+    Object.assign(s, { note: words, fits: [], unread: [{ project: first.name, words }] });
+  } else if (s.kind === "fits") {
     s.note = first ? `1 setting is missing in ${first.name}.` : "No linked project keeps settings for this one.";
     s.fits = !first ? [] : [
       { project_id: first.id, project: first.name, name: "RATE_API_URL", state: "missing", place: "src/main/resources/application.yml:12", there: null, words: `RATE_API_URL is not set in ${first.name}.` },
@@ -134,7 +137,7 @@ function judge(view: WalkView) {
   const all = view.walk.steps;
   if (!view.walk.merge || !all.some((s) => s.kind === "prepare" && s.state === "done")) return;
   const failed = all.flatMap((s) => s.checks).filter((c) => c.status === "failed").map((c) => c.detail);
-  const points = all.flatMap((s) => s.safety?.risks ?? []).map((r) => r.words);
+  const points = [...all.flatMap((s) => s.safety?.risks ?? []), ...all.flatMap((s) => s.unread ?? [])].map((r) => r.words);
   const migrations = all.flatMap((s) => s.files).some((f) => f.sort === "migration") ? ["It changes a database: look at the migration."] : [];
   const missing = all.flatMap((s) => s.fits ?? []).filter((f) => f.state === "missing").map((f) => f.words);
   const skipped = (kind: StepKind, words: string) => (all.some((s) => s.kind === kind && s.state === "skipped") ? [words] : []);
@@ -144,6 +147,21 @@ function judge(view: WalkView) {
 }
 
 const isOver = (s: WalkStep) => s.state === "done" || s.state === "skipped" || (s.state === "failed" && s.checks.length > 0);
+
+/** The same as `asks_first` in Rust: why a change does not begin by itself. */
+function asksFirst({ steps }: WalkView["walk"], at: number): string | null {
+  const now = steps[at]!;
+  if (now.kind !== "change" || now.agreed || now.task_id) return null;
+  const before = steps.slice(steps.findLastIndex((s, n) => n < at && s.kind === "change" && s.state !== "skipped") + 1, at);
+  const [first, last] = [steps.findIndex((s) => s.kind === "prepare"), steps.findIndex((s) => s.kind === "land")];
+  const test = before.findLast((s) => s.kind === "test" && !(first >= 0 && steps.indexOf(s) >= first && steps.indexOf(s) <= last));
+  const passed = (kind?: Check["kind"]) => test?.checks.some((c) => c.status === "passed" && (!kind || c.kind === kind));
+  const known = [
+    ...(test && test.state !== "failed" ? [passed("test") ? "The tests passed." : passed() ? "It was built, but not tested." : "It was not tested."] : []),
+    ...(before.some((s) => s.kind === "answer" && s.state === "done") ? ["The answer is above."] : []),
+  ];
+  return known.length > 0 ? `${known.join(" ")} Shall this change still be made?` : null;
+}
 
 /** Lets a task do a step, and waits for its end, as `task_with` in Rust. Says why it needs the user. */
 async function withTask(db: WalkDb, { walk }: WalkView, now: WalkStep, around: WalkAround, tell: () => Promise<unknown>): Promise<string | null> {
@@ -175,7 +193,7 @@ async function withTask(db: WalkDb, { walk }: WalkView, now: WalkStep, around: W
   return null;
 }
 
-async function work(db: WalkDb, view: WalkView, isSure: boolean, around: WalkAround) {
+async function work(db: WalkDb, view: WalkView, isYes: boolean, around: WalkAround) {
   const wait = around.isWaiting ? 600_000 : WAIT_MS;
   const { walk } = view;
   if (db.running.has(walk.id)) throw err("busy", "This request is being worked on now.");
@@ -185,12 +203,20 @@ async function work(db: WalkDb, view: WalkView, isSure: boolean, around: WalkAro
     return events.walkChanged.emit({ view: structuredClone(view) });
   };
   walk.state = "running";
+  const asked = walk.steps.find((s) => !isOver(s));
+  // The yes to a change is none to a merge that comes after it.
+  const isAgreed = isYes && asked?.agreed === false;
+  if (isAgreed) asked.agreed = true;
+  const isSure = isYes && !isAgreed;
   for (let at = walk.steps.findIndex((s) => !isOver(s)); at >= 0; at = walk.steps.findIndex((s) => !isOver(s))) {
     const now = walk.steps[at]!;
     Object.assign(now, { state: "running", note: null });
     await tell();
     await new Promise((r) => setTimeout(r, wait));
-    const byTask = await withTask(db, view, now, around, tell);
+    const asks = asksFirst(walk, at);
+    if (asks) now.agreed = false;
+    else if (now.agreed === false) now.agreed = null;
+    const byTask = asks ?? (await withTask(db, view, now, around, tell));
     if (!db.running.has(walk.id)) {
       now.state = "waiting";
       walk.state = "stopped";
@@ -298,9 +324,9 @@ export function handleWalks(db: WalkDb, around: WalkAround, cmd: string, a: Reco
     const ends = endsOf(understood, branch, around);
     if (seen && ends && (seen.from !== ends.from || seen.into !== ends.into || seen.is_new !== ends.is_new)) throw err("invalid", `Another branch is checked out now: ${ends.from} would go into ${ends.into}. Look at it, then start again.`);
     const where = placeOf(place, projectId);
-    const linked = (understood.projects ?? []).flatMap(({ name, why }): LinkedProject[] => {
+    const linked = (understood.projects ?? []).flatMap(({ name, why, changes }): LinkedProject[] => {
       const id = around.idOf(name);
-      return id ? [{ id, name, why, keeps_settings: true }] : [];
+      return id ? [{ id, name, why, keeps_settings: true, changes }] : [];
     });
     const view = add(projectId, stepsOf(understood), request, ends ? { from: ends.from, into: ends.into, remote: null, ours: "", commit: "" } : null, linked);
     Object.assign(view.walk, { branch, waits, ...where });

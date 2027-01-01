@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import type { Project, WalkStep, WalkView } from "@/bindings";
+import type { LinkedProject, Project, WalkStep, WalkView } from "@/bindings";
 import { Button, DecideButton, LinkButton } from "@/components/Button";
 import { Icon } from "@/components/Icon";
 import { Markdown } from "@/components/Markdown";
@@ -39,6 +39,14 @@ interface Place {
   isLast: boolean;
 }
 
+/** What became of another project that belongs to a request. Only a merge reads one, and it says when it could not. */
+function readWords({ steps, merge }: WalkView["walk"], { name, changes }: LinkedProject): string {
+  if (changes) return "Not changed from here";
+  const fits = merge && steps.find((s) => s.kind === "fits");
+  if (!fits || fits.state === "skipped" || steps.some((s) => s.unread?.some((u) => u.project === name))) return "Named, but not read";
+  return fits.state === "done" ? "Also read" : "Also reads";
+}
+
 /** The words of the user, as they wrote them. */
 export function You({ point: { view }, acts, ...place }: { point: Of<"you">; acts: TalkActs } & Place) {
   const { walk } = view;
@@ -51,7 +59,7 @@ export function You({ point: { view }, acts, ...place }: { point: Of<"you">; act
         Another way from here
       </Button>
       {(walk.linked ?? []).length > 0 && (
-        <ul aria-label="Also read" className="pt-1 text-xs text-fg2">{walk.linked?.map((l) => <li key={l.id}><b>{l.name}</b>: <bdi>{l.why}</bdi></li>)}</ul>
+        <ul aria-label="Other projects" className="pt-1 text-xs text-fg2">{walk.linked?.map((l) => <li key={l.id}>{readWords(walk, l)}: <b>{l.name}</b>. <bdi>{l.why}</bdi></li>)}</ul>
       )}
       {words !== walk.request && (
         <details className="min-w-0">
@@ -226,6 +234,7 @@ export function Ask({ point: { view, step, isAside }, acts, isLast }: { point: O
         </>
       );
     }
+    if (step.agreed === false) return <><DecideButton variant="primary" busy={isBusy} onDecide={() => act.mutate("sure")}>Make the change</DecideButton>{leave}</>;
     if (step.kind === "plan") return <><Button variant="primary" onClick={() => acts.onShow({ kind: "plan", walkId: walk.id })}>Look at the plan</Button>{leave}</>;
     if (step.kind === "commit" || step.kind === "push" || step.kind === "pull_request") {
       return (

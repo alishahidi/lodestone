@@ -6,6 +6,7 @@ import { Field, Textarea } from "@/components/Field";
 import { SureButton } from "@/components/SureButton";
 import { WriteBox } from "@/components/WriteBox";
 import { errorMessage } from "@/lib/errors";
+import { hasMerge } from "@/lib/walks";
 import { useHomeDir } from "@/queries/hooks";
 import { useGet, useGitNow, usePush } from "@/queries/git";
 import { FinishBranch } from "./branches/FinishBranch";
@@ -107,8 +108,9 @@ function Uses({ answer, onWithout }: { answer: Understood; onWithout: (project: 
     <ul aria-label="Also used" className="flex min-w-0 flex-col pt-2 text-xs text-fg2">
       {projects.map((p) => (
         <li key={p.name} dir="auto" className="wrap-anywhere">
-          {p.changes ? "Not changed from here. Make a workspace task for " : "Also reads "}
-          <bdi className="text-fg">{p.name}</bdi>: {p.why}
+          {/* Only a merge reads another project. */}
+          {p.changes ? "Not changed from here. Make a workspace task for " : hasMerge(answer) ? "Also reads " : "Named, but not read: "}
+          <bdi className="text-fg">{p.name}</bdi>{p.changes || hasMerge(answer) ? ": " : ". "}{p.why}
           <Button variant="quiet" className="ml-1 h-6! px-1! text-xs" aria-label={`Leave out ${p.name}`} onClick={() => onWithout(p.name)}>Leave out</Button>
         </li>
       ))}
