@@ -291,7 +291,6 @@ export function handleWalks(db: WalkDb, around: WalkAround, cmd: string, a: Reco
     Object.assign(view.walk, place, isPlan && { state: "needs_you" });
     return structuredClone(view);
   }
-  if (cmd === "walk_get") return structuredClone(found());
   if (cmd === "walk_ends") return endsOf(a.understood as Understood, a.branch as BranchChoice | null, around);
   if (cmd === "walk_start") {
     const { project_id: projectId, request, understood, branch, ends: seen, waits, place } = a.walk as NewWalk;

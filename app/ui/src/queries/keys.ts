@@ -45,7 +45,6 @@ export const qk = {
   binnedWalks: (workspaceId: string) => ["walks", "binned", workspaceId] as const,
   related: (workspaceId: string, projectId: string | null, text: string) => ["related", workspaceId, projectId, text] as const,
   walks: (projectId: string) => ["walks", projectId] as const,
-  walk: (id: string) => ["walk", id] as const,
   understanding: (projectId: string) => ["understanding", projectId] as const,
   planLastRun: (projectId: string, isRunning: boolean) => ["plan-last-run", projectId, isRunning] as const,
   planning: (projectId: string) => ["planning", projectId] as const,

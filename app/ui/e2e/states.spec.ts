@@ -33,8 +33,8 @@ async function isWhole(page: Page) {
 }
 
 for (const [name, route] of Object.entries(screens)) {
-  test(`${name}: with much, long and no data`, async ({ page }) => {
-    for (const mode of ["many", "long", "setup"]) {
+  test(`${name}: with much, long, Persian and no data`, async ({ page }) => {
+    for (const mode of ["many", "long", "setup", "persian"]) {
       await test.step(mode, async () => {
         await show(page, mode, route);
         await isWhole(page);
@@ -153,4 +153,21 @@ test("a list to choose from stays in the window, also at its edge and in a dialo
   await dialog.getByLabel("On which project").click();
   await isInside();
   await expect(dialog).toBeVisible();
+});
+
+test("Persian words are read from the right, and keys and what is around them stay as they are", async ({ page }) => {
+  const direction = (el: Element) => getComputedStyle(el).direction;
+  await show(page, "persian", "/p/pr0004");
+  const words = "چرا آزمون واحد در شاخهٔ feat/login رد می‌شود؟";
+  await page.getByRole("textbox", { name: /What do you want to/ }).fill(words);
+  await page.keyboard.press("Enter");
+  const said = page.locator("#main").getByText(words).first();
+  await expect(said).toBeVisible();
+  expect(await said.evaluate(direction)).toBe("rtl");
+  await isWhole(page);
+  await show(page, "persian", "/w/ws0001/inbox");
+  await page.getByRole("button", { name: /^Message from shared-lib, waits for a task/ }).click();
+  const title = page.getByRole("region", { name: "Message from shared-lib to billing-api" }).locator("bdi").first();
+  expect(await title.evaluate(direction)).toBe("rtl");
+  expect(await title.evaluate((el) => getComputedStyle(el.parentElement!).direction)).toBe("ltr");
 });

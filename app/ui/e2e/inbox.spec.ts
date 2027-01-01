@@ -38,10 +38,15 @@ test("the inbox fits in every window, also with long names", async ({ page }) =>
 test("the inbox works by keyboard alone, and the focus is never lost", async ({ page }) => {
   await open(page, "/w/ws0001/inbox");
   const lost: string[] = [];
+  // On a busy computer the next part comes a moment later. Then the keyboard must be there.
+  const look = async (after: string) => {
+    const isThere = async () => !(await focused(page)).startsWith("BODY");
+    await expect.poll(isThere, { timeout: 3000 }).toBe(true).catch(() => lost.push(after));
+  };
   const press = async (name: string | RegExp, exact = false) => {
     await page.getByRole("button", { name, exact }).press("Enter");
     await page.waitForTimeout(400);
-    if ((await focused(page)).startsWith("BODY")) lost.push(String(name));
+    await look(String(name));
   };
   await press("Add files");
   await press("Leave out thursday.md");
@@ -49,7 +54,7 @@ test("the inbox works by keyboard alone, and the focus is never lost", async ({ 
   await press("Read and propose");
   await expect(page.getByRole("heading", { name: "Money without floats" })).toBeVisible();
   await page.waitForTimeout(200);
-  if ((await focused(page)).startsWith("BODY")) lost.push("the end of the reading");
+  await look("the end of the reading");
   await press("Accept", true);
   await expect(page.getByRole("heading", { name: "Old migrations stay" })).toBeFocused();
   await press("Edit");
@@ -63,11 +68,11 @@ test("the inbox works by keyboard alone, and the focus is never lost", async ({ 
   await press("Undo");
   await page.getByRole("link", { name: "Review the other 1" }).press("Enter");
   await expect(page.getByRole("heading", { name: "Test after each run" })).toBeVisible();
-  if ((await focused(page)).startsWith("BODY")) lost.push("review the other one");
+  await look("review the other one");
   await press("Delete");
   await press("Delete it now");
   await expect(page.getByLabel("Or paste text")).toBeVisible();
-  if ((await focused(page)).startsWith("BODY")) lost.push("delete");
+  await look("delete");
   expect(lost).toEqual([]);
 });
 

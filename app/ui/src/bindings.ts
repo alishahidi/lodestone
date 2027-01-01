@@ -178,8 +178,6 @@ export const commands = {
 	 * A project has one plan at a time, so one that still waits is left out.
 	 */
 	walkPlan: (projectId: string, words: string, place: TalkPlace, options?: InvokeOptions) => __TAURI_INVOKE<WalkView>("walk_plan", { projectId, words, place }, options),
-	/** One request. */
-	walkGet: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<WalkView>("walk_get", { id }, options),
 	/** Which branch gets which one, when this request begins now. `None` when it has no merge. Nothing changes. */
 	walkEnds: (projectId: string, understood: Understood, branch: BranchChoice | null, options?: InvokeOptions) => __TAURI_INVOKE<WalkEnds | null>("walk_ends", { projectId, understood, branch }, options),
 	/** Makes a request of what was understood, and begins with it. */

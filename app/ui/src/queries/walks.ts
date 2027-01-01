@@ -13,7 +13,6 @@ import { qk } from "./keys";
 /** Puts what is known about a request in its page and in the list. */
 function keep(qc: QueryClient, view: WalkView) {
   const { id, project_id } = view.walk;
-  qc.setQueryData(qk.walk(id), view);
   qc.setQueriesData<WalkView[]>({ queryKey: ["walk-thread"] }, (all) => (all?.some((v) => v.walk.id === id) ? all.map((v) => (v.walk.id === id ? view : v)) : all));
   qc.setQueryData<WalkView[]>(qk.walks(project_id), (all) => {
     if (!all) return all;
@@ -55,15 +54,6 @@ export function useOpenWalksOf(workspaceIds: string[]) {
   return useQueries({ queries: workspaceIds.map(openWalksOptions) });
 }
 
-/** One request. While it is worked on it is read again now and then, in case an event was missed. */
-export function useWalk(id: string) {
-  return useQuery({
-    queryKey: qk.walk(id),
-    queryFn: () => commands.walkGet(id),
-    refetchInterval: ({ state }) => (state.data?.walk.state === "running" ? 3000 : false),
-  });
-}
-
 /** Every message of the talk that this one belongs to, in its order. */
 export function useThread(id: string) {
   return useQuery({
@@ -92,7 +82,7 @@ export function useRepeatStep(id: string, projectId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (step: number) => commands.walkRepeat(id, step),
-    onSettled: () => Promise.all([["walk-thread"], qk.walk(id), qk.walks(projectId), ["walks", "open"]].map((queryKey) => qc.invalidateQueries({ queryKey }))),
+    onSettled: () => Promise.all([["walk-thread"], qk.walks(projectId), ["walks", "open"]].map((queryKey) => qc.invalidateQueries({ queryKey }))),
   });
 }
 
@@ -163,7 +153,7 @@ export function useWalkAction(id: string, projectId: string) {
       if (act === "did it") return commands.walkDidIt(id);
       return commands.walkGoOn(id, act === "sure");
     },
-    onSettled: () => Promise.all([qc.invalidateQueries({ queryKey: ["walk-thread"] }), qc.invalidateQueries({ queryKey: qk.walk(id) }), qc.invalidateQueries({ queryKey: qk.walks(projectId) }), qc.invalidateQueries({ queryKey: ["walks", "open"] })]),
+    onSettled: () => Promise.all([qc.invalidateQueries({ queryKey: ["walk-thread"] }), qc.invalidateQueries({ queryKey: qk.walks(projectId) }), qc.invalidateQueries({ queryKey: ["walks", "open"] })]),
   });
 }
 
