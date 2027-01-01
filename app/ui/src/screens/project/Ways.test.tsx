@@ -78,7 +78,7 @@ it("says which other project, skill and document belong to a request, and why", 
   renderWithProviders(<Ways project={{ ...aProject("p1", "w1", "billing-api"), trusted_at: 1 }} onText={vi.fn()} text="Look at it" planLabel="Plan it" disabled={false} onPlan={vi.fn()} onBegun={vi.fn()} />);
   await userEvent.click(await screen.findByRole("button", { name: "Continue" }));
   const list = await screen.findByRole("list", { name: "Also used" });
-  expect(list).toHaveTextContent("Also reads billing-config: It has the settings of this service.");
+  expect(list).toHaveTextContent("Named, but not read: billing-config. It has the settings of this service.");
   expect(list).toHaveTextContent("From the library: reviewer");
   expect(list).toHaveTextContent("Document: Currency rate");
 });

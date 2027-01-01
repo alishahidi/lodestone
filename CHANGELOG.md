@@ -17,6 +17,7 @@ What changed for people who use Lodestone. The versions follow [Semantic Version
 - What you typed in the Inbox or the box of the Library is never written to the disk, because it can hold a secret. Lodestone now warns you before the window closes while something is still in there.
 - A document with a very long name gets a name that the disk takes, also when a letter of it counts twice.
 - Code is new: your changes as folders or a list, old and new side by side, every file of the project, and a search. Tick files and whole folders for the commit. "Looked at, next" leads you through, and F7 goes to the next change.
+- A new file that may hold secrets, such as `.env` or `server.key`, is not ticked for the commit, and the reason stands beside it. When you tick it, Lodestone says what that means before you commit.
 - Click the number of a line to ask for a change there, or to keep a note. You see the new lines before anything is written. All notes go to Claude Code together.
 - "Let Claude Code review it" puts its notes at the lines. "Fix it" or "It is fine" ends each one.
 - Take one part of a change out, or change a file by hand. Both can be undone, and nothing is written when the file changed on the disk meanwhile. A button opens the file in your editor.
@@ -51,6 +52,11 @@ What changed for people who use Lodestone. The versions follow [Semantic Version
 - The branch you chose, a changed prompt and what was understood are still there after a restart.
 - A new page begins at its top.
 - A file with a Persian name, or with any letter outside of English, shows its change on the page Code.
+- When you ask something and want a change after it, the answer comes first, and the change waits for "Make the change". You can also leave it out.
+- "Run the tests, and if they fail fix them" changes nothing by itself when the tests passed. It tells you that they passed, and asks.
+- A merge waits for your click when a linked project could not be read, or when you did not say yet that you trust it.
+- "Also reads" stands only where another project is really read. Everywhere else it says "Named, but not read".
+- When a change cannot begin, the branch that you chose stays chosen. Before, "Try again" worked on the branch that was checked out.
 
 ## [0.1.0-alpha.7] - 2026-12-26
 

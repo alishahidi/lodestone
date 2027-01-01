@@ -72,9 +72,12 @@ function read(request: string, correction: string, branches: string[]): Understo
   const isGitOnly = git.length > 0 && /^(please |only |just )*(pull|commit|push|merge|open|create|update the branch)\b/i.test(said);
   if (isGitOnly) return { kind: git[0]!.kind, steps: git.map((g) => g.asked), place, branch: null, gives: "The branch is where you want it.", question: null };
   const work: Asked = { step: only ? "answer" : "change", words: first, quote: first, branch: null };
+  // "Explain it, then fix it": an answer with a change after it.
+  const quote = only && /\bthen fix it\b/i.exec(said)?.[0];
+  const then: Asked[] = quote ? [{ step: "change", words: "Fix it", quote, branch: null }] : [];
   return {
     kind: only?.[0] ?? (/\bfix\b/i.test(said) ? "fix" : "feature"),
-    steps: [work, ...git.map((g) => g.asked)],
-    place, branch: null, gives: only ? "An answer. No file is changed." : "The change is in your folder.", question: null,
+    steps: [work, ...then, ...git.map((g) => g.asked)],
+    place, branch: null, gives: only && !quote ? "An answer. No file is changed." : "The change is in your folder.", question: null,
   };
 }
