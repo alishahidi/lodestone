@@ -78,7 +78,7 @@ it("tells what a session found, also when its step needs the user, failed or was
 });
 
 it("tells it in the order in which it was said, and that the newer one counts", () => {
-  const steps = [step("answer", "done", { note: "I cannot say.", task_id: "t1" }), step("change", "needs_you", { note: "Found it.", task_id: "t2" })];
+  const steps = [step("answer", "done", { note: "I cannot say.", task_id: "t1" }), step("change", "needs_you", { note: "The task needs you. Claude Code said: Found it.", task_id: "t2" })];
   const talk = [{ question: "Why?", answer: "No access.", at: 0 }, { question: "Where?", answer: "On a branch.", at: 1 }];
   const text = aboutTalk([aView("a", { steps, talk })])!.text;
   // What was asked while the change waited is newer than what the change found.
@@ -91,7 +91,7 @@ it("tells it in the order in which it was said, and that the newer one counts", 
 it("keeps the first message and the newest finding of a long talk, and cuts the middle with a sign", () => {
   const long = (name: string, length: number) => `${name} begins. ${"x".repeat(length)} ${name} ends.`;
   const first = aView("a", { request: "Is the gateway check implemented?", steps: [step("answer", "done", { note: long("Old", 7000), task_id: "t1" })] });
-  const found = aView("b", { request: "Look again", steps: [step("change", "needs_you", { note: "It is on feat/gateway-check.", task_id: "t2" })] });
+  const found = aView("b", { request: "Look again", steps: [step("change", "needs_you", { note: "The task needs you. Nothing was changed. Claude Code said: It is on feat/gateway-check.", task_id: "t2" })] });
   const silent = aView("c", { request: long("Later", 7000), state: "stopped" });
   const text = aboutTalk([first, found, silent])!.text;
   expect(text.length).toBeLessThan(6200);
@@ -120,4 +120,33 @@ it("says that the tasks of an approved plan run, only while they do", () => {
   expect(noteOf("Build a portal")).toEqual(["You approved it. Its tasks run now."]);
   expect(noteOf("Another request")).toEqual([note]);
   expect(noteOf(null)).toEqual([note]);
+});
+
+it("says that a step was left out, so that its old note is no success", () => {
+  const note = "The task needs you. The work passed every check. Your folder has another branch. It comes there by itself then.";
+  const text = (kind: StepKind, more: Partial<WalkStep> = {}) => aboutTalk([aView("a", { steps: [step(kind, "skipped", more)] })])!.text;
+  const told = text("change", { note, task_id: "t1" });
+  expect(told.indexOf("The user left this out. It is not in the folder.")).toBeGreaterThan(told.indexOf("The work passed every check."));
+  // One that never began was left out too.
+  expect(text("change")).toContain("The user left this out. It is not in the folder.");
+  expect(text("answer")).toMatch(/Answer: The user left this out\.$/);
+  expect(text("push")).not.toContain("left this out");
+});
+
+it.each([
+  "It was stopped.",
+  "You work on the task by hand.",
+  "The task needs you. The work passed every check. It comes there by itself then.",
+  "The task needs you. The work is done, without checks. It comes there by itself then.",
+  "The answer is above. Shall this change still be made?",
+])("does not take a note that only waits for a finding: %s", (note) => {
+  const real = aView("a", { steps: [step("answer", "done", { note: `It is on feat/gateway-check. ${"y".repeat(2000)}`, task_id: "t1" })] });
+  const waits = aView("b", { request: `Go on. ${"x".repeat(9000)}`, state: "needs_you", steps: [step("change", "needs_you", { note, task_id: "t2" })] });
+  expect(aboutTalk([real, waits])!.text).toContain("It is on feat/gateway-check.");
+});
+
+it("takes the reason of a task that failed for a finding", () => {
+  const failed = aView("a", { steps: [step("change", "needs_you", { note: `The task needs you. mvn test ended with 1. ${"y".repeat(2000)}`, task_id: "t1" })] });
+  const later = aView("b", { request: `Go on. ${"x".repeat(9000)}` });
+  expect(aboutTalk([failed, later])!.text).toContain("mvn test ended with 1.");
 });

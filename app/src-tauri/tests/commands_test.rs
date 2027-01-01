@@ -5716,6 +5716,48 @@ async fn why_a_step_needs_the_user_holds_no_secret() {
 
 #[cfg(unix)]
 #[tokio::test]
+async fn work_that_is_left_out_does_not_come_into_the_folder_later() {
+    let t = TestApp::new().await;
+    let (p, _, mut asked) = a_merge_to_ask_for(&t, ("fee.txt", "2\n"), "true").await;
+    asked.steps = vec![asked_to(AskedStep::Change)];
+    let state = t.state();
+    // Finished work waits for its branch. Who works by hand keeps the task, and one that is done stays done.
+    let cases = [
+        (
+            TaskStatus::NeedsHuman,
+            TaskStatus::Skipped,
+            StepState::Skipped,
+        ),
+        (TaskStatus::Ready, TaskStatus::Skipped, StepState::Skipped),
+        (TaskStatus::WithYou, TaskStatus::WithYou, StepState::Skipped),
+        (TaskStatus::Done, TaskStatus::Done, StepState::Done),
+    ];
+    for (was, becomes, step) in cases {
+        let made = walks::add(&state, new_walk(&p, "round it", &asked, None)).await;
+        let mut made = made.unwrap();
+        let way = lodestone_domain::TaskWay::Normal;
+        let task = state.store.add_request_on(&p.id, "Round it", way, None);
+        let id = task.await.unwrap().id;
+        if was == TaskStatus::NeedsHuman {
+            let on = TaskStatus::InProgress;
+            state.store.set_task_status(&id, on, None).await.unwrap();
+        }
+        let why = Some("The work passed every check.");
+        state.store.set_task_status(&id, was, why).await.unwrap();
+        made.steps[0].task_id = Some(id.clone());
+        made.steps[0].state = StepState::NeedsYou;
+        state.store.keep_walk(&mut made).await.unwrap();
+
+        walks::leave_out(&state, &made.id).await.unwrap();
+        let task = state.store.get_task(&id).await.unwrap();
+        assert_eq!(task.status, becomes, "it was {was}");
+        let walk = state.store.get_walk(&made.id).await.unwrap();
+        assert_eq!(walk.steps[0].state, step, "it was {was}");
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn a_change_after_an_answer_waits_for_one_yes() {
     let t = TestApp::new().await;
     let (p, root, mut asked) = a_merge_to_ask_for(&t, ("fee.txt", "2\n"), "true").await;

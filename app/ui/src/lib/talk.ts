@@ -136,13 +136,29 @@ interface Told {
   isFound: boolean;
 }
 
+/** Work that is right and only waits for its place says so in these words. They come from `ready_words` in Rust. */
+const isReady = /^The task needs you\.\s*The work (passed every check|is done, without checks)\./;
+
+/** Whether the note of a step says something about the work: a session spoke, or it failed. Others only say what it waits for. */
+function isFinding({ kind, state, note }: WalkStep): boolean {
+  if (!finds.includes(kind) || !note) return false;
+  return state === "done" || state === "failed" || note.includes("Claude Code said:") || (note.startsWith("The task needs you.") && !isReady.test(note));
+}
+
+/** That the user left a step out. Its old note can sound as if it was done. */
+function leftOut({ kind }: WalkStep): Told[] {
+  if (kind === "change" || kind === "document") return [{ text: `${stepNames[kind]}: The user left this out. It is not in the folder.`, isFound: false }];
+  return finds.includes(kind) ? [{ text: `${stepNames[kind]}: The user left this out.`, isFound: false }] : [];
+}
+
 /** What a step found, whatever became of the step. One that only waits for a click says nothing about the work. */
 function toldByStep(step: WalkStep, takenOut: ReadonlySet<string>): Told[] {
   const isDone = step.state === "done";
   const hasSpoken = finds.includes(step.kind) && ["needs_you", "failed", "skipped"].includes(step.state) && (step.task_id != null || step.run_id != null);
   const note = isDone ? step.note : hasSpoken ? saidBy(step.note) : null;
   return [
-    ...(note ? [{ text: `${stepNames[step.kind]}: ${note}`, isFound: finds.includes(step.kind) }] : []),
+    ...(note ? [{ text: `${stepNames[step.kind]}: ${note}`, isFound: isFinding(step) }] : []),
+    ...(step.state === "skipped" ? leftOut(step) : []),
     ...(isDone && step.document ? [{ text: `The document is ${step.document}. When it should be different, change this file and write no second one.`, isFound: false }] : []),
     ...(isDone && step.task_id != null && takenOut.has(step.task_id) ? [{ text: "The user took this change out of the folder again.", isFound: false }] : []),
   ];

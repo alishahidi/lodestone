@@ -100,12 +100,13 @@ export function OneBox({ projects, open, workspaceId, textKey, inputRef, talk: i
     if (inTalk) inTalk.onBegun(view, isStill);
     else if (isStill) void navigate(requestPath(view));
   };
-  const plan = (request: string) =>
+  const plan = (request: string, onPlanned?: () => void) =>
     withTrust(() => {
       const isStill = markPage();
       planWalk.mutate(request, {
         onSuccess: (view) => {
           sizeRequest.mutate(request);
+          onPlanned?.();
           // The plan keeps the words of its project until it is sized.
           if (textKey !== project.id) isDone();
           goTo(view, isStill());
