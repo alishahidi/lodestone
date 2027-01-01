@@ -1,6 +1,6 @@
 //! What the Budget screens show, read from a real database.
 
-use chrono::Local;
+use jiff::{ToSpan, ZonedDateTime};
 use lodestone_budget::{project_budget, today, workspace_budget};
 use lodestone_domain::{BudgetScope, Project, ProjectSettings, RunKind, TaskStatus, Usage};
 use lodestone_store::{NewProject, NewRun, NewTask, Store, DB_FILE_NAME};
@@ -80,7 +80,7 @@ async fn a_workspace_shows_its_own_use_and_the_day_of_the_computer() {
     }
 
     // Reads from the cache count for a tenth.
-    let budget = workspace_budget(&store, &ours, &Local::now())
+    let budget = workspace_budget(&store, &ours, &ZonedDateTime::now())
         .await
         .unwrap();
     assert_eq!(budget.today, 1_760);
@@ -107,7 +107,7 @@ async fn a_workspace_shows_its_own_use_and_the_day_of_the_computer() {
     assert_eq!(budget.by_model.days[13].tokens, [1_760]);
     assert_eq!(budget.by_project.days[13].tokens, [660, 1_100]);
 
-    let budget = project_budget(&store, &api.id, &Local::now())
+    let budget = project_budget(&store, &api.id, &ZonedDateTime::now())
         .await
         .unwrap();
     let rows: Vec<_> = budget
@@ -132,10 +132,10 @@ async fn a_workspace_shows_its_own_use_and_the_day_of_the_computer() {
         .collect();
     assert_eq!(expensive, [("Done", 550, true), ("Small", 110, false)]);
 
-    let day = today(&store, &Local::now()).await.unwrap();
+    let day = today(&store, &ZonedDateTime::now()).await.unwrap();
     assert_eq!(day.used, 6_160);
     assert_eq!(day.limit.map(|l| l.percent), Some(51));
-    let gone = workspace_budget(&store, "gone", &Local::now()).await;
+    let gone = workspace_budget(&store, "gone", &ZonedDateTime::now()).await;
     assert!(gone.is_err());
 }
 
@@ -149,7 +149,9 @@ async fn projects_with_the_same_name_can_be_told_apart() {
         let made = project(&store, &ws, "api").await;
         expected.push(format!("api ({})", made.key_prefix));
     }
-    let budget = workspace_budget(&store, &ws, &Local::now()).await.unwrap();
+    let budget = workspace_budget(&store, &ws, &ZonedDateTime::now())
+        .await
+        .unwrap();
     let mut names: Vec<_> = budget.limits.into_iter().filter_map(|l| l.name).collect();
     names.sort();
     expected.sort();
@@ -158,12 +160,11 @@ async fn projects_with_the_same_name_can_be_told_apart() {
 
 #[tokio::test]
 async fn an_earlier_day_and_an_earlier_month_do_not_count() {
-    use chrono::{Datelike, Days, Months};
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(&dir.path().join(DB_FILE_NAME)).await.unwrap();
     let ws = store.create_workspace("Acme", "").await.unwrap().id;
     let api = project(&store, &ws, "billing-api").await;
-    let now = Local::now();
+    let now = ZonedDateTime::now();
     task(&store, &api, "Now", 100).await;
     let at = |when| {
         let (store, ws) = (&store, &ws);
@@ -173,15 +174,15 @@ async fn an_earlier_day_and_an_earlier_month_do_not_count() {
             (budget.today, used[0], used[1], used[2])
         }
     };
-    assert_eq!(at(now).await, (110, 110, 110, 110));
-    let tomorrow = now + Days::new(1);
+    assert_eq!(at(now.clone()).await, (110, 110, 110, 110));
+    let tomorrow = now.checked_add(1.day()).unwrap();
     let month = if tomorrow.month() == now.month() {
         110
     } else {
         0
     };
     assert_eq!(at(tomorrow).await, (0, 0, month, month));
-    assert_eq!(at(now + Months::new(1)).await, (0, 0, 0, 0));
+    assert_eq!(at(now.checked_add(1.month()).unwrap()).await, (0, 0, 0, 0));
 }
 
 #[tokio::test]
@@ -197,6 +198,6 @@ async fn what_is_planned_already_is_the_rest_of_the_open_tasks() {
     let (left_out, _) = task(&store, &api, "Left out", 0).await;
     let skipped = store.set_task_status(&left_out, TaskStatus::Skipped, None);
     skipped.await.unwrap();
-    let budget = project_budget(&store, &api.id, &Local::now()).await;
+    let budget = project_budget(&store, &api.id, &ZonedDateTime::now()).await;
     assert_eq!(budget.unwrap().planned, 100 + 45);
 }

@@ -272,7 +272,8 @@ impl<'a> ProjectLibrary<'a> {
 
     /// Copies what is there, and then writes down what will change. Gives the folder with the copies.
     async fn note(&self, changes: &[(&FileLook, Option<&str>)], known: &Known) -> Result<String> {
-        let now = chrono::Local::now().format("%Y-%m-%d-%H%M%S");
+        let now = jiff::ZonedDateTime::now();
+        let now = now.strftime("%Y-%m-%d-%H%M%S").to_string();
         let end = new_id();
         // The end of an id is what differs within one second.
         let id = format!("{now}-{}", &end[end.len().saturating_sub(6)..]);

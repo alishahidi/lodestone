@@ -7,7 +7,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-chrono.workspace = true
+jiff.workspace = true
 lodestone-domain.workspace = true
 lodestone-store.workspace = true
 serde.workspace = true

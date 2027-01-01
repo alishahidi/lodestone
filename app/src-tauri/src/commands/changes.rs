@@ -1,6 +1,6 @@
 //! `change_*` commands: one request for several projects of a workspace, its plan, and the user's yes to it.
 
-use chrono::Local;
+use jiff::ZonedDateTime;
 use lodestone_budget::check_plan;
 use lodestone_domain::changes::together::{Together, TogetherOutcome};
 use lodestone_domain::{
@@ -446,7 +446,7 @@ pub async fn change_check(
     if change.state != ChangeSetState::Planned {
         return Ok(None);
     }
-    let now = Local::now();
+    let now = ZonedDateTime::now();
     let is_own = |scope: BudgetScope| matches!(scope, BudgetScope::Project | BudgetScope::Task);
     let (mut shared, mut parts, mut estimates) = (None, vec![], vec![]);
     let mut planned = 0_i64;
