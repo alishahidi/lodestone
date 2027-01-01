@@ -18,7 +18,6 @@ import { ChangeScreen, NewChangeScreen } from "@/screens/changes/ChangeScreen";
 import { NewScreen } from "@/screens/NewScreen";
 import { OverviewScreen } from "@/screens/OverviewScreen";
 import { ApplyDrop } from "@/screens/inbox/ApplyDrop";
-import { DropScreen } from "@/screens/inbox/DropScreen";
 import { InboxScreen } from "@/screens/inbox/InboxScreen";
 import { LibraryScreen } from "@/screens/library/LibraryScreen";
 import { LinksScreen } from "@/screens/links/LinksScreen";
@@ -87,7 +86,7 @@ export function App() {
         <Route path="w/:ws/live" element={<LiveScreen />} />
         <Route path="w/:ws/board" element={<BoardScreen />} />
         <Route path="w/:ws/inbox" element={<InboxScreen />} />
-        <Route path="w/:ws/inbox/:drop" element={<DropScreen />} />
+        <Route path="w/:ws/inbox/:drop" element={<InboxScreen />} />
         <Route path="w/:ws/inbox/:drop/apply" element={<ApplyDrop />} />
         <Route path="w/:ws/library/:tab?" element={<LibraryScreen />} />
         <Route path="w/:ws/links" element={<LinksScreen />} />

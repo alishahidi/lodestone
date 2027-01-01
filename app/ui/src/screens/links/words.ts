@@ -1,7 +1,7 @@
-import type { FoundLink, LinkKind, Project, ProjectLink, ProjectSummary } from "@/bindings";
+import type { FitState, FoundLink, LinkCall, LinkCalls, LinkKind, Project, ProjectLink, ProjectSummary } from "@/bindings";
 import { plural } from "@/lib/format";
 import type { MapEdge } from "@/lib/linkMap";
-import { statusWord } from "@/components/Status";
+import { statusWord, type Status } from "@/components/Status";
 
 /** The kinds of link, in the words of a form: "web-app calls the API of billing-api". */
 export const kinds: [LinkKind, string][] = [
@@ -35,11 +35,13 @@ const goesBack = (kind: LinkKind) => kind === "api";
 export interface LinkEdge extends MapEdge {
   /** Where it has an arrow. */
   arrows: { from: boolean; to: boolean };
+  /** Something behind it does not fit any more. */
+  isBroken: boolean;
 }
 
 /** One line for each pair of projects. */
-export function edgesOf(links: ProjectLink[], found: FoundLink[]): LinkEdge[] {
-  const pairs = new Map<string, { link: Pick<ProjectLink, "from_id" | "to_id" | "kind">; isFound: boolean }[]>();
+export function edgesOf(links: ProjectLink[], found: FoundLink[], broken: Set<string> = new Set()): LinkEdge[] {
+  const pairs = new Map<string, { link: Pick<ProjectLink, "id" | "from_id" | "to_id" | "kind">; isFound: boolean }[]>();
   for (const [all, isFound] of [[links, false], [found, true]] as const) {
     for (const link of all) {
       const key = [link.from_id, link.to_id].sort().join(" ");
@@ -57,9 +59,25 @@ export function edgesOf(links: ProjectLink[], found: FoundLink[]): LinkEdge[] {
     const pointsTo = shown.map(({ link }) => (goesBack(link.kind) ? link.from_id : link.to_id));
     const names = new Set(shown.map(({ link }) => labels[link.kind]));
     const label = names.size === 1 ? labels[first.link.kind] : plural(shown.length, "link");
-    return [{ from, to, isFound: kept.length === 0, label: kept.length === 0 ? `${label}?` : label, arrows: { from: pointsTo.includes(from), to: pointsTo.includes(to) } }];
+    const isBroken = kept.some(({ link }) => broken.has(link.id));
+    return [{ from, to, isBroken, isFound: kept.length === 0, label: kept.length === 0 ? `${label}?` : isBroken ? `✕ ${label}` : label, arrows: { from: pointsTo.includes(from), to: pointsTo.includes(to) } }];
   });
 }
+
+/** What is said about a use, for each state. */
+export const fitWords = {
+  missing: { status: "failed", word: "does not fit" },
+  unclear: { status: "needs_human", word: "not sure" },
+  has: { status: "done", word: "fits" },
+} as const satisfies Record<FitState, { status: Status; word: string }>;
+
+/** The links with something behind them that does not fit any more, each with how much. */
+export const brokenIn = (calls: LinkCalls[] = []): Map<string, number> =>
+  new Map(calls.map((c) => [c.link_id, c.calls.filter((one) => one.state === "missing").length] as const).filter(([, n]) => n > 0));
+
+/** What Claude Code is asked for a use that does not fit. */
+export const fixWords = (call: LinkCall, giver: string, user: string) =>
+  `${call.words} Correct it in ${user}, at ${call.place}.${call.there ? ` ${giver} had it in ${call.there}.` : ""} Look first what ${giver} has instead of it, and change nothing in ${giver}.`;
 
 /** The second line of a project on the map. */
 export function aboutProject({ project, tasks_done, tasks_total }: ProjectSummary): string {

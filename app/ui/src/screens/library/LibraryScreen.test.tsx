@@ -166,7 +166,7 @@ describe("Items", () => {
     await userEvent.click(await button(/^Test changed modules/));
     expect(screen.getByLabelText("Known failures")).toHaveAccessibleDescription(/test-changed-modules-known-failures\.txt/);
     expect(screen.getByLabelText("Timeout in seconds")).toHaveValue(120);
-    await userEvent.click(await button(/^MCP servers/));
+    await choose(screen.getByLabelText("Kind"), "MCP servers");
     expect(await screen.findByLabelText("Arguments")).toHaveValue("postgres-mcp\n--read-only");
     await choose(screen.getByLabelText("Reached by"), "an address (http)");
     await userEvent.type(screen.getByLabelText("Address"), "https://mcp.example.com");
@@ -421,11 +421,11 @@ describe("Effective instructions", () => {
     expect(await screen.findByText(/It does not have to be there yet/)).toBeInTheDocument();
     const path = screen.getByLabelText("File path");
     await userEvent.type(path, "README.md");
-    expect(await screen.findByRole("link", { name: "Money and rounding" })).toHaveAttribute("href", expect.stringContaining("/w/ws0001/library?item="));
-    expect(screen.queryByRole("link", { name: "Persistence" })).toBeNull();
+    expect(await screen.findByRole("link", { name: "Change Money and rounding" })).toHaveAttribute("href", expect.stringContaining("/w/ws0001/library?item="));
+    expect(screen.queryByRole("link", { name: "Change Persistence" })).toBeNull();
     await userEvent.clear(path);
     await userEvent.type(path, "src/db/InvoiceRepository.java");
-    expect(await screen.findByRole("link", { name: "Persistence" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Change Persistence" })).toBeInTheDocument();
     expect(screen.getByText("rule for some paths, priority 60")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Show all of Acme Platform" }));
     expect(screen.getByRole("button", { name: "Show less of Acme Platform" })).toHaveAttribute("aria-expanded", "true");

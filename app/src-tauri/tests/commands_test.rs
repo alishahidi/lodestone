@@ -22,7 +22,7 @@ use lodestone_app_lib::notifications::{Desktop, Note, SharedDesktop};
 use lodestone_app_lib::state::AppState;
 use lodestone_domain::changes::together::TogetherOutcome;
 use lodestone_domain::understand::{Asked, AskedPlace, AskedStep, Understood, WorkKind};
-use lodestone_domain::walk::{StepKind, StepState, Verdict, Walk, WalkState, WalkStep};
+use lodestone_domain::walk::{FitState, StepKind, StepState, Verdict, Walk, WalkState, WalkStep};
 use lodestone_domain::{
     BudgetRules, BudgetScope, ChangeSetState, Checkpoint, CheckpointKind, DocumentKind, GoBack,
     InboxState, ItemBody, JobSize, LibraryKind, LinkDraft, LinkKind, MessageState, Project,
@@ -577,6 +577,63 @@ async fn links_are_found_in_the_files_and_stay_decided() {
     assert_eq!(links::link_list(t.state(), ws).await.unwrap(), [link]);
     let twice = links::link_dismiss(t.state(), dismissed).await.unwrap_err();
     assert_eq!(twice.message, "That suggestion no longer exists.");
+}
+
+#[tokio::test]
+async fn what_stands_behind_a_link_is_kept_and_what_is_gone_is_said() {
+    let t = TestApp::new().await;
+    let ws = t.workspace("Acme").await;
+    let (api, web) = (t.folder("billing-api"), t.folder("web-app"));
+    let serve = |routes: &str| std::fs::write(api.join("app.js"), routes).unwrap();
+    serve("app.get('/invoices', list)\napp.get('/rates', rates)\n");
+    let calls = "fetch('/invoices')\nfetch('/rates')\nfetch('/invoices/old/all')\n";
+    std::fs::write(web.join("api.js"), calls).unwrap();
+    let from_id = t.add(&ws, "billing-api", &api).await.unwrap().id;
+    let to_id = t.add(&ws, "web-app", &web).await.unwrap().id;
+    let draft = LinkDraft {
+        from_id: from_id.clone(),
+        to_id: to_id.clone(),
+        kind: LinkKind::Api,
+        title: "Invoices".into(),
+        note: String::new(),
+        task_ids: vec![],
+    };
+    links::link_create(t.state(), draft).await.unwrap();
+    assert_eq!(links::link_calls(t.state(), ws.clone()).await.unwrap(), []);
+    let said = |looked: &[lodestone_domain::LinkCalls]| -> Vec<(String, FitState, String)> {
+        let all = looked[0].calls.iter();
+        all.map(|c| (c.name.clone(), c.state, c.place.clone()))
+            .collect()
+    };
+    let row = |name: &str, state, place: &str| (name.to_owned(), state, place.to_owned());
+    let old = row("/invoices/old/all", FitState::Unclear, "api.js:3");
+    let looked = links::link_look(t.state(), from_id.clone()).await.unwrap();
+    assert_eq!(
+        said(&looked),
+        [
+            old.clone(),
+            row("/invoices", FitState::Has, "api.js:1"),
+            row("/rates", FitState::Has, "api.js:2"),
+        ]
+    );
+    assert_eq!(looked[0].calls[1].there.as_deref(), Some("app.js:1"));
+    // The route goes away, and the other project still calls it.
+    serve("app.get('/invoices', list)\n");
+    let looked = links::link_look(t.state(), from_id.clone()).await.unwrap();
+    let gone = row("/rates", FitState::Missing, "api.js:2");
+    assert_eq!(said(&looked)[0], gone);
+    assert_eq!(
+        looked[0].calls[0].words,
+        "web-app uses /rates, and billing-api does not have it any more."
+    );
+    assert_eq!(looked[0].calls[0].there.as_deref(), Some("app.js:2"));
+    // It stays gone at the next look, whoever looks, and is no matter any more when nobody calls it.
+    links::link_detect(t.state(), ws.clone()).await.unwrap();
+    let kept = links::link_calls(t.state(), ws.clone()).await.unwrap();
+    assert_eq!(said(&kept)[0], gone);
+    std::fs::write(web.join("api.js"), "fetch('/invoices')\n").unwrap();
+    let looked = links::link_look(t.state(), to_id).await.unwrap();
+    assert_eq!(said(&looked), [row("/invoices", FitState::Has, "api.js:1")]);
 }
 
 #[cfg(unix)]

@@ -542,6 +542,10 @@ export const commands = {
 	 * branches. It only reads. The only program that it starts is git.
 	 */
 	linkDetect: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<Detected>("link_detect", { workspaceId }, options),
+	/** What stands behind each link of a workspace, as the last look saw it. A link that nobody looked at yet is not here. */
+	linkCalls: (workspaceId: string, options?: InvokeOptions) => __TAURI_INVOKE<LinkCalls[]>("link_calls", { workspaceId }, options),
+	/** Looks again at what stands behind the links of one project, as the files are now. It only reads. Gives those links. */
+	linkLook: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<LinkCalls[]>("link_look", { projectId }, options),
 	/** Makes a link of one that was found. */
 	linkKeep: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectLink>("link_keep", { id }, options),
 	/** Dismisses a link that was found. It is not suggested again. */
@@ -2287,6 +2291,30 @@ export type LinesAnswer = {
 	text: string,
 	/**  One short sentence: what is different, or why nothing can be changed here. */
 	why: string,
+};
+
+/**  One use of the other project behind a link. It never holds a value of a setting. */
+export type LinkCall = {
+	/**  What is used: a route, a package, an event, a file or a setting. */
+	name: string,
+	/**  Where it is used: a file with its line. */
+	place: string,
+	/**  Where the other project has it, or had it before it was gone. */
+	there?: string | null,
+	/**  Whether it fits. "Missing" is only said of what was there before. */
+	state: FitState,
+	/**  The same as a sentence for the user. */
+	words: string,
+};
+
+/**  What stands behind one link. */
+export type LinkCalls = {
+	/**  The link. */
+	link_id: string,
+	/**  Every use, what does not fit first. */
+	calls: LinkCall[],
+	/**  When the files were read. */
+	looked_at: number,
 };
 
 /**  A link as somebody wants it. */

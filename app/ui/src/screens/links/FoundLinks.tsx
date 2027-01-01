@@ -23,7 +23,7 @@ export function FoundLinks({ found, onKept }: { found: FoundLink[]; onKept: (lin
         <li key={one.id} className="band">
           <span className="min-w-0 flex-[1_1_240px] wrap-anywhere">
             Found: {one.why}
-            <StatusLabel status={sure[one.confidence].status} className="text-xs">{sure[one.confidence].words}</StatusLabel>
+            <StatusLabel status={sure[one.confidence].status} className="ml-2 text-xs">{sure[one.confidence].words}</StatusLabel>
           </span>
           <span className="flex gap-2">
             <DecideButton busy={decide.isPending} aria-label={`Keep link: ${one.why}`} onDecide={() => keep(one)}>

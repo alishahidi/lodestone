@@ -1527,3 +1527,16 @@ The page Code showed a long patch and a form for the commit. For anything else t
 - **A merge that is there already is still looked at and tested,** when git knows by which merge it came. Somebody asked "is it safe?", and "there is nothing to merge" is no answer to that.
 - **"I did it" for a push is looked up in git.** Leaving the step out needs no look.
 - **Tasks and shared branches keep their branch name:** a branch with tasks on it cannot be renamed.
+
+## D146. A link shows every use behind it, and says only what is known
+A link said "calls its API" and nothing more. Whether a change breaks the other project was found out in the other project.
+- **Behind each link stand its uses:** the route, the package, the event or the setting, the line that uses it, and the place of the other project that has it. They are read from the files by rules, without Claude Code, and kept.
+- **"Does not fit" is only said of what was there at an earlier look and is gone.** Everything else that was not found is "not sure", because a rule that reads files does not know every way to write a route. A wrong alarm costs more
+  trust than a missing one.
+- **A setting is missing only when the code needs it.** One with a default, one that is commented out, one that a tool gives by itself, and an empty value are each told apart.
+- **The page Code warns before a commit, and forbids nothing.** The user can know better, for example when the other project is changed next.
+- **"Fix it" begins a talk in the project that uses it,** with the line and what was there before. The project that answers is not changed by it.
+- **A link that nobody looked at is looked at when it is opened.** There is no watcher for the folders.
+- **A message between projects opens beside the list,** and its project can act on it at once, as a talk of its own. Before, only the next task heard it.
+- **The library has one box, and it changes the library.** A second box below it, for anything else, made nobody sure which one to use. An item is saved with a button, and not while it is typed, because every session reads it from
+  that moment on.

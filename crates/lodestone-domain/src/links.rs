@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::entities::{Id, Timestamp};
 use crate::inbox::{Confidence, LinkKind, MAX_TITLE};
 use crate::text::one_line;
+use crate::walk::FitState;
 
 /// Longest contract note, in characters. It is for people and for the context of a task, so it stays short.
 pub const MAX_NOTE: usize = 4_000;
@@ -25,6 +26,47 @@ pub struct LinkDraft {
     pub note: String,
     /// The tasks that touch it, of either project.
     pub task_ids: Vec<Id>,
+}
+
+/// One use of the other project behind a link. It never holds a value of a setting.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct LinkCall {
+    /// What is used: a route, a package, an event, a file or a setting.
+    pub name: String,
+    /// Where it is used: a file with its line.
+    pub place: String,
+    /// Where the other project has it, or had it before it was gone.
+    pub there: Option<String>,
+    /// Whether it fits. "Missing" is only said of what was there before.
+    pub state: FitState,
+    /// The same as a sentence for the user.
+    pub words: String,
+}
+
+impl LinkCall {
+    /// The use with texts that can be shown: names in files can be a stranger's.
+    pub fn plain(self) -> Self {
+        Self {
+            name: one_line(&self.name, MAX_TITLE),
+            place: one_line(&self.place, MAX_WHY),
+            there: self.there.map(|there| one_line(&there, MAX_WHY)),
+            words: one_line(&self.words, MAX_WHY),
+            ..self
+        }
+    }
+}
+
+/// What stands behind one link.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct LinkCalls {
+    /// The link.
+    pub link_id: Id,
+    /// Every use, what does not fit first.
+    pub calls: Vec<LinkCall>,
+    /// When the files were read.
+    pub looked_at: Timestamp,
 }
 
 /// Why a contract note cannot be kept, when it is too long.

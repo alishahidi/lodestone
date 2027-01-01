@@ -141,7 +141,7 @@ test("words from the box below a page keep to what the user chose, and are read 
   await open(page, "/w/ws0001");
   await page.getByRole("combobox", { name: "How it works" }).click();
   await page.getByRole("option", { name: "Ask first" }).click();
-  await page.getByRole("link", { name: "Links", exact: true }).click();
+  await page.getByRole("link", { name: /^Links/ }).click();
   await page.getByRole("textbox", { name: /^Ask, or say/ }).fill("Fix the total of an invoice");
   await page.getByRole("textbox", { name: /^Ask, or say/ }).press("Control+Enter");
   await expect(page.getByRole("region", { name: "What Claude Code understood" })).toBeVisible();

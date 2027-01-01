@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.link_id, c.calls, c.looked_at FROM link_calls c JOIN project_links l ON l.id = c.link_id\n             JOIN projects p ON p.id = l.from_id WHERE p.workspace_id = ? ORDER BY l.created_at, l.rowid",
+  "describe": {
+    "columns": [
+      {
+        "name": "link_id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "link_calls",
+            "name": "link_id"
+          }
+        }
+      },
+      {
+        "name": "calls",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "link_calls",
+            "name": "calls"
+          }
+        }
+      },
+      {
+        "name": "looked_at",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "link_calls",
+            "name": "looked_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "d8520ee11bfa3547d65c3c22ea635166e135f367f54c5583663c6e68ef1a109a"
+}

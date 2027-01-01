@@ -98,7 +98,7 @@ const borrowed = [
   {
     text: "Message from billing-api to web-app",
     source: "`Message from ${",
-    file: `${ui}/screens/inbox/MessageDialog.tsx`,
+    file: `${ui}/screens/inbox/MessageView.tsx`,
   },
   { text: "told to WEB-41", source: "`Told to ${", file: `${ui}/screens/inbox/messageWords.ts` },
 

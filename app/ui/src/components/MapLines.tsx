@@ -8,6 +8,8 @@ export const MAP_EDGE = 4;
 /** A line with the ends that have an arrow. */
 export interface ArrowLine extends MapLine {
   arrows: { from: boolean; to: boolean };
+  /** Something behind it does not fit. */
+  isBroken?: boolean;
 }
 
 /**
@@ -22,7 +24,7 @@ export function MapLines<L extends ArrowLine>({ map, lines, isOn }: { map: Pick<
   return (
     <svg aria-hidden className="absolute inset-0" width="100%" height="100%" viewBox={`${-MAP_EDGE} ${-MAP_EDGE} ${width} ${height}`}>
       <defs>
-        {["", "on"].map((on) => (
+        {["", "on", "bad"].map((on) => (
           <marker key={on} id={`${id}${on}`} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
             <path d="M0 0L8 4L0 8Z" className={cn("head", on)} />
           </marker>
@@ -30,12 +32,12 @@ export function MapLines<L extends ArrowLine>({ map, lines, isOn }: { map: Pick<
       </defs>
       {sorted.map((line) => {
         const on = isOn(line);
-        const arrow = `url(#${id}${on ? "on" : ""})`;
+        const arrow = `url(#${id}${line.isBroken ? "bad" : on ? "on" : ""})`;
         return (
           <path
             key={`${line.from} ${line.to}`}
             d={drawn(line.points)}
-            className={cn("line", on && "on", line.isFound && "found")}
+            className={cn("line", on && "on", line.isFound && "found", line.isBroken && "bad")}
             markerStart={line.arrows.from ? arrow : undefined}
             markerEnd={line.arrows.to ? arrow : undefined}
           />
@@ -44,7 +46,7 @@ export function MapLines<L extends ArrowLine>({ map, lines, isOn }: { map: Pick<
       {sorted.filter((line) => line.label).map((line) => (
         <g key={`${line.from} ${line.to}`}>
           <rect x={line.at.x - (line.label.length * LETTER) / 2 - 2} y={line.at.y - 8} width={line.label.length * LETTER + 4} height={16} className="behind" />
-          <text x={line.at.x} y={line.at.y} className={cn("name", isOn(line) && "on")}>{line.label}</text>
+          <text x={line.at.x} y={line.at.y} className={cn("name", isOn(line) && "on", line.isBroken && "bad")}>{line.label}</text>
         </g>
       ))}
     </svg>

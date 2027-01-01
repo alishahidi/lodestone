@@ -12,10 +12,15 @@ for (const size of [{ width: 1280, height: 820 }, { width: 960, height: 640 }, {
     expect(await cut(page)).toEqual([]);
     await page.getByRole("button", { name: "Detect again" }).click();
     await expect(page.getByText(/^2 links found/)).toBeVisible();
+    // In a small window the links of a project cover the map, until they are closed.
+    const beside = page.getByRole("region", { name: "Links of billing-api" });
+    if (!(await beside.isVisible())) await page.getByRole("button", { name: /^billing-api, running/ }).click();
     await page.getByRole("button", { name: /^web-app calls its API/ }).click();
     expect(await cut(page)).toEqual([]);
     // Every project of the map can be reached, also when the map scrolls.
     for (const name of [/^docs-site, completed/, /^mobile, planning/]) {
+      const close = page.getByRole("button", { name: "Close", exact: true });
+      if (await close.isVisible()) await close.click();
       await page.getByRole("button", { name }).click();
       await expect(page.getByRole("button", { name })).toHaveAttribute("aria-pressed", "true");
     }
@@ -81,3 +86,17 @@ for (const theme of ["dark", "light"] as const) {
     expect(await contrast(page)).toEqual([]);
   });
 }
+
+test("a commit that breaks a linked project is warned of, and Fix it begins a talk in the other one", async ({ page }) => {
+  await goTo(page, "/p/pr0004/code");
+  const warning = page.getByRole("region", { name: "Linked projects" });
+  await expect(warning).toContainText("mobile uses invoice.voided");
+  // It warns, and forbids nothing.
+  await page.getByRole("textbox", { name: "Message" }).fill("feat: names");
+  await expect(page.getByRole("button", { name: /^Commit 2/ })).toBeEnabled();
+  await warning.getByRole("link", { name: "Look at it" }).click();
+  await expect(page.getByRole("button", { name: /^mobile gets events from it/ })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Fix it: invoice.voided" }).click();
+
+  await expect(page.getByText(/Correct it in mobile, at app\/src\/main\/kotlin\/Events\.kt:22/).first()).toBeVisible();
+});

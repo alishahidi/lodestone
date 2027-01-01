@@ -44,7 +44,7 @@ for each session that works on a task, and `bins/lodestone`, with which the user
 3. **Understood:** `prompts/understand.md` turns the user's words into steps, and the user corrects them (`understand.rs`).
 4. **Steps:** `steps_of` in `lodestone-domain/src/walk.rs` makes the list. `commands/walks.rs` works through it and tells the window after each step (`walk:changed`).
 5. **A merge** is prepared, counted, read by Claude Code and tested on no branch, and lands last (`lodestone-git/src/prepared.rs`, D134).
-6. **The linked projects** are compared with the merge by rules only (`lodestone-links/src/fits.rs`, D139).
+6. **The linked projects** are compared with the merge by rules only (`lodestone-links/src/fits.rs`, D139). What stands behind each link is read in the same way (`calls.rs`, D146) and kept in `link_calls`.
 7. **A change or an answer** is an ordinary task, and the request waits for its end. **A document** is written last, from what the steps found (D140).
 8. **A talk** is a request without steps, and every message that follows another one belongs to its talk (`thread`). `lib/talk.ts` makes one line of points of them, and `screens/talk` shows it with
    what it is about beside it (D144).

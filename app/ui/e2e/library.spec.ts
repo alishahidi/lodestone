@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { contrast, cut, focused, invoke, open, showTheme } from "./page";
+import { choose, contrast, cut, focused, invoke, open, showTheme } from "./page";
 
 // The library in a real browser: focus, contrast, long names, long lists and small windows.
 
@@ -17,10 +17,10 @@ test("long names fit and can be read in every window", async ({ page }) => {
   const found: string[] = [];
   for (const size of [{ width: 1280, height: 820 }, { width: 960, height: 600 }, { width: 640, height: 410 }]) {
     await page.setViewportSize(size);
-    for (const tab of ["Projects", "Precedence", "Items", "Apply", "Drift", "Packs"]) {
+    for (const tab of ["Who gets what", "Who wins", "Everything", "What Claude reads", "Files in projects", "Packs"]) {
       await page.getByRole("tab", { name: tab }).click();
       await page.waitForTimeout(350);
-      if (tab === "Items") await page.getByRole("button", { name: new RegExp(`^${long.slice(0, 30)}`) }).click();
+      if (tab === "Everything") await page.getByRole("button", { name: new RegExp(`^${long.slice(0, 30)}`) }).click();
       found.push(...(await cut(page)).map((c) => `${size.width} ${tab}: ${c}`));
     }
   }
@@ -50,18 +50,19 @@ test("the focus is never lost to the page", async ({ page }) => {
   await page.getByLabel(/^Type/).fill("accessible-ui");
   await page.keyboard.press("Enter");
   await at("remove a source");
-  await page.getByRole("tab", { name: "Drift" }).click();
+  await page.getByRole("tab", { name: "Files in projects" }).click();
+  await page.getByRole("button", { name: "What differs" }).or(page.getByRole("radio", { name: "What differs" })).click();
   await page.getByRole("button", { name: "Pull into library" }).first().press("Enter");
   await at("pull");
-  await page.getByRole("tab", { name: "Items" }).click();
+  await page.getByRole("tab", { name: "Everything" }).click();
   await page.getByRole("button", { name: "Delete rule" }).press("Enter");
   await page.getByLabel(/^Type/).fill("Java style");
   await page.keyboard.press("Enter");
   await at("delete an item");
-  await page.getByRole("button", { name: "Agents" }).first().press("Enter");
+  await choose(page, page.getByLabel("Kind"), "Agents");
   await page.getByRole("button", { name: "New agent" }).press("Enter");
   await at("new item");
-  await page.getByRole("button", { name: "Skills" }).first().press("Enter");
+  await choose(page, page.getByLabel("Kind"), "Skills");
   await page.getByRole("button", { name: /^migration-writer/ }).press("Enter");
   await page.getByRole("button", { name: "Remove scripts/check-locks.sh" }).press("Enter");
   await at("remove a file of a skill");
@@ -87,10 +88,10 @@ test("three hundred items stay quick to type in", async ({ page }) => {
     const t = (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args: object) => Promise<unknown> } }).__TAURI_INTERNALS__;
     await Promise.all(Array.from({ length: 300 }, (_, i) => t.invoke("library_create", { workspaceId: "ws0001", projectId: null, name: `Rule ${i}`, usedBy: null, body })));
   }, rule("Text."));
-  await page.getByRole("tab", { name: "Precedence" }).click();
+  await page.getByRole("tab", { name: "Who wins" }).click();
   // The items are read again only when they were really left.
   await expect(page.getByRole("form")).toHaveCount(0);
-  await page.getByRole("tab", { name: "Items" }).click();
+  await page.getByRole("tab", { name: "Everything" }).click();
   await page.getByRole("button", { name: /^Rule 299/ }).click();
   await expect(page.getByRole("form").getByRole("heading", { name: "Rule 299" })).toBeInViewport();
   const start = Date.now();
@@ -116,9 +117,9 @@ test("with twenty rules the one that is opened can be seen in a small window", a
   await expect(page.getByRole("form")).toBeVisible();
   for (let i = 0; i < 20; i++) await invoke(page, "library_create", { workspaceId: "ws0001", projectId: null, name: `Rule ${i}`, usedBy: null, body: rule("Text.") });
   // The address changes a moment after the click. A click back before that would open nothing again.
-  await page.getByRole("tab", { name: "Precedence" }).click();
-  await expect(page.getByRole("tab", { name: "Precedence" })).toHaveAttribute("aria-selected", "true");
-  await page.getByRole("tab", { name: "Items" }).click();
+  await page.getByRole("tab", { name: "Who wins" }).click();
+  await expect(page.getByRole("tab", { name: "Who wins" })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("tab", { name: "Everything" }).click();
   await page.getByRole("button", { name: /^Rule 19/ }).click();
   await expect(page.getByRole("form").getByRole("heading")).toBeInViewport();
 });

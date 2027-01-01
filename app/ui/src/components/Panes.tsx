@@ -50,17 +50,18 @@ function Grip({ name, side, usual }: { name: string; side: "left" | "right"; usu
 }
 
 /** Up to three parts of a place beside each other, each with its own scrolling. In a narrow window one is seen at a time. */
-export function Panes({ name, left, leftLabel, leftWidth = 280, main, mainLabel, isMainOpen, onBack, right, rightLabel = "Details", rightWidth = 320, isRightOpen = false, onCloseRight }: {
+export function Panes({ name, left, leftLabel = "", leftWidth = 280, main, mainLabel, isMainOpen: isOpened = false, onBack, right, rightLabel = "Details", rightWidth = 320, isRightOpen = false, onCloseRight }: {
   /** The widths are kept under it. */
   name: string;
-  left: ReactNode;
-  leftLabel: string;
+  /** Without it the main part begins at the left. */
+  left?: ReactNode;
+  leftLabel?: string;
   leftWidth?: number;
   main: ReactNode;
   mainLabel: string;
   /** Which of the first two is seen in a narrow window. */
-  isMainOpen: boolean;
-  onBack: () => void;
+  isMainOpen?: boolean;
+  onBack?: () => void;
   right?: ReactNode;
   rightLabel?: string;
   rightWidth?: number;
@@ -68,6 +69,8 @@ export function Panes({ name, left, leftLabel, leftWidth = 280, main, mainLabel,
   isRightOpen?: boolean;
   onCloseRight?: () => void;
 }) {
+  const hasLeft = left !== undefined;
+  const isMainOpen = isOpened || !hasLeft;
   const [box, width] = useWidth<HTMLDivElement>();
   const isNarrow = width > 0 && width < NARROW;
   const isTight = width > 0 && width < TIGHT;
@@ -75,7 +78,7 @@ export function Panes({ name, left, leftLabel, leftWidth = 280, main, mainLabel,
   const covers = right !== undefined && isTight;
   return (
     <div ref={box} className="panes">
-      {(!isNarrow || !isMainOpen) && (
+      {hasLeft && (!isNarrow || !isMainOpen) && (
         <section aria-label={leftLabel} className="paneside" style={isNarrow ? { flex: 1 } : { width: widths[`${name} left`] ?? leftWidth, flex: "none" }}>
           {left}
           {!isNarrow && <Grip name={name} side="left" usual={leftWidth} />}
@@ -83,7 +86,7 @@ export function Panes({ name, left, leftLabel, leftWidth = 280, main, mainLabel,
       )}
       {(!isNarrow || isMainOpen) && (
         <section aria-label={mainLabel} className="paneside main">
-          {isNarrow && (
+          {isNarrow && hasLeft && (
             <div className="flex shrink-0 border-b border-line px-2 py-1">
               <Button variant="quiet" onClick={onBack}><Icon name="chev" className="rotate-180" />{leftLabel}</Button>
             </div>

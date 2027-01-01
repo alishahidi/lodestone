@@ -6,7 +6,7 @@ use std::path::{Component, Path, PathBuf};
 use lodestone_domain::Id;
 
 use crate::comments::without_comments;
-use crate::fits::is_settings;
+use crate::fits::{is_settings, routes_in, says_settings, FileText};
 use crate::lines::Lines;
 use crate::manifest::{self, is_manifest, Package};
 use crate::service;
@@ -36,6 +36,8 @@ pub(crate) struct Seen {
     pub(crate) id: Id,
     pub(crate) name: String,
     pub(crate) root: PathBuf,
+    /// Whether every file of it could be read. Only then can it be said that something is gone.
+    pub(crate) is_whole: bool,
     pub(crate) gives: Vec<Stated>,
     pub(crate) uses: Vec<Stated>,
     /// What it uses only on another branch that its people share.
@@ -43,6 +45,10 @@ pub(crate) struct Seen {
     pub(crate) apis: Vec<Api>,
     /// What it calls, sends and listens for, and which computers it knows, each with the first file.
     pub(crate) calls: BTreeMap<String, String>,
+    /// The routes that its source files serve.
+    pub(crate) serves: BTreeMap<String, String>,
+    /// The files that say which settings it needs or keeps. Only read when somebody asks for them.
+    pub(crate) texts: Vec<FileText>,
     pub(crate) hosts: BTreeMap<String, String>,
     /// The computers that its source files name. An API that runs on one of them is not its own.
     pub(crate) called_hosts: BTreeSet<String>,
@@ -60,8 +66,9 @@ pub(crate) struct Seen {
     pub(crate) has_config_server: bool,
 }
 
-/// Reads a project. `roots` are the folders of all projects. The notes say what was left out.
-pub(crate) fn look(place: &Place, roots: &[PathBuf]) -> (Seen, Vec<String>) {
+/// Reads a project. `roots` are the folders of all projects. The notes say what was left out. `has_texts` keeps what the
+/// files with settings say, to compare them.
+pub(crate) fn look(place: &Place, roots: &[PathBuf], has_texts: bool) -> (Seen, Vec<String>) {
     let mut seen = Seen {
         id: place.id.clone(),
         name: place.name.clone(),
@@ -79,6 +86,12 @@ pub(crate) fn look(place: &Place, roots: &[PathBuf]) -> (Seen, Vec<String>) {
             }
         }
         seen.read(path, text);
+        if has_texts && seen.texts.len() < MAX_KEPT && says_settings(path, text) {
+            seen.texts.push(FileText {
+                path: path.to_owned(),
+                text: text.to_string(),
+            });
+        }
     });
     notes.append(&mut broken);
     gradle.finish(&mut seen);
@@ -196,6 +209,11 @@ impl Seen {
             );
         }
         if SOURCE.contains(&ending(path)) && !is_manifest(path) {
+            for (route, place) in routes_in(path, text) {
+                if self.serves.len() < MAX_KEPT {
+                    self.serves.entry(route).or_insert(place);
+                }
+            }
             let served = source::without_routes(text);
             keep(&mut self.calls, source::called(&served), &mut lines);
             let hosts = source::hosts(text).map(str::to_owned);

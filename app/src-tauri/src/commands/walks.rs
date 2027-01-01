@@ -1043,9 +1043,15 @@ impl Going<'_> {
                 continue;
             };
             linked.keeps_settings = true;
-            let missing = found.iter().filter(|f| f.state == FitState::Missing);
-            notes.push(match (found.len(), missing.count()) {
+            let count = |state: FitState| found.iter().filter(|f| f.state == state).count();
+            let unsure = count(FitState::Unclear);
+            notes.push(match (found.len(), count(FitState::Missing)) {
                 (0, _) => format!("Nothing new is needed from {}.", linked.name),
+                (all, 0) if unsure > 0 => format!(
+                    "{} looked up in {}, and {unsure} not sure.",
+                    counted(all, "name"),
+                    linked.name
+                ),
                 (all, 0) => format!("{} looked up in {}.", counted(all, "name"), linked.name),
                 (all, missing) => format!(
                     "{missing} of {} missing in {}.",
