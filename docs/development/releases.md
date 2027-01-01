@@ -9,7 +9,8 @@ bash scripts/release.sh 0.1.0-alpha.3
 ```
 
 It gives that part of the changelog the version and the date, writes the version into `Cargo.toml` (the only place) and
-`Cargo.lock`, and shows you the change. After your yes it commits, pushes to `main`, waits until CI is green, and pushes the tag.
+`Cargo.lock`, and shows you the change. After your yes it commits, pushes a branch `ready/<version>`, waits until CI is green there, and then pushes the same
+commit to `main`, and the tag. When CI is red, `main` is as before.
 A tag without the same version in `Cargo.toml` is refused.
 
 `release.yml` does the rest, in about half an hour, and publishes only when everything went well:

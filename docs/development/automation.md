@@ -2,7 +2,7 @@
 
 | When | What | File |
 |---|---|---|
-| A pull request, and a push to `main` | Tests, lints, dependencies, the workflows themselves. "All checks" is the sum. | `ci.yml` |
+| A pull request, and a push to `main` or `ready/**` | Tests, lints, dependencies, the workflows themselves. "All checks" is the sum. | `ci.yml` |
 | The same, and every day | Tests the website, and publishes the one of the newest release | `site.yml` |
 | A tag `v*` | Checks, builds, tries and publishes a [release](releases.md) | `release.yml` |
 | A person publishes or takes back a release | Builds the website again | `published.yml` |
@@ -19,6 +19,18 @@
 3. When only the reporter knows more, ask, and set `needs info`. An answer within 14 days takes it off when the bot has reminded
    them; otherwise take it off yourself. Four weeks without an answer close the issue.
 4. A security problem never becomes an issue: see [SECURITY.md](../../SECURITY.md).
+
+## Rules for `main`
+
+Two rulesets of the repository hold for everybody, also for its owner, and have no exception:
+
+- **"main stays whole":** nobody deletes `main` or writes over it.
+- **"main stays green":** only a commit that "All checks" passed gets there. For a pull request its newest commit counts. A direct
+  push is taken when the same commit passed on another branch first, which is how a [release](releases.md) gets there.
+
+A pull request does not have to be up to date with `main` first, so two that are green alone can be red together. CI on `main` shows it.
+
+To take the second one back: GitHub, Settings, Rules, Rulesets, "main stays green", Delete.
 
 ## Rules for a workflow
 

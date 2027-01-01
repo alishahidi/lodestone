@@ -1,4 +1,4 @@
-//! `close_*` commands: the window asks whether it may close while something runs.
+//! `close_*` commands: the window asks whether it may close while something runs, or while it holds words that would be lost.
 
 use tauri::{AppHandle, State};
 
@@ -10,6 +10,13 @@ use crate::state::AppState;
 #[tauri::command]
 pub async fn close_shown(closing: State<'_, Closing>) -> AppResult<()> {
     closing.is_shown();
+    Ok(())
+}
+
+/// Whether the window holds words that are never written to the disk. Only yes or no comes here, and not the words.
+#[tauri::command]
+pub async fn close_holds(closing: State<'_, Closing>, holds: bool) -> AppResult<()> {
+    closing.holds_words(holds);
     Ok(())
 }
 

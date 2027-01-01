@@ -2024,6 +2024,7 @@ function handle(db: Db, cmd: string, a: Args): unknown {
     case "settings_set_go_on_after_limit":
       db.settings.go_on_after_limit = a.on as boolean;
       return null;
+    case "close_holds":
     case "close_shown":
       return null;
     case "close_work":

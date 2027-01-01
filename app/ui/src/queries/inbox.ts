@@ -148,7 +148,11 @@ export function useDeleteDrop() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id }: InboxDrop) => commands.inboxDelete(id),
-    onSuccess: (_, { id }) => qc.removeQueries({ queryKey: qk.inboxDrop(id) }),
+    onSuccess: (_, { id }) => {
+      // Nobody can go on with an edit of a proposal that is gone.
+      for (const { proposal } of qc.getQueryData<OpenDrop>(qk.inboxDrop(id))?.review.proposals ?? []) useInboxStore.getState().setEdit(proposal.id, undefined);
+      qc.removeQueries({ queryKey: qk.inboxDrop(id) });
+    },
     onError: (e) => void toast.error(errorMessage(e)),
     onSettled: (_data, _error, { workspace_id }) => qc.invalidateQueries({ queryKey: qk.inboxList(workspace_id) }),
   });

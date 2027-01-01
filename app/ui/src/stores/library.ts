@@ -22,7 +22,7 @@ interface LibraryDrafts {
 }
 
 /** Kinds that are only prose. The others have fields for keys, and a key must not be written to the disk before the library has looked at it. */
-const prose = new Set<ItemBody["kind"]>(["rule", "instructions", "agent", "skill"]);
+export const prose = new Set<ItemBody["kind"]>(["rule", "instructions", "agent", "skill"]);
 
 /** Changes that are not saved. They stay while another item or screen is open. What is only prose is also there after the app was closed. */
 export const useLibraryDrafts = create<LibraryDrafts>()(persist((set) => ({

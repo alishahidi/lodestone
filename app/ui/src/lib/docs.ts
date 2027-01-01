@@ -38,8 +38,11 @@ export function allLayouts(files: DocFile[]): { id: string; name: string; what: 
   return [...own.map((f) => ({ id: f.path, name: f.title.replace(/[[\]]/g, ""), what: "A layout of this project.", path: f.path })), ...layouts.map((l) => ({ ...l, path: null }))];
 }
 
-/** A title as the name of a file. Letters of every language stay. */
-export const fileName = (title: string) => `${title.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "document"}.md`;
+/** A title as the name of a file. Letters of every language stay, and none is cut in half. */
+export function fileName(title: string): string {
+  const letters = [...title.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "")];
+  return `${letters.slice(0, 60).join("").replace(/-$/, "") || "document"}.md`;
+}
 
 /** A layout with its title filled in. */
 export const withTitle = (text: string, title: string) => text.replace(/^# .*$/m, () => `# ${title.trim()}`);

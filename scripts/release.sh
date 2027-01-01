@@ -28,7 +28,10 @@ read -r -p "Release $version to everybody? Write yes: " answer
 [ "$answer" = yes ] || stop "Nothing was released, and the files are as before."
 trap - EXIT
 git commit --quiet -m "chore(release): prepare $version" -- Cargo.toml Cargo.lock CHANGELOG.md
-git push origin HEAD:main
+# GitHub lets nothing onto main that "All checks" did not pass, also not this. So a branch of its own gets it first.
+branch=ready/$version
+back="main is as before, and there is no tag. Take the commit back with: git reset --keep origin/main && git push origin --delete $branch"
+git push origin "HEAD:refs/heads/$branch"
 
 echo "Waiting for CI."
 commit=$(git rev-parse HEAD) run=
@@ -37,8 +40,10 @@ for _ in $(seq 30); do
   [ -z "$run" ] || break
   sleep 4
 done
-[ -n "$run" ] || stop "CI did not start. There is no tag yet."
-gh run watch "$run" --exit-status --interval 30 > /dev/null || stop "CI is red, so there is no tag. Correct it on main, then: git tag -a $tag -m \"Lodestone $version\" && git push origin $tag"
+[ -n "$run" ] || stop "CI did not start. $back"
+gh run watch "$run" --exit-status --interval 30 > /dev/null || stop "CI is red. $back"
+git push origin HEAD:main || stop "main did not take it, perhaps because it moved meanwhile. $back"
+git push --quiet origin --delete "$branch" || echo "The branch $branch is still there. Delete it by hand."
 
 git tag -a "$tag" -m "Lodestone $version"
 git push origin "$tag"

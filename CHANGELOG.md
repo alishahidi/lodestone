@@ -42,7 +42,7 @@ The app has a new shape: you talk to it, and you see one line from your words to
 
 ### Find everything again
 
-- **What you typed and did not send or save is there again** after you close the app: also a commit message, a document, a rule or a note. Only the Inbox, the box of the Library, and items with fields for keys are not kept, because they can hold a secret.
+- **What you typed and did not send or save is there again** after you close the app: also a commit message, a document, a rule or a note. Only the Inbox, the box of the Library, and items with fields for keys are not kept, because they can hold a secret. Lodestone warns you before the window closes while something is still in there.
 - **"All my work"** has every talk, request and task, and what you never sent. A deleted talk stays in a bin for 30 days.
 - **"Find anything" (Ctrl K)** also finds the words of your talks, documents, files of the code, and what was not sent.
 - **You stay where you are.** When work that you started ends, it does not take you away from the page that you went to. A merge that needs you then says so, with a button that leads there.
@@ -58,6 +58,7 @@ The app has a new shape: you talk to it, and you see one line from your words to
 
 ### Corrected
 
+- A document with a very long name gets a name that the disk takes, also when a letter of it counts twice.
 - When you change the whole prompt, Claude Code reads it again before anything starts.
 - The branch you chose, a changed prompt and what was understood are still there after a restart.
 - A card does not say any more that another project is changed when it is not.

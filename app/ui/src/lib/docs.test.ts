@@ -42,3 +42,9 @@ it("asks for several documents at once, by one layout", () => {
   expect(said).toContain("- docs/guides/refund.md: Refund");
   expect(said).toContain(STYLE);
 });
+
+it("cuts a long name between letters, and not inside one", () => {
+  // Some letters count twice. Half of one is no name that a disk or Rust takes.
+  expect(fileName(`a${"𐀀".repeat(70)}`)).toBe(`a${"𐀀".repeat(59)}.md`);
+  expect(fileName(`${"a".repeat(59)} b`)).toBe(`${"a".repeat(59)}.md`);
+});
