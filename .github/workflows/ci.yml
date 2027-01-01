@@ -2,8 +2,9 @@ name: CI
 
 on:
   push:
-    # A release waits here until it is green, before main gets it: scripts/release.sh.
-    branches: [main, "release/**"]
+    # The commit of a release waits in ready/ until it is green, before main gets it: scripts/release.sh. Nothing is built for
+    # people here, so the caches below are no danger: release.yml does that, without any.
+    branches: [main, "ready/**"]
   pull_request:
   # The release runs the same checks first.
   workflow_call:

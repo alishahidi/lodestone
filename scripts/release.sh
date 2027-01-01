@@ -29,7 +29,7 @@ read -r -p "Release $version to everybody? Write yes: " answer
 trap - EXIT
 git commit --quiet -m "chore(release): prepare $version" -- Cargo.toml Cargo.lock CHANGELOG.md
 # GitHub lets nothing onto main that "All checks" did not pass, also not this. So a branch of its own gets it first.
-branch=release/$version
+branch=ready/$version
 back="main is as before, and there is no tag. Take the commit back with: git reset --keep origin/main && git push origin --delete $branch"
 git push origin "HEAD:refs/heads/$branch"
 
