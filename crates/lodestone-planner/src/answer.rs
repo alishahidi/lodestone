@@ -262,12 +262,15 @@ fn schema_of<T: JsonSchema>() -> String {
     schema.to_value().to_string()
 }
 
-/// Leaves only what every validator knows, and descriptions without the line breaks of the code.
+/// Leaves only what every validator knows, names in order, and descriptions without the line breaks of the code.
 fn make_plain(schema: &mut Schema) {
     // `int64` and the like are not standard, and a strict validator refuses them.
     schema.remove("format");
     if let Some(only) = schema.remove("const") {
         schema.insert("enum".to_owned(), vec![only].into());
+    }
+    if let Some(names) = schema.get_mut("required").and_then(|r| r.as_array_mut()) {
+        names.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
     }
     if let Some(text) = schema.get("description").and_then(|d| d.as_str()) {
         let text = on_one_line(text);
