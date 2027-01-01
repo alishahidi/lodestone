@@ -1561,3 +1561,18 @@ This changes D116 and D124. The page was built from `main`, and a test makes its
 - **The page is built from the tag of the newest release.** Then the page, the app and the files that it offers are of the same commit, and nobody has to remember to hold a change back.
 - **A correction of the page waits for the next release too.** That is the price. Publishing old words with new ones by hand would need two versions of each sentence.
 - **When a release is taken back,** the page goes back to the version before by itself.
+
+## D149. Nothing red gets onto `main`, and a release is no exception
+- **"All checks" is required by a ruleset without a bypass.** `scripts/release.sh` pushed straight to `main` and waited for CI afterwards, so a red release commit stood there already. An
+  exception for the owner would let every push of the owner through, and not only that one.
+- **The release commit passes on a branch of its own first.** GitHub asks whether the commit passed, and not where, so `main` takes the same commit then.
+
+## D150. Words that are on no disk are asked about before the window closes
+This adds to D147. The Inbox and the box of the Library still write nothing to the disk, because a pasted text can hold a secret.
+- **The window tells the core only whether there are such words,** yes or no, and never the words. Only the core can hold the window back, also when the window hangs.
+- **"Close and lose it" is no yes to stop work** that began while the question stood there. That is asked again.
+- **An open form without a change is no reason to ask.**
+
+## D151. Made-up input is tried where strange text can do harm
+- **`fast-check` (MIT) is a dependency of the tests only.** It tries words of a request, names of files, patches, and text that becomes a page. The first run found a name of a file that was cut inside a letter.
+- **Secrets and branches are checked in Rust,** where it cannot reach. A second tool for that is a decision of its own.
