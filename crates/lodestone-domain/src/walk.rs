@@ -126,7 +126,7 @@ pub struct Fit {
     pub words: String,
 }
 
-/// A project that is read for a request.
+/// Another project that belongs to a request. Only a merge reads it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct LinkedProject {
@@ -139,6 +139,19 @@ pub struct LinkedProject {
     /// It keeps settings for this project. Its files can hold secrets, so only rules read them, and no session does.
     #[serde(default)]
     pub keeps_settings: bool,
+    /// It should be changed too. Nothing does that from here.
+    #[serde(default)]
+    pub changes: bool,
+}
+
+/// A linked project that was not looked at.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct Unread {
+    /// Its name.
+    pub project: String,
+    /// The reason, as a sentence for the user.
+    pub words: String,
 }
 
 /// Something that can go wrong with a merge.
@@ -224,6 +237,12 @@ pub struct WalkStep {
     /// The document that it writes, as a path of the project.
     #[serde(default)]
     pub document: Option<String>,
+    /// The linked projects that it could not look at.
+    #[serde(default)]
+    pub unread: Vec<Unread>,
+    /// Whether the user said yes to a change that waits for it. `None` as long as it was not asked.
+    #[serde(default)]
+    pub agreed: Option<bool>,
 }
 
 impl WalkStep {
@@ -242,6 +261,8 @@ impl WalkStep {
             safety: None,
             fits: Vec::new(),
             document: None,
+            unread: Vec::new(),
+            agreed: None,
         }
     }
 
@@ -312,7 +333,7 @@ pub struct Walk {
     pub branch: Option<BranchChoice>,
     /// What the user asked about it since.
     pub talk: Vec<WalkTalk>,
-    /// The projects that are read for it too.
+    /// The projects that belong to it too. Only its merge reads them.
     #[serde(default)]
     pub linked: Vec<LinkedProject>,
     /// Its merge always waits for a click of its own, also when nothing speaks against it.
@@ -429,10 +450,67 @@ fn merge_of(
     })
 }
 
+/// What to say of commands that did not test anything.
+fn not_tested(checks: &[Check]) -> &'static str {
+    match checks.iter().any(|c| c.status == CheckStatus::Passed) {
+        true => "It was built, but not tested.",
+        false => "It was not tested.",
+    }
+}
+
 impl Walk {
     /// The step that is next, or where it stands.
     pub fn current(&self) -> Option<usize> {
         self.steps.iter().position(|s| !s.is_over())
+    }
+
+    /// Why a change does not begin by itself: an answer or a test stands before it, and the user may want something else now.
+    /// `None` when it can begin. A test that failed is no reason, because the change is there to correct that.
+    pub fn asks_first(&self, at: usize) -> Option<String> {
+        let step = self.steps.get(at)?;
+        if step.kind != StepKind::Change || step.agreed == Some(true) || step.task_id.is_some() {
+            return None;
+        }
+        // What stands before an earlier change was about that one, unless it was left out.
+        let is_made = |s: &WalkStep| s.kind == StepKind::Change && s.state != StepState::Skipped;
+        let first = self.steps[..at].iter().rposition(is_made);
+        let first = first.map_or(0, |n| n + 1);
+        // An answer about a merge is the look at it. One that nobody asked for has no words.
+        let is_answer = |s: &WalkStep| match s.kind {
+            StepKind::Answer => true,
+            StepKind::Safe => !s.words.is_empty(),
+            _ => false,
+        };
+        let is_answered = self.steps[first..at]
+            .iter()
+            .any(|s| is_answer(s) && s.state == StepState::Done);
+        // The test of a merge is about the merge.
+        let is_own_test =
+            |n: &usize| self.steps[*n].kind == StepKind::Test && !self.is_in_merge(*n);
+        let test = (first..at).rev().find(is_own_test).map(|n| &self.steps[n]);
+        let is_passed = |c: &Check| c.kind == CheckKind::Test && c.status == CheckStatus::Passed;
+        let tested = test.filter(|s| s.state != StepState::Failed).map(|s| {
+            match s.checks.iter().any(is_passed) {
+                true => "The tests passed.",
+                false => not_tested(&s.checks),
+            }
+        });
+        let answered = is_answered.then_some("The answer is above.");
+        let known: Vec<&str> = tested.into_iter().chain(answered).collect();
+        (!known.is_empty()).then(|| format!("{} Shall this change still be made?", known.join(" ")))
+    }
+
+    /// Takes a yes of the user for the step where the request stands now, and for no other one: a change that waits for it, or the
+    /// end of a merge. Says whether it is for the merge.
+    pub fn agree(&mut self) -> bool {
+        let Some(at) = self.current() else {
+            return false;
+        };
+        let step = &mut self.steps[at];
+        if step.agreed == Some(false) {
+            step.agreed = Some(true);
+        }
+        step.kind == StepKind::Land
     }
 
     /// Leaves out every step of the merge that is not over, because there is nothing to merge or the user does not want it.
@@ -477,8 +555,8 @@ impl Walk {
         true
     }
 
-    /// Lets a step that is over run once more, with what comes after it in the merge. The merge itself stays as it was made. Says
-    /// whether that step can run again now.
+    /// Lets a step that is over run once more, with what comes after it in the merge. The merge itself stays as it was made. What
+    /// was asked after it is asked anew when its turn comes. Says whether that step can run again now.
     pub fn repeat(&mut self, at: usize) -> bool {
         let is_look = |kind| matches!(kind, StepKind::Fits | StepKind::Safe | StepKind::Test);
         let is_known = self.steps.get(at).is_some_and(|s| is_look(s.kind));
@@ -495,6 +573,11 @@ impl Walk {
         for n in [at, last] {
             let step = &self.steps[n];
             self.steps[n] = WalkStep::new(step.kind, &step.words);
+        }
+        let later = self.steps[at + 1..].iter_mut();
+        for step in later.filter(|s| s.state == StepState::NeedsYou) {
+            (step.state, step.note) = (StepState::Waiting, None);
+            step.agreed = step.agreed.filter(|is_yes| *is_yes);
         }
         true
     }
@@ -537,12 +620,7 @@ impl Walk {
                     && matches!(c.status, CheckStatus::Passed | CheckStatus::Failed)
             };
             if test.is_over() && !test.checks.iter().any(is_tested) {
-                let is_built = test.checks.iter().any(|c| c.status == CheckStatus::Passed);
-                let words = match is_built {
-                    true => "It was built, but not tested.",
-                    false => "It was not tested.",
-                };
-                say(Verdict::Look, words.into());
+                say(Verdict::Look, not_tested(&test.checks).into());
             }
         }
         if let Some(safety) = find(StepKind::Safe).and_then(|s| s.safety.as_ref()) {
@@ -569,6 +647,12 @@ impl Walk {
         // What is not sure is said too: "ready" would be a promise.
         for fit in fits.iter().filter(|f| f.state != FitState::Has) {
             say(Verdict::Look, fit.words.clone());
+        }
+        // A project that nobody looked at can lack what the merge needs.
+        for kind in [StepKind::Fits, StepKind::Safe] {
+            for unread in find(kind).iter().flat_map(|s| &s.unread) {
+                say(Verdict::Look, unread.words.clone());
+            }
         }
         let files = find(StepKind::Changes).map_or(&[][..], |s| s.files.as_slice());
         let count = files
@@ -723,6 +807,30 @@ mod tests {
         }
     }
 
+    fn a_walk(steps: Vec<WalkStep>, merge: Option<WalkMerge>) -> Walk {
+        Walk {
+            id: "w".into(),
+            project_id: "p".into(),
+            request: "merge staging".into(),
+            state: WalkState::Running,
+            steps,
+            merge,
+            way: TaskWay::Normal,
+            branch: None,
+            talk: Vec::new(),
+            linked: Vec::new(),
+            waits: false,
+            thread: None,
+            after: None,
+            created_at: 0,
+            updated_at: 0,
+        }
+    }
+
+    fn a_test(status: CheckStatus) -> Check {
+        Check::new(CheckKind::Test, status, "The tests")
+    }
+
     fn kinds(steps: &[WalkStep]) -> Vec<StepKind> {
         steps.iter().map(|s| s.kind).collect()
     }
@@ -816,23 +924,7 @@ mod tests {
         assert_eq!(kinds(&steps), [Document]);
         // A setting that is missing has to be looked at, and one that is there says nothing.
         let (steps, _) = steps_of(&both, Some("fix/x")).unwrap();
-        let mut walk = Walk {
-            id: "w".into(),
-            project_id: "p".into(),
-            request: "merge staging".into(),
-            state: WalkState::Running,
-            steps,
-            merge,
-            way: TaskWay::Normal,
-            branch: None,
-            talk: Vec::new(),
-            linked: Vec::new(),
-            waits: false,
-            thread: None,
-            after: None,
-            created_at: 0,
-            updated_at: 0,
-        };
+        let mut walk = a_walk(steps, merge);
         walk.merge.as_mut().unwrap().commit = "abc".into();
         let fit = |state, words: &str| Fit {
             project_id: "c".into(),
@@ -855,26 +947,173 @@ mod tests {
     }
 
     #[test]
+    fn a_linked_project_that_was_not_read_is_a_reason_to_look() {
+        let all = [(AskedStep::Get, Some("staging")), (AskedStep::Answer, None)];
+        let mut linked = asked(&all, None);
+        linked.projects = vec![crate::understand::AskedProject {
+            name: "billing-config".into(),
+            changes: false,
+            why: "It has the settings.".into(),
+        }];
+        let (steps, merge) = steps_of(&linked, Some("fix/x")).unwrap();
+        let mut walk = a_walk(steps, merge);
+        walk.merge.as_mut().unwrap().commit = "abc".into();
+        walk.steps[4].checks = vec![a_test(CheckStatus::Passed)];
+        // What the session itself did not look at is told, and holds nothing back.
+        walk.steps[3].safety = Some(SafetyAnswer {
+            text: "It adds a rate.".into(),
+            risks: Vec::new(),
+            not_checked: vec!["The real bank.".into()],
+        });
+        assert_eq!(walk.verdict(), Some((Verdict::Ready, vec![])));
+        for (at, words) in [(2, "It could not be read."), (3, "It is not trusted.")] {
+            let mut walk = walk.clone();
+            walk.steps[at].unread = vec![Unread {
+                project: "billing-config".into(),
+                words: words.into(),
+            }];
+            let expected = Some((Verdict::Look, vec![words.to_owned()]));
+            assert_eq!(walk.verdict(), expected);
+        }
+    }
+
+    #[test]
+    fn a_change_after_an_answer_waits_for_a_yes() {
+        let words = "The answer is above. Shall this change still be made?";
+        let all = [(AskedStep::Answer, None), (AskedStep::Change, None)];
+        let (steps, _) = steps_of(&asked(&all, None), Some("fix/x")).unwrap();
+        let mut walk = a_walk(steps, None);
+        assert_eq!(walk.asks_first(0), None, "an answer changes nothing");
+        walk.steps[0].state = StepState::Done;
+        assert_eq!(walk.asks_first(1).as_deref(), Some(words));
+        assert!(!walk.agree() && walk.steps[1].agreed.is_none());
+        walk.steps[1].agreed = Some(false);
+        walk.steps[1].state = StepState::NeedsYou;
+        assert_eq!(walk.asks_first(1).as_deref(), Some(words), "no yes yet");
+        assert!(!walk.agree(), "it is no yes to a merge");
+        assert_eq!(walk.steps[1].agreed, Some(true));
+        assert_eq!(walk.asks_first(1), None);
+        // One that began before this was asked goes on.
+        let mut old = walk.clone();
+        (old.steps[1].agreed, old.steps[1].task_id) = (None, Some("t".into()));
+        assert_eq!(old.asks_first(1), None);
+        // The next change is about the one before it, unless that one was left out.
+        walk.steps.push(WalkStep::new(StepKind::Change, ""));
+        walk.steps[1].state = StepState::Done;
+        assert_eq!(walk.asks_first(2), None);
+        walk.steps[1].state = StepState::Skipped;
+        assert_eq!(walk.asks_first(2).as_deref(), Some(words));
+        // Without an answer nothing is asked.
+        walk.steps[0].state = StepState::Skipped;
+        assert_eq!(walk.asks_first(2), None);
+        let (steps, _) = steps_of(&asked(&all[1..], None), Some("fix/x")).unwrap();
+        assert_eq!(a_walk(steps, None).asks_first(0), None);
+    }
+
+    #[test]
+    fn a_change_after_a_test_begins_only_when_the_test_failed() {
+        let all = [(AskedStep::Test, None), (AskedStep::Change, None)];
+        let (steps, _) = steps_of(&asked(&all, None), Some("fix/x")).unwrap();
+        let mut walk = a_walk(steps, None);
+        let mut asks = |state, checks: &[Check]| {
+            (walk.steps[0].state, walk.steps[0].checks) = (state, checks.to_vec());
+            walk.asks_first(1)
+        };
+        let failed = asks(StepState::Failed, &[a_test(CheckStatus::Failed)]);
+        assert_eq!(failed, None);
+        let built = Check::new(CheckKind::Build, CheckStatus::Passed, "It builds");
+        for (checks, begins) in [
+            (vec![a_test(CheckStatus::Passed)], "The tests passed."),
+            (vec![built], "It was built, but not tested."),
+            (vec![], "It was not tested."),
+        ] {
+            let words = asks(StepState::Done, &checks).expect("it waits");
+            assert!(words.starts_with(begins), "{words}");
+        }
+        // The test of a merge is about the merge.
+        let all = [(AskedStep::Get, Some("staging")), all[0], all[1]];
+        let (mut steps, merge) = steps_of(&asked(&all, None), Some("fix/x")).unwrap();
+        steps.iter_mut().for_each(|s| s.state = StepState::Done);
+        let last = steps.len() - 1;
+        assert_eq!(a_walk(steps, merge).asks_first(last), None);
+    }
+
+    #[test]
+    fn a_change_after_the_answer_about_a_merge_waits_too() {
+        let (answer, change) = ((AskedStep::Answer, None), (AskedStep::Change, None));
+        let get = (AskedStep::Get, Some("staging"));
+        for all in [[get, answer, change], [answer, get, change]] {
+            let (mut steps, merge) = steps_of(&asked(&all, None), Some("fix/x")).unwrap();
+            let last = steps.len() - 1;
+            steps[..last]
+                .iter_mut()
+                .for_each(|s| s.state = StepState::Done);
+            let mut walk = a_walk(steps, merge);
+            let words = "The answer is above. Shall this change still be made?";
+            assert_eq!(walk.asks_first(last).as_deref(), Some(words));
+            // Nothing was looked at, so there is no answer.
+            walk.steps[2].state = StepState::Skipped;
+            assert_eq!(walk.asks_first(last), None);
+        }
+        // The look that Lodestone added answers no question that stands before the change.
+        let all = [change, get, change, answer];
+        let (mut steps, merge) = steps_of(&asked(&all, None), Some("fix/x")).unwrap();
+        steps.iter_mut().for_each(|s| s.state = StepState::Done);
+        let at = steps.len() - 2;
+        assert_eq!(steps[at].kind, StepKind::Change);
+        assert_eq!(a_walk(steps, merge).asks_first(at), None);
+    }
+
+    #[test]
+    fn a_yes_is_for_the_step_where_the_request_stands() {
+        let all = [
+            (AskedStep::Test, None),
+            (AskedStep::Change, None),
+            (AskedStep::Get, Some("staging")),
+        ];
+        let (steps, merge) = steps_of(&asked(&all, None), Some("fix/x")).unwrap();
+        let mut walk = a_walk(steps, merge);
+        walk.steps[1].agreed = Some(false);
+        assert!(!walk.agree(), "it stands at the test");
+        assert_eq!(walk.steps[1].agreed, Some(false));
+        let land = walk.steps.len() - 1;
+        for step in &mut walk.steps[..land] {
+            step.state = StepState::Done;
+        }
+        assert!(walk.agree(), "it stands at the end of the merge");
+    }
+
+    #[test]
+    fn a_test_that_runs_again_takes_the_questions_after_it_back() {
+        let all = [(AskedStep::Test, None), (AskedStep::Change, None)];
+        let (steps, _) = steps_of(&asked(&all, None), Some("fix/x")).unwrap();
+        for (agreed, then) in [(Some(false), None), (Some(true), Some(true))] {
+            let mut walk = a_walk(steps.clone(), None);
+            walk.steps[0].state = StepState::Done;
+            walk.steps[1].state = StepState::NeedsYou;
+            walk.steps[1].note = Some("Shall it?".into());
+            walk.steps[1].agreed = agreed;
+            assert!(walk.repeat(0));
+            let mut waits = WalkStep::new(StepKind::Change, &steps[1].words);
+            waits.agreed = then;
+            assert_eq!(walk.steps[1], waits);
+        }
+    }
+
+    #[test]
+    fn a_step_that_was_kept_before_can_still_be_read() {
+        let mut kept = serde_json::to_value(WalkStep::new(StepKind::Change, "x")).unwrap();
+        let fields = kept.as_object_mut().unwrap();
+        assert!(fields.remove("agreed").is_some() && fields.remove("unread").is_some());
+        let step: WalkStep = serde_json::from_value(kept).unwrap();
+        assert_eq!(step, WalkStep::new(StepKind::Change, "x"));
+    }
+
+    #[test]
     fn a_merge_is_never_called_ready_when_something_was_not_looked_at() {
         let all = [(AskedStep::Get, Some("staging")), (AskedStep::Answer, None)];
         let (steps, merge) = steps_of(&asked(&all, None), Some("fix/x")).unwrap();
-        let mut walk = Walk {
-            id: "w".into(),
-            project_id: "p".into(),
-            request: "merge staging".into(),
-            state: WalkState::Running,
-            steps,
-            merge,
-            way: TaskWay::Normal,
-            branch: None,
-            talk: Vec::new(),
-            linked: Vec::new(),
-            waits: false,
-            thread: None,
-            after: None,
-            created_at: 0,
-            updated_at: 0,
-        };
+        let mut walk = a_walk(steps, merge);
         assert_eq!(walk.verdict(), None);
         walk.merge.as_mut().unwrap().commit = "abc".into();
         walk.steps[3].state = StepState::Done;
