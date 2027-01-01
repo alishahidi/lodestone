@@ -22,7 +22,7 @@ export function ErrorState({ title, error, onRetry }: { title: string; error: un
   const details = errorDetails(error);
   return (
     <div className="empty" role="alert">
-      <StatusLabel status="failed">{title}</StatusLabel>
+      <StatusLabel status="failed" className="whitespace-normal">{title}</StatusLabel>
       <p>{errorMessage(error)}</p>
       {details && (
         <details className="w-full">
@@ -48,7 +48,7 @@ export function OldData({ title, query }: { title: string; query: { isError: boo
   if (!query.isError) return null;
   return (
     <div className="band" role="alert">
-      <StatusLabel status="failed">{title}</StatusLabel>
+      <StatusLabel status="failed" className="whitespace-normal">{title}</StatusLabel>
       <span className="min-w-0 flex-1">{`${errorMessage(query.error)} What you see can be old.`}</span>
       <Button onClick={() => void query.refetch()}>Try again</Button>
     </div>

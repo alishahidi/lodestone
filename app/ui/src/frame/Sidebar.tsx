@@ -270,7 +270,7 @@ function Middle({ workspaceId }: { workspaceId: string }) {
     <div className="scroll flex-1 overflow-x-hidden">
       <Talks workspaceId={workspaceId} />
       {projects.isError && !projects.data ? (
-        <button type="button" className="nav text-failed!" title="Try again" onClick={() => void projects.refetch()}>
+        <button type="button" className="nav h-auto! py-1 text-failed! whitespace-normal!" title="Try again" onClick={() => void projects.refetch()}>
           <Icon name="retry" />
           Projects could not be read
         </button>

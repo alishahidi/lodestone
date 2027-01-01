@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useNavigate } from "react-router";
 import { commands, type DocFile, type Project } from "@/bindings";
 import { Button } from "@/components/Button";
@@ -34,6 +34,7 @@ export function NewDocs({ project, files, hasRules, onMade, onClose }: { project
   const names = [...new Set(titles.split("\n").map((t) => t.trim()).filter(Boolean))];
   const paths = names.map((n) => `${folder}/${fileName(n)}`);
   const taken = paths.filter((p, i) => files.some((f) => f.path === p) || paths.indexOf(p) !== i);
+  const whyId = useId();
   const why = names.length === 0 ? "Write a title first" : taken.length > 0 ? `There is a document ${taken[0]} already` : undefined;
   const isBusy = isMaking || run.isPending;
   const text = async () => builtIn?.text ?? (await commands.docRead(project.id, layout.path ?? "")).text;
@@ -87,9 +88,9 @@ export function NewDocs({ project, files, hasRules, onMade, onClose }: { project
           {({ id, describedBy }) => <Textarea id={id} aria-describedby={describedBy} dir="auto" rows={2} value={about} onChange={(e) => setAbout(e.target.value)} />}
         </Field>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <Button variant="primary" busy={isBusy} disabled={Boolean(why)} why={why} onClick={() => void write()}>Let Claude Code write {names.length > 1 ? "them" : "it"}</Button>
-          <Button busy={isBusy} disabled={Boolean(why)} why={why} onClick={() => void make()}>{names.length > 1 ? `Make ${plural(names.length, "empty document")}` : "Make it empty"}</Button>
-          <span className="text-xs text-fg2">{why ? `${why}.` : "Claude Code writes them as one task, with a review."}</span>
+          <Button variant="primary" busy={isBusy} disabled={Boolean(why)} aria-describedby={whyId} onClick={() => void write()}>Let Claude Code write {names.length > 1 ? "them" : "it"}</Button>
+          <Button busy={isBusy} disabled={Boolean(why)} aria-describedby={whyId} onClick={() => void make()}>{names.length > 1 ? `Make ${plural(names.length, "empty document")}` : "Make it empty"}</Button>
+          <span id={whyId} className="text-xs text-fg2">{why ? `${why}.` : "Claude Code writes them as one task, with a review."}</span>
         </div>
         {error !== null && <p role="alert" className="text-failed wrap-anywhere">{errorMessage(error)}</p>}
         {dialog}

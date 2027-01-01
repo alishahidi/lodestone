@@ -46,7 +46,7 @@ export function MergeDialog({ project, start = {}, onClose }: { project: Project
         footer={
           <>
             <Button onClick={onClose}>Cancel</Button>
-            <Button aria-disabled={Boolean(why)} why={why} title="It says what comes with it and what can go wrong, and runs your tests, before the branch gets anything. It uses tokens." onClick={() => !why && (onClose(), begin(`Merge ${from} into ${into}. Tell me first what comes with it and whether something can break, and test it.`))}>Let Claude Code look first</Button>
+            <Button aria-disabled={Boolean(why)} title={why || "It says what comes with it and what can go wrong, and runs your tests, before the branch gets anything. It uses tokens."} onClick={() => !why && (onClose(), begin(`Merge ${from} into ${into}. Tell me first what comes with it and whether something can break, and test it.`))}>Let Claude Code look first</Button>
             <Button variant="primary" busy={merge.isPending} aria-disabled={Boolean(why)} why={why} onClick={() => !why && withTrust(() => run())}>Merge</Button>
           </>
         }
