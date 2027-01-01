@@ -1,0 +1,2272 @@
+{
+ "about": "Rough messages with invented names, and what a good colleague would make of them. 'wanted.steps' are in order. 'condition' says what decides: 'yes', 'no' and 'unknown' name the step that follows, or stop, ask, keep, take out. 'must_hear' are words of the talk that the next session has to be told. 'line' is an example of what is shown before the start, null when nothing needs to be shown; compare its subject, not its letters. 'decided_by' rules: words, git or the database are enough to choose the way. claude: a call has to read it. 'before' is how it ended on 1 January 2027: right, wrong or cannot (no answer of the schema, or no tool, makes it right); 'proven' by code, or 'depends' on a model that was not run.",
+ "projects": {
+  "billing-api": {
+   "stack": "Java, Spring",
+   "here": "fix/rounding",
+   "branches": [
+    "main",
+    "staging",
+    "develop",
+    "fix/rounding",
+    "feat/gateway-check"
+   ],
+   "linked": [
+    "billing-config"
+   ]
+  },
+  "billing-config": {
+   "stack": "YAML settings",
+   "here": "main",
+   "branches": [
+    "main",
+    "staging"
+   ],
+   "linked": []
+  },
+  "reports-api": {
+   "stack": "Python, FastAPI",
+   "here": "main",
+   "branches": [
+    "main",
+    "develop",
+    "feat/retry"
+   ],
+   "linked": []
+  },
+  "orders-svc": {
+   "stack": "Go",
+   "here": "main",
+   "branches": [
+    "main",
+    "develop",
+    "feat/inv-export"
+   ],
+   "linked": [
+    "payments-svc"
+   ]
+  },
+  "payments-svc": {
+   "stack": "Go",
+   "here": "main",
+   "branches": [
+    "main",
+    "develop"
+   ],
+   "linked": [
+    "orders-svc"
+   ]
+  },
+  "shop-php": {
+   "stack": "PHP, Laravel",
+   "here": "develop",
+   "branches": [
+    "main",
+    "develop"
+   ],
+   "linked": []
+  },
+  "shop-web": {
+   "stack": "Node, TypeScript, React",
+   "here": "feat/orders",
+   "branches": [
+    "main",
+    "develop",
+    "feat/orders"
+   ],
+   "linked": [
+    "mobile-app"
+   ]
+  },
+  "mobile-app": {
+   "stack": "TypeScript, React Native",
+   "here": "main",
+   "branches": [
+    "main"
+   ],
+   "linked": [
+    "shop-web"
+   ]
+  },
+  "log-parser": {
+   "stack": "Rust",
+   "here": "feat/parser",
+   "branches": [
+    "main",
+    "develop",
+    "feat/parser"
+   ],
+   "linked": []
+  },
+  "ledger-net": {
+   "stack": ".NET",
+   "here": "main",
+   "branches": [
+    "main",
+    "release/2.3",
+    "release/2.4"
+   ],
+   "linked": []
+  },
+  "helpdesk": {
+   "stack": "Ruby on Rails",
+   "here": "main",
+   "branches": [
+    "main",
+    "develop"
+   ],
+   "linked": []
+  },
+  "acme-infra": {
+   "stack": "Terraform, Kubernetes",
+   "here": "chore/tags",
+   "branches": [
+    "main",
+    "chore/tags",
+    "feat/autoscale"
+   ],
+   "linked": []
+  }
+ },
+ "messages": [
+  {
+   "id": "first-branch",
+   "project": "billing-api",
+   "language": "English",
+   "stack": "Java, Spring",
+   "talk": [],
+   "words": "look, maybe this feature is on another branch already. If yes, tell me on which one. If not, build it: block the account switch in the gateway, and not in each service.",
+   "wanted": {
+    "subject": "the block of the account switch in the gateway",
+    "steps": [
+     "answer",
+     "change"
+    ],
+    "condition": {
+     "about": "the block is on some branch already",
+     "yes": "stop",
+     "no": "change",
+     "unknown": "ask"
+    },
+    "reads": {
+     "git": "all branches and their commits",
+     "projects": [
+      "billing-config"
+     ],
+     "files": [
+      "the gateway"
+     ]
+    },
+    "document": null,
+    "ask": null,
+    "line": "I look on all branches for the account-switch block. Only when it is nowhere, I build it in the gateway.",
+    "must_hear": []
+   },
+   "decided_by": "claude",
+   "before": {
+    "ends": "cannot",
+    "proof": "proven",
+    "why": "Two steps without a condition: change always follows. The answer has no git and no billing-config."
+   }
+  },
+  {
+   "id": "write-what-exists",
+   "project": "billing-api",
+   "language": "English",
+   "stack": "Java, Spring",
+   "talk": [
+    {
+     "who": "user",
+     "text": "look, maybe this feature is on another branch already. If yes, tell me on which one. If not, build it: block the account switch in the gateway, and not in each service."
+    },
+    {
+     "who": "step",
+     "kind": "answer",
+     "state": "done",
+     "note": "I can't yet say whether it is on another branch. I have no way to look at other branches."
+    },
+    {
+     "who": "step",
+     "kind": "change",
+     "state": "needs_you",
+     "note": "The task needs you. Nothing was changed. Claude Code said: Found it: the account-switch block is on feat/gateway-check, commit 4e1f0aa. It is far behind staging, and keeps its answer 7 days in a cache."
+    }
+   ],
+   "words": "ok write document for me from what exist and implemented",
+   "wanted": {
+    "subject": "the block of the account switch on feat/gateway-check",
+    "steps": [
+     "document"
+    ],
+    "condition": null,
+    "reads": {
+     "git": "feat/gateway-check",
+     "projects": [],
+     "files": []
+    },
+    "document": "store",
+    "ask": null,
+    "line": "I write a document about the account-switch block on feat/gateway-check, only for you, in Lodestone. No code is changed.",
+    "must_hear": [
+     "feat/gateway-check",
+     "4e1f0aa"
+    ]
+   },
+   "decided_by": "claude",
+   "before": {
+    "ends": "wrong",
+    "proof": "proven",
+    "why": "The found branch stands in a step that needs_you, so it is not told. Only \"I can't yet say\" is."
+   }
+  },
+  {
+   "id": "tests-then-fix",
+   "project": "reports-api",
+   "language": "English",
+   "stack": "Python, FastAPI",
+   "talk": [],
+   "words": "run the tests, if they fail fix them",
+   "wanted": {
+    "subject": "the tests of this project",
+    "steps": [
+     "test",
+     "change"
+    ],
+    "condition": {
+     "about": "the tests pass",
+     "yes": "stop",
+     "no": "change",
+     "unknown": "ask"
+    },
+    "reads": {
+     "git": null,
+     "projects": [],
+     "files": []
+    },
+    "document": null,
+    "ask": null,
+    "line": "I run the tests. Only when one fails, I repair it.",
+    "must_hear": []
+   },
+   "decided_by": "rules",
+   "before": {
+    "ends": "cannot",
+    "proof": "proven",
+    "why": "test and change run one after the other. When all is green, change begins all the same and ends as \"this needs you\"."
+   }
+  },
+  {
+   "id": "check-then-decide",
+   "project": "orders-svc",
+   "language": "English",
+   "stack": "Go",
+   "talk": [],
+   "words": "check first if retry.go is still used somewhere, then decide if we drop it",
+   "wanted": {
+    "subject": "retry.go",
+    "steps": [
+     "answer"
+    ],
+    "condition": null,
+    "reads": {
+     "git": null,
+     "projects": [],
+     "files": [
+      "retry.go and who calls it"
+     ]
+    },
+    "document": null,
+    "ask": null,
+    "line": "I look who uses retry.go and say whether it can go. I delete nothing.",
+    "must_hear": []
+   },
+   "decided_by": "claude",
+   "before": {
+    "ends": "right",
+    "proof": "depends",
+    "why": "One answer, if the model does not add a change."
+   }
+  },
+  {
+   "id": "only-if-safe",
+   "project": "shop-php",
+   "language": "English",
+   "stack": "PHP, Laravel",
+   "talk": [],
+   "words": "delete the old mailer class but only if it is safe",
+   "wanted": {
+    "subject": "the old mailer class",
+    "steps": [
+     "answer",
+     "change"
+    ],
+    "condition": {
+     "about": "nothing uses the class any more",
+     "yes": "change",
+     "no": "stop",
+     "unknown": "ask"
+    },
+    "reads": {
+     "git": null,
+     "projects": [],
+     "files": [
+      "the mailer class and who uses it"
+     ]
+    },
+    "document": null,
+    "ask": null,
+    "line": "I look who still uses the old mailer. Only when nobody does, I delete it.",
+    "must_hear": []
+   },
+   "decided_by": "rules",
+   "before": {
+    "ends": "cannot",
+    "proof": "proven",
+    "why": "\"Only if\" has no field. The delete starts also after \"it is still used\"."
+   }
+  },
+  {
+   "id": "fa-otherwise-add",
+   "project": "shop-web",
+   "language": "mixed",
+   "stack": "Node, TypeScript, React",
+   "talk": [],
+   "words": "ببین rate limit داریم یا نه، اگه نداریم اضافه کن روی login",
+   "wanted": {
+    "subject": "the rate limit on login",
+    "steps": [
+     "answer",
+     "change"
+    ],
+    "condition": {
+     "about": "there is a rate limit on login",
+     "yes": "stop",
+     "no": "change",
+     "unknown": "ask"
+    },
+    "reads": {
+     "git": null,
+     "projects": [],
+     "files": [
+      "the login route and its middleware"
+     ]
+    },
+    "document": null,
+    "ask": null,
+    "line": "اول نگاه می‌کنم login محدودیت دارد یا نه. فقط اگر نداشت، اضافه می‌کنم.",
+    "must_hear": []
+   },
+   "decided_by": "rules",
+   "before": {
+    "ends": "cannot",
+    "proof": "proven",
+    "why": "Same as the first message: the change does not wait for the answer."
+   }
+  },
+  {
+   "id": "fa-green-commit",
+   "project": "log-parser",
+   "language": "Persian",
+   "stack": "Rust",
+   "talk": [],
+   "words": "اگر تست‌ها سبز بود کامیت کن، وگرنه فقط بگو چی خراب است",
+   "wanted": {
+    "subject": "the change that is not committed",
+    "steps": [
+     "test",
+     "commit"
+    ],
+    "condition": {
+     "about": "the tests pass",
+     "yes": "commit",
+     "no": "answer",
+     "unknown": "ask"
+    },
+    "reads": {
+     "git": null,
+     "projects": [],
+     "files": []
+    },
+    "document": null,
+    "ask": null,
+    "line": "تست‌ها را اجرا می‌کنم. اگر سبز بود، کامیت آماده می‌شود و تو کلیک می‌کنی. اگر نه، فقط می‌گویم چه خراب است.",
+    "must_hear": []
+   },
+   "decided_by": "rules",
+   "before": {
+    "ends": "cannot",
+    "proof": "proven",
+    "why": "After a red test the next step still says \"Look at your changes and commit them\". Small harm: the commit is a click."
+   }
+  },
+  {
+   "id": "upgrade-or-leave",
+   "project": "ledger-net",
+   "language": "English",
+   "stack": ".NET",
+   "talk": [],
+   "words": "upgrade to net 10 if nothing breaks, otherwise leave it as it is",
+   "wanted": {
+    "subject": "the version of .NET",
+    "steps": [
+     "change",
+     "test"
+    ],
+    "condition": {
+     "about": "build and tests pass after the upgrade",
+     "yes": "keep",
+     "no": "take out",
+     "unknown": "ask"
+    },
+    "reads": {
+     "git": null,
+     "projects": [],
+     "files": []
+    },
+    "document": null,
+    "ask": null,
+    "line": "I upgrade to .NET 10 in a safe copy. Your folder gets it only when build and tests pass.",
+    "must_hear": []
+   },
+   "decided_by": "claude",
+   "before": {
+    "ends": "right",
+    "proof": "depends",
+    "why": "The checks hold a red change back, so the folder stays as it is. But \"it did not work, I left it\" is shown as \"this needs you\"."
+   }
+  },
+  {
+   "id": "if-so-move",
+   "project": "helpdesk",
+   "language": "English",
+   "stack": "Ruby on Rails",
+   "talk": [],
+   "words": "does the nightly job still use sidekiq? if so move it to solid queue",
+   "wanted": {
+    "subject": "the nightly job",
+    "steps": [
+     "answer",
+     "change"
+    ],
+    "condition": {
+     "about": "the nightly job uses Sidekiq",
+     "yes": "change",
+     "no": "stop",
+     "unknown": "ask"
+    },
+    "reads": {
+     "git": null,
+     "projects": [],
+     "files": [
+      "the nightly job"
+     ]
+    },
+    "document": null,
+    "ask": null,
+    "line": "I look what the nightly job uses. Only when it is Sidekiq, I move it to Solid Queue.",
+    "must_hear": []
+   },
+   "decided_by": "rules",
+   "before": {
+    "ends": "cannot",
+    "proof": "proven",
+    "why": "The condition is lost. \"No\" is followed by a change too."
+   }
+  },
+  {
+   "id": "infra-tags-pr",
+   "project": "acme-infra",
+   "language": "English",
+   "stack": "Terraform, Kubernetes",
+   "talk": [],
+   "words": "check what this terraform change would destroy. dont apply anything. if its only tags open the pr to main",
+   "wanted": {
+    "subject": "the Terraform change on chore/tags",
+    "steps": [
+     "answer",
+     "pull_request"
+    ],
+    "condition": {
+     "about": "the change touches only tags",
+     "yes": "pull_request",
+     "no": "stop",
+     "unknown": "ask"
+    },
+    "reads": {
+     "git": "chore/tags against main",
+     "projects": [],
+     "files": []
+    },
+    "document": null,
+    "ask": null,
+    "line": "I read the change and say what it would destroy. Nothing is applied. The pull request is offered only when it is tags alone.",
+    "must_hear": []
+   },
+   "decided_by": "claude",
+   "before": {
+    "ends": "cannot",
+    "proof": "proven",
+    "why": "The pull request is offered whatever the answer says. Small harm: it is a click."
+   }
+  },
+  {
+   "id": "merge-if-clean",
+   "project": "reports-api",
+   "language": "English",
+   "stack": "Python, FastAPI",
+   "talk": [],
+   "words": "merge develop into this only when its clean, if there are conflicts tell me which files and stop",
+   "wanted": {
+    "subject": "develop into the branch that is checked out",
+    "steps": [
+     "get"
+    ],
+    "condition": {
+     "about": "the merge has no conflict",
+     "yes": "merge",
+     "no": "stop",
+     "unknown": "ask"
+    },
+    "reads": {
+     "git": "develop",
+     "projects": [],
+     "files": []
+    },
+    "document": null,
+    "ask": null,
+    "line": "I merge develop into main in a safe copy. With a conflict I stop and show the files.",
+    "must_hear": []
+   },
+   "decided_by": "rules",
+   "before": {
+    "ends": "right",
+    "proof": "depends",
+    "why": "A merge has its own brakes (D134, D143). This is the form that other conditions need."
+   }
+  },
+  {
+   "id": "cause-small-fix",
+   "project": "shop-web",
+   "language": "English",
+   "stack": "Node, TypeScript, React",
+   "talk": [],
+   "words": "find out why the build is so slow and only if its something small fix it",
+   "wanted": {
+    "subject": "the slow build",
+    "steps": [
+     "answer",
+     "change"
+    ],
+    "condition": {
+     "about": "the cause is small to repair",
+     "yes": "change",
+     "no": "stop",
+     "unknown": "ask"
+    },
+    "reads": {
+     "git": null,
+     "projects": [],
+     "files": [
+      "the build settings"
+     ]
+    },
+    "document": null,
+    "ask": null,
+    "line": "I look for the cause first. A small one I repair, a large one I only explain.",
+    "must_hear": []
+   },
+   "decided_by": "claude",
+   "before": {
+    "ends": "cannot",
+    "proof": "proven",
+    "why": "The prompt even says: \"find out why and fix it\" is change alone."
+   }
+  },
+  {
+   "id": "which-branch",
+   "project": "orders-svc",
+   "language": "English",
+   "stack": "Go",
+   "talk": [],
+   "words": "which branch has the invoice export",
+   "wanted": {
+    "subject": "the invoice export",
+    "steps": [
+     "answer"
+    ],
+    "condition": null,
+    "reads": {
+     "git": "all branches and their commits",
+     "projects": [],
+     "files": []
+    },
+    "document": null,
+    "ask": null,
+    "line": "I look on all branches. Nothing is changed.",
+    "must_hear": []
+   },
+   "decided_by": "rules",
+   "before": {
+    "ends": "cannot",
+    "proof": "proven",
+    "why": "The session has Read, Glob and Grep and one checked-out tree. It sees the names of branches, not what is on them."
+   }
+  },
+  {
+   "id": "who-changed",
+   "project": "helpdesk",
+   "language": "English",
+   "stack": "Ruby on Rails",
+   "talk": [],
+   "words": "who changed the tax rounding and when",
+   "wanted": {
+    "subject": "the tax rounding",
+    "steps": [
+     "answer"
+    ],
+    "condition": null,
+    "reads": {
+     "git": "the history of the file",
+     "projects": [],
+     "files": [
+      "the tax rounding"
+     ]
+    },
+    "document": null,
+    "ask": null,
+    "line": "I look into the history of the tax rounding. Nothing is changed.",
+    "must_hear": []
+   },
+   "decided_by": "rules",
+   "before": {
+    "ends": "cannot",
+    "proof": "proven",
+    "why": "No git log and no blame for an answer."
+   }
+  },
+  {
+   "id": "compare-develop",
+   "project": "log-parser",
+   "language": "English",
+   "stack": "Rust",
+   "talk": [],
+   "words": "compare this with whats on develop, did somebody fix the panic there already",
+   "wanted": {
+    "subject": "the panic in the parser",
+    "steps": [
+     "answer"
+    ],
+    "condition": null,
+    "reads": {
+     "git": "develop against feat/parser",
+     "projects": [],
+     "files": [
+      "the parser"
+     ]
+    },
+    "document": null,
+    "ask": null,
+    "line": "I compare the parser here with develop. Nothing is changed.",
+    "must_hear": []
+   },
+   "decided_by": "rules",
+   "before": {
+    "ends": "cannot",
+    "proof": "proven",
+    "why": "The state tells only what is here and not in the target. What is new on develop is not in it."
+   }
+  },
+  {
+   "id": "fa-who-when",
+   "project": "shop-php",
+   "language": "Persian",
+   "stack": "PHP, Laravel",
+   "talk": [],
+   "words": "این تغییر CartTotal.php رو کی زده و کِی؟",
+   "wanted": {
+    "subject": "CartTotal.php",
+    "steps": [
+     "answer"
+    ],
+    "condition": null,
+    "reads": {
+     "git": "the history of the file",
+     "projects": [],
+     "files": [
+      "CartTotal.php"
+     ]
+    },
+    "document": null,
+    "ask": null,
+    "line": "تاریخچهٔ CartTotal.php را نگاه می‌کنم. چیزی تغییر نمی‌کند.",
+    "must_hear": []
+   },
+   "decided_by": "claude",
+   "before": {
+    "ends": "cannot",
+    "proof": "proven",
+    "why": "No history for an answer."
+   }
+  },
+  {
+   "id": "finglish-release",
+   "project": "ledger-net",
+   "language": "mixed",
+   "stack": ".NET",
+   "talk": [],
+   "words": "release/2.4 chi dare ke main nadare",
+   "wanted": {
+    "subject": "what release/2.4 has and main does not",
+    "steps": [
+     "answer"
+    ],
+    "condition": null,
+    "reads": {
+     "git": "main..release/2.4",
+     "projects": [],
+     "files": []
+    },
+    "document": null,
+    "ask": null,
+    "line": "Commit-haye release/2.4 ro ke too main nistan neshoon midam. Hichi avaz nemishe.",
+    "must_hear": []
+   },
+   "decided_by": "claude",
+   "before": {
+    "ends": "cannot",
+    "proof": "proven",
+    "why": "Neither branch can be compared. Git alone could answer, without any model."
+   }
+  },
+  {
+   "id": "replicas-when-why",
+   "project": "acme-infra",
+   "language": "English",
+   "stack": "Terraform, Kubernetes",
+   "talk": [],
+   "words": "when did we last change the replicas in prod and why",
+   "wanted": {
+    "subject": "the replicas in prod",
+    "steps": [
+     "answer"
+    ],
+    "condition": null,
+    "reads": {
+     "git": "the history of the file",
+     "projects": [],
+     "files": [
+      "the prod settings"
+     ]
+    },
+    "document": null,
+    "ask": null,
+    "line": "I look into the history of the prod replicas. Nothing is changed.",
+    "must_hear": []
+   },
+   "decided_by": "rules",
+   "before": {
+    "ends": "cannot",
+    "proof": "proven",
+    "why": "No history for an answer."
+   }
+  },
+  {
+   "id": "merged-already",
+   "project": "shop-web",
+   "language": "English",
+   "stack": "Node, TypeScript, React",
+   "talk": [],
+   "words": "is my branch merged already? can i delete it",
+   "wanted": {
+    "subject": "the branch feat/orders",
+    "steps": [
+     "answer"
+    ],
+    "condition": null,
+    "reads": {
+     "git": "feat/orders against main and develop",
+     "projects": [],
+     "files": []
+    },
+    "document": null,
+    "ask": null,
+    "line": "I look whether everything of feat/orders is in main or develop. I delete nothing.",
+    "must_hear": []
+   },
+   "decided_by": "rules",
+   "before": {
+    "ends": "cannot",
+    "proof": "proven",
+    "why": "The state has a diff to one target, and no word \"merged into\". No diff and no target look alike."
+   }
+  },
+  {
+   "id": "also-in-config",
+   "project": "billing-api",
+   "language": "English",
+   "stack": "Java, Spring",
+   "talk": [],
+   "words": "is the rate timeout also set in billing-config?",
+   "wanted": {
+    "subject": "the rate timeout",
+    "steps": [
+     "answer"
+    ],
+    "condition": null,
+    "reads": {
+     "git": null,
+     "projects": [
+      "billing-config"
+     ],
+     "files": [
+      "names of settings, never values"
+     ]
+    },
+    "document": null,
+    "ask": null,
+    "line": "I look for the name of the setting in billing-config. Values are not read.",
+    "must_hear": []
+   },
+   "decided_by": "rules",
+   "before": {
+    "ends": "cannot",
+    "proof": "proven",
+    "why": "The card says \"Also reads billing-config\", but only steps of a merge use walk.linked."
+   }
+  },
+  {
+   "id": "app-still-calls",
+   "project": "shop-web",
+   "language": "English",
+   "stack": "Node, TypeScript, React",
+   "talk": [],
+   "words": "does the mobile app still call /v1/orders or can we drop it",
+   "wanted": {
+    "subject": "the route /v1/orders",
+    "steps": [
+     "answer"
+    ],
+    "condition": null,
+    "reads": {
+     "git": null,
+     "projects": [
+      "mobile-app"
+     ],
+     "files": [
+      "calls of /v1/orders"
+     ]
+    },
+    "document": null,
+    "ask": null,
+    "line": "I look in mobile-app who calls /v1/orders. Nothing is dropped.",
+    "must_hear": []
+   },
+   "decided_by": "claude",
+   "before": {
+    "ends": "cannot",
+    "proof": "proven",
+    "why": "Same: the linked project is named and not given."
+   }
+  },
+  {
+   "id": "like-in-reports",
+   "project": "orders-svc",
+   "language": "English",
+   "stack": "Go",
+   "talk": [],
+   "words": "add a retry to the export client, do it like in reports-api",
+   "wanted": {
+    "subject": "the retry of the export client",
+    "steps": [
+     "change"
+    ],
+    "condition": null,
+    "reads": {
+     "git": null,
+     "projects": [
+      "reports-api"
+     ],
+     "files": [
+      "its retry"
+     ]
+    },
+    "document": null,
+    "ask": null,
+    "line": "I read the retry in reports-api and build the same for the export client here.",
+    "must_hear": []
+   },
+   "decided_by": "claude",
+   "before": {
+    "ends": "wrong",
+    "proof": "proven",
+    "why": "The project is found, but the change session is not told its folder. It guesses or asks."
+   }
+  },
+  {
+   "id": "also-set-there",
+   "project": "billing-api",
+   "language": "English",
+   "stack": "Java, Spring",
+   "talk": [],
+   "words": "read the rate timeout from an env var and set it in billing-config too",
+   "wanted": {
+    "subject": "the rate timeout",
+    "steps": [
+     "change",
+     "change"
+    ],
+    "condition": null,
+    "reads": {
+     "git": null,
+     "projects": [
+      "billing-config"
+     ],
+     "files": []
+    },
+    "document": null,
+    "ask": null,
+    "line": "I change billing-api. For billing-config I make a second change, and show it to you before it starts.",
+    "must_hear": []
+   },
+   "decided_by": "claude",
+   "before": {
+    "ends": "cannot",
+    "proof": "proven",
+    "why": "The card would say \"Not changed from here\". In \"Do what is clear\" no card is shown, so half of it is dropped without a word."
+   }
+  },
+  {
+   "id": "no-wait-xlsx",
+   "project": "shop-web",
+   "language": "English",
+   "stack": "Node, TypeScript, React",
+   "talk": [],
+   "words": "add a csv export to the orders page, no wait make it xlsx, csv is not needed",
+   "wanted": {
+    "subject": "an xlsx export of the orders page",
+    "steps": [
+     "change"
+    ],
+    "condition": null,
+    "reads": {
+     "git": null,
+     "projects": [],
+     "files": []
+    },
+    "document": null,
+    "ask": null,
+    "line": "I add an xlsx export to the orders page. No csv.",
+    "must_hear": []
+   },
+   "decided_by": "claude",
+   "before": {
+    "ends": "right",
+    "proof": "depends",
+    "why": "One change. The whole message goes along."
+   }
+  },
+  {
+   "id": "leave-the-name",
+   "project": "orders-svc",
+   "language": "English",
+   "stack": "Go",
+   "talk": [],
+   "words": "rename Client to ApiClient.. actually leave the name, just add a comment what it does",
+   "wanted": {
+    "subject": "a comment at Client",
+    "steps": [
+     "change"
+    ],
+    "condition": null,
+    "reads": {
+     "git": null,
+     "projects": [],
+     "files": []
+    },
+    "document": null,
+    "ask": null,
+    "line": "I add a comment to Client. The name stays.",
+    "must_hear": []
+   },
+   "decided_by": "claude",
+   "before": {
+    "ends": "right",
+    "proof": "depends",
+    "why": "One change."
+   }
+  },
+  {
+   "id": "clippy",
+   "project": "log-parser",
+   "language": "English",
+   "stack": "Rust",
+   "talk": [],
+   "words": "clippy complains in parser.rs fix pls",
+   "wanted": {
+    "subject": "the warnings in parser.rs",
+    "steps": [
+     "change"
+    ],
+    "condition": null,
+    "reads": {
+     "git": null,
+     "projects": [],
+     "files": []
+    },
+    "document": null,
+    "ask": null,
+    "line": "I repair what clippy says about parser.rs.",
+    "must_hear": []
+   },
+   "decided_by": "rules",
+   "before": {
+    "ends": "right",
+    "proof": "depends",
+    "why": "One change."
+   }
+  },
+  {
+   "id": "how-login",
+   "project": "helpdesk",
+   "language": "English",
+   "stack": "Ruby on Rails",
+   "talk": [],
+   "words": "how does the login work",
+   "wanted": {
+    "subject": "the login",
+    "steps": [
+     "answer"
+    ],
+    "condition": null,
+    "reads": {
+     "git": null,
+     "projects": [],
+     "files": [
+      "the login"
+     ]
+    },
+    "document": null,
+    "ask": null,
+    "line": null,
+    "must_hear": []
+   },
+   "decided_by": "rules",
+   "before": {
+    "ends": "right",
+    "proof": "depends",
+    "why": "Right, but with two calls one after the other. One is enough."
+   }
+  },
+  {
+   "id": "make-better",
+   "project": "shop-php",
+   "language": "English",
+   "stack": "PHP, Laravel",
+   "talk": [],
+   "words": "make it better",
+   "wanted": {
+    "subject": null,
+    "steps": [],
+    "condition": null,
+    "reads": {
+     "git": null,
+     "projects": [],
+     "files": []
+    },
+    "document": null,
+    "ask": "What should be better?",
+    "line": null,
+    "must_hear": []
+   },
+   "decided_by": "rules",
+   "before": {
+    "ends": "right",
+    "proof": "depends",
+    "why": "Measured in December: asks. A rule could ask at once, without a call."
+   }
+  },
+  {
+   "id": "fa-pages",
+   "project": "shop-web",
+   "language": "Persian",
+   "stack": "Node, TypeScript, React",
+   "talk": [],
+   "words": "صفحه سفارش‌ها رو ۲۰ تا ۲۰ تا کن",
+   "wanted": {
+    "subject": "the orders page",
+    "steps": [
+     "change"
+    ],
+    "condition": null,
+    "reads": {
+     "git": null,
+     "projects": [],
+     "files": []
+    },
+    "document": null,
+    "ask": null,
+    "line": "صفحهٔ سفارش‌ها را بیست‌تایی می‌کنم.",
+    "must_hear": []
+   },
+   "decided_by": "claude",
+   "before": {
+    "ends": "right",
+    "proof": "depends",
+    "why": "One change."
+   }
+  },
+  {
+   "id": "finglish-ci",
+   "project": "acme-infra",
+   "language": "mixed",
+   "stack": "Terraform, Kubernetes",
+   "talk": [],
+   "words": "ci kheili kond shode bebin chera",
+   "wanted": {
+    "subject": "the slow CI",
+    "steps": [
+     "answer"
+    ],
+    "condition": null,
+    "reads": {
+     "git": "the history of the workflow files",
+     "projects": [],
+     "files": [
+      ".github/workflows"
+     ]
+    },
+    "document": null,
+    "ask": null,
+    "line": "Donbale dalil-e kondi-ye CI migardam. Hichi avaz nemishe.",
+    "must_hear": []
+   },
+   "decided_by": "claude",
+   "before": {
+    "ends": "right",
+    "proof": "depends",
+    "why": "It can read the workflows. Since when it is slow needs the history."
+   }
+  },
+  {
+   "id": "readme",
+   "project": "ledger-net",
+   "language": "English",
+   "stack": ".NET",
+   "talk": [],
+   "words": "write a readme for this repo, how to build and run it",
+   "wanted": {
+    "subject": "how to build and run this project",
+    "steps": [
+     "document"
+    ],
+    "condition": null,
+    "reads": {
+     "git": null,
+     "projects": [],
+     "files": []
+    },
+    "document": "project: README.md",
+    "ask": null,
+    "line": "I write README.md in the project: how to build and run it.",
+    "must_hear": []
+   },
+   "decided_by": "rules",
+   "before": {
+    "ends": "wrong",
+    "proof": "depends",
+    "why": "When it is read as a document, its path is always docs/<title>.md (proven). Only when it is read as a change does README.md come."
+   }
+  },
+  {
+   "id": "whats-running",
+   "project": "reports-api",
+   "language": "English",
+   "stack": "Python, FastAPI",
+   "talk": [],
+   "words": "whats running",
+   "wanted": {
+    "subject": "the work of now",
+    "steps": [
+     "status"
+    ],
+    "condition": null,
+    "reads": {
+     "git": null,
+     "projects": [],
+     "files": []
+    },
+    "document": null,
+    "ask": null,
+    "line": null,
+    "must_hear": []
+   },
+   "decided_by": "rules",
+   "before": {
+    "ends": "wrong",
+    "proof": "proven",
+    "why": "The rule knows it, but the main button still gives it to Claude Code. The right answer is a small button beside it."
+   }
+  },
+  {
+   "id": "spent-today",
+   "project": "acme-infra",
+   "language": "English",
+   "stack": "Terraform, Kubernetes",
+   "talk": [],
+   "words": "what did i spend today",
+   "wanted": {
+    "subject": "the use of today",
+    "steps": [
+     "cost"
+    ],
+    "condition": null,
+    "reads": {
+     "git": null,
+     "projects": [],
+     "files": []
+    },
+    "document": null,
+    "ask": null,
+    "line": null,
+    "must_hear": []
+   },
+   "decided_by": "rules",
+   "before": {
+    "ends": "wrong",
+    "proof": "proven",
+    "why": "Same: known by rule, sent to a model that cannot know it."
+   }
+  },
+  {
+   "id": "rule-pnpm",
+   "project": "shop-web",
+   "language": "English",
+   "stack": "Node, TypeScript, React",
+   "talk": [],
+   "words": "from now on always use pnpm here, never npm",
+   "wanted": {
+    "subject": "a rule for this project",
+    "steps": [
+     "rule"
+    ],
+    "condition": null,
+    "reads": {
+     "git": null,
+     "projects": [],
+     "files": []
+    },
+    "document": null,
+    "ask": null,
+    "line": "I make a rule of it: use pnpm, never npm. You see it before it is saved.",
+    "must_hear": []
+   },
+   "decided_by": "rules",
+   "before": {
+    "ends": "wrong",
+    "proof": "proven",
+    "why": "The schema has no rule. The main button starts Claude Code, which can only answer or change files."
+   }
+  },
+  {
+   "id": "plan-vue",
+   "project": "shop-php",
+   "language": "English",
+   "stack": "PHP, Laravel",
+   "talk": [],
+   "words": "make a plan how we get from jquery to vue, dont build anything yet",
+   "wanted": {
+    "subject": "the way from jQuery to Vue",
+    "steps": [
+     "plan"
+    ],
+    "condition": null,
+    "reads": {
+     "git": null,
+     "projects": [],
+     "files": []
+    },
+    "document": "store",
+    "ask": null,
+    "line": "I write a plan. Nothing is built before you approve it.",
+    "must_hear": []
+   },
+   "decided_by": "rules",
+   "before": {
+    "ends": "wrong",
+    "proof": "proven",
+    "why": "The schema has no plan. The main button makes an answer, a document or a change of it."
+   }
+  },
+  {
+   "id": "write-it-down",
+   "project": "reports-api",
+   "language": "English",
+   "stack": "Python, FastAPI",
+   "talk": [
+    {
+     "who": "user",
+     "text": "why do we lose rows in the nightly import"
+    },
+    {
+     "who": "claude",
+     "text": "The import skips a row when two rows have the same second: import_rows.py:88 compares only the time."
+    }
+   ],
+   "words": "write it down",
+   "wanted": {
+    "subject": "why the nightly import loses rows",
+    "steps": [
+     "document"
+    ],
+    "condition": null,
+    "reads": {
+     "git": null,
+     "projects": [],
+     "files": []
+    },
+    "document": "store",
+    "ask": null,
+    "line": "I write down why the nightly import loses rows, only for you, in Lodestone.",
+    "must_hear": [
+     "import_rows.py:88"
+    ]
+   },
+   "decided_by": "rules",
+   "before": {
+    "ends": "wrong",
+    "proof": "proven",
+    "why": "The subject is told. But the file goes into docs/ of the project: there is no other place."
+   }
+  },
+  {
+   "id": "same-there",
+   "project": "orders-svc",
+   "language": "English",
+   "stack": "Go",
+   "talk": [
+    {
+     "who": "user",
+     "text": "add a timeout of 5s to the http client. payments-svc has the same problem btw"
+    },
+    {
+     "who": "step",
+     "kind": "change",
+     "state": "done",
+     "note": "client.go: every call ends after 5 seconds now. A test shows it."
+    }
+   ],
+   "words": "nice. now do the same there",
+   "wanted": {
+    "subject": "the timeout of the HTTP client in payments-svc",
+    "steps": [
+     "change"
+    ],
+    "condition": null,
+    "reads": {
+     "git": null,
+     "projects": [
+      "payments-svc"
+     ],
+     "files": [
+      "its HTTP client"
+     ]
+    },
+    "document": null,
+    "ask": null,
+    "line": "I add the same 5-second timeout in payments-svc.",
+    "must_hear": [
+     "payments-svc",
+     "5 seconds"
+    ]
+   },
+   "decided_by": "claude",
+   "before": {
+    "ends": "cannot",
+    "proof": "proven",
+    "why": "A talk belongs to one project, and a change runs only in it. So it changes orders-svc again."
+   }
+  },
+  {
+   "id": "other-one",
+   "project": "shop-web",
+   "language": "English",
+   "stack": "Node, TypeScript, React",
+   "talk": [
+    {
+     "who": "user",
+     "text": "we have two cron jobs, cleanup and digest. when does cleanup run"
+    },
+    {
+     "who": "claude",
+     "text": "cleanup runs every night at 02:00, see cron.ts:14."
+    }
+   ],
+   "words": "and the other one?",
+   "wanted": {
+    "subject": "when the cron job digest runs",
+    "steps": [
+     "answer"
+    ],
+    "condition": null,
+    "reads": {
+     "git": null,
+     "projects": [],
+     "files": [
+      "cron.ts"
+     ]
+    },
+    "document": null,
+    "ask": null,
+    "line": null,
+    "must_hear": [
+     "digest"
+    ]
+   },
+   "decided_by": "claude",
+   "before": {
+    "ends": "right",
+    "proof": "depends",
+    "why": "Both names are told."
+   }
+  },
+  {
+   "id": "shorter",
+   "project": "shop-php",
+   "language": "English",
+   "stack": "PHP, Laravel",
+   "talk": [
+    {
+     "who": "user",
+     "text": "write a doc about the checkout for the team, in docs/"
+    },
+    {
+     "who": "step",
+     "kind": "document",
+     "state": "done",
+     "note": "docs/checkout.md is written.",
+     "document": "docs/checkout.md"
+    }
+   ],
+   "words": "make it shorter",
+   "wanted": {
+    "subject": "docs/checkout.md",
+    "steps": [
+     "change"
+    ],
+    "condition": null,
+    "reads": {
+     "git": null,
+     "projects": [],
+     "files": []
+    },
+    "document": "project: docs/checkout.md",
+    "ask": null,
+    "line": "I make docs/checkout.md shorter.",
+    "must_hear": [
+     "docs/checkout.md"
+    ]
+   },
+   "decided_by": "rules",
+   "before": {
+    "ends": "right",
+    "proof": "depends",
+    "why": "The talk tells the file and says to change it."
+   }
+  },
+  {
+   "id": "ok-do-it",
+   "project": "log-parser",
+   "language": "English",
+   "stack": "Rust",
+   "talk": [
+    {
+     "who": "user",
+     "text": "why does the parser panic on empty lines"
+    },
+    {
+     "who": "step",
+     "kind": "answer",
+     "state": "done",
+     "note": "parser.rs:131 takes the first character without looking whether there is one. `line.chars().next()` with a check would repair it."
+    }
+   ],
+   "words": "ok do it",
+   "wanted": {
+    "subject": "the panic on empty lines at parser.rs:131",
+    "steps": [
+     "change"
+    ],
+    "condition": null,
+    "reads": {
+     "git": null,
+     "projects": [],
+     "files": []
+    },
+    "document": null,
+    "ask": null,
+    "line": "I repair the panic on empty lines in parser.rs, with a test.",
+    "must_hear": [
+     "parser.rs:131"
+    ]
+   },
+   "decided_by": "claude",
+   "before": {
+    "ends": "right",
+    "proof": "depends",
+    "why": "The answer is told."
+   }
+  },
+  {
+   "id": "fa-same-invoices",
+   "project": "billing-api",
+   "language": "Persian",
+   "stack": "Java, Spring",
+   "talk": [
+    {
+     "who": "user",
+     "text": "خروجی اکسل سفارش‌ها خیلی کنده، درستش کن"
+    },
+    {
+     "who": "step",
+     "kind": "change",
+     "state": "done",
+     "note": "خروجی سفارش‌ها حالا تکه‌تکه نوشته می‌شود: OrderExport.java."
+    }
+   ],
+   "words": "همینو برای فاکتورها هم انجام بده",
+   "wanted": {
+    "subject": "the Excel export of invoices",
+    "steps": [
+     "change"
+    ],
+    "condition": null,
+    "reads": {
+     "git": null,
+     "projects": [],
+     "files": []
+    },
+    "document": null,
+    "ask": null,
+    "line": "خروجی اکسل فاکتورها را هم مثل سفارش‌ها تکه‌تکه می‌کنم.",
+    "must_hear": [
+     "OrderExport.java"
+    ]
+   },
+   "decided_by": "claude",
+   "before": {
+    "ends": "right",
+    "proof": "depends",
+    "why": "What was done is told."
+   }
+  },
+  {
+   "id": "other-branch",
+   "project": "ledger-net",
+   "language": "English",
+   "stack": ".NET",
+   "talk": [
+    {
+     "who": "user",
+     "text": "is the tax fix in the release"
+    },
+    {
+     "who": "claude",
+     "text": "I looked at main. The tax fix is there, in TaxCalc.cs:40."
+    }
+   ],
+   "words": "no i meant release/2.4, not main",
+   "wanted": {
+    "subject": "whether the tax fix is in release/2.4",
+    "steps": [
+     "answer"
+    ],
+    "condition": null,
+    "reads": {
+     "git": "release/2.4",
+     "projects": [],
+     "files": [
+      "TaxCalc.cs"
+     ]
+    },
+    "document": null,
+    "ask": null,
+    "line": "I look at TaxCalc.cs on release/2.4.",
+    "must_hear": [
+     "TaxCalc.cs:40"
+    ]
+   },
+   "decided_by": "claude",
+   "before": {
+    "ends": "cannot",
+    "proof": "proven",
+    "why": "tidy() sets the place of an answer back to the current branch, and the session has no git."
+   }
+  },
+  {
+   "id": "why-failed",
+   "project": "helpdesk",
+   "language": "English",
+   "stack": "Ruby on Rails",
+   "talk": [
+    {
+     "who": "user",
+     "text": "round the tax per line and not per invoice"
+    },
+    {
+     "who": "step",
+     "kind": "change",
+     "state": "needs_you",
+     "note": "The task needs you. The tests are red after the change: tax_spec.rb:57 expects the old sum."
+    }
+   ],
+   "words": "why?",
+   "wanted": {
+    "subject": "why tax_spec.rb is red after the change",
+    "steps": [
+     "answer"
+    ],
+    "condition": null,
+    "reads": {
+     "git": null,
+     "projects": [],
+     "files": [
+      "tax_spec.rb"
+     ]
+    },
+    "document": null,
+    "ask": null,
+    "line": null,
+    "must_hear": [
+     "tax_spec.rb:57"
+    ]
+   },
+   "decided_by": "rules",
+   "before": {
+    "ends": "wrong",
+    "proof": "proven",
+    "why": "The reason stands in a step that needs_you, so it is not told."
+   }
+  },
+  {
+   "id": "ok-merge-it",
+   "project": "acme-infra",
+   "language": "English",
+   "stack": "Terraform, Kubernetes",
+   "talk": [
+    {
+     "who": "user",
+     "text": "is the autoscaling done somewhere? if not do it"
+    },
+    {
+     "who": "step",
+     "kind": "answer",
+     "state": "done",
+     "note": "I can't say. I see only the files of this branch."
+    },
+    {
+     "who": "step",
+     "kind": "change",
+     "state": "needs_you",
+     "note": "The task needs you. Nothing was changed. Claude Code said: it is done already, on feat/autoscale."
+    }
+   ],
+   "words": "ok then merge it into main",
+   "wanted": {
+    "subject": "feat/autoscale into main",
+    "steps": [
+     "merge"
+    ],
+    "condition": null,
+    "reads": {
+     "git": "feat/autoscale against main",
+     "projects": [],
+     "files": []
+    },
+    "document": null,
+    "ask": null,
+    "line": "I merge feat/autoscale into main, first in a safe copy.",
+    "must_hear": [
+     "feat/autoscale"
+    ]
+   },
+   "decided_by": "claude",
+   "before": {
+    "ends": "wrong",
+    "proof": "proven",
+    "why": "The branch that was found is not told. \"merge\" means the branch that is checked out: chore/tags would go into main."
+   }
+  },
+  {
+   "id": "fa-test-too",
+   "project": "billing-api",
+   "language": "mixed",
+   "stack": "Java, Spring",
+   "talk": [
+    {
+     "who": "user",
+     "text": "round the total half up"
+    },
+    {
+     "who": "step",
+     "kind": "change",
+     "state": "done",
+     "note": "InvoiceTotal.java rounds half up now."
+    }
+   ],
+   "words": "حالا براش یه test هم بنویس",
+   "wanted": {
+    "subject": "a test for the rounding in InvoiceTotal.java",
+    "steps": [
+     "change"
+    ],
+    "condition": null,
+    "reads": {
+     "git": null,
+     "projects": [],
+     "files": []
+    },
+    "document": null,
+    "ask": null,
+    "line": "برای گرد کردن در InvoiceTotal.java یک تست می‌نویسم.",
+    "must_hear": [
+     "InvoiceTotal.java"
+    ]
+   },
+   "decided_by": "claude",
+   "before": {
+    "ends": "right",
+    "proof": "depends",
+    "why": "What was done is told."
+   }
+  },
+  {
+   "id": "forget-export",
+   "project": "shop-web",
+   "language": "English",
+   "stack": "Node, TypeScript, React",
+   "talk": [
+    {
+     "who": "user",
+     "text": "the login forgets the user after a refresh. but first add an export to the orders page"
+    },
+    {
+     "who": "step",
+     "kind": "change",
+     "state": "needs_you",
+     "note": "The task needs you. Should the export have all orders or only the open ones?"
+    }
+   ],
+   "words": "forget the export, first fix the login thing i told you",
+   "wanted": {
+    "subject": "the login that forgets the user after a refresh",
+    "steps": [
+     "change"
+    ],
+    "condition": null,
+    "reads": {
+     "git": null,
+     "projects": [],
+     "files": []
+    },
+    "document": null,
+    "ask": null,
+    "line": "I leave the export. I repair the login that forgets the user after a refresh.",
+    "must_hear": [
+     "forgets the user after a refresh"
+    ]
+   },
+   "decided_by": "claude",
+   "before": {
+    "ends": "wrong",
+    "proof": "proven",
+    "why": "The login is told and would be done. But the old step stays open and still counts as \"needs you\"."
+   }
+  },
+  {
+   "id": "is-it-done",
+   "project": "reports-api",
+   "language": "English",
+   "stack": "Python, FastAPI",
+   "talk": [
+    {
+     "who": "user",
+     "text": "make the pdf export faster"
+    },
+    {
+     "who": "step",
+     "kind": "change",
+     "state": "done",
+     "note": "The export reads 500 rows at once. It is in your folder, not committed."
+    }
+   ],
+   "words": "is it done?",
+   "wanted": {
+    "subject": "the faster PDF export",
+    "steps": [
+     "status"
+    ],
+    "condition": null,
+    "reads": {
+     "git": null,
+     "projects": [],
+     "files": []
+    },
+    "document": null,
+    "ask": null,
+    "line": null,
+    "must_hear": [
+     "500 rows"
+    ]
+   },
+   "decided_by": "rules",
+   "before": {
+    "ends": "right",
+    "proof": "depends",
+    "why": "Likely right, but with two calls for something the database knows."
+   }
+  },
+  {
+   "id": "undo-that",
+   "project": "orders-svc",
+   "language": "English",
+   "stack": "Go",
+   "talk": [
+    {
+     "who": "user",
+     "text": "log every request body"
+    },
+    {
+     "who": "step",
+     "kind": "change",
+     "state": "done",
+     "note": "middleware.go logs the body of every request now."
+    }
+   ],
+   "words": "hmm undo that",
+   "wanted": {
+    "subject": "the change of middleware.go",
+    "steps": [
+     "undo"
+    ],
+    "condition": null,
+    "reads": {
+     "git": null,
+     "projects": [],
+     "files": []
+    },
+    "document": null,
+    "ask": null,
+    "line": "I take the last change out again: middleware.go.",
+    "must_hear": [
+     "middleware.go"
+    ]
+   },
+   "decided_by": "rules",
+   "before": {
+    "ends": "cannot",
+    "proof": "proven",
+    "why": "Lodestone can take a change out, but no step says so. A new session writes the change backwards by hand."
+   }
+  },
+  {
+   "id": "yes",
+   "project": "shop-php",
+   "language": "English",
+   "stack": "PHP, Laravel",
+   "talk": [
+    {
+     "who": "user",
+     "text": "is the old /basket route still used"
+    },
+    {
+     "who": "claude",
+     "text": "No file calls it. Shall I remove it?"
+    }
+   ],
+   "words": "yes",
+   "wanted": {
+    "subject": "the old /basket route",
+    "steps": [
+     "change"
+    ],
+    "condition": null,
+    "reads": {
+     "git": null,
+     "projects": [],
+     "files": []
+    },
+    "document": null,
+    "ask": null,
+    "line": "I remove the old /basket route.",
+    "must_hear": [
+     "/basket",
+     "Shall I remove it?"
+    ]
+   },
+   "decided_by": "rules",
+   "before": {
+    "ends": "right",
+    "proof": "depends",
+    "why": "The question of the answer is told."
+   }
+  },
+  {
+   "id": "second-one",
+   "project": "shop-web",
+   "language": "English",
+   "stack": "Node, TypeScript, React",
+   "talk": [
+    {
+     "who": "user",
+     "text": "how can we make the product list faster"
+    },
+    {
+     "who": "claude",
+     "text": "Three ways: 1. load pictures later. 2. keep the list in a cache. 3. ask for fewer fields."
+    }
+   ],
+   "words": "the second one",
+   "wanted": {
+    "subject": "a cache for the product list",
+    "steps": [
+     "change"
+    ],
+    "condition": null,
+    "reads": {
+     "git": null,
+     "projects": [],
+     "files": []
+    },
+    "document": null,
+    "ask": null,
+    "line": "I build way 2: the product list is kept in a cache.",
+    "must_hear": [
+     "2. keep the list in a cache"
+    ]
+   },
+   "decided_by": "claude",
+   "before": {
+    "ends": "right",
+    "proof": "depends",
+    "why": "The list is told."
+   }
+  },
+  {
+   "id": "commit-good-words",
+   "project": "log-parser",
+   "language": "English",
+   "stack": "Rust",
+   "talk": [
+    {
+     "who": "user",
+     "text": "empty lines make the parser panic, fix"
+    },
+    {
+     "who": "step",
+     "kind": "change",
+     "state": "done",
+     "note": "Empty lines are skipped in parser.rs."
+    }
+   ],
+   "words": "commit it with a good message",
+   "wanted": {
+    "subject": "the change of parser.rs",
+    "steps": [
+     "commit"
+    ],
+    "condition": null,
+    "reads": {
+     "git": null,
+     "projects": [],
+     "files": []
+    },
+    "document": null,
+    "ask": null,
+    "line": "I write the message. You look and click Commit.",
+    "must_hear": [
+     "parser.rs"
+    ]
+   },
+   "decided_by": "rules",
+   "before": {
+    "ends": "right",
+    "proof": "depends",
+    "why": "Commit is a click, and the words can be written there."
+   }
+  },
+  {
+   "id": "long-talk",
+   "project": "helpdesk",
+   "language": "English",
+   "stack": "Ruby on Rails",
+   "talk": [
+    {
+     "who": "user",
+     "text": "call the new table ticket_marks, not tags"
+    },
+    {
+     "who": "step",
+     "kind": "change",
+     "state": "done",
+     "note": "The table ticket_marks is there."
+    },
+    {
+     "who": "user",
+     "text": "explain how the search works"
+    },
+    {
+     "who": "claude",
+     "text": "The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. The search reads three tables. That is all."
+    }
+   ],
+   "words": "ok and now use the table name we agreed on at the start",
+   "wanted": {
+    "subject": "the table name ticket_marks",
+    "steps": [
+     "change"
+    ],
+    "condition": null,
+    "reads": {
+     "git": null,
+     "projects": [],
+     "files": []
+    },
+    "document": null,
+    "ask": null,
+    "line": "I use the name ticket_marks everywhere.",
+    "must_hear": [
+     "ticket_marks"
+    ]
+   },
+   "decided_by": "claude",
+   "before": {
+    "ends": "wrong",
+    "proof": "proven",
+    "why": "Only the last 6,000 characters are told. One long answer pushes the decision out."
+   }
+  },
+  {
+   "id": "fa-only-staging",
+   "project": "acme-infra",
+   "language": "Persian",
+   "stack": "Terraform, Kubernetes",
+   "talk": [
+    {
+     "who": "user",
+     "text": "replicas رو بکن ۴"
+    },
+    {
+     "who": "step",
+     "kind": "change",
+     "state": "done",
+     "note": "replicas is 4 in staging.yaml and prod.yaml now."
+    }
+   ],
+   "words": "نه، فقط staging",
+   "wanted": {
+    "subject": "the replicas in prod go back, staging stays 4",
+    "steps": [
+     "change"
+    ],
+    "condition": null,
+    "reads": {
+     "git": null,
+     "projects": [],
+     "files": []
+    },
+    "document": null,
+    "ask": null,
+    "line": "prod.yaml برمی‌گردد. فقط staging روی ۴ می‌ماند.",
+    "must_hear": [
+     "prod.yaml"
+    ]
+   },
+   "decided_by": "claude",
+   "before": {
+    "ends": "right",
+    "proof": "depends",
+    "why": "What was done is told."
+   }
+  },
+  {
+   "id": "other-project-too",
+   "project": "billing-api",
+   "language": "English",
+   "stack": "Java, Spring",
+   "talk": [
+    {
+     "who": "user",
+     "text": "where do we set the currency timeout"
+    },
+    {
+     "who": "claude",
+     "text": "In application.yml:22, as rate.timeout. billing-config can set it too."
+    }
+   ],
+   "words": "is it in the other project too?",
+   "wanted": {
+    "subject": "rate.timeout in billing-config",
+    "steps": [
+     "answer"
+    ],
+    "condition": null,
+    "reads": {
+     "git": null,
+     "projects": [
+      "billing-config"
+     ],
+     "files": [
+      "names of settings, never values"
+     ]
+    },
+    "document": null,
+    "ask": null,
+    "line": "I look for rate.timeout in billing-config. Values are not read.",
+    "must_hear": [
+     "rate.timeout",
+     "billing-config"
+    ]
+   },
+   "decided_by": "claude",
+   "before": {
+    "ends": "cannot",
+    "proof": "proven",
+    "why": "The subject is told. The project is not given to the session."
+   }
+  },
+  {
+   "id": "table-in-docs",
+   "project": "reports-api",
+   "language": "English",
+   "stack": "Python, FastAPI",
+   "talk": [
+    {
+     "who": "user",
+     "text": "which env vars do we read"
+    },
+    {
+     "who": "claude",
+     "text": "DB_URL in db.py:9, CACHE_TTL in cache.py:4 and LOG_LEVEL in main.py:12."
+    }
+   ],
+   "words": "make a table of it and put it in docs/",
+   "wanted": {
+    "subject": "the environment variables",
+    "steps": [
+     "document"
+    ],
+    "condition": null,
+    "reads": {
+     "git": null,
+     "projects": [],
+     "files": []
+    },
+    "document": "project: docs/",
+    "ask": null,
+    "line": "I write a table of the environment variables into the project: docs/environment.md.",
+    "must_hear": [
+     "CACHE_TTL"
+    ]
+   },
+   "decided_by": "claude",
+   "before": {
+    "ends": "right",
+    "proof": "depends",
+    "why": "docs/ is where it goes today."
+   }
+  },
+  {
+   "id": "document-it-two",
+   "project": "log-parser",
+   "language": "English",
+   "stack": "Rust",
+   "talk": [
+    {
+     "who": "user",
+     "text": "fix the panic on empty lines"
+    },
+    {
+     "who": "step",
+     "kind": "change",
+     "state": "done",
+     "note": "Empty lines are skipped in parser.rs."
+    },
+    {
+     "who": "user",
+     "text": "how do we make a release"
+    },
+    {
+     "who": "claude",
+     "text": "release.sh makes the tag, and CI builds the files."
+    }
+   ],
+   "words": "document it",
+   "wanted": {
+    "subject": "how a release is made",
+    "steps": [
+     "document"
+    ],
+    "condition": null,
+    "reads": {
+     "git": null,
+     "projects": [],
+     "files": []
+    },
+    "document": "store",
+    "ask": "About how a release is made, or the empty lines in parser.rs?",
+    "line": null,
+    "must_hear": [
+     "release.sh",
+     "parser.rs"
+    ]
+   },
+   "decided_by": "claude",
+   "before": {
+    "ends": "wrong",
+    "proof": "proven",
+    "why": "It starts without naming the subject: in \"Do what is clear\" a document begins with no line before it, and goes into docs/."
+   }
+  },
+  {
+   "id": "fa-write-it",
+   "project": "shop-web",
+   "language": "Persian",
+   "stack": "Node, TypeScript, React",
+   "talk": [
+    {
+     "who": "user",
+     "text": "چرا صفحه محصول دو بار رندر میشه؟"
+    },
+    {
+     "who": "claude",
+     "text": "در ProductPage.tsx:33 یک state در useEffect عوض می‌شود و صفحه دوباره رندر می‌شود."
+    }
+   ],
+   "words": "همینو بنویس که یادم نره",
+   "wanted": {
+    "subject": "why the product page renders twice",
+    "steps": [
+     "document"
+    ],
+    "condition": null,
+    "reads": {
+     "git": null,
+     "projects": [],
+     "files": []
+    },
+    "document": "store",
+    "ask": null,
+    "line": "می‌نویسم چرا صفحهٔ محصول دو بار رندر می‌شود، فقط برای خودت در Lodestone.",
+    "must_hear": [
+     "ProductPage.tsx:33"
+    ]
+   },
+   "decided_by": "rules",
+   "before": {
+    "ends": "wrong",
+    "proof": "proven",
+    "why": "The subject is told. The note lands in docs/ of the project, with a whole session in a safe copy."
+   }
+  }
+ ]
+}
