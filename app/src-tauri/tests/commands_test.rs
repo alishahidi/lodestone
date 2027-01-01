@@ -5738,9 +5738,12 @@ async fn work_that_is_left_out_does_not_come_into_the_folder_later() {
         let way = lodestone_domain::TaskWay::Normal;
         let task = state.store.add_request_on(&p.id, "Round it", way, None);
         let id = task.await.unwrap().id;
-        if was == TaskStatus::NeedsHuman {
-            let on = TaskStatus::InProgress;
-            state.store.set_task_status(&id, on, None).await.unwrap();
+        let on = match was {
+            TaskStatus::NeedsHuman => vec![TaskStatus::Ready, TaskStatus::InProgress],
+            _ => vec![TaskStatus::Ready],
+        };
+        for to in on {
+            state.store.set_task_status(&id, to, None).await.unwrap();
         }
         let why = Some("The work passed every check.");
         state.store.set_task_status(&id, was, why).await.unwrap();
